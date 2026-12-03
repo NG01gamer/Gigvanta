@@ -119,28 +119,44 @@ Item {
             Layout.alignment: Qt.AlignTop
             spacing: 6
 
-            // Title row: the title takes what it needs (eliding only when the
-            // row is too narrow), the stamp follows it directly.
+            // Title row: the title takes what it needs, the stamp follows it
+            // directly. In a narrow row the title wraps to a second line
+            // instead of being cut short.
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.spacingSM
 
-                Text {
-                    textFormat: Text.PlainText
+                // The Item follows the wrapped text's real height; a wrapping
+                // Text placed straight in a layout keeps a stale height on 6.4.
+                Item {
                     Layout.fillWidth: true
-                    Layout.maximumWidth: Math.ceil(implicitWidth) + 4   // slack: variable-font metrics round down
-                    text: jobData && jobData.title ? jobData.title : ""
-                    color: Theme.text
-                    font.pixelSize: Theme.fontLG
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: Theme.tracking(Theme.fontLG)
-                    font.family: Theme.fontFamily
-                    elide: Text.ElideRight
+                    Layout.alignment: Qt.AlignTop
+                    Layout.maximumWidth: Math.ceil(titleText.implicitWidth) + 4   // slack: variable-font metrics round down
+                    implicitHeight: titleText.height
+
+                    Text {
+                        id: titleText
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: jobData && jobData.title ? jobData.title : ""
+                        color: Theme.text
+                        font.pixelSize: Theme.fontLG
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: Theme.tracking(Theme.fontLG)
+                        font.family: Theme.fontFamily
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
                 }
                 DemoRibbon {
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 2
                     visible: root._isDemo()
                 }
                 Badge {
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 2
                     visible: !root._open
                     text: "Closed"
                     color: Theme.danger
