@@ -220,7 +220,9 @@ Card {
                 color: Theme.accent
             }
 
+            // Saving is for workers; employers have no Saved Jobs page.
             IconButton {
+                visible: !(App && App.session && App.session.currentUserRole === "employer")
                 icon: "star"
                 iconFilled: root._saved
                 glyphColor: root._saved ? Theme.warning : Theme.text
