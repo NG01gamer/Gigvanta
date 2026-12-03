@@ -108,7 +108,7 @@ Item {
                             }
                             Text {
                                 textFormat: Text.PlainText
-                                text: "Switch between the midnight-navy and bright palettes."
+                                text: "Use a dark background. Turn it off for a light one."
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
                                 font.family: Theme.fontFamily

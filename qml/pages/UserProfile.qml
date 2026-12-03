@@ -27,6 +27,8 @@ Item {
     Connections { target: App.saved;   function onChanged() { root.reload(); } }
 
     readonly property bool unavailable: !!profile.unavailable
+    readonly property int _completed: profile.completedJobs || 0
+    readonly property string completedText: _completed + (_completed === 1 ? " completed job" : " completed jobs")
     readonly property var tabs: profile.role === "employer"
         ? [{ key: 0, label: "About" }, { key: 1, label: "Open jobs (" + (profile.openJobs || 0) + ")" },
            { key: 2, label: "Reviews (" + (profile.reviewCount || 0) + ")" }, { key: 3, label: "Posts (" + (profile.postCount || 0) + ")" }]
@@ -103,8 +105,8 @@ Item {
                             text: root.profile.reviewCount > 0
                                   ? "★ " + Number(root.profile.rating).toFixed(1) + "  ·  " + root.profile.reviewCount
                                     + (root.profile.reviewCount === 1 ? " review" : " reviews")
-                                    + "  ·  " + root.profile.completedJobs + " completed jobs"
-                                  : "No reviews yet  ·  " + (root.profile.completedJobs || 0) + " completed jobs"
+                                    + "  ·  " + root.completedText
+                                  : "No reviews yet  ·  " + root.completedText
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM
                         }

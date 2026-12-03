@@ -155,7 +155,7 @@ Item {
                     Text {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        text: "Hi, " + root.userName + " 👋"
+                        text: "Hi, " + root.userName
                         color: Theme.text
                         font.pixelSize: Theme.fontHero
                         font.bold: true
@@ -168,7 +168,7 @@ Item {
                         Layout.fillWidth: true
                         text: root.isWorker
                               ? "Find small jobs around Prague that fit your schedule."
-                              : "Hire fast. Find reliable help for your next task."
+                              : "Post a job and pick from the people who apply."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontLG
                         font.family: Theme.fontFamily
