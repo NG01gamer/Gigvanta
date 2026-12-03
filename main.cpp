@@ -74,10 +74,20 @@ void runSmokeTest(QObject* root)
 
 // Instrument Sans for text and Bricolage Grotesque for headings, the same
 // open-licence fonts as the website (assets/fonts, OFL). Theme.qml reads them.
+// One static file per weight: Qt before 6.7 can't pick a weight off a variable
+// font's axis, so 500 and 600 would otherwise draw as Regular
+// (assets/fonts/make_static.py cuts these files).
 void loadBundledFonts(QGuiApplication& app)
 {
-    const QStringList files = { QStringLiteral(":/fonts/InstrumentSans.ttf"),
-                                QStringLiteral(":/fonts/BricolageGrotesque.ttf") };
+    const QStringList files = {
+        QStringLiteral(":/fonts/InstrumentSans-Regular.ttf"),
+        QStringLiteral(":/fonts/InstrumentSans-Medium.ttf"),
+        QStringLiteral(":/fonts/InstrumentSans-SemiBold.ttf"),
+        QStringLiteral(":/fonts/InstrumentSans-Bold.ttf"),
+        QStringLiteral(":/fonts/BricolageGrotesque-SemiBold.ttf"),
+        QStringLiteral(":/fonts/BricolageGrotesque-Bold.ttf"),
+        QStringLiteral(":/fonts/BricolageGrotesque-ExtraBold.ttf"),
+    };
     for (const QString& file : files)
         if (QFontDatabase::addApplicationFont(file) < 0)
             qWarning("MicroWork: can't load font %s", qUtf8Printable(file));

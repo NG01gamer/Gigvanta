@@ -96,7 +96,10 @@ qt_add_resources(microwork "mw_icons"
 qt_add_resources(microwork "mw_fonts"
     PREFIX "/fonts"
     BASE assets/fonts
-    FILES assets/fonts/InstrumentSans.ttf assets/fonts/BricolageGrotesque.ttf
+    FILES assets/fonts/InstrumentSans-Regular.ttf assets/fonts/InstrumentSans-Medium.ttf
+          assets/fonts/InstrumentSans-SemiBold.ttf assets/fonts/InstrumentSans-Bold.ttf
+          assets/fonts/BricolageGrotesque-SemiBold.ttf assets/fonts/BricolageGrotesque-Bold.ttf
+          assets/fonts/BricolageGrotesque-ExtraBold.ttf
           assets/fonts/InstrumentSans-OFL.txt assets/fonts/BricolageGrotesque-OFL.txt
 )
 
