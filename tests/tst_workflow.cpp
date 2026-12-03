@@ -1165,6 +1165,49 @@ private slots:
                 QVERIFY2(!c.isSurrogate() && c.unicode() < 0x2000, qPrintable(name));
         }
     }
+
+    void applicationRowsCarryAvatarColours()
+    {
+        // My jobs and Home draw applicant avatars in the worker's stored
+        // colour, and My applications the employer's.
+        const auto colourOf = [](int userId) {
+            QSqlQuery q(QStringLiteral("SELECT avatar_color FROM users WHERE id = %1").arg(userId),
+                        Database::db());
+            return q.next() ? q.value(0).toString() : QString();
+        };
+        const int appId = applyToNewJob(QStringLiteral("Avatar colour job"));
+        QVERIFY(appId > 0);
+
+        ApplicationsListModel* mine = app->myApplications();
+        mine->refresh();
+        bool seenMine = false;
+        for (int i = 0; i < mine->rowCount(); ++i) {
+            const QVariantMap a = mine->get(i);
+            if (a.value("id").toInt() != appId) continue;
+            seenMine = true;
+            const QString colour = colourOf(a.value("employerId").toInt());
+            QVERIFY(!colour.isEmpty());
+            QCOMPARE(a.value("employerAvatarColor").toString(), colour);
+            QCOMPARE(mine->data(mine->index(i), ApplicationsListModel::EmployerAvatarColorRole).toString(), colour);
+        }
+        QVERIFY(seenMine);
+
+        loginAs("employer1");
+        ApplicationsListModel* received = app->receivedApps();
+        received->refresh();
+        bool seenReceived = false;
+        for (int i = 0; i < received->rowCount(); ++i) {
+            const QVariantMap a = received->get(i);
+            if (a.value("id").toInt() != appId) continue;
+            seenReceived = true;
+            const QString colour = colourOf(a.value("workerId").toInt());
+            QVERIFY(!colour.isEmpty());
+            QCOMPARE(a.value("workerAvatarColor").toString(), colour);
+            QCOMPARE(received->data(received->index(i), ApplicationsListModel::WorkerAvatarColorRole).toString(), colour);
+            QVERIFY(received->roleNames().values().contains("workerAvatarColor"));
+        }
+        QVERIFY(seenReceived);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)
