@@ -21,13 +21,28 @@ Item {
     Accessible.role: Accessible.Graphic
     Accessible.name: name
 
+    // Small discs (24px and under) carry one initial so it can stay at fontXS.
+    readonly property bool _compact: size <= 24
+
     function _initials(fullName) {
         if (!fullName) return "?";
         var parts = fullName.trim().split(/\s+/);
         if (parts.length === 0 || parts[0].length === 0) return "?";
         var a = parts[0].charAt(0);
         var b = parts.length > 1 && parts[1].length > 0 ? parts[1].charAt(0) : "";
-        return (a + b).toUpperCase();
+        return (root._compact ? a : a + b).toUpperCase();
+    }
+
+    // WCAG relative luminance and contrast, to pick the initials colour that
+    // reads best on the stored disc colour (amber and green discs need dark).
+    function _channel(c) { return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+    function _luminance(c) { return 0.2126 * _channel(c.r) + 0.7152 * _channel(c.g) + 0.0722 * _channel(c.b); }
+    readonly property color _darkInk: "#1B1A1F"
+    readonly property color _ink: {
+        const bg = _luminance(root.color);
+        const onWhite = 1.05 / (bg + 0.05);
+        const onDark = (bg + 0.05) / (_luminance(_darkInk) + 0.05);
+        return onWhite >= onDark ? "#FFFFFF" : _darkInk;
     }
 
     Rectangle {
@@ -41,9 +56,9 @@ Item {
             textFormat: Text.PlainText
             anchors.centerIn: parent
             text: root._initials(root.name)
-            color: "white"
+            color: root._ink
             font.family: Theme.fontFamily
-            font.pixelSize: root.size <= 24 ? Math.max(9, Math.round(root.size * 0.42))
+            font.pixelSize: root._compact ? Theme.fontXS
                           : Math.min(Theme.fontXXL, Math.max(Theme.fontXS, Math.round(root.size * 0.38)))
             font.weight: Font.DemiBold
         }
