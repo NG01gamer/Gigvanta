@@ -41,17 +41,15 @@ Card {
     }
     readonly property bool _open: !(jobData && jobData.status) || jobData.status === "open"
 
-    readonly property var _durationLabels: ({ hours: "A few hours", day: "One day", days: "Several days", ongoing: "Ongoing" })
-    readonly property var _experienceLabels: ({ none: "No experience needed", some: "Some experience", experienced: "Experienced" })
 
     function _metaLine() {
         if (!jobData) return "";
         var parts = [];
         parts.push("📍 " + (jobData.location ? jobData.location : "Remote"));
-        var d = _durationLabels[jobData.durationKind] || "";
+        var d = Labels.durationLabel(jobData.durationKind);
         if (jobData.duration) d = d ? d + " (" + jobData.duration + ")" : jobData.duration;
         if (d) parts.push("⏱ " + d);
-        var e = _experienceLabels[jobData.experienceLevel] || "";
+        var e = Labels.experienceLabel(jobData.experienceLevel);
         if (e) parts.push(e);
         return parts.join("   ·   ");
     }
@@ -220,7 +218,6 @@ Card {
             Badge {
                 text: jobData && jobData.paymentDisplay ? jobData.paymentDisplay : ""
                 color: Theme.accent
-                textColor: "white"
             }
 
             IconButton {

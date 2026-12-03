@@ -53,7 +53,7 @@ file(GLOB_RECURSE MW_QML_FILES
 
 # Qt 6.5+ auto-detects pragma Singleton, but 6.4 and some generator paths need
 # the source-file property set explicitly. Safe to set on both.
-set_source_files_properties(qml/themes/Theme.qml PROPERTIES
+set_source_files_properties(qml/themes/Theme.qml qml/themes/Labels.qml PROPERTIES
     QT_QML_SINGLETON_TYPE TRUE
 )
 # Relative paths: Qt 6.8 refuses absolute paths in QML module resources.

@@ -335,8 +335,8 @@ Item {
                                         }
                                     }
                                     Badge {
-                                        text: upRow.modelData.status === "in_progress" ? "In progress" : "Accepted"
-                                        color: upRow.modelData.status === "in_progress" ? Theme.accent : Theme.success
+                                        text: Labels.statusLabel(upRow.modelData.status)
+                                        color: Labels.statusColor(upRow.modelData.status)
                                     }
                                 }
                             }
@@ -716,12 +716,8 @@ Item {
                                     }
 
                                     Badge {
-                                        text: { const s = String(status).replace("_", " "); return s.charAt(0).toUpperCase() + s.slice(1); }
-                                        color: status === "pending" ? Theme.warning
-                                             : status === "accepted" || status === "in_progress" ? Theme.accent
-                                             : status === "completed" ? Theme.success
-                                             : status === "rejected" ? Theme.danger
-                                             : Theme.textMuted
+                                        text: Labels.statusLabel(status)
+                                        color: Labels.statusColor(status)
                                     }
 
                                     ApplicantActions {

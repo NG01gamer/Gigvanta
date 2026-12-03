@@ -85,19 +85,6 @@ Item {
             toast.show(message, "success");
     }
 
-    readonly property var durationLabels: ({ "hours": "A few hours", "day": "One day",
-                                             "days": "Several days", "ongoing": "Ongoing" })
-    function statusLabel(s) {
-        return { "pending": "Pending", "accepted": "Accepted", "in_progress": "In progress",
-                 "completed": "Completed", "rejected": "Rejected", "withdrawn": "Withdrawn" }[s] || s;
-    }
-    function statusColor(s) {
-        return s === "pending" ? Theme.warning
-             : s === "accepted" || s === "in_progress" ? Theme.accent
-             : s === "completed" ? Theme.success
-             : s === "rejected" ? Theme.danger
-             : Theme.textMuted;
-    }
 
     readonly property var groups: [
         { status: "open",   title: "Open",   hint: "Visible to workers and taking applications." },
@@ -283,7 +270,7 @@ Item {
                                     Layout.fillWidth: true
                                     text: [jobCard.category,
                                            jobCard.remote ? "Remote" : jobCard.location,
-                                           root.durationLabels[jobCard.durationKind] || "",
+                                           Labels.durationLabel(jobCard.durationKind),
                                            "Posted " + jobCard.createdAtDisplay]
                                           .filter(function(s) { return s.length > 0; }).join(" · ")
                                     color: Theme.textMuted
@@ -428,8 +415,8 @@ Item {
                                                     }
 
                                                     Badge {
-                                                        text: root.statusLabel(appRow.status)
-                                                        color: root.statusColor(appRow.status)
+                                                        text: Labels.statusLabel(appRow.status)
+                                                        color: Labels.statusColor(appRow.status)
                                                     }
                                                 }
 

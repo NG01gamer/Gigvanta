@@ -30,10 +30,6 @@ Item {
         if (job.location && list.indexOf(job.location) < 0) list.push(job.location);
         return list;
     }
-    readonly property var durationKinds: ["hours", "day", "days", "ongoing"]
-    readonly property var durationLabels: ["A few hours", "One day", "Several days", "Ongoing"]
-    readonly property var experienceLevels: ["none", "some", "experienced"]
-    readonly property var experienceLabels: ["No experience needed", "Some experience", "Experienced"]
     readonly property var minAges: [15, 16, 18]
 
     Component.onCompleted: {
@@ -50,8 +46,8 @@ Item {
         paymentType = job.paymentType === "fixed" ? "Fixed" : "Hourly";
         paymentField.text = job.payment ? String(Math.round(job.payment)) : "";
         durationField.text = job.duration || "";
-        durationKindBox.currentIndex = Math.max(0, durationKinds.indexOf(job.durationKind));
-        experienceBox.currentIndex = Math.max(0, experienceLevels.indexOf(job.experienceLevel));
+        durationKindBox.currentIndex = Math.max(0, Labels.durationKinds.indexOf(job.durationKind));
+        experienceBox.currentIndex = Math.max(0, Labels.experienceLevels.indexOf(job.experienceLevel));
         skillsField.text = (job.skills || []).join(", ");
         var age = job.minAge || 15;
         ageBox.currentIndex = age >= 18 ? 2 : (age >= 16 ? 1 : 0);
@@ -82,8 +78,8 @@ Item {
             "paymentType": root.paymentType.toLowerCase(),
             "payment": parseFloat(paymentField.text),
             "duration": durationField.text,
-            "durationKind": root.durationKinds[Math.max(0, durationKindBox.currentIndex)],
-            "experienceLevel": root.experienceLevels[Math.max(0, experienceBox.currentIndex)],
+            "durationKind": Labels.durationKinds[Math.max(0, durationKindBox.currentIndex)],
+            "experienceLevel": Labels.experienceLevels[Math.max(0, experienceBox.currentIndex)],
             "remote": remoteSwitch.checked,
             "skills": skillsList,
             "minAge": root.minAges[Math.max(0, ageBox.currentIndex)]
@@ -276,14 +272,14 @@ Item {
                             id: durationKindBox
                             Layout.fillWidth: true
                             labelText: "How long is the job?"
-                            model: root.durationLabels
+                            model: Labels.durationNames
                         }
 
                         MwComboBox {
                             id: experienceBox
                             Layout.fillWidth: true
                             labelText: "Experience level"
-                            model: root.experienceLabels
+                            model: Labels.experienceNames
                         }
                     }
 

@@ -30,15 +30,6 @@ Item {
         return App.reviews.canReview(targetUserId, jobId);
     }
 
-    function _statusColor(s) {
-        if (s === "pending") return Theme.accent
-        if (s === "accepted") return Theme.success
-        if (s === "in_progress") return Theme.warning
-        if (s === "completed") return Theme.success
-        if (s === "rejected") return Theme.danger
-        if (s === "withdrawn") return Theme.textMuted
-        return Theme.textMuted
-    }
 
     Item {
         anchors.fill: parent
@@ -153,8 +144,8 @@ Item {
                                     spacing: Theme.spacingSM
 
                                     Badge {
-                                        text: { const s = String(appCard.status).replace("_", " "); return s.charAt(0).toUpperCase() + s.slice(1); }
-                                        color: root._statusColor(appCard.status)
+                                        text: Labels.statusLabel(appCard.status)
+                                        color: Labels.statusColor(appCard.status)
                                     }
 
                                     Text {

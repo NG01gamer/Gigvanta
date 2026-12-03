@@ -15,10 +15,10 @@ Card {
         "Praha 1", "Praha 2", "Praha 3", "Praha 4", "Praha 5",
         "Praha 6", "Praha 7", "Praha 8", "Praha 9", "Praha 10"
     ]
-    readonly property var _durationKeys:   ["", "hours", "day", "days", "ongoing"]
-    readonly property var _durationNames:  ["Any duration", "A few hours", "One day", "Several days", "Ongoing"]
-    readonly property var _experienceKeys: ["", "none", "some", "experienced"]
-    readonly property var _experienceNames: ["Any experience", "No experience needed", "Some experience", "Experienced"]
+    readonly property var _durationKeys:   [""].concat(Labels.durationKinds)
+    readonly property var _durationNames:  ["Any duration"].concat(Labels.durationNames)
+    readonly property var _experienceKeys: [""].concat(Labels.experienceLevels)
+    readonly property var _experienceNames: ["Any experience"].concat(Labels.experienceNames)
     readonly property var _payKeys:  ["", "hourly", "fixed"]
     readonly property var _payNames: ["Any pay", "Hourly rate", "Fixed price"]
 

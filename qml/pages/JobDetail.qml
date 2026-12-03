@@ -20,8 +20,6 @@ Item {
     readonly property bool loaded: !!(root.job && root.job.id) && !root.job.unavailable
     readonly property bool isOpen: !root.job || !root.job.status || root.job.status === "open"
 
-    readonly property var _durationLabels: ({ hours: "A few hours", day: "One day", days: "Several days", ongoing: "Ongoing" })
-    readonly property var _experienceLabels: ({ none: "No experience needed", some: "Some experience", experienced: "Experienced" })
 
     ReportDialog { id: reportDialog; objectName: "reportDialog" }
 
@@ -353,7 +351,7 @@ Item {
                         Text {
                             textFormat: Text.PlainText
                             text: {
-                                var d = root._durationLabels[root.job.durationKind] || "";
+                                var d = Labels.durationLabel(root.job.durationKind);
                                 if (root.job.duration) d = d ? d + " (" + root.job.duration + ")" : root.job.duration;
                                 return d ? "⏱ " + d : "";
                             }
@@ -363,7 +361,7 @@ Item {
                         }
                         Text {
                             textFormat: Text.PlainText
-                            text: root._experienceLabels[root.job.experienceLevel] || ""
+                            text: Labels.experienceLabel(root.job.experienceLevel)
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM
                             visible: text.length > 0
