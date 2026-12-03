@@ -333,7 +333,7 @@ Item {
                         body: root.isWorker
                             ? "Finish a job to receive your first rating from an employer."
                             : "Reviews from workers you have hired will appear here."
-                        iconText: "★"
+                        icon: "star"
                     }
 
                     Repeater {
@@ -456,7 +456,7 @@ Item {
                         visible: postedRepeater.count === 0
                         title: "No posted jobs"
                         body: "Post your first job and it will show up here."
-                        iconText: "✎"
+                        icon: "square-pen"
                         actionText: "Post a job"
                         onActionClicked: root.navigate("post")
                     }

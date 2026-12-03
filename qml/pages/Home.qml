@@ -176,7 +176,7 @@ Item {
 
                         PrimaryButton {
                             text: root.isWorker ? "Explore jobs" : "Post a job"
-                            iconText: root.isWorker ? "⌕" : "✎"
+                            icon: root.isWorker ? "search" : "square-pen"
                             onClicked: root.navigate(root.isWorker ? "find" : "post")
                         }
 
@@ -557,8 +557,9 @@ Item {
                             objectName: "categoriesLeft"
                             anchors.left: parent.left
                             anchors.verticalCenter: parent.verticalCenter
-                            diameter: 28
-                            glyph: "‹"
+                            diameter: 32
+                            raised: true
+                            icon: "chevron-left"
                             visible: parent.canLeft
                             onClicked: parent.scrollBy(-catFlick.width * 0.7)
                         }
@@ -566,8 +567,9 @@ Item {
                             objectName: "categoriesRight"
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            diameter: 28
-                            glyph: "›"
+                            diameter: 32
+                            raised: true
+                            icon: "chevron-right"
                             visible: parent.canRight
                             onClicked: parent.scrollBy(catFlick.width * 0.7)
                         }
@@ -578,7 +580,7 @@ Item {
                         visible: App.categories.count === 0
                         title: "No categories yet"
                         body: "Categories will appear once the catalog is seeded."
-                        iconText: "✦"
+                        icon: "users"
                     }
                 }
             }
@@ -644,7 +646,7 @@ Item {
                             visible: root.isWorker && App.recommended.count === 0
                             title: "Nothing recommended yet"
                             body: "Browse the full marketplace to find jobs that fit."
-                            iconText: "✦"
+                            icon: "users"
                             actionText: "Browse jobs"
                             onActionClicked: root.navigate("find")
                         }
@@ -738,7 +740,7 @@ Item {
                             visible: root.isEmployer && App.receivedApps.count === 0
                             title: "No applications yet"
                             body: "Once workers apply to your jobs they'll show up here."
-                            iconText: "✉"
+                            icon: "message-square"
                             actionText: "Post another job"
                             onActionClicked: root.navigate("post")
                         }

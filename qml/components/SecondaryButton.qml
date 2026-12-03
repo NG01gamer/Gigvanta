@@ -7,7 +7,8 @@ Item {
     id: root
 
     property string text: ""
-    property string iconText: ""
+    property string icon: ""       // name in Icons.qml
+    property bool iconFilled: false
     property bool enabled: true
 
     signal clicked()
@@ -37,15 +38,12 @@ Item {
         anchors.centerIn: parent
         spacing: Theme.spacingSM
 
-        Text {
-            textFormat: Text.PlainText
-            visible: root.iconText.length > 0
-            text: root.iconText
-            color: Theme.text
-            font.pixelSize: Theme.fontMD
-            font.family: Theme.fontFamily
-            Layout.preferredWidth: 20
-            horizontalAlignment: Text.AlignHCenter
+        Icon {
+            visible: root.icon.length > 0
+            name: root.icon
+            filled: root.iconFilled
+            color: root.iconFilled ? Theme.warning : Theme.text
+            size: 16
         }
         Text {
             textFormat: Text.PlainText

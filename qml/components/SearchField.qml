@@ -30,14 +30,10 @@ Item {
             anchors.rightMargin: Theme.spacingSM
             spacing: Theme.spacingSM
 
-            Text {
-                textFormat: Text.PlainText
-                text: "⌕"
+            Icon {
+                name: "search"
                 color: Theme.textMuted
-                font.pixelSize: Theme.fontLG
-                font.family: Theme.fontFamily
-                Layout.preferredWidth: 20
-                horizontalAlignment: Text.AlignHCenter
+                size: 16
             }
 
             TextField {
@@ -62,7 +58,7 @@ Item {
 
             IconButton {
                 visible: field.text.length > 0
-                glyph: "✕"
+                icon: "x"
                 diameter: 28
                 glyphColor: Theme.textMuted
                 onClicked: {

@@ -260,10 +260,11 @@ microwork/
 │   ├── Main.qml            window, navigation, top bar and sidebar
 │   ├── pages/              one file per screen
 │   ├── components/         buttons, cards, dialogs, fields
-│   └── themes/Theme.qml    colours, spacing and fonts (light and dark)
+│   └── themes/             Theme (colours, spacing, fonts), Labels, generated Icons
 ├── assets/
 │   ├── fonts/              Instrument Sans + Bricolage Grotesque (OFL, licences included)
-│   └── icons/              logo (SVG/PNG/ICO) and Windows version resource
+│   └── icons/              logo (SVG/PNG/ICO), Windows version resource and
+│                           ui/ interface icons (Lucide, ISC licence included)
 ├── launcher/               auto-updating launcher (C++ + one QML splash)
 ├── installer/              NSIS script, deploy + manifest scripts, Linux build script
 ├── supabase/               migrations, local dev stack and backend tests

@@ -1,0 +1,31 @@
+import QtQuick
+import QtQuick.Window
+import MicroWork
+
+// A line icon from the bundled Lucide set (see Icons.qml), drawn as SVG at
+// `size` px in `color`. `filled` also fills the shape (e.g. a saved star).
+Image {
+    id: root
+
+    property string name: ""
+    property color color: Theme.text
+    property int size: 18
+    property bool filled: false
+
+    function _hex(v) { return ("0" + Math.round(v * 255).toString(16)).slice(-2); }
+    readonly property string _rgb: "#" + _hex(root.color.r) + _hex(root.color.g) + _hex(root.color.b)
+    readonly property string _shape: Icons.shapes[root.name] || ""
+
+    visible: _shape.length > 0
+    width: size
+    height: size
+    fillMode: Image.PreserveAspectFit
+    smooth: true
+    sourceSize: Qt.size(size * Screen.devicePixelRatio, size * Screen.devicePixelRatio)
+    source: _shape.length === 0 ? "" : "data:image/svg+xml;base64," + Qt.btoa(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
+        + 'fill="' + (root.filled ? root._rgb : "none") + '" stroke="' + root._rgb + '" '
+        + 'stroke-opacity="' + root.color.a + '" fill-opacity="' + root.color.a + '" '
+        + 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+        + root._shape + '</svg>')
+}

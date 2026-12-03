@@ -132,7 +132,7 @@ Item {
             anchors.centerIn: parent
             title: "Only employers can post jobs"
             body: "Switch to the employer demo account to try posting."
-            iconText: "✎"
+            icon: "square-pen"
             actionText: "Switch to employer demo"
             onActionClicked: App.auth.loginAsDemo("employer1")
         }
@@ -146,7 +146,7 @@ Item {
             anchors.centerIn: parent
             title: "This job can't be edited"
             body: "It may have been deleted, or it belongs to someone else."
-            iconText: "✎"
+            icon: "square-pen"
             actionText: "Back to my jobs"
             onActionClicked: root.navigate("myJobs")
         }

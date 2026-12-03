@@ -46,13 +46,13 @@ Item {
 
             Item { Layout.preferredHeight: Theme.spacingSM }
 
-            SecondaryButton { text: "← Back"; onClicked: root.back() }
+            SecondaryButton { text: "Back"; icon: "arrow-left"; onClicked: root.back() }
 
             EmptyState {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 280
                 visible: root.unavailable || !root.profile.id
-                iconText: "⊘"
+                icon: "ban"
                 title: root.profile.id ? "This profile isn't available" : "Profile not found"
                 body: root.profile.blockedByMe ? "You've blocked " + root.profile.name + "."
                                                : "You can't view this person's profile."
@@ -115,7 +115,8 @@ Item {
                         spacing: Theme.spacingSM
                         PrimaryButton {
                             Layout.fillWidth: true
-                            text: "✉ Message"
+                            text: "Message"
+                            icon: "message-square"
                             onClicked: {
                                 const cid = App.messaging.openConversation(root.userId, 0);
                                 if (cid > 0) root.navigate("messages:" + cid);
@@ -125,12 +126,13 @@ Item {
                             Layout.fillWidth: true
                             readonly property string link: { root.profile; App.online.syncing; return App.online.shareLink("user", root.userId); }
                             visible: link.length > 0
-                            text: "🔗 Copy profile link"
+                            text: "Copy profile link"
+                            icon: "link"
                             onClicked: if (App.online.copyShareLink("user", root.userId)) toast.show("Link copied.", "success")
                         }
                         RowLayout {
                             spacing: Theme.spacingSM
-                            SecondaryButton { text: "⚑ Report"; onClicked: reportDialog.openFor("user", root.userId, root.profile.name) }
+                            SecondaryButton { text: "Report"; icon: "flag"; onClicked: reportDialog.openFor("user", root.userId, root.profile.name) }
                             SecondaryButton { text: "Block"; onClicked: blockDialog.open() }
                         }
                     }

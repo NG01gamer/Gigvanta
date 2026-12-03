@@ -97,7 +97,7 @@ Item {
         visible: !root.isEmployer
         title: "My jobs is for employers"
         body: "Switch to the employer demo account to manage posted jobs."
-        iconText: "☰"
+        icon: "briefcase"
         actionText: "Switch to employer demo"
         onActionClicked: App.auth.loginAsDemo("employer1")
     }
@@ -147,7 +147,7 @@ Item {
 
                 PrimaryButton {
                     text: "Post a job"
-                    iconText: "✎"
+                    icon: "square-pen"
                     onClicked: root.navigate("post")
                 }
             }
@@ -157,7 +157,7 @@ Item {
                 visible: App.myPostedJobs.count === 0
                 title: "You haven't posted any jobs yet"
                 body: "Post a job and the applications will show up here."
-                iconText: "✎"
+                icon: "square-pen"
                 actionText: "Post a job"
                 onActionClicked: root.navigate("post")
             }

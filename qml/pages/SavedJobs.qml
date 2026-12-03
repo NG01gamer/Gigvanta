@@ -64,7 +64,7 @@ Item {
             title: "Nothing saved yet"
             body: "Click the star on a job to save it for later."
             actionText: "Explore jobs"
-            iconText: "★"
+            icon: "star"
             onActionClicked: root.navigate("find")
         }
     }

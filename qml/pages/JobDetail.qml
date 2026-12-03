@@ -98,7 +98,8 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             SecondaryButton {
-                text: "← Back"
+                text: "Back"
+                icon: "arrow-left"
                 onClicked: root.back()
             }
             Item { Layout.fillWidth: true }
@@ -108,7 +109,7 @@ Item {
             objectName: "jobUnavailable"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            iconText: "⊘"
+            icon: "ban"
             title: root.job && root.job.unavailable ? "This job isn't available" : "This job no longer exists"
             body: root.job && root.job.unavailable
                   ? "It may have an age limit, be in a category you hid in Settings, come from someone you blocked, or have been hidden after reports."
@@ -134,7 +135,8 @@ Item {
                 Layout.rightMargin: Theme.spacingLG
                 Layout.topMargin: Theme.spacingLG
                 SecondaryButton {
-                    text: "← Back"
+                    text: "Back"
+                    icon: "arrow-left"
                     onClicked: root.back()
                 }
                 Item { Layout.fillWidth: true }
@@ -254,26 +256,48 @@ Item {
                             onClicked: applyDialog.open()
                         }
 
+                        // Saving is for workers; employers have no Saved Jobs page.
                         SecondaryButton {
                             Layout.fillWidth: true
-                            text: root.saved ? "★ Saved" : "☆ Save"
+                            visible: root.loaded && App.session.currentUserRole !== "employer"
+                            text: root.saved ? "Saved" : "Save"
+                            icon: "star"
+                            iconFilled: root.saved
                             onClicked: {
                                 if (root.job && root.job.id)
                                     App.saved.toggle(root.job.id)
                             }
                         }
 
+                        // The employer's own job: manage it instead.
+                        PrimaryButton {
+                            Layout.fillWidth: true
+                            visible: root.loaded && root.isOwnJob
+                            text: "Edit job"
+                            icon: "square-pen"
+                            onClicked: root.navigate("editJob:" + root.job.id)
+                        }
+                        SecondaryButton {
+                            Layout.fillWidth: true
+                            visible: root.loaded && root.isOwnJob
+                            text: "See applicants"
+                            icon: "users"
+                            onClicked: root.navigate("myJobs")
+                        }
+
                         SecondaryButton {
                             Layout.fillWidth: true
                             readonly property string link: { root.job; App.online.syncing; return root.job && root.job.id ? App.online.shareLink("job", root.job.id) : ""; }
                             visible: link.length > 0
-                            text: "🔗 Copy link to share"
+                            text: "Copy link to share"
+                            icon: "link"
                             onClicked: if (App.online.copyShareLink("job", root.job.id)) toast.show("Link copied. Paste it anywhere to share this job.", "success")
                         }
 
                         SecondaryButton {
                             Layout.fillWidth: true
-                            text: "✉ Message employer"
+                            text: "Message employer"
+                            icon: "message-square"
                             visible: !!(root.job && root.job.employerId)
                                      && root.job.employerId !== App.session.currentUserId
                             onClicked: {
@@ -290,7 +314,7 @@ Item {
 
                             Text {
                                 textFormat: Text.PlainText
-                                text: "⚑ Report job"
+                                text: "Report job"
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontSM
                                 font.underline: reportHover.hovered

@@ -39,7 +39,7 @@ Item {
             anchors.centerIn: parent
             title: "Switch to worker demo to see your applications"
             body: "Only workers can see their application history."
-            iconText: "⎘"
+            icon: "file-text"
             actionText: "Switch to worker demo"
             onActionClicked: App.auth.loginAsDemo("worker1")
         }
@@ -92,7 +92,7 @@ Item {
                     visible: appsRepeater.count === 0
                     title: "No applications yet"
                     body: "Browse open jobs and apply to get started."
-                    iconText: "⎘"
+                    icon: "file-text"
                     actionText: "Find work"
                     onActionClicked: root.navigate("find")
                 }

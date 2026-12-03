@@ -29,16 +29,16 @@ Rectangle {
     }
 
     readonly property var items: [
-        { key: "home",         label: "Home",            glyph: "⌂" },
-        { key: "find",         label: "Find Work",       glyph: "⌕" },
-        { key: "feed",         label: "Community",       glyph: "✦" },
-        { key: "post",         label: "Post a Job",      glyph: "✎" },
-        { key: "myJobs",       label: "My Jobs",         glyph: "☰" },
-        { key: "applications", label: "My Applications", glyph: "⎘" },
-        { key: "saved",        label: "Saved Jobs",      glyph: "★" },
-        { key: "messages",     label: "Messages",        glyph: "✉" },
-        { key: "profile",      label: "Profile",         glyph: "◉" },
-        { key: "settings",     label: "Settings",        glyph: "⚙" }
+        { key: "home",         label: "Home",            icon: "house" },
+        { key: "find",         label: "Find Work",       icon: "search" },
+        { key: "feed",         label: "Community",       icon: "users" },
+        { key: "post",         label: "Post a Job",      icon: "square-pen" },
+        { key: "myJobs",       label: "My Jobs",         icon: "briefcase" },
+        { key: "applications", label: "My Applications", icon: "file-text" },
+        { key: "saved",        label: "Saved Jobs",      icon: "star" },
+        { key: "messages",     label: "Messages",        icon: "message-square" },
+        { key: "profile",      label: "Profile",         icon: "user" },
+        { key: "settings",     label: "Settings",        icon: "settings" }
     ]
 
     function _hidden(key) {
@@ -143,15 +143,15 @@ Rectangle {
                             anchors.rightMargin: Theme.spacingMD
                             spacing: Theme.spacingMD
 
-                            Text {
-                                textFormat: Text.PlainText
-                                text: row.modelData.glyph
-                                color: row.active ? Theme.accent : Theme.text
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fontLG
+                            Item {
                                 Layout.preferredWidth: 24
-                                horizontalAlignment: Text.AlignHCenter
-                                Behavior on color { ColorAnimation { duration: 150 } }
+                                Layout.preferredHeight: 24
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: row.modelData.icon
+                                    color: row.active ? Theme.accent : Theme.text
+                                    size: 20
+                                }
                             }
 
                             Text {
@@ -236,13 +236,11 @@ Rectangle {
 
                 Behavior on color { ColorAnimation { duration: 150 } }
 
-                Text {
-                    textFormat: Text.PlainText
+                Icon {
                     anchors.centerIn: parent
-                    text: root.collapsed ? "❯" : "❮"
+                    name: root.collapsed ? "chevron-right" : "chevron-left"
                     color: Theme.textMuted
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontMD
+                    size: 18
                 }
 
                 HoverHandler {

@@ -8,7 +8,7 @@ Item {
 
     // Public API
     property string text: ""
-    property string iconText: ""
+    property string icon: ""       // name in Icons.qml
     property bool loading: false
     property bool enabled: true
 
@@ -39,15 +39,11 @@ Item {
         spacing: Theme.spacingSM
         visible: !root.loading
 
-        Text {
-            textFormat: Text.PlainText
-            visible: root.iconText.length > 0
-            text: root.iconText
+        Icon {
+            visible: root.icon.length > 0
+            name: root.icon
             color: "white"
-            font.pixelSize: Theme.fontMD
-            font.family: Theme.fontFamily
-            Layout.preferredWidth: 20
-            horizontalAlignment: Text.AlignHCenter
+            size: 16
         }
         Text {
             textFormat: Text.PlainText

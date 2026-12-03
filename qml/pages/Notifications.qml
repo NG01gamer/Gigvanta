@@ -195,7 +195,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: App.notificationsModel.count === 0
-            iconText: "◎"
+            icon: "bell"
             title: "No notifications yet"
             body: "When someone applies, replies or reviews your work, you'll see it here."
         }

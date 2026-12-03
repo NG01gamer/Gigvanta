@@ -171,7 +171,7 @@ Item {
                 visible: root.activeConvId === 0
                 title: "Select a conversation"
                 body: "Pick a conversation from the list to see messages."
-                iconText: "✉"
+                icon: "message-square"
             }
 
             ColumnLayout {
@@ -233,7 +233,8 @@ Item {
                     }
 
                     SecondaryButton {
-                        text: "⚑ Report"
+                        text: "Report"
+                        icon: "flag"
                         onClicked: reportDialog.openFor("user", root.activeConv.otherUserId, root.activeOtherName)
                     }
                     SecondaryButton {

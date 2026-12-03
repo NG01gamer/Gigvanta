@@ -65,12 +65,10 @@ Rectangle {
                 anchors.rightMargin: Theme.spacingMD
                 spacing: Theme.spacingSM
 
-                Text {
-                    textFormat: Text.PlainText
-                    text: "⌕"
+                Icon {
+                    name: "search"
                     color: Theme.textMuted
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontLG
+                    size: 16
                 }
 
                 TextField {
@@ -102,13 +100,11 @@ Rectangle {
 
             Behavior on color { ColorAnimation { duration: 150 } }
 
-            Text {
-                textFormat: Text.PlainText
+            Icon {
                 anchors.centerIn: parent
-                text: "◎"
+                name: "bell"
                 color: Theme.text
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontLG
+                size: 18
             }
 
             // Badge

@@ -221,7 +221,9 @@ Card {
             }
 
             IconButton {
-                glyph: root._saved ? "★" : "☆"
+                icon: "star"
+                iconFilled: root._saved
+                glyphColor: root._saved ? Theme.warning : Theme.text
                 diameter: 34
                 onClicked: root.saveToggled()
             }

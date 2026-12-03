@@ -5,7 +5,10 @@ import MicroWork
 Item {
     id: root
 
-    property string glyph: ""
+    property string glyph: ""      // text fallback when there is no icon
+    property string icon: ""       // name in Icons.qml
+    property bool iconFilled: false
+    property bool raised: false    // filled circle with a border even at rest
     property int diameter: 36
     property int badgeCount: 0
     property bool enabled: true
@@ -24,16 +27,27 @@ Item {
             if (!root.enabled) return "transparent"
             if (mouseArea.pressed) return Theme.accentSoft
             if (mouseArea.containsMouse) return Theme.surfaceAlt
-            return "transparent"
+            return root.raised ? Theme.surface : "transparent"
         }
+        border.width: root.raised ? 1 : 0
+        border.color: Theme.border
         opacity: root.enabled ? 1.0 : 0.5
 
         Behavior on color { ColorAnimation { duration: Theme.animFast } }
     }
 
+    Icon {
+        anchors.centerIn: parent
+        name: root.icon
+        color: root.glyphColor
+        filled: root.iconFilled
+        size: Math.round(root.diameter * 0.5)
+    }
+
     Text {
         textFormat: Text.PlainText
         anchors.centerIn: parent
+        visible: root.icon.length === 0
         text: root.glyph
         color: root.glyphColor
         font.pixelSize: Math.round(root.diameter * 0.5)

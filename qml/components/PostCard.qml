@@ -73,7 +73,7 @@ Card {
             }
             Item { Layout.fillWidth: true }
             IconButton {
-                glyph: "⋯"
+                icon: "ellipsis"
                 diameter: 32
                 onClicked: menu.open()
 

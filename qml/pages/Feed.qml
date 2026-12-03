@@ -111,7 +111,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 260
                 visible: App.feed.count === 0
-                iconText: "✦"
+                icon: "users"
                 title: "No posts yet"
                 body: "Be the first to say hello to the community."
             }

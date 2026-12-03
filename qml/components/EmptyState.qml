@@ -8,7 +8,7 @@ Item {
 
     property string title: ""
     property string body: ""
-    property string iconText: "◌"
+    property string icon: ""       // name in Icons.qml
     property string actionText: ""
     signal actionClicked()
 
@@ -21,14 +21,12 @@ Item {
         width: Math.min(root.width - Theme.spacingXL * 2, 420)
         spacing: Theme.spacingMD
 
-        Text {
-            textFormat: Text.PlainText
+        Icon {
             Layout.alignment: Qt.AlignHCenter
-            text: root.iconText
+            visible: root.icon.length > 0
+            name: root.icon
             color: Theme.textMuted
-            font.pixelSize: Theme.fontHero
-            font.family: Theme.fontFamily
-            horizontalAlignment: Text.AlignHCenter
+            size: 40
         }
 
         Text {

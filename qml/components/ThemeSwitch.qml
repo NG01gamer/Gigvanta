@@ -28,25 +28,19 @@ Item {
     }
 
     // Sun on the left, moon on the right — muted when the knob is not over them
-    Text {
-        textFormat: Text.PlainText
+    Icon {
         anchors.verticalCenter: parent.verticalCenter
         x: 6
-        text: "☀"
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSM
+        name: "sun"
+        size: 12
         color: root.dark ? Theme.textMuted : Theme.accent
-        Behavior on color { ColorAnimation { duration: 150 } }
     }
-    Text {
-        textFormat: Text.PlainText
+    Icon {
         anchors.verticalCenter: parent.verticalCenter
         x: parent.width - width - 6
-        text: "☾"
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSM
+        name: "moon"
+        size: 12
         color: root.dark ? Theme.accent : Theme.textMuted
-        Behavior on color { ColorAnimation { duration: 150 } }
     }
 
     Rectangle {
@@ -61,12 +55,10 @@ Item {
         border.color: Theme.border
         antialiasing: true
 
-        Text {
-            textFormat: Text.PlainText
+        Icon {
             anchors.centerIn: parent
-            text: root.dark ? "☾" : "☀"
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontSM
+            name: root.dark ? "moon" : "sun"
+            size: 13
             color: Theme.text
         }
 
