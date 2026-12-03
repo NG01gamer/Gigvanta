@@ -98,43 +98,22 @@ Item {
                 Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    Layout.topMargin: Theme.spacing3XL
-                    text: "Small jobs in Prague for students and young people."
+                    Layout.topMargin: Theme.spacingXXL
+                    text: "Small jobs in Prague for students and young people: tutoring, dog walking, help at events."
                     color: Theme.text
-                    font.pixelSize: Theme.fontHero
-                    font.family: Theme.headingFamily
-                    font.weight: Font.Bold
-                    font.letterSpacing: Theme.tracking(Theme.fontHero)
-                    lineHeight: 1.0
-                    wrapMode: Text.WordWrap
-                }
-
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    Layout.topMargin: Theme.spacingLG
-                    text: "Tutoring, dog walking, help at events: find work near you, or post a job and message the people who apply."
-                    color: Theme.textMuted
-                    font.pixelSize: Theme.fontLG
+                    font.pixelSize: Theme.fontXL
                     font.family: Theme.fontFamily
                     lineHeight: Theme.lineHeightBody
                     wrapMode: Text.WordWrap
                 }
 
-                Rectangle {
-                    Layout.topMargin: Theme.spacingXXL
-                    Layout.preferredWidth: 48
-                    Layout.preferredHeight: 2
-                    color: Theme.accent
-                }
-
                 Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    Layout.topMargin: Theme.spacingLG
+                    Layout.topMargin: Theme.spacingXL
                     text: root.online ? "Demo accounts use sample data that stays on this computer."
                                       : "All jobs, reviews and earnings shown are demonstration data. No real payments."
-                    color: Theme.textFaint
+                    color: Theme.textMuted
                     font.pixelSize: Theme.fontSM
                     font.family: Theme.fontFamily
                     wrapMode: Text.WordWrap

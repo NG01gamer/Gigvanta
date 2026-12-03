@@ -121,46 +121,26 @@ Item {
                 Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    Layout.topMargin: Theme.spacing3XL
-                    text: root.role === "worker" ? "Find small jobs near you." : "Find help for small jobs."
-                    color: Theme.text
-                    font.pixelSize: Theme.fontHero
-                    font.family: Theme.headingFamily
-                    font.weight: Font.Bold
-                    font.letterSpacing: Theme.tracking(Theme.fontHero)
-                    lineHeight: 1.0
-                    wrapMode: Text.WordWrap
-                }
-
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    Layout.topMargin: Theme.spacingLG
+                    Layout.topMargin: Theme.spacingXXL
                     text: root.role === "worker"
-                          ? "Apply to jobs in Prague, message employers and collect reviews as you go."
-                          : "Post a job, read applications and message the people who apply. Employers on MicroWork are not checked or verified."
-                    color: Theme.textMuted
-                    font.pixelSize: Theme.fontLG
+                          ? "Find small jobs in Prague, apply and message the people who post them."
+                          : "Post a small job in Prague and message the people who apply."
+                    color: Theme.text
+                    font.pixelSize: Theme.fontXL
                     font.family: Theme.fontFamily
                     lineHeight: Theme.lineHeightBody
                     wrapMode: Text.WordWrap
                 }
 
-                Rectangle {
-                    Layout.topMargin: Theme.spacingXXL
-                    Layout.preferredWidth: 48
-                    Layout.preferredHeight: 2
-                    color: Theme.accent
-                }
-
                 Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    Layout.topMargin: Theme.spacingLG
-                    text: "MicroWork doesn't handle payments. You agree on pay directly with each other."
-                    color: Theme.textFaint
+                    Layout.topMargin: Theme.spacingXL
+                    text: "MicroWork doesn't handle payments or check employers. You agree on pay directly with each other."
+                    color: Theme.textMuted
                     font.pixelSize: Theme.fontSM
                     font.family: Theme.fontFamily
+                    lineHeight: Theme.lineHeightBody
                     wrapMode: Text.WordWrap
                 }
             }
