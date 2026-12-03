@@ -17,106 +17,178 @@ Item {
         root.navigate(userId === App.session.currentUserId ? "profile" : "user:" + userId);
     }
 
+    readonly property int gutter: Theme.gutter(root.width)
+    readonly property bool showAside: root.width >= 1100
+    readonly property int asideWidth: 280
+
     ScrollView {
         id: scroll
         anchors.fill: parent
         contentWidth: availableWidth
         clip: true
 
-        ColumnLayout {
-            width: Math.min(scroll.availableWidth - Theme.spacingXL * 2, 760)
-            x: (scroll.availableWidth - width) / 2
-            spacing: Theme.spacingLG
+        RowLayout {
+            x: root.gutter
+            width: Math.min(scroll.availableWidth - root.gutter * 2,
+                            Theme.textMaxWidth + (root.showAside ? root.asideWidth + Theme.spacing3XL : 0))
+            spacing: Theme.spacing3XL
 
-            Item { Layout.preferredHeight: Theme.spacingSM }
-
-            // Composer
-            Card {
+            ColumnLayout {
                 Layout.fillWidth: true
+                Layout.maximumWidth: Theme.textMaxWidth
+                Layout.alignment: Qt.AlignTop
+                spacing: 0
 
-                ColumnLayout {
-                    width: parent.width
-                    spacing: Theme.spacingMD
+                Item { Layout.preferredHeight: Theme.spacingXL }
 
-                    RowLayout {
-                        spacing: Theme.spacingMD
-                        Avatar { name: App.session.currentUserName; color: App.session.currentUserAvatarColor || Theme.accent; size: 36 }
-                        Text {
-                            textFormat: Text.PlainText
-                            text: "Share with the MicroWork community"
-                            color: Theme.text
-                            font.pixelSize: Theme.fontLG
-                            font.bold: true
-                        }
-                    }
-                    MwTextArea {
-                        id: composer
-                        Layout.fillWidth: true
-                        placeholder: App.session.currentUserRole === "employer"
-                                     ? "Announce upcoming work, thank your helpers or share news…"
-                                     : "Say you're available, ask a question or share a tip…"
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Text {
-                            textFormat: Text.PlainText
-                            readonly property int remaining: 1000 - composer.text.length
-                            text: remaining >= 0 ? remaining + " characters left" : (-remaining) + " characters too many"
-                            color: remaining >= 0 ? Theme.textMuted : Theme.danger
-                            font.pixelSize: Theme.fontXS
-                        }
-                        Item { Layout.fillWidth: true }
-                        PrimaryButton {
-                            text: "Post"
-                            enabled: composer.text.trim().length > 0 && composer.text.length <= 1000
-                            onClicked: if (App.posts.createPost(composer.text) > 0) composer.text = ""
-                        }
-                    }
-                }
-            }
-
-            Repeater {
-                model: App.feed
-                delegate: PostCard {
-                    required property var model
-
+                // Composer: the only box on this page.
+                Card {
                     Layout.fillWidth: true
-                    postId: model.id
-                    authorId: model.authorId
-                    authorName: model.authorName
-                    authorRole: model.authorRole
-                    authorColor: model.authorColor
-                    body: model.body
-                    createdAtDisplay: model.createdAtDisplay
-                    likeCount: model.likeCount
-                    likedByMe: model.likedByMe
-                    commentCount: model.commentCount
-                    mine: model.mine
+                    padding: Theme.spacingLG
 
-                    onAuthorClicked: function(userId) { root.openProfile(userId) }
-                    onReportRequested: function(kind, targetId, label) { reportDialog.openFor(kind, targetId, label) }
-                    onBlockRequested: function(userId, name) {
-                        root.pendingBlockId = userId;
-                        root.pendingBlockName = name;
-                        blockDialog.open();
+                    ColumnLayout {
+                        width: parent.width
+                        spacing: Theme.spacingMD
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.spacingMD
+                            Avatar {
+                                Layout.alignment: Qt.AlignTop
+                                name: App.session.currentUserName
+                                color: App.session.currentUserAvatarColor || Theme.accent
+                                size: 32
+                            }
+                            MwTextArea {
+                                id: composer
+                                Layout.fillWidth: true
+                                minLines: 3
+                                placeholder: App.session.currentUserRole === "employer"
+                                             ? "Announce upcoming work, thank your helpers or share news"
+                                             : "Say when you're free, ask a question or share a tip"
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 32 + Theme.spacingMD
+                            spacing: Theme.spacingMD
+                            Text {
+                                textFormat: Text.PlainText
+                                readonly property int remaining: 1000 - composer.text.length
+                                Layout.fillWidth: true
+                                text: remaining >= 0 ? remaining + " characters left" : (-remaining) + " characters too many"
+                                color: remaining >= 0 ? Theme.textFaint : Theme.danger
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fontXS
+                            }
+                            PrimaryButton {
+                                text: "Post"
+                                enabled: composer.text.trim().length > 0 && composer.text.length <= 1000
+                                onClicked: if (App.posts.createPost(composer.text) > 0) composer.text = ""
+                            }
+                        }
                     }
-                    onDeleteRequested: function(postId) {
-                        root.pendingDeleteId = postId;
-                        deleteDialog.open();
+                }
+
+                SectionHeader {
+                    Layout.topMargin: Theme.spacingXXL
+                    title: "Latest posts"
+                    count: App.feed.count > 0 ? String(App.feed.count) : ""
+                }
+
+                Repeater {
+                    model: App.feed
+                    delegate: PostCard {
+                        required property var model
+
+                        Layout.fillWidth: true
+                        postId: model.id
+                        authorId: model.authorId
+                        authorName: model.authorName
+                        authorRole: model.authorRole
+                        authorColor: model.authorColor
+                        body: model.body
+                        createdAtDisplay: model.createdAtDisplay
+                        likeCount: model.likeCount
+                        likedByMe: model.likedByMe
+                        commentCount: model.commentCount
+                        mine: model.mine
+
+                        onAuthorClicked: function(userId) { root.openProfile(userId) }
+                        onReportRequested: function(kind, targetId, label) { reportDialog.openFor(kind, targetId, label) }
+                        onBlockRequested: function(userId, name) {
+                            root.pendingBlockId = userId;
+                            root.pendingBlockName = name;
+                            blockDialog.open();
+                        }
+                        onDeleteRequested: function(postId) {
+                            root.pendingDeleteId = postId;
+                            deleteDialog.open();
+                        }
+                    }
+                }
+
+                EmptyState {
+                    Layout.fillWidth: true
+                    Layout.topMargin: Theme.spacingMD
+                    visible: App.feed.count === 0
+                    icon: "users"
+                    title: "No posts yet"
+                    body: "Posts from workers and employers show up here. Write the first one above."
+                }
+
+                Item { Layout.preferredHeight: Theme.spacingXXL }
+            }
+
+            // House rules, plain text beside the feed on wide windows.
+            ColumnLayout {
+                visible: root.showAside
+                Layout.preferredWidth: root.asideWidth
+                Layout.maximumWidth: root.asideWidth
+                Layout.alignment: Qt.AlignTop
+                Layout.topMargin: Theme.spacingXL
+                spacing: Theme.spacingMD
+
+                SectionHeader {
+                    title: "About Community"
+                    titleSize: Theme.fontLG
+                }
+
+                Repeater {
+                    model: [
+                        "Everyone signed in to MicroWork can read what you post here.",
+                        "Keep it about work: when you're free, questions, thanks, tips.",
+                        "Don't post phone numbers, addresses or payment details. Use Messages for that.",
+                        "Use the menu on a post to report it or block its author."
+                    ]
+                    delegate: RowLayout {
+                        required property string modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingSM
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.alignment: Qt.AlignTop
+                            Layout.preferredWidth: 16
+                            text: (index + 1)
+                            color: Theme.textFaint
+                            font.family: Theme.headingFamily
+                            font.pixelSize: Theme.fontSM
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            text: modelData
+                            color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSM
+                            lineHeight: Theme.lineHeightBody
+                            wrapMode: Text.Wrap
+                        }
                     }
                 }
             }
-
-            EmptyState {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 260
-                visible: App.feed.count === 0
-                icon: "users"
-                title: "No posts yet"
-                body: "Be the first to say hello to the community."
-            }
-
-            Item { Layout.preferredHeight: Theme.spacingXL }
         }
     }
 

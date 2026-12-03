@@ -3,8 +3,10 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-// One community post. Bind the role values from FeedListModel.
-Card {
+// One community post as a row on the page: author line, body, then like and
+// comment counts as icon buttons. A hairline closes the post; no box.
+// Bind the role values from FeedListModel.
+Item {
     id: root
 
     property int postId: 0
@@ -26,55 +28,78 @@ Card {
 
     property bool showComments: false
 
-    implicitHeight: col.implicitHeight + Theme.spacingLG * 2
+    // Body and comments stay at a readable measure however wide the column is.
+    readonly property int _measure: Math.min(width, 680)
+    readonly property int _indent: 44   // avatar 32 + 12 gap
+
+    implicitHeight: col.implicitHeight + Theme.spacingXL + 1
+    implicitWidth: 480
 
     ColumnLayout {
         id: col
-        width: parent.width
-        spacing: Theme.spacingMD
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.topMargin: Theme.spacingLG
+        spacing: Theme.spacingSM
 
+        // Author line
         RowLayout {
             Layout.fillWidth: true
-            spacing: Theme.spacingSM
+            spacing: Theme.spacingMD
 
-            Item {
-                implicitWidth: authorRow.implicitWidth
-                implicitHeight: authorRow.implicitHeight
-                Row {
-                    id: authorRow
-                    spacing: Theme.spacingSM
-                    Avatar { name: root.authorName; color: root.authorColor || Theme.accent; size: 36 }
-                    Column {
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-                        Text {
-                            textFormat: Text.PlainText
-                            text: root.authorName
-                            color: Theme.text
-                            font.pixelSize: Theme.fontMD
-                            font.bold: true
-                            font.underline: authorArea.containsMouse
-                        }
-                        Text {
-                            textFormat: Text.PlainText
-                            text: (root.authorRole === "employer" ? "Employer" : "Worker") + " · " + root.createdAtDisplay
-                            color: Theme.textMuted
-                            font.pixelSize: Theme.fontXS
-                        }
-                    }
-                }
+            Avatar {
+                name: root.authorName
+                color: root.authorColor || Theme.accent
+                size: 32
                 MouseArea {
-                    id: authorArea
                     anchors.fill: parent
-                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.authorClicked(root.authorId)
                 }
             }
-            Item { Layout.fillWidth: true }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 0
+
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: implicitWidth
+                    text: root.authorName
+                    color: Theme.text
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontMD
+                    font.weight: Font.DemiBold
+                    font.underline: authorArea.containsMouse
+                    elide: Text.ElideRight
+                    MouseArea {
+                        id: authorArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.authorClicked(root.authorId)
+                    }
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    text: (root.authorRole === "employer" ? "Employer" : "Worker") + " · " + root.createdAtDisplay
+                    color: Theme.textFaint
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontXS
+                    elide: Text.ElideRight
+                }
+            }
+
             IconButton {
+                id: moreButton
+                Layout.alignment: Qt.AlignTop
                 icon: "ellipsis"
                 diameter: 32
+                accessibleName: "More actions"
                 onClicked: menu.open()
 
                 Popup {
@@ -86,28 +111,41 @@ Card {
                         color: Theme.surface
                         radius: Theme.radiusMD
                         border.color: Theme.border
+                        Shadow { radius: Theme.radiusMD }
                     }
                     contentItem: Column {
-                        spacing: 2
+                        spacing: 0
                         Repeater {
                             model: root.mine
-                                ? [{ label: "Delete post", action: "delete" }]
-                                : [{ label: "Report post", action: "report" },
-                                   { label: "Block " + root.authorName, action: "block" }]
+                                ? [{ label: "Delete post", action: "delete", icon: "trash-2" }]
+                                : [{ label: "Report post", action: "report", icon: "flag" },
+                                   { label: "Block " + root.authorName, action: "block", icon: "ban" }]
                             delegate: Rectangle {
                                 required property var modelData
-                                width: 200
+                                width: 220
                                 height: 34
                                 radius: Theme.radiusSM
                                 color: itemArea.containsMouse ? Theme.surfaceAlt : "transparent"
-                                Text {
-                                    textFormat: Text.PlainText
+                                Row {
                                     anchors.verticalCenter: parent.verticalCenter
                                     x: Theme.spacingMD
-                                    text: modelData.label
-                                    color: modelData.action === "report" || modelData.action === "delete"
-                                           ? Theme.danger : Theme.text
-                                    font.pixelSize: Theme.fontSM
+                                    spacing: Theme.spacingSM
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: modelData.icon
+                                        size: 14
+                                        color: Theme.danger
+                                    }
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 220 - Theme.spacingMD * 2 - 22
+                                        elide: Text.ElideRight
+                                        text: modelData.label
+                                        color: Theme.danger
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fontSM
+                                    }
                                 }
                                 MouseArea {
                                     id: itemArea
@@ -129,38 +167,79 @@ Card {
         }
 
         Text {
-            Layout.fillWidth: true
+            Layout.preferredWidth: Math.min(root.width - root._indent, 680)
+            Layout.leftMargin: root._indent
             text: root.body
             color: Theme.text
+            font.family: Theme.fontFamily
             font.pixelSize: Theme.fontMD
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
-            lineHeight: 1.15
+            lineHeight: Theme.lineHeightBody
         }
 
+        // Like and comment counts
         RowLayout {
-            spacing: Theme.spacingSM
-            SecondaryButton {
-                text: (root.likedByMe ? "♥ " : "♡ ") + root.likeCount
-                onClicked: App.posts.toggleLike(root.postId)
+            Layout.leftMargin: root._indent - Theme.spacingSM
+            spacing: Theme.spacingLG
+
+            Row {
+                spacing: 0
+                IconButton {
+                    icon: "heart"
+                    iconFilled: root.likedByMe
+                    active: root.likedByMe
+                    accessibleName: root.likedByMe ? "Unlike" : "Like"
+                    onClicked: App.posts.toggleLike(root.postId)
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.likeCount
+                    color: root.likedByMe ? Theme.accentText : Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSM
+                }
             }
-            SecondaryButton {
-                text: "💬 " + root.commentCount + (root.showComments ? " · Hide" : "")
-                onClicked: root.showComments = !root.showComments
+
+            Row {
+                spacing: 0
+                IconButton {
+                    icon: "message-square"
+                    active: root.showComments
+                    accessibleName: root.showComments ? "Hide comments" : "Show comments"
+                    onClicked: root.showComments = !root.showComments
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.commentCount
+                    color: root.showComments ? Theme.accentText : Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSM
+                }
+            }
+
+            TextButton {
+                visible: root.showComments
+                text: "Hide comments"
+                muted: true
+                fontSize: Theme.fontSM
+                onClicked: root.showComments = false
             }
         }
 
-        // Comments load only when opened.
+        // Comments load only when opened. Indented under the post, no box.
         Loader {
             Layout.fillWidth: true
+            Layout.leftMargin: root._indent
+            Layout.maximumWidth: 680
             active: root.showComments
             visible: active
             sourceComponent: ColumnLayout {
-                spacing: Theme.spacingSM
+                spacing: Theme.spacingMD
 
                 CommentsListModel { id: comments; postId: root.postId }
-
-                Divider { Layout.fillWidth: true }
 
                 Repeater {
                     model: comments
@@ -169,42 +248,64 @@ Card {
                         Layout.fillWidth: true
                         spacing: Theme.spacingSM
 
-                        Avatar { name: model.authorName; color: model.authorColor || Theme.accent; size: 28; Layout.alignment: Qt.AlignTop }
+                        Avatar {
+                            name: model.authorName
+                            color: model.authorColor || Theme.accent
+                            size: 24
+                            Layout.alignment: Qt.AlignTop
+                        }
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             spacing: 2
-                            Text {
-                                textFormat: Text.PlainText
-                                text: model.authorName + "  ·  " + model.createdAtDisplay
-                                color: Theme.textMuted
-                                font.pixelSize: Theme.fontXS
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.authorClicked(model.authorId)
+                            Row {
+                                spacing: Theme.spacingSM
+                                Text {
+                                    id: commentAuthor
+                                    textFormat: Text.PlainText
+                                    text: model.authorName
+                                    color: Theme.text
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSM
+                                    font.weight: Font.DemiBold
+                                    font.underline: commentAuthorArea.containsMouse
+                                    MouseArea {
+                                        id: commentAuthorArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.authorClicked(model.authorId)
+                                    }
+                                }
+                                Text {
+                                    textFormat: Text.PlainText
+                                    text: model.createdAtDisplay
+                                    color: Theme.textFaint
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontXS
+                                    anchors.baseline: commentAuthor.baseline
                                 }
                             }
                             Text {
                                 Layout.fillWidth: true
                                 text: model.body
                                 color: Theme.text
+                                font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontSM
+                                lineHeight: Theme.lineHeightBody
                                 wrapMode: Text.Wrap
                                 textFormat: Text.PlainText
                             }
                         }
-                        Text {
-                            textFormat: Text.PlainText
+                        TextButton {
                             Layout.alignment: Qt.AlignTop
                             text: model.mine ? "Delete" : "Report"
-                            color: Theme.textMuted
-                            font.pixelSize: Theme.fontXS
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: model.mine ? App.posts.deleteComment(model.id)
-                                                : root.reportRequested("comment", model.id, "this comment")
-                            }
+                            muted: !model.mine
+                            danger: model.mine
+                            fontSize: Theme.fontXS
+                            implicitHeight: 20
+                            onClicked: model.mine ? App.posts.deleteComment(model.id)
+                                                  : root.reportRequested("comment", model.id, "this comment")
                         }
                     }
                 }
@@ -212,8 +313,9 @@ Card {
                 Text {
                     textFormat: Text.PlainText
                     visible: comments.count === 0
-                    text: "No comments yet. Start the conversation."
+                    text: "No comments yet."
                     color: Theme.textMuted
+                    font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSM
                 }
 
@@ -223,7 +325,10 @@ Card {
                     MwTextField {
                         id: commentInput
                         Layout.fillWidth: true
-                        placeholder: "Write a comment…"
+                        Layout.minimumWidth: 0
+                        implicitWidth: 0
+                        fill: Theme.surface
+                        placeholder: "Write a comment"
                         onAccepted: sendComment()
                         function sendComment() {
                             if (App.posts.addComment(root.postId, text) > 0) text = "";
@@ -231,11 +336,18 @@ Card {
                     }
                     PrimaryButton {
                         text: "Reply"
+                        compact: true
                         enabled: commentInput.text.trim().length > 0
                         onClicked: commentInput.sendComment()
                     }
                 }
             }
         }
+    }
+
+    Divider {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
     }
 }

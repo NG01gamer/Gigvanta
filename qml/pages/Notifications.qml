@@ -47,13 +47,36 @@ Item {
         if (target !== "") root.navigate(target);
     }
 
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: Theme.spacingXL
-        spacing: Theme.spacingLG
+    function iconFor(kind) {
+        switch (kind) {
+        case "application":
+        case "new_application": return "file-text";
+        case "application_status": return "circle-check";
+        case "application_withdrawn": return "x";
+        case "job": return "briefcase";
+        case "review": return "star";
+        case "message": return "message-circle";
+        case "post": return "users";
+        case "comment": return "message-square";
+        case "welcome": return "house";
+        default: return "bell";
+        }
+    }
 
+    ColumnLayout {
+        id: page
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        x: Theme.gutter(root.width)
+        width: Math.min(root.width - Theme.gutter(root.width) * 2, 880)
+        spacing: 0
+
+        // Intro line: unread count and the bulk action.
         RowLayout {
             Layout.fillWidth: true
+            Layout.topMargin: Theme.spacingXL
+            Layout.bottomMargin: Theme.spacingSM
+            Layout.minimumHeight: Theme.controlHeightCompact
             spacing: Theme.spacingMD
             visible: App.notificationsModel.count > 0
 
@@ -61,20 +84,23 @@ Item {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: root.unread === 0
-                      ? "You're all caught up."
-                      : root.unread + (root.unread === 1 ? " unread notification" : " unread notifications")
+                      ? "Nothing unread."
+                      : root.unread + " unread of " + App.notificationsModel.count
                 color: Theme.textMuted
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSM
+                font.pixelSize: Theme.fontMD
                 elide: Text.ElideRight
             }
 
-            SecondaryButton {
+            TextButton {
                 visible: root.unread > 0
-                text: "Mark all as read"
+                text: "Mark all read"
+                icon: "check"
                 onClicked: App.notificationsModel.markAllRead()
             }
         }
+
+        Divider { Layout.fillWidth: true; visible: list.visible }
 
         ListView {
             id: list
@@ -82,12 +108,11 @@ Item {
             Layout.fillHeight: true
             visible: count > 0
             clip: true
-            spacing: Theme.spacingSM
             boundsBehavior: Flickable.StopAtBounds
             model: App.notificationsModel
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-            delegate: Rectangle {
+            delegate: Item {
                 id: row
                 readonly property int notificationId: model.id
                 readonly property string kind: model.kind
@@ -101,62 +126,57 @@ Item {
 
                 width: ListView.view.width
                 implicitHeight: content.implicitHeight + Theme.spacingLG * 2
-                radius: Theme.radiusLG
-                color: rowHover.hovered ? Theme.surfaceAlt : Theme.surface
-                border.width: 1
-                border.color: row.read ? Theme.border
-                                       : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
+                height: implicitHeight
 
-                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                Accessible.role: Accessible.Button
+                Accessible.name: (row.read ? "" : "Unread: ") + row.title
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: rowHover.hovered ? Theme.surfaceAlt : "transparent"
+                }
+
+                // Unread: 6px accent dot in the left margin.
+                Rectangle {
+                    visible: !row.read
+                    x: Theme.spacingSM
+                    y: Theme.spacingLG + 7
+                    width: 6; height: 6; radius: 3
+                    color: Theme.accent
+                }
 
                 RowLayout {
                     id: content
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.leftMargin: Theme.spacingLG
-                    anchors.rightMargin: Theme.spacingLG
+                    anchors.top: parent.top
+                    anchors.topMargin: Theme.spacingLG
+                    anchors.leftMargin: Theme.spacingXL
+                    anchors.rightMargin: Theme.spacingSM
                     spacing: Theme.spacingMD
 
-                    // Unread dot; keeps its space when read so rows line up.
-                    Item {
-                        Layout.preferredWidth: 10
-                        Layout.preferredHeight: 10
+                    Icon {
                         Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: 5
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 5
-                            color: Theme.accent
-                            visible: !row.read
-                        }
+                        Layout.topMargin: 2
+                        name: root.iconFor(row.kind)
+                        size: 16
+                        color: row.read ? Theme.textFaint : Theme.textMuted
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         spacing: 2
 
-                        RowLayout {
+                        Text {
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true
-                            spacing: Theme.spacingMD
-
-                            Text {
-                                textFormat: Text.PlainText
-                                Layout.fillWidth: true
-                                text: row.title
-                                color: Theme.text
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fontMD
-                                font.bold: !row.read
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                textFormat: Text.PlainText
-                                text: row.createdAtDisplay
-                                color: Theme.textMuted
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fontXS
-                            }
+                            text: row.title
+                            color: Theme.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontMD
+                            font.bold: !row.read
+                            elide: Text.ElideRight
                         }
 
                         Text {
@@ -167,6 +187,7 @@ Item {
                             color: Theme.textMuted
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSM
+                            lineHeight: Theme.lineHeightBody
                             wrapMode: Text.Wrap
                             maximumLineCount: 3
                             elide: Text.ElideRight
@@ -175,12 +196,34 @@ Item {
 
                     Text {
                         textFormat: Text.PlainText
-                        visible: row.linked
-                        text: "›"
-                        color: Theme.textMuted
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 1
+                        text: row.createdAtDisplay
+                        color: Theme.textFaint
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontXL
+                        font.pixelSize: Theme.fontXS
+                        horizontalAlignment: Text.AlignRight
                     }
+
+                    // Keeps its space when there is nowhere to go so times line up.
+                    Item {
+                        Layout.alignment: Qt.AlignTop
+                        Layout.preferredWidth: 16
+                        Layout.preferredHeight: 18
+                        Icon {
+                            anchors.centerIn: parent
+                            visible: row.linked
+                            name: "chevron-right"
+                            size: 16
+                            color: Theme.textFaint
+                        }
+                    }
+                }
+
+                Divider {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
                 }
 
                 HoverHandler {
@@ -193,11 +236,16 @@ Item {
 
         EmptyState {
             Layout.fillWidth: true
-            Layout.fillHeight: true
+            Layout.topMargin: Theme.spacingXL
             visible: App.notificationsModel.count === 0
             icon: "bell"
             title: "No notifications yet"
-            body: "When someone applies, replies or reviews your work, you'll see it here."
+            body: "When someone applies, replies or reviews your work, it shows up here."
+        }
+
+        Item {
+            Layout.fillHeight: true
+            visible: App.notificationsModel.count === 0
         }
     }
 }

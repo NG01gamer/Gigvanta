@@ -30,7 +30,9 @@ MwDialog {
     }
 
     title: "Report " + subject
-    body: "Reports are stored with your account. A job reported by three different people is hidden until it has been reviewed."
+    body: targetKind === "job"
+          ? "Reports are stored with your account. A job reported by three different people is hidden until it has been reviewed."
+          : "Reports are stored with your account."
     confirmText: "Send report"
     danger: true
     confirmEnabled: reasonIndex >= 0
@@ -51,27 +53,37 @@ MwDialog {
             onClicked: dialog.reasonIndex = index
             text: modelData
             padding: 2
+            topPadding: 6
+            bottomPadding: 6
+            hoverEnabled: true
+            background: Rectangle {
+                radius: Theme.radiusSM
+                color: option.hovered ? Theme.surfaceAlt : "transparent"
+            }
 
             indicator: Rectangle {
                 x: option.leftPadding
                 y: (option.height - height) / 2
-                width: 18; height: 18; radius: 9
+                width: 16; height: 16; radius: 8
                 color: "transparent"
-                border.width: 2
-                border.color: option.checked ? Theme.danger : Theme.border
+                border.width: option.checked ? 2 : 1
+                border.color: option.checked ? Theme.accent : Theme.borderStrong
                 Rectangle {
                     anchors.centerIn: parent
-                    width: 8; height: 8; radius: 4
-                    color: Theme.danger
+                    width: 6; height: 6; radius: 3
+                    color: Theme.accent
                     visible: option.checked
                 }
             }
+            FocusRing { target: option; show: option.visualFocus; radius: Theme.radiusSM }
             contentItem: Text {
                 textFormat: Text.PlainText
                 leftPadding: option.indicator.width + Theme.spacingSM
                 text: option.text
                 color: Theme.text
+                font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontMD
+                font.weight: option.checked ? Font.Medium : Font.Normal
                 verticalAlignment: Text.AlignVCenter
                 wrapMode: Text.WordWrap
             }
