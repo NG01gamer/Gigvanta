@@ -36,14 +36,14 @@ Item {
     readonly property int _completed: profile.completedJobs || 0
     readonly property int _reviews: profile.reviewCount || 0
     readonly property var tabs: isEmployer
-        ? [{ key: 1, label: "Open jobs", count: profile.openJobs || 0 },
-           { key: 2, label: "Reviews", count: _reviews },
-           { key: 3, label: "Posts", count: profile.postCount || 0 }]
-        : [{ key: 2, label: "Reviews", count: _reviews },
-           { key: 3, label: "Posts", count: profile.postCount || 0 }]
+        ? [{ value: 1, label: "Open jobs", count: profile.openJobs || 0 },
+           { value: 2, label: "Reviews", count: _reviews },
+           { value: 3, label: "Posts", count: profile.postCount || 0 }]
+        : [{ value: 2, label: "Reviews", count: _reviews },
+           { value: 3, label: "Posts", count: profile.postCount || 0 }]
     readonly property int currentTab: {
-        for (let i = 0; i < tabs.length; ++i) if (tabs[i].key === tab) return tab;
-        return tabs[0].key;
+        for (let i = 0; i < tabs.length; ++i) if (tabs[i].value === tab) return tab;
+        return tabs[0].value;
     }
     readonly property var skillList: String(profile.skills || "").split(",")
         .map(function(s) { return s.trim(); }).filter(function(s) { return s.length > 0; })
@@ -370,65 +370,12 @@ Item {
 
                 Divider { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom }
 
-                Row {
+                UnderlineTabs {
                     id: tabRow
-                    spacing: Theme.spacingXL
-                    Repeater {
-                        model: root.tabs
-                        delegate: Item {
-                            id: tabItem
-                            required property var modelData
-                            readonly property bool current: root.currentTab === modelData.key
-                            implicitWidth: tabLabel.implicitWidth
-                            implicitHeight: 40
-                            width: implicitWidth
-                            height: implicitHeight
-
-                            activeFocusOnTab: true
-                            Accessible.role: Accessible.PageTab
-                            Accessible.name: modelData.label + ", " + modelData.count
-                            Accessible.checked: current
-                            Keys.onReturnPressed: root.tab = modelData.key
-                            Keys.onSpacePressed: root.tab = modelData.key
-                            FocusRing { target: tabItem }
-
-                            RowLayout {
-                                id: tabLabel
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: Theme.spacingSM
-                                Text {
-                                    textFormat: Text.PlainText
-                                    Layout.alignment: Qt.AlignBaseline
-                                    text: tabItem.modelData.label
-                                    color: tabItem.current ? Theme.accentText : Theme.text
-                                    font.pixelSize: Theme.fontLG
-                                    font.weight: tabItem.current ? Font.DemiBold : Font.Normal
-                                    font.family: Theme.fontFamily
-                                }
-                                Text {
-                                    textFormat: Text.PlainText
-                                    Layout.alignment: Qt.AlignBaseline
-                                    text: String(tabItem.modelData.count)
-                                    color: Theme.textFaint
-                                    font.pixelSize: Theme.fontMD
-                                    font.family: Theme.fontFamily
-                                }
-                            }
-                            Rectangle {
-                                visible: tabItem.current
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.bottom: parent.bottom
-                                height: 2
-                                color: Theme.accent
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.tab = tabItem.modelData.key
-                            }
-                        }
-                    }
+                    width: parent.width
+                    model: root.tabs
+                    current: root.currentTab
+                    onSelected: function (value) { root.tab = value; }
                 }
             }
 

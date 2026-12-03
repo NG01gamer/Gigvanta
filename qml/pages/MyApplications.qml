@@ -96,62 +96,14 @@ Item {
             spacing: 0
 
             // ----- Status filter: plain text tabs, current one underlined -----
-            Flow {
+            UnderlineTabs {
                 id: tabsRow
                 Layout.fillWidth: true
-                spacing: Theme.spacingXL
-
-                Repeater {
-                    model: root._tabs
-                    delegate: Item {
-                        id: tab
-                        required property var modelData
-                        readonly property bool current: root.currentFilter === modelData.value
-                        implicitWidth: tabLabel.implicitWidth
-                        implicitHeight: Theme.controlHeight
-                        width: implicitWidth
-                        height: implicitHeight
-
-                        activeFocusOnTab: true
-                        Accessible.role: Accessible.PageTab
-                        Accessible.name: modelData.label
-                        Accessible.selected: current
-                        Keys.onReturnPressed: select()
-                        Keys.onEnterPressed: select()
-                        Keys.onSpacePressed: select()
-                        function select() {
-                            root.currentFilter = modelData.value;
-                            App.myApplications.statusFilter = modelData.value;
-                        }
-
-                        Text {
-                            id: tabLabel
-                            textFormat: Text.PlainText
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: tab.modelData.label
-                            color: tab.current ? Theme.accentText
-                                 : tabMouse.containsMouse ? Theme.text : Theme.textMuted
-                            font.pixelSize: Theme.fontMD
-                            font.weight: tab.current ? Font.DemiBold : Font.Medium
-                            font.family: Theme.fontFamily
-                        }
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            height: 2
-                            color: Theme.accent
-                            visible: tab.current
-                        }
-                        FocusRing { target: tab; radius: Theme.radiusSM }
-                        MouseArea {
-                            id: tabMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: tab.select()
-                        }
-                    }
+                model: root._tabs
+                current: root.currentFilter
+                onSelected: function (value) {
+                    root.currentFilter = value;
+                    App.myApplications.statusFilter = value;
                 }
             }
             Divider { Layout.fillWidth: true }
