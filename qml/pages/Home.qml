@@ -75,6 +75,17 @@ Item {
         return c;
     }
 
+    // Posted jobs still open (not closed or drafts).
+    function _activeJobs() {
+        var n = App.myPostedJobs.count;
+        var c = 0;
+        for (var i = 0; i < n; ++i) {
+            var j = App.myPostedJobs.get(i);
+            if (j && String(j.status) === "open") c += 1;
+        }
+        return c;
+    }
+
     function _formatCzk(amount) {
         return Math.round(amount).toLocaleString(Qt.locale(), "f", 0) + " Kč";
     }
@@ -255,7 +266,8 @@ Item {
                     Text {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        text: "Hi, " + root.userName
+                        // First name for people; organisations keep their full name.
+                        text: "Hi, " + (root.isWorker ? root.userName.split(" ")[0] : root.userName)
                         color: Theme.text
                         font.pixelSize: Theme.fontXXL
                         font.weight: Font.Bold
@@ -322,8 +334,8 @@ Item {
                 StatCard {
                     width: implicitWidth + 6   // variable-font metrics round down
                     visible: root.isEmployer
-                    title: "jobs posted"
-                    value: (root._jobsTick, String(App.myPostedJobs.count))
+                    title: "active jobs"
+                    value: (root._jobsTick, String(root._activeJobs()))
                 }
                 StatCard {
                     width: implicitWidth + 6   // variable-font metrics round down
@@ -664,8 +676,9 @@ Item {
                     Layout.maximumWidth: root.wide ? root.asideWidth : Math.min(root.contentWidth, 520)
                     spacing: 0
 
-                    // ---- Categories ----
+                    // ---- Categories (workers only; employers get Payments) ----
                     SectionHeader {
+                        visible: root.isWorker
                         title: "Categories"
                         count: "open jobs"
                     }
@@ -673,7 +686,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.topMargin: Theme.spacingSM
                         spacing: 0
-                        visible: App.categories.count > 0
+                        visible: root.isWorker && App.categories.count > 0
 
                         Repeater {
                             model: App.categories
@@ -731,14 +744,14 @@ Item {
                     EmptyState {
                         Layout.fillWidth: true
                         Layout.topMargin: Theme.spacingXL
-                        visible: App.categories.count === 0
+                        visible: root.isWorker && App.categories.count === 0
                         title: "No categories yet"
                         body: "Categories appear once the catalogue is loaded."
                         icon: "briefcase"
                     }
 
                     // ---- Earnings / payments ----
-                    Item { implicitHeight: Theme.spacing3XL }
+                    Item { visible: root.isWorker; implicitHeight: Theme.spacing3XL }
                     SectionHeader {
                         title: root.isWorker ? "Earnings" : "Payments"
                     }
