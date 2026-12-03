@@ -38,19 +38,22 @@ Item {
                 height: barsRow.height
 
                 readonly property real _value: root.values[index] !== undefined ? root.values[index] : 0
-                readonly property real _avail: height - Theme.spacingLG
+                // Room above the tallest bar for its value.
+                readonly property real _avail: height - Theme.spacingLG - Theme.spacingSM
 
+                // Each day's count, shown above its bar (empty days show none).
                 Text {
                     textFormat: Text.PlainText
-                    id: tooltip
+                    id: valueLabel
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: bar.top
                     anchors.bottomMargin: Theme.spacingXS
                     text: Math.round(barItem._value)
                     color: Theme.text
                     font.pixelSize: Theme.fontXS
+                    font.bold: true
                     font.family: Theme.fontFamily
-                    visible: hover.hovered
+                    visible: barItem._value > 0
                 }
 
                 Rectangle {
