@@ -1,0 +1,89 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import MicroWork
+
+Item {
+    id: root
+
+    property alias text: area.text
+    property string placeholder: ""
+    property string labelText: ""
+    property string errorText: ""
+    property int minLines: 4
+    property int maxLines: 10
+    property alias area: area
+
+    signal editingFinished()
+
+    implicitHeight: col.implicitHeight
+    implicitWidth: 320
+
+    ColumnLayout {
+        id: col
+        anchors.left: parent.left
+        anchors.right: parent.right
+        spacing: Theme.spacingXS
+
+        Text {
+            visible: root.labelText.length > 0
+            text: root.labelText
+            color: Theme.textMuted
+            font.pixelSize: Theme.fontSM
+            font.family: Qt.application.font.family
+            Layout.fillWidth: true
+        }
+
+        Rectangle {
+            id: fieldBg
+            Layout.fillWidth: true
+            radius: Theme.radiusMD
+            color: Theme.surface
+            border.width: 1
+            border.color: {
+                if (root.errorText.length > 0) return Theme.danger
+                if (area.activeFocus) return Theme.accent
+                return Theme.border
+            }
+
+            Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+
+            // Height clamps between minLines and maxLines
+            property real lineHeight: area.font.pixelSize * 1.4
+            implicitHeight: Math.min(
+                Math.max(area.contentHeight, lineHeight * root.minLines),
+                lineHeight * root.maxLines
+            ) + Theme.spacingMD * 2
+
+            ScrollView {
+                id: scroll
+                anchors.fill: parent
+                anchors.margins: Theme.spacingSM
+                clip: true
+
+                TextArea {
+                    id: area
+                    placeholderText: root.placeholder
+                    placeholderTextColor: Theme.textMuted
+                    color: Theme.text
+                    font.pixelSize: Theme.fontMD
+                    font.family: Qt.application.font.family
+                    selectByMouse: true
+                    wrapMode: TextEdit.Wrap
+                    background: Item {}
+                    onEditingFinished: root.editingFinished()
+                }
+            }
+        }
+
+        Text {
+            visible: root.errorText.length > 0
+            text: root.errorText
+            color: Theme.danger
+            font.pixelSize: Theme.fontXS
+            font.family: Qt.application.font.family
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+        }
+    }
+}

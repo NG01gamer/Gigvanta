@@ -1,0 +1,58 @@
+#pragma once
+
+#include <QObject>
+#include <QSettings>
+#include <QtQml/qqmlregistration.h>
+
+namespace mw {
+
+// Thin wrapper over QSettings, exposed to QML via AppContext.settings. Stores
+// theme preference, prohibited-category toggles, and the configurable
+// minimum-age limit for job visibility.
+class Settings : public QObject
+{
+    Q_OBJECT
+    QML_UNCREATABLE("Reached via AppContext.settings")
+    QML_NAMED_ELEMENT(MwSettings)
+
+    Q_PROPERTY(bool    dark              READ dark              WRITE setDark              NOTIFY darkChanged)
+    Q_PROPERTY(int     minAgeAllowed     READ minAgeAllowed     WRITE setMinAgeAllowed     NOTIFY minAgeAllowedChanged)
+    Q_PROPERTY(QStringList prohibitedCategories
+                                         READ prohibitedCategories
+                                         WRITE setProhibitedCategories
+                                         NOTIFY prohibitedCategoriesChanged)
+    Q_PROPERTY(bool    privateProfile    READ privateProfile    WRITE setPrivateProfile    NOTIFY privateProfileChanged)
+    Q_PROPERTY(QString lastEmail         READ lastEmail         WRITE setLastEmail         NOTIFY lastEmailChanged)
+
+public:
+    explicit Settings(QObject* parent = nullptr);
+
+    bool dark() const;
+    void setDark(bool v);
+
+    int minAgeAllowed() const;
+    void setMinAgeAllowed(int v);
+
+    QStringList prohibitedCategories() const;
+    void setProhibitedCategories(const QStringList& v);
+
+    bool privateProfile() const;
+    void setPrivateProfile(bool v);
+
+    QString lastEmail() const;
+    void setLastEmail(const QString& v);
+
+    Q_INVOKABLE void resetToDefaults();
+
+signals:
+    void darkChanged();
+    void minAgeAllowedChanged();
+    void prohibitedCategoriesChanged();
+    void privateProfileChanged();
+    void lastEmailChanged();
+
+private:
+    QSettings m_s;
+};
+
+} // namespace mw

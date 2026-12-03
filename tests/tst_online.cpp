@@ -1,0 +1,239 @@
+// Online accounts end to end, against a running Supabase stack:
+//   supabase/dev/stack.sh up && eval "$(supabase/dev/stack.sh env)"
+//   MW_SUPABASE_URL=$SUPABASE_URL MW_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY ./tst_online
+// Two accounts take turns on this "device", each with its own local copy,
+// exactly as two people on two computers would. Skipped without a server.
+
+#include <QDate>
+#include <QDir>
+#include <QSignalSpy>
+#include <QSqlQuery>
+#include <QStandardPaths>
+#include <QtTest>
+
+#include "core/AppContext.h"
+#include "db/Database.h"
+
+using namespace mw;
+
+class TestOnline : public QObject
+{
+    Q_OBJECT
+
+    AppContext* app = nullptr;
+    QString employerEmail, workerEmail;
+    const QString password = "correct horse battery";
+    QString jobTitle, adultJobTitle;
+
+    bool waitUntil(const std::function<bool()>& cond, int ms = 20000)
+    {
+        QElapsedTimer t;
+        t.start();
+        while (!cond() && t.elapsed() < ms) QTest::qWait(50);
+        return cond();
+    }
+    bool waitForAccount() { return waitUntil([this] { return !app->online()->working() && app->session()->loggedIn(); }); }
+    bool sync()
+    {
+        QSignalSpy done(app->online()->engine(), &SyncEngine::synced);
+        app->online()->syncNow();
+        return done.wait(20000);
+    }
+    void signIn(const QString& email)
+    {
+        app->online()->signOut();
+        app->online()->signIn(email, password);
+        QVERIFY(waitForAccount());
+        QCOMPARE(app->online()->email(), email);
+    }
+    QString remoteId(const QString& table, int id)
+    {
+        QSqlQuery q = Database::prepared(QStringLiteral("SELECT remote_id FROM %1 WHERE id = :id").arg(table));
+        q.bindValue(":id", id);
+        return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+    }
+    int jobIdByTitle(const QString& title)
+    {
+        QSqlQuery q = Database::prepared("SELECT id FROM jobs WHERE title = :t");
+        q.bindValue(":t", title);
+        return (q.exec() && q.next()) ? q.value(0).toInt() : 0;
+    }
+    QStringList titles(JobsListModel* m)
+    {
+        m->refresh();
+        QStringList out;
+        for (int i = 0; i < m->rowCount(); ++i) out << m->get(i).value("title").toString();
+        return out;
+    }
+    int userIdByRemote(const QString& rid)
+    {
+        QSqlQuery q = Database::prepared("SELECT id FROM users WHERE remote_id = :r");
+        q.bindValue(":r", rid);
+        return (q.exec() && q.next()) ? q.value(0).toInt() : 0;
+    }
+
+private slots:
+    void initTestCase()
+    {
+        if (qEnvironmentVariableIsEmpty("MW_SUPABASE_URL"))
+            QSKIP("Set MW_SUPABASE_URL and MW_SUPABASE_ANON_KEY to run the online tests");
+        QCoreApplication::setOrganizationName("MicroWorkTest");
+        QCoreApplication::setApplicationName("MicroWorkOnlineTest");
+        QStandardPaths::setTestModeEnabled(true);
+        QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).removeRecursively();
+        QVERIFY(Database::instance().open());
+        app = AppContext::instance();
+        QVERIFY(app->online()->available());
+
+        const QString run = QString::number(QDateTime::currentMSecsSinceEpoch());
+        employerEmail = "employer." + run + "@example.com";
+        workerEmail = "worker." + run + "@example.com";
+        jobTitle = "Online test job " + run;
+        adultJobTitle = "Evening bar help " + run;
+    }
+
+    void cleanupTestCase()
+    {
+        if (app) app->online()->signOut();
+    }
+
+    void rejectsUnderageWorkersLocally()
+    {
+        QSignalSpy failed(app->online(), &OnlineService::accountCreationFailed);
+        app->online()->createAccount("Kid", "kid@example.com", password, "worker", QDate::currentDate().year() - 13);
+        QCOMPARE(failed.count(), 1);
+    }
+
+    void employerSignsUpAndPosts()
+    {
+        app->online()->createAccount("Online Café", employerEmail, password, "employer", 0);
+        QVERIFY(waitForAccount());
+        QVERIFY(app->online()->active());
+        QCOMPARE(app->session()->currentUserRole(), QStringLiteral("employer"));
+        QVERIFY(Database::instance().fileName().startsWith("online-"));
+
+        const QVariantMap fields{ { "description", "Help in the café" }, { "category", "Retail assistance" },
+                                  { "location", "Praha 2" }, { "paymentType", "hourly" }, { "payment", 220 },
+                                  { "duration", "4 h" } };
+        QVariantMap job = fields; job.insert("title", jobTitle);
+        QVariantMap adult = fields; adult.insert("title", adultJobTitle); adult.insert("minAge", 18);
+        const int id = app->jobs()->createJob(job);
+        const int adultId = app->jobs()->createJob(adult);
+        QVERIFY(id > 0 && adultId > 0);
+        QVERIFY(sync());
+        QVERIFY(!remoteId("jobs", id).isEmpty());
+        QVERIFY(!remoteId("jobs", adultId).isEmpty());
+    }
+
+    void workerSeesJobsAndApplies()
+    {
+        app->online()->signOut();
+        QVERIFY(!app->session()->loggedIn());
+        QCOMPARE(Database::instance().fileName(), QStringLiteral("microwork.db"));
+
+        app->online()->createAccount("Ema Testová", workerEmail, password, "worker", QDate::currentDate().year() - 17);
+        QVERIFY(waitForAccount());
+        QCOMPARE(app->session()->currentUserRole(), QStringLiteral("worker"));
+
+        const QStringList visible = titles(app->allJobs());
+        QVERIFY2(visible.contains(jobTitle), "the employer's job reached the worker");
+        // The employer's real name (not a placeholder) is what others see.
+        QCOMPARE(app->jobs()->jobById(jobIdByTitle(jobTitle)).value("employerName").toString(),
+                 QStringLiteral("Online Café"));
+        QVERIFY2(!visible.contains(adultJobTitle), "the server hides 18+ jobs from a 16-year-old");
+
+        QSignalSpy created(app->applications(), &ApplicationsService::applicationCreated);
+        app->applications()->apply(jobIdByTitle(jobTitle), "I can help on weekends");
+        QCOMPARE(created.count(), 1);
+        QVERIFY(sync());
+        QVERIFY(!remoteId("applications", created.first().first().toInt()).isEmpty());
+
+        QVERIFY(app->auth()->updateProfile({ { "bio", "Student in Praha 2" }, { "skills", "coffee, english" } }));
+        QVERIFY(app->posts()->createPost("Hello from the online test!") > 0);
+        QVERIFY(sync());
+    }
+
+    void employerAcceptsAndMessages()
+    {
+        signIn(employerEmail);
+        app->receivedApps()->refresh();
+        QCOMPARE(app->receivedApps()->rowCount(), 1);
+        const QVariantMap application = app->receivedApps()->get(0);
+        QCOMPARE(application.value("workerName").toString(), QStringLiteral("Ema Testová"));
+
+        app->applications()->acceptApplication(application.value("id").toInt());
+        const int workerId = application.value("workerId").toInt();
+        const int conv = app->messaging()->openConversation(workerId, application.value("jobId").toInt());
+        QVERIFY(conv > 0);
+        app->messaging()->sendMessage(conv, "Welcome aboard! See you on Saturday.");
+        QVERIFY(sync());
+
+        // The worker's profile edit and post arrived too.
+        QCOMPARE(app->profiles()->publicProfile(workerId).value("bio").toString(), QStringLiteral("Student in Praha 2"));
+        app->feed()->refresh();
+        bool sawPost = false;
+        for (int i = 0; i < app->feed()->rowCount(); ++i) {
+            if (app->feed()->get(i).value("body").toString() == "Hello from the online test!") {
+                sawPost = true;
+                QVERIFY(app->posts()->toggleLike(app->feed()->get(i).value("id").toInt()));
+            }
+        }
+        QVERIFY(sawPost);
+        QVERIFY(sync());
+    }
+
+    void workerSeesAcceptanceMessageAndNotifications()
+    {
+        signIn(workerEmail);
+        app->myApplications()->refresh();
+        QCOMPARE(app->myApplications()->rowCount(), 1);
+        QCOMPARE(app->myApplications()->get(0).value("status").toString(), QStringLiteral("accepted"));
+
+        app->conversations()->refresh();
+        QCOMPARE(app->conversations()->rowCount(), 1);
+        QCOMPARE(app->conversations()->get(0).value("lastMessage").toString(),
+                 QStringLiteral("Welcome aboard! See you on Saturday."));
+
+        app->notificationsModel()->refresh();
+        QVERIFY2(app->notificationsModel()->rowCount() >= 2, "server triggers notified the worker");
+
+        app->feed()->refresh();
+        for (int i = 0; i < app->feed()->rowCount(); ++i)
+            if (app->feed()->get(i).value("mine").toBool())
+                QCOMPARE(app->feed()->get(i).value("likeCount").toInt(), 1);
+    }
+
+    void blockingIsEnforcedByTheServer()
+    {
+        // The worker blocks the employer; the employer's next message is refused
+        // by the server and rolled back on the employer's device.
+        app->conversations()->refresh();
+        const int employerId = app->conversations()->get(0).value("otherUserId").toInt();
+        QVERIFY(app->safety()->block(employerId));
+        QVERIFY(sync());
+
+        signIn(employerEmail);
+        // Block lists are private to the blocker, so the employer's copy can't
+        // know; the server refuses the message and the app undoes it.
+        QSqlQuery b("SELECT COUNT(*) FROM blocked_users", Database::db());
+        QVERIFY(b.next() && b.value(0).toInt() == 0);
+        QSqlQuery c("SELECT id FROM conversations", Database::db());
+        QVERIFY(c.next());
+        const int conv = c.value(0).toInt();
+        auto messageCount = [conv] {
+            QSqlQuery m(QString("SELECT COUNT(*) FROM messages WHERE conversation_id = %1").arg(conv), Database::db());
+            return m.next() ? m.value(0).toInt() : -1;
+        };
+        const int before = messageCount();
+        app->messaging()->sendMessage(conv, "Are you still coming?");
+        QCOMPARE(messageCount(), before + 1);            // shown straight away…
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);                   // …refused by the server…
+        QCOMPARE(rejected.first().first().toString(), QStringLiteral("Your message couldn't be delivered."));
+        QCOMPARE(messageCount(), before);                // …and removed again.
+    }
+};
+
+QTEST_MAIN(TestOnline)
+#include "tst_online.moc"

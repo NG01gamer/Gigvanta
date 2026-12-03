@@ -1,0 +1,926 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MicroWork</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="MicroWork is a free desktop app that connects young people in Prague with tutoring, pet sitting, event help and freelance gigs. Download for Windows or macOS.">
+<!-- GitHub repository that hosts the releases, as "owner/repo". Leave empty on
+     GitHub Pages: it is worked out from the site's address automatically. -->
+<meta name="microwork:repo" content="">
+<!-- Online data (Supabase). The anon key is public by design; row-level
+     security on the server decides what it can read. Filled in by the Pages
+     workflow from the repository variables SUPABASE_URL / SUPABASE_ANON_KEY.
+     Empty = the page works without live jobs and share pages. -->
+<meta name="microwork:supabase-url" content="">
+<meta name="microwork:supabase-anon-key" content="">
+<link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<meta property="og:title" content="MicroWork — small jobs in Prague">
+<meta property="og:description" content="Find tutoring, pet sitting and event work near you. Free desktop app for Windows and macOS.">
+<meta property="og:image" content="img/find.webp">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one 1160px column; a left-weighted hero over a framed app window,
+   then alternating full-bleed bands. Dark-first, mirroring the app's palette. */
+:root {
+  --bg: #0B0F1C;          /* midnight navy, the app's background */
+  --surface: #131A2C;
+  --surface-2: #1A2238;
+  --line: #283150;
+  --fg: #F3F5FA;
+  --muted: #8892B5;
+  --accent: #7955F5;      /* MicroWork purple */
+  --accent-ink: #FFFFFF;
+  --accent-soft: #241C47;
+  --accent-text: #A893FF; /* purple that stays legible on navy */
+  --demo: #F5A623;
+  --ok: #2FBF71;
+
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Instrument Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+
+  --step--1: 0.875rem;
+  --step-0: 1rem;
+  --step-1: 1.1875rem;
+  --step-2: 1.5rem;
+  --step-3: clamp(1.75rem, 1.2rem + 2vw, 2.5rem);
+  --step-4: clamp(2.5rem, 1.4rem + 4.6vw, 4.75rem);
+
+  --radius: 14px;
+  --gutter-l: max(16px, env(safe-area-inset-left, 0px));
+  --gutter-r: max(16px, env(safe-area-inset-right, 0px));
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #F7F8FB; --surface: #FFFFFF; --surface-2: #EEF0F7; --line: #E1E5EE;
+    --fg: #0B0F1C; --muted: #5A6487; --accent: #7955F5; --accent-ink: #FFFFFF;
+    --accent-soft: #EDE7FF; --accent-text: #5B3BD9; --demo: #B77608; --ok: #1F9458;
+    color-scheme: light;
+  }
+  :root:not([data-theme="dark"]) .only-dark { display: none; }
+  :root:not([data-theme="dark"]) .only-light { display: block; }
+}
+:root[data-theme="light"] {
+  --bg: #F7F8FB; --surface: #FFFFFF; --surface-2: #EEF0F7; --line: #E1E5EE;
+  --fg: #0B0F1C; --muted: #5A6487; --accent: #7955F5; --accent-ink: #FFFFFF;
+  --accent-soft: #EDE7FF; --accent-text: #5B3BD9; --demo: #B77608; --ok: #1F9458;
+  color-scheme: light;
+}
+:root[data-theme="light"] .only-dark { display: none; }
+:root[data-theme="light"] .only-light { display: block; }
+.only-light { display: none; }
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 var(--step-0)/1.6 var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px);
+  z-index: 10; background: var(--bg);
+}
+img { max-width: 100%; display: block; }
+a { color: var(--accent-text); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px;
+}
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.08; margin: 0; text-wrap: balance; letter-spacing: -0.02em; }
+p { margin: 0; }
+.wrap {
+  max-width: 1160px; margin: 0 auto;
+  padding-left: var(--gutter-l); padding-right: var(--gutter-r);
+}
+.eyebrow {
+  font: 500 var(--step--1)/1.4 var(--font-mono);
+  color: var(--accent-text); text-transform: uppercase; letter-spacing: 0.08em;
+}
+.lede { color: var(--muted); font-size: var(--step-1); max-width: 60ch; }
+.mono { font-family: var(--font-mono); font-size: 0.92em; }
+
+/* Header ---------------------------------------------------------------- */
+.site-header {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+.site-header .wrap { display: flex; align-items: center; gap: 24px; padding-block: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none; font: 700 1.125rem var(--font-display); }
+.brand img { width: 30px; height: 30px; }
+.site-nav { display: flex; gap: 22px; margin-left: auto; }
+.site-nav a { color: var(--muted); text-decoration: none; font-weight: 500; }
+.site-nav a:hover { color: var(--fg); }
+@media (max-width: 760px) { .site-nav { display: none; } .site-header .btn { margin-left: auto; } }
+
+/* Buttons ---------------------------------------------------------------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 44px; padding: 0 18px; border-radius: 10px;
+  font: 600 var(--step-0)/1 var(--font-body); text-decoration: none; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+  transition: background .15s ease, border-color .15s ease, transform .15s ease;
+}
+.btn:hover { border-color: var(--muted); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn-primary:hover { background: color-mix(in srgb, var(--accent) 86%, white); border-color: transparent; }
+.btn-lg { min-height: 56px; padding: 0 26px; font-size: var(--step-1); border-radius: 12px; }
+.btn svg { width: 20px; height: 20px; flex: none; }
+
+/* Hero ------------------------------------------------------------------- */
+.hero { padding-block: 72px 40px; }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 56px; align-items: center; }
+.hero h1 { font-size: var(--step-4); font-weight: 800; margin-block: 14px 20px; }
+.hero h1 em { font-style: normal; color: var(--accent-text); }
+.cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; align-items: center; }
+.cta-meta { margin-top: 12px; color: var(--muted); font-size: var(--step--1); }
+.cta-meta .mono { color: var(--fg); }
+.alt-downloads { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: var(--step--1); }
+.alt-downloads a { font-weight: 600; }
+
+.window {
+  border-radius: 16px; overflow: hidden; border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 40px 80px -30px rgb(0 0 0 / .55), 0 0 0 1px rgb(121 85 245 / .08);
+}
+.window-bar { display: flex; align-items: center; gap: 7px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+.window-bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); display: block; }
+.window-bar span { margin-left: 10px; font: 500 12px var(--font-mono); color: var(--muted); }
+.window img { width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; }
+@media (max-width: 920px) {
+  .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+  .hero { padding-block: 44px 24px; }
+}
+
+/* Listing strip ---------------------------------------------------------- */
+.ticker { border-block: 1px solid var(--line); background: var(--surface); overflow: hidden; margin-top: 56px; }
+.ticker-track { display: flex; gap: 12px; width: max-content; padding-block: 16px; animation: ticker 70s linear infinite; }
+.ticker:hover .ticker-track { animation-play-state: paused; }
+@keyframes ticker { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ticker { overflow-x: auto; }
+  .ticker-track { animation: none; padding-left: var(--gutter-l); }
+}
+.job-chip {
+  display: flex; align-items: baseline; gap: 10px; white-space: nowrap;
+  padding: 8px 14px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line);
+  font-size: var(--step--1);
+}
+.job-chip b { font-weight: 600; }
+.job-chip .where { color: var(--muted); }
+.job-chip .rate { font-family: var(--font-mono); color: var(--accent-text); font-weight: 500; }
+
+/* Sections --------------------------------------------------------------- */
+section { scroll-margin-top: 72px; }
+.band { padding-block: 96px; }
+.band-alt { background: var(--surface); border-block: 1px solid var(--line); }
+.section-head { display: grid; gap: 14px; margin-bottom: 48px; max-width: 760px; }
+.section-head h2 { font-size: var(--step-3); font-weight: 700; }
+@media (max-width: 700px) { .band { padding-block: 64px; } }
+
+/* Workflow: a real five-step sequence, so it is numbered. */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; counter-reset: step; }
+.steps li { counter-increment: step; padding: 0 18px 0 0; position: relative; display: grid; gap: 8px; align-content: start; }
+.steps li::before {
+  content: counter(step); display: grid; place-items: center;
+  width: 40px; height: 40px; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent-text);
+  font: 700 1.05rem var(--font-display); margin-bottom: 8px; position: relative; z-index: 1;
+}
+.steps li::after { content: ""; position: absolute; top: 20px; left: 40px; right: 0; height: 1px; background: var(--line); }
+.steps li:last-child::after { display: none; }
+.steps h3 { font-size: var(--step-1); font-weight: 700; }
+.steps p { color: var(--muted); font-size: var(--step--1); }
+.steps .who { font: 500 11px var(--font-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+@media (max-width: 920px) {
+  .steps { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .steps li { grid-template-columns: 40px minmax(0, 1fr); column-gap: 16px; padding: 0; }
+  .steps li::before { grid-row: span 3; margin: 0; }
+  .steps li::after { top: 44px; bottom: -22px; left: 20px; right: auto; width: 1px; height: auto; }
+}
+
+/* Audiences */
+.audiences { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.audience { padding: 32px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg); display: grid; gap: 18px; align-content: start; }
+.audience h3 { font-size: var(--step-2); }
+.audience ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.audience li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; color: var(--fg); }
+.audience li svg { width: 18px; height: 18px; margin-top: 4px; color: var(--accent-text); }
+.audience li span { color: var(--muted); }
+.audience li b { color: var(--fg); font-weight: 600; }
+@media (max-width: 820px) { .audiences { grid-template-columns: minmax(0, 1fr); } .audience { padding: 24px; } }
+
+/* Gallery: native horizontal scroller with snap */
+.gallery-wrap { position: relative; }
+.gallery {
+  display: flex; gap: 20px; overflow-x: auto; scroll-snap-type: x mandatory;
+  padding-bottom: 12px; scrollbar-width: thin; min-width: 0;
+}
+.gallery figure { margin: 0; flex: 0 0 min(860px, 88%); scroll-snap-align: start; display: grid; gap: 14px; min-width: 0; }
+.gallery figcaption { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.gallery figcaption b { font: 700 var(--step-1) var(--font-display); }
+.gallery figcaption span { color: var(--muted); }
+.gallery-controls { display: flex; gap: 8px; margin-top: 20px; }
+.icon-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--fg); display: grid; place-items: center; cursor: pointer; }
+.icon-btn:hover { border-color: var(--muted); }
+.icon-btn svg { width: 20px; height: 20px; }
+
+/* Safety */
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.fact { background: var(--bg); padding: 26px; display: grid; gap: 8px; align-content: start; }
+.fact h3 { font-size: var(--step-1); font-weight: 700; }
+.fact p { color: var(--muted); font-size: var(--step--1); }
+@media (max-width: 920px) { .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .facts { grid-template-columns: minmax(0, 1fr); } }
+
+/* Install */
+.install-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+@media (max-width: 920px) { .install-grid { grid-template-columns: minmax(0, 1fr); } }
+.mac-steps { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--line); display: grid; gap: 18px; }
+.mac-steps h3, .os-head { font-size: var(--step-1); }
+.os-head { margin-bottom: 18px; }
+.install-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 20px; counter-reset: inst; }
+.install-steps li { counter-increment: inst; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 14px; }
+.install-steps li::before { content: counter(inst); font: 700 var(--step-1) var(--font-display); color: var(--accent-text); }
+.install-steps b { display: block; font-weight: 600; margin-bottom: 2px; }
+.install-steps p { color: var(--muted); }
+.note {
+  margin-top: 24px; padding: 16px 18px; border-radius: 12px;
+  background: var(--accent-soft); color: var(--fg); font-size: var(--step--1);
+  display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px;
+}
+.note svg { width: 20px; height: 20px; color: var(--accent-text); margin-top: 2px; }
+.panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+.panel-head { padding: 18px 22px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.panel-head h3 { font-size: var(--step-1); }
+.demo-tag { font: 600 11px var(--font-mono); letter-spacing: .08em; color: var(--bg); background: var(--demo); padding: 3px 8px; border-radius: 999px; }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+th, td { text-align: left; padding: 12px 22px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+tr:last-child td { border-bottom: 0; }
+td .mono { user-select: all; }
+.copy { margin-left: 8px; font: 500 12px var(--font-body); color: var(--accent-text); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+.panel-foot { padding: 14px 22px; color: var(--muted); font-size: var(--step--1); border-top: 1px solid var(--line); }
+.req { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 40px; }
+.req div { padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); display: grid; gap: 4px; }
+.req dt { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.req dd { margin: 0; font-weight: 600; }
+@media (max-width: 700px) { .req { grid-template-columns: minmax(0, 1fr); } }
+
+/* FAQ */
+.faq { display: grid; gap: 0; border-top: 1px solid var(--line); max-width: 820px; }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary { cursor: pointer; list-style: none; padding: 22px 40px 22px 0; position: relative; font: 600 var(--step-1)/1.35 var(--font-body); }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; position: absolute; right: 4px; top: 18px; font: 400 1.6rem var(--font-body); color: var(--muted); transition: transform .2s ease; }
+.faq details[open] summary::after { transform: rotate(45deg); }
+.faq details p { padding: 0 0 22px; color: var(--muted); max-width: 68ch; }
+
+/* Final CTA + footer */
+.final { text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 32px; align-items: center; padding: 48px; border-radius: 20px; background: var(--accent-soft); border: 1px solid var(--line); }
+.final h2 { font-size: var(--step-3); }
+.final p { color: var(--muted); margin-top: 10px; }
+@media (max-width: 760px) { .final { grid-template-columns: minmax(0, 1fr); padding: 28px; } }
+footer { padding-block: 40px 56px; color: var(--muted); font-size: var(--step--1); }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; justify-content: space-between; }
+footer a { color: var(--muted); }
+
+/* Live data and share pages ------------------------------------------------ */
+.live-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+@media (max-width: 920px) { .live-grid { grid-template-columns: minmax(0, 1fr); } }
+.live-col { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.live-col h3 { font-size: var(--step-1); margin-bottom: 4px; }
+.job-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: baseline;
+  padding: 16px 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface);
+  color: var(--fg); text-decoration: none; transition: border-color .15s ease;
+}
+.job-row:hover { border-color: var(--accent); }
+.job-row b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.job-row .rate { font-family: var(--font-mono); color: var(--accent-text); white-space: nowrap; }
+.job-row .meta { grid-column: 1 / -1; color: var(--muted); font-size: var(--step--1); }
+.tag { display: inline-block; font: 600 11px var(--font-mono); letter-spacing: .06em; padding: 2px 7px;
+  border-radius: 999px; background: var(--surface-2); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
+.tag-demo { background: var(--demo); color: var(--bg); }
+.post { padding: 16px 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); display: grid; gap: 8px; }
+.post-head { display: flex; gap: 10px; align-items: center; }
+.post-head a { color: var(--fg); font-weight: 600; text-decoration: none; }
+.post-head a:hover { text-decoration: underline; }
+.post-head span { color: var(--muted); font-size: var(--step--1); }
+.post p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.post .counts { color: var(--muted); font-size: var(--step--1); }
+.dot, .post-head span.dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  color: #fff; font: 700 12px var(--font-body); }
+.detail h2 { font-size: var(--step-1); margin: 32px 0 12px; }
+
+.detail { padding-block: 48px 96px; }
+.detail .wrap { max-width: 880px; display: grid; gap: 24px; }
+.detail .back { color: var(--muted); text-decoration: none; font-weight: 500; }
+.detail .back:hover { color: var(--fg); }
+.detail-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 28px; display: grid; gap: 18px; }
+.detail-card h1 { font-size: var(--step-3); }
+.facts-row { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--muted); }
+.facts-row b { color: var(--fg); font-weight: 600; }
+.detail-card .body { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 68ch; }
+.skills { display: flex; flex-wrap: wrap; gap: 6px; }
+.skills span { padding: 4px 10px; border-radius: 999px; background: var(--surface-2); font-size: var(--step--1); }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.hint { color: var(--muted); font-size: var(--step--1); }
+</style>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="img/logo.svg" alt="" width="30" height="30">MicroWork</a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#screens">Screenshots</a>
+      <a href="#safety">Safety</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-primary" href="#install" data-asset="primary">Download</a>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow">Free desktop app · Prague</p>
+        <h1>Small jobs. <em>Big opportunities.</em></h1>
+        <p class="lede">MicroWork connects students in Prague with tutoring, dog walking, event shifts and freelance gigs from local employers. Browse, apply and chat in one app. It runs entirely on your computer.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary btn-lg" href="#install" data-asset="primary" id="primary-cta">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+            <span data-label="primary">Download for Windows</span>
+          </a>
+          <a class="btn btn-lg" href="#screens">See it in action</a>
+        </div>
+        <p class="cta-meta"><span class="mono" data-file="primary">MicroWork-Setup.exe</span> · <span data-version>latest version</span> · Windows 10 and 11, 64-bit</p>
+        <p class="alt-downloads">
+          <a href="#install" data-asset="dmg">macOS (.dmg)</a>
+          <a href="#install" data-asset="portable">Windows portable (.zip)</a>
+          <a href="#install" data-asset="releases">All releases</a>
+        </p>
+      </div>
+      <div class="window" aria-label="MicroWork job marketplace">
+        <div class="window-bar"><i></i><i></i><i></i><span>MicroWork — Find work</span></div>
+        <img class="only-dark" src="img/find.webp" alt="The Find work page: filters for category, location and minimum pay beside a list of Prague jobs such as Mathematics tutoring for 350 Kč per hour." width="2000" height="1250">
+        <img class="only-light" src="img/lightfind.webp" alt="The Find work page in light mode, listing Prague jobs with category tags and hourly rates." width="2000" height="1250" loading="lazy">
+      </div>
+    </div>
+
+    <div class="ticker" aria-label="Example listings from the demo data">
+      <div class="ticker-track">
+        <!-- Listed twice so the loop is seamless. -->
+        <span class="job-chip"><b>Mathematics tutoring · maturita</b><span class="where">Praha 1</span><span class="rate">350 Kč/h</span></span>
+        <span class="job-chip"><b>Dog walking in Letná park</b><span class="where">Praha 7</span><span class="rate">200 Kč/h</span></span>
+        <span class="job-chip"><b>Website for a language school</b><span class="where">Remote</span><span class="rate">3 500 Kč</span></span>
+        <span class="job-chip"><b>Event assistant, weekend tasting</b><span class="where">Praha 3</span><span class="rate">250 Kč/h</span></span>
+        <span class="job-chip"><b>English conversation, B2</b><span class="where">Praha 4</span><span class="rate">400 Kč/h</span></span>
+        <span class="job-chip"><b>Seasonal menu design</b><span class="where">Remote</span><span class="rate">1 500 Kč</span></span>
+        <span class="job-chip"><b>Christmas market helper</b><span class="where">Praha 1</span><span class="rate">260 Kč/h</span></span>
+        <span class="job-chip"><b>Piano lessons, classical</b><span class="where">Praha 2</span><span class="rate">500 Kč/h</span></span>
+        <span class="job-chip"><b>Cat sitting, 4 days</b><span class="where">Praha 10</span><span class="rate">150 Kč/h</span></span>
+        <span class="job-chip"><b>Birthday party photos</b><span class="where">Praha 6</span><span class="rate">1 800 Kč</span></span>
+        <span class="job-chip" aria-hidden="true"><b>Mathematics tutoring · maturita</b><span class="where">Praha 1</span><span class="rate">350 Kč/h</span></span>
+        <span class="job-chip" aria-hidden="true"><b>Dog walking in Letná park</b><span class="where">Praha 7</span><span class="rate">200 Kč/h</span></span>
+        <span class="job-chip" aria-hidden="true"><b>Website for a language school</b><span class="where">Remote</span><span class="rate">3 500 Kč</span></span>
+        <span class="job-chip" aria-hidden="true"><b>Event assistant, weekend tasting</b><span class="where">Praha 3</span><span class="rate">250 Kč/h</span></span>
+        <span class="job-chip" aria-hidden="true"><b>English conversation, B2</b><span class="where">Praha 4</span><span class="rate">400 Kč/h</span></span>
+        <span class="job-chip" aria-hidden="true"><b>Seasonal menu design</b><span class="where">Remote</span><span class="rate">1 500 Kč</span></span>
+        <span class="job-chip" aria-hidden="true"><b>Christmas market helper</b><span class="where">Praha 1</span><span class="rate">260 Kč/h</span></span>
+        <span class="job-chip" aria-hidden="true"><b>Piano lessons, classical</b><span class="where">Praha 2</span><span class="rate">500 Kč/h</span></span>
+        <span class="job-chip" aria-hidden="true"><b>Cat sitting, 4 days</b><span class="where">Praha 10</span><span class="rate">150 Kč/h</span></span>
+        <span class="job-chip" aria-hidden="true"><b>Birthday party photos</b><span class="where">Praha 6</span><span class="rate">1 800 Kč</span></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-alt" id="live" hidden>
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Live on MicroWork</p>
+        <h2>Posted by real people in Prague</h2>
+        <p class="lede">The newest jobs and community posts. Open one to share it with a friend.</p>
+      </div>
+      <div class="live-grid">
+        <div class="live-col" id="live-jobs"><h3>Newest jobs</h3></div>
+        <div class="live-col" id="live-posts"><h3>From the community</h3></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="how">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">How it works</p>
+        <h2>From posting to a five-star review</h2>
+        <p class="lede">Every step happens in the app and is saved the moment you take it.</p>
+      </div>
+      <ol class="steps">
+        <li><span class="who">Employer</span><h3>Post a job</h3><p>Title, district, hourly or fixed pay in Kč, skills and duration.</p></li>
+        <li><span class="who">Worker</span><h3>Apply</h3><p>Send a short cover note. The employer is notified straight away.</p></li>
+        <li><span class="who">Employer</span><h3>Accept</h3><p>Review applicants and accept or decline. Chat to agree the details.</p></li>
+        <li><span class="who">Both</span><h3>Do the work</h3><p>The job moves to in progress, then the employer confirms completion.</p></li>
+        <li><span class="who">Both</span><h3>Review</h3><p>Rate each other from 1 to 5 stars. Ratings show on future listings.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="band band-alt" id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Two accounts, one app</p>
+        <h2>Built for students and the people who hire them</h2>
+      </div>
+      <div class="audiences">
+        <article class="audience">
+          <h3>Looking for work</h3>
+          <ul>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span><b>Search and filter</b> by category, Prague district, minimum pay and remote work.</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span><b>Save jobs</b> for later and get recommendations on your home screen.</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span><b>Track applications</b> from pending to completed, and see your earnings add up.</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span><b>Message employers</b> in threads tied to the job you applied for.</span></li>
+          </ul>
+        </article>
+        <article class="audience">
+          <h3>Hiring</h3>
+          <ul>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span><b>Post in a minute</b> with hourly or fixed pay, skills and a draft option.</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span><b>Review applicants</b> and accept or decline from your dashboard.</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span><b>Confirm completion</b> and leave a review that helps the next employer.</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span><b>See activity at a glance</b>: active jobs, new applicants and your rating.</span></li>
+          </ul>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="screens">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Screenshots</p>
+        <h2>Designed like the apps you already use</h2>
+        <p class="lede">Dark and light themes, a collapsible sidebar and fast search. Every screen below is the real app.</p>
+      </div>
+      <div class="gallery-wrap">
+        <div class="gallery" id="gallery" tabindex="0" aria-label="Screenshot gallery. Use the arrow keys to move between screenshots.">
+          <figure>
+            <div class="window"><div class="window-bar"><i></i><i></i><i></i><span>Home</span></div><img src="img/home.webp" alt="Worker home screen with a greeting, counts of applications, completed jobs and earnings, popular categories and recommended jobs." width="2000" height="1250" loading="lazy"></div>
+            <figcaption><b>Your dashboard</b><span>Applications, earnings and jobs picked for you.</span></figcaption>
+          </figure>
+          <figure>
+            <div class="window"><div class="window-bar"><i></i><i></i><i></i><span>Job details</span></div><img class="only-dark" src="img/detail.webp" alt="A job detail page with the employer's rating, pay, apply, save and message buttons." width="2000" height="1250" loading="lazy"><img class="only-light" src="img/lightdetail.webp" alt="A job detail page in light mode." width="2000" height="1250" loading="lazy"></div>
+            <figcaption><b>Job details</b><span>Pay, district, skills and the employer's reputation.</span></figcaption>
+          </figure>
+          <figure>
+            <div class="window"><div class="window-bar"><i></i><i></i><i></i><span>Messages</span></div><img src="img/msgs.webp" alt="Messages: a conversation list with unread badges beside a chat with an employer." width="2000" height="1250" loading="lazy"></div>
+            <figcaption><b>Messages</b><span>Every conversation is linked to the job it is about.</span></figcaption>
+          </figure>
+          <figure>
+            <div class="window"><div class="window-bar"><i></i><i></i><i></i><span>Employer home</span></div><img src="img/ehome.webp" alt="Employer dashboard with active jobs, new applicants, average rating and the latest applications to accept or decline." width="2000" height="1250" loading="lazy"></div>
+            <figcaption><b>For employers</b><span>New applicants and one-click accept or decline.</span></figcaption>
+          </figure>
+          <figure>
+            <div class="window"><div class="window-bar"><i></i><i></i><i></i><span>Sign in</span></div><img src="img/login.webp" alt="Sign-in screen with buttons to try the four demo accounts." width="2000" height="1250" loading="lazy"></div>
+            <figcaption><b>Try it instantly</b><span>Four demo accounts, one click each.</span></figcaption>
+          </figure>
+        </div>
+        <div class="gallery-controls">
+          <button class="icon-btn" type="button" id="gal-prev" aria-label="Previous screenshot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+          <button class="icon-btn" type="button" id="gal-next" aria-label="Next screenshot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-alt" id="safety">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Safety and privacy</p>
+        <h2>Made for a young audience</h2>
+        <p class="lede">MicroWork is a local app. Your account, messages and job history are stored in a database on your own computer and never uploaded anywhere.</p>
+      </div>
+      <div class="facts">
+        <div class="fact"><h3>Age limits</h3><p>Set a minimum age so unsuitable jobs stay hidden.</p></div>
+        <div class="fact"><h3>Blocked categories</h3><p>Hide whole categories of work you don't want to see.</p></div>
+        <div class="fact"><h3>Private profile</h3><p>Keep your full name hidden from employers until you choose.</p></div>
+        <div class="fact"><h3>Secure passwords</h3><p>Passwords are stored only as salted PBKDF2-SHA256 hashes.</p></div>
+        <div class="fact"><h3>No payments in the app</h3><p>MicroWork never asks for card details. Agree payment with the employer directly.</p></div>
+        <div class="fact"><h3>Clearly labelled demo data</h3><p>Sample jobs, reviews and earnings carry a Demo badge. Employers are not verified.</p></div>
+        <div class="fact"><h3>Block and report</h3><p>Block anyone from a job or a chat. A job reported by three people is hidden until it's reviewed.</p></div>
+        <div class="fact"><h3>Always up to date</h3><p>On Windows and macOS, MicroWork checks for a new version each time you open it and installs it in seconds.</p></div>
+        <div class="fact"><h3>Verified updates</h3><p>Every update is checked against its SHA-256 fingerprint before it's installed.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="install">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Install</p>
+        <h2>Up and running in a minute</h2>
+      </div>
+      <div class="install-grid">
+        <div>
+          <h3 class="os-head">On Windows</h3>
+          <ol class="install-steps">
+            <li><div><b>Download the installer</b><p><a href="#install" data-asset="setup"><span class="mono">MicroWork-Setup.exe</span></a><span data-size="setup"></span>. No administrator rights needed.</p></div></li>
+            <li><div><b>Run it and follow the steps</b><p>Choose English or Čeština, pick a folder and whether you want a desktop shortcut.</p></div></li>
+            <li><div><b>Sign in with a demo account</b><p>Or create your own worker or employer account. Everything is saved on your PC.</p></div></li>
+            <li><div><b>That's it</b><p>Updates install themselves when you open MicroWork, so you only download it once.</p></div></li>
+          </ol>
+          <div class="note" role="note">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+            <p><b>Windows may show "Windows protected your PC".</b> The installer isn't code-signed yet, so SmartScreen doesn't recognise it. Click <b>More info</b>, then <b>Run anyway</b>. You can compare the file against the published <a href="#install" data-asset="checksums">SHA-256 checksums</a> first.</p>
+          </div>
+          <div class="mac-steps">
+            <h3>On a Mac</h3>
+            <ol class="install-steps">
+              <li><div><b>Open <a href="#install" data-asset="dmg"><span class="mono">MicroWork-macOS.dmg</span></a></b><p>Drag MicroWork into the Applications folder. One download runs natively on Apple Silicon and Intel Macs.</p></div></li>
+              <li><div><b>Open it the first time with Control-click → Open</b><p>MicroWork isn't notarized by Apple yet, so macOS asks once. On macOS 15, use System Settings → Privacy &amp; Security → Open Anyway.</p></div></li>
+              <li><div><b>Updates install themselves</b><p>Keep MicroWork in Applications and new versions are installed when you open it.</p></div></li>
+            </ol>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>Demo accounts</h3><span class="demo-tag">DEMO</span></div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th scope="col">Role</th><th scope="col">Email</th><th scope="col">Password</th></tr></thead>
+              <tbody>
+                <tr><td>Worker</td><td><span class="mono">worker1@demo.cz</span></td><td><span class="mono">demo1234</span><button class="copy" type="button" data-copy="demo1234">Copy</button></td></tr>
+                <tr><td>Worker</td><td><span class="mono">worker2@demo.cz</span></td><td><span class="mono">demo1234</span></td></tr>
+                <tr><td>Employer</td><td><span class="mono">employer1@demo.cz</span></td><td><span class="mono">demo1234</span></td></tr>
+                <tr><td>Employer</td><td><span class="mono">employer2@demo.cz</span></td><td><span class="mono">demo1234</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="panel-foot">Or press Worker 1, Worker 2, Employer 1 or Employer 2 on the sign-in screen.</p>
+        </div>
+      </div>
+      <dl class="req">
+        <div><dt>Windows</dt><dd>Windows 10 or 11, 64-bit</dd></div>
+        <div><dt>macOS</dt><dd>macOS 12 or newer, Apple Silicon or Intel</dd></div>
+        <div><dt>Disk space</dt><dd>About 70 MB</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="band band-alt" id="faq">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">FAQ</p>
+        <h2>Questions</h2>
+      </div>
+      <div class="faq">
+        <details><summary>Is MicroWork free?</summary><p>Yes. There are no fees, subscriptions or in-app purchases, and the app never handles money. Pay is agreed between you and the employer.</p></details>
+        <details><summary>Are the jobs real?</summary><p>The 30 jobs that come with the app are demonstration data so you can try every feature straight away. They're marked with a Demo badge. Jobs that you or other people post on your copy of the app are stored on your computer.</p></details>
+        <details><summary>Where is my data stored?</summary><p>In a local database at <span class="mono">%LOCALAPPDATA%\MicroWork\MicroWork</span> on Windows or <span class="mono">~/Library/Application Support/MicroWork/MicroWork</span> on macOS. On Windows, uninstalling asks whether to keep or delete it.</p></details>
+        <details><summary>Why does Windows warn me about the installer?</summary><p>SmartScreen warns about any program that isn't signed with a paid code-signing certificate and hasn't been downloaded many times yet. Choose More info, then Run anyway. If you prefer, use the portable ZIP, which needs no installation.</p></details>
+        <details><summary>How do I update?</summary><p>You don't need to. Each time you open MicroWork it checks for a new version, downloads it, verifies its fingerprint and installs it, keeping all your data. If you're offline it just opens. On a Mac this works when MicroWork is in your Applications folder; if it's somewhere it can't update itself, it opens this page instead.</p></details>
+        <details><summary>Why does my Mac say it can't check MicroWork for malicious software?</summary><p>Apple shows this for apps that haven't been notarized, which needs a paid Apple Developer account. Control-click MicroWork in Applications and choose Open, or on macOS 15 go to System Settings → Privacy &amp; Security and click Open Anyway. You only need to do this once.</p></details>
+        <details><summary>Can I build it myself?</summary><p>Yes. MicroWork is written in C++20 with Qt 6. The <a href="#install" data-asset="source">source code and build instructions</a> are on GitHub.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <div class="final">
+        <div>
+          <h2>Find your first job this week.</h2>
+          <p>Free for Windows and macOS. Takes a minute to install.</p>
+        </div>
+        <a class="btn btn-primary btn-lg" href="#install" data-asset="primary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+          <span data-label="primary">Download for Windows</span>
+        </a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Shared links (#job-<id>, #profile-<id>) render here instead of the page. -->
+<section class="detail" id="detail" hidden aria-live="polite">
+  <div class="wrap">
+    <a class="back" href="#top" id="detail-back">← MicroWork home</a>
+    <div id="detail-body"></div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="img/logo.svg" alt="" width="24" height="24">MicroWork</a>
+    <p>Listings, reviews and earnings in the app are demonstration data. <span data-version-footer></span></p>
+    <p><a href="#install" data-asset="source">Source code</a> · <a href="#install" data-asset="releases">Releases</a></p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  // ---- Where the downloads live ------------------------------------------
+  function resolveRepo() {
+    var meta = document.querySelector('meta[name="microwork:repo"]');
+    var configured = meta && meta.content.trim();
+    if (configured) return configured;
+    var host = location.hostname;
+    if (/\.github\.io$/i.test(host)) {
+      var owner = host.split('.')[0];
+      var first = location.pathname.split('/').filter(Boolean)[0];
+      return owner + '/' + (first || (owner + '.github.io'));
+    }
+    return '';
+  }
+
+  var repo = resolveRepo();
+  var isMac = /Mac/i.test(navigator.platform || '') || /Macintosh/i.test(navigator.userAgent || '');
+  var files = { setup: 'MicroWork-Setup.exe', portable: 'MicroWork-Portable.zip', dmg: 'MicroWork-macOS.dmg', checksums: 'SHA256SUMS-windows.txt' };
+
+  if (isMac) {
+    document.querySelectorAll('[data-label="primary"]').forEach(function (el) { el.textContent = 'Download for macOS'; });
+    var f = document.querySelector('[data-file="primary"]'); if (f) f.textContent = files.dmg;
+  }
+
+  function hrefFor(kind) {
+    if (!repo) return null;
+    var base = 'https://github.com/' + repo;
+    if (kind === 'primary') kind = isMac ? 'dmg' : 'setup';
+    if (kind === 'releases') return base + '/releases';
+    if (kind === 'source') return base;
+    if (files[kind]) return base + '/releases/latest/download/' + files[kind];
+    return null;
+  }
+
+  document.querySelectorAll('[data-asset]').forEach(function (a) {
+    var href = hrefFor(a.getAttribute('data-asset'));
+    if (href) a.href = href;
+  });
+
+  // ---- Live version and file sizes from the latest release ----------------
+  function mb(bytes) { return (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0) + ' MB'; }
+  if (repo && window.fetch) {
+    fetch('https://api.github.com/repos/' + repo + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (rel) {
+        if (!rel || !rel.tag_name) return;
+        var v = rel.tag_name.replace(/^v/, '');
+        document.querySelectorAll('[data-version]').forEach(function (el) { el.textContent = 'version ' + v; });
+        var foot = document.querySelector('[data-version-footer]'); if (foot) foot.textContent = 'Version ' + v + '.';
+        (rel.assets || []).forEach(function (asset) {
+          if (asset.name === files.setup) {
+            var s = document.querySelector('[data-size="setup"]'); if (s) s.textContent = ' (' + mb(asset.size) + ')';
+          }
+        });
+      })
+      .catch(function () { /* offline or rate-limited: keep the static text */ });
+  }
+
+  // ---- Gallery: buttons and arrow keys drive the native scroller ----------
+  var gallery = document.getElementById('gallery');
+  function step(dir) {
+    var item = gallery.querySelector('figure');
+    if (!item) return;
+    var width = item.getBoundingClientRect().width + 20;
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    gallery.scrollBy({ left: dir * width, behavior: reduce ? 'auto' : 'smooth' });
+  }
+  document.getElementById('gal-prev').addEventListener('click', function () { step(-1); });
+  document.getElementById('gal-next').addEventListener('click', function () { step(1); });
+  gallery.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  });
+
+  // ---- Live data and share pages (Supabase, read-only, public data) --------
+  var sbMeta = function (n) { var m = document.querySelector('meta[name="microwork:' + n + '"]'); return m ? m.content.trim() : ''; };
+  var SB_URL = sbMeta('supabase-url').replace(/\/$/, '');
+  var SB_KEY = sbMeta('supabase-anon-key');
+  var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  function api(path) {
+    return fetch(SB_URL + '/rest/v1/' + path, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  }
+  // Everything people wrote is inserted as text, never as HTML.
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = String(text);
+    return e;
+  }
+  function pay(job) {
+    var n = new Intl.NumberFormat('cs-CZ').format(Number(job.payment));
+    return n + ' Kč' + (job.payment_type === 'hourly' ? '/h' : '');
+  }
+  function when(iso) {
+    var d = new Date(iso), days = Math.floor((Date.now() - d.getTime()) / 86400000);
+    if (days < 1) return 'today';
+    if (days === 1) return 'yesterday';
+    if (days < 14) return days + ' days ago';
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  function initials(name) {
+    return String(name || '?').trim().split(/\s+/).slice(0, 2).map(function (p) { return p.charAt(0).toUpperCase(); }).join('');
+  }
+  function avatar(name, color) {
+    var d = el('span', 'dot', initials(name));
+    d.style.background = /^#[0-9a-f]{6}$/i.test(color || '') ? color : 'var(--accent)';
+    d.setAttribute('aria-hidden', 'true');
+    return d;
+  }
+  function isDemo(job) { return String(job.description || '').indexOf('(Demo)') === 0; }
+
+  function jobRow(job) {
+    var a = el('a', 'job-row');
+    a.href = '#job-' + job.id;
+    var title = el('b', null, job.title);
+    if (isDemo(job)) title.appendChild(el('span', 'tag tag-demo', 'DEMO'));
+    if (job.min_age > 15) title.appendChild(el('span', 'tag', job.min_age + '+'));
+    a.appendChild(title);
+    a.appendChild(el('span', 'rate', pay(job)));
+    a.appendChild(el('span', 'meta', [job.employer_name, job.category, job.remote ? 'Remote' : job.location, when(job.created_at)].join(' · ')));
+    return a;
+  }
+
+  function postCard(p) {
+    var card = el('article', 'post');
+    var head = el('div', 'post-head');
+    head.appendChild(avatar(p.author_name, p.author_avatar_color));
+    var who = el('a', null, p.author_name);
+    who.href = '#profile-' + p.author_id;
+    head.appendChild(who);
+    head.appendChild(el('span', null, when(p.created_at)));
+    card.appendChild(head);
+    card.appendChild(el('p', null, p.body));
+    card.appendChild(el('span', 'counts', '♥ ' + (p.like_count || 0) + '   ·   ' + (p.comment_count || 0) + ' comments'));
+    return card;
+  }
+
+  function loadLive() {
+    if (!SB_URL || !SB_KEY) return;
+    Promise.all([
+      api('public_jobs?select=*&order=created_at.desc&limit=6'),
+      api('public_feed?select=*&order=created_at.desc&limit=4')
+    ]).then(function (res) {
+      var jobs = res[0], posts = res[1];
+      if (!jobs.length && !posts.length) return;
+      var jc = document.getElementById('live-jobs'), pc = document.getElementById('live-posts');
+      jobs.forEach(function (j) { jc.appendChild(jobRow(j)); });
+      posts.forEach(function (p) { pc.appendChild(postCard(p)); });
+      if (!posts.length) pc.appendChild(el('p', 'hint', 'No posts yet. Be the first in the app.'));
+      document.getElementById('live').hidden = false;
+    }).catch(function () { /* offline or not set up: the static page still works */ });
+  }
+
+  // Shared links ------------------------------------------------------------
+  var main = document.getElementById('top'), detail = document.getElementById('detail'),
+      detailBody = document.getElementById('detail-body');
+
+  function copyButton(label) {
+    var b = el('button', 'btn', label);
+    b.type = 'button';
+    b.addEventListener('click', function () {
+      var url = location.href;
+      try {
+        navigator.clipboard.writeText(url).then(function () { b.textContent = 'Link copied'; }, function () { prompt('Copy this link', url); });
+      } catch (e) { b.textContent = url; }
+    });
+    return b;
+  }
+  function appButtons(kind, id) {
+    var row = el('div', 'actions');
+    var open = el('a', 'btn btn-primary', 'Open in MicroWork');
+    open.href = 'microwork://' + kind + '/' + id;
+    row.appendChild(open);
+    var get = el('a', 'btn', 'Download MicroWork');
+    get.href = hrefFor('primary') || '#install';
+    row.appendChild(get);
+    row.appendChild(copyButton('Copy link'));
+    return row;
+  }
+  function notFound(what) {
+    var card = el('div', 'detail-card');
+    card.appendChild(el('h1', null, what + " isn't available"));
+    card.appendChild(el('p', 'hint', 'It may have been filled, removed, or made private.'));
+    var home = el('a', 'btn btn-primary', 'See the latest jobs');
+    home.href = '#live';
+    card.appendChild(home);
+    detailBody.appendChild(card);
+  }
+
+  function showJob(id) {
+    api('public_jobs?select=*&id=eq.' + id).then(function (rows) {
+      var job = rows[0];
+      if (!job) return notFound('This job');
+      document.title = job.title + ' · MicroWork';
+      var card = el('div', 'detail-card');
+      var eyebrow = el('p', 'eyebrow', job.category + (isDemo(job) ? ' · Demonstration listing' : ''));
+      card.appendChild(eyebrow);
+      card.appendChild(el('h1', null, job.title));
+      var facts = el('div', 'facts-row');
+      var by = el('span'); by.appendChild(document.createTextNode('Posted by '));
+      var emp = el('a', null, job.employer_name); emp.href = '#profile-' + job.employer_id; by.appendChild(emp);
+      facts.appendChild(by);
+      if (job.employer_review_count > 0) facts.appendChild(el('span', null, '★ ' + Number(job.employer_rating).toFixed(1) + ' (' + job.employer_review_count + ')'));
+      facts.appendChild(el('span', null, when(job.created_at)));
+      card.appendChild(facts);
+      var key = el('div', 'facts-row');
+      [['Pay', pay(job)], ['Where', job.remote ? 'Remote' : job.location], ['Duration', job.duration], ['Age', job.min_age + '+']]
+        .forEach(function (f) { var s = el('span'); s.appendChild(el('b', null, f[0] + ': ')); s.appendChild(document.createTextNode(f[1])); key.appendChild(s); });
+      card.appendChild(key);
+      card.appendChild(el('p', 'body', job.description));
+      var skills = String(job.skills || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+      if (skills.length) { var sk = el('div', 'skills'); skills.forEach(function (x) { sk.appendChild(el('span', null, x)); }); card.appendChild(sk); }
+      card.appendChild(appButtons('job', job.id));
+      card.appendChild(el('p', 'hint', 'To apply, open the job in the MicroWork app and sign in.'));
+      detailBody.appendChild(card);
+    }).catch(function () { notFound('This job'); });
+  }
+
+  function showProfile(id) {
+    Promise.all([
+      api('profiles?select=id,display_name,role,avatar_color,bio,skills,location,created_at&id=eq.' + id),
+      api('public_jobs?select=*&employer_id=eq.' + id + '&order=created_at.desc'),
+      api('reviews?select=rating&target_id=eq.' + id),
+      api('public_feed?select=*&author_id=eq.' + id + '&order=created_at.desc&limit=5')
+    ]).then(function (res) {
+      var p = res[0][0], jobs = res[1], reviews = res[2], posts = res[3];
+      if (!p) return notFound('This profile');
+      document.title = p.display_name + ' · MicroWork';
+      var card = el('div', 'detail-card');
+      var head = el('div', 'post-head');
+      var big = avatar(p.display_name, p.avatar_color); big.style.width = big.style.height = '56px'; big.style.fontSize = '20px';
+      head.appendChild(big);
+      var name = el('div'); name.appendChild(el('h1', null, p.display_name));
+      name.appendChild(el('span', null, (p.role === 'employer' ? 'Employer' : 'Worker') + ' · member since ' +
+        new Date(p.created_at).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) + (p.location ? ' · ' + p.location : '')));
+      head.appendChild(name);
+      card.appendChild(head);
+      if (reviews.length) {
+        var avg = reviews.reduce(function (a, r) { return a + r.rating; }, 0) / reviews.length;
+        card.appendChild(el('p', null, '★ ' + avg.toFixed(1) + ' from ' + reviews.length + (reviews.length === 1 ? ' review' : ' reviews')));
+      }
+      if (p.bio) card.appendChild(el('p', 'body', p.bio));
+      var skills = String(p.skills || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+      if (skills.length) { var sk = el('div', 'skills'); skills.forEach(function (x) { sk.appendChild(el('span', null, x)); }); card.appendChild(sk); }
+      card.appendChild(appButtons('profile', p.id));
+      detailBody.appendChild(card);
+      if (jobs.length) {
+        detailBody.appendChild(el('h2', null, 'Open jobs'));
+        var list = el('div', 'live-col'); jobs.forEach(function (j) { list.appendChild(jobRow(j)); }); detailBody.appendChild(list);
+      }
+      if (posts.length) {
+        detailBody.appendChild(el('h2', null, 'Posts'));
+        var feed = el('div', 'live-col'); posts.forEach(function (x) { feed.appendChild(postCard(x)); }); detailBody.appendChild(feed);
+      }
+    }).catch(function () { notFound('This profile'); });
+  }
+
+  function route() {
+    var m = /^#(job|profile)-(.+)$/.exec(location.hash);
+    var target = m && UUID.test(m[2]) && SB_URL && SB_KEY ? m : null;
+    detailBody.textContent = '';
+    detail.hidden = !target;
+    main.hidden = !!target;
+    if (!target) { document.title = 'MicroWork'; return; }
+    window.scrollTo(0, 0);
+    if (m[1] === 'job') showJob(m[2].toLowerCase()); else showProfile(m[2].toLowerCase());
+  }
+  window.addEventListener('hashchange', route);
+  route();
+  loadLive();
+
+  // ---- Copy buttons -------------------------------------------------------
+  document.querySelectorAll('[data-copy]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var text = btn.getAttribute('data-copy');
+      function done() { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1500); }
+      function fallback() {
+        var span = btn.previousElementSibling;
+        var range = document.createRange(); range.selectNodeContents(span);
+        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      }
+      try {
+        navigator.clipboard.writeText(text).then(done, fallback);
+      } catch (e) { fallback(); }
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+Welcome to MicroWork
+====================
+
+MicroWork connects young people in Prague with short-term jobs, tutoring
+and freelance work. Everything runs locally on this PC: no account on a
+server, no internet connection and no payments are needed.
+
+Demonstration data
+------------------
+On first launch MicroWork creates four demonstration accounts and 30
+sample jobs in Prague. All listings, reviews and earnings shown in the
+app are fictional and clearly labelled "Demo".
+
+  Worker    worker1@demo.cz     password: demo1234
+  Worker    worker2@demo.cz     password: demo1234
+  Employer  employer1@demo.cz   password: demo1234
+  Employer  employer2@demo.cz   password: demo1234
+
+Or use the "Worker 1 / Employer 1" buttons on the sign-in screen.
+
+Your data
+---------
+Your local database is stored in:
+  %LOCALAPPDATA%\MicroWork\MicroWork
+
+Uninstalling keeps this data unless you choose to remove it.
+
+System requirements
+-------------------
+Windows 10 or 11 (64-bit).

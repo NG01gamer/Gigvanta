@@ -1,0 +1,108 @@
+# MicroWork online: design contract
+
+MicroWork works in two modes:
+
+* **Offline / demo** (today): one local SQLite file, four demo accounts, 30 demo jobs.
+* **Online**: accounts and data live in a Supabase project, so everyone sees the
+  same jobs, profiles, posts and messages. The app keeps a local SQLite copy per
+  online account (`online-<user uuid>.db`), so the UI stays fast and works
+  offline; a sync engine reconciles it with the server.
+
+The server is the source of truth for what a person may see or do. Row-level
+security (RLS) enforces privacy, age limits, blocking and moderation; the app
+applies the same rules locally only for responsiveness.
+
+## 1. Remote schema (Postgres, schema `public`)
+
+All ids are `uuid default gen_random_uuid()` unless noted. Every table has
+`created_at timestamptz default now()` and `updated_at timestamptz default now()`,
+kept current by a `before update` trigger; clients pull incrementally with
+`updated_at > cursor`. Rows are never hard-deleted by clients: toggles and
+removals set `deleted = true` so the change reaches other devices.
+
+| table | key columns | notes |
+|---|---|---|
+| `profiles` | `id uuid pk → auth.users(id) on delete cascade`, `display_name`, `role` (`worker`/`employer`), `avatar_color`, `bio`, `skills` (comma-separated), `location`, `private_profile bool` | **public**. `display_name` is maintained by trigger: full name, or "First L." when `private_profile`. |
+| `private_details` | `user_id uuid pk → profiles`, `full_name`, `birth_year int`, `phone` | **owner only**. |
+| `jobs` | `employer_id → profiles default auth.uid()`, `title`, `description`, `category`, `location`, `payment_type` (`hourly`/`fixed`), `payment numeric > 0`, `duration`, `remote bool`, `skills`, `status` (`open`/`closed`/`draft`), `min_age int 15..21`, `hidden bool default false` | `hidden` is set by trigger when 3 distinct users report the job. |
+| `applications` | `job_id → jobs`, `worker_id → profiles default auth.uid()`, `cover_message`, `status` (`pending`/`accepted`/`rejected`/`in_progress`/`completed`/`withdrawn`) | `unique(job_id, worker_id)` |
+| `conversations` | `user_a`, `user_b` (`user_a < user_b`), `job_id null`, `last_message_at` | unique per pair + job |
+| `messages` | `conversation_id`, `sender_id default auth.uid()`, `body 1..2000`, `read bool` | inserting bumps `conversations.last_message_at` |
+| `reviews` | `job_id`, `reviewer_id default auth.uid()`, `target_id`, `rating 1..5`, `comment` | `unique(job_id, reviewer_id, target_id)`; only between the two sides of a completed application |
+| `saved_jobs` | pk `(user_id default auth.uid(), job_id)`, `deleted` | owner only |
+| `blocked_users` | pk `(blocker_id default auth.uid(), blocked_id)`, `deleted` | owner only; effects apply both ways |
+| `reports` | `reporter_id default auth.uid()`, `target_kind` (`job`/`user`/`message`/`post`/`comment`), `target_id uuid`, `reason` | `unique(reporter_id, target_kind, target_id)`; owner can read own |
+| `notifications` | `user_id`, `kind`, `title`, `body`, `link_id uuid null`, `read bool` | created only by `security definer` triggers |
+| `transactions` | `application_id unique`, `amount`, `completed_at` | created by trigger when an application becomes `completed`; visible to both sides |
+| `posts` | `author_id default auth.uid()`, `body 1..1000`, `deleted` | community feed |
+| `post_likes` | pk `(post_id, user_id default auth.uid())`, `deleted` | |
+| `post_comments` | `post_id`, `author_id default auth.uid()`, `body 1..500`, `deleted` | |
+
+Helper functions (`security definer`, `stable`):
+
+* `viewer_max_age()`: for a worker with a birth year, `extract(year from now()) - birth_year - 1`; otherwise 999.
+* `is_blocked(a uuid, b uuid)`: a block exists in either direction (ignoring `deleted`).
+
+### RLS summary
+
+| table | select | insert | update |
+|---|---|---|---|
+| profiles | everyone (incl. `anon`) | own row (on sign-up) | own row |
+| private_details | owner | owner | owner |
+| jobs | `anon`: open, not hidden. `authenticated`: own jobs always; others if open, not hidden, not blocked either way, `min_age <= viewer_max_age()` | role = employer, `employer_id = auth.uid()` | owner |
+| applications | the worker or the job's employer | worker role, job open + not hidden, age ok, not blocked, `worker_id = auth.uid()` | employer: status → accepted/rejected/in_progress/completed; worker: → withdrawn |
+| conversations | participants | a participant, not blocked | participants |
+| messages | participants | participant + not blocked, `sender_id = auth.uid()` | participants (mark read) |
+| reviews | everyone | reviewer took part in a completed application for that job with the target | none |
+| saved_jobs, blocked_users | owner | owner | owner |
+| reports | own | `reporter_id = auth.uid()` | none |
+| notifications | owner | (triggers only) | owner (mark read) |
+| transactions | worker or employer of the application | (trigger only) | none |
+| posts, post_comments | everyone; `authenticated` excludes authors blocked either way | own | own (edit/delete) |
+| post_likes | everyone | own | own |
+
+`anon` (the website) can read: `profiles`, open non-hidden `jobs`,
+non-deleted `posts`/`post_comments`/`post_likes`, `reviews`.
+
+Views for the website (`security_invoker = on`): `public_jobs` (open,
+not hidden, with employer display name and average rating) and `public_feed`
+(posts with author display name, like and comment counts).
+
+## 2. Auth
+
+Supabase Auth (GoTrue), email + password. Sign-up sends
+`data: { full_name, role, birth_year }`; an `after insert on auth.users`
+trigger creates `profiles` + `private_details`. Worker sign-up requires
+`birth_year` with conservative age `>= 15` (enforced in the trigger).
+
+Client endpoints (base = project URL, header `apikey: <anon key>`):
+
+* `POST /auth/v1/signup` · `POST /auth/v1/token?grant_type=password` ·
+  `POST /auth/v1/token?grant_type=refresh_token` · `POST /auth/v1/logout`
+* `GET/POST/PATCH /rest/v1/<table>` with `Authorization: Bearer <access token>`,
+  `Prefer: return=representation`, upserts with `Prefer: resolution=merge-duplicates`.
+
+## 3. Client sync
+
+* Local SQLite schema v3 adds `remote_id TEXT`, `updated_at INTEGER`, `dirty
+  INTEGER` (and `deleted` where needed) to synced tables, `jobs.hidden`, the
+  posts tables and `sync_state(table_name, cursor)`.
+* **Write path**: services write locally (instant UI) with `dirty = 1`; the
+  sync engine pushes dirty rows in dependency order (profiles → jobs →
+  applications → conversations → messages → reviews → saved/blocked/reports →
+  posts → comments → likes), translating local integer foreign keys to
+  `remote_id`s. A row the server rejects (RLS, constraint) is rolled back
+  locally and the user is told why.
+* **Read path**: for each table in the same order, `GET ?updated_at=gt.<cursor>
+  &order=updated_at.asc&limit=500`, upsert locally by `remote_id` (server wins
+  for non-dirty rows), advance the cursor.
+* Runs on sign-in, every 20 s while the app is open, and right after a local write.
+
+## 4. Sharing
+
+* Web links: `<site>/#job-<uuid>` and `<site>/#profile-<uuid>` render the job
+  or profile from `public_jobs` / `profiles` with the anon key.
+* App links: `microwork://job/<uuid>`, `microwork://profile/<uuid>`. Registered
+  by the Windows installer (HKCU\Software\Classes\microwork) and in the macOS
+  Info.plist (CFBundleURLTypes). The launcher forwards the URL to the app.
+* The app's Share button copies the web link.

@@ -1,0 +1,269 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import MicroWork
+
+ApplicationWindow {
+    id: root
+
+    title: "MicroWork"
+    width: 1280
+    height: 800
+    minimumWidth: 1024
+    minimumHeight: 640
+    visible: true
+    color: Theme.background
+
+    property bool showRegister: false
+    property int signedInUserId: 0
+
+    function showToast(message, kind) {
+        toast.show(message, kind);
+    }
+
+    // Targets are "page" or "page:id" (e.g. "jobDetail:12", "messages:3").
+    property string currentTarget: "home"
+    property string previousTarget: "home"
+
+    function navigate(target) {
+        var parts = String(target).split(":");
+        var page = parts[0];
+        var arg = parts.length > 1 ? parseInt(parts[1]) : 0;
+        var map = {
+            "home":         Qt.resolvedUrl("pages/Home.qml"),
+            "find":         Qt.resolvedUrl("pages/FindWork.qml"),
+            "post":         Qt.resolvedUrl("pages/PostJob.qml"),
+            "applications": Qt.resolvedUrl("pages/MyApplications.qml"),
+            "saved":        Qt.resolvedUrl("pages/SavedJobs.qml"),
+            "messages":     Qt.resolvedUrl("pages/Messages.qml"),
+            "profile":      Qt.resolvedUrl("pages/Profile.qml"),
+            "settings":     Qt.resolvedUrl("pages/Settings.qml"),
+            "jobDetail":    Qt.resolvedUrl("pages/JobDetail.qml"),
+            "feed":         Qt.resolvedUrl("pages/Feed.qml"),
+            "user":         Qt.resolvedUrl("pages/UserProfile.qml")
+        };
+        // Your own public profile is the editable Profile page.
+        if (page === "user" && arg === App.session.currentUserId) {
+            page = "profile";
+            target = "profile";
+        }
+        var src = map[page];
+        if (!src) return;
+
+        var props = {};
+        if (page === "jobDetail") props.jobId = arg;
+        if (page === "user") props.userId = arg;
+        if (page === "messages" && arg > 0) props.activeConvId = arg;
+
+        if (target !== currentTarget) previousTarget = currentTarget;
+        currentTarget = String(target);
+        contentStack.currentPage = page;
+
+        var item = contentStack.replace(null, src, props);
+        if (!item) return;
+        if (item.navigate) item.navigate.connect(root.navigate);
+        if (item.back) item.back.connect(function() { root.navigate(root.previousTarget); });
+        if (page === "messages" && arg > 0) App.messaging.markRead(arg);
+    }
+
+    Component.onCompleted: {
+        Theme.dark = App.settings.dark;
+        if (App.session.loggedIn) {
+            signedInUserId = App.session.currentUserId;
+            navigate("home");
+        }
+    }
+
+    Connections {
+        target: Theme
+        function onDarkChanged() {
+            App.settings.dark = Theme.dark;
+        }
+    }
+
+    Connections {
+        target: App.session
+        // Fires on login/logout and also when the user edits their name, so
+        // only a change of account resets navigation.
+        function onChanged() {
+            if (!App.session.loggedIn) {
+                root.showRegister = false;
+                root.signedInUserId = 0;
+                authLoader.active = true;
+            } else if (App.session.currentUserId !== root.signedInUserId) {
+                root.signedInUserId = App.session.currentUserId;
+                authLoader.active = false;
+                root.navigate("home");
+            }
+        }
+    }
+
+    Connections {
+        target: App.auth
+        function onLoginFailed(reason) { toast.show(reason, "danger"); }
+        function onLoginSucceeded(userId) {
+            toast.show("Welcome back!", "success");
+        }
+        function onRegisterSucceeded(userId) {
+            toast.show("Welcome to MicroWork, " + App.session.currentUserName + "!", "success");
+        }
+    }
+
+    // ---------- Auth layer ----------
+    Loader {
+        id: authLoader
+        anchors.fill: parent
+        active: !App.session.loggedIn
+        sourceComponent: authComp
+    }
+
+    Component {
+        id: authComp
+        Item {
+            anchors.fill: parent
+
+            Loader {
+                id: loginPage
+                anchors.fill: parent
+                active: !root.showRegister
+                visible: active
+                source: Qt.resolvedUrl("pages/Login.qml")
+                onLoaded: {
+                    if (item) {
+                        if (App.settings.lastEmail && item.emailField)
+                            item.emailField.text = App.settings.lastEmail;
+                        item.gotoRegister.connect(function() { root.showRegister = true; });
+                    }
+                }
+            }
+
+            Loader {
+                id: registerPage
+                anchors.fill: parent
+                active: root.showRegister
+                visible: active
+                source: Qt.resolvedUrl("pages/Register.qml")
+                onLoaded: {
+                    if (item) {
+                        item.gotoLogin.connect(function() { root.showRegister = false; });
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------- Main app layer ----------
+    Row {
+        id: appLayer
+        anchors.fill: parent
+        visible: App.session.loggedIn
+
+        Sidebar {
+            id: sidebar
+            height: parent.height
+            currentPage: contentStack.currentPage
+            notificationCount: App.notifications ? App.notifications.unreadCount : 0
+            unreadMessageCount: App.messaging ? App.messaging.unreadCount : 0
+            onNavigate: function(page) { root.navigate(page); }
+        }
+
+        ColumnLayout {
+            height: parent.height
+            width: parent.width - sidebar.width
+            spacing: 0
+
+            TopBar {
+                id: topBar
+                Layout.fillWidth: true
+                pageTitle: {
+                    switch (contentStack.currentPage) {
+                        case "home": return "Home";
+                        case "find": return "Find work";
+                        case "post": return "Post a job";
+                        case "applications": return "My applications";
+                        case "saved": return "Saved jobs";
+                        case "messages": return "Messages";
+                        case "profile": return "Profile";
+                        case "settings": return "Settings";
+                        case "jobDetail": return "Job details";
+                        case "feed": return "Community";
+                        case "user": return "Profile";
+                        default: return "";
+                    }
+                }
+                unreadNotifications: App.notifications ? App.notifications.unreadCount : 0
+                onNavigate: function(page) { root.navigate(page); }
+                onLogout: App.auth.logout()
+                onOpenNotifications: root.navigate("profile")
+            }
+
+            StackView {
+                id: contentStack
+                property string currentPage: "home"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+
+                replaceEnter: Transition {
+                    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animMedium; easing.type: Easing.OutCubic }
+                }
+                replaceExit: Transition {
+                    NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.animFast; easing.type: Easing.OutCubic }
+                }
+            }
+        }
+    }
+
+    // Outcome of user actions, shown once whichever page started them.
+    Connections {
+        target: App.applications
+        function onApplicationCreated(id) { toast.show("Application sent", "success"); }
+        function onApplicationFailed(reason) { toast.show(reason, "danger"); }
+    }
+    Connections {
+        target: App.messaging
+        function onMessagingFailed(reason) { toast.show(reason, "danger"); }
+    }
+    Connections {
+        target: App.reviews
+        function onReviewFailed(reason) { toast.show(reason, "danger"); }
+    }
+    Connections {
+        target: App.auth
+        function onProfileUpdated() { toast.show("Profile saved", "success"); }
+        function onProfileFailed(reason) { toast.show(reason, "danger"); }
+    }
+    Connections {
+        target: App.online
+        function onRejected(reason) { toast.show(reason, "danger"); }
+        function onNavigateRequested(target) { root.navigate(target); }
+    }
+    Connections {
+        target: App.safety
+        function onReported(kind, id) { toast.show("Thanks. Your report has been sent.", "success"); }
+        function onBlocked(userId) { toast.show("User blocked. You won't see their jobs or messages.", "success"); }
+        function onFailed(reason) { toast.show(reason, "danger"); }
+    }
+
+    Connections {
+        target: App.notifications
+        function onUnreadCountChanged() {
+            sidebar.notificationCount = App.notifications.unreadCount;
+            topBar.unreadNotifications = App.notifications.unreadCount;
+        }
+    }
+
+    Connections {
+        target: App.messaging
+        function onUnreadCountChanged() {
+            sidebar.unreadMessageCount = App.messaging.unreadCount;
+        }
+    }
+
+    // ---------- Toast layer ----------
+    Toast {
+        id: toast
+        anchors.fill: parent
+        z: 1000
+    }
+}

@@ -1,0 +1,51 @@
+name: Website
+
+# Publishes website/ to GitHub Pages.
+# One-time setup: repository Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+
+on:
+  push:
+    branches: [main, master]
+    paths: ['website/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      # Live jobs, posts and shared links: the same repository variables the app
+      # builds use (empty = the site works as a plain download page).
+      - name: Point the site at the online service
+        env:
+          SB_URL: ${{ vars.SUPABASE_URL }}
+          SB_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          python3 - <<'PY'
+          import html, os
+          p = 'website/index.html'
+          s = open(p, encoding='utf-8').read()
+          for name, value in (('supabase-url', os.environ['SB_URL']), ('supabase-anon-key', os.environ['SB_KEY'])):
+              old = '<meta name="microwork:%s" content="">' % name
+              assert old in s, old
+              s = s.replace(old, '<meta name="microwork:%s" content="%s">' % (name, html.escape(value.strip(), quote=True)))
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: website
+      - id: deploy
+        uses: actions/deploy-pages@v4

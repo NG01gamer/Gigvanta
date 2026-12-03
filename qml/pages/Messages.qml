@@ -1,0 +1,306 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import MicroWork
+
+Item {
+    id: root
+
+    signal navigate(string page)
+
+    property int activeConvId: 0
+    // Derived from the model so the header is right however the page is opened.
+    readonly property var activeConv: {
+        App.conversations.count;
+        for (let i = 0; i < App.conversations.count; ++i) {
+            const c = App.conversations.get(i);
+            if (c.id === activeConvId) return c;
+        }
+        return null;
+    }
+    readonly property string activeOtherName: activeConv ? activeConv.otherUserName : ""
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // Left pane: conversations list
+        Rectangle {
+            Layout.preferredWidth: 320
+            Layout.fillHeight: true
+            color: Theme.surface
+            border.color: Theme.border
+            border.width: 1
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: Theme.spacingLG
+                spacing: Theme.spacingMD
+
+
+                Divider { Layout.fillWidth: true }
+
+                ListView {
+                    id: convList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: Theme.spacingXS
+                    model: App.conversations
+
+                    delegate: Rectangle {
+                        width: ListView.view.width
+                        height: 64
+                        color: (model.id === root.activeConvId) ? Theme.accentSoft : "transparent"
+                        radius: Theme.radiusMD
+
+                        HoverHandler { id: convHover }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: convHover.hovered && model.id !== root.activeConvId ? Theme.surfaceAlt : "transparent"
+                            radius: Theme.radiusMD
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: Theme.spacingSM
+                            spacing: Theme.spacingMD
+
+                            Avatar {
+                                name: model.otherUserName
+                                size: 40
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+
+                                Text {
+                                    text: model.otherUserName
+                                    font.pixelSize: Theme.fontMD
+                                    font.bold: true
+                                    color: Theme.text
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+
+                                Text {
+                                    text: {
+                                        var m = model.lastMessage || "";
+                                        return m.length > 32 ? m.substring(0, 32) + "…" : m;
+                                    }
+                                    font.pixelSize: Theme.fontSM
+                                    color: Theme.textMuted
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                            }
+
+                            ColumnLayout {
+                                spacing: 2
+                                Layout.alignment: Qt.AlignRight
+
+                                Badge {
+                                    visible: model.unreadCount > 0
+                                    text: model.unreadCount > 9 ? "9+" : String(model.unreadCount)
+                                    color: Theme.danger
+                                    Layout.alignment: Qt.AlignRight
+                                }
+
+                                Item { Layout.fillHeight: true }
+
+                                Text {
+                                    text: model.lastMessageDisplay || ""
+                                    font.pixelSize: Theme.fontXS
+                                    color: Theme.textMuted
+                                    Layout.alignment: Qt.AlignRight
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                root.activeConvId = model.id
+                                App.messaging.markRead(model.id)
+                                messagesModel.conversationId = model.id
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right pane: messages for active conversation
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            MessagesListModel {
+                id: messagesModel
+                conversationId: root.activeConvId
+            }
+
+            EmptyState {
+                anchors.fill: parent
+                visible: root.activeConvId === 0
+                title: "Select a conversation"
+                body: "Pick a conversation from the list to see messages."
+                iconText: "✉"
+            }
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: Theme.spacingLG
+                spacing: Theme.spacingMD
+                visible: root.activeConvId !== 0
+
+                // Header
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingMD
+
+                    Avatar {
+                        name: root.activeOtherName
+                        size: 40
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: if (root.activeConv) root.navigate("user:" + root.activeConv.otherUserId)
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text {
+                            text: root.activeOtherName
+                            font.pixelSize: Theme.fontLG
+                            font.bold: true
+                            font.underline: otherNameArea.containsMouse
+                            color: Theme.text
+                            MouseArea {
+                                id: otherNameArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: if (root.activeConv) root.navigate("user:" + root.activeConv.otherUserId)
+                            }
+                        }
+                        Text {
+                            visible: text.length > 0
+                            text: root.activeConv && root.activeConv.jobTitle ? "Re: " + root.activeConv.jobTitle : ""
+                            font.pixelSize: Theme.fontSM
+                            color: Theme.textMuted
+                        }
+                    }
+
+                    SecondaryButton {
+                        text: "⚑ Report"
+                        onClicked: reportDialog.openFor("user", root.activeConv.otherUserId, root.activeOtherName)
+                    }
+                    SecondaryButton {
+                        text: "Block"
+                        onClicked: blockDialog.open()
+                    }
+                }
+
+                Divider { Layout.fillWidth: true }
+
+                ListView {
+                    id: msgView
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: Theme.spacingSM
+                    model: messagesModel
+                    verticalLayoutDirection: ListView.TopToBottom
+
+                    delegate: Item {
+                        width: ListView.view.width
+                        height: bubble.height + stamp.implicitHeight + Theme.spacingSM * 2
+
+                        TextMetrics {
+                            id: bodyMetrics
+                            font: bubbleText.font
+                            text: model.body
+                        }
+
+                        Rectangle {
+                            id: bubble
+                            y: Theme.spacingXS
+                            anchors.right: model.mine ? parent.right : undefined
+                            anchors.left: model.mine ? undefined : parent.left
+                            width: Math.min(Math.ceil(bodyMetrics.advanceWidth) + Theme.spacingMD * 2 + 2,
+                                            parent.width * 0.72)
+                            height: bubbleText.implicitHeight + Theme.spacingMD * 2
+                            radius: Theme.radiusLG
+                            color: model.mine ? Theme.accent : Theme.surfaceAlt
+
+                            Text {
+                                id: bubbleText
+                                anchors.fill: parent
+                                anchors.margins: Theme.spacingMD
+                                text: model.body
+                                wrapMode: Text.Wrap
+                                color: model.mine ? "white" : Theme.text
+                                font.pixelSize: Theme.fontMD
+                            }
+                        }
+
+                        Text {
+                            id: stamp
+                            anchors.top: bubble.bottom
+                            anchors.topMargin: 2
+                            anchors.right: model.mine ? parent.right : undefined
+                            anchors.left: model.mine ? undefined : parent.left
+                            text: model.createdAtDisplay || ""
+                            font.pixelSize: Theme.fontXS
+                            color: Theme.textMuted
+                        }
+                    }
+
+                    onCountChanged: positionViewAtEnd()
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingSM
+
+                    MwTextField {
+                        id: input
+                        Layout.fillWidth: true
+                        placeholder: "Type a message..."
+                        onAccepted: sendBtn.clicked()
+                    }
+
+                    PrimaryButton {
+                        id: sendBtn
+                        text: "Send"
+                        enabled: input.text.length > 0
+                        onClicked: {
+                            if (input.text.length === 0 || root.activeConvId === 0) return;
+                            App.messaging.sendMessage(root.activeConvId, input.text)
+                            input.text = ""
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    ReportDialog { id: reportDialog }
+
+    MwDialog {
+        id: blockDialog
+        title: "Block " + root.activeOtherName + "?"
+        body: "Neither of you will be able to send messages, and their jobs will be hidden from you. You can unblock them in Settings."
+        confirmText: "Block"
+        danger: true
+        onAccepted: {
+            if (root.activeConv && App.safety.block(root.activeConv.otherUserId))
+                root.activeConvId = 0
+        }
+    }
+}

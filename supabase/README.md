@@ -1,0 +1,164 @@
+# MicroWork online backend (Supabase)
+
+Schema, security rules, a local dev stack, integration tests and a demo seeder
+for the online mode described in `docs/ONLINE_DESIGN.md`.
+
+```
+supabase/
+  migrations/20261202000000_microwork.sql   complete schema + RLS + triggers + grants
+  config.toml                               Supabase CLI config (project_id "microwork")
+  dev/stack.sh, dev/gateway.py              local Postgres + GoTrue + PostgREST + gateway
+  tests/test_backend.py                     integration tests (through the gateway only)
+  tools/seed_demo.py                        demo employers, jobs and posts
+```
+
+## Deviations from ONLINE_DESIGN.md
+
+No table or column was renamed or removed. The differences are additions or
+stricter rules:
+
+1. **Write-once / immutable fields.** Clients cannot change `profiles.role`,
+   ids/owner columns, `jobs.hidden`, or message bodies. `private_details.birth_year`
+   can be filled in if empty and afterwards only corrected to a *later* year
+   (younger = stricter; workers still >= 15), never earlier or to null.
+   Sending the *same* value again is fine, so PATCHes/upserts of unchanged rows
+   still work. A refused change returns **403** (code 42501).
+   (Otherwise a minor could edit their birth year or role to unlock 18+ jobs.)
+2. **`display_name` is always server-computed.** Values sent by clients are ignored.
+3. **Application status transitions** are a state machine:
+   employer `pending→accepted|rejected`, `accepted→in_progress|completed|rejected`,
+   `in_progress→completed`; worker `pending|accepted→withdrawn`, and may edit
+   `cover_message` only while `pending`. Anything else → 403.
+4. **Amendment (client author): jobs stay readable to their applicants**: a
+   worker can read any job they have an application for (any status), even if
+   closed, hidden or above their age. Blocking (either way) still hides it.
+5. **Soft-deleting a post/comment scrubs its body to `[deleted]`** and is final
+   (a deleted row can't be undeleted). Likes, saved jobs and blocks toggle freely.
+6. **`is_blocked()` ignores rows with `deleted = true`** (an unblock), and only
+   answers for pairs that include the caller.
+7. **`updated_at` (and `created_at` on update) are set by the server**
+   (`clock_timestamp()`), never by the client.
+8. `messages.read` can only be changed by the recipient; a sender's PATCH/upsert
+   silently keeps the current value (no error).
+9. Extra notification on withdrawal → employer (`kind = application_withdrawn`).
+10. Internal helpers live in schema `private` (not exposed by the API).
+   `public.viewer_max_age()` and `public.is_blocked()` exist as designed but are
+   executable only by `authenticated` (not `anon`).
+11. `transactions` also has `created_at`/`updated_at` (as all tables).
+12. Text length limits were added (titles 200, bio 2000, cover message 2000, ...).
+13. Workers who give no `birth_year` cannot sign up; employers may omit it.
+    Sign-up also requires `full_name` (1..100 chars) and `role` ∈ {worker, employer}.
+
+## Notes for the client author
+
+* **Headers:** every request: `apikey: <anon key>`. Signed-in requests:
+  `Authorization: Bearer <access_token>`. Writes: `Content-Type: application/json`,
+  `Prefer: return=representation`.
+* **Sign-up:** `POST /auth/v1/signup {email, password, data:{full_name, role, birth_year}}`
+  (min. password length 8 locally). With confirmations off the response contains
+  `access_token`/`refresh_token`/`user`. An invalid sign-up (under 15, missing
+  birth year...) fails with HTTP 500 `"Database error saving new user"` —
+  validate age locally first to show a useful message.
+* **Upserts** (`Prefer: resolution=merge-duplicates`): the conflict target is
+  the primary key unless you pass `?on_conflict=`. Composite keys:
+  `saved_jobs (user_id, job_id)`, `blocked_users (blocker_id, blocked_id)`,
+  `post_likes (post_id, user_id)`; include both key columns in the body.
+  Other unique keys: `applications (job_id, worker_id)`,
+  `reviews (job_id, reviewer_id, target_id)`, `reports (reporter_id, target_kind, target_id)`,
+  `conversations (user_a, user_b, job_id)` (NULL job counts as one value; `user_a < user_b`).
+  `reviews` and `reports` cannot be updated, so re-push them with
+  `Prefer: resolution=ignore-duplicates` (+ `on_conflict=` for reports) or treat 409 as done.
+* **Generating ids client-side** (uuid v4) and upserting by `id` makes re-pushes idempotent.
+* **No DELETE** on any table: use `deleted = true` (posts, comments, likes,
+  saved jobs, blocks) or `status = 'closed'` (jobs) / `withdrawn` (applications).
+* **Pulls:** `GET /rest/v1/<t>?updated_at=gt.<cursor>&order=updated_at.asc&limit=500`.
+  URL-encode the cursor (the `+00:00` must become `%2B00:00`). Soft-deleted rows
+  (`deleted = true`) are returned to signed-in users so devices can remove them;
+  rows that become invisible (job hidden by moderation, a new block, a job
+  closing for a non-applicant) simply stop appearing, so re-validate local
+  copies occasionally. Because timestamps are taken inside transactions, pull
+  with a small overlap (e.g. cursor − 5 s) and upsert idempotently.
+* **Errors:** RLS/guard rejections → 401/403 (code `42501`), constraint
+  violations → 400/409. Roll back the local row and tell the user.
+* **Notifications** are created by triggers: `application` (to employer,
+  `link_id` = job), `application_status` (to worker, `link_id` = job),
+  `application_withdrawn` (to employer), `message` (to the other participant,
+  `link_id` = conversation), `review` (to the target, `link_id` = job).
+  Clients may only flip `read`.
+* **Views:** `public_jobs` (job columns + `employer_name`, `employer_avatar_color`,
+  `employer_rating`, `employer_review_count`) and `public_feed`
+  (`author_name`, `author_avatar_color`, `body`, `like_count`, `comment_count`).
+* `viewer_max_age()` is 999 for employers, as designed: a minor who signs up
+  as an employer can *see* 18+ jobs but can never apply.
+
+## 1. Create the Supabase project
+
+1. <https://supabase.com/dashboard> → *New project* (region: Central EU / Frankfurt).
+   Postgres 15 or newer is required (`unique nulls not distinct`).
+2. *Authentication → Sign In / Providers → Email*: enabled; for the MVP turn
+   **Confirm email off**. *Production should consider enabling email
+   confirmations* (and a custom SMTP); the app must then handle a sign-up
+   response without a session.
+3. Optional hardening: *Authentication → Rate limits*, leaked-password protection.
+
+## 2. Apply the migration
+
+**SQL editor:** open *SQL Editor → New query*, paste the whole
+`migrations/20261202000000_microwork.sql`, *Run*; then the same with
+`migrations/20261202010000_canonical_values.sql` (in file-name order). It runs as `postgres`, which
+can create the trigger on `auth.users`.
+
+**CLI:**
+```bash
+supabase login
+supabase link --project-ref <ref>      # from the project URL
+supabase db push                       # applies supabase/migrations/*
+```
+Run the CLI from the repository root (it finds `supabase/config.toml`).
+
+Note: the migration revokes Supabase's default "grant everything to anon/
+authenticated" for future tables created by `postgres` in `public`; new tables
+need explicit GRANTs and RLS policies.
+
+## 3. URL and anon key
+
+*Project Settings → API* (or *Data API*): **Project URL**
+(`https://<ref>.supabase.co`) and the **anon / publishable** key. These two
+go into the app and the website. Never ship the `service_role` key.
+
+## 4. Local stack and tests
+
+Requires Docker. The images (`public.ecr.aws/supabase/postgres:15.8.1.020`,
+`public.ecr.aws/supabase/gotrue:v2.164.0`, `public.ecr.aws/supabase/postgrest:v12.2.3`)
+are pulled on first use. CI runs these tests in the `online` job.
+
+```bash
+supabase/dev/stack.sh up      # starts db (54322), GoTrue, PostgREST, gateway (54321); applies migration
+supabase/dev/stack.sh env     # SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_KEY
+supabase/dev/stack.sh reset   # fresh database
+supabase/dev/stack.sh down
+
+python3 -m venv supabase/.venv && supabase/.venv/bin/pip install pytest requests
+supabase/.venv/bin/pytest -q supabase/tests
+```
+
+`stack.sh up` starts `dockerd` if needed, verifies the image created the
+Supabase roles, waits for GoTrue to migrate the `auth` schema, then applies the
+migration as `postgres` (like the SQL editor) and starts PostgREST. The gateway
+(`dev/gateway.py`, stdlib) maps `/auth/v1/*` → GoTrue and `/rest/v1/*` →
+PostgREST, requires `apikey` = anon or service key, and adds
+`Authorization: Bearer <apikey>` when none is sent, like Kong. Email is
+auto-confirmed. Dev keys are signed with a fixed, public dev secret — never use
+them anywhere else. DB access: `psql postgres://postgres:postgres@127.0.0.1:54322/postgres`.
+
+## 5. Demo data
+
+```bash
+export SUPABASE_URL=... SUPABASE_ANON_KEY=...
+export MICROWORK_DEMO_PASSWORD='<long random password>'   # not needed for a local stack
+python3 supabase/tools/seed_demo.py
+```
+Creates two demo employers (`demo-employer-{1,2}@microwork-demo.example`, set
+`MICROWORK_DEMO_EMAIL_DOMAIN` to change), 12 Prague jobs whose descriptions start
+with `(Demo) ` and 3 posts. Re-running is a no-op once the first demo employer
+exists. Email confirmations must be off while seeding.

@@ -1,0 +1,748 @@
+"""Integration tests for the MicroWork Supabase backend.
+
+They talk ONLY through the gateway, exactly like the desktop app:
+  * auth:  POST /auth/v1/signup, /auth/v1/token?grant_type=password
+  * data:  /rest/v1/<table> with `apikey: <anon key>` + `Authorization: Bearer <access token>`
+
+Start the stack first (`supabase/dev/stack.sh up`). SUPABASE_URL and
+SUPABASE_ANON_KEY are read from the environment, or from `stack.sh env`.
+"""
+import datetime
+import os
+import subprocess
+import time
+import uuid
+
+import pytest
+import requests
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_env():
+    env = {k: os.environ.get(k) for k in ("SUPABASE_URL", "SUPABASE_ANON_KEY")}
+    if not all(env.values()):
+        out = subprocess.run([os.path.join(HERE, "..", "dev", "stack.sh"), "env"],
+                             capture_output=True, text=True, check=True).stdout
+        for line in out.splitlines():
+            k, _, v = line.partition("=")
+            if k in env and not env[k]:
+                env[k] = v.strip()
+    return env["SUPABASE_URL"].rstrip("/"), env["SUPABASE_ANON_KEY"]
+
+
+URL, ANON = _load_env()
+YEAR = datetime.datetime.now(datetime.timezone.utc).year
+PASSWORD = "Test-password-123"
+S = requests.Session()
+
+
+# ----------------------------------------------------------------------------
+# helpers
+# ----------------------------------------------------------------------------
+
+class User:
+    def __init__(self, email, data, token, uid):
+        self.email, self.data, self.token, self.id = email, data, token, uid
+
+    @property
+    def role(self):
+        return self.data["role"]
+
+
+def _headers(user=None, prefer="return=representation", extra=None):
+    h = {"apikey": ANON, "Content-Type": "application/json"}
+    if user is not None:
+        h["Authorization"] = f"Bearer {user.token}"
+    if prefer:
+        h["Prefer"] = prefer
+    if extra:
+        h.update(extra)
+    return h
+
+
+def signup_raw(full_name, role, birth_year=None, email=None):
+    email = email or f"t-{uuid.uuid4().hex[:12]}@example.com"
+    data = {"full_name": full_name, "role": role}
+    if birth_year is not None:
+        data["birth_year"] = birth_year
+    r = S.post(f"{URL}/auth/v1/signup", headers=_headers(prefer=None),
+               json={"email": email, "password": PASSWORD, "data": data})
+    return email, data, r
+
+
+def signup(full_name="Test User", role="worker", age=20):
+    birth_year = None if age is None else YEAR - age - 1  # conservative age == `age`
+    email, data, r = signup_raw(full_name, role, birth_year)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    return User(email, data, body["access_token"], body["user"]["id"])
+
+
+def worker(age=20, name="Petr Svoboda"):
+    return signup(name, "worker", age)
+
+
+def employer(name="Firma Novak"):
+    return signup(name, "employer", None)
+
+
+def get(path, user=None, params=None, **kw):
+    return S.get(f"{URL}/rest/v1/{path}", headers=_headers(user, **kw), params=params)
+
+
+def post(path, body, user=None, params=None, **kw):
+    return S.post(f"{URL}/rest/v1/{path}", headers=_headers(user, **kw), json=body, params=params)
+
+
+def patch(path, body, user=None, params=None, **kw):
+    return S.patch(f"{URL}/rest/v1/{path}", headers=_headers(user, **kw), json=body, params=params)
+
+
+def ok(r, code=None):
+    assert r.status_code < 300 if code is None else r.status_code == code, f"{r.status_code} {r.text}"
+    return r.json() if r.text else None
+
+
+def denied(r):
+    """A write the server refused: RLS/guard (401/403), or nothing updated."""
+    if r.status_code in (401, 403):
+        return True
+    assert r.status_code < 300, f"unexpected {r.status_code} {r.text}"
+    return r.json() == []
+
+
+def new_job(emp, **fields):
+    body = {"title": "Venceni psa", "description": "Prochazka se psem ve Strasnicich",
+            "category": "Pet sitting", "location": "Praha 10", "payment_type": "hourly",
+            "payment": 150, "duration": "2 h", "remote": False, "skills": "dogs",
+            "min_age": 15}
+    body.update(fields)
+    return ok(post("jobs", body, emp), 201)[0]
+
+
+def apply(w, job, msg="Rad pomuzu"):
+    return post("applications", {"job_id": job["id"], "cover_message": msg}, w)
+
+
+def set_status(user, app_id, status):
+    return patch("applications", {"status": status}, user, params={"id": f"eq.{app_id}"})
+
+
+def notifications(user):
+    return ok(get("notifications", user, params={"order": "created_at.asc"}))
+
+
+def complete_application(emp, w, **job_fields):
+    job = new_job(emp, **job_fields)
+    app = ok(apply(w, job), 201)[0]
+    for st in ("accepted", "in_progress", "completed"):
+        assert ok(set_status(emp, app["id"], st))[0]["status"] == st
+    return job, app
+
+
+# ----------------------------------------------------------------------------
+# gateway + auth
+# ----------------------------------------------------------------------------
+
+def test_gateway_requires_apikey():
+    assert S.get(f"{URL}/rest/v1/profiles").status_code == 401
+    assert S.get(f"{URL}/rest/v1/profiles", headers={"apikey": "nope"}).status_code == 401
+    assert S.get(f"{URL}/rest/v1/profiles", headers={"apikey": ANON}).status_code == 200
+
+
+def test_signup_creates_profile_and_private_details():
+    w = signup("Jana Novakova", "worker", 17)
+    prof = ok(get("profiles", w, params={"id": f"eq.{w.id}"}))
+    assert len(prof) == 1
+    assert prof[0]["role"] == "worker"
+    assert prof[0]["display_name"] == "Jana Novakova"
+    assert prof[0]["private_profile"] is False
+    det = ok(get("private_details", w, params={"user_id": f"eq.{w.id}"}))
+    assert det == [dict(det[0], user_id=w.id, full_name="Jana Novakova", birth_year=YEAR - 18)]
+
+    e = employer("Kavarna u Mostu")
+    det = ok(get("private_details", e))
+    assert len(det) == 1 and det[0]["birth_year"] is None
+    assert ok(get("profiles", e, params={"id": f"eq.{e.id}"}))[0]["role"] == "employer"
+
+
+def test_password_login_and_refresh():
+    w = worker()
+    r = S.post(f"{URL}/auth/v1/token", params={"grant_type": "password"},
+               headers=_headers(prefer=None), json={"email": w.email, "password": PASSWORD})
+    tok = ok(r)
+    assert tok["user"]["id"] == w.id and tok["refresh_token"]
+    r = S.post(f"{URL}/auth/v1/token", params={"grant_type": "refresh_token"},
+               headers=_headers(prefer=None), json={"refresh_token": tok["refresh_token"]})
+    assert ok(r)["access_token"]
+
+
+def test_underage_or_missing_birth_year_worker_rejected():
+    # conservative age = YEAR - birth_year - 1
+    for by in (YEAR - 15, YEAR - 10, None):  # conservative age 14, 9, missing
+        _, _, r = signup_raw("Mlady Pracant", "worker", by)
+        assert r.status_code >= 400, (by, r.text)
+    _, _, r = signup_raw("Bez Role", "admin", 1990)
+    assert r.status_code >= 400
+    _, _, r = signup_raw("", "employer", None)
+    assert r.status_code >= 400
+    # boundary: conservative age exactly 15 is fine
+    _, _, r = signup_raw("Hranicni Vek", "worker", YEAR - 16)
+    assert r.status_code == 200, r.text
+
+
+# ----------------------------------------------------------------------------
+# privacy
+# ----------------------------------------------------------------------------
+
+def test_anon_reads_public_data_but_never_private():
+    w = signup("Tajna Osoba", "worker", 16)
+    e = employer()
+    new_job(e)
+    ok(post("posts", {"body": "Ahoj vsichni"}, w), 201)
+
+    profs = ok(get("profiles", params={"id": f"eq.{w.id}"}))
+    assert profs[0]["display_name"] == "Tajna Osoba"
+    assert "full_name" not in profs[0] and "birth_year" not in profs[0]
+    assert len(ok(get("public_jobs", params={"employer_id": f"eq.{e.id}"}))) == 1
+    assert len(ok(get("public_feed", params={"author_id": f"eq.{w.id}"}))) == 1
+    assert len(ok(get("jobs", params={"employer_id": f"eq.{e.id}"}))) == 1
+
+    # private_details: no grant for anon at all
+    assert get("private_details").status_code in (401, 403)
+    assert get("private_details", params={"select": "full_name"}).status_code in (401, 403)
+    # no other way to reach names / emails / birth years
+    assert get("profiles", params={"select": "full_name"}).status_code >= 400
+    assert get("profiles", params={"select": "email"}).status_code >= 400
+    assert get("profiles", params={"select": "*,private_details(*)"}).status_code >= 400
+    for table in ("applications", "messages", "conversations", "notifications", "transactions",
+                  "blocked_users", "saved_jobs", "reports"):
+        r = get(table)
+        assert r.status_code in (401, 403) or r.json() == [], (table, r.text)
+    # anon cannot call internal helpers or write anything
+    assert post("rpc/is_blocked", {"a": w.id, "b": e.id}).status_code >= 400
+    assert post("rpc/viewer_max_age", {}).status_code >= 400
+    assert post("posts", {"body": "anon"}).status_code in (401, 403)
+    assert post("jobs", {"title": "x", "payment": 1}).status_code in (401, 403)
+
+
+def test_private_details_owner_only():
+    a = signup("Adam Cerny", "worker", 18)
+    b = signup("Bara Bila", "worker", 19)
+    mine = ok(get("private_details", a))
+    assert [d["user_id"] for d in mine] == [a.id]
+    assert ok(get("private_details", b, params={"user_id": f"eq.{a.id}"})) == []
+    assert ok(get("private_details", b, params={"select": "full_name,birth_year"})) == [
+        {"full_name": "Bara Bila", "birth_year": YEAR - 20}]
+    # others cannot change it
+    assert denied(patch("private_details", {"phone": "123"}, b, params={"user_id": f"eq.{a.id}"}))
+    # owner can edit name/phone ...
+    upd = ok(patch("private_details", {"phone": "+420 777 000 111"}, a, params={"user_id": f"eq.{a.id}"}))
+    assert upd[0]["phone"] == "+420 777 000 111"
+    # ... but not the birth year (would unlock 18+ jobs), and not the role
+    assert patch("private_details", {"birth_year": 1990}, a,
+                 params={"user_id": f"eq.{a.id}"}).status_code == 403
+    assert patch("profiles", {"role": "employer"}, a, params={"id": f"eq.{a.id}"}).status_code == 403
+    # upserting the same birth year back is fine (sync engine re-pushes rows)
+    r = post("private_details", {"user_id": a.id, "full_name": "Adam Cerny", "birth_year": YEAR - 19},
+             a, prefer="return=representation,resolution=merge-duplicates")
+    assert r.status_code in (200, 201), r.text
+
+
+def test_private_profile_masks_display_name():
+    w = signup("Eliska Marie Dvorakova", "worker", 16)
+    assert ok(get("profiles", params={"id": f"eq.{w.id}"}))[0]["display_name"] == "Eliska Marie Dvorakova"
+    upd = ok(patch("profiles", {"private_profile": True, "bio": "Hi"}, w, params={"id": f"eq.{w.id}"}))
+    assert upd[0]["display_name"] == "Eliska D."
+    assert ok(get("profiles", params={"id": f"eq.{w.id}"}))[0]["display_name"] == "Eliska D."
+    # clients cannot set display_name directly
+    upd = ok(patch("profiles", {"display_name": "Someone Else"}, w, params={"id": f"eq.{w.id}"}))
+    assert upd[0]["display_name"] == "Eliska D."
+    # renaming in private_details updates the derived name
+    ok(patch("private_details", {"full_name": "Eliska Novotna"}, w, params={"user_id": f"eq.{w.id}"}))
+    assert ok(get("profiles", params={"id": f"eq.{w.id}"}))[0]["display_name"] == "Eliska N."
+    ok(patch("profiles", {"private_profile": False}, w, params={"id": f"eq.{w.id}"}))
+    assert ok(get("profiles", params={"id": f"eq.{w.id}"}))[0]["display_name"] == "Eliska Novotna"
+    # another user cannot edit my profile
+    other = worker()
+    assert denied(patch("profiles", {"bio": "hacked"}, other, params={"id": f"eq.{w.id}"}))
+
+
+# ----------------------------------------------------------------------------
+# jobs + applications
+# ----------------------------------------------------------------------------
+
+def test_employer_can_post_job_worker_cannot():
+    e, w = employer(), worker()
+    job = new_job(e, title="Pomoc v kavarne")
+    assert job["employer_id"] == e.id and job["status"] == "open" and job["hidden"] is False
+    r = post("jobs", {"title": "Nope", "payment": 100}, w)
+    assert r.status_code == 403, r.text
+    # cannot post on behalf of someone else
+    e2 = employer()
+    assert post("jobs", {"title": "Spoof", "payment": 100, "employer_id": e2.id}, e).status_code == 403
+    # cannot unhide / hide via the API, cannot edit someone else's job
+    upd = ok(patch("jobs", {"hidden": True, "payment": 200}, e, params={"id": f"eq.{job['id']}"}))
+    assert upd[0]["hidden"] is False and float(upd[0]["payment"]) == 200
+    assert denied(patch("jobs", {"title": "mine now"}, e2, params={"id": f"eq.{job['id']}"}))
+    # validation
+    assert post("jobs", {"title": "Free", "payment": 0}, e).status_code == 400
+    assert post("jobs", {"title": "Too young", "payment": 10, "min_age": 14}, e).status_code == 400
+
+
+def test_age_gate_hides_and_blocks_applying():
+    e = employer()
+    adult_job = new_job(e, title="Brigada ve skladu", min_age=18)
+    teen_job = new_job(e, title="Roznaseni letaku", min_age=15)
+    teen = worker(age=16)
+    adult = worker(age=19)
+
+    def visible(u):
+        return {j["id"] for j in ok(get("jobs", u, params={"employer_id": f"eq.{e.id}"}))}
+
+    assert visible(teen) == {teen_job["id"]}
+    assert visible(adult) == {teen_job["id"], adult_job["id"]}
+    assert ok(get("public_jobs", teen, params={"id": f"eq.{adult_job['id']}"})) == []
+    assert apply(teen, adult_job).status_code == 403
+    assert apply(teen, teen_job).status_code == 201
+    assert apply(adult, adult_job).status_code == 201
+    # employers cannot apply
+    assert apply(employer(), teen_job).status_code == 403
+    # applying to a closed job fails
+    ok(patch("jobs", {"status": "closed"}, e, params={"id": f"eq.{teen_job['id']}"}))
+    assert apply(worker(age=20), teen_job).status_code == 403
+    # ... but the applicant still sees the job they applied to (amendment 1)
+    assert teen_job["id"] in visible(teen)
+
+
+def test_full_workflow_creates_transaction_and_notifications():
+    e = employer("Pekarstvi Zizkov")
+    w = worker(name="Tomas Kral")
+    job = new_job(e, title="Pomoc s pecenim", payment=500, payment_type="fixed")
+    app = ok(apply(w, job), 201)[0]
+    assert app["status"] == "pending" and app["worker_id"] == w.id
+    assert apply(w, job).status_code == 409  # unique(job_id, worker_id)
+
+    n = notifications(e)
+    assert [x["kind"] for x in n] == ["application"] and n[0]["link_id"] == job["id"]
+    assert "Tomas Kral" in n[0]["body"]
+
+    # the worker can see it, the employer can see it, a stranger cannot
+    assert len(ok(get("applications", e, params={"id": f"eq.{app['id']}"}))) == 1
+    assert ok(get("applications", worker(), params={"id": f"eq.{app['id']}"})) == []
+
+    # worker cannot accept their own application; cannot jump to completed
+    assert set_status(w, app["id"], "accepted").status_code == 403
+    assert set_status(w, app["id"], "completed").status_code == 403
+    # employer cannot skip pending -> completed
+    assert set_status(e, app["id"], "completed").status_code == 403
+
+    for st in ("accepted", "in_progress"):
+        assert ok(set_status(e, app["id"], st))[0]["status"] == st
+    # employer cannot withdraw on the worker's behalf
+    assert set_status(e, app["id"], "withdrawn").status_code == 403
+    assert ok(get("transactions", e)) == []
+    assert ok(set_status(e, app["id"], "completed"))[0]["status"] == "completed"
+    # terminal
+    assert set_status(w, app["id"], "withdrawn").status_code == 403
+
+    tx_e = ok(get("transactions", e))
+    tx_w = ok(get("transactions", w))
+    assert len(tx_e) == 1 and tx_e == tx_w
+    assert tx_e[0]["application_id"] == app["id"] and float(tx_e[0]["amount"]) == 500
+    assert ok(get("transactions", worker())) == []
+
+    kinds = [(x["kind"], x["title"]) for x in notifications(w)]
+    assert kinds == [("application_status", "Application accepted"),
+                     ("application_status", "Job started"),
+                     ("application_status", "Job completed")]
+    # notifications: owner may mark read, nothing else; nobody else sees them
+    nid = notifications(w)[0]["id"]
+    assert ok(patch("notifications", {"read": True}, w, params={"id": f"eq.{nid}"}))[0]["read"] is True
+    assert patch("notifications", {"title": "x"}, w, params={"id": f"eq.{nid}"}).status_code == 403
+    assert ok(get("notifications", e, params={"id": f"eq.{nid}"})) == []
+    assert post("notifications", {"user_id": w.id, "kind": "spam"}, e).status_code in (401, 403)
+
+
+def test_worker_can_withdraw_and_employer_can_reject():
+    e, w1, w2 = employer(), worker(), worker()
+    job = new_job(e)
+    a1 = ok(apply(w1, job), 201)[0]
+    a2 = ok(apply(w2, job), 201)[0]
+    assert ok(set_status(w1, a1["id"], "withdrawn"))[0]["status"] == "withdrawn"
+    assert "application_withdrawn" in [x["kind"] for x in notifications(e)]
+    assert ok(set_status(e, a2["id"], "rejected"))[0]["status"] == "rejected"
+    assert set_status(e, a1["id"], "accepted").status_code == 403  # withdrawn is final
+    # the worker may edit the cover message only while pending; the employer never
+    a3 = ok(apply(worker(), new_job(e)), 201)[0]
+    assert patch("applications", {"cover_message": "x"}, e, params={"id": f"eq.{a3['id']}"}).status_code == 403
+
+
+def test_reviews_only_after_completion_between_the_two_sides():
+    e, w, stranger = employer(), worker(), worker()
+    job = new_job(e)
+    app = ok(apply(w, job), 201)[0]
+    # not completed yet
+    assert post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 5}, w).status_code == 403
+    for st in ("accepted", "completed"):
+        ok(set_status(e, app["id"], st))
+    r1 = ok(post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 5, "comment": "Super"}, w), 201)
+    r2 = ok(post("reviews", {"job_id": job["id"], "target_id": w.id, "rating": 4}, e), 201)
+    assert r1[0]["reviewer_id"] == w.id and r2[0]["reviewer_id"] == e.id
+    # duplicates, outsiders, self-reviews, bad ratings
+    assert post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 1}, w).status_code == 409
+    assert post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 1}, stranger).status_code == 403
+    assert post("reviews", {"job_id": job["id"], "target_id": w.id, "rating": 5}, w).status_code in (400, 403)
+    other_job = new_job(e)
+    assert post("reviews", {"job_id": other_job["id"], "target_id": e.id, "rating": 5}, w).status_code == 403
+    # no editing
+    assert patch("reviews", {"rating": 1}, w, params={"id": f"eq.{r1[0]['id']}"}).status_code in (401, 403)
+    # reviews are public; target notified; rating appears on public_jobs
+    assert len(ok(get("reviews", params={"target_id": f"eq.{e.id}"}))) == 1
+    assert "review" in [x["kind"] for x in notifications(e)]
+    pj = ok(get("public_jobs", params={"id": f"eq.{other_job['id']}"}))[0]
+    assert float(pj["employer_rating"]) == 5 and pj["employer_review_count"] == 1
+    assert pj["employer_name"] == ok(get("profiles", params={"id": f"eq.{e.id}"}))[0]["display_name"]
+
+
+# ----------------------------------------------------------------------------
+# blocking
+# ----------------------------------------------------------------------------
+
+def _conversation(u1, u2, job=None):
+    a, b = sorted([u1.id, u2.id])
+    return ok(post("conversations", {"user_a": a, "user_b": b, "job_id": job and job["id"]}, u1), 201)[0]
+
+
+def test_blocking_hides_jobs_posts_and_stops_messages():
+    e, w = employer(), worker()
+    job = new_job(e)
+    e_post = ok(post("posts", {"body": "Hledame posily"}, e), 201)[0]
+    w_post = ok(post("posts", {"body": "Umim hlidat deti"}, w), 201)[0]
+    conv = _conversation(w, e, job)
+    ok(post("messages", {"conversation_id": conv["id"], "body": "Dobry den"}, w), 201)
+
+    # w blocks e
+    blk = ok(post("blocked_users", {"blocked_id": e.id}, w), 201)[0]
+    assert blk["blocker_id"] == w.id
+    # only the blocker sees the block row
+    assert ok(get("blocked_users", e)) == []
+
+    assert ok(get("jobs", w, params={"id": f"eq.{job['id']}"})) == []
+    assert ok(get("posts", w, params={"id": f"eq.{e_post['id']}"})) == []
+    assert ok(get("posts", e, params={"id": f"eq.{w_post['id']}"})) == []   # both ways
+    assert ok(get("public_feed", w, params={"id": f"eq.{e_post['id']}"})) == []
+    assert ok(get("jobs", e, params={"id": f"eq.{job['id']}"})) != []     # own job still visible
+    assert apply(w, job).status_code == 403
+    assert post("messages", {"conversation_id": conv["id"], "body": "ahoj"}, w).status_code == 403
+    assert post("messages", {"conversation_id": conv["id"], "body": "ahoj"}, e).status_code == 403
+    a, b = sorted([w.id, e.id])
+    assert post("conversations", {"user_a": a, "user_b": b}, e).status_code == 403
+    assert post("post_comments", {"post_id": e_post["id"], "body": "hi"}, w).status_code == 403
+    # a third user is unaffected
+    third = worker()
+    assert ok(get("jobs", third, params={"id": f"eq.{job['id']}"})) != []
+    # other users cannot probe the block via is_blocked()
+    r = post("rpc/is_blocked", {"a": w.id, "b": e.id}, third)
+    assert r.status_code >= 400 or r.json() is False
+
+    # unblock = soft delete of the block row; effects disappear
+    ok(patch("blocked_users", {"deleted": True}, w, params={"blocked_id": f"eq.{e.id}"}))
+    assert ok(get("jobs", w, params={"id": f"eq.{job['id']}"})) != []
+    assert post("messages", {"conversation_id": conv["id"], "body": "zase ahoj"}, e).status_code == 201
+
+
+def test_messages_and_conversations():
+    w, e, stranger = worker(), employer(), worker()
+    conv = _conversation(e, w)
+    assert conv["last_message_at"] is None
+    m = ok(post("messages", {"conversation_id": conv["id"], "body": "Muzete zitra?"}, e), 201)[0]
+    assert m["sender_id"] == e.id and m["read"] is False
+    c = ok(get("conversations", w, params={"id": f"eq.{conv['id']}"}))[0]
+    assert c["last_message_at"] is not None
+    n = notifications(w)
+    assert n[-1]["kind"] == "message" and n[-1]["link_id"] == conv["id"] and n[-1]["body"] == "Muzete zitra?"
+    # recipient marks read; nobody can edit the text
+    assert ok(patch("messages", {"read": True}, w, params={"id": f"eq.{m['id']}"}))[0]["read"] is True
+    assert patch("messages", {"body": "edited"}, e, params={"id": f"eq.{m['id']}"}).status_code == 403
+    # strangers see nothing and cannot post or spoof senders
+    assert ok(get("messages", stranger, params={"conversation_id": f"eq.{conv['id']}"})) == []
+    assert ok(get("conversations", stranger, params={"id": f"eq.{conv['id']}"})) == []
+    assert post("messages", {"conversation_id": conv["id"], "body": "spam"}, stranger).status_code == 403
+    assert post("messages", {"conversation_id": conv["id"], "body": "x", "sender_id": e.id}, w).status_code == 403
+    a, b = sorted([w.id, e.id])
+    assert post("conversations", {"user_a": a, "user_b": b}, stranger).status_code == 403
+    assert post("conversations", {"user_a": a, "user_b": b}, w).status_code == 409  # unique pair (job NULL)
+    assert post("messages", {"conversation_id": conv["id"], "body": ""}, w).status_code == 400
+
+
+# ----------------------------------------------------------------------------
+# moderation
+# ----------------------------------------------------------------------------
+
+def test_three_distinct_reports_hide_a_job():
+    e = employer()
+    job = new_job(e, title="Podezrela nabidka")
+    jid = {"id": f"eq.{job['id']}"}
+    reporters = [worker(), worker(), worker()]
+    # the employer's own report and duplicate reports do not count
+    ok(post("reports", {"target_kind": "job", "target_id": job["id"], "reason": "x"}, e), 201)
+    for u in reporters[:2]:
+        rep = ok(post("reports", {"target_kind": "job", "target_id": job["id"], "reason": "scam"}, u), 201)
+        assert rep[0]["reporter_id"] == u.id
+    assert post("reports", {"target_kind": "job", "target_id": job["id"]}, reporters[0]).status_code == 409
+    # duplicate with ignore-duplicates is a harmless no-op (useful for sync re-push)
+    r = post("reports", {"target_kind": "job", "target_id": job["id"]}, reporters[0],
+             prefer="return=minimal,resolution=ignore-duplicates",
+             params={"on_conflict": "reporter_id,target_kind,target_id"})
+    assert r.status_code in (200, 201), r.text
+    assert ok(get("jobs", params=jid)) != []
+    ok(post("reports", {"target_kind": "job", "target_id": job["id"], "reason": "scam"}, reporters[2]), 201)
+
+    assert ok(get("jobs", params=jid)) == []                  # anon
+    assert ok(get("public_jobs", params=jid)) == []
+    assert ok(get("jobs", worker(), params=jid)) == []        # other users
+    own = ok(get("jobs", e, params=jid))
+    assert own[0]["hidden"] is True                           # owner still sees it, flagged
+    # the employer cannot unhide it
+    assert ok(patch("jobs", {"hidden": False}, e, params=jid))[0]["hidden"] is True
+    # reports are private to their author
+    assert len(ok(get("reports", reporters[0]))) == 1
+    assert ok(get("reports", reporters[1], params={"reporter_id": f"eq.{reporters[0].id}"})) == []
+
+
+# ----------------------------------------------------------------------------
+# community feed
+# ----------------------------------------------------------------------------
+
+def test_posts_comments_likes_crud_with_soft_delete():
+    a, b = worker(name="Lucie Mala"), worker(name="Ondrej Velky")
+    p = ok(post("posts", {"body": "Kdo jde na brigadu?"}, a), 201)[0]
+    assert p["author_id"] == a.id and p["deleted"] is False
+    p = ok(patch("posts", {"body": "Kdo jde zitra na brigadu?"}, a, params={"id": f"eq.{p['id']}"}))[0]
+    assert p["body"] == "Kdo jde zitra na brigadu?"
+    assert denied(patch("posts", {"body": "hacked"}, b, params={"id": f"eq.{p['id']}"}))
+    assert post("posts", {"body": "x" * 1001}, a).status_code == 400
+
+    c = ok(post("post_comments", {"post_id": p["id"], "body": "Ja!"}, b), 201)[0]
+    ok(post("post_likes", {"post_id": p["id"]}, b), 201)
+    ok(post("post_likes", {"post_id": p["id"]}, a), 201)
+    feed = ok(get("public_feed", params={"id": f"eq.{p['id']}"}))[0]
+    assert feed["like_count"] == 2 and feed["comment_count"] == 1 and feed["author_name"] == "Lucie Mala"
+
+    # unlike = soft delete; re-like via upsert on the composite key
+    ok(patch("post_likes", {"deleted": True}, b, params={"post_id": f"eq.{p['id']}", "user_id": f"eq.{b.id}"}))
+    assert ok(get("public_feed", params={"id": f"eq.{p['id']}"}))[0]["like_count"] == 1
+    r = post("post_likes", {"post_id": p["id"], "user_id": b.id, "deleted": False}, b,
+             prefer="return=representation,resolution=merge-duplicates")
+    assert r.status_code in (200, 201) and r.json()[0]["deleted"] is False, r.text
+    assert ok(get("public_feed", params={"id": f"eq.{p['id']}"}))[0]["like_count"] == 2
+    assert post("post_likes", {"post_id": p["id"], "user_id": a.id}, b).status_code == 403  # spoof
+    assert denied(patch("post_likes", {"deleted": True}, b, params={"user_id": f"eq.{a.id}"}))
+
+    # delete comment and post (soft). Text is scrubbed; deletion is final.
+    dc = ok(patch("post_comments", {"deleted": True}, b, params={"id": f"eq.{c['id']}"}))[0]
+    assert dc["deleted"] is True and dc["body"] == "[deleted]"
+    dp = ok(patch("posts", {"deleted": True}, a, params={"id": f"eq.{p['id']}"}))[0]
+    assert dp["deleted"] is True and dp["body"] == "[deleted]"
+    again = ok(patch("posts", {"deleted": False, "body": "back"}, a, params={"id": f"eq.{p['id']}"}))[0]
+    assert again["deleted"] is True and again["body"] == "[deleted]"
+    # anon: gone; signed-in: still pulled (as deleted) so other devices remove it
+    assert ok(get("posts", params={"id": f"eq.{p['id']}"})) == []
+    assert ok(get("post_comments", params={"id": f"eq.{c['id']}"})) == []
+    assert ok(get("public_feed", params={"id": f"eq.{p['id']}"})) == []
+    assert ok(get("posts", b, params={"id": f"eq.{p['id']}"}))[0]["deleted"] is True
+    # no comments/likes on deleted posts, and no hard deletes at all
+    assert post("post_comments", {"post_id": p["id"], "body": "late"}, b).status_code == 403
+    r = S.delete(f"{URL}/rest/v1/posts", headers=_headers(a), params={"id": f"eq.{p['id']}"})
+    assert r.status_code in (401, 403)
+
+
+def test_saved_jobs_upsert_and_toggle():
+    e, w = employer(), worker()
+    job = new_job(e)
+    hdr = "return=representation,resolution=merge-duplicates"
+    s = ok(post("saved_jobs", {"user_id": w.id, "job_id": job["id"]}, w, prefer=hdr))[0]
+    assert s["deleted"] is False
+    s = ok(post("saved_jobs", {"user_id": w.id, "job_id": job["id"], "deleted": True}, w, prefer=hdr))[0]
+    assert s["deleted"] is True
+    assert ok(get("saved_jobs", e)) == []
+    assert post("saved_jobs", {"user_id": e.id, "job_id": job["id"]}, w).status_code == 403
+
+
+# ----------------------------------------------------------------------------
+# incremental sync
+# ----------------------------------------------------------------------------
+
+def test_incremental_pull_returns_changed_rows_in_order():
+    a = worker(name="Sync Tester")
+    old = ok(post("posts", {"body": "stary prispevek"}, a), 201)[0]
+    untouched = ok(post("posts", {"body": "nezmeneny"}, a), 201)[0]
+    cursor = ok(get("posts", a, params={"author_id": f"eq.{a.id}", "order": "updated_at.desc",
+                                        "limit": 1}))[0]["updated_at"]
+    time.sleep(0.05)
+    new1 = ok(post("posts", {"body": "novy 1"}, a), 201)[0]
+    ok(patch("posts", {"body": "upraveny"}, a, params={"id": f"eq.{old['id']}"}))
+    new2 = ok(post("posts", {"body": "novy 2"}, a), 201)[0]
+    ok(patch("posts", {"deleted": True}, a, params={"id": f"eq.{new1['id']}"}))
+
+    rows = ok(get("posts", a, params={"author_id": f"eq.{a.id}", "updated_at": f"gt.{cursor}",
+                                      "order": "updated_at.asc", "limit": 500}))
+    ids = [r["id"] for r in rows]
+    assert untouched["id"] not in ids
+    assert ids == [old["id"], new2["id"], new1["id"]]          # by last change
+    assert [r["updated_at"] for r in rows] == sorted(r["updated_at"] for r in rows)
+    deleted = [r for r in rows if r["id"] == new1["id"]][0]
+    assert deleted["deleted"] is True                          # soft-deleted rows are pulled
+    # client cannot forge updated_at (cursor integrity)
+    forged = ok(patch("posts", {"updated_at": "2000-01-01T00:00:00Z"}, a,
+                      params={"id": f"eq.{new2['id']}"}))[0]
+    assert forged["updated_at"] > cursor
+    # next pull from the last cursor returns only the newer change
+    cursor2 = rows[-1]["updated_at"]
+    rows2 = ok(get("posts", a, params={"author_id": f"eq.{a.id}", "updated_at": f"gt.{cursor2}",
+                                       "order": "updated_at.asc"}))
+    assert [r["id"] for r in rows2] == [new2["id"]]
+
+
+def test_incremental_pull_on_jobs_and_applications():
+    e, w = employer(), worker()
+    job = new_job(e)
+    cursor = job["updated_at"]
+    time.sleep(0.05)
+    ok(patch("jobs", {"status": "closed"}, e, params={"id": f"eq.{job['id']}"}))
+    rows = ok(get("jobs", e, params={"updated_at": f"gt.{cursor}", "employer_id": f"eq.{e.id}",
+                                     "order": "updated_at.asc", "limit": 500}))
+    assert [(r["id"], r["status"]) for r in rows] == [(job["id"], "closed")]
+    job2 = new_job(e)
+    app = ok(apply(w, job2), 201)[0]
+    ok(set_status(e, app["id"], "accepted"))
+    rows = ok(get("applications", w, params={"updated_at": f"gt.{app['updated_at']}",
+                                             "order": "updated_at.asc"}))
+    assert [(r["id"], r["status"]) for r in rows] == [(app["id"], "accepted")]
+
+
+# ----------------------------------------------------------------------------
+# client contract amendment (application history, reconciliation, pair tables,
+# own-profile edits, mark-as-read)
+# ----------------------------------------------------------------------------
+
+def test_applicant_keeps_reading_job_closed_hidden_or_over_age_unless_blocked():
+    e = employer()
+    teen = worker(age=16)
+    job = new_job(e, min_age=15, title="Historie prihlasek")
+    jid = {"id": f"eq.{job['id']}"}
+    ok(apply(teen, job), 201)
+    # employer raises the age limit, then closes the job
+    ok(patch("jobs", {"min_age": 18}, e, params=jid))
+    assert len(ok(get("jobs", teen, params=jid))) == 1
+    assert ok(get("jobs", worker(age=16), params=jid)) == []      # non-applicant teen: no
+    ok(patch("jobs", {"status": "closed"}, e, params=jid))
+    assert ok(get("jobs", teen, params=jid))[0]["status"] == "closed"
+    # hidden by moderation: still readable by the applicant only
+    for _ in range(3):
+        ok(post("reports", {"target_kind": "job", "target_id": job["id"]}, worker()), 201)
+    row = ok(get("jobs", teen, params=jid))
+    assert row and row[0]["hidden"] is True
+    assert ok(get("jobs", worker(), params=jid)) == []
+    assert ok(get("jobs", params=jid)) == []
+    # blocking wins, in both directions
+    ok(post("blocked_users", {"blocked_id": teen.id}, e), 201)
+    assert ok(get("jobs", teen, params=jid)) == []
+    ok(patch("blocked_users", {"deleted": True}, e, params={"blocked_id": f"eq.{teen.id}"}))
+    assert len(ok(get("jobs", teen, params=jid))) == 1
+    ok(post("blocked_users", {"blocked_id": e.id}, teen), 201)
+    assert ok(get("jobs", teen, params=jid)) == []
+
+
+def test_reconcile_with_select_id():
+    e, w = employer(), worker()
+    job = new_job(e)
+    p = ok(post("posts", {"body": "reconcile"}, e), 201)[0]
+    ids = {r["id"] for r in ok(get("jobs", w, params={"select": "id"}))}
+    assert job["id"] in ids
+    rows = ok(get("posts", w, params={"select": "id"}))
+    assert all(set(r) == {"id"} for r in rows) and p["id"] in {r["id"] for r in rows}
+    ok(post("blocked_users", {"blocked_id": e.id}, w), 201)
+    assert job["id"] not in {r["id"] for r in ok(get("jobs", w, params={"select": "id"}))}
+    assert p["id"] not in {r["id"] for r in ok(get("posts", w, params={"select": "id"}))}
+
+
+SYNCED = ["profiles", "jobs", "applications", "conversations", "messages", "reviews", "transactions",
+          "notifications", "saved_jobs", "blocked_users", "reports", "posts", "post_comments", "post_likes"]
+
+
+def test_every_synced_table_supports_incremental_pull():
+    u = worker()
+    for t in SYNCED:
+        r = get(t, u, params={"updated_at": "gt.2000-01-01T00:00:00+00:00", "order": "updated_at.asc",
+                              "limit": 500, "select": "updated_at,created_at"})
+        assert r.status_code == 200, (t, r.text)
+    for t in ("saved_jobs", "blocked_users", "post_likes"):
+        assert get(t, u, params={"select": "created_at,updated_at,deleted"}).status_code == 200
+
+
+@pytest.mark.parametrize("table,a,b", [("saved_jobs", "user_id", "job_id"),
+                                       ("blocked_users", "blocker_id", "blocked_id"),
+                                       ("post_likes", "post_id", "user_id")])
+def test_pair_tables_upsert_on_conflict_and_soft_remove(table, a, b):
+    me, e = worker(), employer()
+    job = new_job(e)
+    pst = ok(post("posts", {"body": "pair"}, e), 201)[0]
+    vals = {"saved_jobs": {"user_id": me.id, "job_id": job["id"]},
+            "blocked_users": {"blocker_id": me.id, "blocked_id": e.id},
+            "post_likes": {"post_id": pst["id"], "user_id": me.id}}[table]
+    prefer = "resolution=merge-duplicates,return=representation"
+    q = {"on_conflict": f"{a},{b}"}
+    row = ok(post(table, dict(vals, deleted=False), me, params=q, prefer=prefer))
+    assert len(row) == 1 and row[0]["deleted"] is False and row[0]["created_at"]
+    again = ok(post(table, dict(vals, deleted=False), me, params=q, prefer=prefer))  # re-push
+    assert again[0]["created_at"] == row[0]["created_at"]
+    if table == "blocked_users":
+        ok(patch(table, {"deleted": True}, me, params={a: f"eq.{vals[a]}", b: f"eq.{vals[b]}"}))
+        row = ok(get(table, me, params={a: f"eq.{vals[a]}", b: f"eq.{vals[b]}"}))
+    else:
+        row = ok(patch(table, {"deleted": True}, me, params={a: f"eq.{vals[a]}", b: f"eq.{vals[b]}"}))
+    assert row[0]["deleted"] is True
+    # re-add after removal via the same upsert
+    row = ok(post(table, dict(vals, deleted=False), me, params=q, prefer=prefer))
+    assert row[0]["deleted"] is False
+    # someone else cannot upsert/patch my pair row
+    other = worker()
+    assert post(table, dict(vals, deleted=True), other, params=q, prefer=prefer).status_code in (401, 403)
+    assert denied(patch(table, {"deleted": True}, other, params={a: f"eq.{vals[a]}", b: f"eq.{vals[b]}"}))
+    assert ok(get(table, me, params={a: f"eq.{vals[a]}", b: f"eq.{vals[b]}"}))[0]["deleted"] is False
+
+
+def test_own_profile_and_private_details_patches():
+    w = signup("Karolina Horakova", "worker", 17)
+    me = {"id": f"eq.{w.id}"}
+    mine = {"user_id": f"eq.{w.id}"}
+    p = ok(patch("profiles", {"bio": "Studentka", "skills": "Excel,English", "location": "Praha 4",
+                              "private_profile": True}, w, params=me))[0]
+    assert (p["bio"], p["skills"], p["location"], p["display_name"]) == \
+        ("Studentka", "Excel,English", "Praha 4", "Karolina H.")
+    by = YEAR - 18
+    d = ok(patch("private_details", {"full_name": "Karolina Novakova", "phone": "777123456",
+                                     "birth_year": by}, w, params=mine))[0]
+    assert d["full_name"] == "Karolina Novakova" and d["birth_year"] == by
+    assert ok(get("profiles", params=me))[0]["display_name"] == "Karolina N."
+    # correcting to a later year (younger, stricter) is allowed, but not below 15 ...
+    assert ok(patch("private_details", {"birth_year": by + 1}, w, params=mine))[0]["birth_year"] == by + 1
+    assert patch("private_details", {"birth_year": YEAR - 10}, w, params=mine).status_code == 403
+    # ... while an earlier year (older => unlocks 18+ jobs) is refused
+    assert patch("private_details", {"birth_year": by - 5}, w, params=mine).status_code == 403
+    assert patch("private_details", {"birth_year": None}, w, params=mine).status_code == 403
+
+
+def test_mark_read_by_recipient_and_owner():
+    a, b = worker(), employer()
+    conv = _conversation(a, b)
+    m = ok(post("messages", {"conversation_id": conv["id"], "body": "ahoj"}, a), 201)[0]
+    # the sender cannot mark their own message read (silently kept)
+    assert ok(patch("messages", {"read": True}, a, params={"id": f"eq.{m['id']}"}))[0]["read"] is False
+    assert ok(patch("messages", {"read": True}, b, params={"id": f"eq.{m['id']}"}))[0]["read"] is True
+    n = [x for x in notifications(b) if x["kind"] == "message"][0]
+    assert ok(patch("notifications", {"read": True}, b, params={"id": f"eq.{n['id']}"}))[0]["read"] is True
+    assert denied(patch("notifications", {"read": False}, a, params={"id": f"eq.{n['id']}"}))

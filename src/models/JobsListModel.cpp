@@ -1,0 +1,273 @@
+#include "models/JobsListModel.h"
+
+#include "core/AppContext.h"
+#include "core/Session.h"
+#include "core/Settings.h"
+#include "services/SafetyService.h"
+#include "db/Database.h"
+#include "services/JobsService.h"
+#include "utils/Formatting.h"
+
+#include <QSqlQuery>
+#include <QSqlError>
+#include <QSqlRecord>
+#include <QVariant>
+#include <QDateTime>
+
+namespace mw {
+
+JobsListModel::JobsListModel(Mode mode, Session* session, JobsService* svc,
+                             QObject* parent)
+    : QAbstractListModel(parent)
+    , m_mode(mode)
+    , m_session(session)
+    , m_svc(svc)
+{
+    if (m_session) {
+        connect(m_session, &Session::changed,
+                this, &JobsListModel::refresh);
+    }
+    if (m_svc) {
+        connect(m_svc, &JobsService::jobsChanged,
+                this, &JobsListModel::refresh);
+    }
+    refresh();
+}
+
+int JobsListModel::rowCount(const QModelIndex& parent) const
+{
+    if (parent.isValid()) return 0;
+    return m_rows.size();
+}
+
+QHash<int, QByteArray> JobsListModel::roleNames() const
+{
+    return {
+        { IdRole,                "id" },
+        { TitleRole,             "title" },
+        { DescriptionRole,       "description" },
+        { EmployerIdRole,        "employerId" },
+        { EmployerNameRole,      "employerName" },
+        { CategoryRole,          "category" },
+        { LocationRole,          "location" },
+        { PaymentTypeRole,       "paymentType" },
+        { PaymentRole,           "payment" },
+        { PaymentDisplayRole,    "paymentDisplay" },
+        { DurationRole,          "duration" },
+        { RemoteRole,            "remote" },
+        { SkillsRole,            "skills" },
+        { EmployerRatingRole,    "employerRating" },
+        { SavedByMeRole,         "savedByMe" },
+        { CreatedAtRole,         "createdAt" },
+        { CreatedAtDisplayRole,  "createdAtDisplay" },
+        { MinAgeRole,            "minAge" },
+    };
+}
+
+QVariant JobsListModel::roleValue(const Job& r, int role) const
+{
+    switch (role) {
+    case IdRole:                return r.id;
+    case TitleRole:             return r.title;
+    case DescriptionRole:       return r.description;
+    case EmployerIdRole:        return r.employerId;
+    case EmployerNameRole:      return r.employerName;
+    case CategoryRole:          return r.category;
+    case LocationRole:          return r.location;
+    case PaymentTypeRole:       return r.paymentType;
+    case PaymentRole:           return r.payment;
+    case PaymentDisplayRole:    return fmt::money(r.payment,
+                                       r.paymentType == QLatin1String("hourly")
+                                           ? QStringLiteral("/h")
+                                           : QString());
+    case DurationRole:          return r.duration;
+    case RemoteRole:            return r.remote;
+    case SkillsRole:            return r.skills;
+    case EmployerRatingRole:    return r.employerRating;
+    case SavedByMeRole:         return r.savedByMe;
+    case CreatedAtRole:         return r.createdAt;
+    case CreatedAtDisplayRole:  return fmt::relativeTime(r.createdAt);
+    case MinAgeRole:            return r.minAge;
+    default:                    return {};
+    }
+}
+
+QVariant JobsListModel::data(const QModelIndex& index, int role) const
+{
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_rows.size())
+        return {};
+    return roleValue(m_rows.at(index.row()), role);
+}
+
+QVariantMap JobsListModel::get(int row) const
+{
+    QVariantMap out;
+    if (row < 0 || row >= m_rows.size()) return out;
+    const Job& r = m_rows.at(row);
+    const auto names = roleNames();
+    for (auto it = names.constBegin(); it != names.constEnd(); ++it) {
+        out.insert(QString::fromLatin1(it.value()), roleValue(r, it.key()));
+    }
+    return out;
+}
+
+void JobsListModel::setSearchTerm(const QString& v)
+{
+    if (m_searchTerm == v) return;
+    m_searchTerm = v;
+    refresh();
+    emit filterChanged();
+}
+
+void JobsListModel::setCategory(const QString& v)
+{
+    if (m_category == v) return;
+    m_category = v;
+    refresh();
+    emit filterChanged();
+}
+
+void JobsListModel::setLocation(const QString& v)
+{
+    if (m_location == v) return;
+    m_location = v;
+    refresh();
+    emit filterChanged();
+}
+
+void JobsListModel::setMinPayment(double v)
+{
+    if (qFuzzyCompare(m_minPayment + 1.0, v + 1.0)) return;
+    m_minPayment = v;
+    refresh();
+    emit filterChanged();
+}
+
+void JobsListModel::setRemoteOnly(bool v)
+{
+    if (m_remoteOnly == v) return;
+    m_remoteOnly = v;
+    refresh();
+    emit filterChanged();
+}
+
+static QStringList splitSkills(const QString& s)
+{
+    QStringList out;
+    const auto parts = s.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (const QString& p : parts) {
+        const QString t = p.trimmed();
+        if (!t.isEmpty()) out << t;
+    }
+    return out;
+}
+
+void JobsListModel::refresh()
+{
+    beginResetModel();
+    m_rows.clear();
+
+    const int me = m_session ? m_session->currentUserId() : 0;
+
+    const QString role = m_session ? m_session->currentUserRole() : QString();
+    const QStringList hidden = AppContext::instance()->settings()->prohibitedCategories();
+
+    QSqlQuery q;
+
+    if (m_mode == MyPosted) {
+        q = Database::prepared(QStringLiteral(
+            "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
+            "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
+            "       j.created_at, j.min_age, u.full_name AS employer_name, "
+            "       COALESCE((SELECT AVG(rating) FROM reviews WHERE target_id=j.employer_id),0) AS rating, "
+            "       0 AS saved "
+            "FROM jobs j JOIN users u ON u.id=j.employer_id "
+            "WHERE j.employer_id=:me "
+            "ORDER BY j.created_at DESC"));
+        q.bindValue(QStringLiteral(":me"), me);
+    } else if (m_mode == Recommended) {
+        q = Database::prepared(QStringLiteral(
+            "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
+            "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
+            "       j.created_at, j.min_age, u.full_name AS employer_name, "
+            "       COALESCE((SELECT AVG(rating) FROM reviews WHERE target_id=j.employer_id),0) AS rating, "
+            "       (CASE WHEN EXISTS(SELECT 1 FROM saved_jobs sj "
+            "                         WHERE sj.user_id=:me AND sj.job_id=j.id) THEN 1 ELSE 0 END) AS saved "
+            "FROM jobs j JOIN users u ON u.id=j.employer_id "
+            "WHERE j.status='open' "
+            "  AND NOT EXISTS(SELECT 1 FROM applications a "
+            "                 WHERE a.job_id=j.id AND a.worker_id=:me) "
+            ) + SafetyService::jobVisibilityClause() + QStringLiteral(
+            "ORDER BY j.created_at DESC "
+            "LIMIT 24"));
+        q.bindValue(QStringLiteral(":me"), me);
+        SafetyService::bindJobVisibility(q, me, role);
+    } else {
+        // AllOpen / Filtered — both use the same query, driven by the stored
+        // filter fields (which are empty/zero/false by default so AllOpen
+        // returns every open job).
+        const QString term = m_searchTerm.trimmed();
+        const QString qlike = QStringLiteral("%") + term + QStringLiteral("%");
+        q = Database::prepared(QStringLiteral(
+            "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
+            "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
+            "       j.created_at, j.min_age, u.full_name AS employer_name, "
+            "       COALESCE((SELECT AVG(rating) FROM reviews WHERE target_id=j.employer_id),0) AS rating, "
+            "       (CASE WHEN EXISTS(SELECT 1 FROM saved_jobs sj "
+            "                         WHERE sj.user_id=:me AND sj.job_id=j.id) THEN 1 ELSE 0 END) AS saved "
+            "FROM jobs j JOIN users u ON u.id=j.employer_id "
+            "WHERE j.status='open' "
+            "  AND (COALESCE(:q,'')='' OR j.title LIKE :qlike OR j.description LIKE :qlike OR j.skills LIKE :qlike) "
+            "  AND (COALESCE(:cat,'')='' OR j.category=:cat) "
+            "  AND (COALESCE(:loc,'')='' OR j.location=:loc) "
+            "  AND (j.payment >= :minpay) "
+            "  AND (:rem=0 OR j.remote=1) "
+            ) + SafetyService::jobVisibilityClause() + QStringLiteral(
+            "ORDER BY j.created_at DESC"));
+        q.bindValue(QStringLiteral(":me"),     me);
+        q.bindValue(QStringLiteral(":q"),      term);
+        q.bindValue(QStringLiteral(":qlike"),  qlike);
+        q.bindValue(QStringLiteral(":cat"),    m_category);
+        q.bindValue(QStringLiteral(":loc"),    m_location);
+        q.bindValue(QStringLiteral(":minpay"), m_minPayment);
+        q.bindValue(QStringLiteral(":rem"),    m_remoteOnly ? 1 : 0);
+        SafetyService::bindJobVisibility(q, me, role);
+    }
+
+    if (!q.exec()) {
+        qWarning("JobsListModel::refresh: SQL error: %s",
+                 qUtf8Printable(q.lastError().text()));
+        endResetModel();
+        return;
+    }
+
+    while (q.next()) {
+        Job r;
+        r.id             = q.value(QStringLiteral("id")).toInt();
+        r.employerId     = q.value(QStringLiteral("employer_id")).toInt();
+        r.title          = q.value(QStringLiteral("title")).toString();
+        r.description    = q.value(QStringLiteral("description")).toString();
+        r.category       = q.value(QStringLiteral("category")).toString();
+        r.location       = q.value(QStringLiteral("location")).toString();
+        r.paymentType    = q.value(QStringLiteral("payment_type")).toString();
+        r.payment        = q.value(QStringLiteral("payment")).toDouble();
+        r.duration       = q.value(QStringLiteral("duration")).toString();
+        r.remote         = q.value(QStringLiteral("remote")).toInt() != 0;
+        r.skills         = splitSkills(q.value(QStringLiteral("skills")).toString());
+        r.status         = q.value(QStringLiteral("status")).toString();
+        r.createdAt      = q.value(QStringLiteral("created_at")).toLongLong();
+        r.employerName   = q.value(QStringLiteral("employer_name")).toString();
+        r.employerRating = q.value(QStringLiteral("rating")).toDouble();
+        r.savedByMe      = q.value(QStringLiteral("saved")).toInt() != 0;
+        r.minAge         = q.value(QStringLiteral("min_age")).toInt();
+        // Categories the user chose to hide in Settings (not for an employer's own list).
+        if (m_mode != MyPosted && hidden.contains(r.category)) continue;
+        m_rows.push_back(r);
+        if (m_mode == Recommended && m_rows.size() >= 6) break;
+    }
+
+    endResetModel();
+    emit countChanged();
+}
+
+} // namespace mw

@@ -1,0 +1,431 @@
+#include "db/Migrations.h"
+
+#include "db/Database.h"
+
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QSqlError>
+#include <QString>
+#include <QStringList>
+#include <QVariant>
+#include <QDebug>
+
+namespace mw {
+
+namespace {
+
+// Canonical initial schema (v1). Keep EXACTLY in sync with seed/schema.sql.
+// No semicolons appear inside string literals here, so a simple split on ';'
+// is safe.
+constexpr const char* kSchemaV1 = R"SQL(
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT UNIQUE NOT NULL,
+  full_name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK(role IN ('worker','employer')),
+  avatar_color TEXT DEFAULT '#7955F5',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS profiles (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  bio TEXT DEFAULT '',
+  location TEXT DEFAULT 'Prague',
+  skills TEXT DEFAULT '',
+  birth_year INTEGER,
+  phone TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  employer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  category TEXT NOT NULL,
+  location TEXT NOT NULL,
+  payment_type TEXT NOT NULL CHECK(payment_type IN ('hourly','fixed')),
+  payment REAL NOT NULL,
+  duration TEXT NOT NULL,
+  remote INTEGER NOT NULL DEFAULT 0,
+  skills TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed','draft')),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_category ON jobs(category);
+CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
+CREATE TABLE IF NOT EXISTS applications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  worker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  cover_message TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected','in_progress','completed','withdrawn')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(job_id, worker_id)
+);
+CREATE INDEX IF NOT EXISTS idx_apps_worker ON applications(worker_id);
+CREATE INDEX IF NOT EXISTS idx_apps_job ON applications(job_id);
+CREATE TABLE IF NOT EXISTS conversations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_a INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_b INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+  last_message_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_conv_pair ON conversations(user_a, user_b, COALESCE(job_id, 0));
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  read INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
+CREATE TABLE IF NOT EXISTS reviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  reviewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+  comment TEXT DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reviews_target ON reviews(target_id);
+CREATE TABLE IF NOT EXISTS saved_jobs (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  saved_at INTEGER NOT NULL,
+  PRIMARY KEY(user_id, job_id)
+);
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT DEFAULT '',
+  link_id INTEGER DEFAULT 0,
+  read INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, read);
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_kind TEXT NOT NULL,
+  target_id INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS transactions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+  amount REAL NOT NULL,
+  completed_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
+)SQL";
+
+// Split the schema blob on ';' at statement boundaries. The schema contains no
+// semicolons inside string literals, so this is safe here.
+QStringList splitStatements(const QString& blob)
+{
+    QStringList out;
+    const QStringList parts = blob.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+    out.reserve(parts.size());
+    for (const QString& p : parts) {
+        const QString trimmed = p.trimmed();
+        if (!trimmed.isEmpty()) {
+            out.append(trimmed);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+bool Migrations::ensureMetaTable()
+{
+    QSqlQuery q = Database::exec(QStringLiteral(
+        "CREATE TABLE IF NOT EXISTS meta ("
+        " key TEXT PRIMARY KEY,"
+        " value TEXT"
+        ")"));
+    if (q.lastError().isValid()) {
+        qWarning() << "mw::Migrations: ensureMetaTable failed:"
+                   << q.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+int Migrations::readSchemaVersion()
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT value FROM meta WHERE key = :k"));
+    q.bindValue(QStringLiteral(":k"), QStringLiteral("schema_version"));
+    if (!q.exec()) {
+        qWarning() << "mw::Migrations: readSchemaVersion failed:"
+                   << q.lastError().text();
+        return 0;
+    }
+    if (!q.next()) {
+        return 0;
+    }
+    bool ok = false;
+    const int v = q.value(0).toString().toInt(&ok);
+    return ok ? v : 0;
+}
+
+bool Migrations::writeSchemaVersion(int version)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "INSERT INTO meta(key, value) VALUES(:k, :v) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value"));
+    q.bindValue(QStringLiteral(":k"), QStringLiteral("schema_version"));
+    q.bindValue(QStringLiteral(":v"), QString::number(version));
+    if (!q.exec()) {
+        qWarning() << "mw::Migrations: writeSchemaVersion failed:"
+                   << q.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+// v2: canonical category names (UI filters match on these), job age limits,
+// private profiles and user blocking.
+constexpr const char* kSchemaV2 = R"SQL(
+UPDATE jobs SET category = CASE category
+    WHEN 'Pet care'           THEN 'Pet sitting'
+    WHEN 'Tech / Web'         THEN 'Programming'
+    WHEN 'Events'             THEN 'Event assistance'
+    WHEN 'Design'             THEN 'Graphic design'
+    WHEN 'Marketing / Social' THEN 'Social media'
+    WHEN 'Hospitality'        THEN 'Retail assistance'
+    WHEN 'Cleaning'           THEN 'Household assistance'
+    WHEN 'Delivery / Errands' THEN 'Freelancing'
+    ELSE category END;
+CREATE TABLE IF NOT EXISTS blocked_users (
+    blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY(blocker_id, blocked_id)
+);
+CREATE INDEX IF NOT EXISTS idx_blocked_blocked ON blocked_users(blocked_id);
+CREATE INDEX IF NOT EXISTS idx_reports_target ON reports(target_kind, target_id);
+ALTER TABLE jobs ADD COLUMN min_age INTEGER NOT NULL DEFAULT 15;
+ALTER TABLE profiles ADD COLUMN private_profile INTEGER NOT NULL DEFAULT 0
+)SQL";
+
+// v3: community feed (posts, likes, comments).
+constexpr const char* kSchemaV3 = R"SQL(
+CREATE TABLE IF NOT EXISTS posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at);
+CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_id);
+CREATE TABLE IF NOT EXISTS post_likes (
+    post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY(post_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS post_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_comments_post ON post_comments(post_id, created_at)
+)SQL";
+
+bool Migrations::applyStatements(int version, const char* sql)
+{
+    return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
+}
+
+QStringList Migrations::schemaV4()
+{
+    // Tables with their own integer id that map 1:1 to a server row.
+    const QStringList rowTables = { "users", "jobs", "applications", "conversations", "messages",
+                                    "reviews", "reports", "notifications", "transactions",
+                                    "posts", "post_comments" };
+    // Join tables keyed by two ids (server rows use a `deleted` flag).
+    const QList<QPair<QString, QPair<QString, QString>>> pairTables = {
+        { "saved_jobs",    { "user_id",    "job_id" } },
+        { "blocked_users", { "blocker_id", "blocked_id" } },
+        { "post_likes",    { "post_id",    "user_id" } },
+    };
+    // Triggers only act in an online-account database and not while the sync
+    // engine itself is applying server changes.
+    const QString when = QStringLiteral(
+        "(SELECT value FROM meta WHERE key='online') = '1' AND (SELECT active FROM sync_guard) = 0");
+
+    QStringList s;
+    s << "CREATE TABLE IF NOT EXISTS sync_state (table_name TEXT PRIMARY KEY, cursor TEXT NOT NULL)"
+      << "CREATE TABLE IF NOT EXISTS sync_guard (active INTEGER NOT NULL)"
+      << "INSERT INTO sync_guard(active) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM sync_guard)"
+      << "CREATE TABLE IF NOT EXISTS sync_tombstones (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+         "table_name TEXT NOT NULL, remote_id TEXT, key_a INTEGER, key_b INTEGER)"
+      << "ALTER TABLE jobs ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0"
+      << "ALTER TABLE profiles ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0"
+      << QStringLiteral("CREATE TRIGGER IF NOT EXISTS profiles_dirty_upd AFTER UPDATE ON profiles "
+                        "WHEN %1 AND NEW.dirty = OLD.dirty BEGIN "
+                        "UPDATE profiles SET dirty = 1 WHERE user_id = NEW.user_id; END").arg(when);
+
+    for (const QString& t : rowTables) {
+        s << QStringLiteral("ALTER TABLE %1 ADD COLUMN remote_id TEXT").arg(t)
+          << QStringLiteral("ALTER TABLE %1 ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0").arg(t)
+          << QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS idx_%1_remote ON %1(remote_id) "
+                            "WHERE remote_id IS NOT NULL").arg(t)
+          << QStringLiteral("CREATE TRIGGER IF NOT EXISTS %1_dirty_ins AFTER INSERT ON %1 WHEN %2 BEGIN "
+                            "UPDATE %1 SET dirty = 1 WHERE id = NEW.id; END").arg(t, when)
+          << QStringLiteral("CREATE TRIGGER IF NOT EXISTS %1_dirty_upd AFTER UPDATE ON %1 "
+                            "WHEN %2 AND NEW.dirty = OLD.dirty BEGIN "
+                            "UPDATE %1 SET dirty = 1 WHERE id = NEW.id; END").arg(t, when)
+          << QStringLiteral("CREATE TRIGGER IF NOT EXISTS %1_tombstone AFTER DELETE ON %1 "
+                            "WHEN %2 AND OLD.remote_id IS NOT NULL BEGIN "
+                            "INSERT INTO sync_tombstones(table_name, remote_id) VALUES('%1', OLD.remote_id); END")
+                 .arg(t, when);
+    }
+    for (const auto& p : pairTables) {
+        const QString& t = p.first;
+        const QString& a = p.second.first;
+        const QString& b = p.second.second;
+        s << QStringLiteral("ALTER TABLE %1 ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0").arg(t)
+          << QStringLiteral("CREATE TRIGGER IF NOT EXISTS %1_dirty_ins AFTER INSERT ON %1 WHEN %2 BEGIN "
+                            "UPDATE %1 SET dirty = 1 WHERE %3 = NEW.%3 AND %4 = NEW.%4; END").arg(t, when, a, b)
+          << QStringLiteral("CREATE TRIGGER IF NOT EXISTS %1_tombstone AFTER DELETE ON %1 WHEN %2 BEGIN "
+                            "INSERT INTO sync_tombstones(table_name, key_a, key_b) VALUES('%1', OLD.%3, OLD.%4); END")
+                 .arg(t, when, a, b);
+    }
+    return s;
+}
+
+bool Migrations::applyStatements(int version, const QStringList& statements)
+{
+    QSqlDatabase conn = Database::db();
+    if (!conn.isOpen() || !conn.transaction()) {
+        qWarning() << "mw::Migrations: cannot start v" << version << "transaction";
+        return false;
+    }
+    for (const QString& stmt : statements) {
+        QSqlQuery q(conn);
+        if (!q.exec(stmt)) {
+            qWarning() << "mw::Migrations: v" << version << "statement failed:"
+                       << q.lastError().text() << "sql:" << stmt;
+            conn.rollback();
+            return false;
+        }
+    }
+    if (!writeSchemaVersion(version) || !conn.commit()) {
+        qWarning() << "mw::Migrations: v" << version << "commit failed:" << conn.lastError().text();
+        conn.rollback();
+        return false;
+    }
+    return true;
+}
+
+bool Migrations::applyV1()
+{
+    QSqlDatabase conn = Database::db();
+    if (!conn.isValid() || !conn.isOpen()) {
+        qWarning() << "mw::Migrations: applyV1 called with no open connection";
+        return false;
+    }
+
+    if (!conn.transaction()) {
+        qWarning() << "mw::Migrations: applyV1 could not start transaction:"
+                   << conn.lastError().text();
+        return false;
+    }
+
+    const QStringList statements =
+        splitStatements(QString::fromUtf8(kSchemaV1));
+
+    for (const QString& stmt : statements) {
+        QSqlQuery q(conn);
+        if (!q.exec(stmt)) {
+            qWarning() << "mw::Migrations: applyV1 statement failed:"
+                       << q.lastError().text()
+                       << "sql:" << stmt;
+            conn.rollback();
+            return false;
+        }
+    }
+
+    {
+        QSqlQuery q(conn);
+        q.prepare(QStringLiteral(
+            "INSERT INTO meta(key, value) VALUES(:k, :v) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value"));
+        q.bindValue(QStringLiteral(":k"), QStringLiteral("schema_version"));
+        q.bindValue(QStringLiteral(":v"), QStringLiteral("1"));
+        if (!q.exec()) {
+            qWarning() << "mw::Migrations: applyV1 version bump failed:"
+                       << q.lastError().text();
+            conn.rollback();
+            return false;
+        }
+    }
+
+    if (!conn.commit()) {
+        qWarning() << "mw::Migrations: applyV1 commit failed:"
+                   << conn.lastError().text();
+        conn.rollback();
+        return false;
+    }
+    return true;
+}
+
+bool Migrations::migrate()
+{
+    if (!ensureMetaTable()) {
+        return false;
+    }
+
+    int current = readSchemaVersion();
+
+    if (current < 1) {
+        if (!applyV1()) {
+            return false;
+        }
+        current = 1;
+    }
+
+    if (current < 2) {
+        if (!applyStatements(2, kSchemaV2)) {
+            return false;
+        }
+        current = 2;
+    }
+    if (current < 3) {
+        if (!applyStatements(3, kSchemaV3)) {
+            return false;
+        }
+        current = 3;
+    }
+    if (current < 4) {
+        if (!applyStatements(4, schemaV4())) {
+            return false;
+        }
+        current = 4;
+    }
+
+    if (current != kCurrentVersion) {
+        qWarning() << "mw::Migrations: unexpected schema_version after migrate:"
+                   << current;
+        return false;
+    }
+    return true;
+}
+
+} // namespace mw

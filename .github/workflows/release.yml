@@ -1,0 +1,276 @@
+name: Build & release
+
+# Every push / PR: build and test on Linux, Windows and macOS.
+#
+# Pushing a tag like v1.2.0 publishes a GitHub Release with
+#   MicroWork-Setup.exe     Windows installer (the launcher it installs auto-updates)
+#   MicroWork-Portable.zip  Windows, no install needed
+#   MicroWork-macOS.dmg     macOS disk image (first install: drag to Applications)
+#   MicroWork-macOS.zip     macOS app archive the launcher installs updates from
+#   update.json             manifest the launcher checks on every start (Windows + macOS)
+#   SHA256SUMS.txt          checksums
+#
+# Stable names let the website and the launcher always use the latest release:
+#   https://github.com/<owner>/<repo>/releases/latest/download/MicroWork-Setup.exe
+#   https://github.com/<owner>/<repo>/releases/latest/download/update.json
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  QT_VERSION: '6.8.3'
+  # Online accounts, shared links and the community feed. Set these as repository
+  # variables (Settings -> Secrets and variables -> Actions -> Variables); the anon
+  # key is public by design (row-level security protects the data). Left empty, the
+  # apps build in offline demo mode. Not named MW_* so tests never pick them up.
+  ONLINE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+  ONLINE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+  ONLINE_WEBSITE_URL: ${{ vars.WEBSITE_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            V="${GITHUB_REF#refs/tags/v}"
+          else
+            V="$(sed -n 's/^set(MW_VERSION "\([0-9.]*\)".*/\1/p' CMakeLists.txt)"
+          fi
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Bad version '$V' (tags must look like v1.2.3)"; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: Linux build + tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-declarative-dev libqt6svg6-dev ninja-build \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml \
+            qml6-module-qtqml-workerscript
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+
+  online:
+    name: Online accounts (local Supabase stack)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-declarative-dev libqt6svg6-dev ninja-build \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml \
+            qml6-module-qtqml-workerscript
+          pip install pytest requests
+      - name: Start Postgres, Auth and REST in Docker
+        run: supabase/dev/stack.sh up
+      - name: Backend rules (row-level security, triggers, views)
+        run: python -m pytest -q supabase/tests
+      - name: App sync end to end
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target tst_online
+          eval "$(supabase/dev/stack.sh env)"
+          MW_SUPABASE_URL=$SUPABASE_URL MW_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY QT_QPA_PLATFORM=offscreen \
+            ./build/tests/tst_online
+      - if: always()
+        run: supabase/dev/stack.sh down || true
+
+  windows:
+    name: Windows installer
+    needs: version
+    runs-on: windows-2022
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          cache: true
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          -DMW_VERSION=${{ env.VERSION }}
+          -DMW_UPDATE_URL=https://github.com/${{ github.repository }}/releases/latest/download/update.json
+          "-DMW_SUPABASE_URL=${{ env.ONLINE_SUPABASE_URL }}"
+          "-DMW_SUPABASE_ANON_KEY=${{ env.ONLINE_SUPABASE_ANON_KEY }}"
+          "-DMW_WEBSITE_URL=${{ env.ONLINE_WEBSITE_URL }}"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Collect runtime (Qt + MSVC)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/deploy | Out-Null
+          Copy-Item build/Release/microwork.exe, build/Release/microwork-launcher.exe build/deploy/
+          foreach ($exe in 'microwork.exe', 'microwork-launcher.exe') {
+            windeployqt --release --qmldir qml --no-translations --no-compiler-runtime `
+                        --no-system-d3d-compiler --no-opengl-sw "build/deploy/$exe"
+            if ($LASTEXITCODE -ne 0) { throw "windeployqt failed for $exe" }
+          }
+          # App-local MSVC runtime: no admin rights or VC++ redistributable needed.
+          $crt = Get-ChildItem "$env:VCToolsRedistDir\x64" -Directory -Filter 'Microsoft.VC14*.CRT' | Select-Object -First 1
+          if (-not $crt) { throw "MSVC CRT redist folder not found under $env:VCToolsRedistDir" }
+          Copy-Item "$($crt.FullName)\*.dll" build/deploy/
+
+      - name: Smoke-test the deployed app
+        # Runs the self-contained folder exactly as users get it, so a DLL or
+        # QML module that windeployqt missed fails the build here.
+        shell: pwsh
+        run: |
+          $env:QT_QUICK_BACKEND = 'software'
+          $p = Start-Process build/deploy/microwork.exe -ArgumentList '--smoke-test' -PassThru -Wait -RedirectStandardError smoke.log
+          Get-Content smoke.log -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "App smoke test failed with exit code $($p.ExitCode)" }
+          $l = Start-Process build/deploy/microwork-launcher.exe -ArgumentList '--dry-run','--no-update' -PassThru -Wait -RedirectStandardError launcher.log
+          Get-Content launcher.log -ErrorAction SilentlyContinue
+          if ($l.ExitCode -ne 0) { throw "Launcher smoke test failed with exit code $($l.ExitCode)" }
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { choco install nsis --no-progress -y }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Push-Location installer
+          & $nsis /V2 "/DVERSION=$env:VERSION" "/DSOURCE_DIR=..\build\deploy" `
+                  "/DOUTFILE=..\dist\MicroWork-Setup.exe" "/DAPP_URL=https://github.com/${{ github.repository }}" MicroWork.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
+          Pop-Location
+          Compress-Archive -Path build\deploy\* -DestinationPath dist\MicroWork-Portable.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/
+
+  macos:
+    name: macOS app (universal)
+    needs: version
+    runs-on: macos-14
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      APP: build/MicroWork.app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          cache: true
+
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMW_VERSION=$VERSION \
+                -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+                -DMW_UPDATE_URL=https://github.com/${{ github.repository }}/releases/latest/download/update.json \
+                -DMW_SUPABASE_URL="$ONLINE_SUPABASE_URL" -DMW_SUPABASE_ANON_KEY="$ONLINE_SUPABASE_ANON_KEY" \
+                -DMW_WEBSITE_URL="$ONLINE_WEBSITE_URL"
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+      - name: Bundle Qt and sign
+        run: |
+          macdeployqt "$APP" -qmldir=qml -always-overwrite \
+            -executable="$APP/Contents/MacOS/MicroWork" \
+            -executable="$APP/Contents/MacOS/microwork-launcher"
+          # Runs natively on Apple Silicon and Intel.
+          for bin in MicroWork microwork-launcher; do
+            echo "$bin: $(lipo -archs "$APP/Contents/MacOS/$bin")"
+            lipo -archs "$APP/Contents/MacOS/$bin" | grep -q arm64
+            lipo -archs "$APP/Contents/MacOS/$bin" | grep -q x86_64
+          done
+          # Ad-hoc signature: required for arm64 and keeps the bundle consistent
+          # after macdeployqt rewrote it. (A Developer ID would remove the
+          # first-launch Gatekeeper prompt; see README.)
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist" | grep -qx "$VERSION"
+
+      - name: Smoke-test the packaged app
+        run: |
+          QT_QUICK_BACKEND=software "$APP/Contents/MacOS/MicroWork" --smoke-test
+          "$APP/Contents/MacOS/microwork-launcher" --dry-run --no-update
+
+      - name: Disk image and update archive
+        run: |
+          mkdir -p dist dmg
+          cp -R "$APP" dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname MicroWork -srcfolder dmg -ov -format UDZO dist/MicroWork-macOS.dmg
+          # The launcher installs updates from this zip (ditto keeps symlinks
+          # inside the Qt frameworks and the code signature intact).
+          ditto -c -k --keepParent "$APP" dist/MicroWork-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/
+
+  publish:
+    name: Publish release + update manifest
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, linux, windows, macos]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write update.json and checksums
+        env:
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum MicroWork-Setup.exe MicroWork-Portable.zip MicroWork-macOS.dmg MicroWork-macOS.zip > SHA256SUMS.txt
+          python3 ../installer/make_update_manifest.py \
+            --version "$VERSION" --repo "$REPO" --tag "$TAG" \
+            --windows MicroWork-Setup.exe --macos MicroWork-macOS.zip > update.json
+          cat update.json
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: MicroWork ${{ env.VERSION }}
+          generate_release_notes: true
+          files: |
+            dist/MicroWork-Setup.exe
+            dist/MicroWork-Portable.zip
+            dist/MicroWork-macOS.dmg
+            dist/MicroWork-macOS.zip
+            dist/SHA256SUMS.txt
+            dist/update.json

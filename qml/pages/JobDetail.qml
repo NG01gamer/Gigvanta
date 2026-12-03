@@ -1,0 +1,396 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import MicroWork
+
+Item {
+    id: root
+
+    property int jobId: 0
+    property var job: ({})
+
+    signal navigate(string page)
+    signal back()
+
+    // Re-evaluated whenever `job` is reloaded (on save / application changes).
+    readonly property bool saved: { root.job; return !!(root.job && root.job.id) && App.saved.isSaved(root.job.id); }
+    readonly property bool isOwnJob: !!(root.job && root.job.employerId) && root.job.employerId === App.session.currentUserId
+
+    ReportDialog { id: reportDialog; objectName: "reportDialog" }
+
+    MwDialog {
+        id: blockDialog
+        objectName: "blockDialog"
+        title: "Block " + (root.job.employerName || "this employer") + "?"
+        body: "You won't see their jobs, and neither of you will be able to message the other. You can unblock them in Settings."
+        confirmText: "Block"
+        danger: true
+        onAccepted: {
+            if (App.safety.block(root.job.employerId)) root.back()
+        }
+    }
+
+    Connections {
+        target: App.safety
+        function onReported(kind, id) {
+            if (kind === "job" && id === root.job.id) root.back()
+        }
+    }
+
+    onJobIdChanged: job = App.jobs.jobById(jobId)
+    Component.onCompleted: {
+        if (jobId > 0 && (!job || !job.id))
+            job = App.jobs.jobById(jobId)
+    }
+
+    Connections {
+        target: App.applications
+        function onApplicationsChanged() {
+            // Force the apply button's visibility binding to re-evaluate.
+            root.job = App.jobs.jobById(root.jobId)
+        }
+    }
+    Connections {
+        target: App.saved
+        function onChanged() {
+            root.job = App.jobs.jobById(root.jobId)
+        }
+    }
+
+    MwDialog {
+        id: applyDialog
+        objectName: "applyDialog"
+        title: "Apply for this job"
+        body: "Send a short cover message to the employer."
+        confirmText: "Send application"
+        cancelText: "Cancel"
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Theme.spacingMD
+            MwTextArea {
+                id: coverField
+                Layout.fillWidth: true
+                labelText: "Cover message"
+                placeholder: "Introduce yourself and explain why you're a fit."
+            }
+        }
+
+        onAccepted: {
+            App.applications.apply(root.job.id, coverField.text)
+            coverField.text = ""
+        }
+        onRejected: coverField.text = ""
+    }
+
+    ScrollView {
+        anchors.fill: parent
+        clip: true
+
+        ColumnLayout {
+            width: root.width
+            spacing: Theme.spacingLG
+
+            // Back button row
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingLG
+                Layout.rightMargin: Theme.spacingLG
+                Layout.topMargin: Theme.spacingLG
+                SecondaryButton {
+                    text: "← Back"
+                    onClicked: root.back()
+                }
+                Item { Layout.fillWidth: true }
+            }
+
+            // Hero card
+            Card {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingLG
+                Layout.rightMargin: Theme.spacingLG
+
+                RowLayout {
+                    anchors.fill: parent
+                    spacing: Theme.spacingLG
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingMD
+
+                        RowLayout {
+                            spacing: Theme.spacingSM
+                            Tag { text: root.job.category ? root.job.category : "" ; visible: text.length > 0 }
+                            Tag {
+                                text: "Remote"
+                                visible: !!root.job.remote
+                            }
+                            Tag {
+                                text: (root.job.minAge || 15) + "+"
+                                visible: (root.job.minAge || 15) > 15
+                            }
+                            DemoRibbon {
+                                visible: root.job.description !== undefined
+                                         && typeof root.job.description === "string"
+                                         && root.job.description.indexOf("(Demo)") === 0
+                            }
+                            Item { Layout.fillWidth: true }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.job.title ? root.job.title : ""
+                            font.pixelSize: Theme.fontHero
+                            font.bold: true
+                            color: Theme.text
+                            wrapMode: Text.WordWrap
+                        }
+
+                        RowLayout {
+                            spacing: Theme.spacingSM
+                            Avatar {
+                                name: root.job.employerName ? root.job.employerName : "?"
+                                size: 40
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.navigate("user:" + root.job.employerId)
+                                }
+                            }
+                            ColumnLayout {
+                                spacing: 2
+                                Text {
+                                    text: root.job.employerName ? root.job.employerName : ""
+                                    color: Theme.text
+                                    font.pixelSize: Theme.fontMD
+                                    font.bold: true
+                                    font.underline: employerNameArea.containsMouse
+                                    MouseArea {
+                                        id: employerNameArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.navigate("user:" + root.job.employerId)
+                                    }
+                                }
+                                Text {
+                                    text: {
+                                        const r = root.job.employerRating ? Number(root.job.employerRating) : 0
+                                        return r > 0 ? ("★ " + r.toFixed(1)) : "No ratings yet"
+                                    }
+                                    color: Theme.textMuted
+                                    font.pixelSize: Theme.fontSM
+                                }
+                            }
+                            Item { Layout.fillWidth: true }
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.alignment: Qt.AlignTop
+                        Layout.preferredWidth: 220
+                        spacing: Theme.spacingSM
+
+                        Badge {
+                            text: root.job.paymentDisplay ? root.job.paymentDisplay : ""
+                            color: Theme.accent
+                        }
+
+                        PrimaryButton {
+                            Layout.fillWidth: true
+                            text: App.applications.hasApplied(root.job.id ? root.job.id : 0) ? "Already applied" : "Apply now"
+                            enabled: visible && !App.applications.hasApplied(root.job.id ? root.job.id : 0)
+                            visible: {
+                                if (!root.job || !root.job.id) return false
+                                if (App.session.currentUserRole === "employer") return false
+                                if (root.job.employerId === App.session.currentUserId) return false
+                                return true
+                            }
+                            onClicked: applyDialog.open()
+                        }
+
+                        SecondaryButton {
+                            Layout.fillWidth: true
+                            text: root.saved ? "★ Saved" : "☆ Save"
+                            onClicked: {
+                                if (root.job && root.job.id)
+                                    App.saved.toggle(root.job.id)
+                            }
+                        }
+
+                        SecondaryButton {
+                            Layout.fillWidth: true
+                            readonly property string link: { root.job; App.online.syncing; return root.job && root.job.id ? App.online.shareLink("job", root.job.id) : ""; }
+                            visible: link.length > 0
+                            text: "🔗 Copy link to share"
+                            onClicked: if (App.online.copyShareLink("job", root.job.id)) toast.show("Link copied. Paste it anywhere to share this job.", "success")
+                        }
+
+                        SecondaryButton {
+                            Layout.fillWidth: true
+                            text: "✉ Message employer"
+                            visible: !!(root.job && root.job.employerId)
+                                     && root.job.employerId !== App.session.currentUserId
+                            onClicked: {
+                                const cid = App.messaging.openConversation(root.job.employerId, root.job.id)
+                                if (cid > 0) root.navigate("messages:" + cid)
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: Theme.spacingXS
+                            visible: !!(root.job && root.job.id) && !root.isOwnJob
+                            spacing: Theme.spacingLG
+
+                            Text {
+                                text: "⚑ Report job"
+                                color: Theme.textMuted
+                                font.pixelSize: Theme.fontSM
+                                font.underline: reportHover.hovered
+                                HoverHandler { id: reportHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: reportDialog.openFor("job", root.job.id, "this job") }
+                            }
+                            Text {
+                                text: "Block employer"
+                                color: Theme.textMuted
+                                font.pixelSize: Theme.fontSM
+                                font.underline: blockHover.hovered
+                                HoverHandler { id: blockHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: blockDialog.open() }
+                            }
+                            Item { Layout.fillWidth: true }
+                        }
+                    }
+                }
+            }
+
+            // Description
+            Card {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingLG
+                Layout.rightMargin: Theme.spacingLG
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: Theme.spacingMD
+
+                    Text {
+                        text: "About this job"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontLG
+                        font.bold: true
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.job.description ? root.job.description : ""
+                        color: Theme.text
+                        font.pixelSize: Theme.fontMD
+                        wrapMode: Text.WordWrap
+                    }
+
+                    RowLayout {
+                        spacing: Theme.spacingLG
+                        Text {
+                            text: root.job.location ? ("📍 " + root.job.location) : ""
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                            visible: text.length > 0
+                        }
+                        Text {
+                            text: root.job.duration ? ("⏱ " + root.job.duration) : ""
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                            visible: text.length > 0
+                        }
+                        Text {
+                            text: "Age " + (root.job.minAge || 15) + "+"
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                        }
+                        Text {
+                            text: root.job.createdAtDisplay ? ("Posted " + root.job.createdAtDisplay) : ""
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                            visible: text.length > 0
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+                }
+            }
+
+            // Skills
+            Card {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingLG
+                Layout.rightMargin: Theme.spacingLG
+                visible: root.job.skills !== undefined && root.job.skills && root.job.skills.length > 0
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: Theme.spacingMD
+
+                    Text {
+                        text: "Skills"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontLG
+                        font.bold: true
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingSM
+                        Repeater {
+                            model: root.job.skills ? root.job.skills : []
+                            delegate: Tag { text: modelData }
+                        }
+                    }
+                }
+            }
+
+            // Reviews of employer
+            Card {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingLG
+                Layout.rightMargin: Theme.spacingLG
+                Layout.bottomMargin: Theme.spacingLG
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: Theme.spacingMD
+
+                    Text {
+                        text: "Employer reputation"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontLG
+                        font.bold: true
+                    }
+
+                    RowLayout {
+                        spacing: Theme.spacingMD
+                        property double avg: root.job.employerId ? App.reviews.averageRating(root.job.employerId) : 0
+
+                        Text {
+                            text: {
+                                const avg = root.job.employerId ? App.reviews.averageRating(root.job.employerId) : 0
+                                return avg > 0 ? ("★ " + avg.toFixed(1)) : "—"
+                            }
+                            color: Theme.text
+                            font.pixelSize: Theme.fontXXL
+                            font.bold: true
+                        }
+                        Text {
+                            text: {
+                                const avg = root.job.employerId ? App.reviews.averageRating(root.job.employerId) : 0
+                                return avg > 0 ? "Rated by past workers" : "No reviews yet"
+                            }
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+                }
+            }
+        }
+    }
+}

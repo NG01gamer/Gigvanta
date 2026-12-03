@@ -1,0 +1,38 @@
+find_package(Qt6 REQUIRED COMPONENTS Test Network Sql Qml Gui)
+
+# Everything except the QML front end, for tests that drive the real services.
+file(GLOB_RECURSE MW_LIB_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.cpp")
+
+file(GLOB MW_TEST_SOURCES CONFIGURE_DEPENDS "tst_*.cpp")
+
+foreach(tst_file IN LISTS MW_TEST_SOURCES)
+    get_filename_component(tst_name ${tst_file} NAME_WE)
+    qt_add_executable(${tst_name} ${tst_file})
+    target_include_directories(${tst_name} PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+    )
+    target_compile_definitions(${tst_name} PRIVATE MW_VERSION_STRING="${PROJECT_VERSION}")
+
+    # Pull in the handful of source files each test actually needs.
+    # Globbing all of src/ into every test would force every test to depend
+    # on the entire app; keep test binaries minimal instead.
+    if(tst_name STREQUAL "tst_password_hasher")
+        target_sources(${tst_name} PRIVATE
+            ${CMAKE_SOURCE_DIR}/src/utils/PasswordHasher.cpp
+        )
+    elseif(tst_name STREQUAL "tst_updater")
+        target_sources(${tst_name} PRIVATE
+            ${CMAKE_SOURCE_DIR}/launcher/Updater.cpp
+            ${CMAKE_SOURCE_DIR}/launcher/Updater.h
+        )
+        target_include_directories(${tst_name} PRIVATE ${CMAKE_SOURCE_DIR}/launcher)
+        target_link_libraries(${tst_name} PRIVATE Qt6::Gui)
+    elseif(tst_name STREQUAL "tst_workflow" OR tst_name STREQUAL "tst_online")
+        target_sources(${tst_name} PRIVATE ${MW_LIB_SOURCES})
+    endif()
+
+    target_link_libraries(${tst_name} PRIVATE
+        Qt6::Core Qt6::Gui Qt6::Test Qt6::Network Qt6::Sql Qt6::Qml
+    )
+    add_test(NAME ${tst_name} COMMAND ${tst_name})
+endforeach()

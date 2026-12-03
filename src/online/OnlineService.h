@@ -1,0 +1,98 @@
+#pragma once
+
+#include <QObject>
+#include <QTimer>
+#include <QtQml/qqmlregistration.h>
+#include <functional>
+
+namespace mw {
+
+class Session;
+class SupabaseClient;
+class SyncEngine;
+
+// Online accounts: sign-in / sign-up against Supabase, the per-account local
+// database, background sync, and share links.
+//
+// The server address comes from the CMake variables MW_SUPABASE_URL and
+// MW_SUPABASE_ANON_KEY (or the same-named environment variables, which win).
+// Without them the app runs offline with demo data only.
+class OnlineService : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Owned by AppContext; reach it via App.online.")
+
+    Q_PROPERTY(bool available READ available CONSTANT)
+    Q_PROPERTY(bool active READ active NOTIFY changed)
+    Q_PROPERTY(bool working READ working NOTIFY changed)
+    Q_PROPERTY(bool syncing READ syncing NOTIFY changed)
+    Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(QString email READ email NOTIFY changed)
+    Q_PROPERTY(QString websiteUrl READ websiteUrl CONSTANT)
+
+public:
+    // switchDatabase(fileName, online) opens that local database and refreshes the UI.
+    using SwitchDatabase = std::function<void(const QString& fileName, bool online)>;
+    OnlineService(Session* session, SwitchDatabase switchDatabase, QObject* parent = nullptr);
+
+    bool available() const;
+    bool active() const { return m_active; }
+    bool working() const { return m_working; }
+    bool syncing() const;
+    QString status() const;
+    QString email() const;
+    QString websiteUrl() const;
+
+    Q_INVOKABLE void signIn(const QString& email, const QString& password);
+    Q_INVOKABLE void createAccount(const QString& fullName, const QString& email, const QString& password,
+                                   const QString& role, int birthYear);
+    Q_INVOKABLE void signOut();
+    Q_INVOKABLE void syncNow();
+
+    // Copies a web link to a job ("job") or person ("user") to the clipboard.
+    // Returns false when there's nothing shareable yet (offline/demo data, not synced).
+    Q_INVOKABLE bool copyShareLink(const QString& kind, int localId);
+    Q_INVOKABLE QString shareLink(const QString& kind, int localId) const;
+
+    // Handles microwork://job/<uuid> and microwork://profile/<uuid>.
+    Q_INVOKABLE void openLink(const QString& url);
+
+    // Called once at startup: reopens the last online account, if any.
+    void resumeOnStartup();
+    // Called by local (demo) sign-in so it never writes into an online account's copy.
+    void leaveOnlineMode();
+    // Debounced sync after the app changed something locally.
+    void scheduleSync();
+
+    SyncEngine* engine() const { return m_engine; }
+
+signals:
+    void changed();
+    void signInFailed(QString reason);
+    void accountCreationFailed(QString reason);
+    void confirmEmail(QString email);
+    void rejected(QString reason);
+    void navigateRequested(QString target);
+
+private:
+    void enterAccount(bool firstTime);
+    int ensureLocalUser();
+    void setWorking(bool on);
+    QString friendlyAuthError(int status, const QString& error) const;
+    QString remoteIdFor(const QString& table, int localId) const;
+
+    Session* m_session = nullptr;
+    SwitchDatabase m_switchDatabase;
+    SupabaseClient* m_client = nullptr;
+    SyncEngine* m_engine = nullptr;
+    QTimer m_periodic;
+    QTimer m_debounce;
+    QString m_pendingLink;
+    QString m_lastError;
+    bool m_active = false;
+    bool m_working = false;
+    bool m_offline = false;
+};
+
+} // namespace mw

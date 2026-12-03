@@ -1,0 +1,226 @@
+#include "services/MessagingService.h"
+
+#include "core/AppContext.h"
+#include "core/Session.h"
+#include "db/Database.h"
+#include "services/SafetyService.h"
+#include "services/NotificationsService.h"
+
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QVariant>
+#include <QtGlobal>
+
+namespace mw {
+
+MessagingService::MessagingService(Session* session, QObject* parent)
+    : QObject(parent), m_session(session)
+{
+}
+
+int MessagingService::openConversation(int otherUserId, int jobId)
+{
+    const int me = m_session ? m_session->currentUserId() : 0;
+    if (me <= 0) {
+        emit messagingFailed(QStringLiteral("Not logged in."));
+        return 0;
+    }
+    if (otherUserId <= 0 || otherUserId == me) {
+        emit messagingFailed(QStringLiteral("Invalid conversation partner."));
+        return 0;
+    }
+    if (SafetyService::blockedEitherWay(me, otherUserId)) {
+        emit messagingFailed(QStringLiteral("You can't message this user."));
+        return 0;
+    }
+
+    // Canonicalise the pair so (a,b) and (b,a) collapse to one row.
+    const int ua = qMin(me, otherUserId);
+    const int ub = qMax(me, otherUserId);
+    const int jid = jobId > 0 ? jobId : 0;
+
+    // Look for an existing conversation with the same canonical pair and job.
+    {
+        auto q = Database::prepared(QStringLiteral(
+            "SELECT id FROM conversations "
+            "WHERE user_a = :ua AND user_b = :ub "
+            "  AND COALESCE(job_id, 0) = :jid "
+            "LIMIT 1"));
+        q.bindValue(QStringLiteral(":ua"),  ua);
+        q.bindValue(QStringLiteral(":ub"),  ub);
+        q.bindValue(QStringLiteral(":jid"), jid);
+        if (!q.exec()) {
+            qWarning("MessagingService::openConversation: lookup failed: %s",
+                     qUtf8Printable(q.lastError().text()));
+            emit messagingFailed(q.lastError().text());
+            return 0;
+        }
+        if (q.next()) {
+            return q.value(0).toInt();
+        }
+    }
+
+    // None found — insert a fresh one.
+    auto ins = Database::prepared(QStringLiteral(
+        "INSERT INTO conversations (user_a, user_b, job_id, last_message_at) "
+        "VALUES (:ua, :ub, :job, :now)"));
+    ins.bindValue(QStringLiteral(":ua"),  ua);
+    ins.bindValue(QStringLiteral(":ub"),  ub);
+    if (jid > 0) {
+        ins.bindValue(QStringLiteral(":job"), jid);
+    } else {
+        ins.bindValue(QStringLiteral(":job"), QVariant(QMetaType(QMetaType::Int)));
+    }
+    ins.bindValue(QStringLiteral(":now"), static_cast<qlonglong>(Database::now()));
+    if (!ins.exec()) {
+        qWarning("MessagingService::openConversation: insert failed: %s",
+                 qUtf8Printable(ins.lastError().text()));
+        emit messagingFailed(ins.lastError().text());
+        return 0;
+    }
+
+    const int newId = ins.lastInsertId().toInt();
+    emit messagesChanged();
+    return newId;
+}
+
+void MessagingService::sendMessage(int conversationId, const QString& body)
+{
+    const int me = m_session ? m_session->currentUserId() : 0;
+    if (me <= 0) {
+        emit messagingFailed(QStringLiteral("Not logged in."));
+        return;
+    }
+    if (conversationId <= 0) {
+        emit messagingFailed(QStringLiteral("Invalid conversation."));
+        return;
+    }
+    const QString trimmed = body.trimmed();
+    if (trimmed.isEmpty()) {
+        emit messagingFailed(QStringLiteral("Message body is empty."));
+        return;
+    }
+
+    // Verify the sender is actually part of this conversation and find the
+    // other participant for the notification push.
+    int otherUserId = 0;
+    {
+        auto q = Database::prepared(QStringLiteral(
+            "SELECT user_a, user_b FROM conversations WHERE id = :id"));
+        q.bindValue(QStringLiteral(":id"), conversationId);
+        if (!q.exec() || !q.next()) {
+            qWarning("MessagingService::sendMessage: conversation not found: %s",
+                     qUtf8Printable(q.lastError().text()));
+            emit messagingFailed(QStringLiteral("Conversation not found."));
+            return;
+        }
+        const int ua = q.value(0).toInt();
+        const int ub = q.value(1).toInt();
+        if (ua != me && ub != me) {
+            emit messagingFailed(QStringLiteral("Not a participant in this conversation."));
+            return;
+        }
+        otherUserId = (ua == me) ? ub : ua;
+    }
+    if (SafetyService::blockedEitherWay(me, otherUserId)) {
+        emit messagingFailed(QStringLiteral("You can't message this user."));
+        return;
+    }
+
+    const qint64 now = Database::now();
+
+    auto ins = Database::prepared(QStringLiteral(
+        "INSERT INTO messages (conversation_id, sender_id, body, read, created_at) "
+        "VALUES (:conv, :me, :body, 0, :now)"));
+    ins.bindValue(QStringLiteral(":conv"), conversationId);
+    ins.bindValue(QStringLiteral(":me"),   me);
+    ins.bindValue(QStringLiteral(":body"), trimmed);
+    ins.bindValue(QStringLiteral(":now"),  static_cast<qlonglong>(now));
+    if (!ins.exec()) {
+        qWarning("MessagingService::sendMessage: insert failed: %s",
+                 qUtf8Printable(ins.lastError().text()));
+        emit messagingFailed(ins.lastError().text());
+        return;
+    }
+
+    auto upd = Database::prepared(QStringLiteral(
+        "UPDATE conversations SET last_message_at = :now WHERE id = :id"));
+    upd.bindValue(QStringLiteral(":now"), static_cast<qlonglong>(now));
+    upd.bindValue(QStringLiteral(":id"),  conversationId);
+    if (!upd.exec()) {
+        qWarning("MessagingService::sendMessage: bump failed: %s",
+                 qUtf8Printable(upd.lastError().text()));
+    }
+
+    // Notify the other participant.
+    if (auto* ctx = AppContext::instance()) {
+        if (auto* notif = ctx->notifications()) {
+            QString preview = trimmed;
+            constexpr int kMaxPreview = 120;
+            if (preview.size() > kMaxPreview) {
+                preview = preview.left(kMaxPreview - 1) + QChar(0x2026); // …
+            }
+            const QString myName = m_session ? m_session->currentUserName()
+                                             : QStringLiteral("Someone");
+            notif->push(otherUserId,
+                        QStringLiteral("message"),
+                        QStringLiteral("New message from ") + myName,
+                        preview,
+                        conversationId);
+        }
+    }
+
+    emit messageSent(conversationId);
+    emit messagesChanged();
+    emit unreadCountChanged();
+}
+
+void MessagingService::markRead(int conversationId)
+{
+    const int me = m_session ? m_session->currentUserId() : 0;
+    if (me <= 0 || conversationId <= 0) return;
+
+    auto q = Database::prepared(QStringLiteral(
+        "UPDATE messages SET read = 1 "
+        "WHERE conversation_id = :conv "
+        "  AND sender_id <> :me "
+        "  AND read = 0"));
+    q.bindValue(QStringLiteral(":conv"), conversationId);
+    q.bindValue(QStringLiteral(":me"),   me);
+    if (!q.exec()) {
+        qWarning("MessagingService::markRead: update failed: %s",
+                 qUtf8Printable(q.lastError().text()));
+        return;
+    }
+
+    if (q.numRowsAffected() > 0) {
+        emit messagesChanged();
+        emit unreadCountChanged();
+    }
+}
+
+int MessagingService::unreadCount() const
+{
+    const int me = m_session ? m_session->currentUserId() : 0;
+    if (me <= 0) return 0;
+
+    auto q = Database::prepared(QStringLiteral(
+        "SELECT COUNT(*) "
+        "FROM messages m "
+        "JOIN conversations c ON c.id = m.conversation_id "
+        "WHERE m.read = 0 "
+        "  AND m.sender_id <> :me "
+        "  AND (c.user_a = :me OR c.user_b = :me) "
+        "  AND NOT EXISTS (SELECT 1 FROM blocked_users b "
+        "                  WHERE (b.blocker_id = :me AND b.blocked_id = m.sender_id) "
+        "                     OR (b.blocker_id = m.sender_id AND b.blocked_id = :me))"));
+    q.bindValue(QStringLiteral(":me"), me);
+    if (!q.exec() || !q.next()) {
+        qWarning("MessagingService::unreadCount: query failed: %s",
+                 qUtf8Printable(q.lastError().text()));
+        return 0;
+    }
+    return q.value(0).toInt();
+}
+
+} // namespace mw

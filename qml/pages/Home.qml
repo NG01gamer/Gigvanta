@@ -1,0 +1,505 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import MicroWork
+
+Item {
+    id: root
+
+    signal navigate(string page)
+
+    readonly property bool isWorker: App.session.currentUserRole === "worker"
+    readonly property bool isEmployer: App.session.currentUserRole === "employer"
+    readonly property string userName: App.session.currentUserName
+
+    // -------- Buckets for the activity chart --------
+    function _dayBucket(unixSecs) {
+        // Returns offset in days from today (0 = today, 6 = six days ago). -1 if out of range.
+        var now = new Date();
+        var midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
+        var diff = Math.floor((midnight - unixSecs) / 86400);
+        if (diff < 0) diff = 0;
+        return diff;
+    }
+
+    function _bucketModel(model) {
+        var out = [0, 0, 0, 0, 0, 0, 0];
+        if (!model) return out;
+        var n = model.rowCount();
+        for (var i = 0; i < n; ++i) {
+            var row = model.get(i);
+            var when = row ? Number(row.createdAt || 0) : 0;
+            if (!when) continue;
+            var b = _dayBucket(when);
+            if (b >= 0 && b < 7) out[6 - b] += 1;
+        }
+        return out;
+    }
+
+    function _dayLabels() {
+        var days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+        var now = new Date();
+        var labels = [];
+        for (var i = 6; i >= 0; --i) {
+            var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+            labels.push(days[d.getDay()]);
+        }
+        return labels;
+    }
+
+    function _completedCount() {
+        var n = App.myApplications.count;
+        var c = 0;
+        for (var i = 0; i < n; ++i) {
+            var r = App.myApplications.get(i);
+            if (r && String(r.status) === "completed") c += 1;
+        }
+        return c;
+    }
+
+    function _earnings() {
+        var n = App.myApplications.count;
+        var s = 0;
+        for (var i = 0; i < n; ++i) {
+            var r = App.myApplications.get(i);
+            if (r && String(r.status) === "completed") s += Number(r.payment || 0);
+        }
+        return s;
+    }
+
+    function _pendingReceived() {
+        var n = App.receivedApps.count;
+        var c = 0;
+        for (var i = 0; i < n; ++i) {
+            var r = App.receivedApps.get(i);
+            if (r && String(r.status) === "pending") c += 1;
+        }
+        return c;
+    }
+
+    function _formatCzk(amount) {
+        return Math.round(amount).toLocaleString(Qt.locale(), "f", 0) + " Kč";
+    }
+
+    // Repaint tickers so computed values react to service changes
+    property int _applicationsTick: 0
+    property int _jobsTick: 0
+    property int _reviewsTick: 0
+
+    Connections {
+        target: App.applications
+        function onApplicationsChanged() { root._applicationsTick += 1 }
+    }
+    Connections {
+        target: App.jobs
+        function onJobsChanged() { root._jobsTick += 1 }
+    }
+    Connections {
+        target: App.reviews
+        function onChanged() { root._reviewsTick += 1 }
+    }
+
+    ScrollView {
+        id: scroller
+        anchors.fill: parent
+        clip: true
+        contentWidth: availableWidth
+
+        ColumnLayout {
+            id: mainCol
+            width: scroller.availableWidth
+            spacing: Theme.spacingXL
+
+            // Outer margin spacer via Item wrappers
+            Item { Layout.fillWidth: true; implicitHeight: Theme.spacingXL - Theme.spacingXL /* 0 */ }
+
+            // ---------------- Section 1 — Hero greeting ----------------
+            Card {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingXL
+                Layout.rightMargin: Theme.spacingXL
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: Theme.spacingMD
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Hi, " + root.userName + " 👋"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontHero
+                        font.bold: true
+                        font.family: Qt.application.font.family
+                        wrapMode: Text.Wrap
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.isWorker
+                              ? "Small jobs. Big opportunities. Discover work that fits your schedule."
+                              : "Hire fast. Find reliable help for your next task."
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontLG
+                        font.family: Qt.application.font.family
+                        wrapMode: Text.Wrap
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingMD
+
+                        PrimaryButton {
+                            text: root.isWorker ? "Explore jobs" : "Post a job"
+                            iconText: root.isWorker ? "⌕" : "✎"
+                            onClicked: root.navigate(root.isWorker ? "find" : "post")
+                        }
+
+                        SecondaryButton {
+                            visible: root.isWorker
+                            text: "My applications"
+                            onClicked: root.navigate("applications")
+                        }
+
+                        SecondaryButton {
+                            visible: root.isEmployer
+                            text: "My jobs"
+                            onClicked: root.navigate("profile")
+                        }
+
+                        Item { Layout.fillWidth: true }
+                    }
+                }
+            }
+
+            // ---------------- Section 2 — Stat cards ----------------
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingXL
+                Layout.rightMargin: Theme.spacingXL
+                spacing: Theme.spacingLG
+
+                // Worker stats
+                StatCard {
+                    visible: root.isWorker
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    title: "Applications"
+                    value: (root._applicationsTick, String(App.myApplications.count))
+                    sub: "Sent to employers"
+                    trend: "neutral"
+                }
+                StatCard {
+                    visible: root.isWorker
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    title: "Completed"
+                    value: (root._applicationsTick, String(root._completedCount()))
+                    sub: "Jobs delivered"
+                    trend: root._completedCount() > 0 ? "up" : "neutral"
+                }
+                StatCard {
+                    visible: root.isWorker
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    title: "Earnings"
+                    value: (root._applicationsTick, root._formatCzk(root._earnings()))
+                    sub: "Lifetime (demo)"
+                    trend: root._earnings() > 0 ? "up" : "neutral"
+                }
+
+                // Employer stats
+                StatCard {
+                    visible: root.isEmployer
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    title: "Active jobs"
+                    value: (root._jobsTick, String(App.myPostedJobs.count))
+                    sub: "Currently posted"
+                    trend: "neutral"
+                }
+                StatCard {
+                    visible: root.isEmployer
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    title: "New applicants"
+                    value: (root._applicationsTick, String(root._pendingReceived()))
+                    sub: "Awaiting review"
+                    trend: root._pendingReceived() > 0 ? "up" : "neutral"
+                }
+                StatCard {
+                    visible: root.isEmployer
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    title: "Avg rating"
+                    value: {
+                        root._reviewsTick;
+                        var avg = App.reviews.averageRating(App.session.currentUserId);
+                        return avg > 0 ? ("★ " + avg.toFixed(1)) : "—";
+                    }
+                    sub: "From workers"
+                    trend: "neutral"
+                }
+            }
+
+            // ---------------- Section 3 — Popular categories ----------------
+            Card {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingXL
+                Layout.rightMargin: Theme.spacingXL
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: Theme.spacingMD
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Popular categories"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontXL
+                        font.bold: true
+                        font.family: Qt.application.font.family
+                    }
+
+                    Flickable {
+                        id: catFlick
+                        Layout.fillWidth: true
+                        implicitHeight: catRow.implicitHeight + Theme.spacingSM
+                        contentWidth: catRow.implicitWidth
+                        contentHeight: catRow.implicitHeight
+                        clip: true
+                        flickableDirection: Flickable.HorizontalFlick
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        Row {
+                            id: catRow
+                            spacing: Theme.spacingSM
+
+                            Repeater {
+                                model: App.categories
+
+                                delegate: Tag {
+                                    required property string name
+                                    required property string key
+                                    required property string icon
+                                    text: (icon ? icon + "  " : "") + name
+                                    interactive: true
+                                    onClicked: {
+                                        App.allJobs.category = name;
+                                        root.navigate("find");
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    EmptyState {
+                        Layout.fillWidth: true
+                        visible: App.categories.count === 0
+                        title: "No categories yet"
+                        body: "Categories will appear once the catalog is seeded."
+                        iconText: "✦"
+                    }
+                }
+            }
+
+            // ---------------- Section 4 — Recommended / Received ----------------
+            Card {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingXL
+                Layout.rightMargin: Theme.spacingXL
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: Theme.spacingMD
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.isWorker ? "Recommended for you" : "Latest applications"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontXL
+                            font.bold: true
+                            font.family: Qt.application.font.family
+                        }
+                        SecondaryButton {
+                            visible: root.isWorker
+                            text: "See all"
+                            onClicked: root.navigate("find")
+                        }
+                        SecondaryButton {
+                            visible: root.isEmployer
+                            text: "Open inbox"
+                            onClicked: root.navigate("messages")
+                        }
+                    }
+
+                    // Worker: Recommended jobs list
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingMD
+                        visible: root.isWorker
+
+                        Repeater {
+                            model: root.isWorker ? App.recommended : null
+                            delegate: JobCard {
+                                Layout.fillWidth: true
+                                jobData: App.recommended.get(index)
+                                onClicked: root.navigate("jobDetail:" + jobData.id)
+                                onEmployerClicked: root.navigate("user:" + jobData.employerId)
+                                onSaveToggled: App.saved.toggle(jobData.id)
+                                onApplyRequested: root.navigate("find")
+                            }
+                        }
+
+                        EmptyState {
+                            Layout.fillWidth: true
+                            visible: root.isWorker && App.recommended.count === 0
+                            title: "Nothing recommended yet"
+                            body: "Browse the full marketplace to find jobs that fit."
+                            iconText: "✦"
+                            actionText: "Browse jobs"
+                            onActionClicked: root.navigate("find")
+                        }
+                    }
+
+                    // Employer: received applications
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingSM
+                        visible: root.isEmployer
+
+                        Repeater {
+                            model: root.isEmployer ? App.receivedApps : null
+                            delegate: Card {
+                                Layout.fillWidth: true
+                                required property int index
+                                required property int id
+                                required property string workerName
+                                required property int workerId
+                                required property string jobTitle
+                                required property string status
+                                required property string coverMessage
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    spacing: Theme.spacingMD
+
+                                    Avatar {
+                                        name: workerName
+                                        size: 44
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: root.navigate("user:" + workerId)
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Theme.spacingXS
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: workerName + " · " + jobTitle
+                                            color: Theme.text
+                                            font.pixelSize: Theme.fontMD
+                                            font.bold: true
+                                            font.family: Qt.application.font.family
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: coverMessage
+                                            color: Theme.textMuted
+                                            font.pixelSize: Theme.fontSM
+                                            font.family: Qt.application.font.family
+                                            elide: Text.ElideRight
+                                            maximumLineCount: 2
+                                            wrapMode: Text.Wrap
+                                        }
+                                    }
+
+                                    Badge {
+                                        text: { const s = String(status).replace("_", " "); return s.charAt(0).toUpperCase() + s.slice(1); }
+                                        color: status === "pending" ? Theme.warning
+                                             : status === "accepted" || status === "in_progress" ? Theme.accent
+                                             : status === "completed" ? Theme.success
+                                             : status === "rejected" ? Theme.danger
+                                             : Theme.textMuted
+                                    }
+
+                                    SecondaryButton {
+                                        visible: status === "pending"
+                                        text: "Reject"
+                                        onClicked: App.applications.rejectApplication(id)
+                                    }
+
+                                    PrimaryButton {
+                                        visible: status === "pending"
+                                        text: "Accept"
+                                        onClicked: App.applications.acceptApplication(id)
+                                    }
+                                }
+                            }
+                        }
+
+                        EmptyState {
+                            Layout.fillWidth: true
+                            visible: root.isEmployer && App.receivedApps.count === 0
+                            title: "No applications yet"
+                            body: "Once workers apply to your jobs they'll show up here."
+                            iconText: "✉"
+                            actionText: "Post another job"
+                            onActionClicked: root.navigate("post")
+                        }
+                    }
+                }
+            }
+
+            // ---------------- Section 5 — Activity chart ----------------
+            Card {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingXL
+                Layout.rightMargin: Theme.spacingXL
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: Theme.spacingMD
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.isWorker ? "Applications per day" : "Received per day"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontXL
+                        font.bold: true
+                        font.family: Qt.application.font.family
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Last 7 days"
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSM
+                        font.family: Qt.application.font.family
+                    }
+
+                    BarChart {
+                        Layout.fillWidth: true
+                        chartHeight: 160
+                        barColor: Theme.accent
+                        values: {
+                            root._applicationsTick;
+                            return root.isWorker
+                                   ? root._bucketModel(App.myApplications)
+                                   : root._bucketModel(App.receivedApps);
+                        }
+                        labels: root._dayLabels()
+                    }
+                }
+            }
+
+            // Bottom spacer
+            Item { Layout.fillWidth: true; implicitHeight: Theme.spacingXL }
+        }
+    }
+}

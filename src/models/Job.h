@@ -1,0 +1,33 @@
+#pragma once
+
+#include <QString>
+#include <QStringList>
+
+namespace mw {
+
+// Plain data struct mirroring one row of the `jobs` table plus a few joined
+// / computed columns used by the list models and JobsService::jobById.
+struct Job
+{
+    int         id             = 0;
+    int         employerId     = 0;
+    QString     title;
+    QString     description;
+    QString     category;
+    QString     location;
+    QString     paymentType;   // "hourly" | "fixed"
+    double      payment        = 0.0;
+    QString     duration;
+    bool        remote         = false;
+    QStringList skills;
+    QString     status;        // "open" | "closed" | "draft"
+    qint64      createdAt      = 0;
+    int         minAge         = 15;
+
+    // Joined / computed:
+    QString     employerName;
+    double      employerRating = 0.0;
+    bool        savedByMe      = false;
+};
+
+} // namespace mw

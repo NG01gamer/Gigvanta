@@ -1,0 +1,598 @@
+#include "services/SeedData.h"
+
+#include "db/Database.h"
+#include "utils/PasswordHasher.h"
+
+#include <QDateTime>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QString>
+#include <QStringList>
+#include <QVariant>
+#include <QVector>
+#include <QtGlobal>
+
+namespace mw::SeedData {
+
+namespace {
+
+struct JobSeed {
+    int         employerIndex;    // 0 => employer1, 1 => employer2
+    const char* title;
+    const char* description;      // will be prefixed with "(Demo) "
+    const char* category;
+    const char* location;         // "Praha 1" .. "Praha 10"
+    const char* paymentType;      // "hourly" | "fixed"
+    double      payment;
+    const char* duration;
+    bool        remote;
+    const char* skills;           // comma-separated
+};
+
+// 30 jobs across Prague districts, 11 categories, mix hourly/fixed and
+// remote/in-person. Descriptions are plain text; the "(Demo) " ribbon prefix
+// is applied uniformly at insert time.
+constexpr JobSeed kJobs[] = {
+    { 0, "Mathematics tutoring for high-schoolers",
+         "One-on-one algebra and calculus sessions for secondary-school students preparing for maturita exams.",
+         "Tutoring", "Praha 1", "hourly", 350.0, "2 h / session", false, "mathematics,calculus,maturita" },
+
+    { 1, "Dog walking in Letná park",
+         "Looking for a reliable person to walk our golden retriever three afternoons per week.",
+         "Pet sitting", "Praha 7", "hourly", 200.0, "1 h / walk", false, "dogs,outdoor,reliable" },
+
+    { 0, "Website development for small school",
+         "Static marketing site for our new language-school branch — 5 pages, responsive, CMS-free.",
+         "Programming", "Praha 2", "fixed", 3500.0, "~2 weeks", true, "html,css,javascript" },
+
+    { 1, "Event assistant for weekend tasting",
+         "Help set up tables, pour welcome drinks and tidy up at our Saturday coffee tasting.",
+         "Event assistance", "Praha 3", "hourly", 250.0, "6 h shift", false, "hospitality,friendly" },
+
+    { 0, "English tutoring — B2 conversation",
+         "Weekly conversation lessons for an intermediate adult learner; native or C2 preferred.",
+         "Tutoring", "Praha 4", "hourly", 400.0, "1 h / week", false, "english,b2,conversation" },
+
+    { 1, "Graphic design for seasonal menu",
+         "Design a one-page winter menu insert matching our existing café brand.",
+         "Graphic design", "Praha 5", "fixed", 1500.0, "3 days", true, "figma,illustrator,print" },
+
+    { 0, "Spanish tutoring for beginners",
+         "Group of two colleagues wanting to learn Spanish from scratch; evenings in the city centre.",
+         "Tutoring", "Praha 1", "hourly", 380.0, "1.5 h / week", false, "spanish,a1,friendly" },
+
+    { 0, "Python tutoring — data-analysis basics",
+         "Help a university student get comfortable with pandas and matplotlib ahead of their thesis.",
+         "Tutoring", "Praha 6", "hourly", 450.0, "2 h / week", true, "python,pandas,matplotlib" },
+
+    { 1, "Logo design for new café corner",
+         "We are opening a take-away counter and need a simple, warm, hand-drawn style logo.",
+         "Graphic design", "Praha 5", "fixed", 2000.0, "1 week", true, "logo,branding,hand-drawn" },
+
+    { 1, "Birthday party photography",
+         "Two-hour reportage photos at a child's 10th birthday; delivery as a lightly edited gallery.",
+         "Photography", "Praha 8", "fixed", 1800.0, "2 h on-site", false, "photography,events,lightroom" },
+
+    { 1, "Garden cleanup before winter",
+         "Rake leaves, trim shrubs and clear the back garden of our café courtyard.",
+         "Gardening", "Praha 9", "hourly", 300.0, "4 h", false, "gardening,outdoor,tools-provided" },
+
+    { 0, "Social-media post series — launch week",
+         "Five Instagram posts and five stories around our spring course launch. Copy + simple graphics.",
+         "Social media", "Praha 2", "fixed", 2500.0, "1 week", true, "instagram,copywriting,canva" },
+
+    { 1, "Café barista — weekend shifts",
+         "Serve coffee, take orders and keep the counter tidy on Saturday and Sunday mornings.",
+         "Retail assistance", "Praha 5", "hourly", 180.0, "2 × 6 h", false, "coffee,service,friendly" },
+
+    { 0, "Dog walking — weekday evenings",
+         "Our office puppy needs a half-hour walk every weekday around 18:00.",
+         "Pet sitting", "Praha 1", "hourly", 200.0, "0.5 h / day", false, "dogs,evenings,reliable" },
+
+    { 1, "Cat sitting over long weekend",
+         "Two cats, two visits per day for feeding and playtime while we are away.",
+         "Pet sitting", "Praha 10", "hourly", 150.0, "4 days", false, "cats,quiet,trustworthy" },
+
+    { 1, "Moving help — small 2-room flat",
+         "Carry boxes and a sofa down three floors and reload a van. Two strong helpers wanted.",
+         "Household assistance", "Praha 8", "hourly", 250.0, "4 h", false, "lifting,punctual" },
+
+    { 0, "Flyer handout at university campus",
+         "Distribute A5 flyers announcing our free trial lessons to passing students.",
+         "Social media", "Praha 6", "hourly", 220.0, "3 h", false, "outgoing,students" },
+
+    { 1, "Retail restock — shop assistant",
+         "Restock shelves and label winter stock in our boutique on Wenceslas Square.",
+         "Retail assistance", "Praha 1", "hourly", 200.0, "5 h", false, "retail,organised" },
+
+    { 1, "Event greeter at corporate reception",
+         "Welcome guests, check them against a list and point them to the cloakroom.",
+         "Event assistance", "Praha 4", "hourly", 280.0, "4 h evening", false, "english,friendly,smart-casual" },
+
+    { 1, "Household cleaning — occasional",
+         "Clean our two-bedroom flat every other Saturday — 3 hours, products provided.",
+         "Household assistance", "Praha 7", "hourly", 260.0, "3 h / visit", false, "cleaning,reliable" },
+
+    { 0, "Czech tutoring for foreigners",
+         "Help a French expat family build everyday Czech; A2 target by spring.",
+         "Tutoring", "Praha 3", "hourly", 420.0, "1 h × 2 / week", false, "czech,a1,a2,patient" },
+
+    { 0, "Chess tutoring for a curious 12-year-old",
+         "Structured chess lessons; our daughter plays at ~1400 and wants to climb.",
+         "Tutoring", "Praha 2", "hourly", 350.0, "1 h / week", false, "chess,fide,coaching" },
+
+    { 0, "Music tutoring — classical piano",
+         "Weekly piano lesson for an adult returning after many years; conservatory-trained preferred.",
+         "Tutoring", "Praha 1", "hourly", 500.0, "1 h / week", false, "piano,classical,conservatory" },
+
+    { 0, "Guitar tutoring — acoustic beginners",
+         "First guitar lessons for a 14-year-old; focus on chords and simple songs.",
+         "Tutoring", "Praha 10", "hourly", 500.0, "1 h / week", false, "guitar,acoustic,beginner" },
+
+    { 1, "WordPress website for pastry course",
+         "Build a 6-page WordPress site for our new pastry workshops; theme we already own.",
+         "Programming", "Praha 5", "fixed", 4500.0, "2 weeks", true, "wordpress,elementor,seo" },
+
+    { 1, "iOS prototype — café loyalty app",
+         "SwiftUI prototype of a simple stamp-card app; no backend needed, mock data fine.",
+         "Programming", "Praha 2", "fixed", 6000.0, "~3 weeks", true, "swift,swiftui,prototype" },
+
+    { 1, "Food-delivery driver — Saturday",
+         "Deliver lunch boxes around Prague 6 on your bike; thermal bag provided.",
+         "Freelancing", "Praha 6", "hourly", 220.0, "5 h shift", false, "bike,maps,delivery" },
+
+    { 1, "Dog-sitting over the weekend",
+         "Keep our small dog at your place from Friday evening to Sunday evening.",
+         "Pet sitting", "Praha 9", "fixed", 1200.0, "weekend", false, "dogs,home-stay,non-smoker" },
+
+    { 0, "Instagram manager — language-school account",
+         "Plan and publish 3 posts a week, reply to DMs and keep the content calendar healthy.",
+         "Social media", "Praha 3", "fixed", 3500.0, "monthly retainer", true, "instagram,planning,copywriting" },
+
+    { 1, "Christmas-market helper",
+         "Serve mulled wine and pastries at our stall during Advent weekends on Old Town Square.",
+         "Event assistance", "Praha 1", "hourly", 260.0, "6 h shift", false, "hospitality,outdoor,christmas" },
+};
+
+// Convenience: run a prepared statement, log on failure. Returns the lastInsertId
+// (or 0 if the statement had no insert / failed).
+qint64 runInsert(QSqlQuery& q, const char* what)
+{
+    if (!q.exec()) {
+        qWarning("SeedData: %s failed: %s", what,
+                 qPrintable(q.lastError().text()));
+        return 0;
+    }
+    const QVariant id = q.lastInsertId();
+    return id.isValid() ? id.toLongLong() : 0;
+}
+
+} // namespace
+
+void populateIfEmpty(AuthService* /*auth*/)
+{
+    QSqlDatabase conn = Database::db();
+    if (!conn.isOpen()) {
+        qWarning("SeedData: database is not open; skipping.");
+        return;
+    }
+
+    // Bail quickly if there is already something in `users`.
+    {
+        QSqlQuery count = Database::prepared(QStringLiteral("SELECT COUNT(*) FROM users"));
+        if (!count.exec() || !count.next()) {
+            qWarning("SeedData: could not read users count: %s",
+                     qPrintable(count.lastError().text()));
+            return;
+        }
+        if (count.value(0).toInt() > 0) {
+            return;
+        }
+    }
+
+    if (!conn.transaction()) {
+        qWarning("SeedData: could not begin transaction: %s",
+                 qPrintable(conn.lastError().text()));
+        return;
+    }
+
+    const qint64 now = Database::now();
+
+    // --------------------------------------------------------------- users --
+    auto insertUser = [&](const QString& email, const QString& fullName,
+                          const QString& role, const QString& avatarColor) -> qint64 {
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "INSERT INTO users (email, full_name, password_hash, role, avatar_color, created_at) "
+            "VALUES (:email, :fullName, :hash, :role, :color, :createdAt)"));
+        q.bindValue(QStringLiteral(":email"), email);
+        q.bindValue(QStringLiteral(":fullName"), fullName);
+        // Hash per user so every account gets its own random salt.
+        q.bindValue(QStringLiteral(":hash"), PasswordHasher::hash(QStringLiteral("demo1234")));
+        q.bindValue(QStringLiteral(":role"), role);
+        q.bindValue(QStringLiteral(":color"), avatarColor);
+        q.bindValue(QStringLiteral(":createdAt"), now);
+        return runInsert(q, "users insert");
+    };
+
+    const qint64 worker1Id   = insertUser(QStringLiteral("worker1@demo.cz"),
+                                          QString::fromUtf8("Eva Novák"),
+                                          QStringLiteral("worker"),
+                                          QStringLiteral("#7955F5"));
+    const qint64 worker2Id   = insertUser(QStringLiteral("worker2@demo.cz"),
+                                          QString::fromUtf8("Jakub Horák"),
+                                          QStringLiteral("worker"),
+                                          QStringLiteral("#2FBF71"));
+    const qint64 employer1Id = insertUser(QStringLiteral("employer1@demo.cz"),
+                                          QStringLiteral("Prague Language School"),
+                                          QStringLiteral("employer"),
+                                          QStringLiteral("#F5A623"));
+    const qint64 employer2Id = insertUser(QStringLiteral("employer2@demo.cz"),
+                                          QString::fromUtf8("Café Novák"),
+                                          QStringLiteral("employer"),
+                                          QStringLiteral("#E5484D"));
+
+    if (!worker1Id || !worker2Id || !employer1Id || !employer2Id) {
+        conn.rollback();
+        qWarning("SeedData: failed to create demo users; rolled back.");
+        return;
+    }
+
+    // ------------------------------------------------------------ profiles --
+    auto insertProfile = [&](qint64 userId, const QString& bio,
+                             const QString& skills, const QString& phone,
+                             int birthYear) {
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "INSERT INTO profiles (user_id, bio, location, skills, birth_year, phone) "
+            "VALUES (:uid, :bio, :loc, :skills, :year, :phone)"));
+        q.bindValue(QStringLiteral(":uid"), userId);
+        q.bindValue(QStringLiteral(":bio"), bio);
+        q.bindValue(QStringLiteral(":loc"), QStringLiteral("Prague"));
+        q.bindValue(QStringLiteral(":skills"), skills);
+        q.bindValue(QStringLiteral(":year"), birthYear);
+        q.bindValue(QStringLiteral(":phone"), phone);
+        if (!q.exec()) {
+            qWarning("SeedData: profile insert failed: %s",
+                     qPrintable(q.lastError().text()));
+        }
+    };
+
+    insertProfile(worker1Id,
+                  QStringLiteral("Maths & English tutor, dog lover, available evenings and weekends."),
+                  QStringLiteral("mathematics,english,tutoring,dog-walking"),
+                  QStringLiteral("+420 777 111 222"), 2007);
+    insertProfile(worker2Id,
+                  QStringLiteral("Gymnázium student who codes. Can help with Python, websites and event setup."),
+                  QStringLiteral("python,html,css,events,delivery"),
+                  QStringLiteral("+420 777 333 444"), 2009);
+    insertProfile(employer1Id,
+                  QStringLiteral("Independent language school in the centre of Prague — we hire tutors and content helpers for short gigs."),
+                  QStringLiteral("languages,education,marketing"),
+                  QStringLiteral("+420 221 000 100"), 1988);
+    insertProfile(employer2Id,
+                  QStringLiteral("Neighbourhood café in Smichov. We post short shifts, errands and creative gigs around the shop."),
+                  QStringLiteral("hospitality,events,photography"),
+                  QStringLiteral("+420 221 000 200"), 1985);
+
+    // ---------------------------------------------------------------- jobs --
+    const qint64 sixHours = 6 * 3600;
+
+    // Employer-set minimum ages: alcohol and late-evening work is 18+,
+    // heavier physical or customer-facing shifts 16+, everything else 15+.
+    auto minAgeFor = [](const char* title) {
+        const QString t = QString::fromUtf8(title).toLower();
+        if (t.contains(QLatin1String("tasting")) || t.contains(QLatin1String("christmas"))
+            || t.contains(QLatin1String("corporate reception")))
+            return 18;
+        if (t.contains(QLatin1String("barista")) || t.contains(QLatin1String("moving")))
+            return 16;
+        return 15;
+    };
+    QVector<qint64> jobIds;
+    jobIds.reserve(int(sizeof(kJobs) / sizeof(kJobs[0])));
+
+    for (int i = 0; i < int(sizeof(kJobs) / sizeof(kJobs[0])); ++i) {
+        const JobSeed& j = kJobs[i];
+        const qint64 employerId = (j.employerIndex == 0) ? employer1Id : employer2Id;
+        const qint64 createdAt  = now - qint64(i) * sixHours;
+
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "INSERT INTO jobs (employer_id, title, description, category, location, "
+            "                  payment_type, payment, duration, remote, skills, status, min_age, created_at) "
+            "VALUES (:emp, :title, :desc, :cat, :loc, :ptype, :pay, :dur, :remote, :skills, 'open', :minAge, :createdAt)"));
+        q.bindValue(QStringLiteral(":emp"),       employerId);
+        q.bindValue(QStringLiteral(":title"),     QString::fromUtf8(j.title));
+        q.bindValue(QStringLiteral(":desc"),
+                    QStringLiteral("(Demo) ") + QString::fromUtf8(j.description));
+        q.bindValue(QStringLiteral(":cat"),       QString::fromUtf8(j.category));
+        q.bindValue(QStringLiteral(":loc"),       QString::fromUtf8(j.location));
+        q.bindValue(QStringLiteral(":ptype"),     QString::fromUtf8(j.paymentType));
+        q.bindValue(QStringLiteral(":pay"),       j.payment);
+        q.bindValue(QStringLiteral(":dur"),       QString::fromUtf8(j.duration));
+        q.bindValue(QStringLiteral(":remote"),    j.remote ? 1 : 0);
+        q.bindValue(QStringLiteral(":skills"),    QString::fromUtf8(j.skills));
+        q.bindValue(QStringLiteral(":minAge"),    minAgeFor(j.title));
+        q.bindValue(QStringLiteral(":createdAt"), createdAt);
+        const qint64 id = runInsert(q, "jobs insert");
+        if (!id) {
+            conn.rollback();
+            qWarning("SeedData: aborted during jobs seeding; rolled back.");
+            return;
+        }
+        jobIds.push_back(id);
+    }
+
+    // -------------------------------------------------------- applications --
+    struct AppSeed {
+        qint64      workerId;
+        int         jobIndex;   // index into kJobs / jobIds
+        const char* status;
+        const char* cover;
+    };
+    const AppSeed apps[] = {
+        { worker1Id, 0,  "accepted",
+          "I have been tutoring maturita students for two years and would love to help." },
+        { worker1Id, 4,  "pending",
+          "C1 English speaker, happy to meet for a trial lesson this week." },
+        { worker1Id, 13, "completed",
+          "I live nearby and can be reliably at 18:00 every weekday." },
+        { worker1Id, 22, "in_progress",
+          "Conservatory piano graduate — would be a pleasure to help." },
+        { worker2Id, 2,  "accepted",
+          "I build small marketing sites regularly, can share a portfolio." },
+        { worker2Id, 7,  "pending",
+          "I used pandas and matplotlib for my bachelor thesis last year." },
+        { worker2Id, 15, "completed",
+          "Strong and punctual, done several moves for friends." },
+        { worker2Id, 26, "pending",
+          "Have a bike and know Prague 6 very well." },
+    };
+
+    for (const AppSeed& a : apps) {
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "INSERT INTO applications (job_id, worker_id, cover_message, status, created_at, updated_at) "
+            "VALUES (:job, :worker, :cover, :status, :createdAt, :updatedAt)"));
+        q.bindValue(QStringLiteral(":job"),       jobIds.at(a.jobIndex));
+        q.bindValue(QStringLiteral(":worker"),    a.workerId);
+        q.bindValue(QStringLiteral(":cover"),     QString::fromUtf8(a.cover));
+        q.bindValue(QStringLiteral(":status"),    QString::fromUtf8(a.status));
+        q.bindValue(QStringLiteral(":createdAt"), now - qint64(a.jobIndex + 1) * 3600);
+        q.bindValue(QStringLiteral(":updatedAt"), now - qint64(a.jobIndex) * 1800);
+        if (!q.exec()) {
+            qWarning("SeedData: application insert failed: %s",
+                     qPrintable(q.lastError().text()));
+            conn.rollback();
+            return;
+        }
+    }
+
+    // -------------------------------------------------------- conversations --
+    auto insertConversation = [&](qint64 userA, qint64 userB, qint64 jobId,
+                                  qint64 lastAt) -> qint64 {
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "INSERT INTO conversations (user_a, user_b, job_id, last_message_at) "
+            "VALUES (:ua, :ub, :job, :lastAt)"));
+        q.bindValue(QStringLiteral(":ua"),     userA);
+        q.bindValue(QStringLiteral(":ub"),     userB);
+        q.bindValue(QStringLiteral(":job"),    jobId > 0 ? QVariant(jobId) : QVariant());
+        q.bindValue(QStringLiteral(":lastAt"), lastAt);
+        return runInsert(q, "conversations insert");
+    };
+
+    auto insertMessage = [&](qint64 conversationId, qint64 senderId,
+                             const QString& body, qint64 createdAt, bool read) {
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "INSERT INTO messages (conversation_id, sender_id, body, read, created_at) "
+            "VALUES (:conv, :sender, :body, :read, :createdAt)"));
+        q.bindValue(QStringLiteral(":conv"),      conversationId);
+        q.bindValue(QStringLiteral(":sender"),    senderId);
+        q.bindValue(QStringLiteral(":body"),      body);
+        q.bindValue(QStringLiteral(":read"),      read ? 1 : 0);
+        q.bindValue(QStringLiteral(":createdAt"), createdAt);
+        if (!q.exec()) {
+            qWarning("SeedData: message insert failed: %s",
+                     qPrintable(q.lastError().text()));
+        }
+    };
+
+    // worker1 <-> employer1 (around the maths tutoring job, kJobs[0]).
+    {
+        const qint64 base = now - 2 * 3600;
+        const qint64 convId = insertConversation(worker1Id, employer1Id, jobIds.at(0), base + 4 * 60);
+        if (convId > 0) {
+            insertMessage(convId, employer1Id,
+                          QStringLiteral("Hi Eva! Thanks for applying — are you free Thursday at 17:00?"),
+                          base, true);
+            insertMessage(convId, worker1Id,
+                          QStringLiteral("Hi! Thursday 17:00 works perfectly. Where should we meet?"),
+                          base + 60, true);
+            insertMessage(convId, employer1Id,
+                          QStringLiteral("Our Vinohrady branch, Francouzská 22. See you then!"),
+                          base + 2 * 60, true);
+            insertMessage(convId, worker1Id,
+                          QStringLiteral("Great, see you Thursday!"),
+                          base + 4 * 60, true);
+        }
+    }
+
+    // worker1 <-> employer2 (around the piano tutoring job, kJobs[22]).
+    {
+        const qint64 base = now - 90 * 60;
+        const qint64 convId = insertConversation(worker1Id, employer2Id, jobIds.at(22), base + 6 * 60);
+        if (convId > 0) {
+            insertMessage(convId, worker1Id,
+                          QStringLiteral("Hello! I saw your piano-lesson post and would love to help."),
+                          base, true);
+            insertMessage(convId, employer2Id,
+                          QStringLiteral("Wonderful — do you have time on Saturday mornings?"),
+                          base + 2 * 60, true);
+            insertMessage(convId, worker1Id,
+                          QStringLiteral("Yes, Saturdays 10:00 would be ideal for me."),
+                          base + 4 * 60, true);
+            insertMessage(convId, employer2Id,
+                          QStringLiteral("Perfect, let's start this Saturday. I'll send the address."),
+                          base + 6 * 60, false);
+        }
+    }
+
+    // ------------------------------------------------------------- reviews --
+    struct ReviewSeed {
+        qint64      jobIndex;
+        qint64      reviewerId;
+        qint64      targetId;
+        int         rating;
+        const char* comment;
+    };
+    const ReviewSeed reviews[] = {
+        { 0,  employer1Id, worker1Id, 5,
+          "Great tutor — patient, well-prepared and our daughter already looks forward to the next session." },
+        { 0,  worker1Id,   employer1Id, 5,
+          "Lovely family and clear expectations. A pleasure to teach for them." },
+        { 13, employer1Id, worker1Id, 5,
+          "Always on time and the puppy adores Eva." },
+        { 15, employer2Id, worker2Id, 4,
+          "Strong, fast and careful with the furniture. Would hire again." },
+    };
+
+    for (const ReviewSeed& r : reviews) {
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "INSERT INTO reviews (job_id, reviewer_id, target_id, rating, comment, created_at) "
+            "VALUES (:job, :rev, :target, :rating, :comment, :createdAt)"));
+        q.bindValue(QStringLiteral(":job"),       jobIds.at(int(r.jobIndex)));
+        q.bindValue(QStringLiteral(":rev"),       r.reviewerId);
+        q.bindValue(QStringLiteral(":target"),    r.targetId);
+        q.bindValue(QStringLiteral(":rating"),    r.rating);
+        q.bindValue(QStringLiteral(":comment"),   QString::fromUtf8(r.comment));
+        q.bindValue(QStringLiteral(":createdAt"), now - 2 * 24 * 3600);
+        if (!q.exec()) {
+            qWarning("SeedData: review insert failed: %s",
+                     qPrintable(q.lastError().text()));
+        }
+    }
+
+    // ------------------------------------------------------- notifications --
+    struct NotifSeed {
+        qint64      userId;
+        const char* kind;
+        const char* title;
+        const char* body;
+        qint64      linkJobIndex;  // -1 for none
+        bool        read;
+        qint64      offsetSecs;
+    };
+    const NotifSeed notifs[] = {
+        { worker1Id, "welcome",
+          "Welcome to MicroWork!",
+          "Browse jobs around Prague and apply with one click. Your demo profile is ready to go.",
+          -1, false, 300 },
+        { worker1Id, "application",
+          "Application accepted",
+          "Prague Language School accepted your application for the maths tutoring.",
+          0, true, 3600 },
+        { worker2Id, "application",
+          "Application accepted",
+          "Prague Language School accepted your application for the school website.",
+          2, true, 7200 },
+        { employer1Id, "new_application",
+          "New application",
+          "Eva Novák applied to your English conversation lessons post.",
+          4, true, 1800 },
+        { employer2Id, "message",
+          "New message",
+          "Eva Novák sent you a message about piano lessons.",
+          22, false, 1500 },
+    };
+
+    for (const NotifSeed& n : notifs) {
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "INSERT INTO notifications (user_id, kind, title, body, link_id, read, created_at) "
+            "VALUES (:uid, :kind, :title, :body, :linkId, :read, :createdAt)"));
+        q.bindValue(QStringLiteral(":uid"),       n.userId);
+        q.bindValue(QStringLiteral(":kind"),      QString::fromUtf8(n.kind));
+        q.bindValue(QStringLiteral(":title"),     QString::fromUtf8(n.title));
+        q.bindValue(QStringLiteral(":body"),      QString::fromUtf8(n.body));
+        q.bindValue(QStringLiteral(":linkId"),
+                    n.linkJobIndex >= 0 ? QVariant(jobIds.at(int(n.linkJobIndex))) : QVariant(0));
+        q.bindValue(QStringLiteral(":read"),      n.read ? 1 : 0);
+        q.bindValue(QStringLiteral(":createdAt"), now - n.offsetSecs);
+        if (!q.exec()) {
+            qWarning("SeedData: notification insert failed: %s",
+                     qPrintable(q.lastError().text()));
+        }
+    }
+
+    // ---------------------------------------------------------- saved jobs --
+    // Give worker1 two saved jobs so the SavedJobs page has content on first run.
+    {
+        auto insertSaved = [&](qint64 userId, qint64 jobId) {
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "INSERT INTO saved_jobs (user_id, job_id, saved_at) "
+                "VALUES (:uid, :jid, :savedAt)"));
+            q.bindValue(QStringLiteral(":uid"),     userId);
+            q.bindValue(QStringLiteral(":jid"),     jobId);
+            q.bindValue(QStringLiteral(":savedAt"), now);
+            if (!q.exec()) {
+                qWarning("SeedData: saved_jobs insert failed: %s",
+                         qPrintable(q.lastError().text()));
+            }
+        };
+        insertSaved(worker1Id, jobIds.at(2));
+        insertSaved(worker1Id, jobIds.at(9));
+    }
+
+    // --------------------------------------------------------- community --
+    // A few demo posts so the Community page has something to show.
+    struct PostSeed { qint64 author; const char* body; int hoursAgo; };
+    const PostSeed posts[] = {
+        { employer2Id, "(Demo) We're opening a second café in Karlín next month and will need weekend help. "
+                       "If you liked working with us, keep an eye on Find Work!", 3 },
+        { worker1Id,   "(Demo) Just finished my third maths tutoring session for maturita prep. "
+                       "Tip for new tutors: ask for last year's exam papers, they make planning so much easier.", 7 },
+        { employer1Id, "(Demo) Thank you to everyone who applied for our conversation-tutor role. "
+                       "We read every message and will reply by Friday.", 20 },
+        { worker2Id,   "(Demo) Anyone know a good place in Prague to practise for a barista job? "
+                       "I've got my first café shift on Saturday.", 30 },
+        { worker1Id,   "(Demo) Walked a very happy golden retriever around Letná today. "
+                       "Best job I've had this month.", 52 },
+    };
+    QVector<qint64> postIds;
+    for (const PostSeed& p : posts) {
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "INSERT INTO posts(author_id, body, created_at) VALUES(:a, :b, :t)"));
+        q.bindValue(QStringLiteral(":a"), p.author);
+        q.bindValue(QStringLiteral(":b"), QString::fromUtf8(p.body));
+        q.bindValue(QStringLiteral(":t"), now - qint64(p.hoursAgo) * 3600);
+        postIds.push_back(runInsert(q, "posts insert"));
+    }
+    auto like = [&](int post, qint64 user) {
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "INSERT INTO post_likes(post_id, user_id, created_at) VALUES(:p, :u, :t)"));
+        q.bindValue(QStringLiteral(":p"), postIds.at(post));
+        q.bindValue(QStringLiteral(":u"), user);
+        q.bindValue(QStringLiteral(":t"), now);
+        q.exec();
+    };
+    auto comment = [&](int post, qint64 user, const char* body, int hoursAgo) {
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "INSERT INTO post_comments(post_id, author_id, body, created_at) VALUES(:p, :u, :b, :t)"));
+        q.bindValue(QStringLiteral(":p"), postIds.at(post));
+        q.bindValue(QStringLiteral(":u"), user);
+        q.bindValue(QStringLiteral(":b"), QString::fromUtf8(body));
+        q.bindValue(QStringLiteral(":t"), now - qint64(hoursAgo) * 3600);
+        q.exec();
+    };
+    like(0, worker1Id); like(0, worker2Id); like(1, employer1Id); like(1, worker2Id);
+    like(3, employer2Id); like(4, employer2Id); like(4, worker2Id);
+    comment(0, worker2Id, "(Demo) Count me in for weekends!", 2);
+    comment(3, employer2Id, "(Demo) Come by our café on Friday afternoon and we'll show you the machine.", 26);
+    comment(3, worker1Id, "(Demo) Good luck! Remember to tamp evenly :)", 25);
+
+    if (!conn.commit()) {
+        qWarning("SeedData: commit failed: %s",
+                 qPrintable(conn.lastError().text()));
+        conn.rollback();
+        return;
+    }
+}
+
+} // namespace mw::SeedData

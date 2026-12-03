@@ -1,0 +1,76 @@
+#pragma once
+
+#include <QJsonDocument>
+#include <QObject>
+#include <QUrl>
+#include <QUrlQuery>
+#include <functional>
+
+class QNetworkAccessManager;
+class QNetworkReply;
+
+namespace mw {
+
+// Minimal Supabase client: GoTrue auth (/auth/v1) and PostgREST (/rest/v1).
+// Keeps the signed-in user's tokens and refreshes them before they expire.
+class SupabaseClient : public QObject
+{
+    Q_OBJECT
+public:
+    struct Reply {
+        int status = 0;             // HTTP status, 0 = network error
+        QJsonDocument json;
+        QString error;              // readable message when !ok()
+        bool ok() const { return status >= 200 && status < 300; }
+    };
+    using Callback = std::function<void(const Reply&)>;
+
+    SupabaseClient(QUrl baseUrl, QString anonKey, QObject* parent = nullptr);
+
+    bool configured() const { return m_base.isValid() && !m_anonKey.isEmpty(); }
+    QUrl baseUrl() const { return m_base; }
+    bool signedIn() const { return !m_refreshToken.isEmpty(); }
+    QString userId() const { return m_userId; }
+    QString email() const { return m_email; }
+    QString refreshToken() const { return m_refreshToken; }
+
+    // metadata goes to raw_user_meta_data (full_name, role, birth_year).
+    void signUp(const QString& email, const QString& password, const QVariantMap& metadata, Callback done);
+    void signIn(const QString& email, const QString& password, Callback done);
+    // Restores a session from a stored refresh token.
+    void resume(const QString& refreshToken, Callback done);
+    void signOut();
+
+    // PostgREST call, e.g. request("GET", "jobs", "select=id&status=eq.open", {}, {}, cb).
+    // `query` must already be percent-encoded (use enc() for values: PostgREST
+    // filters contain characters such as '+' that must not reach it raw).
+    // `body` may be an object or an array; `prefer` sets the Prefer header.
+    void request(const QByteArray& method, const QString& table, const QString& query,
+                 const QJsonDocument& body, const QString& prefer, Callback done);
+    static QString enc(const QString& value);
+
+signals:
+    // Tokens changed (sign-in, refresh) or were cleared (sign-out, revoked).
+    void sessionChanged();
+
+private:
+    void authCall(const QString& path, const QJsonObject& body, Callback done);
+    void storeSession(const QJsonObject& session);
+    void withFreshToken(std::function<void(bool)> then);
+    void send(const QByteArray& method, const QUrl& url, const QJsonDocument& body,
+              const QString& prefer, bool authed, Callback done);
+    static Reply parse(QNetworkReply* reply);
+
+    QNetworkAccessManager* m_net = nullptr;
+    QUrl m_base;
+    QString m_anonKey;
+    QString m_accessToken;
+    QString m_refreshToken;
+    QString m_userId;
+    QString m_email;
+    qint64 m_expiresAt = 0;   // seconds since epoch
+    bool m_refreshing = false;
+    QList<std::function<void(bool)>> m_waitingForRefresh;
+};
+
+} // namespace mw

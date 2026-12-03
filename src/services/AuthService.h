@@ -1,0 +1,52 @@
+#pragma once
+
+#include <QObject>
+#include <QVariantMap>
+#include <QString>
+#include <QtQml/qqmlregistration.h>
+
+namespace mw {
+
+class Session;
+
+// Authentication service. All operations are Q_INVOKABLE so QML forms can call
+// them directly. Results arrive as success / failure signals — the UI shows a
+// toast on failure and navigates on success.
+class AuthService : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Owned by AppContext; reach it via App.<x>.")
+public:
+    explicit AuthService(Session* session, QObject* parent = nullptr);
+
+    // birthYear is required for workers (age eligibility); optional for employers.
+    Q_INVOKABLE void registerUser(const QString& fullName, const QString& email,
+                                  const QString& password, const QString& role,
+                                  int birthYear = 0);
+    Q_INVOKABLE void login(const QString& email, const QString& password);
+    Q_INVOKABLE void logout();
+
+    // demoKey: "worker1" | "worker2" | "employer1" | "employer2"
+    Q_INVOKABLE void loginAsDemo(const QString& demoKey);
+
+    // The signed-in user's account + profile:
+    // { fullName, email, role, bio, skills, location, phone, birthYear, memberSince }
+    Q_INVOKABLE QVariantMap profile() const;
+    // Accepts the same keys as profile() (except email/role/memberSince).
+    Q_INVOKABLE bool updateProfile(const QVariantMap& fields);
+
+signals:
+    void registerSucceeded(int userId);
+    void registerFailed(QString reason);
+    void loginSucceeded(int userId);
+    void loginFailed(QString reason);
+    void loggedOut();
+    void profileUpdated();
+    void profileFailed(QString reason);
+
+private:
+    Session* m_session = nullptr;
+};
+
+} // namespace mw

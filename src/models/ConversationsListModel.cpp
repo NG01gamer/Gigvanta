@@ -1,0 +1,168 @@
+#include "models/ConversationsListModel.h"
+
+#include "core/Session.h"
+#include "db/Database.h"
+#include "services/SafetyService.h"
+#include "services/MessagingService.h"
+#include "utils/Formatting.h"
+
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QVariant>
+#include <QtGlobal>
+
+namespace mw {
+
+ConversationsListModel::ConversationsListModel(Session* session,
+                                               MessagingService* svc,
+                                               QObject* parent)
+    : QAbstractListModel(parent), m_session(session), m_svc(svc)
+{
+    if (m_session) {
+        connect(m_session, &Session::changed,
+                this, &ConversationsListModel::refresh);
+    }
+    if (m_svc) {
+        connect(m_svc, &MessagingService::messagesChanged,
+                this, &ConversationsListModel::refresh);
+    }
+    refresh();
+}
+
+QHash<int, QByteArray> ConversationsListModel::roleNames() const
+{
+    return {
+        { IdRole,                   "id" },
+        { OtherUserIdRole,          "otherUserId" },
+        { OtherUserNameRole,        "otherUserName" },
+        { OtherUserAvatarColorRole, "otherUserAvatarColor" },
+        { OtherUserInitialsRole,    "otherUserInitials" },
+        { JobIdRole,                "jobId" },
+        { JobTitleRole,             "jobTitle" },
+        { LastMessageRole,          "lastMessage" },
+        { LastMessageAtRole,        "lastMessageAt" },
+        { LastMessageDisplayRole,   "lastMessageDisplay" },
+        { UnreadCountRole,          "unreadCount" }
+    };
+}
+
+int ConversationsListModel::rowCount(const QModelIndex& parent) const
+{
+    if (parent.isValid()) return 0;
+    return m_rows.size();
+}
+
+QVariant ConversationsListModel::data(const QModelIndex& index, int role) const
+{
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_rows.size())
+        return {};
+    const Conversation& c = m_rows.at(index.row());
+    switch (role) {
+    case IdRole:                   return c.id;
+    case OtherUserIdRole:          return c.otherUserId;
+    case OtherUserNameRole:        return c.otherUserName;
+    case OtherUserAvatarColorRole: return c.otherUserAvatarColor;
+    case OtherUserInitialsRole:    return c.otherUserInitials;
+    case JobIdRole:                return c.jobId;
+    case JobTitleRole:             return c.jobTitle;
+    case LastMessageRole:          return c.lastMessage;
+    case LastMessageAtRole:        return static_cast<qlonglong>(c.lastMessageAt);
+    case LastMessageDisplayRole:   return mw::fmt::relativeTime(c.lastMessageAt);
+    case UnreadCountRole:          return c.unreadCount;
+    default:                       return {};
+    }
+}
+
+QVariantMap ConversationsListModel::get(int row) const
+{
+    QVariantMap m;
+    if (row < 0 || row >= m_rows.size()) return m;
+    const Conversation& c = m_rows.at(row);
+    m.insert(QStringLiteral("id"),                   c.id);
+    m.insert(QStringLiteral("otherUserId"),          c.otherUserId);
+    m.insert(QStringLiteral("otherUserName"),        c.otherUserName);
+    m.insert(QStringLiteral("otherUserAvatarColor"), c.otherUserAvatarColor);
+    m.insert(QStringLiteral("otherUserInitials"),    c.otherUserInitials);
+    m.insert(QStringLiteral("jobId"),                c.jobId);
+    m.insert(QStringLiteral("jobTitle"),             c.jobTitle);
+    m.insert(QStringLiteral("lastMessage"),          c.lastMessage);
+    m.insert(QStringLiteral("lastMessageAt"),        static_cast<qlonglong>(c.lastMessageAt));
+    m.insert(QStringLiteral("lastMessageDisplay"),   mw::fmt::relativeTime(c.lastMessageAt));
+    m.insert(QStringLiteral("unreadCount"),          c.unreadCount);
+    return m;
+}
+
+void ConversationsListModel::refresh()
+{
+    beginResetModel();
+    m_rows.clear();
+
+    const int me = m_session ? m_session->currentUserId() : 0;
+    if (me <= 0) {
+        endResetModel();
+        return;
+    }
+
+    // One row per conversation the current user is part of. The other
+    // participant is whichever of (user_a, user_b) is not me. We use a correlated
+    // subquery for the last message body + an unread-count subquery scoped to
+    // messages sent by the OTHER party.
+    const QString sql = QStringLiteral(
+        "SELECT c.id, "
+        "       c.user_a, c.user_b, "
+        "       CASE WHEN c.user_a = :me THEN c.user_b ELSE c.user_a END AS other_id, "
+        "       u.full_name, u.avatar_color, "
+        "       COALESCE(c.job_id, 0) AS jid, "
+        "       COALESCE(j.title, '') AS job_title, "
+        "       c.last_message_at, "
+        "       (SELECT m.body FROM messages m "
+        "          WHERE m.conversation_id = c.id "
+        "          ORDER BY m.created_at DESC LIMIT 1) AS last_body, "
+        "       (SELECT COUNT(*) FROM messages m2 "
+        "          WHERE m2.conversation_id = c.id "
+        "            AND m2.read = 0 "
+        "            AND m2.sender_id <> :me) AS unread, "
+        "       COALESCE(p.private_profile, 0) AS private_profile "
+        "FROM conversations c "
+        "LEFT JOIN jobs j ON j.id = c.job_id "
+        "LEFT JOIN users u ON u.id = CASE WHEN c.user_a = :me THEN c.user_b ELSE c.user_a END "
+        "LEFT JOIN profiles p ON p.user_id = u.id "
+        "WHERE (c.user_a = :me OR c.user_b = :me) "
+        "  AND NOT EXISTS (SELECT 1 FROM blocked_users b "
+        "                  WHERE (b.blocker_id = :me AND b.blocked_id = u.id) "
+        "                     OR (b.blocker_id = u.id AND b.blocked_id = :me)) "
+        "ORDER BY c.last_message_at DESC");
+
+    auto q = Database::prepared(sql);
+    q.bindValue(QStringLiteral(":me"), me);
+    if (!q.exec()) {
+        qWarning("ConversationsListModel::refresh: query failed: %s",
+                 qUtf8Printable(q.lastError().text()));
+        endResetModel();
+        return;
+    }
+
+    while (q.next()) {
+        Conversation c;
+        c.id                   = q.value(0).toInt();
+        c.userA                = q.value(1).toInt();
+        c.userB                = q.value(2).toInt();
+        c.otherUserId          = q.value(3).toInt();
+        c.otherUserName        = q.value(4).toString();
+        if (q.value(11).toInt() != 0)
+            c.otherUserName = SafetyService::maskedName(c.otherUserName);
+        c.otherUserAvatarColor = q.value(5).toString();
+        c.otherUserInitials    = mw::fmt::initials(c.otherUserName);
+        c.jobId                = q.value(6).toInt();
+        c.jobTitle             = q.value(7).toString();
+        c.lastMessageAt        = q.value(8).toLongLong();
+        c.lastMessage          = q.value(9).toString();
+        c.unreadCount          = q.value(10).toInt();
+        m_rows.push_back(std::move(c));
+    }
+
+    endResetModel();
+    emit countChanged();
+}
+
+} // namespace mw

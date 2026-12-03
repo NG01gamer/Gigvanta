@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>     <string>en</string>
+    <key>CFBundleDisplayName</key>           <string>MicroWork</string>
+    <key>CFBundleName</key>                  <string>MicroWork</string>
+    <!-- Finder, Launchpad and the Dock start the launcher, which installs any
+         update and then starts Contents/MacOS/MicroWork. -->
+    <key>CFBundleExecutable</key>            <string>microwork-launcher</string>
+    <key>CFBundleIconFile</key>              <string>microwork.icns</string>
+    <key>CFBundleIdentifier</key>            <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
+    <key>CFBundleInfoDictionaryVersion</key> <string>6.0</string>
+    <key>CFBundlePackageType</key>           <string>APPL</string>
+    <key>CFBundleShortVersionString</key>    <string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
+    <key>CFBundleVersion</key>               <string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
+    <key>LSMinimumSystemVersion</key>        <string>12.0</string>
+    <key>LSApplicationCategoryType</key>     <string>public.app-category.business</string>
+    <!-- "Open in MicroWork" links on the website: microwork://job/<id>, microwork://profile/<id> -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>       <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
+            <key>CFBundleURLSchemes</key>    <array><string>microwork</string></array>
+        </dict>
+    </array>
+    <key>NSHighResolutionCapable</key>       <true/>
+    <key>NSPrincipalClass</key>              <string>NSApplication</string>
+    <key>NSSupportsAutomaticGraphicsSwitching</key> <true/>
+    <key>NSHumanReadableCopyright</key>      <string>MicroWork. Listings, reviews and earnings in the app are demonstration data.</string>
+</dict>
+</plist>

@@ -1,0 +1,36 @@
+# Minimal Supabase CLI config for MicroWork (`supabase start`, `supabase db push`).
+project_id = "microwork"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 15
+
+[db.seed]
+enabled = false
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:3000"
+additional_redirect_urls = []
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+enable_signup = true
+minimum_password_length = 8
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+# MVP: no email confirmation, so sign-up returns a session immediately.
+# Production should consider enabling this (see README).
+enable_confirmations = false

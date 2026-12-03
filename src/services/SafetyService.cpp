@@ -1,0 +1,240 @@
+#include "services/SafetyService.h"
+
+#include "core/Session.h"
+#include "db/Database.h"
+
+#include <QDate>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QVariantMap>
+
+namespace mw {
+
+namespace {
+const QStringList kTargetKinds = { QStringLiteral("job"), QStringLiteral("user"), QStringLiteral("message"),
+                                   QStringLiteral("post"), QStringLiteral("comment") };
+}
+
+SafetyService::SafetyService(Session* session, QObject* parent)
+    : QObject(parent)
+    , m_session(session)
+{
+    if (m_session) connect(m_session, &Session::changed, this, &SafetyService::changed);
+}
+
+int SafetyService::me() const
+{
+    return m_session ? m_session->currentUserId() : 0;
+}
+
+bool SafetyService::block(int userId)
+{
+    if (me() <= 0 || userId <= 0 || userId == me()) {
+        emit failed(QStringLiteral("You can't block this account."));
+        return false;
+    }
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "INSERT OR IGNORE INTO blocked_users(blocker_id, blocked_id, created_at) VALUES(:me, :them, :now)"));
+    q.bindValue(QStringLiteral(":me"), me());
+    q.bindValue(QStringLiteral(":them"), userId);
+    q.bindValue(QStringLiteral(":now"), Database::now());
+    if (!q.exec()) {
+        qWarning("SafetyService::block: %s", qUtf8Printable(q.lastError().text()));
+        emit failed(QStringLiteral("Couldn't block this user. Please try again."));
+        return false;
+    }
+    emit blocked(userId);
+    emit changed();
+    return true;
+}
+
+bool SafetyService::unblock(int userId)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "DELETE FROM blocked_users WHERE blocker_id=:me AND blocked_id=:them"));
+    q.bindValue(QStringLiteral(":me"), me());
+    q.bindValue(QStringLiteral(":them"), userId);
+    if (!q.exec()) {
+        qWarning("SafetyService::unblock: %s", qUtf8Printable(q.lastError().text()));
+        emit failed(QStringLiteral("Couldn't unblock this user. Please try again."));
+        return false;
+    }
+    emit changed();
+    return true;
+}
+
+bool SafetyService::isBlocked(int userId) const
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT 1 FROM blocked_users WHERE blocker_id=:me AND blocked_id=:them"));
+    q.bindValue(QStringLiteral(":me"), me());
+    q.bindValue(QStringLiteral(":them"), userId);
+    return q.exec() && q.next();
+}
+
+bool SafetyService::report(const QString& targetKind, int targetId,
+                           const QString& reason, const QString& details)
+{
+    if (me() <= 0) {
+        emit failed(QStringLiteral("Sign in to report content."));
+        return false;
+    }
+    if (!kTargetKinds.contains(targetKind) || targetId <= 0) {
+        emit failed(QStringLiteral("This item can't be reported."));
+        return false;
+    }
+    const QString why = reason.trimmed();
+    if (why.isEmpty()) {
+        emit failed(QStringLiteral("Choose a reason for the report."));
+        return false;
+    }
+    if (hasReported(targetKind, targetId)) {
+        emit failed(QStringLiteral("You've already reported this."));
+        return false;
+    }
+    const QString extra = details.trimmed().left(1000);
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "INSERT INTO reports(reporter_id, target_kind, target_id, reason, created_at) "
+        "VALUES(:me, :kind, :id, :reason, :now)"));
+    q.bindValue(QStringLiteral(":me"), me());
+    q.bindValue(QStringLiteral(":kind"), targetKind);
+    q.bindValue(QStringLiteral(":id"), targetId);
+    q.bindValue(QStringLiteral(":reason"), extra.isEmpty() ? why : why + QStringLiteral(": ") + extra);
+    q.bindValue(QStringLiteral(":now"), Database::now());
+    if (!q.exec()) {
+        qWarning("SafetyService::report: %s", qUtf8Printable(q.lastError().text()));
+        emit failed(QStringLiteral("Couldn't send the report. Please try again."));
+        return false;
+    }
+    emit reported(targetKind, targetId);
+    emit changed();
+    return true;
+}
+
+bool SafetyService::hasReported(const QString& targetKind, int targetId) const
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT 1 FROM reports WHERE reporter_id=:me AND target_kind=:kind AND target_id=:id"));
+    q.bindValue(QStringLiteral(":me"), me());
+    q.bindValue(QStringLiteral(":kind"), targetKind);
+    q.bindValue(QStringLiteral(":id"), targetId);
+    return q.exec() && q.next();
+}
+
+bool SafetyService::privateProfile() const
+{
+    if (me() <= 0) return false;
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT private_profile FROM profiles WHERE user_id=:me"));
+    q.bindValue(QStringLiteral(":me"), me());
+    return q.exec() && q.next() && q.value(0).toInt() != 0;
+}
+
+void SafetyService::setPrivateProfile(bool on)
+{
+    if (me() <= 0 || on == privateProfile()) return;
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "UPDATE profiles SET private_profile=:on WHERE user_id=:me"));
+    q.bindValue(QStringLiteral(":on"), on ? 1 : 0);
+    q.bindValue(QStringLiteral(":me"), me());
+    if (!q.exec()) {
+        qWarning("SafetyService::setPrivateProfile: %s", qUtf8Printable(q.lastError().text()));
+        emit failed(QStringLiteral("Couldn't save your privacy setting."));
+        return;
+    }
+    emit changed();
+}
+
+QVariantList SafetyService::blockedUsers() const
+{
+    QVariantList out;
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT u.id, u.full_name FROM blocked_users b JOIN users u ON u.id=b.blocked_id "
+        "WHERE b.blocker_id=:me ORDER BY b.created_at DESC"));
+    q.bindValue(QStringLiteral(":me"), me());
+    if (!q.exec()) return out;
+    while (q.next()) {
+        out.append(QVariantMap{ { QStringLiteral("id"), q.value(0).toInt() },
+                                { QStringLiteral("name"), q.value(1).toString() } });
+    }
+    return out;
+}
+
+bool SafetyService::blockedEitherWay(int a, int b)
+{
+    if (a <= 0 || b <= 0) return false;
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT 1 FROM blocked_users WHERE (blocker_id=:a AND blocked_id=:b) "
+        "OR (blocker_id=:b AND blocked_id=:a)"));
+    q.bindValue(QStringLiteral(":a"), a);
+    q.bindValue(QStringLiteral(":b"), b);
+    return q.exec() && q.next();
+}
+
+int SafetyService::ageOf(int userId)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT birth_year FROM profiles WHERE user_id=:id"));
+    q.bindValue(QStringLiteral(":id"), userId);
+    if (!q.exec() || !q.next() || q.value(0).isNull()) return -1;
+    const int year = q.value(0).toInt();
+    if (year <= 0) return -1;
+    // Only the year is stored, so count conservatively: someone born in 2011
+    // is treated as 14 throughout 2026, never as older than they might be.
+    return QDate::currentDate().year() - year - 1;
+}
+
+int SafetyService::maxJobAgeFor(int userId, const QString& role)
+{
+    if (role != QLatin1String("worker")) return 999;
+    const int age = ageOf(userId);
+    return age < 0 ? 999 : age;
+}
+
+QString SafetyService::jobVisibilityClause()
+{
+    return QStringLiteral(
+        "  AND j.employer_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id=:me) "
+        "  AND j.employer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id=:me) "
+        "  AND NOT EXISTS(SELECT 1 FROM reports rp WHERE rp.target_kind='job' AND rp.target_id=j.id "
+        "                 AND rp.reporter_id=:me) "
+        "  AND (SELECT COUNT(DISTINCT rp.reporter_id) FROM reports rp "
+        "       WHERE rp.target_kind='job' AND rp.target_id=j.id) < :hideAt "
+        "  AND j.min_age <= :maxAge "
+        "  AND j.hidden = 0 ");
+}
+
+void SafetyService::bindJobVisibility(QSqlQuery& q, int viewerId, const QString& viewerRole)
+{
+    q.bindValue(QStringLiteral(":me"), viewerId);
+    q.bindValue(QStringLiteral(":hideAt"), kAutoHideReports);
+    q.bindValue(QStringLiteral(":maxAge"), maxJobAgeFor(viewerId, viewerRole));
+}
+
+QString SafetyService::contentVisibilityClause(const QString& alias, const QString& kind)
+{
+    // alias and kind come from code, never from users.
+    return QStringLiteral(
+        "  AND %1.deleted = 0 "
+        "  AND %1.author_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id=:me) "
+        "  AND %1.author_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id=:me) "
+        "  AND NOT EXISTS(SELECT 1 FROM reports rc WHERE rc.target_kind='%2' AND rc.target_id=%1.id "
+        "                 AND rc.reporter_id=:me) "
+        "  AND (SELECT COUNT(DISTINCT rc.reporter_id) FROM reports rc "
+        "       WHERE rc.target_kind='%2' AND rc.target_id=%1.id) < :hideAt ").arg(alias, kind);
+}
+
+void SafetyService::bindContentVisibility(QSqlQuery& q, int viewerId)
+{
+    q.bindValue(QStringLiteral(":me"), viewerId);
+    q.bindValue(QStringLiteral(":hideAt"), kAutoHideReports);
+}
+
+QString SafetyService::maskedName(const QString& fullName)
+{
+    const QStringList parts = fullName.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (parts.size() < 2) return fullName;
+    return parts.first() + QLatin1Char(' ') + parts.last().left(1) + QLatin1Char('.');
+}
+
+} // namespace mw
