@@ -22,11 +22,14 @@ QtObject {
         return ({ "pending": "Pending", "accepted": "Accepted", "in_progress": "In progress",
                   "completed": "Completed", "rejected": "Rejected", "withdrawn": "Withdrawn" })[s] || s;
     }
+
+    // Colour of the dot in a status label (Badge). The word next to it
+    // carries the meaning, so the colour is never the only cue.
     function statusColor(s) {
-        return s === "pending" ? Theme.warning
-             : s === "accepted" || s === "in_progress" ? Theme.accent
+        return s === "accepted" ? Theme.accentText
+             : s === "in_progress" ? Theme.warning
              : s === "completed" ? Theme.success
-             : s === "rejected" ? Theme.danger
-             : Theme.textMuted;
+             : s === "rejected" || s === "cancelled" || s === "closed" ? Theme.danger
+             : Theme.textMuted;   // pending, open, withdrawn, draft
     }
 }
