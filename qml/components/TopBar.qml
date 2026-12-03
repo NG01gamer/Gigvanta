@@ -15,6 +15,59 @@ Rectangle {
     signal openNotifications()
     signal navigate(string page)
 
+    // One item in the account menu: hover tint, keyboard focus with the
+    // ring, Return / Enter / Space to activate.
+    component MenuRow: Rectangle {
+        id: menuRow
+        property string text: ""
+        property color textColor: Theme.text
+        property int fontSize: Theme.fontMD
+        property int rowHeight: 32
+        property string trailingIcon: ""
+        signal activated()
+
+        Layout.fillWidth: true
+        Layout.preferredHeight: rowHeight
+        radius: Theme.radiusSM
+        color: menuRowHover.hovered || activeFocus ? Theme.surfaceAlt : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+
+        activeFocusOnTab: true
+        Accessible.role: Accessible.MenuItem
+        Accessible.name: text
+        Accessible.onPressAction: menuRow.activated()
+        Keys.onReturnPressed: menuRow.activated()
+        Keys.onEnterPressed: menuRow.activated()
+        Keys.onSpacePressed: menuRow.activated()
+        Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus()
+        Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus()
+
+        FocusRing { target: menuRow; radius: Theme.radiusSM }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: Theme.spacingSM
+            anchors.rightMargin: Theme.spacingSM
+            Text {
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                text: menuRow.text
+                color: menuRow.textColor
+                font.family: Theme.fontFamily
+                font.pixelSize: menuRow.fontSize
+                elide: Text.ElideRight
+            }
+            Icon {
+                visible: menuRow.trailingIcon.length > 0
+                name: menuRow.trailingIcon
+                color: Theme.textMuted
+                size: 16
+            }
+        }
+        HoverHandler { id: menuRowHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: menuRow.activated() }
+    }
+
     implicitHeight: 56
     height: 56
     color: Theme.background
@@ -92,56 +145,19 @@ Rectangle {
             }
         }
 
-        // Notifications bell (IconButton-like)
-        Rectangle {
+        // Notifications bell
+        IconButton {
             id: bell
-            Layout.preferredWidth: 32
-            Layout.preferredHeight: 32
-            radius: Theme.radiusSM
-            color: bellHover.hovered ? Theme.surfaceAlt : "transparent"
-
-            Behavior on color { ColorAnimation { duration: 150 } }
-
-            Icon {
-                anchors.centerIn: parent
-                name: "bell"
-                color: Theme.textMuted
-                size: 16
-            }
-
-            // Badge
-            Rectangle {
-                visible: root.unreadNotifications > 0
-                anchors.top: parent.top
-                anchors.right: parent.right
-                anchors.topMargin: -4
-                anchors.rightMargin: -4
-                width: Math.max(16, badgeLabel.implicitWidth + 8)
-                height: 16
-                radius: 8
-                color: Theme.dangerFill
-                border.width: 2
-                border.color: Theme.background
-
-                Text {
-                    textFormat: Text.PlainText
-                    id: badgeLabel
-                    anchors.centerIn: parent
-                    text: root.unreadNotifications > 9 ? "9+" : root.unreadNotifications
-                    color: "white"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontXS - 1
-                    font.weight: Font.DemiBold
-                }
-            }
-
-            Accessible.role: Accessible.Button
-            Accessible.name: "Notifications"
-            HoverHandler { id: bellHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.openNotifications() }
-            ToolTip.visible: bellHover.hovered
+            icon: "bell"
+            accessibleName: root.unreadNotifications > 0
+                            ? "Notifications, " + root.unreadNotifications + " unread" : "Notifications"
+            badgeCount: root.unreadNotifications
+            badgeRingColor: Theme.background
+            onClicked: root.openNotifications()
+            ToolTip.visible: bellTipHover.hovered
             ToolTip.delay: 600
             ToolTip.text: "Notifications"
+            HoverHandler { id: bellTipHover }
         }
 
         // Theme switch
@@ -149,10 +165,23 @@ Rectangle {
 
         // Avatar + dropdown
         Item {
+            id: avatarButton
             Layout.preferredWidth: 32
             Layout.preferredHeight: 32
-            Accessible.role: Accessible.Button
+            activeFocusOnTab: true
+            Accessible.role: Accessible.ButtonMenu
             Accessible.name: "Account menu"
+            Accessible.onPressAction: keyToggle()
+            Keys.onReturnPressed: keyToggle()
+            Keys.onEnterPressed: keyToggle()
+            Keys.onSpacePressed: keyToggle()
+            Keys.onDownPressed: if (!menuPopup.opened) keyToggle()
+
+            property bool _viaKeyboard: false
+            function toggleMenu() { menuPopup.opened ? menuPopup.close() : menuPopup.open() }
+            function keyToggle() { _viaKeyboard = true; toggleMenu() }
+
+            FocusRing { target: avatarButton; radius: width / 2 }
 
             Avatar {
                 id: avatarCtl
@@ -167,7 +196,7 @@ Rectangle {
                 cursorShape: Qt.PointingHandCursor
             }
             TapHandler {
-                onTapped: menuPopup.opened ? menuPopup.close() : menuPopup.open()
+                onTapped: { avatarButton._viaKeyboard = false; avatarButton.toggleMenu(); }
             }
 
             Popup {
@@ -179,6 +208,10 @@ Rectangle {
                 modal: false
                 focus: true
                 closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                // Opened from the keyboard: land on the first item (Tab and
+                // the arrow keys move on) and come back to the avatar after.
+                onOpened: if (avatarButton._viaKeyboard) profileItem.forceActiveFocus()
+                onClosed: if (avatarButton._viaKeyboard) { avatarButton._viaKeyboard = false; avatarButton.forceActiveFocus(); }
 
                 background: Rectangle {
                     color: Theme.surface
@@ -223,77 +256,28 @@ Rectangle {
                     }
 
                     // Profile
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 32
-                        radius: Theme.radiusSM
-                        color: profileHover.hovered ? Theme.surfaceAlt : "transparent"
-                        Behavior on color { ColorAnimation { duration: 150 } }
-                        Text {
-                            textFormat: Text.PlainText
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left
-                            anchors.leftMargin: Theme.spacingSM
-                            text: "Profile"
-                            color: Theme.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontMD
-                        }
-                        HoverHandler { id: profileHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { menuPopup.close(); root.navigate("profile"); } }
+                    MenuRow {
+                        id: profileItem
+                        text: "Profile"
+                        textColor: Theme.text
+                        onActivated: { menuPopup.close(); root.navigate("profile"); }
                     }
 
                     // Settings
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 32
-                        radius: Theme.radiusSM
-                        color: settingsHover.hovered ? Theme.surfaceAlt : "transparent"
-                        Behavior on color { ColorAnimation { duration: 150 } }
-                        Text {
-                            textFormat: Text.PlainText
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left
-                            anchors.leftMargin: Theme.spacingSM
-                            text: "Settings"
-                            color: Theme.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontMD
-                        }
-                        HoverHandler { id: settingsHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { menuPopup.close(); root.navigate("settings"); } }
+                    MenuRow {
+                        id: settingsItem
+                        text: "Settings"
+                        textColor: Theme.text
+                        onActivated: { menuPopup.close(); root.navigate("settings"); }
                     }
 
                     // Switch demo account expander
-                    Rectangle {
+                    MenuRow {
                         id: demoHeader
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 32
-                        radius: Theme.radiusSM
                         property bool expanded: false
-                        color: demoHover.hovered ? Theme.surfaceAlt : "transparent"
-                        Behavior on color { ColorAnimation { duration: 150 } }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: Theme.spacingSM
-                            anchors.rightMargin: Theme.spacingSM
-                            Text {
-                                textFormat: Text.PlainText
-                                text: "Switch demo account"
-                                color: Theme.text
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fontMD
-                                Layout.fillWidth: true
-                            }
-                            Icon {
-                                name: demoHeader.expanded ? "chevron-down" : "chevron-right"
-                                color: Theme.textMuted
-                                size: 16
-                            }
-                        }
-                        HoverHandler { id: demoHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: demoHeader.expanded = !demoHeader.expanded }
+                        text: "Switch demo account"
+                        trailingIcon: expanded ? "chevron-down" : "chevron-right"
+                        onActivated: expanded = !expanded
                     }
 
                     ColumnLayout {
@@ -310,29 +294,15 @@ Rectangle {
                                 { key: "employer2", label: "Café Novák (employer)" }
                             ]
 
-                            delegate: Rectangle {
+                            delegate: MenuRow {
                                 required property var modelData
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 28
-                                radius: Theme.radiusSM
-                                color: demoRowHover.hovered ? Theme.surfaceAlt : "transparent"
-                                Behavior on color { ColorAnimation { duration: 150 } }
-                                Text {
-                                    textFormat: Text.PlainText
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: Theme.spacingSM
-                                    text: modelData.label
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fontSM
-                                }
-                                HoverHandler { id: demoRowHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    onTapped: {
-                                        menuPopup.close();
-                                        if (App && App.auth) App.auth.loginAsDemo(modelData.key);
-                                    }
+                                rowHeight: 28
+                                text: modelData.label
+                                textColor: Theme.textMuted
+                                fontSize: Theme.fontSM
+                                onActivated: {
+                                    menuPopup.close();
+                                    if (App && App.auth) App.auth.loginAsDemo(modelData.key);
                                 }
                             }
                         }
@@ -345,24 +315,11 @@ Rectangle {
                     }
 
                     // Logout
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 32
-                        radius: Theme.radiusSM
-                        color: logoutHover.hovered ? Theme.surfaceAlt : "transparent"
-                        Behavior on color { ColorAnimation { duration: 150 } }
-                        Text {
-                            textFormat: Text.PlainText
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left
-                            anchors.leftMargin: Theme.spacingSM
-                            text: "Log out"
-                            color: Theme.danger
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontMD
-                        }
-                        HoverHandler { id: logoutHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { menuPopup.close(); root.logout(); } }
+                    MenuRow {
+                        id: logoutItem
+                        text: "Log out"
+                        textColor: Theme.danger
+                        onActivated: { menuPopup.close(); root.logout(); }
                     }
                 }
             }

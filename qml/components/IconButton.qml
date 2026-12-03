@@ -16,6 +16,8 @@ Item {
     property int diameter: 32
     property int iconSize: Math.max(14, Math.round(diameter / 2))
     property int badgeCount: 0
+    // Colour of a 2px ring round the counter, to cut it out of what's behind.
+    property color badgeRingColor: "transparent"
     property bool enabled: true
     property color glyphColor: active ? Theme.accentText : Theme.textMuted
     property string accessibleName: ""
@@ -78,6 +80,8 @@ Item {
         height: 16
         radius: height / 2
         color: Theme.dangerFill
+        border.width: root.badgeRingColor.a > 0 ? 2 : 0
+        border.color: root.badgeRingColor
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.rightMargin: -Theme.spacingXS
