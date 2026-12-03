@@ -7,8 +7,9 @@
 
 namespace mw {
 
-// Fixed list of job categories plus a decorative icon glyph and a lowercase
-// slug key. Non-mutable; no refresh needed.
+// Fixed list of job categories with a lowercase slug key. Non-mutable; no
+// refresh needed. The "icon" role is kept for existing delegates but is
+// always empty: categories are shown as plain names, without emoji.
 class CategoriesListModel : public QAbstractListModel
 {
     Q_OBJECT

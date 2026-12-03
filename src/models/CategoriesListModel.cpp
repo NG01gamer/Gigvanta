@@ -9,26 +9,23 @@ namespace {
 
 struct Entry {
     QString name;
-    QString icon;
     QString key;
 };
-
-static QString emoji(char32_t cp) { return QString::fromUcs4(&cp, 1); }
 
 static const QVector<Entry>& table()
 {
     static const QVector<Entry> kEntries = {
-        { QStringLiteral("Tutoring"),            emoji(0x1F393), QStringLiteral("tutoring") },
-        { QStringLiteral("Programming"),         emoji(0x1F4BB), QStringLiteral("programming") },
-        { QStringLiteral("Graphic design"),      emoji(0x1F3A8), QStringLiteral("graphic-design") },
-        { QStringLiteral("Pet sitting"),         emoji(0x1F415), QStringLiteral("pet-sitting") },
-        { QStringLiteral("Gardening"),           emoji(0x1F331), QStringLiteral("gardening") },
-        { QStringLiteral("Photography"),         emoji(0x1F4F7), QStringLiteral("photography") },
-        { QStringLiteral("Event assistance"),    emoji(0x1F389), QStringLiteral("event-assistance") },
-        { QStringLiteral("Retail assistance"),   emoji(0x1F6CD), QStringLiteral("retail-assistance") },
-        { QStringLiteral("Social media management"), emoji(0x1F4F1), QStringLiteral("social-media") },
-        { QStringLiteral("Freelancing"),         emoji(0x1F4BC), QStringLiteral("freelancing") },
-        { QStringLiteral("Household assistance"),emoji(0x1F3E0), QStringLiteral("household-assistance") },
+        { QStringLiteral("Tutoring"), QStringLiteral("tutoring") },
+        { QStringLiteral("Programming"), QStringLiteral("programming") },
+        { QStringLiteral("Graphic design"), QStringLiteral("graphic-design") },
+        { QStringLiteral("Pet sitting"), QStringLiteral("pet-sitting") },
+        { QStringLiteral("Gardening"), QStringLiteral("gardening") },
+        { QStringLiteral("Photography"), QStringLiteral("photography") },
+        { QStringLiteral("Event assistance"), QStringLiteral("event-assistance") },
+        { QStringLiteral("Retail assistance"), QStringLiteral("retail-assistance") },
+        { QStringLiteral("Social media management"), QStringLiteral("social-media") },
+        { QStringLiteral("Freelancing"), QStringLiteral("freelancing") },
+        { QStringLiteral("Household assistance"), QStringLiteral("household-assistance") },
     };
     return kEntries;
 }
@@ -63,7 +60,7 @@ QVariant CategoriesListModel::data(const QModelIndex& index, int role) const
     const Entry& e = t.at(index.row());
     switch (role) {
     case NameRole: return e.name;
-    case IconRole: return e.icon;
+    case IconRole: return QString(); // categories show as plain names
     case KeyRole:  return e.key;
     default:       return {};
     }
@@ -77,7 +74,7 @@ QVariantMap CategoriesListModel::get(int row) const
     QVariantMap m;
     m.insert(QStringLiteral("name"), e.name);
     m.insert(QStringLiteral("key"),  e.key);
-    m.insert(QStringLiteral("icon"), e.icon);
+    m.insert(QStringLiteral("icon"), QString());
     return m;
 }
 

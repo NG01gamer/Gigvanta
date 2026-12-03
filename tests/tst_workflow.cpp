@@ -1147,6 +1147,24 @@ private slots:
         QVERIFY(sum > 0);
         QCOMPARE(app->applications()->earningsByMonth(0).size(), 1);
     }
+
+    void categoriesHaveNoEmojiIcons()
+    {
+        // Categories are shown as plain names; the "icon" role stays for
+        // existing delegates but carries no emoji glyph.
+        CategoriesListModel* cats = app->categories();
+        QVERIFY(cats->rowCount() > 0);
+        const int iconRole = cats->roleNames().key(QByteArrayLiteral("icon"), -1);
+        QVERIFY(iconRole >= 0);
+        for (int i = 0; i < cats->rowCount(); ++i) {
+            QVERIFY(cats->data(cats->index(i), iconRole).toString().isEmpty());
+            QVERIFY(cats->get(i).value(QStringLiteral("icon")).toString().isEmpty());
+            const QString name = cats->get(i).value(QStringLiteral("name")).toString();
+            QVERIFY(!name.isEmpty());
+            for (const QChar c : name)
+                QVERIFY2(!c.isSurrogate() && c.unicode() < 0x2000, qPrintable(name));
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)
