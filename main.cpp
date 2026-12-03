@@ -46,8 +46,9 @@ void runSmokeTest(QObject* root)
 
     const QStringList workerPages = { "home", "find", "jobDetail:1", "applications",
                                       "saved", "messages:1", "profile", "settings",
-                                      "feed", "user:3", "user:1" };
-    const QStringList employerPages = { "home", "post", "profile", "messages", "find", "feed", "user:1" };
+                                      "feed", "user:3", "user:1", "notifications" };
+    const QStringList employerPages = { "home", "post", "profile", "messages", "find", "feed", "user:1",
+                                        "notifications" };
 
     auto steps = std::make_shared<std::vector<std::function<void()>>>();
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("worker1")); });

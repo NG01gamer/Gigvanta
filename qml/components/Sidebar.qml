@@ -45,6 +45,7 @@ Rectangle {
         var role = App.session.currentUserRole;
         if (key === "post" && role === "worker") return true;
         if (key === "applications" && role === "employer") return true;
+        if (key === "saved" && role === "employer") return true;
         return false;
     }
 

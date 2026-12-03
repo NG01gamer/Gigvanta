@@ -24,6 +24,13 @@ ApplicationWindow {
     // Targets are "page" or "page:id" (e.g. "jobDetail:12", "messages:3").
     property string currentTarget: "home"
     property string previousTarget: "home"
+    // Search term from the top bar, handed to Find work on its next load.
+    property string pendingSearch: ""
+
+    function searchJobs(term) {
+        pendingSearch = String(term).trim();
+        navigate("find");
+    }
 
     function navigate(target) {
         var parts = String(target).split(":");
@@ -40,7 +47,8 @@ ApplicationWindow {
             "settings":     Qt.resolvedUrl("pages/Settings.qml"),
             "jobDetail":    Qt.resolvedUrl("pages/JobDetail.qml"),
             "feed":         Qt.resolvedUrl("pages/Feed.qml"),
-            "user":         Qt.resolvedUrl("pages/UserProfile.qml")
+            "user":         Qt.resolvedUrl("pages/UserProfile.qml"),
+            "notifications": Qt.resolvedUrl("pages/Notifications.qml")
         };
         // Your own public profile is the editable Profile page.
         if (page === "user" && arg === App.session.currentUserId) {
@@ -54,6 +62,8 @@ ApplicationWindow {
         if (page === "jobDetail") props.jobId = arg;
         if (page === "user") props.userId = arg;
         if (page === "messages" && arg > 0) props.activeConvId = arg;
+        if (page === "find" && pendingSearch !== "") props.initialSearch = pendingSearch;
+        pendingSearch = "";
 
         if (target !== currentTarget) previousTarget = currentTarget;
         currentTarget = String(target);
@@ -74,10 +84,18 @@ ApplicationWindow {
         }
     }
 
+    // Theme and the saved setting follow each other, so the switch in the
+    // top bar, the one in Settings and "Reset preferences" all repaint at once.
     Connections {
         target: Theme
         function onDarkChanged() {
             App.settings.dark = Theme.dark;
+        }
+    }
+    Connections {
+        target: App.settings
+        function onDarkChanged() {
+            Theme.dark = App.settings.dark;
         }
     }
 
@@ -188,13 +206,15 @@ ApplicationWindow {
                         case "jobDetail": return "Job details";
                         case "feed": return "Community";
                         case "user": return "Profile";
+                        case "notifications": return "Notifications";
                         default: return "";
                     }
                 }
                 unreadNotifications: App.notifications ? App.notifications.unreadCount : 0
                 onNavigate: function(page) { root.navigate(page); }
                 onLogout: App.auth.logout()
-                onOpenNotifications: root.navigate("profile")
+                onOpenNotifications: root.navigate("notifications")
+                onSearchSubmitted: function(term) { root.searchJobs(term); }
             }
 
             StackView {
