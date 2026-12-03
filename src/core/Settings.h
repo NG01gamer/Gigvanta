@@ -21,7 +21,6 @@ class Settings : public QObject
                                          READ prohibitedCategories
                                          WRITE setProhibitedCategories
                                          NOTIFY prohibitedCategoriesChanged)
-    Q_PROPERTY(bool    privateProfile    READ privateProfile    WRITE setPrivateProfile    NOTIFY privateProfileChanged)
     Q_PROPERTY(QString lastEmail         READ lastEmail         WRITE setLastEmail         NOTIFY lastEmailChanged)
 
 public:
@@ -36,9 +35,6 @@ public:
     QStringList prohibitedCategories() const;
     void setProhibitedCategories(const QStringList& v);
 
-    bool privateProfile() const;
-    void setPrivateProfile(bool v);
-
     QString lastEmail() const;
     void setLastEmail(const QString& v);
 
@@ -48,7 +44,6 @@ signals:
     void darkChanged();
     void minAgeAllowedChanged();
     void prohibitedCategoriesChanged();
-    void privateProfileChanged();
     void lastEmailChanged();
 
 private:

@@ -91,6 +91,10 @@ public:
     void switchDatabase(const QString& fileName, bool online);
     void refreshAll();
 
+    // Settings > Reset preferences: theme, minimum age and hidden categories,
+    // and for a worker the private-profile flag stored on their profile.
+    Q_INVOKABLE void resetPreferences();
+
     JobsListModel*            allJobs() const { return m_allJobs; }
     JobsListModel*            myPostedJobs() const { return m_myPostedJobs; }
     JobsListModel*            recommended() const { return m_recommended; }

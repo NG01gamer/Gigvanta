@@ -433,7 +433,7 @@ Item {
         confirmText: "Reset"
         cancelText: "Cancel"
         onAccepted: {
-            App.settings.resetToDefaults();
+            App.resetPreferences();
             toast.show("Preferences reset", "success");
         }
     }

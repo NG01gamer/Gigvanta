@@ -803,14 +803,16 @@ private slots:
         app->settings()->setDark(false);
         app->settings()->setMinAgeAllowed(18);
         app->settings()->setProhibitedCategories({ "Tutoring" });
-        app->settings()->setPrivateProfile(true);
+        app->safety()->setPrivateProfile(true);
+        QVERIFY(app->safety()->privateProfile());
         QSignalSpy dark(app->settings(), &Settings::darkChanged);
-        app->settings()->resetToDefaults();
+        app->resetPreferences();
         QVERIFY(dark.count() >= 1);
         QVERIFY(app->settings()->dark());
         QCOMPARE(app->settings()->minAgeAllowed(), 15);
         QVERIFY(app->settings()->prohibitedCategories().isEmpty());
-        QVERIFY(!app->settings()->privateProfile());
+        // The Settings page promises workers their profile is no longer private.
+        QVERIFY(!app->safety()->privateProfile());
         QVERIFY(app->session()->loggedIn());
         QSettings after;
         QCOMPARE(after.value(QStringLiteral("online/userId")).toString(), QStringLiteral("kept"));

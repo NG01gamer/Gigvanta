@@ -148,6 +148,13 @@ AppContext::AppContext(QObject* parent)
     });
 }
 
+void AppContext::resetPreferences()
+{
+    m_settings->resetToDefaults();
+    if (m_session->currentUserRole() == QLatin1String("worker"))
+        m_safety->setPrivateProfile(false);
+}
+
 void AppContext::refreshAll()
 {
     m_allJobs->refresh();

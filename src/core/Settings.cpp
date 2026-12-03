@@ -1,6 +1,6 @@
 #include "core/Settings.h"
 
-#include <QRegularExpression>
+#include <algorithm>
 
 namespace mw {
 
@@ -38,8 +38,8 @@ QStringList Settings::prohibitedCategories() const
 {
     QStringList out = m_s.value(QStringLiteral("safety/prohibited"), QStringList{}).toStringList();
     // The category was renamed to the spec's name in schema v6.
-    out.replaceInStrings(QRegularExpression(QStringLiteral("^Social media$")),
-                         QStringLiteral("Social media management"));
+    std::replace(out.begin(), out.end(), QStringLiteral("Social media"),
+                 QStringLiteral("Social media management"));
     return out;
 }
 
@@ -48,18 +48,6 @@ void Settings::setProhibitedCategories(const QStringList& v)
     if (prohibitedCategories() == v) return;
     m_s.setValue(QStringLiteral("safety/prohibited"), v);
     emit prohibitedCategoriesChanged();
-}
-
-bool Settings::privateProfile() const
-{
-    return m_s.value(QStringLiteral("privacy/privateProfile"), false).toBool();
-}
-
-void Settings::setPrivateProfile(bool v)
-{
-    if (privateProfile() == v) return;
-    m_s.setValue(QStringLiteral("privacy/privateProfile"), v);
-    emit privateProfileChanged();
 }
 
 QString Settings::lastEmail() const
@@ -81,11 +69,10 @@ void Settings::resetToDefaults()
     m_s.remove(QStringLiteral("ui/dark"));
     m_s.remove(QStringLiteral("safety/minAge"));
     m_s.remove(QStringLiteral("safety/prohibited"));
-    m_s.remove(QStringLiteral("privacy/privateProfile"));
+    m_s.remove(QStringLiteral("privacy/privateProfile"));   // unused since v6; tidy old stores
     emit darkChanged();
     emit minAgeAllowedChanged();
     emit prohibitedCategoriesChanged();
-    emit privateProfileChanged();
 }
 
 } // namespace mw
