@@ -62,8 +62,9 @@ Item {
     function _metaParts() {
         if (!jobData) return [];
         var parts = [];
-        parts.push({ icon: "map-pin", text: jobData.remote && !jobData.location ? "Remote"
-                                         : (jobData.location ? jobData.location : "Remote") });
+        parts.push({ icon: "map-pin", text: jobData.location ? jobData.location : "Remote" });
+        // A job with a district can still be remote; say so as JobDetail does.
+        if (jobData.location && jobData.remote) parts.push({ text: "Remote possible" });
         var d = Labels.durationLabel(jobData.durationKind);
         if (jobData.duration) d = d ? d + " (" + jobData.duration + ")" : jobData.duration;
         if (d) parts.push({ icon: "clock", text: d });
@@ -121,10 +122,20 @@ Item {
 
             // Title row: the title takes what it needs, the stamp follows it
             // directly. In a narrow row the title wraps to a second line
-            // instead of being cut short.
+            // instead of being cut short, and the stamps move to the start
+            // of the meta line so they never float clear of the text.
             RowLayout {
+                id: titleRow
                 Layout.fillWidth: true
                 spacing: Theme.spacingSM
+
+                // Measured from the stamps' own widths and the room the pay
+                // column leaves (nothing that moves with the stamps), so
+                // moving them can't flip the decision back.
+                readonly property real _stampsWidth: (root._isDemo() ? demoStamp.implicitWidth + spacing : 0)
+                                                    + (!root._open ? closedBadge.implicitWidth + spacing : 0)
+                readonly property bool stampsBelow: _stampsWidth > 0
+                                                    && Math.ceil(titleText.implicitWidth) + 4 + _stampsWidth > content.width - payColumn.width - content.spacing
 
                 // The Item follows the wrapped text's real height; a wrapping
                 // Text placed straight in a layout keeps a stale height on 6.4.
@@ -150,14 +161,16 @@ Item {
                     }
                 }
                 DemoRibbon {
+                    id: demoStamp
                     Layout.alignment: Qt.AlignTop
                     Layout.topMargin: 2
-                    visible: root._isDemo()
+                    visible: root._isDemo() && !titleRow.stampsBelow
                 }
                 Badge {
+                    id: closedBadge
                     Layout.alignment: Qt.AlignTop
                     Layout.topMargin: 2
-                    visible: !root._open
+                    visible: !root._open && !titleRow.stampsBelow
                     text: "Closed"
                     color: Theme.danger
                 }
@@ -166,13 +179,15 @@ Item {
             MetaLine {
                 Layout.fillWidth: true
                 parts: root._metaParts()
+                demo: root._isDemo() && titleRow.stampsBelow
+                closed: !root._open && titleRow.stampsBelow
             }
 
             Text {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 visible: root.showDescription && text.length > 0
-                text: jobData && jobData.description ? String(jobData.description).replace(/^\(Demo\)\s*/, "") : ""
+                text: jobData ? Labels.withoutDemoPrefix(jobData.description) : ""
                 color: Theme.textMuted
                 font.pixelSize: Theme.fontSM
                 font.family: Theme.fontFamily
@@ -238,6 +253,7 @@ Item {
         }
 
         ColumnLayout {
+            id: payColumn
             Layout.alignment: Qt.AlignTop | Qt.AlignRight
             Layout.minimumWidth: 140
             spacing: Theme.spacingSM
@@ -262,16 +278,27 @@ Item {
                     accessibleName: root._saved ? "Remove from saved jobs" : "Save job"
                     onClicked: root.saveToggled()
                 }
-                Badge {
-                    visible: !root._hideApply() && root._applied
-                    text: "Applied"
-                    color: Theme.accentText
-                }
-                PrimaryButton {
-                    compact: true
-                    text: "Apply"
-                    visible: !root._hideApply() && !root._applied && root._open
-                    onClicked: root.applyRequested()
+                // Fixed-width slot (the Apply button's), right-aligned, so the
+                // star sits at the same x whether the row says Apply or Applied.
+                Item {
+                    visible: !root._hideApply()
+                    implicitWidth: applyButton.implicitWidth
+                    implicitHeight: applyButton.implicitHeight
+                    Badge {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: root._applied
+                        text: "Applied"
+                        color: Theme.accentText
+                    }
+                    PrimaryButton {
+                        id: applyButton
+                        anchors.right: parent.right
+                        compact: true
+                        text: "Apply"
+                        visible: !root._applied && root._open
+                        onClicked: root.applyRequested()
+                    }
                 }
             }
         }

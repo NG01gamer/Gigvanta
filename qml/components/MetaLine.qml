@@ -10,6 +10,10 @@ Flow {
     id: root
 
     property var parts: []
+    // Stamps led into the line (JobCard puts them here when the title wraps),
+    // so the metadata flows on after them rather than beside them.
+    property bool demo: false
+    property bool closed: false
     property color color: Theme.textMuted
     property int fontSize: Theme.fontSM
 
@@ -26,14 +30,31 @@ Flow {
         return out;
     }
 
+    DemoRibbon { visible: root.demo }
+    Badge {
+        visible: root.closed
+        text: "Closed"
+        color: Theme.danger
+    }
+
     Repeater {
+        id: rep
         model: root._items
+        // Each part knows the one after it, so its separator can tell
+        // whether that part wrapped onto the next line.
+        onItemAdded: function (index, item) {
+            const prev = rep.itemAt(index - 1);
+            if (prev) prev.nextPart = item;
+            item.nextPart = rep.itemAt(index + 1);
+        }
         // The separator trails each part, so a wrapped line never starts
-        // with a dot.
+        // with a dot; it turns transparent (keeping its width, so the flow
+        // doesn't shift) when the next part starts a new line.
         delegate: Row {
             id: part
             required property var modelData
             required property int index
+            property Item nextPart: null
             readonly property bool last: index === root._items.length - 1
             spacing: 4
             height: Math.max(16, t.implicitHeight)
@@ -56,6 +77,7 @@ Flow {
             }
             Text {
                 visible: !part.last
+                opacity: part.nextPart && part.nextPart.y !== part.y ? 0 : 1
                 textFormat: Text.PlainText
                 text: "·"
                 color: Theme.textFaint
