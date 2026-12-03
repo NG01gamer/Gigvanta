@@ -19,7 +19,7 @@ Item {
 
         Text {
             textFormat: Text.PlainText
-            text: App.savedJobs.count + " saved opportunit" + (App.savedJobs.count === 1 ? "y" : "ies")
+            text: App.savedJobs.count + (App.savedJobs.count === 1 ? " saved job" : " saved jobs")
             font.pixelSize: Theme.fontSM
             color: Theme.textMuted
             visible: App.savedJobs.count > 0
@@ -62,7 +62,7 @@ Item {
             Layout.fillHeight: true
             visible: App.savedJobs.count === 0
             title: "Nothing saved yet"
-            body: "Tap the bookmark on a job to save it for later."
+            body: "Click the star on a job to save it for later."
             actionText: "Explore jobs"
             iconText: "★"
             onActionClicked: root.navigate("find")

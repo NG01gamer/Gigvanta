@@ -55,6 +55,8 @@ class AppContext : public QObject
     Q_PROPERTY(mw::JobsListModel*            allJobs            READ allJobs            CONSTANT)
     Q_PROPERTY(mw::JobsListModel*            myPostedJobs       READ myPostedJobs       CONSTANT)
     Q_PROPERTY(mw::JobsListModel*            recommended        READ recommended        CONSTANT)
+    // Every visible open job, newest first, never filtered (Home "Recently published").
+    Q_PROPERTY(mw::JobsListModel*            recentJobs         READ recentJobs         CONSTANT)
     Q_PROPERTY(mw::CategoriesListModel*      categories         READ categories         CONSTANT)
     Q_PROPERTY(mw::ApplicationsListModel*    myApplications     READ myApplications     CONSTANT)
     Q_PROPERTY(mw::ApplicationsListModel*    receivedApps       READ receivedApps       CONSTANT)
@@ -92,6 +94,7 @@ public:
     JobsListModel*            allJobs() const { return m_allJobs; }
     JobsListModel*            myPostedJobs() const { return m_myPostedJobs; }
     JobsListModel*            recommended() const { return m_recommended; }
+    JobsListModel*            recentJobs() const { return m_recentJobs; }
     CategoriesListModel*      categories() const { return m_categories; }
     ApplicationsListModel*    myApplications() const { return m_myApplications; }
     ApplicationsListModel*    receivedApps() const { return m_receivedApps; }
@@ -121,6 +124,7 @@ private:
     JobsListModel*            m_allJobs       = nullptr;
     JobsListModel*            m_myPostedJobs  = nullptr;
     JobsListModel*            m_recommended   = nullptr;
+    JobsListModel*            m_recentJobs    = nullptr;
     CategoriesListModel*      m_categories    = nullptr;
     ApplicationsListModel*    m_myApplications= nullptr;
     ApplicationsListModel*    m_receivedApps  = nullptr;

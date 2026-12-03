@@ -74,6 +74,7 @@ AppContext::AppContext(QObject* parent)
     m_allJobs        = new JobsListModel(JobsListModel::AllOpen,    m_session, m_jobs, this);
     m_myPostedJobs   = new JobsListModel(JobsListModel::MyPosted,   m_session, m_jobs, this);
     m_recommended    = new JobsListModel(JobsListModel::Recommended,m_session, m_jobs, this);
+    m_recentJobs     = new JobsListModel(JobsListModel::AllOpen,    m_session, m_jobs, this);
     m_categories     = new CategoriesListModel(this);
     m_myApplications = new ApplicationsListModel(ApplicationsListModel::Mine,         m_session, m_applications, this);
     m_receivedApps   = new ApplicationsListModel(ApplicationsListModel::ReceivedByMe, m_session, m_applications, this);
@@ -115,6 +116,7 @@ AppContext::AppContext(QObject* parent)
     QObject::connect(m_applications, &ApplicationsService::applicationsChanged, this, [this] {
         m_myApplications->refresh();
         m_receivedApps->refresh();
+        m_recommended->refresh();   // jobs the worker applied to drop out
     });
     QObject::connect(m_messaging, &MessagingService::messagesChanged, this, [this] {
         m_conversations->refresh();
@@ -122,11 +124,14 @@ AppContext::AppContext(QObject* parent)
     QObject::connect(m_saved, &SavedJobsService::changed, this, [this] {
         m_savedJobs->refresh();
         m_allJobs->refresh();
+        m_recommended->refresh();
+        m_recentJobs->refresh();
     });
     // Blocking, reporting and privacy change what other lists may show.
     QObject::connect(m_safety, &SafetyService::changed, this, [this] {
         m_allJobs->refresh();
         m_recommended->refresh();
+        m_recentJobs->refresh();
         m_savedJobs->refresh();
         m_receivedApps->refresh();
         m_conversations->refresh();
@@ -135,6 +140,7 @@ AppContext::AppContext(QObject* parent)
     QObject::connect(m_settings, &Settings::prohibitedCategoriesChanged, this, [this] {
         m_allJobs->refresh();
         m_recommended->refresh();
+        m_recentJobs->refresh();
     });
     QObject::connect(m_notifications, &NotificationsService::changed, this, [this] {
         m_notifications_model->refresh();
@@ -146,6 +152,7 @@ void AppContext::refreshAll()
     m_allJobs->refresh();
     m_myPostedJobs->refresh();
     m_recommended->refresh();
+    m_recentJobs->refresh();
     m_myApplications->refresh();
     m_receivedApps->refresh();
     m_savedJobs->refresh();

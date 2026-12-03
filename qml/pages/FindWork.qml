@@ -56,16 +56,30 @@ Item {
             Layout.fillHeight: true
             spacing: Theme.spacingLG
 
-            FilterPanel {
-                id: filterPanel
-                Layout.preferredWidth: 320
-                Layout.alignment: Qt.AlignTop
-                jobsModel: App.allJobs
+            // Scrolls on its own when the window is too short for every filter;
+            // a little narrower near the 1024 px minimum so job cards keep room.
+            ScrollView {
+                id: filterScroll
+                readonly property int panelWidth: root.width < 1000 ? 280 : 320
+                Layout.preferredWidth: panelWidth
+                Layout.minimumWidth: panelWidth
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: availableWidth
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+                FilterPanel {
+                    id: filterPanel
+                    width: filterScroll.availableWidth
+                    jobsModel: App.allJobs
+                }
             }
 
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: 0
                 spacing: Theme.spacingMD
 
                 Text {
@@ -75,7 +89,7 @@ Item {
                     text: {
                         root.modelTick
                         const n = App.allJobs.count
-                        return n === 0 ? "No results" : (n + " opportunities")
+                        return n === 0 ? "No results" : n === 1 ? "1 job" : (n + " jobs")
                     }
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontSM
@@ -124,15 +138,9 @@ Item {
                         return App.allJobs.count === 0
                     }
                     title: "No jobs match your filters"
-                    body: "Try broadening your search or clearing filters to see more opportunities."
-                    actionText: "Reset filters"
-                    onActionClicked: {
-                        App.allJobs.searchTerm = ""
-                        App.allJobs.category = ""
-                        App.allJobs.location = ""
-                        App.allJobs.minPayment = 0
-                        App.allJobs.remoteOnly = false
-                    }
+                    body: "Try a broader search or clear some filters to see more jobs."
+                    actionText: "Clear filters"
+                    onActionClicked: filterPanel.clearAll()
                 }
             }
         }

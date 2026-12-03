@@ -57,15 +57,10 @@ Item {
         return c;
     }
 
-    function _earnings() {
-        var n = App.myApplications.count;
-        var s = 0;
-        for (var i = 0; i < n; ++i) {
-            var r = App.myApplications.get(i);
-            if (r && String(r.status) === "completed") s += Number(r.payment || 0);
-        }
-        return s;
-    }
+    // Accepted / in-progress jobs and the payment totals (from transactions).
+    readonly property var upcoming: { root._applicationsTick; App.session.currentUserId; return App.applications.upcomingJobs(); }
+    readonly property var earnings: { root._applicationsTick; App.session.currentUserId; return App.applications.earningsSummary(); }
+    readonly property bool demoMode: !App.online.active
 
     function _pendingReceived() {
         var n = App.receivedApps.count;
@@ -97,6 +92,35 @@ Item {
     Connections {
         target: App.reviews
         function onChanged() { root._reviewsTick += 1 }
+    }
+
+    // Same apply flow as Find Work and Job details, without leaving Home.
+    MwDialog {
+        id: applyDialog
+        objectName: "homeApplyDialog"
+        property int targetJobId: 0
+        property string targetTitle: ""
+        title: "Apply for " + (targetTitle || "this job")
+        body: "Introduce yourself and say why you're a fit."
+        confirmText: "Send application"
+        cancelText: "Cancel"
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Theme.spacingMD
+            MwTextArea {
+                id: coverField
+                Layout.fillWidth: true
+                labelText: "Cover message"
+                placeholder: "Hi there, I'd like to help with your project because…"
+            }
+        }
+
+        onAccepted: {
+            App.applications.apply(applyDialog.targetJobId, coverField.text)
+            coverField.text = ""
+        }
+        onRejected: coverField.text = ""
     }
 
     ScrollView {
@@ -138,7 +162,7 @@ Item {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: root.isWorker
-                              ? "Small jobs. Big opportunities. Discover work that fits your schedule."
+                              ? "Find small jobs around Prague that fit your schedule."
                               : "Hire fast. Find reliable help for your next task."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontLG
@@ -203,10 +227,10 @@ Item {
                     visible: root.isWorker
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    title: "Earnings"
-                    value: (root._applicationsTick, root._formatCzk(root._earnings()))
-                    sub: "Lifetime (demo)"
-                    trend: root._earnings() > 0 ? "up" : "neutral"
+                    title: "Upcoming"
+                    value: String(root.upcoming.length)
+                    sub: "Accepted or in progress"
+                    trend: root.upcoming.length > 0 ? "up" : "neutral"
                 }
 
                 // Employer stats
@@ -243,6 +267,185 @@ Item {
                 }
             }
 
+            // ---------------- Upcoming jobs + earnings overview ----------------
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingXL
+                Layout.rightMargin: Theme.spacingXL
+                spacing: Theme.spacingLG
+
+                Card {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 3
+                    Layout.fillHeight: true
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        spacing: Theme.spacingMD
+
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            text: "Upcoming jobs"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontXL
+                            font.bold: true
+                            font.family: Qt.application.font.family
+                        }
+
+                        Repeater {
+                            model: root.upcoming
+                            delegate: Rectangle {
+                                id: upRow
+                                required property var modelData
+                                Layout.fillWidth: true
+                                implicitHeight: upLayout.implicitHeight + Theme.spacingSM * 2
+                                radius: Theme.radiusMD
+                                color: upHover.hovered ? Theme.surfaceAlt : "transparent"
+                                HoverHandler { id: upHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: root.navigate("jobDetail:" + upRow.modelData.jobId) }
+
+                                RowLayout {
+                                    id: upLayout
+                                    anchors.fill: parent
+                                    anchors.margins: Theme.spacingSM
+                                    spacing: Theme.spacingMD
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Text {
+                                            textFormat: Text.PlainText
+                                            Layout.fillWidth: true
+                                            text: upRow.modelData.jobTitle
+                                            color: Theme.text
+                                            font.pixelSize: Theme.fontMD
+                                            font.bold: true
+                                            font.family: Qt.application.font.family
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            textFormat: Text.PlainText
+                                            Layout.fillWidth: true
+                                            text: "With " + upRow.modelData.otherName + "  ·  " + upRow.modelData.paymentDisplay
+                                            color: Theme.textMuted
+                                            font.pixelSize: Theme.fontSM
+                                            font.family: Qt.application.font.family
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                    Badge {
+                                        text: upRow.modelData.status === "in_progress" ? "In progress" : "Accepted"
+                                        color: upRow.modelData.status === "in_progress" ? Theme.accent : Theme.success
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            visible: root.upcoming.length === 0
+                            text: root.isWorker
+                                  ? "Nothing scheduled yet. Jobs you're accepted for will show up here."
+                                  : "Nothing scheduled yet. Workers you accept will show up here."
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                            font.family: Qt.application.font.family
+                            wrapMode: Text.Wrap
+                        }
+                        Item { Layout.fillHeight: true }
+                    }
+                }
+
+                Card {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 2
+                    Layout.fillHeight: true
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        spacing: Theme.spacingMD
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.spacingSM
+                            Text {
+                                textFormat: Text.PlainText
+                                Layout.fillWidth: true
+                                text: root.isWorker ? "Earnings" : "Payments"
+                                color: Theme.text
+                                font.pixelSize: Theme.fontXL
+                                font.bold: true
+                                font.family: Qt.application.font.family
+                                elide: Text.ElideRight
+                            }
+                            Tag {
+                                visible: root.demoMode
+                                text: root.isWorker ? "Demo earnings" : "Demo payments"
+                            }
+                        }
+
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 2
+                            columnSpacing: Theme.spacingLG
+                            rowSpacing: Theme.spacingXS
+
+                            Text {
+                                textFormat: Text.PlainText
+                                text: "This month"
+                                color: Theme.textMuted
+                                font.pixelSize: Theme.fontSM
+                                font.family: Qt.application.font.family
+                            }
+                            Text {
+                                textFormat: Text.PlainText
+                                text: root.isWorker ? "Total earned" : "Total paid"
+                                color: Theme.textMuted
+                                font.pixelSize: Theme.fontSM
+                                font.family: Qt.application.font.family
+                            }
+                            Text {
+                                textFormat: Text.PlainText
+                                Layout.fillWidth: true
+                                text: root.earnings.thisMonthDisplay || root._formatCzk(0)
+                                color: Theme.text
+                                font.pixelSize: Theme.fontXXL
+                                font.bold: true
+                                font.family: Qt.application.font.family
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                textFormat: Text.PlainText
+                                Layout.fillWidth: true
+                                text: (root.isWorker ? root.earnings.totalDisplay : root.earnings.spentDisplay) || root._formatCzk(0)
+                                color: Theme.text
+                                font.pixelSize: Theme.fontXXL
+                                font.bold: true
+                                font.family: Qt.application.font.family
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            text: {
+                                var n = root.earnings.completedCount || 0;
+                                var jobs = n === 1 ? "1 completed job" : n + " completed jobs";
+                                return "From " + jobs + ". MicroWork doesn't handle real money; employers pay workers directly.";
+                            }
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                            font.family: Qt.application.font.family
+                            wrapMode: Text.Wrap
+                        }
+                        Item { Layout.fillHeight: true }
+                    }
+                }
+            }
+
             // ---------------- Section 3 — Popular categories ----------------
             Card {
                 Layout.fillWidth: true
@@ -263,35 +466,109 @@ Item {
                         font.family: Qt.application.font.family
                     }
 
-                    Flickable {
-                        id: catFlick
+                    // Horizontal strip: arrows and edge fades show there's more,
+                    // and a normal mouse wheel scrolls it sideways.
+                    Item {
                         Layout.fillWidth: true
                         implicitHeight: catRow.implicitHeight + Theme.spacingSM
-                        contentWidth: catRow.implicitWidth
-                        contentHeight: catRow.implicitHeight
-                        clip: true
-                        flickableDirection: Flickable.HorizontalFlick
-                        boundsBehavior: Flickable.StopAtBounds
+                        visible: App.categories.count > 0
 
-                        Row {
-                            id: catRow
-                            spacing: Theme.spacingSM
+                        readonly property bool canLeft: catFlick.contentX > 1
+                        readonly property bool canRight: catFlick.contentX < catFlick.contentWidth - catFlick.width - 1
 
-                            Repeater {
-                                model: App.categories
+                        function scrollBy(dx) {
+                            var maxX = Math.max(0, catFlick.contentWidth - catFlick.width);
+                            catFlick.contentX = Math.max(0, Math.min(maxX, catFlick.contentX + dx));
+                        }
 
-                                delegate: Tag {
-                                    required property string name
-                                    required property string key
-                                    required property string icon
-                                    text: (icon ? icon + "  " : "") + name
-                                    interactive: true
-                                    onClicked: {
-                                        App.allJobs.category = name;
-                                        root.navigate("find");
+                        Flickable {
+                            id: catFlick
+                            anchors.fill: parent
+                            contentWidth: catRow.implicitWidth
+                            contentHeight: catRow.implicitHeight
+                            clip: true
+                            flickableDirection: Flickable.HorizontalFlick
+                            boundsBehavior: Flickable.StopAtBounds
+
+                            Row {
+                                id: catRow
+                                spacing: Theme.spacingSM
+                                anchors.verticalCenter: parent.verticalCenter
+
+                                Repeater {
+                                    model: App.categories
+
+                                    delegate: Tag {
+                                        required property string name
+                                        required property string key
+                                        required property string icon
+                                        text: (icon ? icon + "  " : "") + name
+                                        interactive: true
+                                        onClicked: {
+                                            App.allJobs.category = name;
+                                            root.navigate("find");
+                                        }
                                     }
                                 }
                             }
+                        }
+
+                        // Turns a vertical wheel into sideways scrolling; at either end
+                        // the wheel goes back to scrolling the page.
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.NoButton
+                            onWheel: function(wheel) {
+                                var d = Math.abs(wheel.angleDelta.x) > Math.abs(wheel.angleDelta.y) ? wheel.angleDelta.x : wheel.angleDelta.y;
+                                var before = catFlick.contentX;
+                                parent.scrollBy(-d);
+                                wheel.accepted = catFlick.contentX !== before;
+                            }
+                        }
+
+                        // Edge fades
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: 56
+                            visible: parent.canLeft
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0.0; color: Theme.surface }
+                                GradientStop { position: 1.0; color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0) }
+                            }
+                        }
+                        Rectangle {
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: 56
+                            visible: parent.canRight
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0.0; color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0) }
+                                GradientStop { position: 1.0; color: Theme.surface }
+                            }
+                        }
+
+                        IconButton {
+                            objectName: "categoriesLeft"
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            diameter: 28
+                            glyph: "‹"
+                            visible: parent.canLeft
+                            onClicked: parent.scrollBy(-catFlick.width * 0.7)
+                        }
+                        IconButton {
+                            objectName: "categoriesRight"
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            diameter: 28
+                            glyph: "›"
+                            visible: parent.canRight
+                            onClicked: parent.scrollBy(catFlick.width * 0.7)
                         }
                     }
 
@@ -348,11 +625,16 @@ Item {
                             model: root.isWorker ? App.recommended : null
                             delegate: JobCard {
                                 Layout.fillWidth: true
+                                visible: index < 3   // "See all" opens the full list
                                 jobData: App.recommended.get(index)
                                 onClicked: root.navigate("jobDetail:" + jobData.id)
                                 onEmployerClicked: root.navigate("user:" + jobData.employerId)
                                 onSaveToggled: App.saved.toggle(jobData.id)
-                                onApplyRequested: root.navigate("find")
+                                onApplyRequested: {
+                                    applyDialog.targetJobId = jobData.id
+                                    applyDialog.targetTitle = jobData.title
+                                    applyDialog.open()
+                                }
                             }
                         }
 
@@ -507,6 +789,98 @@ Item {
                                    : root._bucketModel(App.receivedApps);
                         }
                         labels: root._dayLabels()
+                    }
+                }
+            }
+
+            // ---------------- Recently published ----------------
+            Card {
+                Layout.fillWidth: true
+                Layout.leftMargin: Theme.spacingXL
+                Layout.rightMargin: Theme.spacingXL
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: Theme.spacingSM
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            text: "Recently published"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontXL
+                            font.bold: true
+                            font.family: Qt.application.font.family
+                        }
+                        SecondaryButton {
+                            text: "See all jobs"
+                            onClicked: root.navigate("find")
+                        }
+                    }
+
+                    Repeater {
+                        model: App.recentJobs
+                        delegate: Rectangle {
+                            id: recentRow
+                            required property int index
+                            required property var model
+                            visible: index < 5
+                            Layout.fillWidth: true
+                            implicitHeight: visible ? recentLayout.implicitHeight + Theme.spacingSM * 2 : 0
+                            radius: Theme.radiusMD
+                            color: recentHover.hovered ? Theme.surfaceAlt : "transparent"
+                            HoverHandler { id: recentHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: root.navigate("jobDetail:" + recentRow.model.id) }
+
+                            RowLayout {
+                                id: recentLayout
+                                anchors.fill: parent
+                                anchors.margins: Theme.spacingSM
+                                spacing: Theme.spacingMD
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        Layout.fillWidth: true
+                                        text: recentRow.model.title
+                                        color: Theme.text
+                                        font.pixelSize: Theme.fontMD
+                                        font.bold: true
+                                        font.family: Qt.application.font.family
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        Layout.fillWidth: true
+                                        text: recentRow.model.category + "  ·  " + (recentRow.model.location || "Remote")
+                                              + (recentRow.model.remote ? "  ·  Remote" : "  ·  In person")
+                                              + "  ·  " + recentRow.model.createdAtDisplay
+                                        color: Theme.textMuted
+                                        font.pixelSize: Theme.fontSM
+                                        font.family: Qt.application.font.family
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                                Badge {
+                                    text: recentRow.model.paymentDisplay
+                                    color: Theme.accent
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        visible: App.recentJobs.count === 0
+                        text: "No jobs have been published yet."
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSM
+                        font.family: Qt.application.font.family
                     }
                 }
             }

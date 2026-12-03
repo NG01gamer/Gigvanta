@@ -41,6 +41,10 @@ public:
         SavedByMeRole,
         CreatedAtRole,
         CreatedAtDisplayRole,
+        MinAgeRole,
+        DurationKindRole,
+        ExperienceLevelRole,
+        StatusRole,
     };
 
     explicit SavedJobsListModel(Session* session, SavedJobsService* svc,

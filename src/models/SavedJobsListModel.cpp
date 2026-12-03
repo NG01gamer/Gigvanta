@@ -66,6 +66,10 @@ QHash<int, QByteArray> SavedJobsListModel::roleNames() const
         { SavedByMeRole,        "savedByMe" },
         { CreatedAtRole,        "createdAt" },
         { CreatedAtDisplayRole, "createdAtDisplay" },
+        { MinAgeRole,           "minAge" },
+        { DurationKindRole,     "durationKind" },
+        { ExperienceLevelRole,  "experienceLevel" },
+        { StatusRole,           "status" },
     };
 }
 
@@ -92,6 +96,10 @@ QVariant SavedJobsListModel::roleValue(const Job& r, int role) const
     case SavedByMeRole:         return true;
     case CreatedAtRole:         return r.createdAt;
     case CreatedAtDisplayRole:  return fmt::relativeTime(r.createdAt);
+    case MinAgeRole:            return r.minAge;
+    case DurationKindRole:      return r.durationKind;
+    case ExperienceLevelRole:   return r.experienceLevel;
+    case StatusRole:            return r.status;
     default:                    return {};
     }
 }
@@ -129,7 +137,8 @@ void SavedJobsListModel::refresh()
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
         "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
-        "       j.created_at, u.full_name AS employer_name, "
+        "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
+        "       u.full_name AS employer_name, "
         "       COALESCE((SELECT AVG(rating) FROM reviews WHERE target_id=j.employer_id),0) AS rating "
         "FROM saved_jobs sj "
         "JOIN jobs  j ON j.id=sj.job_id "
@@ -164,6 +173,9 @@ void SavedJobsListModel::refresh()
         r.employerName   = q.value(QStringLiteral("employer_name")).toString();
         r.employerRating = q.value(QStringLiteral("rating")).toDouble();
         r.savedByMe      = true;
+        r.minAge         = q.value(QStringLiteral("min_age")).toInt();
+        r.durationKind   = q.value(QStringLiteral("duration_kind")).toString();
+        r.experienceLevel = q.value(QStringLiteral("experience_level")).toString();
         m_rows.push_back(r);
     }
 

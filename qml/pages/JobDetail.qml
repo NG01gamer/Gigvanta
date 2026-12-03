@@ -15,6 +15,13 @@ Item {
     // Re-evaluated whenever `job` is reloaded (on save / application changes).
     readonly property bool saved: { root.job; return !!(root.job && root.job.id) && App.saved.isSaved(root.job.id); }
     readonly property bool isOwnJob: !!(root.job && root.job.employerId) && root.job.employerId === App.session.currentUserId
+    // jobById() returns {} for an unknown id and { id, unavailable: true } for a
+    // job this person may not see (age limit, blocked employer, hidden by reports).
+    readonly property bool loaded: !!(root.job && root.job.id) && !root.job.unavailable
+    readonly property bool isOpen: !root.job || !root.job.status || root.job.status === "open"
+
+    readonly property var _durationLabels: ({ hours: "A few hours", day: "One day", days: "Several days", ongoing: "Ongoing" })
+    readonly property var _experienceLabels: ({ none: "No experience needed", some: "Some experience", experienced: "Experienced" })
 
     ReportDialog { id: reportDialog; objectName: "reportDialog" }
 
@@ -83,9 +90,40 @@ Item {
         onRejected: coverField.text = ""
     }
 
+    // Shown instead of the job when it can't be opened.
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: Theme.spacingLG
+        spacing: Theme.spacingLG
+        visible: !root.loaded
+
+        RowLayout {
+            Layout.fillWidth: true
+            SecondaryButton {
+                text: "← Back"
+                onClicked: root.back()
+            }
+            Item { Layout.fillWidth: true }
+        }
+
+        EmptyState {
+            objectName: "jobUnavailable"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            iconText: "⊘"
+            title: root.job && root.job.unavailable ? "This job isn't available" : "This job no longer exists"
+            body: root.job && root.job.unavailable
+                  ? "It may have an age limit, come from someone you blocked, or have been hidden after reports."
+                  : "The employer may have removed it."
+            actionText: "Browse jobs"
+            onActionClicked: root.navigate("find")
+        }
+    }
+
     ScrollView {
         anchors.fill: parent
         clip: true
+        visible: root.loaded
 
         ColumnLayout {
             width: root.width
@@ -122,8 +160,12 @@ Item {
                             spacing: Theme.spacingSM
                             Tag { text: root.job.category ? root.job.category : "" ; visible: text.length > 0 }
                             Tag {
-                                text: "Remote"
-                                visible: !!root.job.remote
+                                text: root.job.remote ? "Remote" : "In person"
+                                visible: root.loaded
+                            }
+                            Tag {
+                                text: root.job.status === "draft" ? "Draft" : "Closed"
+                                visible: root.loaded && !root.isOpen
                             }
                             Tag {
                                 text: (root.job.minAge || 15) + "+"
@@ -201,10 +243,11 @@ Item {
 
                         PrimaryButton {
                             Layout.fillWidth: true
-                            text: App.applications.hasApplied(root.job.id ? root.job.id : 0) ? "Already applied" : "Apply now"
-                            enabled: visible && !App.applications.hasApplied(root.job.id ? root.job.id : 0)
+                            readonly property bool applied: { root.job; return App.applications.hasApplied(root.job.id ? root.job.id : 0); }
+                            text: applied ? "Already applied" : root.isOpen ? "Apply now" : "Not taking applications"
+                            enabled: visible && !applied && root.isOpen
                             visible: {
-                                if (!root.job || !root.job.id) return false
+                                if (!root.loaded) return false
                                 if (App.session.currentUserRole === "employer") return false
                                 if (root.job.employerId === App.session.currentUserId) return false
                                 return true
@@ -296,7 +339,8 @@ Item {
                         wrapMode: Text.WordWrap
                     }
 
-                    RowLayout {
+                    Flow {
+                        Layout.fillWidth: true
                         spacing: Theme.spacingLG
                         Text {
                             textFormat: Text.PlainText
@@ -307,7 +351,18 @@ Item {
                         }
                         Text {
                             textFormat: Text.PlainText
-                            text: root.job.duration ? ("⏱ " + root.job.duration) : ""
+                            text: {
+                                var d = root._durationLabels[root.job.durationKind] || "";
+                                if (root.job.duration) d = d ? d + " (" + root.job.duration + ")" : root.job.duration;
+                                return d ? "⏱ " + d : "";
+                            }
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                            visible: text.length > 0
+                        }
+                        Text {
+                            textFormat: Text.PlainText
+                            text: root._experienceLabels[root.job.experienceLevel] || ""
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM
                             visible: text.length > 0
@@ -325,7 +380,6 @@ Item {
                             font.pixelSize: Theme.fontSM
                             visible: text.length > 0
                         }
-                        Item { Layout.fillWidth: true }
                     }
                 }
             }
