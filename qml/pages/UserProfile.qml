@@ -252,7 +252,7 @@ Item {
                             icon: "link"
                             onClicked: if (App.online.copyShareLink("user", root.userId)) toast.show("Link copied.", "success")
                         }
-                        PrimaryButton {
+                        SecondaryButton {
                             text: "Message"
                             icon: "message-square"
                             onClicked: {
