@@ -46,9 +46,12 @@ RowLayout {
     }
     Component.onDestruction: if (root._dialog) root._dialog.destroy()
 
-    SecondaryButton {
+    // Compact controls in a row: Message as a text link, Reject as an
+    // outline, the next step of the workflow as the one solid button.
+    TextButton {
         visible: root.showMessage && (root.status === "accepted" || root.status === "in_progress")
         text: "Message"
+        icon: "message-square"
         onClicked: {
             const cid = App.messaging.openConversation(root.workerId, root.jobId);
             if (cid > 0) root.navigate("messages:" + cid);
@@ -57,40 +60,49 @@ RowLayout {
 
     SecondaryButton {
         visible: root.status === "pending" || root.status === "accepted"
+        compact: true
         text: "Reject"
         onClicked: App.applications.rejectApplication(root.applicationId)
     }
 
     PrimaryButton {
         visible: root.status === "pending"
+        compact: true
         text: "Accept"
         onClicked: App.applications.acceptApplication(root.applicationId)
     }
 
     PrimaryButton {
         visible: root.status === "accepted"
+        compact: true
         text: "Start job"
         onClicked: App.applications.markInProgress(root.applicationId)
     }
 
     PrimaryButton {
         visible: root.status === "in_progress"
+        compact: true
         text: "Confirm completion"
         onClicked: App.applications.markCompleted(root.applicationId)
     }
 
     PrimaryButton {
         visible: root._canReview
+        compact: true
         text: "Review worker"
         onClicked: root._openReview()
     }
 
-    Text {
-        textFormat: Text.PlainText
+    RowLayout {
         visible: root.status === "completed" && !root._canReview
-        text: "Reviewed"
-        color: Theme.textMuted
-        font.pixelSize: Theme.fontSM
-        font.family: Theme.fontFamily
+        spacing: Theme.spacingXS
+        Icon { name: "check"; size: 14; color: Theme.textFaint }
+        Text {
+            textFormat: Text.PlainText
+            text: "Reviewed"
+            color: Theme.textFaint
+            font.pixelSize: Theme.fontSM
+            font.family: Theme.fontFamily
+        }
     }
 }

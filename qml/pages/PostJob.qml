@@ -124,12 +124,22 @@ Item {
         }
     }
 
+    readonly property int gutter: Theme.gutter(root.width)
+    // Two columns of fields once the page is wide enough to hold them
+    // (a 1100px window with the sidebar open).
+    readonly property bool wide: root.width >= 860
+
     Item {
         anchors.fill: parent
         visible: App.session.currentUserRole !== "employer"
 
         EmptyState {
-            anchors.centerIn: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: root.gutter
+            anchors.rightMargin: root.gutter
+            anchors.topMargin: Theme.spacingXXL
             title: "Only employers can post jobs"
             body: "Switch to the employer demo account to try posting."
             icon: "square-pen"
@@ -143,7 +153,12 @@ Item {
         visible: App.session.currentUserRole === "employer" && root.cannotEdit
 
         EmptyState {
-            anchors.centerIn: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: root.gutter
+            anchors.rightMargin: root.gutter
+            anchors.topMargin: Theme.spacingXXL
             title: "This job can't be edited"
             body: "It may have been deleted, or it belongs to someone else."
             icon: "square-pen"
@@ -152,40 +167,70 @@ Item {
         }
     }
 
+    // A small heading with a hairline, used for each group of fields.
+    component FieldGroup: ColumnLayout {
+        id: fieldGroup
+        property string title: ""
+        Layout.fillWidth: true
+        spacing: Theme.spacingSM
+        Text {
+            textFormat: Text.PlainText
+            text: fieldGroup.title
+            color: Theme.text
+            font.family: Theme.headingFamily
+            font.pixelSize: Theme.fontLG
+            font.weight: Font.DemiBold
+            font.letterSpacing: Theme.tracking(Theme.fontLG)
+        }
+        Divider { Layout.fillWidth: true }
+    }
+
     Flickable {
+        id: flick
         anchors.fill: parent
         visible: App.session.currentUserRole === "employer" && !root.cannotEdit
         contentWidth: width
-        contentHeight: formColumn.implicitHeight + Theme.spacingXXL * 2
+        contentHeight: formColumn.implicitHeight + Theme.spacingXXL + Theme.spacing3XL
         clip: true
+        boundsBehavior: Flickable.StopAtBounds
 
         ColumnLayout {
             id: formColumn
-            x: Theme.spacingXL
-            y: Theme.spacingXL
-            width: parent.width - Theme.spacingXL * 2
-            spacing: Theme.spacingLG
+            x: root.gutter
+            y: Theme.spacingXXL
+            width: Math.min(flick.width - root.gutter * 2, Theme.textMaxWidth)
+            spacing: Theme.spacingXL
 
             Text {
                 textFormat: Text.PlainText
-                text: root.editing ? "Edit job" : "Post a new job"
-                color: Theme.text
-                font.pixelSize: Theme.fontXXL
-                font.family: Theme.headingFamily
-                font.bold: true
+                Layout.fillWidth: true
+                text: root.editing
+                      ? "Changes show up in Find work as soon as you save them."
+                      : "Workers see the title, pay and district first, so make those specific. You can save a draft and publish it later."
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontMD
+                font.family: Theme.fontFamily
+                lineHeight: Theme.lineHeightBody
+                wrapMode: Text.WordWrap
             }
 
             Card {
                 Layout.fillWidth: true
 
-                ColumnLayout {
+                GridLayout {
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    spacing: Theme.spacingLG
+                    columns: root.wide ? 2 : 1
+                    columnSpacing: Theme.spacingLG
+                    rowSpacing: Theme.spacingLG
+
+                    // ----- The job -----
+                    FieldGroup { title: "The job"; Layout.columnSpan: root.wide ? 2 : 1 }
 
                     MwTextField {
                         id: titleField
                         Layout.fillWidth: true
+                        Layout.columnSpan: root.wide ? 2 : 1
                         labelText: "Title"
                         placeholder: "e.g. Math tutoring for high-school students"
                     }
@@ -193,54 +238,66 @@ Item {
                     MwTextArea {
                         id: descField
                         Layout.fillWidth: true
+                        Layout.columnSpan: root.wide ? 2 : 1
                         labelText: "Description"
-                        placeholder: "Describe the job, required skills, schedule…"
+                        placeholder: "What needs doing, when, and anything a worker should bring"
                     }
 
-                    RowLayout {
+                    MwComboBox {
+                        id: categoryBox
+                        Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        labelText: "Category"
+                        model: App.categories
+                        textRole: "name"
+                    }
+
+                    MwComboBox {
+                        id: locationBox
+                        Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        labelText: "Location"
+                        model: root.locations
+                    }
+
+                    MwTextField {
+                        id: skillsField
                         Layout.fillWidth: true
-                        spacing: Theme.spacingLG
+                        Layout.columnSpan: root.wide ? 2 : 1
+                        labelText: "Skills (comma-separated)"
+                        placeholder: "e.g. math, patience, czech"
+                    }
 
-                        MwComboBox {
-                            id: categoryBox
-                            Layout.fillWidth: true
-                            labelText: "Category"
-                            model: App.categories
-                            textRole: "name"
-                        }
-
-                        MwComboBox {
-                            id: locationBox
-                            Layout.fillWidth: true
-                            labelText: "Location"
-                            model: ["Praha 1", "Praha 2", "Praha 3", "Praha 4", "Praha 5",
-                                    "Praha 6", "Praha 7", "Praha 8", "Praha 9", "Praha 10"]
-                        }
+                    // ----- Pay and time -----
+                    FieldGroup {
+                        title: "Pay and time"
+                        Layout.columnSpan: root.wide ? 2 : 1
+                        Layout.topMargin: Theme.spacingSM
                     }
 
                     ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: Theme.spacingSM
+                        Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        spacing: Theme.spacingXS
 
                         Text {
                             textFormat: Text.PlainText
                             text: "Payment type"
-                            color: Theme.textMuted
+                            color: Theme.text
                             font.pixelSize: Theme.fontSM
+                            font.weight: Font.Medium
+                            font.family: Theme.fontFamily
                         }
 
                         RowLayout {
                             spacing: Theme.spacingSM
 
                             SecondaryButton {
-                                Layout.preferredWidth: 110
+                                Layout.preferredWidth: 112
                                 text: "Hourly"
                                 selected: root.paymentType === "Hourly"
                                 onClicked: root.paymentType = "Hourly"
                             }
 
                             SecondaryButton {
-                                Layout.preferredWidth: 110
+                                Layout.preferredWidth: 112
                                 text: "Fixed"
                                 selected: root.paymentType === "Fixed"
                                 onClicked: root.paymentType = "Fixed"
@@ -248,84 +305,61 @@ Item {
                         }
                     }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Theme.spacingLG
-
-                        MwTextField {
-                            id: paymentField
-                            Layout.fillWidth: true
-                            labelText: "Payment (CZK)"
-                            placeholder: "e.g. 350"
-                            validator: IntValidator { bottom: 1; top: 999999 }
-                        }
-
-                        MwTextField {
-                            id: durationField
-                            Layout.fillWidth: true
-                            labelText: "Schedule details"
-                            placeholder: "e.g. 2 h / week, Saturday morning"
-                        }
+                    MwTextField {
+                        id: paymentField
+                        Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        labelText: root.paymentType === "Hourly" ? "Pay per hour (Kč)" : "Pay for the whole job (Kč)"
+                        placeholder: "e.g. 350"
+                        validator: IntValidator { bottom: 1; top: 999999 }
                     }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Theme.spacingLG
-
-                        MwComboBox {
-                            id: durationKindBox
-                            Layout.fillWidth: true
-                            labelText: "How long is the job?"
-                            model: Labels.durationNames
-                        }
-
-                        MwComboBox {
-                            id: experienceBox
-                            Layout.fillWidth: true
-                            labelText: "Experience level"
-                            model: Labels.experienceNames
-                        }
+                    MwComboBox {
+                        id: durationKindBox
+                        Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        labelText: "How long is the job?"
+                        model: Labels.durationNames
                     }
 
                     MwTextField {
-                        id: skillsField
-                        Layout.fillWidth: true
-                        labelText: "Skills (comma-separated)"
-                        placeholder: "e.g. math, patience, czech"
+                        id: durationField
+                        Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        labelText: "Schedule details"
+                        placeholder: "e.g. 2 h / week, Saturday morning"
                     }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Theme.spacingMD
-
-                        MwComboBox {
-                            id: ageBox
-                            Layout.preferredWidth: 220
-                            labelText: "Minimum age"
-                            model: ["15+ (anyone)", "16+", "18+ (alcohol, late evenings)"]
-                        }
-
-                        MwSwitch {
-                            id: remoteSwitch
-                            Layout.alignment: Qt.AlignBottom
-                            Layout.bottomMargin: Theme.spacingSM
-                            text: "Remote"
-                        }
-
-                        Item { Layout.fillWidth: true }
+                    // ----- Who can apply -----
+                    FieldGroup {
+                        title: "Who can apply"
+                        Layout.columnSpan: root.wide ? 2 : 1
+                        Layout.topMargin: Theme.spacingSM
                     }
 
+                    MwComboBox {
+                        id: experienceBox
+                        Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        labelText: "Experience level"
+                        model: Labels.experienceNames
+                    }
+
+                    MwComboBox {
+                        id: ageBox
+                        Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        labelText: "Minimum age"
+                        model: ["15+ (anyone)", "16+", "18+ (alcohol, late evenings)"]
+                    }
+
+                    MwSwitch {
+                        id: remoteSwitch
+                        Layout.columnSpan: root.wide ? 2 : 1
+                        text: "Can be done remotely"
+                    }
+
+                    // ----- Actions, bottom-left -----
                     RowLayout {
                         Layout.fillWidth: true
+                        Layout.columnSpan: root.wide ? 2 : 1
+                        Layout.topMargin: Theme.spacingMD
                         spacing: Theme.spacingMD
-
-                        Item { Layout.fillWidth: true }
-
-                        SecondaryButton {
-                            visible: !root.editing
-                            text: "Save as draft"
-                            onClicked: root._doSubmit("draft")
-                        }
 
                         PrimaryButton {
                             visible: !root.editing
@@ -334,9 +368,15 @@ Item {
                         }
 
                         SecondaryButton {
+                            visible: !root.editing
+                            text: "Save as draft"
+                            onClicked: root._doSubmit("draft")
+                        }
+
+                        PrimaryButton {
                             visible: root.editing
-                            text: "Cancel"
-                            onClicked: root.navigate("myJobs")
+                            text: root.job.status === "draft" ? "Publish job" : "Save changes"
+                            onClicked: root._saveEdit(root.job.status === "draft" ? "open" : "")
                         }
 
                         SecondaryButton {
@@ -345,11 +385,14 @@ Item {
                             onClicked: root._saveEdit("")
                         }
 
-                        PrimaryButton {
-                            visible: root.editing
-                            text: root.job.status === "draft" ? "Publish job" : "Save changes"
-                            onClicked: root._saveEdit(root.job.status === "draft" ? "open" : "")
+                        TextButton {
+                            Layout.leftMargin: Theme.spacingXS
+                            text: "Cancel"
+                            muted: true
+                            onClicked: root.navigate("myJobs")
                         }
+
+                        Item { Layout.fillWidth: true }
                     }
                 }
             }

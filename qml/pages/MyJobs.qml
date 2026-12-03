@@ -96,9 +96,16 @@ Item {
         { status: "closed", title: "Closed", hint: "Hidden from Find Work. Reopen a job to take new applications." }
     ]
 
+    readonly property int gutter: Theme.gutter(root.width)
+
     // ---------- Not an employer ----------
     EmptyState {
-        anchors.centerIn: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.leftMargin: root.gutter
+        anchors.rightMargin: root.gutter
+        anchors.topMargin: Theme.spacingXXL
         visible: !root.isEmployer
         title: "My jobs is for employers"
         body: "Switch to the employer demo account to manage posted jobs."
@@ -112,109 +119,100 @@ Item {
         anchors.fill: parent
         visible: root.isEmployer
         contentWidth: width
-        contentHeight: column.implicitHeight + Theme.spacingXL * 2
+        contentHeight: column.implicitHeight + Theme.spacingXXL + Theme.spacing3XL
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
         ColumnLayout {
             id: column
-            x: Theme.spacingXL
-            y: Theme.spacingXL
-            width: flick.width - Theme.spacingXL * 2
-            spacing: Theme.spacingLG
+            x: root.gutter
+            y: Theme.spacingXXL
+            width: Math.min(flick.width - root.gutter * 2, Theme.contentMaxWidth)
+            spacing: 0
 
-            // ----- Header -----
+            // ----- Intro line -----
             RowLayout {
                 Layout.fillWidth: true
-                spacing: Theme.spacingMD
+                spacing: Theme.spacingXL
 
-                ColumnLayout {
+                Text {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    spacing: Theme.spacingXS
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "My jobs"
-                        color: Theme.text
-                        font.pixelSize: Theme.fontXXL
-                        font.bold: true
-                        font.family: Theme.headingFamily
-                    }
-                    Text {
-                        textFormat: Text.PlainText
-                        Layout.fillWidth: true
-                        text: "Edit your jobs, see who applied and move each job from accepted to done."
-                        color: Theme.textMuted
-                        font.pixelSize: Theme.fontSM
-                        font.family: Theme.fontFamily
-                        wrapMode: Text.WordWrap
-                    }
+                    Layout.maximumWidth: Theme.textMaxWidth
+                    text: "Edit your jobs, see who applied and move each job from accepted to done."
+                    color: Theme.textMuted
+                    font.pixelSize: Theme.fontMD
+                    font.family: Theme.fontFamily
+                    wrapMode: Text.WordWrap
+                    verticalAlignment: Text.AlignVCenter
                 }
-
+                Item { Layout.fillWidth: true }
                 PrimaryButton {
                     text: "Post a job"
-                    icon: "square-pen"
+                    icon: "plus"
                     onClicked: root.navigate("post")
                 }
             }
 
             EmptyState {
                 Layout.fillWidth: true
+                Layout.topMargin: Theme.spacingXL
                 visible: App.myPostedJobs.count === 0
                 title: "You haven't posted any jobs yet"
                 body: "Post a job and the applications will show up here."
                 icon: "square-pen"
                 actionText: "Post a job"
+                actionStyle: "primary"
                 onActionClicked: root.navigate("post")
             }
 
-            // ----- Groups -----
+            // ----- Groups: heading + hairline, then job rows -----
             Repeater {
                 model: root.groups
 
-                delegate: ColumnLayout {
+                // Plain positioners for the rows: they change height as text
+                // wraps and applicant lists open, and a Column follows that
+                // immediately.
+                delegate: Column {
                     id: group
                     required property var modelData
+                    required property int index
                     readonly property var jobs: root.jobsByStatus[modelData.status] || []
                     readonly property int count: jobs.length
 
                     Layout.fillWidth: true
+                    Layout.topMargin: index === 0 ? Theme.spacingXXL : Theme.spacing3XL
                     visible: count > 0
-                    spacing: Theme.spacingSM
+                    spacing: 0
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.topMargin: Theme.spacingSM
-                        spacing: Theme.spacingSM
-                        Text {
-                            textFormat: Text.PlainText
-                            text: group.modelData.title + " (" + group.count + ")"
-                            color: Theme.text
-                            font.pixelSize: Theme.fontLG
-                            font.bold: true
-                            font.family: Theme.fontFamily
-                        }
-                        Text {
-                            textFormat: Text.PlainText
-                            Layout.fillWidth: true
-                            text: group.modelData.hint
-                            color: Theme.textMuted
-                            font.pixelSize: Theme.fontSM
-                            font.family: Theme.fontFamily
-                            elide: Text.ElideRight
-                        }
+                    SectionHeader {
+                        width: group.width
+                        title: group.modelData.title
+                        count: String(group.count)
+                    }
+                    Item { width: 1; height: Theme.spacingMD }
+                    Text {
+                        textFormat: Text.PlainText
+                        width: group.width
+                        text: group.modelData.hint
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSM
+                        font.family: Theme.fontFamily
+                        wrapMode: Text.WordWrap
                     }
 
                     Repeater {
                         model: group.jobs
 
-                        delegate: Card {
-                            id: jobCard
+                        delegate: Item {
+                            id: jobRow
                             required property var modelData
                             readonly property int jobId: modelData.id
                             readonly property string title: modelData.title
                             readonly property string category: modelData.category
                             readonly property string location: modelData.location
                             readonly property string paymentDisplay: modelData.paymentDisplay
+                            readonly property string paymentType: modelData.paymentType || ""
                             readonly property string durationKind: modelData.durationKind
                             readonly property string createdAtDisplay: modelData.createdAtDisplay
                             readonly property string status: modelData.status
@@ -229,180 +227,210 @@ Item {
                                 ? root.expanded[jobId]
                                 : (stats.waiting > 0 || stats.reviewPending)
 
-                            Layout.fillWidth: true
+                            width: group.width
+                            // The rule is anchored to the bottom rather than laid out, so it
+                            // stays put while wrapped text settles its height.
+                            implicitHeight: jobBody.implicitHeight + 1
 
                             ColumnLayout {
+                                id: jobBody
                                 anchors.left: parent.left
                                 anchors.right: parent.right
-                                spacing: Theme.spacingMD
+                                anchors.top: parent.top
+                                spacing: 0
 
-                                // Title row
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    spacing: Theme.spacingSM
+                                    Layout.topMargin: Theme.spacingLG
+                                    Layout.bottomMargin: Theme.spacingLG
+                                    spacing: Theme.spacingXL
 
-                                    Text {
-                                        textFormat: Text.PlainText
+                                    ColumnLayout {
                                         Layout.fillWidth: true
-                                        text: jobCard.title
-                                        color: titleMouse.containsMouse ? Theme.accent : Theme.text
-                                        font.pixelSize: Theme.fontLG
-                                        font.bold: true
-                                        font.family: Theme.fontFamily
-                                        elide: Text.ElideRight
-                                        MouseArea {
-                                            id: titleMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: root.navigate("jobDetail:" + jobCard.jobId)
+                                        Layout.alignment: Qt.AlignTop
+                                        spacing: 6
+
+                                        // Title, DEMO stamp, new-applicant label
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: Theme.spacingSM
+
+                                            Text {
+                                                textFormat: Text.PlainText
+                                                Layout.fillWidth: true
+                                                Layout.maximumWidth: Math.ceil(implicitWidth) + 4   // slack: variable-font metrics round down
+                                                text: jobRow.title
+                                                color: Theme.text
+                                                font.pixelSize: Theme.fontLG
+                                                font.weight: Font.DemiBold
+                                                font.letterSpacing: Theme.tracking(Theme.fontLG)
+                                                font.underline: titleMouse.containsMouse
+                                                font.family: Theme.fontFamily
+                                                elide: Text.ElideRight
+                                                Accessible.role: Accessible.Link
+                                                Accessible.name: text
+                                                MouseArea {
+                                                    id: titleMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: root.navigate("jobDetail:" + jobRow.jobId)
+                                                }
+                                            }
+                                            DemoRibbon { visible: jobRow.isDemo }
+                                            Badge {
+                                                visible: jobRow.pending > 0
+                                                Layout.leftMargin: Theme.spacingXS
+                                                text: jobRow.pending + " new"
+                                                color: Theme.dangerFill
+                                            }
+                                            Item { Layout.fillWidth: true }
+                                        }
+
+                                        MetaLine {
+                                            Layout.fillWidth: true
+                                            parts: [
+                                                jobRow.category,
+                                                { icon: "map-pin", text: jobRow.remote ? "Remote" : jobRow.location },
+                                                { icon: "clock", text: Labels.durationLabel(jobRow.durationKind) },
+                                                "Posted " + jobRow.createdAtDisplay
+                                            ]
+                                        }
+
+                                        // Applicants toggle on the left, job actions on the right
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Layout.topMargin: Theme.spacingXS
+                                            spacing: Theme.spacingLG
+
+                                            TextButton {
+                                                visible: jobRow.applicants > 0
+                                                text: jobRow.applicants === 1 ? "1 applicant"
+                                                                              : jobRow.applicants + " applicants"
+                                                icon: jobRow.isExpanded ? "chevron-down" : "chevron-right"
+                                                onClicked: root.toggle(jobRow.jobId, jobRow.isExpanded)
+                                            }
+                                            Text {
+                                                textFormat: Text.PlainText
+                                                visible: jobRow.applicants === 0
+                                                text: jobRow.status === "draft"
+                                                      ? "Publish this job to start receiving applications."
+                                                      : "No applicants yet"
+                                                color: Theme.textFaint
+                                                font.pixelSize: Theme.fontSM
+                                                font.family: Theme.fontFamily
+                                            }
+
+                                            Item { Layout.fillWidth: true }
+
+                                            PrimaryButton {
+                                                visible: jobRow.status === "draft"
+                                                compact: true
+                                                text: "Publish"
+                                                onClicked: root.setStatus(jobRow.jobId, "open", "Job published")
+                                            }
+                                            TextButton {
+                                                text: "Edit"
+                                                onClicked: root.navigate("editJob:" + jobRow.jobId)
+                                            }
+                                            TextButton {
+                                                visible: jobRow.status === "open"
+                                                text: "Close"
+                                                onClicked: root.setStatus(jobRow.jobId, "closed",
+                                                                          "Job closed. It no longer takes applications.")
+                                            }
+                                            TextButton {
+                                                visible: jobRow.status === "closed"
+                                                text: "Reopen"
+                                                onClicked: root.setStatus(jobRow.jobId, "open", "Job reopened")
+                                            }
+                                            // Jobs with work under way or done keep their reviews, so
+                                            // they can only be closed, not deleted.
+                                            TextButton {
+                                                visible: !jobRow.hasWork
+                                                text: "Delete"
+                                                danger: true
+                                                onClicked: deleteDialog.openFor(jobRow.jobId, jobRow.title, jobRow.applicants)
+                                            }
                                         }
                                     }
 
-                                    DemoRibbon { visible: jobCard.isDemo }
-                                    Badge {
-                                        visible: jobCard.pending > 0
-                                        text: jobCard.pending + " new"
-                                        color: Theme.warning
-                                    }
-                                    Badge {
-                                        text: jobCard.paymentDisplay
-                                        color: Theme.accent
+                                    PayFigure {
+                                        Layout.alignment: Qt.AlignTop | Qt.AlignRight
+                                        Layout.minimumWidth: 88
+                                        display: jobRow.paymentDisplay
+                                        paymentType: jobRow.paymentType
                                     }
                                 }
 
-                                Text {
-                                    textFormat: Text.PlainText
+                                // Applicants, indented under the job, one row each
+                                Column {
+                                    id: applicantList
                                     Layout.fillWidth: true
-                                    text: [jobCard.category,
-                                           jobCard.remote ? "Remote" : jobCard.location,
-                                           Labels.durationLabel(jobCard.durationKind),
-                                           "Posted " + jobCard.createdAtDisplay]
-                                          .filter(function(s) { return s.length > 0; }).join(" · ")
-                                    color: Theme.textMuted
-                                    font.pixelSize: Theme.fontSM
-                                    font.family: Theme.fontFamily
-                                    elide: Text.ElideRight
-                                }
-
-                                // Actions
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Theme.spacingSM
-
-                                    Text {
-                                        textFormat: Text.PlainText
-                                        visible: jobCard.applicants === 0
-                                        text: jobCard.status === "draft"
-                                              ? "Publish this job to start receiving applications."
-                                              : "No applicants yet"
-                                        color: Theme.textMuted
-                                        font.pixelSize: Theme.fontSM
-                                        font.family: Theme.fontFamily
-                                    }
-
-                                    SecondaryButton {
-                                        visible: jobCard.applicants > 0
-                                        text: (jobCard.isExpanded ? "▾ " : "▸ ")
-                                              + (jobCard.applicants === 1 ? "1 applicant"
-                                                                          : jobCard.applicants + " applicants")
-                                        onClicked: root.toggle(jobCard.jobId, jobCard.isExpanded)
-                                    }
-
-                                    Item { Layout.fillWidth: true }
-
-                                    SecondaryButton {
-                                        text: "Edit"
-                                        onClicked: root.navigate("editJob:" + jobCard.jobId)
-                                    }
-                                    SecondaryButton {
-                                        visible: jobCard.status === "open"
-                                        text: "Close"
-                                        onClicked: root.setStatus(jobCard.jobId, "closed",
-                                                                  "Job closed. It no longer takes applications.")
-                                    }
-                                    SecondaryButton {
-                                        visible: jobCard.status === "closed"
-                                        text: "Reopen"
-                                        onClicked: root.setStatus(jobCard.jobId, "open", "Job reopened")
-                                    }
-                                    PrimaryButton {
-                                        visible: jobCard.status === "draft"
-                                        text: "Publish"
-                                        onClicked: root.setStatus(jobCard.jobId, "open", "Job published")
-                                    }
-                                    // Jobs with work under way or done keep their reviews, so
-                                    // they can only be closed, not deleted.
-                                    SecondaryButton {
-                                        visible: !jobCard.hasWork
-                                        text: "Delete"
-                                        onClicked: deleteDialog.openFor(jobCard.jobId, jobCard.title, jobCard.applicants)
-                                    }
-                                }
-
-                                // Applicants
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    visible: jobCard.isExpanded && jobCard.applicants > 0
-                                    spacing: Theme.spacingSM
-
-                                    Divider { Layout.fillWidth: true }
+                                    Layout.leftMargin: Theme.spacing3XL
+                                    Layout.bottomMargin: Theme.spacingSM
+                                    visible: jobRow.isExpanded && jobRow.applicants > 0
 
                                     Repeater {
-                                        model: jobCard.isExpanded ? jobCard.stats.apps : []
+                                        model: jobRow.isExpanded ? jobRow.stats.apps : []
 
-                                        delegate: Rectangle {
+                                        delegate: ColumnLayout {
                                             id: appRow
                                             required property var modelData
                                             readonly property int appId: modelData.id
                                             readonly property int jobId: modelData.jobId
                                             readonly property int workerId: modelData.workerId
                                             readonly property string workerName: modelData.workerName
+                                            readonly property string workerColor: modelData.workerAvatarColor || ""
                                             readonly property string coverMessage: modelData.coverMessage
                                             readonly property string status: modelData.status
                                             readonly property string updatedAtDisplay: modelData.updatedAtDisplay
 
-                                            Layout.fillWidth: true
-                                            implicitHeight: appCol.implicitHeight + Theme.spacingMD * 2
-                                            radius: Theme.radiusMD
-                                            color: "transparent"
-                                            border.width: 1
-                                            border.color: Theme.border
+                                            width: applicantList.width
+                                            spacing: 0
 
-                                            ColumnLayout {
-                                                id: appCol
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.top: parent.top
-                                                anchors.margins: Theme.spacingMD
-                                                spacing: Theme.spacingSM
+                                            Divider { Layout.fillWidth: true }
 
-                                                RowLayout {
-                                                    Layout.fillWidth: true
-                                                    spacing: Theme.spacingMD
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                Layout.topMargin: Theme.spacingMD
+                                                Layout.bottomMargin: Theme.spacingMD
+                                                spacing: Theme.spacingMD
 
-                                                    Avatar {
-                                                        name: appRow.workerName
-                                                        size: 36
-                                                        MouseArea {
-                                                            anchors.fill: parent
-                                                            cursorShape: Qt.PointingHandCursor
-                                                            onClicked: root.navigate("user:" + appRow.workerId)
-                                                        }
+                                                Avatar {
+                                                    Layout.alignment: Qt.AlignTop
+                                                    name: appRow.workerName
+                                                    color: appRow.workerColor.length > 0 ? appRow.workerColor : Theme.accent
+                                                    size: 32
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: root.navigate("user:" + appRow.workerId)
                                                     }
+                                                }
 
-                                                    ColumnLayout {
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true
+                                                    Layout.alignment: Qt.AlignTop
+                                                    spacing: Theme.spacingXS
+
+                                                    RowLayout {
                                                         Layout.fillWidth: true
-                                                        spacing: 2
+                                                        spacing: Theme.spacingMD
+
                                                         Text {
                                                             textFormat: Text.PlainText
                                                             Layout.fillWidth: true
+                                                            Layout.maximumWidth: Math.ceil(implicitWidth) + 4   // slack: variable-font metrics round down
                                                             text: appRow.workerName
-                                                            color: nameMouse.containsMouse ? Theme.accent : Theme.text
+                                                            color: Theme.text
                                                             font.pixelSize: Theme.fontMD
-                                                            font.bold: true
+                                                            font.weight: Font.DemiBold
+                                                            font.underline: nameMouse.containsMouse
                                                             font.family: Theme.fontFamily
                                                             elide: Text.ElideRight
+                                                            Accessible.role: Accessible.Link
+                                                            Accessible.name: text
                                                             MouseArea {
                                                                 id: nameMouse
                                                                 anchors.fill: parent
@@ -411,51 +439,56 @@ Item {
                                                                 onClicked: root.navigate("user:" + appRow.workerId)
                                                             }
                                                         }
+                                                        Badge {
+                                                            text: Labels.statusLabel(appRow.status)
+                                                            color: Labels.statusColor(appRow.status)
+                                                        }
                                                         Text {
                                                             textFormat: Text.PlainText
+                                                            Layout.fillWidth: true
                                                             text: "Updated " + appRow.updatedAtDisplay
-                                                            color: Theme.textMuted
+                                                            color: Theme.textFaint
                                                             font.pixelSize: Theme.fontXS
                                                             font.family: Theme.fontFamily
+                                                            elide: Text.ElideRight
                                                         }
                                                     }
 
-                                                    Badge {
-                                                        text: Labels.statusLabel(appRow.status)
-                                                        color: Labels.statusColor(appRow.status)
+                                                    Text {
+                                                        textFormat: Text.PlainText
+                                                        Layout.fillWidth: true
+                                                        Layout.maximumWidth: Theme.textMaxWidth
+                                                        visible: appRow.coverMessage.length > 0
+                                                        text: appRow.coverMessage
+                                                        color: Theme.textMuted
+                                                        font.pixelSize: Theme.fontSM
+                                                        font.family: Theme.fontFamily
+                                                        lineHeight: Theme.lineHeightBody
+                                                        wrapMode: Text.WordWrap
+                                                        maximumLineCount: 3
+                                                        elide: Text.ElideRight
                                                     }
                                                 }
 
-                                                Text {
-                                                    textFormat: Text.PlainText
-                                                    Layout.fillWidth: true
-                                                    visible: appRow.coverMessage.length > 0
-                                                    text: appRow.coverMessage
-                                                    color: Theme.textMuted
-                                                    font.pixelSize: Theme.fontSM
-                                                    font.family: Theme.fontFamily
-                                                    wrapMode: Text.WordWrap
-                                                    maximumLineCount: 4
-                                                    elide: Text.ElideRight
-                                                }
-
-                                                RowLayout {
-                                                    Layout.fillWidth: true
-                                                    spacing: Theme.spacingSM
-                                                    Item { Layout.fillWidth: true }
-                                                    ApplicantActions {
-                                                        applicationId: appRow.appId
-                                                        jobId: appRow.jobId
-                                                        workerId: appRow.workerId
-                                                        workerName: appRow.workerName
-                                                        status: appRow.status
-                                                        onNavigate: function(page) { root.navigate(page); }
-                                                    }
+                                                ApplicantActions {
+                                                    Layout.alignment: Qt.AlignTop | Qt.AlignRight
+                                                    applicationId: appRow.appId
+                                                    jobId: appRow.jobId
+                                                    workerId: appRow.workerId
+                                                    workerName: appRow.workerName
+                                                    status: appRow.status
+                                                    onNavigate: function(page) { root.navigate(page); }
                                                 }
                                             }
                                         }
                                     }
                                 }
+                            }
+
+                            Divider {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
                             }
                         }
                     }

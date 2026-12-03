@@ -52,7 +52,7 @@ MwDialog {
         function onChanged() {
             if (!root._waiting) return;
             if (typeof toast !== "undefined" && toast !== null)
-                toast.show("Thanks! Your review has been posted.", "success");
+                toast.show("Review posted. Thank you.", "success");
         }
     }
 
@@ -60,38 +60,70 @@ MwDialog {
         textFormat: Text.PlainText
         text: "How did it go?"
         color: Theme.text
-        font.pixelSize: Theme.fontMD
+        font.pixelSize: Theme.fontSM
+        font.weight: Font.Medium
         font.family: Theme.fontFamily
     }
 
-    RowLayout {
-        spacing: Theme.spacingXS
+    // Five star icons: filled up to the rating, outlined after it. Click a
+    // star, or focus the row and use the arrow keys.
+    Item {
+        id: starsBox
+        implicitWidth: stars.implicitWidth
+        implicitHeight: stars.implicitHeight
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Slider
+        Accessible.name: "Rating"
+        Accessible.description: root.rating + " of 5"
+        Keys.onLeftPressed: root.rating = Math.max(1, root.rating - 1)
+        Keys.onRightPressed: root.rating = Math.min(5, root.rating + 1)
 
-        Repeater {
-            model: 5
-            delegate: Text {
-                required property int index
-                textFormat: Text.PlainText
-                text: index < root.rating ? "★" : "☆"
-                color: Theme.warning
-                font.pixelSize: Theme.fontXXL
-                font.family: Theme.fontFamily
+        FocusRing { target: starsBox; radius: Theme.radiusSM }
 
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.rating = parent.index + 1
+        RowLayout {
+            id: stars
+            spacing: 0
+
+            Repeater {
+                model: 5
+                delegate: Item {
+                    id: star
+                    required property int index
+                    readonly property bool on: index < root.rating
+                    implicitWidth: 32
+                    implicitHeight: 32
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Theme.radiusSM
+                        color: starMouse.containsMouse ? Theme.surfaceAlt : "transparent"
+                    }
+                    Icon {
+                        anchors.centerIn: parent
+                        name: "star"
+                        size: 22
+                        filled: star.on
+                        color: star.on ? Theme.warning : Theme.borderStrong
+                    }
+                    MouseArea {
+                        id: starMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.rating = star.index + 1
+                    }
                 }
             }
-        }
 
-        Text {
-            textFormat: Text.PlainText
-            Layout.leftMargin: Theme.spacingSM
-            text: ["", "Poor", "Fair", "Good", "Very good", "Excellent"][root.rating]
-            color: Theme.textMuted
-            font.pixelSize: Theme.fontSM
-            font.family: Theme.fontFamily
+            Text {
+                textFormat: Text.PlainText
+                Layout.leftMargin: Theme.spacingMD
+                Layout.alignment: Qt.AlignVCenter
+                text: root.rating + " of 5, " + ["", "poor", "fair", "good", "very good", "excellent"][root.rating]
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSM
+                font.family: Theme.fontFamily
+            }
         }
     }
 
