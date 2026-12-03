@@ -45,103 +45,158 @@ Item {
         onRejected: coverField.text = ""
     }
 
-    ColumnLayout {
+    readonly property int _gutter: Theme.gutter(root.width)
+
+    // Active filters as one plain line under the result count.
+    function _filterSummary() {
+        root.modelTick
+        const m = App.allJobs
+        var parts = []
+        if (m.searchTerm !== "") parts.push("\u201C" + m.searchTerm + "\u201D")
+        if (m.category !== "") parts.push(m.category)
+        if (m.location !== "") parts.push(m.location)
+        if (m.remoteOnly) parts.push("Remote only")
+        if (m.durationKind !== "") parts.push(Labels.durationLabel(m.durationKind))
+        if (m.experienceLevel !== "") parts.push(Labels.experienceLabel(m.experienceLevel))
+        if (m.paymentType !== "") {
+            var pay = m.paymentType === "fixed" ? "Fixed price" : "Hourly rate"
+            if (m.minPayment > 0)
+                pay += " from " + Math.round(m.minPayment) + (m.paymentType === "fixed" ? " Kč" : " Kč/h")
+            parts.push(pay)
+        }
+        return parts.length ? parts.join(" · ") : "All open jobs, newest first"
+    }
+
+    RowLayout {
         anchors.fill: parent
-        anchors.margins: Theme.spacingLG
-        spacing: Theme.spacingLG
+        anchors.leftMargin: root._gutter
+        anchors.rightMargin: Math.max(root._gutter - Theme.spacingMD, Theme.spacingSM)
+        anchors.topMargin: Theme.spacingXL
+        spacing: 0
 
+        // Scrolls on its own when the window is too short for every filter.
+        ScrollView {
+            id: filterScroll
+            Layout.preferredWidth: 248 + Theme.spacingMD
+            Layout.minimumWidth: 248 + Theme.spacingMD
+            Layout.fillHeight: true
+            clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
-        RowLayout {
+            FilterPanel {
+                id: filterPanel
+                width: 248
+                jobsModel: App.allJobs
+            }
+        }
+
+        Divider {
+            vertical: true
+            Layout.leftMargin: Theme.spacingMD
+            Layout.rightMargin: root.width >= 1100 ? Theme.spacingXXL : Theme.spacingXL
+        }
+
+        ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: Theme.spacingLG
-
-            // Scrolls on its own when the window is too short for every filter;
-            // a little narrower near the 1024 px minimum so job cards keep room.
-            ScrollView {
-                id: filterScroll
-                readonly property int panelWidth: root.width < 1000 ? 280 : 320
-                Layout.preferredWidth: panelWidth
-                Layout.minimumWidth: panelWidth
-                Layout.fillHeight: true
-                clip: true
-                contentWidth: availableWidth
-                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-
-                FilterPanel {
-                    id: filterPanel
-                    width: filterScroll.availableWidth
-                    jobsModel: App.allJobs
-                }
-            }
+            Layout.minimumWidth: 0
+            Layout.preferredWidth: 0
+            Layout.maximumWidth: Theme.contentMaxWidth - 248
+            spacing: 0
 
             ColumnLayout {
+                id: summary
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.minimumWidth: 0
-                Layout.preferredWidth: 0
-                spacing: Theme.spacingMD
+                Layout.rightMargin: Theme.spacingMD
+                spacing: 2
 
                 Text {
                     textFormat: Text.PlainText
-                    id: summary
                     Layout.fillWidth: true
                     text: {
                         root.modelTick
                         const n = App.allJobs.count
-                        return n === 0 ? "No results" : n === 1 ? "1 job" : (n + " jobs")
+                        return n === 0 ? "No jobs" : n === 1 ? "1 job" : (n + " jobs")
                     }
+                    color: Theme.text
+                    font.family: Theme.headingFamily
+                    font.pixelSize: Theme.fontXXL
+                    font.weight: Font.Bold
+                    font.letterSpacing: Theme.tracking(Theme.fontXXL)
+                    Accessible.role: Accessible.Heading
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    text: root._filterSummary()
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontSM
+                    font.family: Theme.fontFamily
+                    elide: Text.ElideRight
+                }
+                Divider { Layout.topMargin: Theme.spacingMD }
+            }
+
+            ScrollView {
+                id: jobsScroll
+                Layout.leftMargin: -Theme.spacingSM
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: availableWidth
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                visible: {
+                    root.modelTick
+                    return App.allJobs.count > 0
                 }
 
-                ScrollView {
-                    id: jobsScroll
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    clip: true
-                    contentWidth: availableWidth
-                    visible: {
-                        root.modelTick
-                        return App.allJobs.count > 0
-                    }
+                ColumnLayout {
+                    // Room on the left for the row hover tint, on the right for the scrollbar.
+                    x: Theme.spacingSM
+                    width: jobsScroll.availableWidth - Theme.spacingSM - Theme.spacingMD
+                    spacing: 0
 
-                    ColumnLayout {
-                        width: jobsScroll.availableWidth
-                        spacing: Theme.spacingMD
-
-                        Repeater {
-                            model: App.allJobs
-                            delegate: JobCard {
-                                Layout.fillWidth: true
-                                jobData: {
-                                    root.modelTick
-                                    return App.allJobs.get(index)
-                                }
-                                onClicked: root.navigate("jobDetail:" + jobData.id)
-                                onEmployerClicked: root.navigate("user:" + jobData.employerId)
-                                onSaveToggled: App.saved.toggle(jobData.id)
-                                onApplyRequested: {
-                                    applyDialog.targetJobId = jobData.id
-                                    applyDialog.open()
-                                }
+                    Repeater {
+                        model: App.allJobs
+                        delegate: JobCard {
+                            Layout.fillWidth: true
+                            showDescription: width >= 640 && root.width >= 900
+                            jobData: {
+                                root.modelTick
+                                return App.allJobs.get(index)
+                            }
+                            onClicked: root.navigate("jobDetail:" + jobData.id)
+                            onEmployerClicked: root.navigate("user:" + jobData.employerId)
+                            onSaveToggled: App.saved.toggle(jobData.id)
+                            onApplyRequested: {
+                                applyDialog.targetJobId = jobData.id
+                                applyDialog.open()
                             }
                         }
                     }
+                    Item { Layout.preferredHeight: Theme.spacingXXL }
                 }
+            }
 
-                EmptyState {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    visible: {
-                        root.modelTick
-                        return App.allJobs.count === 0
-                    }
-                    title: "No jobs match your filters"
-                    body: "Try a broader search or clear some filters to see more jobs."
-                    actionText: "Clear filters"
-                    onActionClicked: filterPanel.clearAll()
+            EmptyState {
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.spacingXL
+                Layout.alignment: Qt.AlignTop
+                visible: {
+                    root.modelTick
+                    return App.allJobs.count === 0
                 }
+                icon: "search"
+                title: "No jobs match these filters"
+                body: "Remove a filter or search for a shorter word."
+                actionText: "Reset filters"
+                actionStyle: "text"
+                onActionClicked: filterPanel.clearAll()
+            }
+            Item {
+                Layout.fillHeight: true
+                visible: !jobsScroll.visible
             }
         }
     }

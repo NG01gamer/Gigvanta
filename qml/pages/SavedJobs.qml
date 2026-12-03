@@ -11,36 +11,68 @@ Item {
     property int applyJobId: 0
     property string applyJobTitle: ""
 
+    readonly property int _gutter: Theme.gutter(root.width)
+
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Theme.spacingXL
-        spacing: Theme.spacingLG
+        anchors.leftMargin: root._gutter
+        anchors.rightMargin: Math.max(root._gutter - Theme.spacingMD, Theme.spacingSM)
+        anchors.topMargin: Theme.spacingXL
+        spacing: 0
 
-
-        Text {
-            textFormat: Text.PlainText
-            text: App.savedJobs.count + (App.savedJobs.count === 1 ? " saved job" : " saved jobs")
-            font.pixelSize: Theme.fontSM
-            color: Theme.textMuted
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.maximumWidth: Theme.contentMaxWidth
+            Layout.rightMargin: Theme.spacingMD
+            spacing: 2
             visible: App.savedJobs.count > 0
+
+            Text {
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                text: App.savedJobs.count + (App.savedJobs.count === 1 ? " saved job" : " saved jobs")
+                color: Theme.text
+                font.family: Theme.headingFamily
+                font.pixelSize: Theme.fontXXL
+                font.weight: Font.Bold
+                font.letterSpacing: Theme.tracking(Theme.fontXXL)
+                Accessible.role: Accessible.Heading
+            }
+            Text {
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                text: "Jobs you starred. Click the star on a row again to remove it."
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSM
+                font.family: Theme.fontFamily
+                wrapMode: Text.WordWrap
+            }
+            Divider { Layout.topMargin: Theme.spacingMD }
         }
 
-        Flickable {
+        ScrollView {
+            id: savedScroll
+            Layout.leftMargin: -Theme.spacingSM
             Layout.fillWidth: true
             Layout.fillHeight: true
-            contentWidth: width
-            contentHeight: savedColumn.implicitHeight
+            Layout.maximumWidth: Theme.contentMaxWidth + Theme.spacingMD
+            visible: App.savedJobs.count > 0
             clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
-            Column {
+            ColumnLayout {
                 id: savedColumn
-                width: parent.width
-                spacing: Theme.spacingMD
+                // Room on the left for the row hover tint, on the right for the scrollbar.
+                x: Theme.spacingSM
+                width: savedScroll.availableWidth - Theme.spacingSM - Theme.spacingMD
+                spacing: 0
 
                 Repeater {
                     model: App.savedJobs
                     delegate: JobCard {
-                        width: savedColumn.width
+                        Layout.fillWidth: true
+                        showDescription: width >= 640 && root.width >= 900
                         jobData: App.savedJobs.get(index)
                         onClicked: root.navigate("jobDetail:" + jobData.id)
                         onEmployerClicked: root.navigate("user:" + jobData.employerId)
@@ -54,18 +86,24 @@ Item {
                         }
                     }
                 }
+                Item { Layout.preferredHeight: Theme.spacingXXL }
             }
         }
 
         EmptyState {
             Layout.fillWidth: true
+            Layout.alignment: Qt.AlignTop
+            visible: App.savedJobs.count === 0
+            icon: "star"
+            title: "Nothing saved yet"
+            body: "Click the star on a job to keep it here for later."
+            actionText: "Find work"
+            actionStyle: "text"
+            onActionClicked: root.navigate("find")
+        }
+        Item {
             Layout.fillHeight: true
             visible: App.savedJobs.count === 0
-            title: "Nothing saved yet"
-            body: "Click the star on a job to save it for later."
-            actionText: "Explore jobs"
-            icon: "star"
-            onActionClicked: root.navigate("find")
         }
     }
 
@@ -87,6 +125,7 @@ Item {
         MwTextArea {
             id: coverField
             Layout.fillWidth: true
+            labelText: "Cover message"
             placeholder: "Hello, I'd love to help with this job because…"
         }
     }

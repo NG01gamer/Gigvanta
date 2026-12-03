@@ -3,7 +3,12 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-Card {
+// Job filters as a plain column on the page background: no outer card.
+// Sections (search, category, where, job, pay) are separated by hairlines
+// and introduced by small semibold labels. Categories are a vertical list
+// of text options with radio semantics; the current one gets accent text
+// and a 2px accent bar at the left edge, like the sidebar.
+Item {
     id: root
 
     property var jobsModel: null
@@ -23,6 +28,7 @@ Card {
     readonly property var _payNames: ["Any pay", "Hourly rate", "Fixed price"]
 
     readonly property string _payType: jobsModel ? jobsModel.paymentType : ""
+    readonly property string _category: jobsModel ? jobsModel.category : ""
     // Hourly rates and fixed prices aren't comparable, so each has its own range.
     readonly property int _payMax:  _payType === "fixed" ? 6000 : 600
     readonly property int _payStep: _payType === "fixed" ? 250 : 50
@@ -43,17 +49,105 @@ Card {
         jobsModel.minPayment = 0;
     }
 
-    implicitWidth: 320
-    implicitHeight: col.implicitHeight + Theme.spacingLG * 2
+    function _setCategory(name) {
+        if (root.jobsModel) root.jobsModel.category = name;
+    }
+
+    implicitWidth: 248
+    implicitHeight: col.implicitHeight
+
+    // Small semibold label that opens a filter section.
+    component SectionLabel: Text {
+        textFormat: Text.PlainText
+        color: Theme.text
+        font.pixelSize: Theme.fontSM
+        font.weight: Font.DemiBold
+        font.family: Theme.fontFamily
+    }
+
+    // One category option: text row, accent bar + accent text when current.
+    component CategoryOption: Item {
+        id: opt
+        property string label: ""
+        property string value: ""
+        readonly property bool current: root._category === value
+
+        Layout.fillWidth: true
+        implicitHeight: 30
+        activeFocusOnTab: true
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: label
+        Accessible.checked: current
+        Keys.onReturnPressed: root._setCategory(value)
+        Keys.onEnterPressed: root._setCategory(value)
+        Keys.onSpacePressed: root._setCategory(value)
+
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.surfaceAlt
+            visible: optMouse.containsMouse && !opt.current
+        }
+        Rectangle {
+            width: 2
+            height: parent.height
+            color: Theme.accent
+            visible: opt.current
+        }
+        Text {
+            textFormat: Text.PlainText
+            anchors.left: parent.left
+            anchors.leftMargin: Theme.spacingMD
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: opt.label
+            color: opt.current ? Theme.accentText : Theme.text
+            font.pixelSize: Theme.fontMD
+            font.weight: opt.current ? Font.Medium : Font.Normal
+            font.family: Theme.fontFamily
+            elide: Text.ElideRight
+        }
+        FocusRing { target: opt; radius: Theme.radiusSM }
+        MouseArea {
+            id: optMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root._setCategory(opt.value)
+        }
+    }
 
     ColumnLayout {
         id: col
-        anchors.fill: parent
-        spacing: Theme.spacingMD
+        width: parent.width
+        spacing: 0
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Theme.controlHeightCompact
+            spacing: Theme.spacingSM
+
+            Text {
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                text: "Filters"
+                color: Theme.text
+                font.family: Theme.headingFamily
+                font.pixelSize: Theme.fontLG
+                font.weight: Font.DemiBold
+                font.letterSpacing: Theme.tracking(Theme.fontLG)
+            }
+            TextButton {
+                text: "Reset filters"
+                fontSize: Theme.fontSM
+                visible: root._anyFilter
+                onClicked: root.clearAll()
+            }
+        }
 
         SearchField {
             id: search
             Layout.fillWidth: true
+            Layout.topMargin: Theme.spacingSM
             placeholder: "Search jobs…"
             text: root.jobsModel ? root.jobsModel.searchTerm : ""
             onTextChanged: {
@@ -65,40 +159,32 @@ Card {
             }
         }
 
-        Text {
-            textFormat: Text.PlainText
+        Divider { Layout.topMargin: Theme.spacingLG }
+
+        SectionLabel {
             text: "Category"
-            color: Theme.textMuted
-            font.pixelSize: Theme.fontSM
-            font.family: Theme.fontFamily
+            Layout.topMargin: Theme.spacingLG
+            Layout.bottomMargin: Theme.spacingXS
         }
 
-        Flow {
-            Layout.fillWidth: true
-            spacing: Theme.spacingXS
-
-            Repeater {
-                model: App ? App.categories : null
-                delegate: Tag {
-                    required property var model
-                    required property int index
-                    text: model.name !== undefined ? model.name : (model.key !== undefined ? model.key : "")
-                    interactive: true
-                    property string _key: model.name !== undefined ? model.name : text
-                    selected: !!root.jobsModel && _key !== "" && root.jobsModel.category === _key
-
-                    onClicked: {
-                        if (!root.jobsModel) return;
-                        root.jobsModel.category = (root.jobsModel.category === _key) ? "" : _key;
-                    }
-                }
+        CategoryOption { label: "All categories"; value: "" }
+        Repeater {
+            model: App ? App.categories : null
+            delegate: CategoryOption {
+                required property var model
+                label: model.name !== undefined ? model.name : ""
+                value: label
             }
         }
+
+        Divider { Layout.topMargin: Theme.spacingLG }
 
         MwComboBox {
             id: locationBox
             Layout.fillWidth: true
+            Layout.topMargin: Theme.spacingLG
             labelText: "Location"
+            fill: Theme.surface
             model: root._locations
             currentIndex: {
                 if (!root.jobsModel || !root.jobsModel.location) return 0;
@@ -112,13 +198,14 @@ Card {
 
         RowLayout {
             Layout.fillWidth: true
+            Layout.topMargin: Theme.spacingMD
             spacing: Theme.spacingSM
 
             Text {
                 textFormat: Text.PlainText
                 text: "Remote only"
                 color: Theme.text
-                font.pixelSize: Theme.fontSM
+                font.pixelSize: Theme.fontMD
                 font.family: Theme.fontFamily
                 Layout.fillWidth: true
             }
@@ -126,16 +213,21 @@ Card {
             MwSwitch {
                 id: remoteSwitch
                 checked: root.jobsModel ? root.jobsModel.remoteOnly : false
+                Accessible.name: "Remote only"
                 onToggled: {
                     if (root.jobsModel) root.jobsModel.remoteOnly = checked;
                 }
             }
         }
 
+        Divider { Layout.topMargin: Theme.spacingLG }
+
         MwComboBox {
             id: durationBox
             Layout.fillWidth: true
+            Layout.topMargin: Theme.spacingLG
             labelText: "Duration"
+            fill: Theme.surface
             model: root._durationNames
             currentIndex: Math.max(0, root._durationKeys.indexOf(root.jobsModel ? root.jobsModel.durationKind : ""))
             onActivated: function(idx) {
@@ -146,7 +238,9 @@ Card {
         MwComboBox {
             id: experienceBox
             Layout.fillWidth: true
-            labelText: "Experience level"
+            Layout.topMargin: Theme.spacingMD
+            labelText: "Experience"
+            fill: Theme.surface
             model: root._experienceNames
             currentIndex: Math.max(0, root._experienceKeys.indexOf(root.jobsModel ? root.jobsModel.experienceLevel : ""))
             onActivated: function(idx) {
@@ -154,10 +248,14 @@ Card {
             }
         }
 
+        Divider { Layout.topMargin: Theme.spacingLG }
+
         MwComboBox {
             id: payTypeBox
             Layout.fillWidth: true
+            Layout.topMargin: Theme.spacingLG
             labelText: "Pay"
+            fill: Theme.surface
             model: root._payNames
             currentIndex: Math.max(0, root._payKeys.indexOf(root._payType))
             onActivated: function(idx) {
@@ -171,17 +269,29 @@ Card {
         // Minimum pay, only once a pay type is chosen (that's when the model applies it).
         ColumnLayout {
             Layout.fillWidth: true
+            Layout.topMargin: Theme.spacingMD
             spacing: Theme.spacingXS
             visible: root._payType !== ""
 
-            Text {
-                textFormat: Text.PlainText
+            RowLayout {
                 Layout.fillWidth: true
-                text: (root._payType === "fixed" ? "Minimum price: " : "Minimum hourly rate: ")
-                      + Math.round(payment.value) + (root._payType === "fixed" ? " Kč" : " Kč/h")
-                color: Theme.text
-                font.pixelSize: Theme.fontSM
-                font.family: Theme.fontFamily
+                spacing: Theme.spacingSM
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    text: root._payType === "fixed" ? "Minimum price" : "Minimum hourly rate"
+                    color: Theme.text
+                    font.pixelSize: Theme.fontSM
+                    font.weight: Font.Medium
+                    font.family: Theme.fontFamily
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    text: Math.round(payment.value) + (root._payType === "fixed" ? " Kč" : " Kč/h")
+                    color: Theme.textMuted
+                    font.pixelSize: Theme.fontSM
+                    font.family: Theme.fontFamily
+                }
             }
 
             Slider {
@@ -191,19 +301,40 @@ Card {
                 to: root._payMax
                 stepSize: root._payStep
                 value: root.jobsModel ? root.jobsModel.minPayment : 0
+                Accessible.name: root._payType === "fixed" ? "Minimum price" : "Minimum hourly rate"
                 onMoved: {
                     if (root.jobsModel && root.jobsModel.minPayment !== value)
                         root.jobsModel.minPayment = value;
                 }
+
+                background: Rectangle {
+                    x: payment.leftPadding
+                    y: payment.topPadding + payment.availableHeight / 2 - height / 2
+                    width: payment.availableWidth
+                    height: 4
+                    radius: 2
+                    color: Theme.border
+                    Rectangle {
+                        width: payment.visualPosition * parent.width
+                        height: parent.height
+                        radius: 2
+                        color: Theme.accent
+                    }
+                }
+                handle: Rectangle {
+                    x: payment.leftPadding + payment.visualPosition * (payment.availableWidth - width)
+                    y: payment.topPadding + payment.availableHeight / 2 - height / 2
+                    implicitWidth: 16
+                    implicitHeight: 16
+                    radius: 8
+                    color: "white"
+                    border.width: payment.activeFocus ? Theme.focusRing : 1
+                    border.color: payment.activeFocus ? Theme.accent : Theme.borderStrong
+                }
             }
         }
 
-        SecondaryButton {
-            Layout.fillWidth: true
-            text: "Clear filters"
-            visible: root._anyFilter
-            onClicked: root.clearAll()
-        }
+        Item { Layout.preferredHeight: Theme.spacingXL }
     }
 
     Connections {
@@ -216,7 +347,7 @@ Card {
             if (search.text !== root.jobsModel.searchTerm)
                 search.text = root.jobsModel.searchTerm;
             // Picking an item replaces the combos' bindings, so resync by hand
-            // (e.g. after "Clear filters" or a category chosen on Home).
+            // (e.g. after "Reset filters" or a category chosen on Home).
             var loc = root._locations.indexOf(root.jobsModel.location);
             locationBox.currentIndex = loc >= 0 ? loc : 0;
             durationBox.currentIndex = Math.max(0, root._durationKeys.indexOf(root.jobsModel.durationKind));
