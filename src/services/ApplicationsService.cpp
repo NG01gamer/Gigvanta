@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QVector>
 
 #include <QSqlQuery>
 #include <QSqlError>
@@ -328,7 +329,7 @@ QVariantList ApplicationsService::upcomingJobs() const
         "SELECT a.id, a.job_id, j.title, a.status, j.payment_type, j.payment, "
         "       CASE WHEN a.worker_id = :me THEN j.employer_id ELSE a.worker_id END AS other_id, "
         "       ou.full_name, COALESCE(op.private_profile, 0), "
-        "       (j.description LIKE '(Demo)%') "
+        "       (j.description LIKE '(Demo)%'), COALESCE(ou.avatar_color, '') "
         "FROM applications a "
         "JOIN jobs j ON j.id = a.job_id "
         "JOIN users ou ON ou.id = CASE WHEN a.worker_id = :me THEN j.employer_id ELSE a.worker_id END "
@@ -354,6 +355,8 @@ QVariantList ApplicationsService::upcomingJobs() const
             { QStringLiteral("otherUserId"),    q.value(6).toInt() },
             { QStringLiteral("otherName"),      q.value(8).toInt() != 0 ? SafetyService::maskedName(name) : name },
             { QStringLiteral("isDemo"),         q.value(9).toInt() != 0 },
+            { QStringLiteral("otherAvatarColor"), q.value(10).toString() },
+            { QStringLiteral("paymentType"),    q.value(4).toString() },
         });
     }
     return out;
@@ -393,6 +396,45 @@ QVariantMap ApplicationsService::earningsSummary() const
     out.insert(QStringLiteral("thisMonthDisplay"), fmt::money(month));
     out.insert(QStringLiteral("completedCount"), count);
     out.insert(QStringLiteral("currency"), QStringLiteral("CZK"));
+    return out;
+}
+
+QVariantList ApplicationsService::earningsByMonth(int months) const
+{
+    QVariantList out;
+    if (!m_session || !m_session->loggedIn()) return out;
+    months = qBound(1, months, 24);
+    const bool worker = m_session->currentUserRole() == QLatin1String("worker");
+    const QDate today = QDate::currentDate();
+    const QDate first = QDate(today.year(), today.month(), 1).addMonths(-(months - 1));
+    QVector<double> sums(months, 0.0);
+    auto q = Database::prepared(QStringLiteral(
+        "SELECT t.amount, t.completed_at "
+        "FROM transactions t "
+        "JOIN applications a ON a.id = t.application_id "
+        "JOIN jobs j ON j.id = a.job_id "
+        "WHERE %1 = :me AND t.completed_at >= :from")
+        .arg(worker ? QStringLiteral("a.worker_id") : QStringLiteral("j.employer_id")));
+    q.bindValue(QStringLiteral(":me"), m_session->currentUserId());
+    q.bindValue(QStringLiteral(":from"), QDateTime(first, QTime(0, 0)).toSecsSinceEpoch());
+    if (q.exec()) {
+        while (q.next()) {
+            const QDate d = QDateTime::fromSecsSinceEpoch(q.value(1).toLongLong()).date();
+            const int idx = (d.year() - first.year()) * 12 + (d.month() - first.month());
+            if (idx >= 0 && idx < months) sums[idx] += q.value(0).toDouble();
+        }
+    } else {
+        qWarning("ApplicationsService::earningsByMonth: %s", qUtf8Printable(q.lastError().text()));
+    }
+    static const char* const kMonths[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    for (int i = 0; i < months; ++i) {
+        const QDate m = first.addMonths(i);
+        out.append(QVariantMap{
+            { QStringLiteral("label"),  QString::fromLatin1(kMonths[m.month() - 1]) },
+            { QStringLiteral("amount"), sums.at(i) },
+        });
+    }
     return out;
 }
 

@@ -43,13 +43,17 @@ public:
     // markCompleted never records a second transaction.
 
     // The current user's accepted / in-progress applications, as worker or
-    // employer: [{ id, jobId, jobTitle, otherUserId, otherName, status,
-    // paymentDisplay }], in-progress first.
+    // employer: [{ id, jobId, jobTitle, otherUserId, otherName,
+    // otherAvatarColor, status, paymentDisplay, paymentType, isDemo }],
+    // in-progress first.
     Q_INVOKABLE QVariantList upcomingJobs() const;
     // From transactions, amounts in CZK. Worker: { total, totalDisplay,
     // thisMonth, thisMonthDisplay, completedCount, currency }; employer: the
     // same with spent / spentDisplay instead of total / totalDisplay.
     Q_INVOKABLE QVariantMap earningsSummary() const;
+    // The same transactions per calendar month, oldest first, ending with
+    // the current month: [{ label ("Jul"), amount }], `months` entries.
+    Q_INVOKABLE QVariantList earningsByMonth(int months = 6) const;
 
 signals:
     void applicationsChanged();

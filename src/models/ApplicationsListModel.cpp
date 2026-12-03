@@ -49,7 +49,9 @@ QHash<int, QByteArray> ApplicationsListModel::roleNames() const
         { PaymentRole,          "payment" },
         { PaymentDisplayRole,   "paymentDisplay" },
         { PaymentTypeRole,      "paymentType" },
-        { IsDemoRole,           "isDemo" }
+        { IsDemoRole,           "isDemo" },
+        { WorkerAvatarColorRole,   "workerAvatarColor" },
+        { EmployerAvatarColorRole, "employerAvatarColor" }
     };
 }
 
@@ -82,6 +84,8 @@ QVariant ApplicationsListModel::data(const QModelIndex& index, int role) const
     case PaymentDisplayRole:   return mw::fmt::payment(a.paymentType, a.payment);
     case PaymentTypeRole:      return a.paymentType;
     case IsDemoRole:           return a.isDemo;
+    case WorkerAvatarColorRole:   return a.workerAvatarColor;
+    case EmployerAvatarColorRole: return a.employerAvatarColor;
     default:                   return {};
     }
 }
@@ -124,6 +128,8 @@ QVariantMap ApplicationsListModel::get(int row) const
     m.insert(QStringLiteral("paymentDisplay"),   mw::fmt::payment(a.paymentType, a.payment));
     m.insert(QStringLiteral("paymentType"),      a.paymentType);
     m.insert(QStringLiteral("isDemo"),           a.isDemo);
+    m.insert(QStringLiteral("workerAvatarColor"),   a.workerAvatarColor);
+    m.insert(QStringLiteral("employerAvatarColor"), a.employerAvatarColor);
     return m;
 }
 
@@ -142,7 +148,8 @@ void ApplicationsListModel::refresh()
         "       j.title, j.payment, j.payment_type, j.employer_id, "
         "       eu.full_name AS employer_name, wu.full_name AS worker_name, "
         "       COALESCE(wp.private_profile, 0) AS worker_private, "
-        "       (j.description LIKE '(Demo)%') AS is_demo "
+        "       (j.description LIKE '(Demo)%') AS is_demo, "
+        "       COALESCE(wu.avatar_color, ''), COALESCE(eu.avatar_color, '') "
         "FROM applications a "
         "JOIN jobs j ON j.id = a.job_id "
         "JOIN users wu ON wu.id = a.worker_id "
@@ -210,6 +217,8 @@ void ApplicationsListModel::refresh()
         if (m_mode != Mine && q.value(13).toInt() != 0)
             a.workerName = SafetyService::maskedName(a.workerName);
         a.isDemo       = q.value(14).toInt() != 0;
+        a.workerAvatarColor   = q.value(15).toString();
+        a.employerAvatarColor = q.value(16).toString();
         m_rows.push_back(std::move(a));
     }
 

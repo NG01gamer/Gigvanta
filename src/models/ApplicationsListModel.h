@@ -48,7 +48,9 @@ public:
         PaymentRole,
         PaymentDisplayRole,
         PaymentTypeRole,
-        IsDemoRole
+        IsDemoRole,
+        WorkerAvatarColorRole,
+        EmployerAvatarColorRole
     };
 
     explicit ApplicationsListModel(Mode mode,

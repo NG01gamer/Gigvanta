@@ -13,6 +13,7 @@
 #include <QtTest>
 
 #include "core/AppContext.h"
+#include "models/ApplicationsListModel.h"
 #include "models/ReviewsListModel.h"
 #include "database/Database.h"
 #include "database/Migrations.h"
@@ -1097,6 +1098,54 @@ private slots:
         QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key = 'sync_backfill_v6'")), 1);
 
         QVERIFY(Database::instance().open(mainDb));
+    }
+
+    void homeAvatarColorsAndMonthlyEarnings()
+    {
+        // Home shows people in their stored avatar colour and earnings per month.
+        const auto storedColor = [this](const QString& email) {
+            QSqlQuery q = Database::prepared(QStringLiteral("SELECT avatar_color FROM users WHERE email=:e"));
+            q.bindValue(QStringLiteral(":e"), email);
+            return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+        };
+        loginAs("employer1");
+        const int workerId = userId("worker1@demo.cz");
+        app->receivedApps()->refresh();
+        bool sawWorker = false;
+        for (int i = 0; i < app->receivedApps()->rowCount(); ++i) {
+            const QVariantMap m = app->receivedApps()->get(i);
+            QVERIFY(m.contains("workerAvatarColor") && m.contains("employerAvatarColor"));
+            const QModelIndex idx = app->receivedApps()->index(i);
+            QCOMPARE(app->receivedApps()->data(idx, ApplicationsListModel::WorkerAvatarColorRole).toString(),
+                     m.value("workerAvatarColor").toString());
+            if (m.value("workerId").toInt() == workerId) {
+                sawWorker = true;
+                QVERIFY(!m.value("workerAvatarColor").toString().isEmpty());
+                QCOMPARE(m.value("workerAvatarColor").toString(), storedColor("worker1@demo.cz"));
+                QCOMPARE(m.value("employerAvatarColor").toString(), storedColor("employer1@demo.cz"));
+            }
+        }
+        QVERIFY(sawWorker);
+        QVERIFY(app->receivedApps()->roleNames().values().contains("workerAvatarColor"));
+
+        for (const QVariant& v : app->applications()->upcomingJobs()) {
+            const QVariantMap m = v.toMap();
+            QVERIFY(!m.value("otherAvatarColor").toString().isEmpty());
+            QVERIFY(m.contains("paymentType"));
+        }
+
+        const QVariantList months = app->applications()->earningsByMonth(6);
+        QCOMPARE(months.size(), 6);
+        double sum = 0;
+        for (const QVariant& v : months) {
+            QVERIFY(!v.toMap().value("label").toString().isEmpty());
+            sum += v.toMap().value("amount").toDouble();
+        }
+        // Seeded transactions are all recent, so the last month holds this month's total.
+        QCOMPARE(months.last().toMap().value("amount").toDouble(),
+                 app->applications()->earningsSummary().value("thisMonth").toDouble());
+        QVERIFY(sum > 0);
+        QCOMPARE(app->applications()->earningsByMonth(0).size(), 1);
     }
 };
 
