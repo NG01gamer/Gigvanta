@@ -20,6 +20,9 @@ class Session : public QObject
     Q_PROPERTY(QString currentUserName   READ currentUserName   NOTIFY changed)
     Q_PROPERTY(QString currentUserRole   READ currentUserRole   NOTIFY changed)
     Q_PROPERTY(QString currentUserEmail  READ currentUserEmail  NOTIFY changed)
+    // The signed-in user's stored avatar colour, so their avatar matches
+    // what other people see on posts and their profile.
+    Q_PROPERTY(QString currentUserAvatarColor READ currentUserAvatarColor NOTIFY changed)
 
 public:
     explicit Session(QObject* parent = nullptr);
@@ -32,6 +35,7 @@ public:
     QString currentUserName() const  { return m_name; }
     QString currentUserEmail() const { return m_email; }
     QString currentUserRole() const  { return m_role; }
+    QString currentUserAvatarColor() const;
 
 signals:
     void changed();

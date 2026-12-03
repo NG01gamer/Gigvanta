@@ -65,7 +65,7 @@ Item {
                     Avatar {
                         name: App.session.currentUserName
                         size: 72
-                        color: Theme.accent
+                        color: App.session.currentUserAvatarColor || Theme.accent
                     }
 
                     ColumnLayout {

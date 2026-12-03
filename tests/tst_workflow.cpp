@@ -931,6 +931,34 @@ private slots:
         app->jobs()->deleteJob(real);
     }
 
+    void employerAvatarColourTravelsWithJobs()
+    {
+        // Job cards and details use the employer's stored colour, the same one
+        // Community posts and the public profile show.
+        loginAs("worker1");
+        const int dog = jobIdByTitle(QString::fromUtf8("Dog walking in Letná park"));
+        QSqlQuery q(QStringLiteral("SELECT u.avatar_color FROM jobs j JOIN users u ON u.id = j.employer_id "
+                                   "WHERE j.id = %1").arg(dog), Database::db());
+        QVERIFY(q.next());
+        const QString colour = q.value(0).toString();
+        QVERIFY(!colour.isEmpty());
+        QCOMPARE(app->jobs()->jobById(dog).value("employerAvatarColor").toString(), colour);
+        app->allJobs()->refresh();
+        bool seen = false;
+        for (int i = 0; i < app->allJobs()->rowCount(); ++i) {
+            const QVariantMap j = app->allJobs()->get(i);
+            if (j.value("id").toInt() == dog) {
+                seen = true;
+                QCOMPARE(j.value("employerAvatarColor").toString(), colour);
+            }
+        }
+        QVERIFY(seen);
+        QSqlQuery me(QStringLiteral("SELECT avatar_color FROM users WHERE id = %1")
+                         .arg(app->session()->currentUserId()), Database::db());
+        QVERIFY(me.next());
+        QCOMPARE(app->session()->currentUserAvatarColor(), me.value(0).toString());
+    }
+
     void refreshAllAnnouncesNewData()
     {
         // A sync refreshes the models without the per-service signals; pages

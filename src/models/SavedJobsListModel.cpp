@@ -54,6 +54,7 @@ QHash<int, QByteArray> SavedJobsListModel::roleNames() const
         { DescriptionRole,      "description" },
         { EmployerIdRole,       "employerId" },
         { EmployerNameRole,     "employerName" },
+        { EmployerAvatarColorRole, "employerAvatarColor" },
         { CategoryRole,         "category" },
         { LocationRole,         "location" },
         { PaymentTypeRole,      "paymentType" },
@@ -81,6 +82,7 @@ QVariant SavedJobsListModel::roleValue(const Job& r, int role) const
     case DescriptionRole:       return r.description;
     case EmployerIdRole:        return r.employerId;
     case EmployerNameRole:      return r.employerName;
+    case EmployerAvatarColorRole: return r.employerAvatarColor;
     case CategoryRole:          return r.category;
     case LocationRole:          return r.location;
     case PaymentTypeRole:       return r.paymentType;
@@ -138,7 +140,7 @@ void SavedJobsListModel::refresh()
         "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
         "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
         "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
-        "       u.full_name AS employer_name, "
+        "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
         "       COALESCE((SELECT AVG(rating) FROM reviews WHERE target_id=j.employer_id),0) AS rating "
         "FROM saved_jobs sj "
         "JOIN jobs  j ON j.id=sj.job_id "
@@ -171,6 +173,7 @@ void SavedJobsListModel::refresh()
         r.status         = q.value(QStringLiteral("status")).toString();
         r.createdAt      = q.value(QStringLiteral("created_at")).toLongLong();
         r.employerName   = q.value(QStringLiteral("employer_name")).toString();
+        r.employerAvatarColor = q.value(QStringLiteral("employer_avatar_color")).toString();
         r.employerRating = q.value(QStringLiteral("rating")).toDouble();
         r.savedByMe      = true;
         r.minAge         = q.value(QStringLiteral("min_age")).toInt();

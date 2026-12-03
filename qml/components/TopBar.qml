@@ -153,7 +153,7 @@ Rectangle {
                 anchors.centerIn: parent
                 size: 36
                 name: (App && App.session) ? App.session.currentUserName : ""
-                color: Theme.accent
+                color: (App && App.session && App.session.currentUserAvatarColor) || Theme.accent
             }
 
             HoverHandler {

@@ -194,6 +194,7 @@ Item {
                             spacing: Theme.spacingSM
                             Avatar {
                                 name: root.job.employerName ? root.job.employerName : "?"
+                                color: root.job.employerAvatarColor || Theme.accent
                                 size: 40
                                 MouseArea {
                                     anchors.fill: parent

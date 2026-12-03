@@ -40,7 +40,7 @@ Item {
 
                     RowLayout {
                         spacing: Theme.spacingMD
-                        Avatar { name: App.session.currentUserName; size: 36 }
+                        Avatar { name: App.session.currentUserName; color: App.session.currentUserAvatarColor || Theme.accent; size: 36 }
                         Text {
                             textFormat: Text.PlainText
                             text: "Share with the MicroWork community"

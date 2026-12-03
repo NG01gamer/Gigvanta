@@ -1,5 +1,9 @@
 #include "core/Session.h"
 
+#include "database/Database.h"
+
+#include <QSqlQuery>
+
 namespace mw {
 
 Session::Session(QObject* parent)
@@ -23,6 +27,14 @@ void Session::clear()
     m_email.clear();
     m_role.clear();
     emit changed();
+}
+
+QString Session::currentUserAvatarColor() const
+{
+    if (m_id <= 0) return QString();
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT avatar_color FROM users WHERE id = :id"));
+    q.bindValue(QStringLiteral(":id"), m_id);
+    return q.exec() && q.next() ? q.value(0).toString() : QString();
 }
 
 } // namespace mw

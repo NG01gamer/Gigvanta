@@ -175,7 +175,7 @@ Card {
 
                     Avatar {
                         name: jobData && jobData.employerName ? jobData.employerName : ""
-                        color: Theme.accent
+                        color: jobData && jobData.employerAvatarColor ? jobData.employerAvatarColor : Theme.accent
                         size: 32
                     }
                     ColumnLayout {

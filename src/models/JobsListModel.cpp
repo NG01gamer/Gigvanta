@@ -63,6 +63,7 @@ QHash<int, QByteArray> JobsListModel::roleNames() const
         { ExperienceLevelRole,   "experienceLevel" },
         { StatusRole,            "status" },
         { IsDemoRole,            "isDemo" },
+        { EmployerAvatarColorRole, "employerAvatarColor" },
     };
 }
 
@@ -93,6 +94,7 @@ QVariant JobsListModel::roleValue(const Job& r, int role) const
     case DurationKindRole:      return r.durationKind;
     case ExperienceLevelRole:   return r.experienceLevel;
     case StatusRole:            return r.status;
+    case EmployerAvatarColorRole: return r.employerAvatarColor;
     case IsDemoRole:            return r.description.startsWith(QLatin1String("(Demo)"));
     default:                    return {};
     }
@@ -207,7 +209,7 @@ void JobsListModel::refresh()
         q = Database::prepared(QStringLiteral(
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
-            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, "
+            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
             "       COALESCE((SELECT AVG(rating) FROM reviews WHERE target_id=j.employer_id),0) AS rating, "
             "       0 AS saved "
             "FROM jobs j JOIN users u ON u.id=j.employer_id "
@@ -218,7 +220,7 @@ void JobsListModel::refresh()
         q = Database::prepared(QStringLiteral(
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
-            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, "
+            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
             "       COALESCE((SELECT AVG(rating) FROM reviews WHERE target_id=j.employer_id),0) AS rating, "
             "       (CASE WHEN EXISTS(SELECT 1 FROM saved_jobs sj "
             "                         WHERE sj.user_id=:me AND sj.job_id=j.id) THEN 1 ELSE 0 END) AS saved "
@@ -240,7 +242,7 @@ void JobsListModel::refresh()
         q = Database::prepared(QStringLiteral(
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
-            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, "
+            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
             "       COALESCE((SELECT AVG(rating) FROM reviews WHERE target_id=j.employer_id),0) AS rating, "
             "       (CASE WHEN EXISTS(SELECT 1 FROM saved_jobs sj "
             "                         WHERE sj.user_id=:me AND sj.job_id=j.id) THEN 1 ELSE 0 END) AS saved "
@@ -291,6 +293,7 @@ void JobsListModel::refresh()
         r.status         = q.value(QStringLiteral("status")).toString();
         r.createdAt      = q.value(QStringLiteral("created_at")).toLongLong();
         r.employerName   = q.value(QStringLiteral("employer_name")).toString();
+        r.employerAvatarColor = q.value(QStringLiteral("employer_avatar_color")).toString();
         r.employerRating = q.value(QStringLiteral("rating")).toDouble();
         r.savedByMe      = q.value(QStringLiteral("saved")).toInt() != 0;
         r.minAge         = q.value(QStringLiteral("min_age")).toInt();

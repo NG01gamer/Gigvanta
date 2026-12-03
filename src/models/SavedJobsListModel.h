@@ -29,6 +29,7 @@ public:
         DescriptionRole,
         EmployerIdRole,
         EmployerNameRole,
+        EmployerAvatarColorRole,
         CategoryRole,
         LocationRole,
         PaymentTypeRole,

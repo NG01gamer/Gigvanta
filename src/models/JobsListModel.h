@@ -64,6 +64,7 @@ public:
         ExperienceLevelRole,
         StatusRole,
         IsDemoRole,     // seeded demonstration listing ("(Demo) " description)
+        EmployerAvatarColorRole,
     };
 
     explicit JobsListModel(Mode mode, Session* session, JobsService* svc,

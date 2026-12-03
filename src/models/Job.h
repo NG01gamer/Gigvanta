@@ -28,6 +28,7 @@ struct Job
 
     // Joined / computed:
     QString     employerName;
+    QString     employerAvatarColor;
     double      employerRating = 0.0;
     bool        savedByMe      = false;
 };
