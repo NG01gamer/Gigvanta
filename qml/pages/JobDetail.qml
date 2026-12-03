@@ -184,6 +184,7 @@ Item {
                             Layout.fillWidth: true
                             text: root.job.title ? root.job.title : ""
                             font.pixelSize: Theme.fontHero
+                            font.family: Theme.headingFamily
                             font.bold: true
                             color: Theme.text
                             wrapMode: Text.WordWrap
@@ -445,6 +446,7 @@ Item {
                             }
                             color: Theme.text
                             font.pixelSize: Theme.fontXXL
+                            font.family: Theme.headingFamily
                             font.bold: true
                         }
                         Text {

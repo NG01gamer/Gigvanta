@@ -1,7 +1,7 @@
 #include "models/ApplicationsListModel.h"
 
 #include "core/Session.h"
-#include "db/Database.h"
+#include "database/Database.h"
 #include "services/SafetyService.h"
 #include "services/ApplicationsService.h"
 #include "utils/Formatting.h"

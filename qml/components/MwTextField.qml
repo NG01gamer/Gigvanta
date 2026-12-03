@@ -35,7 +35,7 @@ Item {
             text: root.labelText
             color: Theme.textMuted
             font.pixelSize: Theme.fontSM
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             Layout.fillWidth: true
         }
 
@@ -66,7 +66,7 @@ Item {
                     text: root.iconText
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontMD
-                    font.family: Qt.application.font.family
+                    font.family: Theme.fontFamily
                     Layout.preferredWidth: 18
                     horizontalAlignment: Text.AlignHCenter
                 }
@@ -79,7 +79,7 @@ Item {
                     placeholderTextColor: Theme.textMuted
                     color: Theme.text
                     font.pixelSize: Theme.fontMD
-                    font.family: Qt.application.font.family
+                    font.family: Theme.fontFamily
                     echoMode: root.password ? TextInput.Password : TextInput.Normal
                     selectByMouse: true
                     verticalAlignment: TextInput.AlignVCenter
@@ -96,7 +96,7 @@ Item {
             text: root.errorText
             color: Theme.danger
             font.pixelSize: Theme.fontXS
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
         }

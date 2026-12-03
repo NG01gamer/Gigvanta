@@ -1,7 +1,7 @@
 #include "models/NotificationsListModel.h"
 
 #include "core/Session.h"
-#include "db/Database.h"
+#include "database/Database.h"
 #include "services/NotificationsService.h"
 #include "utils/Formatting.h"
 

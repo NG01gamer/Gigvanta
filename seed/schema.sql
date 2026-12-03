@@ -1,6 +1,6 @@
 -- MicroWork canonical schema (v1).
 -- Keep this file EXACTLY in sync with the embedded raw string literal
--- `kSchemaV1` in src/db/Migrations.cpp. This file is the reference copy that
+-- `kSchemaV1` in src/database/Migrations.cpp. This file is the reference copy that
 -- lives in the repository for human eyes; the C++ migrator embeds the same
 -- SQL so the shipped binary is self-contained.
 

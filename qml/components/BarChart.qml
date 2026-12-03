@@ -49,7 +49,7 @@ Item {
                     text: Math.round(barItem._value)
                     color: Theme.text
                     font.pixelSize: Theme.fontXS
-                    font.family: Qt.application.font.family
+                    font.family: Theme.fontFamily
                     visible: hover.hovered
                 }
 
@@ -97,7 +97,7 @@ Item {
                     text: root.labels[index] !== undefined ? root.labels[index] : ""
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontXS
-                    font.family: Qt.application.font.family
+                    font.family: Theme.fontFamily
                     elide: Text.ElideRight
                 }
             }

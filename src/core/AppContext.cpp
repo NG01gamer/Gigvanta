@@ -2,8 +2,8 @@
 
 #include "core/Session.h"
 #include "core/Settings.h"
-#include "db/Database.h"
-#include "db/Migrations.h"
+#include "database/Database.h"
+#include "database/Migrations.h"
 
 #include "services/AuthService.h"
 #include "services/JobsService.h"

@@ -1,7 +1,7 @@
 #include "services/SafetyService.h"
 
 #include "core/Session.h"
-#include "db/Database.h"
+#include "database/Database.h"
 
 #include <QDate>
 #include <QSqlError>

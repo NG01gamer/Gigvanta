@@ -1,6 +1,6 @@
 #include "online/SyncEngine.h"
 
-#include "db/Database.h"
+#include "database/Database.h"
 #include "online/SupabaseClient.h"
 
 #include <QJsonArray>

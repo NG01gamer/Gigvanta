@@ -53,7 +53,7 @@ file(GLOB_RECURSE MW_QML_FILES
 
 # Qt 6.5+ auto-detects pragma Singleton, but 6.4 and some generator paths need
 # the source-file property set explicitly. Safe to set on both.
-set_source_files_properties(qml/theme/Theme.qml PROPERTIES
+set_source_files_properties(qml/themes/Theme.qml PROPERTIES
     QT_QML_SINGLETON_TYPE TRUE
 )
 # Relative paths: Qt 6.8 refuses absolute paths in QML module resources.
@@ -91,6 +91,15 @@ qt_add_resources(microwork "mw_icons"
     FILES assets/icons/microwork.svg assets/icons/microwork.png
 )
 
+# Bundled OFL fonts (":/fonts/..."), registered in main.cpp before QML loads.
+# In qrc so every build (Windows, macOS, Linux) carries them; the licences too.
+qt_add_resources(microwork "mw_fonts"
+    PREFIX "/fonts"
+    BASE assets/fonts
+    FILES assets/fonts/InstrumentSans.ttf assets/fonts/BricolageGrotesque.ttf
+          assets/fonts/InstrumentSans-OFL.txt assets/fonts/BricolageGrotesque-OFL.txt
+)
+
 if(WIN32)
     # VERSIONINFO wants four plain numbers: 1,2,3,0
     string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)" _mw_ver "${MW_VERSION}")
@@ -107,7 +116,8 @@ target_include_directories(microwork PRIVATE
     ${CMAKE_SOURCE_DIR}/src/core
     ${CMAKE_SOURCE_DIR}/src/services
     ${CMAKE_SOURCE_DIR}/src/models
-    ${CMAKE_SOURCE_DIR}/src/db
+    ${CMAKE_SOURCE_DIR}/src/database
+    ${CMAKE_SOURCE_DIR}/src/controllers
     ${CMAKE_SOURCE_DIR}/src/utils
     ${CMAKE_SOURCE_DIR}/src/online
 )

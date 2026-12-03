@@ -13,7 +13,7 @@
 
 #include "core/AppContext.h"
 #include "models/ReviewsListModel.h"
-#include "db/Database.h"
+#include "database/Database.h"
 
 using namespace mw;
 

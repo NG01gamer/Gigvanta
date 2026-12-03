@@ -29,7 +29,7 @@ Item {
             text: root.text
             color: Theme.textMuted
             font.pixelSize: Theme.fontSM
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             horizontalAlignment: Text.AlignHCenter
         }
     }

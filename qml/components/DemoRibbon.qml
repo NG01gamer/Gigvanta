@@ -17,6 +17,6 @@ Rectangle {
         font.pixelSize: Theme.fontXS
         font.bold: true
         font.letterSpacing: 1
-        font.family: Qt.application.font.family
+        font.family: Theme.fontFamily
     }
 }

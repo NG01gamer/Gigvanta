@@ -43,7 +43,7 @@ Item {
             text: root.iconText
             color: Theme.text
             font.pixelSize: Theme.fontMD
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             Layout.preferredWidth: 20
             horizontalAlignment: Text.AlignHCenter
         }
@@ -53,7 +53,7 @@ Item {
             color: Theme.text
             font.pixelSize: Theme.fontMD
             font.bold: true
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
         }
     }
 

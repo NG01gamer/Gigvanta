@@ -90,6 +90,7 @@ Item {
                     text: "Create your account"
                     color: Theme.text
                     font.pixelSize: Theme.fontXL
+                    font.family: Theme.headingFamily
                     font.bold: true
                 }
             }

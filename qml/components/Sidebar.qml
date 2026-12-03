@@ -75,7 +75,7 @@ Rectangle {
                     textFormat: Text.PlainText
                     text: "MicroWork"
                     color: Theme.text
-                    font.family: Qt.application.font.family
+                    font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontLG
                     font.bold: true
                     opacity: root.collapsed ? 0 : 1
@@ -147,7 +147,7 @@ Rectangle {
                                 textFormat: Text.PlainText
                                 text: row.modelData.glyph
                                 color: row.active ? Theme.accent : Theme.text
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontLG
                                 Layout.preferredWidth: 24
                                 horizontalAlignment: Text.AlignHCenter
@@ -158,7 +158,7 @@ Rectangle {
                                 textFormat: Text.PlainText
                                 text: row.modelData.label
                                 color: row.active ? Theme.accent : Theme.text
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontMD
                                 font.bold: row.active
                                 Layout.fillWidth: true
@@ -182,7 +182,7 @@ Rectangle {
                                     anchors.centerIn: parent
                                     text: row.badgeValue > 9 ? "9+" : row.badgeValue
                                     color: "white"
-                                    font.family: Qt.application.font.family
+                                    font.family: Theme.fontFamily
                                     font.pixelSize: Theme.fontXS
                                     font.bold: true
                                 }
@@ -241,7 +241,7 @@ Rectangle {
                     anchors.centerIn: parent
                     text: root.collapsed ? "❯" : "❮"
                     color: Theme.textMuted
-                    font.family: Qt.application.font.family
+                    font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontMD
                 }
 

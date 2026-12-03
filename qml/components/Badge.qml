@@ -28,7 +28,7 @@ Rectangle {
             color: root.textColor
             font.pixelSize: Theme.fontXS
             font.bold: true
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             verticalAlignment: Text.AlignVCenter
         }
     }

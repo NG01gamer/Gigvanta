@@ -33,7 +33,7 @@ Rectangle {
             color: root.selected ? Theme.accent : Theme.textMuted
             font.bold: root.selected
             font.pixelSize: Theme.fontXS
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             verticalAlignment: Text.AlignVCenter
         }
     }

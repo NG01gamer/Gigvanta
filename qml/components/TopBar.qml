@@ -38,7 +38,7 @@ Rectangle {
             textFormat: Text.PlainText
             text: root.pageTitle
             color: Theme.text
-            font.family: Qt.application.font.family
+            font.family: Theme.headingFamily
             font.pixelSize: Theme.fontXL
             font.bold: true
             elide: Text.ElideRight
@@ -69,7 +69,7 @@ Rectangle {
                     textFormat: Text.PlainText
                     text: "⌕"
                     color: Theme.textMuted
-                    font.family: Qt.application.font.family
+                    font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontLG
                 }
 
@@ -79,7 +79,7 @@ Rectangle {
                     placeholderText: "Search jobs…"
                     color: Theme.text
                     placeholderTextColor: Theme.textMuted
-                    font.family: Qt.application.font.family
+                    font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontMD
                     selectByMouse: true
                     background: Item {}
@@ -107,7 +107,7 @@ Rectangle {
                 anchors.centerIn: parent
                 text: "◎"
                 color: Theme.text
-                font.family: Qt.application.font.family
+                font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontLG
             }
 
@@ -131,7 +131,7 @@ Rectangle {
                     anchors.centerIn: parent
                     text: root.unreadNotifications > 9 ? "9+" : root.unreadNotifications
                     color: "white"
-                    font.family: Qt.application.font.family
+                    font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontXS
                     font.bold: true
                 }
@@ -195,7 +195,7 @@ Rectangle {
                         Layout.topMargin: Theme.spacingXS
                         text: (App && App.session) ? App.session.currentUserName : ""
                         color: Theme.text
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSM
                         font.bold: true
                         elide: Text.ElideRight
@@ -207,7 +207,7 @@ Rectangle {
                         Layout.bottomMargin: Theme.spacingXS
                         text: (App && App.session) ? App.session.currentUserEmail : ""
                         color: Theme.textMuted
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontXS
                         elide: Text.ElideRight
                     }
@@ -232,7 +232,7 @@ Rectangle {
                             anchors.leftMargin: Theme.spacingSM
                             text: "Profile"
                             color: Theme.text
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontMD
                         }
                         HoverHandler { id: profileHover; cursorShape: Qt.PointingHandCursor }
@@ -253,7 +253,7 @@ Rectangle {
                             anchors.leftMargin: Theme.spacingSM
                             text: "Settings"
                             color: Theme.text
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontMD
                         }
                         HoverHandler { id: settingsHover; cursorShape: Qt.PointingHandCursor }
@@ -278,7 +278,7 @@ Rectangle {
                                 textFormat: Text.PlainText
                                 text: "Switch demo account"
                                 color: Theme.text
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontMD
                                 Layout.fillWidth: true
                             }
@@ -286,7 +286,7 @@ Rectangle {
                                 textFormat: Text.PlainText
                                 text: demoHeader.expanded ? "▾" : "▸"
                                 color: Theme.textMuted
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontSM
                             }
                         }
@@ -322,7 +322,7 @@ Rectangle {
                                     anchors.leftMargin: Theme.spacingSM
                                     text: modelData.label
                                     color: Theme.textMuted
-                                    font.family: Qt.application.font.family
+                                    font.family: Theme.fontFamily
                                     font.pixelSize: Theme.fontSM
                                 }
                                 HoverHandler { id: demoRowHover; cursorShape: Qt.PointingHandCursor }
@@ -356,7 +356,7 @@ Rectangle {
                             anchors.leftMargin: Theme.spacingSM
                             text: "Logout"
                             color: Theme.danger
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontMD
                         }
                         HoverHandler { id: logoutHover; cursorShape: Qt.PointingHandCursor }

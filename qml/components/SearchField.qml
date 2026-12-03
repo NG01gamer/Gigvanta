@@ -35,7 +35,7 @@ Item {
                 text: "⌕"
                 color: Theme.textMuted
                 font.pixelSize: Theme.fontLG
-                font.family: Qt.application.font.family
+                font.family: Theme.fontFamily
                 Layout.preferredWidth: 20
                 horizontalAlignment: Text.AlignHCenter
             }
@@ -48,7 +48,7 @@ Item {
                 placeholderTextColor: Theme.textMuted
                 color: Theme.text
                 font.pixelSize: Theme.fontMD
-                font.family: Qt.application.font.family
+                font.family: Theme.fontFamily
                 selectByMouse: true
                 verticalAlignment: TextInput.AlignVCenter
                 background: Item {}

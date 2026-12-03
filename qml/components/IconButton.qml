@@ -37,7 +37,7 @@ Item {
         text: root.glyph
         color: root.glyphColor
         font.pixelSize: Math.round(root.diameter * 0.5)
-        font.family: Qt.application.font.family
+        font.family: Theme.fontFamily
     }
 
     // Badge
@@ -60,7 +60,7 @@ Item {
             color: "white"
             font.pixelSize: Theme.fontXS
             font.bold: true
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
         }
     }
 

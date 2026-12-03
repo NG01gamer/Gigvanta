@@ -44,7 +44,11 @@ QtObject {
     readonly property int fontXXL:  28
     readonly property int fontHero: 36
 
+    // Bundled in assets/fonts and registered by main.cpp; the system font
+    // stands in if they ever fail to load.
     readonly property string fontFamily: Qt.application.font.family
+    readonly property string headingFamily: Qt.fontFamilies().indexOf("Bricolage Grotesque") >= 0
+                                            ? "Bricolage Grotesque" : fontFamily
 
     readonly property int animFast:   120
     readonly property int animMedium: 180

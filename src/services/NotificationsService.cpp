@@ -1,7 +1,7 @@
 #include "services/NotificationsService.h"
 
 #include "core/Session.h"
-#include "db/Database.h"
+#include "database/Database.h"
 
 #include <QSqlQuery>
 #include <QSqlError>

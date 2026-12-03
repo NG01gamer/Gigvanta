@@ -14,8 +14,8 @@
 
 #include "core/AppContext.h"
 #include "models/ReviewsListModel.h"
-#include "db/Database.h"
-#include "db/Migrations.h"
+#include "database/Database.h"
+#include "database/Migrations.h"
 #include "services/SeedData.h"
 
 using namespace mw;
@@ -135,6 +135,12 @@ private slots:
         // Completed demo jobs come with their (demo) earnings.
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM transactions")),
                  scalar(QStringLiteral("SELECT COUNT(*) FROM applications WHERE status='completed'")));
+        // A seeded "New message" notification opens the conversation it is about.
+        QVERIFY(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE kind='message'")) > 0);
+        QCOMPARE(scalar(QStringLiteral(
+                     "SELECT COUNT(*) FROM notifications n WHERE n.kind='message' AND NOT EXISTS ("
+                     " SELECT 1 FROM conversations c WHERE c.id = n.link_id"
+                     " AND n.user_id IN (c.user_a, c.user_b))")), 0);
     }
 
     void registrationValidatesInput()

@@ -1,7 +1,7 @@
 #include "online/OnlineService.h"
 
 #include "core/Session.h"
-#include "db/Database.h"
+#include "database/Database.h"
 #include "online/SupabaseClient.h"
 #include "online/SyncEngine.h"
 #include "utils/Formatting.h"

@@ -1,6 +1,6 @@
-#include "db/Migrations.h"
+#include "database/Migrations.h"
 
-#include "db/Database.h"
+#include "database/Database.h"
 #include "services/SeedData.h"
 
 #include <QSqlDatabase>

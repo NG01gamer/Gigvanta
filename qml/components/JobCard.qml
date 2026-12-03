@@ -120,7 +120,7 @@ Card {
             color: Theme.text
             font.pixelSize: Theme.fontLG
             font.bold: true
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             elide: Text.ElideRight
         }
 
@@ -130,7 +130,7 @@ Card {
             text: jobData && jobData.description ? jobData.description : ""
             color: Theme.textMuted
             font.pixelSize: Theme.fontSM
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             wrapMode: Text.WordWrap
             maximumLineCount: 2
             elide: Text.ElideRight
@@ -143,7 +143,7 @@ Card {
             text: root._metaLine()
             color: Theme.textMuted
             font.pixelSize: Theme.fontSM
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             wrapMode: Text.WordWrap
             maximumLineCount: 2
             elide: Text.ElideRight
@@ -190,7 +190,7 @@ Card {
                             color: Theme.text
                             font.underline: employerArea.containsMouse
                             font.pixelSize: Theme.fontMD
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                             elide: Text.ElideRight
                         }
                         Text {
@@ -202,7 +202,7 @@ Card {
                             }
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontXS
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                             elide: Text.ElideRight
                         }
                     }

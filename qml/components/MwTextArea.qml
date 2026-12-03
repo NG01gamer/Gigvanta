@@ -31,7 +31,7 @@ Item {
             text: root.labelText
             color: Theme.textMuted
             font.pixelSize: Theme.fontSM
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             Layout.fillWidth: true
         }
 
@@ -68,7 +68,7 @@ Item {
                     placeholderTextColor: Theme.textMuted
                     color: Theme.text
                     font.pixelSize: Theme.fontMD
-                    font.family: Qt.application.font.family
+                    font.family: Theme.fontFamily
                     selectByMouse: true
                     wrapMode: TextEdit.Wrap
                     background: Item {}
@@ -83,7 +83,7 @@ Item {
             text: root.errorText
             color: Theme.danger
             font.pixelSize: Theme.fontXS
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
         }

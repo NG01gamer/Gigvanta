@@ -373,7 +373,7 @@ helper `isValid(stored)` returns true for well-formed stored strings.
 
 ## 9. Theme — QML singleton
 
-`qml/theme/Theme.qml` is a `pragma Singleton` QML object exposing color + spacing + font
+`qml/themes/Theme.qml` is a `pragma Singleton` QML object exposing color + spacing + font
 properties for the whole UI. Switching theme is `Theme.dark = !Theme.dark` from any component
 (it is backed by Settings so the choice persists). Palette:
 

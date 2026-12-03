@@ -29,7 +29,7 @@ Item {
             text: root.labelText
             color: Theme.textMuted
             font.pixelSize: Theme.fontSM
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             Layout.fillWidth: true
         }
 
@@ -38,7 +38,7 @@ Item {
             Layout.fillWidth: true
             implicitHeight: 40
             font.pixelSize: Theme.fontMD
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
 
             onActivated: (idx) => root.activated(idx)
 
@@ -71,7 +71,7 @@ Item {
                 text: "▾"
                 color: Theme.textMuted
                 font.pixelSize: Theme.fontMD
-                font.family: Qt.application.font.family
+                font.family: Theme.fontFamily
             }
 
             popup: Popup {
@@ -107,7 +107,7 @@ Item {
                           : (Array.isArray(cb.model) ? modelData : (model.modelData !== undefined ? model.modelData : model))
                     color: Theme.text
                     font.pixelSize: Theme.fontMD
-                    font.family: Qt.application.font.family
+                    font.family: Theme.fontFamily
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
                     leftPadding: Theme.spacingSM

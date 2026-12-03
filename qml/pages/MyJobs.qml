@@ -146,7 +146,7 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.fontXXL
                         font.bold: true
-                        font.family: Qt.application.font.family
+                        font.family: Theme.headingFamily
                     }
                     Text {
                         textFormat: Text.PlainText
@@ -154,7 +154,7 @@ Item {
                         text: "Edit your jobs, see who applied and move each job from accepted to done."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontSM
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         wrapMode: Text.WordWrap
                     }
                 }
@@ -199,7 +199,7 @@ Item {
                             color: Theme.text
                             font.pixelSize: Theme.fontLG
                             font.bold: true
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                         }
                         Text {
                             textFormat: Text.PlainText
@@ -207,7 +207,7 @@ Item {
                             text: group.modelData.hint
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                             elide: Text.ElideRight
                         }
                     }
@@ -256,7 +256,7 @@ Item {
                                         color: titleMouse.containsMouse ? Theme.accent : Theme.text
                                         font.pixelSize: Theme.fontLG
                                         font.bold: true
-                                        font.family: Qt.application.font.family
+                                        font.family: Theme.fontFamily
                                         elide: Text.ElideRight
                                         MouseArea {
                                             id: titleMouse
@@ -288,7 +288,7 @@ Item {
                                           .filter(function(s) { return s.length > 0; }).join(" · ")
                                     color: Theme.textMuted
                                     font.pixelSize: Theme.fontSM
-                                    font.family: Qt.application.font.family
+                                    font.family: Theme.fontFamily
                                     elide: Text.ElideRight
                                 }
 
@@ -305,7 +305,7 @@ Item {
                                               : "No applicants yet"
                                         color: Theme.textMuted
                                         font.pixelSize: Theme.fontSM
-                                        font.family: Qt.application.font.family
+                                        font.family: Theme.fontFamily
                                     }
 
                                     SecondaryButton {
@@ -408,7 +408,7 @@ Item {
                                                             color: nameMouse.containsMouse ? Theme.accent : Theme.text
                                                             font.pixelSize: Theme.fontMD
                                                             font.bold: true
-                                                            font.family: Qt.application.font.family
+                                                            font.family: Theme.fontFamily
                                                             elide: Text.ElideRight
                                                             MouseArea {
                                                                 id: nameMouse
@@ -423,7 +423,7 @@ Item {
                                                             text: "Updated " + appRow.updatedAtDisplay
                                                             color: Theme.textMuted
                                                             font.pixelSize: Theme.fontXS
-                                                            font.family: Qt.application.font.family
+                                                            font.family: Theme.fontFamily
                                                         }
                                                     }
 
@@ -440,7 +440,7 @@ Item {
                                                     text: appRow.coverMessage
                                                     color: Theme.textMuted
                                                     font.pixelSize: Theme.fontSM
-                                                    font.family: Qt.application.font.family
+                                                    font.family: Theme.fontFamily
                                                     wrapMode: Text.WordWrap
                                                     maximumLineCount: 4
                                                     elide: Text.ElideRight

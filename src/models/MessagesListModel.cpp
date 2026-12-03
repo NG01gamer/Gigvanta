@@ -2,7 +2,7 @@
 
 #include "core/AppContext.h"
 #include "core/Session.h"
-#include "db/Database.h"
+#include "database/Database.h"
 #include "services/MessagingService.h"
 #include "utils/Formatting.h"
 

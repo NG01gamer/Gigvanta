@@ -37,7 +37,7 @@ Item {
             anchors.centerIn: parent
             text: root._initials(root.name)
             color: "white"
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             font.pixelSize: Math.max(Theme.fontXS, Math.round(root.size * 0.42))
             font.bold: true
         }

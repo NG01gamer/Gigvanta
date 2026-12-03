@@ -85,7 +85,7 @@ Rectangle {
                 color: Theme.text
                 font.pixelSize: Theme.fontLG
                 font.bold: true
-                font.family: Qt.application.font.family
+                font.family: Theme.fontFamily
                 wrapMode: Text.WordWrap
             }
 
@@ -96,7 +96,7 @@ Rectangle {
                 text: root.body
                 color: Theme.textMuted
                 font.pixelSize: Theme.fontSM
-                font.family: Qt.application.font.family
+                font.family: Theme.fontFamily
                 wrapMode: Text.WordWrap
             }
 
@@ -126,7 +126,7 @@ Rectangle {
                         text: cancelBtn.text
                         color: Theme.text
                         font.pixelSize: Theme.fontMD
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -164,7 +164,7 @@ Rectangle {
                         color: "white"
                         font.pixelSize: Theme.fontMD
                         font.bold: true
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }

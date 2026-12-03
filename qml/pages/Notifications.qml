@@ -62,7 +62,7 @@ Item {
                       ? "You're all caught up."
                       : root.unread + (root.unread === 1 ? " unread notification" : " unread notifications")
                 color: Theme.textMuted
-                font.family: Qt.application.font.family
+                font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSM
                 elide: Text.ElideRight
             }
@@ -143,7 +143,7 @@ Item {
                                 Layout.fillWidth: true
                                 text: row.title
                                 color: Theme.text
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontMD
                                 font.bold: !row.read
                                 elide: Text.ElideRight
@@ -152,7 +152,7 @@ Item {
                                 textFormat: Text.PlainText
                                 text: row.createdAtDisplay
                                 color: Theme.textMuted
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontXS
                             }
                         }
@@ -163,7 +163,7 @@ Item {
                             visible: text.length > 0
                             text: row.body
                             color: Theme.textMuted
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSM
                             wrapMode: Text.Wrap
                             maximumLineCount: 3
@@ -176,7 +176,7 @@ Item {
                         visible: row.linked
                         text: "›"
                         color: Theme.textMuted
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontXL
                     }
                 }

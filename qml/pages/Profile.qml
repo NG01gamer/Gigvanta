@@ -78,7 +78,7 @@ Item {
                             color: Theme.text
                             font.pixelSize: Theme.fontXXL
                             font.bold: true
-                            font.family: Qt.application.font.family
+                            font.family: Theme.headingFamily
                             Layout.fillWidth: true
                             elide: Text.ElideRight
                         }
@@ -96,7 +96,7 @@ Item {
                                 text: root.profile.memberSince ? "Member since " + root.profile.memberSince : "Member of MicroWork"
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontSM
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                             }
                         }
 
@@ -105,7 +105,7 @@ Item {
                             text: App.session.currentUserEmail
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                         }
                     }
 
@@ -158,7 +158,7 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
                         font.bold: true
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                     }
 
                     Text {
@@ -169,7 +169,7 @@ Item {
                         font.italic: root.bio.length === 0
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontSM
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
@@ -180,7 +180,7 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.fontMD
                         font.bold: true
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         Layout.topMargin: Theme.spacingSM
                     }
 
@@ -203,7 +203,7 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.fontMD
                         font.bold: true
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         Layout.topMargin: Theme.spacingSM
                     }
 
@@ -215,7 +215,7 @@ Item {
                         font.italic: root.experience.length === 0
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontSM
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
@@ -232,14 +232,14 @@ Item {
                                 text: "Location"
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                             }
                             Text {
                                 textFormat: Text.PlainText
                                 text: root.location || "Not set"
                                 color: Theme.text
                                 font.pixelSize: Theme.fontMD
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                             }
                         }
 
@@ -250,14 +250,14 @@ Item {
                                 text: "Phone"
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                             }
                             Text {
                                 textFormat: Text.PlainText
                                 text: root.phone || "Not set"
                                 color: Theme.text
                                 font.pixelSize: Theme.fontMD
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                             }
                         }
 
@@ -268,7 +268,7 @@ Item {
                                 text: "Average rating"
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                             }
                             Text {
                                 textFormat: Text.PlainText
@@ -280,7 +280,7 @@ Item {
                                 }
                                 color: Theme.text
                                 font.pixelSize: Theme.fontMD
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                             }
                         }
 
@@ -317,7 +317,7 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
                         font.bold: true
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                     }
 
                     ReviewsListModel {
@@ -377,14 +377,14 @@ Item {
                                             color: Theme.text
                                             font.pixelSize: Theme.fontMD
                                             font.bold: true
-                                            font.family: Qt.application.font.family
+                                            font.family: Theme.fontFamily
                                         }
                                         Text {
                                             textFormat: Text.PlainText
                                             text: "★ " + (model.rating || 0)
                                             color: Theme.warning
                                             font.pixelSize: Theme.fontSM
-                                            font.family: Qt.application.font.family
+                                            font.family: Theme.fontFamily
                                         }
                                         Item { Layout.fillWidth: true }
                                         Text {
@@ -392,7 +392,7 @@ Item {
                                             text: model.createdAtDisplay || ""
                                             color: Theme.textMuted
                                             font.pixelSize: Theme.fontXS
-                                            font.family: Qt.application.font.family
+                                            font.family: Theme.fontFamily
                                         }
                                     }
 
@@ -401,7 +401,7 @@ Item {
                                         text: model.comment || ""
                                         color: Theme.textMuted
                                         font.pixelSize: Theme.fontSM
-                                        font.family: Qt.application.font.family
+                                        font.family: Theme.fontFamily
                                         wrapMode: Text.WordWrap
                                         Layout.fillWidth: true
                                     }
@@ -412,7 +412,7 @@ Item {
                                         text: "Job: " + (model.jobTitle || "")
                                         color: Theme.textMuted
                                         font.pixelSize: Theme.fontXS
-                                        font.family: Qt.application.font.family
+                                        font.family: Theme.fontFamily
                                     }
                                 }
                             }
@@ -441,7 +441,7 @@ Item {
                             color: Theme.text
                             font.pixelSize: Theme.fontLG
                             font.bold: true
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                         }
                         SecondaryButton {
                             visible: postedRepeater.count > 0
@@ -499,7 +499,7 @@ Item {
                                         color: Theme.text
                                         font.pixelSize: Theme.fontMD
                                         font.bold: true
-                                        font.family: Qt.application.font.family
+                                        font.family: Theme.fontFamily
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
@@ -508,7 +508,7 @@ Item {
                                         text: (model.category || "") + " · " + (model.location || "")
                                         color: Theme.textMuted
                                         font.pixelSize: Theme.fontXS
-                                        font.family: Qt.application.font.family
+                                        font.family: Theme.fontFamily
                                     }
                                 }
 
@@ -528,7 +528,7 @@ Item {
                                     text: model.createdAtDisplay || ""
                                     color: Theme.textMuted
                                     font.pixelSize: Theme.fontXS
-                                    font.family: Qt.application.font.family
+                                    font.family: Theme.fontFamily
                                 }
                             }
                         }

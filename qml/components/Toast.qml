@@ -87,7 +87,7 @@ Item {
                         text: toastRow.rowMessage
                         color: Theme.text
                         font.pixelSize: Theme.fontSM
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         wrapMode: Text.WordWrap
                     }
                 }

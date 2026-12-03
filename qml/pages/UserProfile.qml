@@ -80,6 +80,7 @@ Item {
                             text: root.profile.name || ""
                             color: Theme.text
                             font.pixelSize: Theme.fontXXL
+                            font.family: Theme.headingFamily
                             font.bold: true
                             elide: Text.ElideRight
                         }

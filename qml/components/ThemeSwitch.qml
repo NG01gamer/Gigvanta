@@ -33,7 +33,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         x: 6
         text: "☀"
-        font.family: Qt.application.font.family
+        font.family: Theme.fontFamily
         font.pixelSize: Theme.fontSM
         color: root.dark ? Theme.textMuted : Theme.accent
         Behavior on color { ColorAnimation { duration: 150 } }
@@ -43,7 +43,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         x: parent.width - width - 6
         text: "☾"
-        font.family: Qt.application.font.family
+        font.family: Theme.fontFamily
         font.pixelSize: Theme.fontSM
         color: root.dark ? Theme.accent : Theme.textMuted
         Behavior on color { ColorAnimation { duration: 150 } }
@@ -65,7 +65,7 @@ Item {
             textFormat: Text.PlainText
             anchors.centerIn: parent
             text: root.dark ? "☾" : "☀"
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             font.pixelSize: Theme.fontSM
             color: Theme.text
         }

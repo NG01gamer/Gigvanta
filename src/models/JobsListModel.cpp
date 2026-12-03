@@ -4,7 +4,7 @@
 #include "core/Session.h"
 #include "core/Settings.h"
 #include "services/SafetyService.h"
-#include "db/Database.h"
+#include "database/Database.h"
 #include "services/JobsService.h"
 #include "utils/Formatting.h"
 

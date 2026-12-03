@@ -88,7 +88,7 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
                         font.bold: true
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                     }
 
                     RowLayout {
@@ -104,14 +104,14 @@ Item {
                                 text: "Dark mode"
                                 color: Theme.text
                                 font.pixelSize: Theme.fontMD
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                             }
                             Text {
                                 textFormat: Text.PlainText
                                 text: "Switch between the midnight-navy and bright palettes."
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
                             }
@@ -138,7 +138,7 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
                         font.bold: true
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                     }
 
                     // Private profile
@@ -155,14 +155,14 @@ Item {
                                 text: "Private profile"
                                 color: Theme.text
                                 font.pixelSize: Theme.fontMD
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                             }
                             Text {
                                 textFormat: Text.PlainText
                                 text: "Employers see only your first name and initial, for example Eva N."
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
                             }
@@ -190,14 +190,14 @@ Item {
                                 text: "Minimum age to join as a worker"
                                 color: Theme.text
                                 font.pixelSize: Theme.fontMD
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                             }
                             Text {
                                 textFormat: Text.PlainText
                                 text: "New worker accounts younger than this can't be created. Workers only see jobs they are old enough for."
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
                             }
@@ -232,14 +232,14 @@ Item {
                             text: "Hidden categories"
                             color: Theme.text
                             font.pixelSize: Theme.fontMD
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                         }
                         Text {
                             textFormat: Text.PlainText
                             text: "Jobs in the selected categories won't appear in Find work or your recommendations."
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontXS
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -277,7 +277,7 @@ Item {
                                         text: (model.icon ? model.icon + "  " : "") + model.name
                                         color: chip.selected ? "white" : Theme.textMuted
                                         font.pixelSize: Theme.fontXS
-                                        font.family: Qt.application.font.family
+                                        font.family: Theme.fontFamily
                                     }
 
                                     HoverHandler { id: hover }
@@ -362,7 +362,7 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
                         font.bold: true
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                     }
 
                     Text {
@@ -372,7 +372,7 @@ Item {
                               : "Put the theme, minimum age and hidden categories back to how they started. You stay signed in."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontSM
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
@@ -405,7 +405,7 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
                         font.bold: true
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                     }
 
                     Text {
@@ -413,7 +413,7 @@ Item {
                         text: "MicroWork " + Qt.application.version + " — all jobs and earnings shown are demonstration data."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontXS
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }

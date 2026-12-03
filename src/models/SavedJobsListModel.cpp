@@ -1,7 +1,7 @@
 #include "models/SavedJobsListModel.h"
 
 #include "core/Session.h"
-#include "db/Database.h"
+#include "database/Database.h"
 #include "services/SafetyService.h"
 #include "services/SavedJobsService.h"
 #include "utils/Formatting.h"

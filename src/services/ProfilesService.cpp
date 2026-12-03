@@ -2,7 +2,7 @@
 
 #include "core/AppContext.h"
 #include "core/Session.h"
-#include "db/Database.h"
+#include "database/Database.h"
 #include "services/JobsService.h"
 #include "services/SavedJobsService.h"
 #include "services/SafetyService.h"

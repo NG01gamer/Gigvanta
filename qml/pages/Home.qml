@@ -154,7 +154,7 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.fontHero
                         font.bold: true
-                        font.family: Qt.application.font.family
+                        font.family: Theme.headingFamily
                         wrapMode: Text.Wrap
                     }
 
@@ -166,7 +166,7 @@ Item {
                               : "Hire fast. Find reliable help for your next task."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontLG
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                         wrapMode: Text.Wrap
                     }
 
@@ -290,7 +290,7 @@ Item {
                             color: Theme.text
                             font.pixelSize: Theme.fontXL
                             font.bold: true
-                            font.family: Qt.application.font.family
+                            font.family: Theme.headingFamily
                         }
 
                         Repeater {
@@ -321,7 +321,7 @@ Item {
                                             color: Theme.text
                                             font.pixelSize: Theme.fontMD
                                             font.bold: true
-                                            font.family: Qt.application.font.family
+                                            font.family: Theme.fontFamily
                                             elide: Text.ElideRight
                                         }
                                         Text {
@@ -330,7 +330,7 @@ Item {
                                             text: "With " + upRow.modelData.otherName + "  ·  " + upRow.modelData.paymentDisplay
                                             color: Theme.textMuted
                                             font.pixelSize: Theme.fontSM
-                                            font.family: Qt.application.font.family
+                                            font.family: Theme.fontFamily
                                             elide: Text.ElideRight
                                         }
                                     }
@@ -351,7 +351,7 @@ Item {
                                   : "Nothing scheduled yet. Workers you accept will show up here."
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                             wrapMode: Text.Wrap
                         }
                         Item { Layout.fillHeight: true }
@@ -377,7 +377,7 @@ Item {
                                 color: Theme.text
                                 font.pixelSize: Theme.fontXL
                                 font.bold: true
-                                font.family: Qt.application.font.family
+                                font.family: Theme.headingFamily
                                 elide: Text.ElideRight
                             }
                             Tag {
@@ -397,14 +397,14 @@ Item {
                                 text: "This month"
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontSM
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                             }
                             Text {
                                 textFormat: Text.PlainText
                                 text: root.isWorker ? "Total earned" : "Total paid"
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontSM
-                                font.family: Qt.application.font.family
+                                font.family: Theme.fontFamily
                             }
                             Text {
                                 textFormat: Text.PlainText
@@ -413,7 +413,7 @@ Item {
                                 color: Theme.text
                                 font.pixelSize: Theme.fontXXL
                                 font.bold: true
-                                font.family: Qt.application.font.family
+                                font.family: Theme.headingFamily
                                 elide: Text.ElideRight
                             }
                             Text {
@@ -423,7 +423,7 @@ Item {
                                 color: Theme.text
                                 font.pixelSize: Theme.fontXXL
                                 font.bold: true
-                                font.family: Qt.application.font.family
+                                font.family: Theme.headingFamily
                                 elide: Text.ElideRight
                             }
                         }
@@ -438,7 +438,7 @@ Item {
                             }
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM
-                            font.family: Qt.application.font.family
+                            font.family: Theme.fontFamily
                             wrapMode: Text.Wrap
                         }
                         Item { Layout.fillHeight: true }
@@ -463,7 +463,7 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.fontXL
                         font.bold: true
-                        font.family: Qt.application.font.family
+                        font.family: Theme.headingFamily
                     }
 
                     // Horizontal strip: arrows and edge fades show there's more,
@@ -601,7 +601,7 @@ Item {
                             color: Theme.text
                             font.pixelSize: Theme.fontXL
                             font.bold: true
-                            font.family: Qt.application.font.family
+                            font.family: Theme.headingFamily
                         }
                         SecondaryButton {
                             visible: root.isWorker
@@ -699,7 +699,7 @@ Item {
                                             color: Theme.text
                                             font.pixelSize: Theme.fontMD
                                             font.bold: true
-                                            font.family: Qt.application.font.family
+                                            font.family: Theme.fontFamily
                                             elide: Text.ElideRight
                                         }
                                         Text {
@@ -708,7 +708,7 @@ Item {
                                             text: coverMessage
                                             color: Theme.textMuted
                                             font.pixelSize: Theme.fontSM
-                                            font.family: Qt.application.font.family
+                                            font.family: Theme.fontFamily
                                             elide: Text.ElideRight
                                             maximumLineCount: 2
                                             wrapMode: Text.Wrap
@@ -766,7 +766,7 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.fontXL
                         font.bold: true
-                        font.family: Qt.application.font.family
+                        font.family: Theme.headingFamily
                     }
 
                     Text {
@@ -775,7 +775,7 @@ Item {
                         text: "Last 7 days"
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontSM
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                     }
 
                     BarChart {
@@ -812,7 +812,7 @@ Item {
                             color: Theme.text
                             font.pixelSize: Theme.fontXL
                             font.bold: true
-                            font.family: Qt.application.font.family
+                            font.family: Theme.headingFamily
                         }
                         SecondaryButton {
                             text: "See all jobs"
@@ -850,7 +850,7 @@ Item {
                                         color: Theme.text
                                         font.pixelSize: Theme.fontMD
                                         font.bold: true
-                                        font.family: Qt.application.font.family
+                                        font.family: Theme.fontFamily
                                         elide: Text.ElideRight
                                     }
                                     Text {
@@ -861,7 +861,7 @@ Item {
                                               + "  ·  " + recentRow.model.createdAtDisplay
                                         color: Theme.textMuted
                                         font.pixelSize: Theme.fontSM
-                                        font.family: Qt.application.font.family
+                                        font.family: Theme.fontFamily
                                         elide: Text.ElideRight
                                     }
                                 }
@@ -880,7 +880,7 @@ Item {
                         text: "No jobs have been published yet."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontSM
-                        font.family: Qt.application.font.family
+                        font.family: Theme.fontFamily
                     }
                 }
             }

@@ -175,6 +175,7 @@ Item {
                 text: root.editing ? "Edit job" : "Post a new job"
                 color: Theme.text
                 font.pixelSize: Theme.fontXXL
+                font.family: Theme.headingFamily
                 font.bold: true
             }
 

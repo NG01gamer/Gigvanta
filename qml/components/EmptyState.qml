@@ -27,7 +27,7 @@ Item {
             text: root.iconText
             color: Theme.textMuted
             font.pixelSize: Theme.fontHero
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             horizontalAlignment: Text.AlignHCenter
         }
 
@@ -40,7 +40,7 @@ Item {
             color: Theme.text
             font.pixelSize: Theme.fontLG
             font.bold: true
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
         }
@@ -53,7 +53,7 @@ Item {
             text: root.body
             color: Theme.textMuted
             font.pixelSize: Theme.fontSM
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
         }
@@ -73,7 +73,7 @@ Item {
                 color: "white"
                 font.pixelSize: Theme.fontMD
                 font.bold: true
-                font.family: Qt.application.font.family
+                font.family: Theme.fontFamily
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
             }

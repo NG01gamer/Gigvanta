@@ -70,7 +70,7 @@ Card {
             text: "Category"
             color: Theme.textMuted
             font.pixelSize: Theme.fontSM
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
         }
 
         Flow {
@@ -119,7 +119,7 @@ Card {
                 text: "Remote only"
                 color: Theme.text
                 font.pixelSize: Theme.fontSM
-                font.family: Qt.application.font.family
+                font.family: Theme.fontFamily
                 Layout.fillWidth: true
             }
 
@@ -181,7 +181,7 @@ Card {
                       + Math.round(payment.value) + (root._payType === "fixed" ? " Kč" : " Kč/h")
                 color: Theme.text
                 font.pixelSize: Theme.fontSM
-                font.family: Qt.application.font.family
+                font.family: Theme.fontFamily
             }
 
             Slider {

@@ -3,7 +3,7 @@
 #include "core/AppContext.h"
 #include "core/Session.h"
 #include "core/Settings.h"
-#include "db/Database.h"
+#include "database/Database.h"
 #include "utils/Formatting.h"
 #include "utils/PasswordHasher.h"
 

@@ -64,6 +64,7 @@ Item {
                     text: "MicroWork"
                     color: Theme.text
                     font.pixelSize: Theme.fontXXL
+                    font.family: Theme.headingFamily
                     font.bold: true
                 }
             }

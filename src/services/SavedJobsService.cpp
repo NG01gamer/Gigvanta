@@ -1,7 +1,7 @@
 #include "services/SavedJobsService.h"
 
 #include "core/Session.h"
-#include "db/Database.h"
+#include "database/Database.h"
 #include "services/JobsService.h"
 
 #include <QSqlQuery>

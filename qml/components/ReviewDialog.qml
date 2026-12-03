@@ -61,7 +61,7 @@ MwDialog {
         text: "How did it go?"
         color: Theme.text
         font.pixelSize: Theme.fontMD
-        font.family: Qt.application.font.family
+        font.family: Theme.fontFamily
     }
 
     RowLayout {
@@ -75,6 +75,7 @@ MwDialog {
                 text: index < root.rating ? "★" : "☆"
                 color: Theme.warning
                 font.pixelSize: Theme.fontXXL
+                font.family: Theme.fontFamily
 
                 MouseArea {
                     anchors.fill: parent
@@ -90,7 +91,7 @@ MwDialog {
             text: ["", "Poor", "Fair", "Good", "Very good", "Excellent"][root.rating]
             color: Theme.textMuted
             font.pixelSize: Theme.fontSM
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
         }
     }
 
@@ -110,7 +111,7 @@ MwDialog {
         text: root.errorText
         color: Theme.danger
         font.pixelSize: Theme.fontSM
-        font.family: Qt.application.font.family
+        font.family: Theme.fontFamily
         wrapMode: Text.WordWrap
     }
 }

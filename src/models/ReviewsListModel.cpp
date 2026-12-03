@@ -1,7 +1,7 @@
 #include "models/ReviewsListModel.h"
 
 #include "core/AppContext.h"
-#include "db/Database.h"
+#include "database/Database.h"
 #include "core/Session.h"
 #include "services/ReviewsService.h"
 #include "services/SafetyService.h"

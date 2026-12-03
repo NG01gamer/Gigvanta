@@ -249,17 +249,27 @@ microwork/
 ├── main.cpp                app entry (+ --smoke-test and MW_* developer hooks)
 ├── src/
 │   ├── core/               AppContext (QML singleton "App"), Session, Settings
-│   ├── db/                 Database, versioned Migrations (schema v2)
-│   ├── services/           Auth, Jobs, Applications, Messaging, Reviews,
-│   │                       SavedJobs, Notifications, Safety, SeedData
+│   ├── controllers/        LinkController (microwork:// links, one window)
+│   ├── database/           Database, versioned Migrations (schema v6)
+│   ├── services/           Auth, Jobs, Applications, Messaging, Reviews, Posts,
+│   │                       Profiles, SavedJobs, Notifications, Safety, SeedData
 │   ├── models/             QAbstractListModel subclasses for every list
-│   └── utils/              PasswordHasher, Formatting
-├── qml/                    Main.qml, pages/, components/, theme/Theme.qml
+│   ├── online/             OnlineService, SupabaseClient, SyncEngine
+│   └── utils/              PasswordHasher, Formatting, LocalOnlyNetwork
+├── qml/
+│   ├── Main.qml            window, navigation, top bar and sidebar
+│   ├── pages/              one file per screen
+│   ├── components/         buttons, cards, dialogs, fields
+│   └── themes/Theme.qml    colours, spacing and fonts (light and dark)
+├── assets/
+│   ├── fonts/              Instrument Sans + Bricolage Grotesque (OFL, licences included)
+│   └── icons/              logo (SVG/PNG/ICO) and Windows version resource
 ├── launcher/               auto-updating launcher (C++ + one QML splash)
 ├── installer/              NSIS script, deploy + manifest scripts, Linux build script
+├── supabase/               migrations, local dev stack and backend tests
 ├── website/                download page (static, GitHub Pages)
-├── assets/icons/           logo (SVG/PNG/ICO) and Windows version resource
 ├── seed/schema.sql         reference copy of the schema
+├── docs/                   SPEC.md (the original brief) and design notes
 ├── tests/                  Qt Test suites
 └── .github/workflows/      release.yml (build, test, package, publish), pages.yml
 ```

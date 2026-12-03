@@ -1,6 +1,6 @@
 #include "services/SeedData.h"
 
-#include "db/Database.h"
+#include "database/Database.h"
 #include "utils/PasswordHasher.h"
 
 #include <QDateTime>
@@ -454,9 +454,12 @@ void populateIfEmpty(AuthService* /*auth*/)
     }
 
     // worker1 <-> employer2 (around the piano tutoring job, kJobs[22]).
+    // Its id is what employer2's "New message" notification opens.
+    qint64 pianoConversationId = 0;
     {
         const qint64 base = now - 90 * 60;
         const qint64 convId = insertConversation(worker1Id, employer2Id, jobIds.at(22), base + 6 * 60);
+        pianoConversationId = convId;
         if (convId > 0) {
             insertMessage(convId, worker1Id,
                           QStringLiteral("Hello! I saw your piano-lesson post and would love to help."),
@@ -514,7 +517,7 @@ void populateIfEmpty(AuthService* /*auth*/)
         const char* kind;
         const char* title;
         const char* body;
-        qint64      linkJobIndex;  // -1 for none
+        qint64      linkJobIndex;  // -1 for none; ignored for "message"
         bool        read;
         qint64      offsetSecs;
     };
@@ -549,8 +552,10 @@ void populateIfEmpty(AuthService* /*auth*/)
         q.bindValue(QStringLiteral(":kind"),      QString::fromUtf8(n.kind));
         q.bindValue(QStringLiteral(":title"),     QString::fromUtf8(n.title));
         q.bindValue(QStringLiteral(":body"),      QString::fromUtf8(n.body));
-        q.bindValue(QStringLiteral(":linkId"),
-                    n.linkJobIndex >= 0 ? QVariant(jobIds.at(int(n.linkJobIndex))) : QVariant(0));
+        // "message" notifications open a conversation, the others a job.
+        qint64 linkId = n.linkJobIndex >= 0 ? jobIds.at(int(n.linkJobIndex)) : 0;
+        if (qstrcmp(n.kind, "message") == 0) linkId = pianoConversationId > 0 ? pianoConversationId : 0;
+        q.bindValue(QStringLiteral(":linkId"),    linkId);
         q.bindValue(QStringLiteral(":read"),      n.read ? 1 : 0);
         q.bindValue(QStringLiteral(":createdAt"), now - n.offsetSecs);
         if (!q.exec()) {

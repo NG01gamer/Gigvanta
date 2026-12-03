@@ -25,7 +25,7 @@ Card {
             text: root.title.toUpperCase()
             color: Theme.textMuted
             font.pixelSize: Theme.fontSM
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             font.letterSpacing: 1
         }
 
@@ -36,7 +36,7 @@ Card {
             color: Theme.text
             font.pixelSize: Theme.fontXXL
             font.bold: true
-            font.family: Qt.application.font.family
+            font.family: Theme.headingFamily
             elide: Text.ElideRight
         }
 
@@ -46,7 +46,7 @@ Card {
             text: root.sub
             visible: root.sub.length > 0
             font.pixelSize: Theme.fontXS
-            font.family: Qt.application.font.family
+            font.family: Theme.fontFamily
             color: root.trend === "up" ? Theme.success
                  : root.trend === "down" ? Theme.danger
                  : Theme.textMuted

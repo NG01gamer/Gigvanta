@@ -6,13 +6,10 @@
 #include <QDir>
 #include <QStandardPaths>
 #include <QLockFile>
-#include <QCryptographicHash>
-#include <QFileOpenEvent>
-#include <QLocalServer>
-#include <QLocalSocket>
-#include <QWindow>
 #include <QLoggingCategory>
 #include <QTimer>
+#include <QFont>
+#include <QFontDatabase>
 
 #include <atomic>
 #include <cstdio>
@@ -20,8 +17,9 @@
 #include <functional>
 #include <vector>
 
+#include "controllers/LinkController.h"
 #include "core/AppContext.h"
-#include "db/Database.h"
+#include "database/Database.h"
 #include "utils/LocalOnlyNetwork.h"
 
 namespace {
@@ -74,64 +72,23 @@ void runSmokeTest(QObject* root)
     timer->start();
 }
 
+// Instrument Sans for text and Bricolage Grotesque for headings, the same
+// open-licence fonts as the website (assets/fonts, OFL). Theme.qml reads them.
+void loadBundledFonts(QGuiApplication& app)
+{
+    const QStringList files = { QStringLiteral(":/fonts/InstrumentSans.ttf"),
+                                QStringLiteral(":/fonts/BricolageGrotesque.ttf") };
+    for (const QString& file : files)
+        if (QFontDatabase::addApplicationFont(file) < 0)
+            qWarning("MicroWork: can't load font %s", qUtf8Printable(file));
+    if (QFontDatabase::hasFamily(QStringLiteral("Instrument Sans"))) {
+        QFont font = app.font();
+        font.setFamily(QStringLiteral("Instrument Sans"));
+        app.setFont(font);
+    }
+}
+
 } // namespace
-
-// microwork:// links -------------------------------------------------------
-// A link clicked while MicroWork is already open goes to that window instead
-// of opening a second one: the new process hands it over and quits.
-static QString linkServerName(const QString& dataDir)
-{
-    return QStringLiteral("MicroWork-") + QString::fromLatin1(
-        QCryptographicHash::hash(dataDir.toUtf8(), QCryptographicHash::Sha256).toHex().left(16));
-}
-
-static QStringList linkArguments(const QStringList& args)
-{
-    QStringList links;
-    for (const QString& arg : args)
-        if (arg.startsWith(QLatin1String("microwork://"), Qt::CaseInsensitive)) links << arg;
-    return links;
-}
-
-static bool handOverToRunningCopy(const QString& serverName, const QStringList& links)
-{
-    QLocalSocket socket;
-    socket.connectToServer(serverName);
-    if (!socket.waitForConnected(500)) return false;
-    socket.write(links.join(QLatin1Char('\n')).toUtf8() + '\n');
-    return socket.waitForBytesWritten(1000);
-}
-
-static void bringToFront(QQmlApplicationEngine& engine)
-{
-    if (engine.rootObjects().isEmpty()) return;
-    if (auto* w = qobject_cast<QWindow*>(engine.rootObjects().constFirst())) {
-        if (w->windowStates() & Qt::WindowMinimized) w->setWindowStates(w->windowStates() & ~Qt::WindowMinimized);
-        w->show();
-        w->raise();
-        w->requestActivate();
-    }
-}
-
-// macOS delivers links (and "open" requests) as events rather than arguments.
-class LinkEventFilter : public QObject
-{
-public:
-    std::function<void(const QString&)> onLink;
-    using QObject::QObject;
-protected:
-    bool eventFilter(QObject* watched, QEvent* event) override
-    {
-        if (event->type() == QEvent::FileOpen) {
-            const QUrl url = static_cast<QFileOpenEvent*>(event)->url();
-            if (url.scheme().compare(QLatin1String("microwork"), Qt::CaseInsensitive) == 0 && onLink) {
-                onLink(url.toString());
-                return true;
-            }
-        }
-        return QObject::eventFilter(watched, event);
-    }
-};
 
 int main(int argc, char* argv[])
 {
@@ -165,16 +122,12 @@ int main(int argc, char* argv[])
     runningLock.setStaleLockTime(0);
     runningLock.tryLock(0);
 
-    const QString serverName = linkServerName(dataDir);
-    const QStringList startLinks = smokeTest ? QStringList() : linkArguments(app.arguments());
-    if (!startLinks.isEmpty() && handOverToRunningCopy(serverName, startLinks))
+    // A microwork:// link opened while MicroWork already runs goes to that window.
+    mw::LinkController links(dataDir);
+    if (links.handOff(smokeTest ? QStringList() : app.arguments()))
         return 0;   // the open window shows it
 
-    // Links that arrive as macOS events before the window exists are kept here.
-    QStringList earlyLinks;
-    LinkEventFilter linkEvents;
-    linkEvents.onLink = [&earlyLinks](const QString& link) { earlyLinks << link; };
-    app.installEventFilter(&linkEvents);
+    loadBundledFonts(app);
 
     // Open database and run migrations BEFORE constructing services. Services
     // read from it eagerly for initial model population.
@@ -228,37 +181,7 @@ int main(int argc, char* argv[])
         online->signIn(qEnvironmentVariable("MW_ONLINE_EMAIL"), qEnvironmentVariable("MW_ONLINE_PASSWORD"));
     else
         online->resumeOnStartup();
-    for (const QString& link : startLinks + earlyLinks) online->openLink(link);
-    linkEvents.onLink = [online, &engine](const QString& link) { online->openLink(link); bringToFront(engine); };
-
-    QLocalServer linkServer;
-    linkServer.setSocketOptions(QLocalServer::UserAccessOption);
-    {
-        // Another MicroWork window may already receive links: leave its name
-        // alone (listening anyway would take it over). Only a name nobody
-        // answers on is a leftover from a crash and safe to replace.
-        QLocalSocket probe;
-        probe.connectToServer(serverName);
-        if (probe.waitForConnected(300)) {
-            probe.disconnectFromServer();
-        } else {
-            QLocalServer::removeServer(serverName);
-            if (!linkServer.listen(serverName))
-                qWarning("MicroWork: can't receive links (%s)", qUtf8Printable(linkServer.errorString()));
-        }
-    }
-    QObject::connect(&linkServer, &QLocalServer::newConnection, &app, [&linkServer, online, &engine] {
-        while (QLocalSocket* socket = linkServer.nextPendingConnection()) {
-            QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
-            QObject::connect(socket, &QLocalSocket::readyRead, socket, [socket, online, &engine] {
-                while (socket->canReadLine()) {
-                    const QString line = QString::fromUtf8(socket->readLine()).trimmed();
-                    if (line.startsWith(QLatin1String("microwork://"), Qt::CaseInsensitive)) online->openLink(line);
-                }
-                bringToFront(engine);
-            });
-        }
-    });
+    links.listen(engine, online);
 
     // Developer hooks for scripted screenshots / demos:
     //   MW_THEME=light|dark  MW_AUTOLOGIN=worker1|employer1|...  MW_START_PAGE=find|jobDetail:3|...
