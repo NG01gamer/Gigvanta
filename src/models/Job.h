@@ -23,6 +23,8 @@ struct Job
     QString     status;        // "open" | "closed" | "draft"
     qint64      createdAt      = 0;
     int         minAge         = 15;
+    QString     durationKind   = QStringLiteral("hours");   // "hours" | "day" | "days" | "ongoing"
+    QString     experienceLevel = QStringLiteral("none");   // "none" | "some" | "experienced"
 
     // Joined / computed:
     QString     employerName;

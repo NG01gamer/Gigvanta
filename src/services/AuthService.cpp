@@ -48,6 +48,10 @@ void AuthService::registerUser(const QString& fullName, const QString& email,
         emit registerFailed(QStringLiteral("Please enter your full name."));
         return;
     }
+    if (trimmedName.size() > 80) {
+        emit registerFailed(QStringLiteral("Your name should be at most 80 characters."));
+        return;
+    }
     if (!isPlausibleEmail(trimmedEmail)) {
         emit registerFailed(QStringLiteral("Please enter a valid email address."));
         return;
@@ -224,7 +228,7 @@ QVariantMap AuthService::profile() const
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT u.full_name, u.email, u.role, u.created_at, "
         "       COALESCE(p.bio, ''), COALESCE(p.skills, ''), COALESCE(p.location, ''), "
-        "       COALESCE(p.phone, ''), COALESCE(p.birth_year, 0) "
+        "       COALESCE(p.phone, ''), COALESCE(p.birth_year, 0), COALESCE(p.experience, '') "
         "FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = :id"));
     q.bindValue(QStringLiteral(":id"), m_session->currentUserId());
     if (!q.exec() || !q.next()) {
@@ -241,6 +245,7 @@ QVariantMap AuthService::profile() const
     out.insert(QStringLiteral("location"),    q.value(6).toString());
     out.insert(QStringLiteral("phone"),       q.value(7).toString());
     out.insert(QStringLiteral("birthYear"),   q.value(8).toInt());
+    out.insert(QStringLiteral("experience"),  q.value(9).toString());
     return out;
 }
 
@@ -259,6 +264,7 @@ bool AuthService::updateProfile(const QVariantMap& fields)
     const QString bio      = pick("bio");
     const QString location = pick("location");
     const QString phone    = pick("phone");
+    const QString experience = pick("experience");
     QStringList skillList;
     for (const QString& s : pick("skills").split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString t = s.trimmed();
@@ -269,8 +275,12 @@ bool AuthService::updateProfile(const QVariantMap& fields)
         emit profileFailed(QStringLiteral("Your name should be between 2 and 80 characters."));
         return false;
     }
-    if (bio.size() > 500) {
-        emit profileFailed(QStringLiteral("Keep your bio under 500 characters."));
+    if (bio.size() > kMaxBioLength) {
+        emit profileFailed(QStringLiteral("Keep your bio under %1 characters.").arg(kMaxBioLength));
+        return false;
+    }
+    if (experience.size() > kMaxExperienceLength) {
+        emit profileFailed(QStringLiteral("Keep your experience under %1 characters.").arg(kMaxExperienceLength));
         return false;
     }
     if (skillList.size() > 15) {
@@ -293,11 +303,13 @@ bool AuthService::updateProfile(const QVariantMap& fields)
         "INSERT OR IGNORE INTO profiles(user_id) VALUES(:id)"));
     ensure.bindValue(QStringLiteral(":id"), m_session->currentUserId());
     QSqlQuery p = Database::prepared(QStringLiteral(
-        "UPDATE profiles SET bio=:bio, skills=:skills, location=:loc, phone=:phone WHERE user_id=:id"));
+        "UPDATE profiles SET bio=:bio, skills=:skills, location=:loc, phone=:phone, experience=:exp "
+        "WHERE user_id=:id"));
     p.bindValue(QStringLiteral(":bio"), bio);
     p.bindValue(QStringLiteral(":skills"), skillList.join(QLatin1Char(',')));
     p.bindValue(QStringLiteral(":loc"), location);
     p.bindValue(QStringLiteral(":phone"), phone);
+    p.bindValue(QStringLiteral(":exp"), experience);
     p.bindValue(QStringLiteral(":id"), m_session->currentUserId());
     if (!u.exec() || !ensure.exec() || !p.exec() || !db.commit()) {
         db.rollback();

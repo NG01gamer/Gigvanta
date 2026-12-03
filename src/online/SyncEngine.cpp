@@ -105,6 +105,7 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
             text("category", true), text("location", true), text("payment_type", true),
             real("payment", true), text("duration", true), boolean("remote", true),
             text("skills", true), text("status", true), integer("min_age", true),
+            text("duration_kind", true), text("experience_level", true),
             { "hidden", "hidden", Type::Bool, {}, false, false }, time("created_at") } },
         { "applications", "applications", "worker_id = :me",
           { ref("job_id", "jobs"), ref("worker_id", "users"), text("cover_message", true),
@@ -285,7 +286,7 @@ void SyncEngine::pushProfile(Next next)
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT u.full_name, u.dirty, p.dirty, COALESCE(p.bio,''), COALESCE(p.skills,''), "
         "       COALESCE(p.location,''), COALESCE(p.private_profile,0), COALESCE(p.phone,''), "
-        "       COALESCE(p.birth_year,0) "
+        "       COALESCE(p.birth_year,0), COALESCE(p.experience,'') "
         "FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = :me"));
     q.bindValue(QStringLiteral(":me"), m_me);
     if (!q.exec() || !q.next() || (q.value(1).toInt() == 0 && q.value(2).toInt() == 0)) { next(true); return; }
@@ -293,6 +294,7 @@ void SyncEngine::pushProfile(Next next)
     const QString uid = m_client->userId();
     const QJsonObject profile{ { "bio", q.value(3).toString() }, { "skills", q.value(4).toString() },
                                { "location", q.value(5).toString() },
+                               { "experience", q.value(9).toString() },
                                { "private_profile", q.value(6).toInt() != 0 } };
     const int birthYear = q.value(8).toInt();
     const QJsonObject details{ { "full_name", q.value(0).toString() }, { "phone", q.value(7).toString() },
@@ -611,12 +613,13 @@ bool SyncEngine::applyProfile(const QJsonObject& r)
     u.bindValue(QStringLiteral(":id"), id);
     u.exec();
     QSqlQuery p = Database::prepared(QStringLiteral(
-        "UPDATE profiles SET bio = :bio, skills = :skills, location = :loc, private_profile = :priv "
-        "WHERE user_id = :id AND dirty = 0"));
+        "UPDATE profiles SET bio = :bio, skills = :skills, location = :loc, private_profile = :priv, "
+        "experience = :exp WHERE user_id = :id AND dirty = 0"));
     p.bindValue(QStringLiteral(":bio"), r.value("bio").toString());
     p.bindValue(QStringLiteral(":skills"), r.value("skills").toString());
     p.bindValue(QStringLiteral(":loc"), r.value("location").toString());
     p.bindValue(QStringLiteral(":priv"), r.value("private_profile").toBool() ? 1 : 0);
+    p.bindValue(QStringLiteral(":exp"), r.value("experience").toString());
     p.bindValue(QStringLiteral(":id"), id);
     return p.exec();
 }

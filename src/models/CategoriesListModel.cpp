@@ -26,7 +26,7 @@ static const QVector<Entry>& table()
         { QStringLiteral("Photography"),         emoji(0x1F4F7), QStringLiteral("photography") },
         { QStringLiteral("Event assistance"),    emoji(0x1F389), QStringLiteral("event-assistance") },
         { QStringLiteral("Retail assistance"),   emoji(0x1F6CD), QStringLiteral("retail-assistance") },
-        { QStringLiteral("Social media"),        emoji(0x1F4F1), QStringLiteral("social-media") },
+        { QStringLiteral("Social media management"), emoji(0x1F4F1), QStringLiteral("social-media") },
         { QStringLiteral("Freelancing"),         emoji(0x1F4BC), QStringLiteral("freelancing") },
         { QStringLiteral("Household assistance"),emoji(0x1F3E0), QStringLiteral("household-assistance") },
     };

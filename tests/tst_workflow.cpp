@@ -6,11 +6,14 @@
 #include <QDate>
 #include <QDir>
 #include <QSignalSpy>
+#include <QSettings>
 #include <QSqlQuery>
+#include <limits>
 #include <QStandardPaths>
 #include <QtTest>
 
 #include "core/AppContext.h"
+#include "models/ReviewsListModel.h"
 #include "db/Database.h"
 #include "db/Migrations.h"
 
@@ -60,6 +63,26 @@ private:
         return (q.exec() && q.next()) ? q.value(0).toInt() : -1;
     }
 
+    QString appStatus(int appId)
+    {
+        QSqlQuery q = Database::prepared(QStringLiteral("SELECT status FROM applications WHERE id=:id"));
+        q.bindValue(QStringLiteral(":id"), appId);
+        return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+    }
+
+    // employer1 posts a job, worker1 applies; returns the application id.
+    int applyToNewJob(const QString& title, int* jobIdOut = nullptr)
+    {
+        loginAs("employer1");
+        const int jobId = postJob(title);
+        if (jobIdOut) *jobIdOut = jobId;
+        loginAs("worker1");
+        QSignalSpy created(app->applications(), &ApplicationsService::applicationCreated);
+        app->applications()->apply(jobId, "Happy to help");
+        if (created.count() != 1) return 0;
+        return created.first().at(0).toInt();
+    }
+
     // Employer posts a job and returns its id.
     int postJob(const QString& title, int minAge = 15, const QString& category = QStringLiteral("Tutoring"))
     {
@@ -100,6 +123,17 @@ private slots:
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs")), 30);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(DISTINCT password_hash) FROM users")), 4); // unique salts
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE description NOT LIKE '(Demo)%'")), 0);
+        // Seeded reviews are labelled as demonstration data too.
+        QVERIFY(scalar(QStringLiteral("SELECT COUNT(*) FROM reviews")) > 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM reviews WHERE comment NOT LIKE '(Demo) %'")), 0);
+        // Spec category name, and the spec job fields are filled in.
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE category='Social media'")), 0);
+        QVERIFY(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE category='Social media management'")) > 0);
+        QVERIFY(scalar(QStringLiteral("SELECT COUNT(DISTINCT duration_kind) FROM jobs")) >= 3);
+        QVERIFY(scalar(QStringLiteral("SELECT COUNT(DISTINCT experience_level) FROM jobs")) >= 2);
+        // Completed demo jobs come with their (demo) earnings.
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM transactions")),
+                 scalar(QStringLiteral("SELECT COUNT(*) FROM applications WHERE status='completed'")));
     }
 
     void registrationValidatesInput()
@@ -409,6 +443,403 @@ private slots:
         QVERIFY(app->profiles()->publicProfile(userId("worker1@demo.cz")).value("unavailable").toBool());
         loginAs("worker1");
         QVERIFY(app->safety()->unblock(userId("employer1@demo.cz")));
+    }
+    void employerCompletesWorkflowOnce()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Complete once job", &jobId);
+        QVERIFY(appId > 0);
+        loginAs("employer1");
+        QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->acceptApplication(appId);
+        app->applications()->markInProgress(appId);
+        app->applications()->markCompleted(appId);
+        app->applications()->markCompleted(appId);   // double click
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(appStatus(appId), QStringLiteral("completed"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM transactions WHERE application_id=%1").arg(appId)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE title='Job completed' AND link_id=%1")
+                            .arg(jobId)), 1);
+    }
+
+    void invalidTransitionsRefused()
+    {
+        const int appId = applyToNewJob("Transition rules job");
+        QVERIFY(appId > 0);
+        loginAs("employer1");
+        QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->markCompleted(appId);      // pending -> completed
+        QCOMPARE(failed.count(), 1);
+        app->applications()->markInProgress(appId);     // pending -> in_progress
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(appStatus(appId), QStringLiteral("pending"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM transactions WHERE application_id=%1").arg(appId)), 0);
+
+        app->applications()->acceptApplication(appId);
+        QCOMPARE(failed.count(), 2);
+        app->applications()->markCompleted(appId);      // accepted -> completed skips "in progress"
+        QCOMPARE(failed.count(), 3);
+        QCOMPARE(appStatus(appId), QStringLiteral("accepted"));
+
+        loginAs("worker1");
+        app->applications()->withdraw(appId);
+        QCOMPARE(appStatus(appId), QStringLiteral("withdrawn"));
+        loginAs("employer1");
+        QSignalSpy failed2(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->acceptApplication(appId);  // withdrawn is final
+        app->applications()->rejectApplication(appId);
+        QCOMPARE(failed2.count(), 2);
+        QCOMPARE(appStatus(appId), QStringLiteral("withdrawn"));
+
+        // A worker can't withdraw once the job is under way.
+        const int appId2 = applyToNewJob("Transition rules job 2");
+        loginAs("employer1");
+        app->applications()->acceptApplication(appId2);
+        app->applications()->markInProgress(appId2);
+        loginAs("worker1");
+        QSignalSpy failed3(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->withdraw(appId2);
+        QCOMPARE(failed3.count(), 1);
+        QCOMPARE(appStatus(appId2), QStringLiteral("in_progress"));
+    }
+
+    void reviewRules()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Review rules job", &jobId);
+        QVERIFY(appId > 0);
+        const int worker1 = userId("worker1@demo.cz");
+        const int employer1 = userId("employer1@demo.cz");
+
+        loginAs("employer1");
+        app->applications()->acceptApplication(appId);
+        QVERIFY(!app->reviews()->canReview(worker1, jobId));          // not completed yet
+        QSignalSpy failed(app->reviews(), &ReviewsService::reviewFailed);
+        app->reviews()->addReview(worker1, jobId, 5, "Too early");
+        QCOMPARE(failed.count(), 1);
+
+        app->applications()->markInProgress(appId);
+        app->applications()->markCompleted(appId);
+        QVERIFY(app->reviews()->canReview(worker1, jobId));
+        app->reviews()->addReview(worker1, jobId, 6, "off the scale");    // bad rating
+        QCOMPARE(failed.count(), 2);
+        app->reviews()->addReview(worker1, jobId, 5, QString(1001, 'x')); // comment too long
+        QCOMPARE(failed.count(), 3);
+        app->reviews()->addReview(worker1, jobId, 5, "Great work");
+        QCOMPARE(failed.count(), 3);
+        QVERIFY(!app->reviews()->canReview(worker1, jobId));          // already reviewed
+        app->reviews()->addReview(worker1, jobId, 1, "Changed my mind");
+        QCOMPARE(failed.count(), 4);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM reviews WHERE job_id=%1 AND reviewer_id=%2")
+                            .arg(jobId).arg(employer1)), 1);
+
+        // Someone who never worked on the job can't review it.
+        loginAs("worker2");
+        QVERIFY(!app->reviews()->canReview(employer1, jobId));
+        QSignalSpy stranger(app->reviews(), &ReviewsService::reviewFailed);
+        app->reviews()->addReview(employer1, jobId, 1, "Never worked here");
+        QCOMPARE(stranger.count(), 1);
+
+        loginAs("worker1");
+        QVERIFY(app->reviews()->canReview(employer1, jobId));
+        QVERIFY(!app->reviews()->canReview(worker1, jobId));          // not yourself
+
+        // The database refuses duplicates as well.
+        QSqlQuery dup = Database::prepared(QStringLiteral(
+            "INSERT INTO reviews(job_id, reviewer_id, target_id, rating, comment, created_at) "
+            "VALUES(:j, :r, :t, 3, '', 0)"));
+        dup.bindValue(QStringLiteral(":j"), jobId);
+        dup.bindValue(QStringLiteral(":r"), employer1);
+        dup.bindValue(QStringLiteral(":t"), worker1);
+        QVERIFY(!dup.exec());
+    }
+
+    void jobByIdRespectsSafety()
+    {
+        const int adultJob = jobIdByTitle("Event assistant for weekend tasting");   // 18+, employer2
+        const int barista = jobIdByTitle(QString::fromUtf8("Café barista — weekend shifts"));
+        QVERIFY(adultJob > 0 && barista > 0);
+
+        loginAs("worker2");   // 16
+        QVariantMap j = app->jobs()->jobById(adultJob);
+        QVERIFY(j.value("unavailable").toBool());
+        QVERIFY(!j.contains("title"));
+        QVERIFY(!app->jobs()->jobById(barista).value("unavailable").toBool());
+        QCOMPARE(app->jobs()->jobById(barista).value("title").toString(),
+                 QString::fromUtf8("Café barista — weekend shifts"));
+        app->saved()->toggle(adultJob);                           // can't save what you can't see
+        QVERIFY(!app->saved()->isSaved(adultJob));
+
+        QVERIFY(app->safety()->block(userId("employer2@demo.cz")));
+        QVERIFY(app->jobs()->jobById(barista).value("unavailable").toBool());
+        QVERIFY(app->safety()->unblock(userId("employer2@demo.cz")));
+
+        loginAs("worker1");   // 18
+        QVERIFY(!app->jobs()->jobById(adultJob).value("unavailable").toBool());
+
+        // Other employers' drafts are not available; the owner always sees theirs.
+        loginAs("employer1");
+        const int draft = app->jobs()->createJob({
+            { "title", "Secret draft" }, { "description", "x" }, { "category", "Tutoring" },
+            { "location", "Praha 1" }, { "paymentType", "fixed" }, { "payment", 500 },
+            { "duration", "1 day" }, { "status", "draft" } });
+        QVERIFY(draft > 0);
+        QCOMPARE(app->jobs()->jobById(draft).value("title").toString(), QStringLiteral("Secret draft"));
+        loginAs("worker1");
+        QVERIFY(app->jobs()->jobById(draft).value("unavailable").toBool());
+        loginAs("employer2");
+        QVERIFY(!app->jobs()->jobById(adultJob).value("unavailable").toBool());
+    }
+
+    void setJobStatus()
+    {
+        loginAs("employer1");
+        const int jobId = postJob("Status toggle job");
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        QVERIFY(app->jobs()->setJobStatus(jobId, "closed"));
+        QCOMPARE(app->jobs()->jobById(jobId).value("status").toString(), QStringLiteral("closed"));
+        QVERIFY(!app->jobs()->setJobStatus(jobId, "deleted"));
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(app->jobs()->setJobStatus(jobId, "open"));
+        loginAs("employer2");
+        QSignalSpy failed2(app->jobs(), &JobsService::jobFailed);
+        QVERIFY(!app->jobs()->setJobStatus(jobId, "closed"));
+        QCOMPARE(failed2.count(), 1);
+        loginAs("employer1");
+        QCOMPARE(app->jobs()->jobById(jobId).value("status").toString(), QStringLiteral("open"));
+    }
+
+    void lengthLimits()
+    {
+        loginAs("employer1");
+        const int jobId = postJob("Length limits job");
+        loginAs("worker1");
+        QSignalSpy appFailed(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->apply(jobId, QString(5000, 'x'));
+        QCOMPARE(appFailed.count(), 1);
+        QVERIFY(!app->applications()->hasApplied(jobId));
+
+        QSignalSpy profFailed(app->auth(), &AuthService::profileFailed);
+        QVERIFY(!app->auth()->updateProfile({ { "bio", QString(1001, 'x') } }));
+        QVERIFY(!app->auth()->updateProfile({ { "experience", QString(2001, 'x') } }));
+        QCOMPARE(profFailed.count(), 2);
+        QVERIFY(app->auth()->updateProfile({ { "bio", QString(1000, 'x') } }));
+        QVERIFY(app->auth()->updateProfile({ { "bio", "Maths & English tutor" } }));
+
+        const int conv = app->messaging()->openConversation(userId("employer1@demo.cz"), 0);
+        QVERIFY(conv > 0);
+        QSignalSpy msgFailed(app->messaging(), &MessagingService::messagingFailed);
+        app->messaging()->sendMessage(conv, QString(4001, 'x'));
+        QCOMPARE(msgFailed.count(), 1);
+
+        loginAs("employer1");
+        QSignalSpy jobFailed(app->jobs(), &JobsService::jobFailed);
+        QVariantMap fields{ { "title", "Fine" }, { "description", "Fine" }, { "category", "Tutoring" },
+                            { "location", "Praha 1" }, { "paymentType", "fixed" }, { "payment", 500 },
+                            { "duration", "1 day" } };
+        QVariantMap longTitle = fields; longTitle["title"] = QString(121, 'x');
+        QVariantMap longDesc = fields; longDesc["description"] = QString(5001, 'x');
+        QVariantMap nanPay = fields; nanPay["payment"] = std::numeric_limits<double>::quiet_NaN();
+        QCOMPARE(app->jobs()->createJob(longTitle), -1);
+        QCOMPARE(app->jobs()->createJob(longDesc), -1);
+        QCOMPARE(app->jobs()->createJob(nanPay), -1);
+        QCOMPARE(jobFailed.count(), 3);
+        app->jobs()->updateJob(jobId, { { "title", QString(121, 'x') } });
+        QCOMPARE(jobFailed.count(), 4);
+        QCOMPARE(app->jobs()->jobById(jobId).value("title").toString(), QStringLiteral("Length limits job"));
+    }
+
+    void newJobFieldsAndFilters()
+    {
+        loginAs("employer1");
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        QVariantMap fields{ { "title", "Several days fixed job" }, { "description", "x" },
+                            { "category", "Tutoring" }, { "location", "Praha 2" },
+                            { "paymentType", "fixed" }, { "payment", 900 }, { "duration", "3 days" },
+                            { "durationKind", "days" }, { "experienceLevel", "some" } };
+        const int id = app->jobs()->createJob(fields);
+        QVERIFY(id > 0);
+        QVariantMap bad = fields; bad["durationKind"] = "forever";
+        QCOMPARE(app->jobs()->createJob(bad), -1);
+        bad = fields; bad["experienceLevel"] = "guru";
+        QCOMPARE(app->jobs()->createJob(bad), -1);
+        QCOMPARE(failed.count(), 2);
+
+        QVariantMap job = app->jobs()->jobById(id);
+        QCOMPARE(job.value("durationKind").toString(), QStringLiteral("days"));
+        QCOMPARE(job.value("experienceLevel").toString(), QStringLiteral("some"));
+        // Defaults.
+        const int plain = postJob("Plain defaults job");
+        QCOMPARE(app->jobs()->jobById(plain).value("durationKind").toString(), QStringLiteral("hours"));
+        QCOMPARE(app->jobs()->jobById(plain).value("experienceLevel").toString(), QStringLiteral("none"));
+        app->jobs()->updateJob(plain, { { "durationKind", "ongoing" }, { "experienceLevel", "experienced" } });
+        QCOMPARE(app->jobs()->jobById(plain).value("durationKind").toString(), QStringLiteral("ongoing"));
+        QCOMPARE(app->jobs()->jobById(plain).value("experienceLevel").toString(), QStringLiteral("experienced"));
+        app->jobs()->updateJob(plain, { { "durationKind", "forever" } });
+        QCOMPARE(failed.count(), 3);
+        QCOMPARE(app->jobs()->jobById(plain).value("durationKind").toString(), QStringLiteral("ongoing"));
+
+        loginAs("worker1");
+        JobsListModel* m = app->allJobs();
+        auto allRows = [&](const char* key, const QString& value) {
+            m->refresh();
+            for (int i = 0; i < m->rowCount(); ++i)
+                if (m->get(i).value(key).toString() != value) return false;
+            return m->rowCount() > 0;
+        };
+        QVERIFY(m->roleNames().values().contains("durationKind"));
+        QVERIFY(m->roleNames().values().contains("experienceLevel"));
+
+        m->setProperty("durationKind", "days");
+        QVERIFY(visibleTitles(m).contains("Several days fixed job"));
+        QVERIFY(allRows("durationKind", "days"));
+        m->setProperty("durationKind", "");
+        m->setProperty("experienceLevel", "some");
+        QVERIFY(visibleTitles(m).contains("Several days fixed job"));
+        QVERIFY(allRows("experienceLevel", "some"));
+        m->setProperty("experienceLevel", "");
+
+        m->setProperty("paymentType", "fixed");
+        QVERIFY(allRows("paymentType", "fixed"));
+        QVERIFY(visibleTitles(m).contains("Several days fixed job"));
+        // The minimum pay applies to the chosen pay type only.
+        m->setProperty("paymentType", "hourly");
+        m->setMinPayment(400);
+        QVERIFY(allRows("paymentType", "hourly"));
+        m->refresh();
+        for (int i = 0; i < m->rowCount(); ++i)
+            QVERIFY(m->get(i).value("payment").toDouble() >= 400);
+        m->setProperty("paymentType", "fixed");
+        QVERIFY(visibleTitles(m).contains("Several days fixed job"));   // 900 fixed, min 400 still
+        m->setMinPayment(1000);
+        QVERIFY(!visibleTitles(m).contains("Several days fixed job"));
+        m->setMinPayment(0);
+        m->setProperty("paymentType", "");
+
+        // Location and "remote only" are independent.
+        m->setLocation("Praha 2");
+        m->setRemoteOnly(false);
+        QVERIFY(allRows("location", "Praha 2"));
+        m->setLocation("");
+        const int all = visibleTitles(m).size();
+        m->setRemoteOnly(true);
+        QVERIFY(visibleTitles(m).size() < all);
+        m->setRemoteOnly(false);
+        QCOMPARE(visibleTitles(m).size(), all);
+    }
+
+    void resetKeepsSession()
+    {
+        loginAs("worker1");
+        QSettings raw;
+        raw.setValue(QStringLiteral("online/userId"), QStringLiteral("kept"));
+        app->settings()->setDark(false);
+        app->settings()->setMinAgeAllowed(18);
+        app->settings()->setProhibitedCategories({ "Tutoring" });
+        app->settings()->setPrivateProfile(true);
+        QSignalSpy dark(app->settings(), &Settings::darkChanged);
+        app->settings()->resetToDefaults();
+        QVERIFY(dark.count() >= 1);
+        QVERIFY(app->settings()->dark());
+        QCOMPARE(app->settings()->minAgeAllowed(), 15);
+        QVERIFY(app->settings()->prohibitedCategories().isEmpty());
+        QVERIFY(!app->settings()->privateProfile());
+        QVERIFY(app->session()->loggedIn());
+        QSettings after;
+        QCOMPARE(after.value(QStringLiteral("online/userId")).toString(), QStringLiteral("kept"));
+        after.remove(QStringLiteral("online/userId"));
+    }
+
+    void privateNamesMasked()
+    {
+        const int employer1 = userId("employer1@demo.cz");
+        const int worker1 = userId("worker1@demo.cz");
+        loginAs("worker1");
+        app->safety()->setPrivateProfile(true);
+
+        loginAs("employer1");
+        ReviewsListModel reviews;
+        reviews.setTargetUserId(employer1);
+        reviews.refresh();
+        bool sawMasked = false;
+        for (int i = 0; i < reviews.rowCount(); ++i) {
+            const QString name = reviews.get(i).value("reviewerName").toString();
+            QVERIFY(name != QString::fromUtf8("Eva Novák"));
+            if (name == QStringLiteral("Eva N.")) sawMasked = true;
+        }
+        QVERIFY(sawMasked);
+
+        // Notifications from a private profile carry the masked name.
+        const int jobId = postJob("Masked notification job");
+        loginAs("worker1");
+        app->applications()->apply(jobId, "hello");
+        QSqlQuery n = Database::prepared(QStringLiteral(
+            "SELECT body FROM notifications WHERE user_id=:u AND link_id=:j ORDER BY id DESC LIMIT 1"));
+        n.bindValue(QStringLiteral(":u"), employer1);
+        n.bindValue(QStringLiteral(":j"), jobId);
+        QVERIFY(n.exec() && n.next());
+        QVERIFY2(n.value(0).toString().startsWith(QStringLiteral("Eva N.")), qPrintable(n.value(0).toString()));
+        app->safety()->setPrivateProfile(false);
+
+        // Reviews by someone you blocked (or who blocked you) are hidden.
+        loginAs("employer1");
+        QVERIFY(app->safety()->block(worker1));
+        reviews.refresh();
+        for (int i = 0; i < reviews.rowCount(); ++i)
+            QVERIFY(reviews.get(i).value("reviewerId").toInt() != worker1);
+        QVERIFY(app->safety()->unblock(worker1));
+        reviews.refresh();
+        bool sawWorker = false;
+        for (int i = 0; i < reviews.rowCount(); ++i)
+            sawWorker = sawWorker || reviews.get(i).value("reviewerId").toInt() == worker1;
+        QVERIFY(sawWorker);
+    }
+
+    void profileExperience()
+    {
+        loginAs("worker1");
+        QVERIFY(app->auth()->updateProfile({ { "experience", "Two years of tutoring" } }));
+        QCOMPARE(app->auth()->profile().value("experience").toString(), QStringLiteral("Two years of tutoring"));
+        loginAs("employer1");
+        QCOMPARE(app->profiles()->publicProfile(userId("worker1@demo.cz")).value("experience").toString(),
+                 QStringLiteral("Two years of tutoring"));
+    }
+
+    void dashboardHelpers()
+    {
+        loginAs("worker1");
+        const QVariantList upcoming = app->applications()->upcomingJobs();
+        QVERIFY(!upcoming.isEmpty());
+        for (const QVariant& v : upcoming) {
+            const QVariantMap m = v.toMap();
+            QVERIFY(m.contains("id") && m.contains("jobId") && m.contains("jobTitle")
+                    && m.contains("otherName") && m.contains("paymentDisplay"));
+            const QString st = m.value("status").toString();
+            QVERIFY(st == QLatin1String("accepted") || st == QLatin1String("in_progress"));
+        }
+        const QVariantMap w = app->applications()->earningsSummary();
+        QVERIFY(w.value("total").toDouble() > 0);
+        QVERIFY(w.value("completedCount").toInt() > 0);
+        QVERIFY(w.contains("thisMonth"));
+        QVERIFY(w.value("thisMonth").toDouble() <= w.value("total").toDouble());
+
+        loginAs("employer1");
+        QVERIFY(!app->applications()->upcomingJobs().isEmpty());
+        const QVariantMap e = app->applications()->earningsSummary();
+        QVERIFY(e.value("spent").toDouble() > 0);
+        QVERIFY(e.value("completedCount").toInt() > 0);
+        QVERIFY(e.contains("thisMonth"));
+    }
+
+    void categoryRename()
+    {
+        bool found = false;
+        for (int i = 0; i < app->categories()->rowCount(); ++i) {
+            const QString n = app->categories()->get(i).value("name").toString();
+            QVERIFY(n != QStringLiteral("Social media"));
+            found = found || n == QStringLiteral("Social media management");
+        }
+        QVERIFY(found);
     }
 };
 

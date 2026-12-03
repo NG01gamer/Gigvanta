@@ -2,7 +2,9 @@
 
 #include "core/AppContext.h"
 #include "db/Database.h"
+#include "core/Session.h"
 #include "services/ReviewsService.h"
+#include "services/SafetyService.h"
 #include "utils/Formatting.h"
 
 #include <QSqlQuery>
@@ -27,6 +29,13 @@ ReviewsListModel::ReviewsListModel(ReviewsService* svc, QObject* parent)
     if (m_svc) {
         connect(m_svc, &ReviewsService::changed,
                 this, &ReviewsListModel::refresh);
+    }
+    if (auto* ctx = AppContext::instance()) {
+        // Masking and blocking depend on who is looking.
+        if (ctx->safety())
+            connect(ctx->safety(), &SafetyService::changed, this, &ReviewsListModel::refresh);
+        if (ctx->session())
+            connect(ctx->session(), &Session::changed, this, &ReviewsListModel::refresh);
     }
     refresh();
 }
@@ -105,15 +114,24 @@ void ReviewsListModel::refresh()
         return;
     }
 
+    const int me = (AppContext::instance() && AppContext::instance()->session())
+                       ? AppContext::instance()->session()->currentUserId() : 0;
+    // Reviews by people blocked either way are hidden; private reviewers are
+    // shown as "First L." to everyone but themselves.
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT r.id, r.job_id, r.reviewer_id, r.target_id, r.rating, r.comment, "
-        "       r.created_at, COALESCE(j.title,'') AS job_title, u.full_name AS reviewer_name "
+        "       r.created_at, COALESCE(j.title,'') AS job_title, u.full_name AS reviewer_name, "
+        "       COALESCE(p.private_profile, 0) AS reviewer_private "
         "FROM reviews r "
         "LEFT JOIN jobs j ON j.id=r.job_id "
         "JOIN users u ON u.id=r.reviewer_id "
+        "LEFT JOIN profiles p ON p.user_id=r.reviewer_id "
         "WHERE r.target_id=:target_id "
+        "  AND r.reviewer_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id=:me) "
+        "  AND r.reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id=:me) "
         "ORDER BY r.created_at DESC"));
     q.bindValue(QStringLiteral(":target_id"), m_targetUserId);
+    q.bindValue(QStringLiteral(":me"), me);
 
     if (!q.exec()) {
         qWarning("ReviewsListModel::refresh: SQL error: %s",
@@ -133,6 +151,8 @@ void ReviewsListModel::refresh()
         r.createdAt    = q.value(QStringLiteral("created_at")).toLongLong();
         r.jobTitle     = q.value(QStringLiteral("job_title")).toString();
         r.reviewerName = q.value(QStringLiteral("reviewer_name")).toString();
+        if (r.reviewerId != me && q.value(QStringLiteral("reviewer_private")).toInt() != 0)
+            r.reviewerName = SafetyService::maskedName(r.reviewerName);
         m_rows.push_back(r);
     }
 

@@ -20,24 +20,41 @@ class JobsService : public QObject
     QML_UNCREATABLE("JobsService is provided via AppContext (App.jobs).")
 
 public:
+    static constexpr int kMaxTitleLength = 120;
+    static constexpr int kMaxDescriptionLength = 5000;
+
     explicit JobsService(Session* session, QObject* parent = nullptr);
 
     // Creates a new job owned by the currently-logged-in employer.
     // `fields` keys: title, description, category, location, paymentType,
-    // payment, duration, remote, skills (QStringList or comma-string).
+    // payment, duration, remote, skills (QStringList or comma-string), minAge,
+    // status ("open" | "draft"), durationKind ("hours" | "day" | "days" |
+    // "ongoing", default "hours"), experienceLevel ("none" | "some" |
+    // "experienced", default "none").
     // Returns the new job id on success, or -1 on failure (jobFailed emitted).
     Q_INVOKABLE int createJob(const QVariantMap& fields);
 
-    // Updates allowed columns on an existing job. Only the employer who
-    // owns the row may update it.
+    // Updates allowed columns on an existing job (same keys and rules as
+    // createJob). Only the employer who owns the row may update it.
     Q_INVOKABLE void updateJob(int jobId, const QVariantMap& fields);
 
     // Deletes a job. Only the owning employer may delete.
     Q_INVOKABLE void deleteJob(int jobId);
 
-    // Returns a QVariantMap row (keys documented in AGENT_BRIEF §6) or an
-    // empty map if the id is unknown.
+    // Owner only: "open" | "closed" | "draft". Returns false (and emits
+    // jobFailed) otherwise.
+    Q_INVOKABLE bool setJobStatus(int jobId, const QString& status);
+
+    // Returns a QVariantMap row (keys documented in AGENT_BRIEF §6, plus
+    // durationKind, experienceLevel and unavailable=false), an empty map if
+    // the id is unknown, or { id, unavailable: true } when the current user
+    // may not see it (age limit, blocked either way, reported, auto-hidden,
+    // someone else's draft). The owner always sees their job; an applicant
+    // keeps seeing a job they applied to unless blocked.
     Q_INVOKABLE QVariantMap jobById(int id) const;
+
+    // The rule jobById applies, for other services (e.g. saving a job).
+    static bool visibleTo(int jobId, int viewerId, const QString& viewerRole);
 
     // Average rating (1..5) for reviews whose target_id equals the given user
     // id. Returns 0 if the user has no reviews yet.

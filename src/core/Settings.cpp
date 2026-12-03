@@ -1,5 +1,7 @@
 #include "core/Settings.h"
 
+#include <QRegularExpression>
+
 namespace mw {
 
 Settings::Settings(QObject* parent)
@@ -34,7 +36,11 @@ void Settings::setMinAgeAllowed(int v)
 
 QStringList Settings::prohibitedCategories() const
 {
-    return m_s.value(QStringLiteral("safety/prohibited"), QStringList{}).toStringList();
+    QStringList out = m_s.value(QStringLiteral("safety/prohibited"), QStringList{}).toStringList();
+    // The category was renamed to the spec's name in schema v6.
+    out.replaceInStrings(QRegularExpression(QStringLiteral("^Social media$")),
+                         QStringLiteral("Social media management"));
+    return out;
 }
 
 void Settings::setProhibitedCategories(const QStringList& v)
@@ -70,12 +76,16 @@ void Settings::setLastEmail(const QString& v)
 
 void Settings::resetToDefaults()
 {
-    m_s.clear();
+    // Preferences only. The same QSettings store also holds the online
+    // session (online/*) and the last-used email, which must survive.
+    m_s.remove(QStringLiteral("ui/dark"));
+    m_s.remove(QStringLiteral("safety/minAge"));
+    m_s.remove(QStringLiteral("safety/prohibited"));
+    m_s.remove(QStringLiteral("privacy/privateProfile"));
     emit darkChanged();
     emit minAgeAllowedChanged();
     emit prohibitedCategoriesChanged();
     emit privateProfileChanged();
-    emit lastEmailChanged();
 }
 
 } // namespace mw

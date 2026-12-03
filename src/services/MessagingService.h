@@ -21,6 +21,8 @@ class MessagingService : public QObject
     Q_PROPERTY(int unreadCount READ unreadCount NOTIFY unreadCountChanged)
 
 public:
+    static constexpr int kMaxMessageLength = 4000;
+
     explicit MessagingService(Session* session, QObject* parent = nullptr);
 
     // Creates (or finds) the canonical conversation between the current user

@@ -335,8 +335,6 @@ def test_full_workflow_creates_transaction_and_notifications():
     # worker cannot accept their own application; cannot jump to completed
     assert set_status(w, app["id"], "accepted").status_code == 403
     assert set_status(w, app["id"], "completed").status_code == 403
-    # employer cannot skip pending -> completed
-    assert set_status(e, app["id"], "completed").status_code == 403
 
     for st in ("accepted", "in_progress"):
         assert ok(set_status(e, app["id"], st))[0]["status"] == st
@@ -385,7 +383,7 @@ def test_reviews_only_after_completion_between_the_two_sides():
     app = ok(apply(w, job), 201)[0]
     # not completed yet
     assert post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 5}, w).status_code == 403
-    for st in ("accepted", "completed"):
+    for st in ("accepted", "in_progress", "completed"):
         ok(set_status(e, app["id"], st))
     r1 = ok(post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 5, "comment": "Super"}, w), 201)
     r2 = ok(post("reviews", {"job_id": job["id"], "target_id": w.id, "rating": 4}, e), 201)
@@ -835,3 +833,93 @@ def test_mark_read_by_recipient_and_owner():
     n = [x for x in notifications(b) if x["kind"] == "message"][0]
     assert ok(patch("notifications", {"read": True}, b, params={"id": f"eq.{n['id']}"}))[0]["read"] is True
     assert denied(patch("notifications", {"read": False}, a, params={"id": f"eq.{n['id']}"}))
+
+
+# ----------------------------------------------------------------------------
+# spec fields and workflow rules (20261203010000_spec_fields.sql)
+# ----------------------------------------------------------------------------
+
+def test_application_transitions_follow_the_spec_workflow():
+    e, w = employer(), worker()
+    job = new_job(e)
+    app = ok(apply(w, job), 201)[0]
+    ok(set_status(e, app["id"], "accepted"))
+    ok(set_status(e, app["id"], "in_progress"))
+    assert set_status(e, app["id"], "accepted").status_code == 403      # never backwards
+    assert set_status(e, app["id"], "pending").status_code == 403
+    # once under way the worker can no longer withdraw, nor can it be rejected
+    assert set_status(w, app["id"], "withdrawn").status_code == 403
+    assert set_status(e, app["id"], "rejected").status_code == 403
+    # only the employer confirms completion
+    assert set_status(w, app["id"], "completed").status_code == 403
+    ok(set_status(e, app["id"], "completed"))
+    # confirming twice is harmless: still one transaction, one notification
+    assert ok(set_status(e, app["id"], "completed"))[0]["status"] == "completed"
+    assert len(ok(get("transactions", e))) == 1
+    assert [x["title"] for x in notifications(w)].count("Job completed") == 1
+    assert set_status(e, app["id"], "in_progress").status_code == 403   # completed is final
+
+
+def test_employer_steps_taken_offline_arrive_as_one_jump():
+    # A device pushes only its latest state: accept + start + confirm done
+    # offline reach the server as pending -> completed. That is the employer's
+    # own path, so it is accepted (with one transaction); a worker can't.
+    e, w = employer(), worker()
+    job = new_job(e, payment=300, payment_type="fixed")
+    app = ok(apply(w, job), 201)[0]
+    assert set_status(w, app["id"], "completed").status_code == 403
+    assert ok(set_status(e, app["id"], "completed"))[0]["status"] == "completed"
+    tx = ok(get("transactions", e))
+    assert len(tx) == 1 and float(tx[0]["amount"]) == 300
+    a2 = ok(apply(worker(), new_job(e)), 201)[0]
+    ok(set_status(e, a2["id"], "accepted"))
+    assert ok(set_status(e, a2["id"], "completed"))[0]["status"] == "completed"
+    a3 = ok(apply(worker(), new_job(e)), 201)[0]
+    ok(set_status(e, a3["id"], "rejected"))
+    assert set_status(e, a3["id"], "completed").status_code == 403    # rejected is final
+
+
+def test_review_comment_length_and_rating_limits():
+    e, w = employer(), worker()
+    job, _ = complete_application(e, w)
+    body = {"job_id": job["id"], "target_id": e.id, "rating": 5}
+    assert post("reviews", {**body, "comment": "x" * 1001}, w).status_code == 400
+    assert post("reviews", {**body, "rating": 0}, w).status_code in (400, 403)
+    assert post("reviews", {**body, "rating": 6}, w).status_code in (400, 403)
+    ok(post("reviews", {**body, "comment": "x" * 1000}, w), 201)
+
+
+def test_spec_job_fields_and_category_name():
+    e = employer()
+    job = new_job(e, duration_kind="days", experience_level="some", category="Social media management")
+    assert (job["duration_kind"], job["experience_level"]) == ("days", "some")
+    plain = new_job(e)
+    assert (plain["duration_kind"], plain["experience_level"]) == ("hours", "none")
+    # the website (anon) sees the new fields through public_jobs and the table
+    pj = ok(get("public_jobs", params={"id": f"eq.{job['id']}"}))[0]
+    assert (pj["duration_kind"], pj["experience_level"]) == ("days", "some")
+    row = ok(get("jobs", params={"id": f"eq.{job['id']}", "select": "duration_kind,experience_level"}))[0]
+    assert row == {"duration_kind": "days", "experience_level": "some"}
+    # only the fixed values (and the spec's category name) are accepted
+    body = {"title": "x", "category": "Tutoring", "location": "Praha 1", "payment": 100}
+    assert post("jobs", {**body, "duration_kind": "forever"}, e).status_code == 400
+    assert post("jobs", {**body, "experience_level": "guru"}, e).status_code == 400
+    assert post("jobs", {**body, "category": "Social media"}, e).status_code == 400
+    assert ok(patch("jobs", {"duration_kind": "ongoing"}, e,
+                    params={"id": f"eq.{plain['id']}"}))[0]["duration_kind"] == "ongoing"
+
+
+def test_profile_experience_is_public_and_limited():
+    w = worker()
+    me = {"id": f"eq.{w.id}"}
+    assert ok(patch("profiles", {"experience": "Two summers at a cafe"}, w, params=me))[0]["experience"] \
+        == "Two summers at a cafe"
+    assert ok(get("profiles", params={**me, "select": "experience"}))[0]["experience"] == "Two summers at a cafe"
+    assert patch("profiles", {"experience": "x" * 2001}, w, params=me).status_code == 400
+
+
+def test_long_messages_up_to_4000_characters():
+    a, b = worker(), employer()
+    conv = _conversation(a, b)
+    ok(post("messages", {"conversation_id": conv["id"], "body": "x" * 4000}, a), 201)
+    assert post("messages", {"conversation_id": conv["id"], "body": "x" * 4001}, a).status_code == 400

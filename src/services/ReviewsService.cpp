@@ -4,6 +4,7 @@
 #include "core/Session.h"
 #include "db/Database.h"
 #include "services/NotificationsService.h"
+#include "services/SafetyService.h"
 
 #include <QSqlQuery>
 #include <QSqlError>
@@ -17,26 +18,62 @@ ReviewsService::ReviewsService(Session* session, QObject* parent)
 {
 }
 
+bool ReviewsService::canReview(int targetUserId, int jobId) const
+{
+    return reviewBlocker(targetUserId, jobId).isEmpty();
+}
+
+QString ReviewsService::reviewBlocker(int targetUserId, int jobId) const
+{
+    if (!m_session || !m_session->loggedIn())
+        return tr("You must be logged in to leave a review.");
+    const int me = m_session->currentUserId();
+    if (targetUserId <= 0 || jobId <= 0)
+        return tr("Invalid review target.");
+    if (targetUserId == me)
+        return tr("You cannot review yourself.");
+
+    // Only the two sides of a completed application for this job (the server
+    // applies the same rule, private.can_review).
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT 1 FROM applications a JOIN jobs j ON j.id = a.job_id "
+        "WHERE a.job_id = :job AND a.status = 'completed' "
+        "  AND ((a.worker_id = :me AND j.employer_id = :target) "
+        "    OR (j.employer_id = :me AND a.worker_id = :target))"));
+    q.bindValue(QStringLiteral(":job"), jobId);
+    q.bindValue(QStringLiteral(":me"), me);
+    q.bindValue(QStringLiteral(":target"), targetUserId);
+    if (!q.exec() || !q.next())
+        return tr("You can review someone once you've completed a job together.");
+
+    QSqlQuery dup = Database::prepared(QStringLiteral(
+        "SELECT 1 FROM reviews WHERE job_id = :job AND reviewer_id = :me AND target_id = :target"));
+    dup.bindValue(QStringLiteral(":job"), jobId);
+    dup.bindValue(QStringLiteral(":me"), me);
+    dup.bindValue(QStringLiteral(":target"), targetUserId);
+    if (dup.exec() && dup.next())
+        return tr("You've already reviewed this job.");
+    return {};
+}
+
 void ReviewsService::addReview(int targetUserId, int jobId, int rating,
                                const QString& comment)
 {
-    if (!m_session || !m_session->loggedIn()) {
-        emit reviewFailed(tr("You must be logged in to leave a review."));
-        return;
-    }
-    const int me = m_session->currentUserId();
-    if (targetUserId <= 0) {
-        emit reviewFailed(tr("Invalid review target."));
-        return;
-    }
-    if (targetUserId == me) {
-        emit reviewFailed(tr("You cannot review yourself."));
+    const QString blocker = reviewBlocker(targetUserId, jobId);
+    if (!blocker.isEmpty()) {
+        emit reviewFailed(blocker);
         return;
     }
     if (rating < 1 || rating > 5) {
         emit reviewFailed(tr("Rating must be between 1 and 5."));
         return;
     }
+    const QString text = comment.trimmed();
+    if (text.size() > kMaxCommentLength) {
+        emit reviewFailed(tr("Keep your review under %1 characters.").arg(kMaxCommentLength));
+        return;
+    }
+    const int me = m_session->currentUserId();
 
     QSqlQuery q = Database::prepared(QStringLiteral(
         "INSERT INTO reviews (job_id, reviewer_id, target_id, rating, comment, created_at) "
@@ -45,7 +82,7 @@ void ReviewsService::addReview(int targetUserId, int jobId, int rating,
     q.bindValue(QStringLiteral(":reviewer_id"), me);
     q.bindValue(QStringLiteral(":target_id"),   targetUserId);
     q.bindValue(QStringLiteral(":rating"),      rating);
-    q.bindValue(QStringLiteral(":comment"),     comment);
+    q.bindValue(QStringLiteral(":comment"),     text);
     q.bindValue(QStringLiteral(":created_at"),  Database::now());
 
     if (!q.exec()) {
@@ -64,7 +101,7 @@ void ReviewsService::addReview(int targetUserId, int jobId, int rating,
                         tr("New review"),
                         tr("You received a %1-star review from %2.")
                             .arg(rating)
-                            .arg(m_session->currentUserName()),
+                            .arg(SafetyService::displayNameFor(me)),
                         jobId);
         }
     }

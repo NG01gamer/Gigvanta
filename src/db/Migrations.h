@@ -11,7 +11,7 @@ class Migrations
 {
 public:
     // Current target version the C++ knows how to migrate up to.
-    static constexpr int kCurrentVersion = 5;
+    static constexpr int kCurrentVersion = 6;
 
     // Reads meta.schema_version and applies any missing upgrades until the
     // database is at kCurrentVersion. Returns true on success. On failure
@@ -39,6 +39,8 @@ private:
     // v4: sync bookkeeping, generated per table. Trigger bodies contain ';',
     // so these are complete statements rather than one script to split.
     static QStringList schemaV4();
+    // v6: spec job/profile fields, unique reviews, renamed category.
+    static QStringList schemaV6();
 };
 
 } // namespace mw

@@ -2,6 +2,8 @@
 
 #include <QObject>
 #include <QString>
+#include <QVariantList>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 namespace mw {
@@ -20,6 +22,8 @@ class ApplicationsService : public QObject
     QML_UNCREATABLE("ApplicationsService is owned by AppContext; reach it via App.applications.")
 
 public:
+    static constexpr int kMaxCoverMessageLength = 2000;
+
     explicit ApplicationsService(Session* session, QObject* parent = nullptr);
 
     Q_INVOKABLE void apply(int jobId, const QString& coverMessage);
@@ -30,12 +34,32 @@ public:
     Q_INVOKABLE void markCompleted(int applicationId);
     Q_INVOKABLE bool hasApplied(int jobId) const;
 
+    // Spec §9 workflow (same rules as the server's applications_guard):
+    //   employer: pending -> accepted | rejected, accepted -> in_progress |
+    //             rejected, in_progress -> completed
+    //   worker:   pending | accepted -> withdrawn
+    // Anything else emits applicationFailed(reason) and changes nothing.
+    // Repeating the current status (a double click) is a silent no-op, so
+    // markCompleted never records a second transaction.
+
+    // The current user's accepted / in-progress applications, as worker or
+    // employer: [{ id, jobId, jobTitle, otherUserId, otherName, status,
+    // paymentDisplay }], in-progress first.
+    Q_INVOKABLE QVariantList upcomingJobs() const;
+    // From transactions, amounts in CZK. Worker: { total, totalDisplay,
+    // thisMonth, thisMonthDisplay, completedCount, currency }; employer: the
+    // same with spent / spentDisplay instead of total / totalDisplay.
+    Q_INVOKABLE QVariantMap earningsSummary() const;
+
 signals:
     void applicationsChanged();
     void applicationCreated(int id);
     void applicationFailed(QString reason);
 
 private:
+    // Applies one workflow step; returns true when the status changed.
+    bool changeStatus(int applicationId, const QString& to);
+
     Session* m_session = nullptr;
 };
 
