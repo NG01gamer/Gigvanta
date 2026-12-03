@@ -197,8 +197,11 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to)
         return false;
     }
 
-    // The spec §9 workflow; the server enforces the same table
-    // (private.applications_guard).
+    // The spec §9 workflow, one step at a time. The server
+    // (private.applications_guard) enforces who may make each move and that
+    // it only goes forward, but it also accepts the employer's forward jumps
+    // (e.g. pending -> completed): the sync pushes only a row's latest state,
+    // so steps taken offline arrive there as one update.
     struct Rule { QStringList from; bool byWorker; const char* notAllowed; };
     static const QHash<QString, Rule> rules = {
         { QStringLiteral("accepted"),    { { QStringLiteral("pending") }, false,

@@ -904,7 +904,7 @@ def test_spec_job_fields_and_category_name():
     body = {"title": "x", "category": "Tutoring", "location": "Praha 1", "payment": 100}
     assert post("jobs", {**body, "duration_kind": "forever"}, e).status_code == 400
     assert post("jobs", {**body, "experience_level": "guru"}, e).status_code == 400
-    assert post("jobs", {**body, "category": "Social media"}, e).status_code == 400
+    assert post("jobs", {**body, "category": "Social posts"}, e).status_code == 400
     assert ok(patch("jobs", {"duration_kind": "ongoing"}, e,
                     params={"id": f"eq.{plain['id']}"}))[0]["duration_kind"] == "ongoing"
 
@@ -923,3 +923,18 @@ def test_long_messages_up_to_4000_characters():
     conv = _conversation(a, b)
     ok(post("messages", {"conversation_id": conv["id"], "body": "x" * 4000}, a), 201)
     assert post("messages", {"conversation_id": conv["id"], "body": "x" * 4001}, a).status_code == 400
+
+
+def test_legacy_social_media_category_is_renamed_not_refused():
+    # Apps released before the rename still send "Social media". Refusing it
+    # would make their app undo the employer's new job, so it is renamed.
+    e = employer()
+    job = new_job(e, category="Social media")
+    assert job["category"] == "Social media management"
+    other = new_job(e)
+    row = ok(patch("jobs", {"category": "Social media", "title": "Posts"}, e,
+                   params={"id": f"eq.{other['id']}"}))[0]
+    assert (row["category"], row["title"]) == ("Social media management", "Posts")
+    # an update that leaves the category alone keeps working as before
+    assert ok(patch("jobs", {"title": "Posts 2"}, e,
+                    params={"id": f"eq.{other['id']}"}))[0]["category"] == "Social media management"

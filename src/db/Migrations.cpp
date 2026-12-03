@@ -1,6 +1,7 @@
 #include "db/Migrations.h"
 
 #include "db/Database.h"
+#include "services/SeedData.h"
 
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -261,32 +262,54 @@ ALTER TABLE post_comments ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0
 // pushed back as local edits.
 QStringList Migrations::schemaV6()
 {
-    return {
+    // A quoted SQLite string literal (the demo titles are our own constants).
+    const auto lit = [](QString v) { return QLatin1Char('\'') + v.replace(QLatin1Char('\''), QLatin1String("''"))
+                                            + QLatin1Char('\''); };
+
+    QStringList s = {
         QStringLiteral("ALTER TABLE jobs ADD COLUMN duration_kind TEXT NOT NULL DEFAULT 'hours'"),
         QStringLiteral("ALTER TABLE jobs ADD COLUMN experience_level TEXT NOT NULL DEFAULT 'none'"),
         QStringLiteral("ALTER TABLE profiles ADD COLUMN experience TEXT DEFAULT ''"),
         QStringLiteral("UPDATE sync_guard SET active = 1"),
         QStringLiteral("UPDATE jobs SET category = 'Social media management' WHERE category = 'Social media'"),
-        // A best guess for existing jobs from their free-text duration.
+        // A best guess for existing local jobs from their free-text duration
+        // ("weekend" before "week", which would otherwise swallow it).
         QStringLiteral("UPDATE jobs SET duration_kind = CASE "
+                       " WHEN lower(duration) LIKE '%weekend%' OR lower(duration) LIKE '%days%' THEN 'days' "
                        " WHEN lower(duration) LIKE '%week%' OR lower(duration) LIKE '%month%' "
                        "   OR lower(duration) LIKE '%retainer%' OR lower(duration) LIKE '%ongoing%' THEN 'ongoing' "
-                       " WHEN lower(duration) LIKE '%days%' OR lower(duration) LIKE '%weekend%' THEN 'days' "
                        " WHEN lower(duration) LIKE '%day%' THEN 'day' "
                        " ELSE 'hours' END WHERE remote_id IS NULL"),
-        // Seeded reviews predate the demo accounts (they are back-dated).
-        QStringLiteral("UPDATE reviews SET comment = '(Demo) ' || comment "
-                       "WHERE remote_id IS NULL AND comment NOT LIKE '(Demo)%' "
-                       "  AND reviewer_id IN (SELECT id FROM users WHERE email LIKE '%@demo.cz') "
-                       "  AND target_id IN (SELECT id FROM users WHERE email LIKE '%@demo.cz') "
-                       "  AND created_at < (SELECT MIN(created_at) FROM users WHERE email LIKE '%@demo.cz')"),
-        // Keep the oldest of any duplicate reviews before adding the unique key.
-        QStringLiteral("DELETE FROM reviews WHERE id NOT IN "
-                       "(SELECT MIN(id) FROM reviews GROUP BY reviewer_id, target_id, job_id)"),
-        QStringLiteral("UPDATE sync_guard SET active = 0"),
-        QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS idx_reviews_once "
-                       "ON reviews(reviewer_id, target_id, job_id)"),
     };
+    // The seeded demo jobs get exactly the values a fresh install seeds.
+    for (const SeedData::DemoJobFields& j : SeedData::demoJobFields()) {
+        s << QStringLiteral("UPDATE jobs SET duration_kind = %1, experience_level = %2 "
+                            "WHERE remote_id IS NULL AND title = %3 "
+                            "  AND employer_id IN (SELECT id FROM users WHERE email LIKE '%@demo.cz')")
+                 .arg(lit(j.durationKind), lit(j.experienceLevel), lit(j.title));
+    }
+    s << QStringLiteral(
+        // Seeded reviews predate the demo accounts (they are back-dated).
+        "UPDATE reviews SET comment = '(Demo) ' || comment "
+        "WHERE remote_id IS NULL AND comment NOT LIKE '(Demo)%' "
+        "  AND reviewer_id IN (SELECT id FROM users WHERE email LIKE '%@demo.cz') "
+        "  AND target_id IN (SELECT id FROM users WHERE email LIKE '%@demo.cz') "
+        "  AND created_at < (SELECT MIN(created_at) FROM users WHERE email LIKE '%@demo.cz')")
+      // Keep the oldest of any duplicate reviews before adding the unique key.
+      << QStringLiteral("DELETE FROM reviews WHERE id NOT IN "
+                        "(SELECT MIN(id) FROM reviews GROUP BY reviewer_id, target_id, job_id)")
+      // Rows pulled from the server by the previous version lost the new
+      // columns (it didn't map them), and the pull is incremental: start the
+      // jobs and profiles pulls over so they are filled in, and have the next
+      // sync fetch them for rows with unsent edits before pushing those edits
+      // (see SyncEngine::backfillV6), so the defaults set here never
+      // overwrite the server's values.
+      << QStringLiteral("DELETE FROM sync_state WHERE table_name IN ('jobs', 'profiles')")
+      << QStringLiteral("INSERT OR REPLACE INTO meta(key, value) VALUES('sync_backfill_v6', '1')")
+      << QStringLiteral("UPDATE sync_guard SET active = 0")
+      << QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS idx_reviews_once "
+                        "ON reviews(reviewer_id, target_id, job_id)");
+    return s;
 }
 
 bool Migrations::applyStatements(int version, const char* sql)

@@ -16,6 +16,7 @@
 #include "models/ReviewsListModel.h"
 #include "db/Database.h"
 #include "db/Migrations.h"
+#include "services/SeedData.h"
 
 using namespace mw;
 
@@ -888,6 +889,78 @@ private slots:
         QCOMPARE(convs->rowCount(), 0);
         convs->setSearchTerm(QString());
         QCOMPARE(convs->rowCount(), total);
+    }
+
+    // A v5 database (demo data seeded before the spec fields existed) upgraded
+    // to v6 ends up with the same filter values as a fresh install, and its
+    // jobs/profiles pulls start over so rows pulled by v5 get the new fields.
+    void upgradeFromV5MatchesFreshInstall()
+    {
+        const QString mainDb = Database::instance().fileName();
+        QVERIFY(Database::instance().open(QStringLiteral("upgrade-v5.db")));
+        QVERIFY(Migrations::migrate());
+        SeedData::populateIfEmpty(nullptr);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs")), 30);
+        const int emp = userId(QStringLiteral("employer1@demo.cz"));
+        QVERIFY(emp > 0);
+
+        // Back to what v5 had.
+        for (const char* sql : {
+                 "DROP INDEX idx_reviews_once",
+                 "ALTER TABLE jobs DROP COLUMN duration_kind",
+                 "ALTER TABLE jobs DROP COLUMN experience_level",
+                 "ALTER TABLE profiles DROP COLUMN experience",
+                 "UPDATE jobs SET category = 'Social media' WHERE category = 'Social media management'",
+                 "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
+                 "  ('jobs', '2026-12-01T00:00:00+00:00'), ('profiles', '2026-12-01T00:00:00+00:00'), "
+                 "  ('applications', '2026-12-01T00:00:00+00:00')",
+                 "UPDATE meta SET value = '5' WHERE key = 'schema_version'" }) {
+            QSqlQuery q(Database::db());
+            QVERIFY2(q.exec(QString::fromLatin1(sql)), sql);
+        }
+        // Jobs of the user's own (not seeded) and one pulled from the server.
+        for (const auto& [title, duration, remote] : std::initializer_list<std::tuple<QString, QString, QString>>{
+                 { "Own weekend job", "weekend", {} }, { "Own fortnight job", "2 weeks", {} },
+                 { "Own day job", "1 day", {} }, { "Own short job", "3 h", {} },
+                 { "Pulled weekend job", "weekend", "remote-1" } }) {
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "INSERT INTO jobs(employer_id, title, description, category, location, payment_type, payment, "
+                "                 duration, remote, skills, status, min_age, created_at, remote_id) "
+                "VALUES(:e, :t, 'x', 'Tutoring', 'Praha 1', 'hourly', 100, :d, 0, '', 'open', 15, 0, :r)"));
+            q.bindValue(QStringLiteral(":e"), emp);
+            q.bindValue(QStringLiteral(":t"), title);
+            q.bindValue(QStringLiteral(":d"), duration);
+            q.bindValue(QStringLiteral(":r"), remote.isEmpty() ? QVariant() : QVariant(remote));
+            QVERIFY(q.exec());
+        }
+
+        QVERIFY(Migrations::migrate());
+        QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key='schema_version'")), 6);
+
+        const auto fieldsOf = [](const QString& title) {
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "SELECT duration_kind || '/' || experience_level FROM jobs WHERE title = :t"));
+            q.bindValue(QStringLiteral(":t"), title);
+            return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+        };
+        const QList<SeedData::DemoJobFields> demo = SeedData::demoJobFields();
+        QCOMPARE(demo.size(), 30);
+        for (const SeedData::DemoJobFields& j : demo)
+            QCOMPARE(fieldsOf(j.title), j.durationKind + QLatin1Char('/') + j.experienceLevel);
+        QCOMPARE(fieldsOf(QStringLiteral("Dog-sitting over the weekend")), QStringLiteral("days/none"));
+
+        QCOMPARE(fieldsOf(QStringLiteral("Own weekend job")), QStringLiteral("days/none"));
+        QCOMPARE(fieldsOf(QStringLiteral("Own fortnight job")), QStringLiteral("ongoing/none"));
+        QCOMPARE(fieldsOf(QStringLiteral("Own day job")), QStringLiteral("day/none"));
+        QCOMPARE(fieldsOf(QStringLiteral("Own short job")), QStringLiteral("hours/none"));
+        // Server rows are not guessed: the restarted pull brings their values.
+        QCOMPARE(fieldsOf(QStringLiteral("Pulled weekend job")), QStringLiteral("hours/none"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE category = 'Social media'")), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name IN ('jobs', 'profiles')")), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name = 'applications'")), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key = 'sync_backfill_v6'")), 1);
+
+        QVERIFY(Database::instance().open(mainDb));
     }
 };
 

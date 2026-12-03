@@ -75,6 +75,7 @@ private:
     void finish(bool ok, const QString& error);
 
     // Push
+    void backfillV6(Next next);
     void pushProfile(Next next);
     void pushRows(const RowSpec& spec, Next next);
     void pushPairs(const PairSpec& spec, Next next);

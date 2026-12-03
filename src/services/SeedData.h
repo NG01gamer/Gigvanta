@@ -2,6 +2,9 @@
 
 #include "services/AuthService.h"
 
+#include <QList>
+#include <QString>
+
 namespace mw::SeedData {
 
 // Populate the local database with 4 demo accounts, 30 Prague jobs, a handful
@@ -11,5 +14,15 @@ namespace mw::SeedData {
 // directly to the database (via Database::db() + PasswordHasher) for speed and
 // determinism.
 void populateIfEmpty(AuthService* auth);
+
+// The spec filter fields of each seeded demo job, by title. Databases created
+// before those fields existed take them from here (Migrations v6), so upgraded
+// and fresh installs filter the demo jobs the same way.
+struct DemoJobFields {
+    QString title;
+    QString durationKind;
+    QString experienceLevel;
+};
+QList<DemoJobFields> demoJobFields();
 
 } // namespace mw::SeedData

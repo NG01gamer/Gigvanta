@@ -184,6 +184,16 @@ qint64 runInsert(QSqlQuery& q, const char* what)
 
 } // namespace
 
+QList<DemoJobFields> demoJobFields()
+{
+    QList<DemoJobFields> out;
+    for (int i = 0; i < int(sizeof(kJobs) / sizeof(kJobs[0])); ++i) {
+        out.append({ QString::fromUtf8(kJobs[i].title), QString::fromLatin1(kDurationKinds[i]),
+                     QString::fromLatin1(kExperienceLevels[i]) });
+    }
+    return out;
+}
+
 void populateIfEmpty(AuthService* /*auth*/)
 {
     QSqlDatabase conn = Database::db();

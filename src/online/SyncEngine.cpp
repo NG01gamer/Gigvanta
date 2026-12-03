@@ -156,6 +156,7 @@ void SyncEngine::sync()
     setGuard(false);   // in case a previous run was interrupted
 
     QList<Step> steps;
+    steps << [this](Next n) { backfillV6(n); };
     steps << [this](Next n) { pushProfile(n); };
     for (const RowSpec& s : m_rows) {
         if (s.local == QLatin1String("reports") || s.local == QLatin1String("posts")
@@ -280,6 +281,81 @@ void SyncEngine::setGuard(bool on)
 }
 
 // ---- Push ---------------------------------------------------------------------
+
+// Schema v6 added jobs.duration_kind/experience_level and profiles.experience
+// with local defaults, and the previous version had pulled rows without them.
+// Migrations v6 restarts the jobs and profiles pulls, which fills in every row
+// without unsent edits; rows with unsent edits are pushed before that pull
+// (and a pull never overwrites them), so fetch just their new fields first.
+// A field the user has set since the upgrade (no longer the default) is kept.
+void SyncEngine::backfillV6(Next next)
+{
+    QSqlQuery flag = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = 'sync_backfill_v6'"));
+    if (!flag.exec() || !flag.next() || flag.value(0).toString() != QLatin1String("1")) { next(true); return; }
+
+    QStringList jobIds;
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT remote_id FROM jobs WHERE dirty = 1 AND remote_id IS NOT NULL"));
+    if (q.exec()) {
+        while (q.next()) jobIds << q.value(0).toString();
+    }
+    QSqlQuery me = Database::prepared(QStringLiteral(
+        "SELECT 1 FROM users u JOIN profiles p ON p.user_id = u.id "
+        "WHERE u.id = :me AND (u.dirty = 1 OR p.dirty = 1) AND COALESCE(p.experience, '') = ''"));
+    me.bindValue(QStringLiteral(":me"), m_me);
+    const bool profileToo = me.exec() && me.next();
+
+    auto finishBackfill = [this, next] {
+        Database::exec(QStringLiteral("DELETE FROM meta WHERE key = 'sync_backfill_v6'"));
+        next(true);
+    };
+    auto profileStep = [this, profileToo, next, finishBackfill] {
+        if (!profileToo) { finishBackfill(); return; }
+        m_client->request("GET", "profiles", "select=experience&id=eq." + SupabaseClient::enc(m_client->userId()),
+                          {}, {}, [this, next, finishBackfill](const SupabaseClient::Reply& r) {
+            if (!r.ok()) { m_lastError = r.error; next(false); return; }
+            const QJsonArray rows = r.json.array();
+            if (!rows.isEmpty()) {
+                setGuard(true);
+                QSqlQuery u = Database::prepared(QStringLiteral(
+                    "UPDATE profiles SET experience = :e WHERE user_id = :me AND COALESCE(experience, '') = ''"));
+                u.bindValue(QStringLiteral(":e"), rows.first().toObject().value("experience").toString());
+                u.bindValue(QStringLiteral(":me"), m_me);
+                u.exec();
+                setGuard(false);
+            }
+            finishBackfill();
+        });
+    };
+
+    constexpr int kChunk = 100;
+    auto step = std::make_shared<std::function<void(int)>>();
+    *step = [=, this](int from) {
+        if (from >= jobIds.size()) { profileStep(); return; }
+        QStringList ids;
+        for (const QString& id : jobIds.mid(from, kChunk)) ids << SupabaseClient::enc(id);
+        m_client->request("GET", "jobs", "select=id,duration_kind,experience_level&id=in.(" + ids.join(',') + ")",
+                          {}, {}, [=, this](const SupabaseClient::Reply& r) {
+            if (!r.ok()) { m_lastError = r.error; next(false); return; }
+            setGuard(true);
+            for (const QJsonValue& v : r.json.array()) {
+                const QJsonObject row = v.toObject();
+                QSqlQuery u = Database::prepared(QStringLiteral(
+                    "UPDATE jobs SET "
+                    "  duration_kind = CASE WHEN duration_kind = 'hours' THEN :d ELSE duration_kind END, "
+                    "  experience_level = CASE WHEN experience_level = 'none' THEN :x ELSE experience_level END "
+                    "WHERE remote_id = :r"));
+                u.bindValue(QStringLiteral(":d"), row.value("duration_kind").toString(QStringLiteral("hours")));
+                u.bindValue(QStringLiteral(":x"), row.value("experience_level").toString(QStringLiteral("none")));
+                u.bindValue(QStringLiteral(":r"), row.value("id").toString());
+                u.exec();
+            }
+            setGuard(false);
+            (*step)(from + kChunk);
+        });
+    };
+    (*step)(0);
+}
 
 void SyncEngine::pushProfile(Next next)
 {

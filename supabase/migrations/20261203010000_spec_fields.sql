@@ -3,12 +3,17 @@
 --   * jobs.duration_kind     hours | day | days | ongoing        (duration filter)
 --   * jobs.experience_level  none | some | experienced           (experience filter)
 --   * profiles.experience    free text, <= 2000 characters       (worker experience)
---   * category "Social media" is now "Social media management"
+--   * category "Social media" is now "Social media management" (apps released
+--     before this change still send "Social media": it is renamed on the way in)
 --   * applications: once a job is in progress it can only be completed (no
---     more rejecting or withdrawing it); the app itself enforces one step at a
---     time (accept -> start -> confirm completion), the server accepts the
---     employer's forward moves in one jump because devices sync only their
---     latest state
+--     more rejecting or withdrawing it). The app itself moves one step at a
+--     time (accept -> start -> confirm completion); the server deliberately
+--     also accepts the employer's forward jumps along that path (for example
+--     pending -> completed), because a device syncs only a row's latest state
+--     and steps taken offline, or by apps released before this change (which
+--     could complete straight from accepted), arrive as one update. Two
+--     single-step updates allow the same, so this grants nothing new; it is
+--     pinned down by test_employer_steps_taken_offline_arrive_as_one_jump.
 --   * reviews: comment <= 1000 characters (rating 1..5, one review per
 --     reviewer/target/job and "only the two sides of a completed application"
 --     were already enforced by 20261202000000_microwork.sql)
@@ -44,6 +49,29 @@ alter table public.profiles add constraint profiles_experience_check check (char
 
 alter table public.jobs drop constraint if exists jobs_category_canonical;
 update public.jobs set category = 'Social media management' where category = 'Social media';
+
+-- Apps released before this change still offer "Social media"; rename it before
+-- the CHECK below runs (BEFORE triggers always run before CHECK constraints),
+-- so their new and edited jobs are kept instead of refused and undone locally.
+create or replace function private.jobs_legacy_category()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if new.category = 'Social media' then
+    new.category := 'Social media management';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function private.jobs_legacy_category() from public, anon, authenticated;
+
+drop trigger if exists jobs_legacy_category on public.jobs;
+create trigger jobs_legacy_category before insert or update of category on public.jobs
+  for each row execute function private.jobs_legacy_category();
+
 alter table public.jobs add constraint jobs_category_canonical check (category in (
   'Tutoring', 'Programming', 'Graphic design', 'Pet sitting', 'Gardening', 'Photography',
   'Event assistance', 'Retail assistance', 'Social media management', 'Freelancing', 'Household assistance'

@@ -141,6 +141,37 @@ private slots:
         QVERIFY(!remoteId("jobs", adultId).isEmpty());
     }
 
+    // A device that pulled this job before it knew about the spec fields keeps
+    // the local defaults after upgrading. Its next edit must not overwrite the
+    // server's values with them (Migrations v6 + SyncEngine::backfillV6).
+    void upgradedDeviceKeepsServerJobFields()
+    {
+        const int id = jobIdByTitle(jobTitle);
+        QVERIFY(id > 0);
+        // What the v6 upgrade leaves behind on such a device ...
+        Database::exec("UPDATE sync_guard SET active = 1");
+        QSqlQuery reset = Database::prepared(
+            "UPDATE jobs SET duration_kind = 'hours', experience_level = 'none' WHERE id = :id");
+        reset.bindValue(":id", id);
+        QVERIFY(reset.exec());
+        Database::exec("DELETE FROM sync_state WHERE table_name IN ('jobs', 'profiles')");
+        Database::exec("INSERT OR REPLACE INTO meta(key, value) VALUES('sync_backfill_v6', '1')");
+        Database::exec("UPDATE sync_guard SET active = 0");
+        // ... and an edit made before the first sync after the upgrade.
+        QSqlQuery edit = Database::prepared("UPDATE jobs SET description = 'Help in the café, 2 people' WHERE id = :id");
+        edit.bindValue(":id", id);
+        QVERIFY(edit.exec());
+
+        QVERIFY(sync());
+        const QVariantMap job = app->jobs()->jobById(id);
+        QCOMPARE(job.value("description").toString(), QStringLiteral("Help in the café, 2 people"));
+        QCOMPARE(job.value("durationKind").toString(), QStringLiteral("days"));
+        QCOMPARE(job.value("experienceLevel").toString(), QStringLiteral("some"));
+        QSqlQuery flag = Database::prepared("SELECT COUNT(*) FROM meta WHERE key = 'sync_backfill_v6'");
+        QVERIFY(flag.exec() && flag.next());
+        QCOMPARE(flag.value(0).toInt(), 0);
+    }
+
     void workerSeesJobsAndApplies()
     {
         app->online()->signOut();
