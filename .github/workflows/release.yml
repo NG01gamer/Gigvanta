@@ -125,6 +125,11 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
 
+      - name: Show the generated resource file
+        if: failure()
+        shell: pwsh
+        run: Get-Content build\microwork.rc -TotalCount 14 | ForEach-Object { "[$_]" }
+
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 

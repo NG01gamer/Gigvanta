@@ -92,6 +92,12 @@ qt_add_resources(microwork "mw_icons"
 )
 
 if(WIN32)
+    # VERSIONINFO wants four plain numbers: 1,2,3,0
+    string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)" _mw_ver "${MW_VERSION}")
+    if(NOT _mw_ver)
+        message(FATAL_ERROR "MW_VERSION must look like 1.2.3 (got '${MW_VERSION}')")
+    endif()
+    set(MW_RC_VERSION "${CMAKE_MATCH_1},${CMAKE_MATCH_2},${CMAKE_MATCH_3},0")
     configure_file(assets/icons/microwork.rc.in ${CMAKE_CURRENT_BINARY_DIR}/microwork.rc @ONLY)
     target_sources(microwork PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/microwork.rc)
 endif()
