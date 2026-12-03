@@ -123,10 +123,10 @@ ApplicationWindow {
         target: App.auth
         function onLoginFailed(reason) { toast.show(reason, "danger"); }
         function onLoginSucceeded(userId) {
-            toast.show("Welcome back!", "success");
+            toast.show("Signed in as " + App.session.currentUserName, "success");
         }
         function onRegisterSucceeded(userId) {
-            toast.show("Welcome to MicroWork, " + App.session.currentUserName + "!", "success");
+            toast.show("Account created. Signed in as " + App.session.currentUserName, "success");
         }
     }
 

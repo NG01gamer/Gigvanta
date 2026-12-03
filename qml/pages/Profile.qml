@@ -3,18 +3,26 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
+// Your own profile: a plain header (avatar, name, muted meta line), one
+// inline row of figures, then sections divided by hairlines. Details sit in
+// a narrow right column on wide windows and drop below the main column at
+// 1024.
 Item {
     id: root
 
     signal navigate(string page)
 
-    property int activeTab: 0  // 0 = Overview, 1 = Reviews, 2 = Jobs (employer)
     readonly property bool isEmployer: App.session.currentUserRole === "employer"
     readonly property bool isWorker:   App.session.currentUserRole === "worker"
 
     // Loaded from the database; reloaded after edits and account switches.
     property var profile: ({})
-    function reload() { profile = App.auth.profile(); }
+    // Public figures (rating, review count, completed jobs) for this account.
+    property var stats: ({})
+    function reload() {
+        profile = App.auth.profile();
+        stats = App.profiles.publicProfile(App.session.currentUserId);
+    }
     Component.onCompleted: reload()
     Connections {
         target: App.auth
@@ -24,300 +32,334 @@ Item {
         target: App.session
         function onChanged() { root.reload(); }
     }
+    Connections {
+        target: App.reviews
+        function onChanged() { root.reload(); }
+    }
 
     readonly property string bio: profile.bio || ""
     readonly property string skills: profile.skills || ""
     readonly property string location: profile.location || ""
     readonly property string phone: profile.phone || ""
     readonly property string experience: profile.experience || ""
+    readonly property var skillList: skills.split(",").map(function(s) { return s.trim(); })
+                                           .filter(function(s) { return s.length > 0; })
 
-    function _avg() {
-        try {
-            return App.reviews.averageRating(App.session.currentUserId);
-        } catch (e) {
-            return 0;
+    readonly property int reviewCount: stats.reviewCount || 0
+    readonly property real rating: stats.rating || 0
+    readonly property int completedJobs: stats.completedJobs || 0
+
+    readonly property int gutter: Theme.gutter(width)
+    readonly property bool wide: width >= 1200
+
+    // ----- Local building blocks -----
+
+    // Five 12px stars: filled up to the rating, outlined after it.
+    component Stars: Row {
+        property int rating: 0
+        spacing: 2
+        Accessible.role: Accessible.StaticText
+        Accessible.name: rating + " out of 5 stars"
+        Repeater {
+            model: 5
+            delegate: Icon {
+                required property int index
+                name: "star"
+                size: 12
+                filled: index < parent.rating
+                color: index < parent.rating ? Theme.text : Theme.borderStrong
+            }
         }
+    }
+
+    // Label above a value, used in the Details column.
+    component DetailItem: ColumnLayout {
+        property string label: ""
+        property string value: ""
+        property bool placeholder: false
+        spacing: 2
+        Layout.fillWidth: true
+        Text {
+            textFormat: Text.PlainText
+            text: parent.label
+            color: Theme.textMuted
+            font.pixelSize: Theme.fontSM
+            font.family: Theme.fontFamily
+        }
+        Text {
+            textFormat: Text.PlainText
+            Layout.fillWidth: true
+            text: parent.value
+            color: parent.placeholder ? Theme.textFaint : Theme.text
+            font.pixelSize: Theme.fontMD
+            font.family: Theme.fontFamily
+            wrapMode: Text.WrapAnywhere
+        }
+    }
+
+    // Body copy, or a faint prompt when the field is empty.
+    // One review: avatar, name + stars + time, the comment and the job.
+    // Plain positioners rather than nested layouts, so rows never overlap
+    // when the list is rebuilt.
+    component ReviewRow: Item {
+        id: reviewRow
+        property string name: ""
+        property string avatarColor: ""
+        property int rating: 0
+        property string comment: ""
+        property string jobTitle: ""
+        property string when: ""
+
+        implicitHeight: reviewBody.implicitHeight + Theme.spacingLG * 2 + 1
+
+        Avatar {
+            x: 0
+            y: Theme.spacingLG
+            name: reviewRow.name || "?"
+            color: reviewRow.avatarColor || Theme.accent
+            size: 32
+        }
+        Column {
+            id: reviewBody
+            x: 32 + Theme.spacingMD
+            y: Theme.spacingLG
+            width: reviewRow.width - x
+            spacing: Theme.spacingXS
+
+            Item {
+                width: parent.width
+                height: Math.max(nameText.implicitHeight, whenText.implicitHeight)
+                Row {
+                    spacing: Theme.spacingSM
+                    anchors.verticalCenter: parent.verticalCenter
+                    Text {
+                        id: nameText
+                        textFormat: Text.PlainText
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: reviewRow.name || "Anonymous"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontMD
+                        font.weight: Font.DemiBold
+                        font.family: Theme.fontFamily
+                    }
+                    Stars { anchors.verticalCenter: parent.verticalCenter; rating: reviewRow.rating }
+                }
+                Text {
+                    id: whenText
+                    textFormat: Text.PlainText
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: reviewRow.when
+                    color: Theme.textFaint
+                    font.pixelSize: Theme.fontXS
+                    font.family: Theme.fontFamily
+                }
+            }
+            Text {
+                textFormat: Text.PlainText
+                width: Math.min(parent.width, Theme.textMaxWidth)
+                visible: reviewRow.comment.length > 0
+                text: reviewRow.comment
+                color: Theme.text
+                font.pixelSize: Theme.fontMD
+                font.family: Theme.fontFamily
+                lineHeight: Theme.lineHeightBody
+                wrapMode: Text.WordWrap
+            }
+            Text {
+                textFormat: Text.PlainText
+                width: parent.width
+                visible: reviewRow.jobTitle.length > 0
+                text: "For " + reviewRow.jobTitle
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSM
+                font.family: Theme.fontFamily
+                elide: Text.ElideRight
+            }
+        }
+        Divider { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom }
+    }
+
+    component BodyText: Text {
+        property bool empty: false
+        textFormat: Text.PlainText
+        Layout.fillWidth: true
+        Layout.maximumWidth: Theme.textMaxWidth
+        color: empty ? Theme.textFaint : Theme.text
+        font.pixelSize: Theme.fontMD
+        font.family: Theme.fontFamily
+        lineHeight: Theme.lineHeightBody
+        wrapMode: Text.WordWrap
     }
 
     Flickable {
         id: flick
         anchors.fill: parent
         contentWidth: width
-        contentHeight: outer.implicitHeight + Theme.spacingXL * 2
+        contentHeight: outer.implicitHeight + Theme.spacingXXL + Theme.spacing3XL
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
         ColumnLayout {
             id: outer
-            x: Theme.spacingXL
-            y: Theme.spacingXL
-            width: flick.width - Theme.spacingXL * 2
-            spacing: Theme.spacingLG
+            x: root.gutter
+            y: Theme.spacingXXL
+            width: Math.min(Theme.contentMaxWidth, flick.width - root.gutter * 2)
+            spacing: 0
 
-            // ----- HERO CARD -----
-            Card {
+            // ----- HEADER -----
+            RowLayout {
                 Layout.fillWidth: true
+                spacing: Theme.spacingXL
+
+                Avatar {
+                    Layout.alignment: Qt.AlignTop
+                    name: App.session.currentUserName
+                    size: 72
+                    color: App.session.currentUserAvatarColor || Theme.accent
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: Theme.spacingXS
+
+                    Text {
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        text: App.session.currentUserName || "Guest"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontXXL
+                        font.weight: Font.Bold
+                        font.family: Theme.headingFamily
+                        font.letterSpacing: Theme.tracking(Theme.fontXXL)
+                        elide: Text.ElideRight
+                        Accessible.role: Accessible.Heading
+                    }
+
+                    MetaLine {
+                        Layout.fillWidth: true
+                        parts: [
+                            { icon: root.isEmployer ? "briefcase" : "user", text: root.isEmployer ? "Employer" : "Worker" },
+                            { icon: "map-pin", text: root.location },
+                            root.profile.memberSince ? "Member since " + root.profile.memberSince : ""
+                        ]
+                    }
+                }
 
                 RowLayout {
-                    width: parent ? parent.width : 0
+                    Layout.alignment: Qt.AlignTop
                     spacing: Theme.spacingLG
 
-                    Avatar {
-                        name: App.session.currentUserName
-                        size: 72
-                        color: App.session.currentUserAvatarColor || Theme.accent
+                    TextButton {
+                        text: "Sign out"
+                        icon: "log-out"
+                        muted: true
+                        onClicked: App.auth.logout()
                     }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: Theme.spacingXS
-
-                        Text {
-                            textFormat: Text.PlainText
-                            text: App.session.currentUserName || "Guest"
-                            color: Theme.text
-                            font.pixelSize: Theme.fontXXL
-                            font.bold: true
-                            font.family: Theme.headingFamily
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
-                        }
-
-                        RowLayout {
-                            spacing: Theme.spacingSM
-
-                            Badge {
-                                text: root.isEmployer ? "Employer" : "Worker"
-                                color: root.isEmployer ? Theme.warning : Theme.accent
-                            }
-
-                            Text {
-                                textFormat: Text.PlainText
-                                text: root.profile.memberSince ? "Member since " + root.profile.memberSince : "Member of MicroWork"
-                                color: Theme.textMuted
-                                font.pixelSize: Theme.fontSM
-                                font.family: Theme.fontFamily
-                            }
-                        }
-
-                        Text {
-                            textFormat: Text.PlainText
-                            text: App.session.currentUserEmail
-                            color: Theme.textMuted
-                            font.pixelSize: Theme.fontSM
-                            font.family: Theme.fontFamily
-                        }
-                    }
-
-                    RowLayout {
-                        spacing: Theme.spacingSM
-                        Layout.alignment: Qt.AlignTop
-
-                        SecondaryButton {
-                            text: "Edit profile"
-                            onClicked: editDialog.openWithCurrent()
-                        }
-
-                        SecondaryButton {
-                            text: "Logout"
-                            onClicked: App.auth.logout()
-                        }
+                    SecondaryButton {
+                        text: "Edit profile"
+                        icon: "square-pen"
+                        onClicked: editDialog.openWithCurrent()
                     }
                 }
             }
 
-            // ----- TAB STRIP -----
+            // ----- FIGURES -----
             Row {
-                spacing: Theme.spacingSM
-                Repeater {
-                    model: root.isEmployer
-                           ? [{ key: 0, label: "Overview" }, { key: 1, label: "Reviews" }, { key: 2, label: "Posted jobs" }]
-                           : [{ key: 0, label: "Overview" }, { key: 1, label: "Reviews" }]
-                    delegate: Tag {
-                        required property var modelData
-                        text: modelData.label
-                        interactive: true
-                        selected: root.activeTab === modelData.key
-                        onClicked: root.activeTab = modelData.key
-                    }
+                Layout.topMargin: Theme.spacingXXL
+                spacing: Theme.spacingXXL
+
+                StatCard {
+                    width: Math.ceil(implicitWidth) + 2   // layouts round down; avoids eliding the label
+                    value: root.reviewCount > 0 ? root.rating.toFixed(1) : "–"
+                    title: root.reviewCount > 0 ? "average rating" : "no ratings yet"
+                }
+                StatCard {
+                    width: Math.ceil(implicitWidth) + 2   // layouts round down; avoids eliding the label
+                    leadingRule: true
+                    value: String(root.reviewCount)
+                    title: root.reviewCount === 1 ? "review" : "reviews"
+                }
+                StatCard {
+                    width: Math.ceil(implicitWidth) + 2   // layouts round down; avoids eliding the label
+                    leadingRule: true
+                    value: String(root.completedJobs)
+                    title: root.completedJobs === 1 ? "completed job" : "completed jobs"
+                }
+                StatCard {
+                    width: Math.ceil(implicitWidth) + 2   // layouts round down; avoids eliding the label
+                    visible: root.isEmployer
+                    leadingRule: true
+                    value: String(root.stats.openJobs || 0)
+                    title: (root.stats.openJobs || 0) === 1 ? "open job" : "open jobs"
                 }
             }
 
-            // ----- OVERVIEW TAB -----
-            Card {
+            // ----- BODY: main column + details -----
+            GridLayout {
                 Layout.fillWidth: true
-                visible: root.activeTab === 0
+                Layout.topMargin: Theme.spacing3XL
+                columns: root.wide ? 2 : 1
+                columnSpacing: Theme.spacing3XL
+                rowSpacing: Theme.spacing3XL
 
+                // Main column
                 ColumnLayout {
-                    width: parent ? parent.width : 0
-                    spacing: Theme.spacingMD
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 0
 
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "About"
-                        color: Theme.text
-                        font.pixelSize: Theme.fontLG
-                        font.bold: true
-                        font.family: Theme.fontFamily
-                    }
-
-                    Text {
-                        textFormat: Text.PlainText
-                        text: root.bio.length > 0 ? root.bio
+                    SectionHeader { title: "About" }
+                    BodyText {
+                        Layout.topMargin: Theme.spacingMD
+                        empty: root.bio.length === 0
+                        text: !empty ? root.bio
                               : (root.isEmployer ? "Add a short description so workers know who you are."
                                                  : "Add a short bio so employers know what you're good at.")
-                        font.italic: root.bio.length === 0
-                        color: Theme.textMuted
-                        font.pixelSize: Theme.fontSM
-                        font.family: Theme.fontFamily
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
                     }
 
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "Skills"
-                        color: Theme.text
-                        font.pixelSize: Theme.fontMD
-                        font.bold: true
-                        font.family: Theme.fontFamily
-                        Layout.topMargin: Theme.spacingSM
+                    SectionHeader {
+                        Layout.topMargin: Theme.spacingXXL
+                        title: "Skills"
+                        count: root.skillList.length > 0 ? String(root.skillList.length) : ""
                     }
-
                     Flow {
                         Layout.fillWidth: true
+                        Layout.topMargin: Theme.spacingMD
                         spacing: Theme.spacingSM
-
+                        visible: root.skillList.length > 0
                         Repeater {
-                            model: root.skills.length > 0 ? root.skills.split(",") : ["No skills added yet"]
-                            delegate: Tag {
-                                text: (modelData + "").trim()
-                            }
+                            model: root.skillList
+                            delegate: Tag { required property var modelData; text: modelData; outlined: true }
                         }
                     }
-
-                    Text {
-                        textFormat: Text.PlainText
-                        visible: root.isWorker || root.experience.length > 0
-                        text: "Experience"
-                        color: Theme.text
-                        font.pixelSize: Theme.fontMD
-                        font.bold: true
-                        font.family: Theme.fontFamily
-                        Layout.topMargin: Theme.spacingSM
+                    BodyText {
+                        Layout.topMargin: Theme.spacingMD
+                        visible: root.skillList.length === 0
+                        empty: true
+                        text: "No skills added yet. Use Edit profile to list what you can do."
                     }
 
-                    Text {
-                        textFormat: Text.PlainText
+                    SectionHeader {
+                        Layout.topMargin: Theme.spacingXXL
                         visible: root.isWorker || root.experience.length > 0
-                        text: root.experience.length > 0 ? root.experience
+                        title: "Experience"
+                    }
+                    BodyText {
+                        Layout.topMargin: Theme.spacingMD
+                        visible: root.isWorker || root.experience.length > 0
+                        empty: root.experience.length === 0
+                        text: !empty ? root.experience
                               : "Add past jobs, volunteering or anything else you've done."
-                        font.italic: root.experience.length === 0
-                        color: Theme.textMuted
-                        font.pixelSize: Theme.fontSM
-                        font.family: Theme.fontFamily
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
                     }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.topMargin: Theme.spacingSM
-                        spacing: Theme.spacingXL
-
-                        ColumnLayout {
-                            spacing: Theme.spacingXS
-                            Text {
-                                textFormat: Text.PlainText
-                                text: "Location"
-                                color: Theme.textMuted
-                                font.pixelSize: Theme.fontXS
-                                font.family: Theme.fontFamily
-                            }
-                            Text {
-                                textFormat: Text.PlainText
-                                text: root.location || "Not set"
-                                color: Theme.text
-                                font.pixelSize: Theme.fontMD
-                                font.family: Theme.fontFamily
-                            }
-                        }
-
-                        ColumnLayout {
-                            spacing: Theme.spacingXS
-                            Text {
-                                textFormat: Text.PlainText
-                                text: "Phone"
-                                color: Theme.textMuted
-                                font.pixelSize: Theme.fontXS
-                                font.family: Theme.fontFamily
-                            }
-                            Text {
-                                textFormat: Text.PlainText
-                                text: root.phone || "Not set"
-                                color: Theme.text
-                                font.pixelSize: Theme.fontMD
-                                font.family: Theme.fontFamily
-                            }
-                        }
-
-                        ColumnLayout {
-                            spacing: Theme.spacingXS
-                            Text {
-                                textFormat: Text.PlainText
-                                text: "Average rating"
-                                color: Theme.textMuted
-                                font.pixelSize: Theme.fontXS
-                                font.family: Theme.fontFamily
-                            }
-                            Text {
-                                textFormat: Text.PlainText
-                                text: {
-                                    var avg = root._avg();
-                                    var count = aggregateCounter.count;
-                                    if (!avg || avg <= 0) return "No ratings yet";
-                                    return "★ " + avg.toFixed(1) + " (" + count + " review" + (count === 1 ? "" : "s") + ")";
-                                }
-                                color: Theme.text
-                                font.pixelSize: Theme.fontMD
-                                font.family: Theme.fontFamily
-                            }
-                        }
-
-                        Item { Layout.fillWidth: true }
-                    }
-                }
-            }
-
-            // Tiny silent model used only to count reviews for the header line.
-            ReviewsListModel {
-                id: reviewsAggregate
-                targetUserId: App.session.currentUserId
-            }
-            Repeater {
-                id: aggregateCounter
-                model: reviewsAggregate
-                delegate: Item {}
-                visible: false
-            }
-
-            // ----- REVIEWS TAB -----
-            Card {
-                Layout.fillWidth: true
-                Layout.minimumHeight: 240
-                visible: root.activeTab === 1
-
-                ColumnLayout {
-                    width: parent ? parent.width : 0
-                    spacing: Theme.spacingMD
-
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "Reviews received"
-                        color: Theme.text
-                        font.pixelSize: Theme.fontLG
-                        font.bold: true
-                        font.family: Theme.fontFamily
+                    // ----- Reviews -----
+                    SectionHeader {
+                        Layout.topMargin: Theme.spacingXXL
+                        title: "Reviews"
+                        count: reviewsModel.count > 0 ? String(reviewsModel.count) : ""
                     }
 
                     ReviewsListModel {
@@ -327,8 +369,7 @@ Item {
 
                     EmptyState {
                         Layout.fillWidth: true
-                        Layout.minimumHeight: 180
-                        visible: reviewsRepeater.count === 0
+                        visible: reviewsModel.count === 0
                         title: "No reviews yet"
                         body: root.isWorker
                             ? "Finish a job to receive your first rating from an employer."
@@ -337,145 +378,53 @@ Item {
                     }
 
                     Repeater {
-                        id: reviewsRepeater
                         model: reviewsModel
-                        delegate: Item {
-                            width: parent ? parent.width : 0
-                            implicitHeight: row.implicitHeight + Theme.spacingMD * 2
-
-                            Rectangle {
-                                anchors.fill: parent
-                                color: "transparent"
-                                border.color: Theme.border
-                                border.width: 1
-                                radius: Theme.radiusMD
-                            }
-
-                            RowLayout {
-                                id: row
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.leftMargin: Theme.spacingMD
-                                anchors.rightMargin: Theme.spacingMD
-                                spacing: Theme.spacingMD
-
-                                Avatar {
-                                    name: model.reviewerName || "?"
-                                    size: 40
-                                }
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Theme.spacingXS
-
-                                    RowLayout {
-                                        spacing: Theme.spacingSM
-                                        Text {
-                                            textFormat: Text.PlainText
-                                            text: model.reviewerName || "Anonymous"
-                                            color: Theme.text
-                                            font.pixelSize: Theme.fontMD
-                                            font.bold: true
-                                            font.family: Theme.fontFamily
-                                        }
-                                        Text {
-                                            textFormat: Text.PlainText
-                                            text: "★ " + (model.rating || 0)
-                                            color: Theme.warning
-                                            font.pixelSize: Theme.fontSM
-                                            font.family: Theme.fontFamily
-                                        }
-                                        Item { Layout.fillWidth: true }
-                                        Text {
-                                            textFormat: Text.PlainText
-                                            text: model.createdAtDisplay || ""
-                                            color: Theme.textMuted
-                                            font.pixelSize: Theme.fontXS
-                                            font.family: Theme.fontFamily
-                                        }
-                                    }
-
-                                    Text {
-                                        textFormat: Text.PlainText
-                                        text: model.comment || ""
-                                        color: Theme.textMuted
-                                        font.pixelSize: Theme.fontSM
-                                        font.family: Theme.fontFamily
-                                        wrapMode: Text.WordWrap
-                                        Layout.fillWidth: true
-                                    }
-
-                                    Text {
-                                        textFormat: Text.PlainText
-                                        visible: (model.jobTitle || "").length > 0
-                                        text: "Job: " + (model.jobTitle || "")
-                                        color: Theme.textMuted
-                                        font.pixelSize: Theme.fontXS
-                                        font.family: Theme.fontFamily
-                                    }
-                                }
-                            }
-                        }
-                    }
+                        delegate: ReviewRow {
+                    required property var model
+                    Layout.fillWidth: true
+                    name: model.reviewerName || ""
+                    avatarColor: model.reviewerAvatarColor || ""
+                    rating: model.rating || 0
+                    comment: model.comment || ""
+                    jobTitle: model.jobTitle || ""
+                    when: model.createdAtDisplay || ""
                 }
-            }
+                    }
 
-            // ----- POSTED JOBS TAB (employer) -----
-            Card {
-                Layout.fillWidth: true
-                Layout.minimumHeight: 240
-                visible: root.activeTab === 2 && root.isEmployer
-
-                ColumnLayout {
-                    width: parent ? parent.width : 0
-                    spacing: Theme.spacingMD
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Theme.spacingMD
-                        Text {
-                            textFormat: Text.PlainText
-                            Layout.fillWidth: true
-                            text: "Jobs you have posted"
-                            color: Theme.text
-                            font.pixelSize: Theme.fontLG
-                            font.bold: true
-                            font.family: Theme.fontFamily
-                        }
-                        SecondaryButton {
-                            visible: postedRepeater.count > 0
-                            text: "Manage in My jobs"
-                            onClicked: root.navigate("myJobs")
-                        }
+                    // ----- Posted jobs (employer) -----
+                    SectionHeader {
+                        Layout.topMargin: Theme.spacingXXL
+                        visible: root.isEmployer
+                        title: "Jobs you have posted"
+                        count: postedRepeater.count > 0 ? String(postedRepeater.count) : ""
+                        actionText: postedRepeater.count > 0 ? "Manage in My jobs" : ""
+                        onActionClicked: root.navigate("myJobs")
                     }
 
                     EmptyState {
                         Layout.fillWidth: true
-                        Layout.minimumHeight: 180
-                        visible: postedRepeater.count === 0
+                        visible: root.isEmployer && postedRepeater.count === 0
                         title: "No posted jobs"
                         body: "Post your first job and it will show up here."
                         icon: "square-pen"
                         actionText: "Post a job"
+                        actionStyle: "primary"
                         onActionClicked: root.navigate("post")
                     }
 
                     Repeater {
                         id: postedRepeater
-                        model: App.myPostedJobs
+                        model: root.isEmployer ? App.myPostedJobs : null
                         delegate: Item {
-                            width: parent ? parent.width : 0
-                            implicitHeight: 72
+                            required property var model
+                            Layout.fillWidth: true
+                            implicitHeight: postedRow.implicitHeight + Theme.spacingLG * 2 + 1
 
                             Rectangle {
                                 anchors.fill: parent
+                                anchors.bottomMargin: 1
                                 color: postedMouse.containsMouse ? Theme.surfaceAlt : "transparent"
-                                border.color: Theme.border
-                                border.width: 1
-                                radius: Theme.radiusMD
                             }
-
                             MouseArea {
                                 id: postedMouse
                                 anchors.fill: parent
@@ -485,53 +434,102 @@ Item {
                             }
 
                             RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: Theme.spacingMD
-                                anchors.rightMargin: Theme.spacingMD
-                                spacing: Theme.spacingMD
+                                id: postedRow
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.topMargin: Theme.spacingLG
+                                spacing: Theme.spacingLG
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
-                                    spacing: 2
-                                    Text {
-                                        textFormat: Text.PlainText
-                                        text: model.title || ""
-                                        color: Theme.text
-                                        font.pixelSize: Theme.fontMD
-                                        font.bold: true
-                                        font.family: Theme.fontFamily
-                                        elide: Text.ElideRight
+                                    spacing: Theme.spacingXS
+                                    RowLayout {
                                         Layout.fillWidth: true
+                                        spacing: Theme.spacingSM
+                                        Text {
+                                            textFormat: Text.PlainText
+                                            // Shrinks (and elides) only when the row is too narrow.
+                                            Layout.preferredWidth: Math.ceil(implicitWidth) + 1
+                                            text: model.title || ""
+                                            color: Theme.text
+                                            font.pixelSize: Theme.fontLG
+                                            font.weight: Font.DemiBold
+                                            font.letterSpacing: Theme.tracking(Theme.fontLG)
+                                            font.family: Theme.fontFamily
+                                            elide: Text.ElideRight
+                                        }
+                                        DemoRibbon { visible: !!model.isDemo }
+                                        Item { Layout.fillWidth: true }
                                     }
-                                    Text {
-                                        textFormat: Text.PlainText
-                                        text: (model.category || "") + " · " + (model.location || "")
-                                        color: Theme.textMuted
-                                        font.pixelSize: Theme.fontXS
-                                        font.family: Theme.fontFamily
+                                    RowLayout {
+                                        spacing: Theme.spacingMD
+                                        Badge {
+                                            visible: model.status === "draft" || model.status === "closed"
+                                            text: Labels.statusLabel(model.status)
+                                            color: Labels.statusColor(model.status)
+                                        }
+                                        MetaLine {
+                                            Layout.fillWidth: true
+                                            parts: [model.category || "",
+                                                    { icon: "map-pin", text: model.location || "" },
+                                                    model.createdAtDisplay ? "Posted " + model.createdAtDisplay : ""]
+                                        }
                                     }
                                 }
 
-                                Badge {
-                                    visible: model.status === "draft" || model.status === "closed"
-                                    text: model.status === "draft" ? "Draft" : "Closed"
-                                    color: Theme.textMuted
-                                }
-
-                                Badge {
-                                    text: model.paymentDisplay || ""
-                                    color: Theme.accent
-                                }
-
-                                Text {
-                                    textFormat: Text.PlainText
-                                    text: model.createdAtDisplay || ""
-                                    color: Theme.textMuted
-                                    font.pixelSize: Theme.fontXS
-                                    font.family: Theme.fontFamily
+                                PayFigure {
+                                    Layout.alignment: Qt.AlignTop
+                                    display: model.paymentDisplay || ""
+                                    paymentType: model.paymentType || ""
                                 }
                             }
+                            Divider { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom }
                         }
+                    }
+                }
+
+                // Details column
+                ColumnLayout {
+                    Layout.alignment: Qt.AlignTop
+                    Layout.fillWidth: !root.wide
+                    Layout.preferredWidth: root.wide ? 280 : -1
+                    spacing: 0
+
+                    SectionHeader { title: "Details" }
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: Theme.spacingLG
+                        columns: root.wide ? 1 : 3
+                        columnSpacing: Theme.spacingXXL
+                        rowSpacing: Theme.spacingLG
+
+                        DetailItem {
+                            label: "Email"
+                            value: App.session.currentUserEmail || ""
+                        }
+                        DetailItem {
+                            label: "Phone"
+                            value: root.phone || "Not set"
+                            placeholder: root.phone.length === 0
+                        }
+                        DetailItem {
+                            label: "Location"
+                            value: root.location || "Not set"
+                            placeholder: root.location.length === 0
+                        }
+                    }
+
+                    Text {
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        Layout.topMargin: Theme.spacingLG
+                        text: "Your email and phone are not shown on your public profile."
+                        color: Theme.textFaint
+                        font.pixelSize: Theme.fontXS
+                        font.family: Theme.fontFamily
+                        wrapMode: Text.WordWrap
                     }
                 }
             }

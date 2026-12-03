@@ -3,14 +3,18 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-// Someone else's public profile: about, open jobs, reviews and posts.
+// Someone else's public profile: a plain header with actions, one inline
+// row of figures, About, then open jobs / reviews / posts behind a flat
+// text tab strip.
 Item {
     id: root
 
     property int userId: 0
     property var profile: ({})
     property var jobs: []
-    property int tab: 0   // 0 about, 1 jobs, 2 reviews, 3 posts
+    // 1 open jobs, 2 reviews, 3 posts (0 was the old About tab; About is
+    // now always shown, so 0 falls back to the first tab).
+    property int tab: 0
 
     signal navigate(string page)
     signal back()
@@ -27,13 +31,136 @@ Item {
     Connections { target: App.saved;   function onChanged() { root.reload(); } }
 
     readonly property bool unavailable: !!profile.unavailable
+    readonly property bool shown: !unavailable && !!profile.id
+    readonly property bool isEmployer: profile.role === "employer"
     readonly property int _completed: profile.completedJobs || 0
-    readonly property string completedText: _completed + (_completed === 1 ? " completed job" : " completed jobs")
-    readonly property var tabs: profile.role === "employer"
-        ? [{ key: 0, label: "About" }, { key: 1, label: "Open jobs (" + (profile.openJobs || 0) + ")" },
-           { key: 2, label: "Reviews (" + (profile.reviewCount || 0) + ")" }, { key: 3, label: "Posts (" + (profile.postCount || 0) + ")" }]
-        : [{ key: 0, label: "About" }, { key: 2, label: "Reviews (" + (profile.reviewCount || 0) + ")" },
-           { key: 3, label: "Posts (" + (profile.postCount || 0) + ")" }]
+    readonly property int _reviews: profile.reviewCount || 0
+    readonly property var tabs: isEmployer
+        ? [{ key: 1, label: "Open jobs", count: profile.openJobs || 0 },
+           { key: 2, label: "Reviews", count: _reviews },
+           { key: 3, label: "Posts", count: profile.postCount || 0 }]
+        : [{ key: 2, label: "Reviews", count: _reviews },
+           { key: 3, label: "Posts", count: profile.postCount || 0 }]
+    readonly property int currentTab: {
+        for (let i = 0; i < tabs.length; ++i) if (tabs[i].key === tab) return tab;
+        return tabs[0].key;
+    }
+    readonly property var skillList: String(profile.skills || "").split(",")
+        .map(function(s) { return s.trim(); }).filter(function(s) { return s.length > 0; })
+
+    readonly property int gutter: Theme.gutter(width)
+
+    // Five 12px stars: filled up to the rating, outlined after it.
+    component Stars: Row {
+        property int rating: 0
+        spacing: 2
+        Accessible.role: Accessible.StaticText
+        Accessible.name: rating + " out of 5 stars"
+        Repeater {
+            model: 5
+            delegate: Icon {
+                required property int index
+                name: "star"
+                size: 12
+                filled: index < parent.rating
+                color: index < parent.rating ? Theme.text : Theme.borderStrong
+            }
+        }
+    }
+
+    // One review: avatar, name + stars + time, the comment and the job.
+    // Plain positioners rather than nested layouts, so rows never overlap
+    // when the list is rebuilt.
+    component ReviewRow: Item {
+        id: reviewRow
+        property string name: ""
+        property string avatarColor: ""
+        property int rating: 0
+        property string comment: ""
+        property string jobTitle: ""
+        property string when: ""
+
+        implicitHeight: reviewBody.implicitHeight + Theme.spacingLG * 2 + 1
+
+        Avatar {
+            x: 0
+            y: Theme.spacingLG
+            name: reviewRow.name || "?"
+            color: reviewRow.avatarColor || Theme.accent
+            size: 32
+        }
+        Column {
+            id: reviewBody
+            x: 32 + Theme.spacingMD
+            y: Theme.spacingLG
+            width: reviewRow.width - x
+            spacing: Theme.spacingXS
+
+            Item {
+                width: parent.width
+                height: Math.max(nameText.implicitHeight, whenText.implicitHeight)
+                Row {
+                    spacing: Theme.spacingSM
+                    anchors.verticalCenter: parent.verticalCenter
+                    Text {
+                        id: nameText
+                        textFormat: Text.PlainText
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: reviewRow.name || "Anonymous"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontMD
+                        font.weight: Font.DemiBold
+                        font.family: Theme.fontFamily
+                    }
+                    Stars { anchors.verticalCenter: parent.verticalCenter; rating: reviewRow.rating }
+                }
+                Text {
+                    id: whenText
+                    textFormat: Text.PlainText
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: reviewRow.when
+                    color: Theme.textFaint
+                    font.pixelSize: Theme.fontXS
+                    font.family: Theme.fontFamily
+                }
+            }
+            Text {
+                textFormat: Text.PlainText
+                width: Math.min(parent.width, Theme.textMaxWidth)
+                visible: reviewRow.comment.length > 0
+                text: reviewRow.comment
+                color: Theme.text
+                font.pixelSize: Theme.fontMD
+                font.family: Theme.fontFamily
+                lineHeight: Theme.lineHeightBody
+                wrapMode: Text.WordWrap
+            }
+            Text {
+                textFormat: Text.PlainText
+                width: parent.width
+                visible: reviewRow.jobTitle.length > 0
+                text: "For " + reviewRow.jobTitle
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSM
+                font.family: Theme.fontFamily
+                elide: Text.ElideRight
+            }
+        }
+        Divider { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom }
+    }
+
+    component BodyText: Text {
+        property bool empty: false
+        textFormat: Text.PlainText
+        Layout.fillWidth: true
+        Layout.maximumWidth: Theme.textMaxWidth
+        color: empty ? Theme.textFaint : Theme.text
+        font.pixelSize: Theme.fontMD
+        font.family: Theme.fontFamily
+        lineHeight: Theme.lineHeightBody
+        wrapMode: Text.WordWrap
+    }
 
     ScrollView {
         id: scroll
@@ -42,18 +169,22 @@ Item {
         clip: true
 
         ColumnLayout {
-            width: scroll.availableWidth - Theme.spacingXL * 2
-            x: Theme.spacingXL
-            spacing: Theme.spacingLG
+            x: root.gutter
+            width: Math.min(Theme.contentMaxWidth, scroll.availableWidth - root.gutter * 2)
+            spacing: 0
 
-            Item { Layout.preferredHeight: Theme.spacingSM }
+            Item { Layout.preferredHeight: Theme.spacingLG }
 
-            SecondaryButton { text: "Back"; icon: "arrow-left"; onClicked: root.back() }
+            TextButton {
+                text: "Back"
+                icon: "arrow-left"
+                onClicked: root.back()
+            }
 
             EmptyState {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 280
-                visible: root.unavailable || !root.profile.id
+                Layout.topMargin: Theme.spacingXL
+                visible: !root.shown
                 icon: "ban"
                 title: root.profile.id ? "This profile isn't available" : "Profile not found"
                 body: root.profile.blockedByMe ? "You've blocked " + root.profile.name + "."
@@ -62,61 +193,61 @@ Item {
                 onActionClicked: App.safety.unblock(root.userId)
             }
 
-            // Header
-            Card {
+            // ----- HEADER -----
+            RowLayout {
                 Layout.fillWidth: true
-                visible: !root.unavailable && !!root.profile.id
+                Layout.topMargin: Theme.spacingXL
+                visible: root.shown
+                spacing: Theme.spacingXL
 
-                RowLayout {
-                    width: parent.width
-                    spacing: Theme.spacingLG
+                Avatar {
+                    Layout.alignment: Qt.AlignTop
+                    name: root.profile.name || ""
+                    color: root.profile.avatarColor || Theme.accent
+                    size: 72
+                }
 
-                    Avatar { name: root.profile.name || ""; color: root.profile.avatarColor || Theme.accent; size: 72 }
-
-                    ColumnLayout {
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: Theme.spacingXS
+                    Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        spacing: Theme.spacingXS
-                        Text {
-                            textFormat: Text.PlainText
-                            Layout.fillWidth: true
-                            text: root.profile.name || ""
-                            color: Theme.text
-                            font.pixelSize: Theme.fontXXL
-                            font.family: Theme.headingFamily
-                            font.bold: true
-                            elide: Text.ElideRight
-                        }
-                        RowLayout {
-                            spacing: Theme.spacingSM
-                            Badge {
-                                text: root.profile.role === "employer" ? "Employer" : "Worker"
-                                color: root.profile.role === "employer" ? Theme.warning : Theme.accent
-                            }
-                            Text {
-                                textFormat: Text.PlainText
-                                text: "Member since " + (root.profile.memberSince || "")
-                                      + (root.profile.location ? " · " + root.profile.location : "")
-                                color: Theme.textMuted
-                                font.pixelSize: Theme.fontSM
-                            }
-                        }
-                        Text {
-                            textFormat: Text.PlainText
-                            text: root.profile.reviewCount > 0
-                                  ? "★ " + Number(root.profile.rating).toFixed(1) + "  ·  " + root.profile.reviewCount
-                                    + (root.profile.reviewCount === 1 ? " review" : " reviews")
-                                    + "  ·  " + root.completedText
-                                  : "No reviews yet  ·  " + root.completedText
-                            color: Theme.textMuted
-                            font.pixelSize: Theme.fontSM
-                        }
+                        text: root.profile.name || ""
+                        color: Theme.text
+                        font.pixelSize: Theme.fontXXL
+                        font.family: Theme.headingFamily
+                        font.weight: Font.Bold
+                        font.letterSpacing: Theme.tracking(Theme.fontXXL)
+                        elide: Text.ElideRight
+                        Accessible.role: Accessible.Heading
                     }
+                    MetaLine {
+                        Layout.fillWidth: true
+                        parts: [
+                            { icon: root.isEmployer ? "briefcase" : "user", text: root.isEmployer ? "Employer" : "Worker" },
+                            { icon: "map-pin", text: root.profile.location || "" },
+                            root.profile.memberSince ? "Member since " + root.profile.memberSince : ""
+                        ]
+                    }
+                }
 
-                    ColumnLayout {
-                        Layout.alignment: Qt.AlignTop
+                ColumnLayout {
+                    Layout.alignment: Qt.AlignTop
+                    spacing: Theme.spacingSM
+
+                    RowLayout {
+                        Layout.alignment: Qt.AlignRight
                         spacing: Theme.spacingSM
+                        SecondaryButton {
+                            readonly property string link: { root.profile; App.online.syncing; return App.online.shareLink("user", root.userId); }
+                            visible: link.length > 0
+                            text: "Copy link"
+                            icon: "link"
+                            onClicked: if (App.online.copyShareLink("user", root.userId)) toast.show("Link copied.", "success")
+                        }
                         PrimaryButton {
-                            Layout.fillWidth: true
                             text: "Message"
                             icon: "message-square"
                             onClicked: {
@@ -124,85 +255,186 @@ Item {
                                 if (cid > 0) root.navigate("messages:" + cid);
                             }
                         }
-                        SecondaryButton {
-                            Layout.fillWidth: true
-                            readonly property string link: { root.profile; App.online.syncing; return App.online.shareLink("user", root.userId); }
-                            visible: link.length > 0
-                            text: "Copy profile link"
-                            icon: "link"
-                            onClicked: if (App.online.copyShareLink("user", root.userId)) toast.show("Link copied.", "success")
+                    }
+                    RowLayout {
+                        Layout.alignment: Qt.AlignRight
+                        spacing: Theme.spacingLG
+                        TextButton {
+                            text: "Report"
+                            icon: "flag"
+                            muted: true
+                            onClicked: reportDialog.openFor("user", root.userId, root.profile.name)
                         }
-                        RowLayout {
-                            spacing: Theme.spacingSM
-                            SecondaryButton { text: "Report"; icon: "flag"; onClicked: reportDialog.openFor("user", root.userId, root.profile.name) }
-                            SecondaryButton { text: "Block"; onClicked: blockDialog.open() }
+                        TextButton {
+                            text: "Block"
+                            icon: "ban"
+                            danger: true
+                            onClicked: blockDialog.open()
                         }
                     }
                 }
             }
 
-            // Tabs
+            // ----- FIGURES -----
             Row {
-                visible: !root.unavailable && !!root.profile.id
+                Layout.topMargin: Theme.spacingXXL
+                visible: root.shown
+                spacing: Theme.spacingXXL
+
+                StatCard {
+                    width: Math.ceil(implicitWidth) + 2   // layouts round down; avoids eliding the label
+                    value: root._reviews > 0 ? Number(root.profile.rating).toFixed(1) : "–"
+                    title: root._reviews > 0 ? "average rating" : "no ratings yet"
+                }
+                StatCard {
+                    width: Math.ceil(implicitWidth) + 2   // layouts round down; avoids eliding the label
+                    leadingRule: true
+                    value: String(root._reviews)
+                    title: root._reviews === 1 ? "review" : "reviews"
+                }
+                StatCard {
+                    width: Math.ceil(implicitWidth) + 2   // layouts round down; avoids eliding the label
+                    leadingRule: true
+                    value: String(root._completed)
+                    title: root._completed === 1 ? "completed job" : "completed jobs"
+                }
+                StatCard {
+                    width: Math.ceil(implicitWidth) + 2   // layouts round down; avoids eliding the label
+                    visible: root.isEmployer
+                    leadingRule: true
+                    value: String(root.profile.openJobs || 0)
+                    title: (root.profile.openJobs || 0) === 1 ? "open job" : "open jobs"
+                }
+            }
+
+            // ----- ABOUT -----
+            SectionHeader {
+                Layout.topMargin: Theme.spacing3XL
+                visible: root.shown
+                title: "About"
+            }
+            BodyText {
+                Layout.topMargin: Theme.spacingMD
+                visible: root.shown
+                empty: !root.profile.bio
+                text: root.profile.bio || "No bio yet."
+            }
+            Text {
+                textFormat: Text.PlainText
+                Layout.topMargin: Theme.spacingLG
+                visible: root.shown && root.skillList.length > 0
+                text: "Skills"
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSM
+                font.weight: Font.DemiBold
+                font.family: Theme.fontFamily
+            }
+            Flow {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Theme.textMaxWidth
+                Layout.topMargin: Theme.spacingSM
+                visible: root.shown && root.skillList.length > 0
                 spacing: Theme.spacingSM
                 Repeater {
-                    model: root.tabs
-                    delegate: Tag {
-                        required property var modelData
-                        text: modelData.label
-                        interactive: true
-                        selected: root.tab === modelData.key
-                        onClicked: root.tab = modelData.key
-                    }
+                    model: root.skillList
+                    delegate: Tag { required property var modelData; text: modelData; outlined: true }
                 }
             }
+            Text {
+                textFormat: Text.PlainText
+                Layout.topMargin: Theme.spacingLG
+                visible: root.shown && !!root.profile.experience
+                text: "Experience"
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSM
+                font.weight: Font.DemiBold
+                font.family: Theme.fontFamily
+            }
+            BodyText {
+                Layout.topMargin: Theme.spacingXS
+                visible: root.shown && !!root.profile.experience
+                text: root.profile.experience || ""
+            }
 
-            // About
-            Card {
+            // ----- TAB STRIP -----
+            Item {
                 Layout.fillWidth: true
-                visible: !root.unavailable && !!root.profile.id && root.tab === 0
-                ColumnLayout {
-                    width: parent.width
-                    spacing: Theme.spacingMD
-                    Text { textFormat: Text.PlainText; text: "About"; color: Theme.text; font.pixelSize: Theme.fontLG; font.bold: true }
-                    Text {
-                        Layout.fillWidth: true
-                        text: root.profile.bio || "No bio yet."
-                        font.italic: !root.profile.bio
-                        color: Theme.textMuted
-                        font.pixelSize: Theme.fontMD
-                        wrapMode: Text.WordWrap
-                        textFormat: Text.PlainText
-                    }
-                    Text { textFormat: Text.PlainText; text: "Skills"; color: Theme.text; font.pixelSize: Theme.fontMD; font.bold: true; visible: !!root.profile.skills }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: Theme.spacingSM
-                        Repeater {
-                            model: root.profile.skills ? String(root.profile.skills).split(",") : []
-                            delegate: Tag { required property var modelData; text: String(modelData).trim() }
+                Layout.topMargin: Theme.spacing3XL
+                visible: root.shown
+                implicitHeight: tabRow.implicitHeight
+
+                Divider { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom }
+
+                Row {
+                    id: tabRow
+                    spacing: Theme.spacingXL
+                    Repeater {
+                        model: root.tabs
+                        delegate: Item {
+                            id: tabItem
+                            required property var modelData
+                            readonly property bool current: root.currentTab === modelData.key
+                            implicitWidth: tabLabel.implicitWidth
+                            implicitHeight: 40
+                            width: implicitWidth
+                            height: implicitHeight
+
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.PageTab
+                            Accessible.name: modelData.label + ", " + modelData.count
+                            Accessible.checked: current
+                            Keys.onReturnPressed: root.tab = modelData.key
+                            Keys.onSpacePressed: root.tab = modelData.key
+                            FocusRing { target: tabItem }
+
+                            RowLayout {
+                                id: tabLabel
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: Theme.spacingSM
+                                Text {
+                                    textFormat: Text.PlainText
+                                    Layout.alignment: Qt.AlignBaseline
+                                    text: tabItem.modelData.label
+                                    color: tabItem.current ? Theme.accentText : Theme.text
+                                    font.pixelSize: Theme.fontLG
+                                    font.weight: tabItem.current ? Font.DemiBold : Font.Normal
+                                    font.family: Theme.fontFamily
+                                }
+                                Text {
+                                    textFormat: Text.PlainText
+                                    Layout.alignment: Qt.AlignBaseline
+                                    text: String(tabItem.modelData.count)
+                                    color: Theme.textFaint
+                                    font.pixelSize: Theme.fontMD
+                                    font.family: Theme.fontFamily
+                                }
+                            }
+                            Rectangle {
+                                visible: tabItem.current
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 2
+                                color: Theme.accent
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.tab = tabItem.modelData.key
+                            }
                         }
-                    }
-                    Text { textFormat: Text.PlainText; text: "Experience"; color: Theme.text; font.pixelSize: Theme.fontMD; font.bold: true; visible: !!root.profile.experience }
-                    Text {
-                        Layout.fillWidth: true
-                        visible: !!root.profile.experience
-                        text: root.profile.experience || ""
-                        color: Theme.textMuted
-                        font.pixelSize: Theme.fontMD
-                        wrapMode: Text.WordWrap
-                        textFormat: Text.PlainText
                     }
                 }
             }
 
             // Open jobs (employers)
             Repeater {
-                model: root.tab === 1 && !root.unavailable ? root.jobs : []
+                model: root.currentTab === 1 && root.shown ? root.jobs : []
                 delegate: JobCard {
                     required property var modelData
                     Layout.fillWidth: true
                     jobData: modelData
+                    showEmployer: false
                     onClicked: root.navigate("jobDetail:" + modelData.id)
                     onSaveToggled: App.saved.toggle(modelData.id)
                     onApplyRequested: root.navigate("jobDetail:" + modelData.id)
@@ -210,54 +442,43 @@ Item {
             }
             EmptyState {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 200
-                visible: root.tab === 1 && !root.unavailable && root.jobs.length === 0
+                visible: root.currentTab === 1 && root.shown && root.jobs.length === 0
+                icon: "briefcase"
                 title: "No open jobs right now"
                 body: "Follow along in Community to hear about new work."
             }
 
             // Reviews
-            Card {
-                Layout.fillWidth: true
-                visible: !root.unavailable && root.tab === 2
-                ColumnLayout {
-                    width: parent.width
-                    spacing: Theme.spacingMD
-                    ReviewsListModel { id: reviews; targetUserId: root.userId }
-                    Repeater {
-                        model: reviews
-                        delegate: ColumnLayout {
-                            required property var model
-                            Layout.fillWidth: true
-                            spacing: 2
-                            Text {
-                                textFormat: Text.PlainText
-                                text: "★".repeat(model.rating) + "☆".repeat(5 - model.rating) + "   " + model.reviewerName
-                                      + " · " + model.createdAtDisplay
-                                color: Theme.text
-                                font.pixelSize: Theme.fontSM
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: model.comment
-                                color: Theme.textMuted
-                                font.pixelSize: Theme.fontSM
-                                wrapMode: Text.WordWrap
-                                textFormat: Text.PlainText
-                            }
-                        }
-                    }
-                    Text { textFormat: Text.PlainText; visible: reviews.count === 0; text: "No reviews yet."; color: Theme.textMuted; font.pixelSize: Theme.fontSM }
+            ReviewsListModel { id: reviews; targetUserId: root.userId }
+            Repeater {
+                model: root.currentTab === 2 && root.shown ? reviews : null
+                delegate: ReviewRow {
+                    required property var model
+                    Layout.fillWidth: true
+                    name: model.reviewerName || ""
+                    avatarColor: model.reviewerAvatarColor || ""
+                    rating: model.rating || 0
+                    comment: model.comment || ""
+                    jobTitle: model.jobTitle || ""
+                    when: model.createdAtDisplay || ""
                 }
+            }
+            EmptyState {
+                Layout.fillWidth: true
+                visible: root.currentTab === 2 && root.shown && reviews.count === 0
+                icon: "star"
+                title: "No reviews yet"
+                body: (root.profile.name || "This person") + " hasn't been reviewed yet."
             }
 
             // Posts
-            FeedListModel { id: theirPosts; authorFilter: root.tab === 3 ? root.userId : -1 }
+            FeedListModel { id: theirPosts; authorFilter: root.currentTab === 3 ? root.userId : -1 }
             Repeater {
-                model: root.tab === 3 && !root.unavailable ? theirPosts : null
+                model: root.currentTab === 3 && root.shown ? theirPosts : null
                 delegate: PostCard {
                     required property var model
                     Layout.fillWidth: true
+                    Layout.maximumWidth: Theme.textMaxWidth
                     postId: model.id
                     authorId: model.authorId
                     authorName: model.authorName
@@ -275,13 +496,13 @@ Item {
             }
             EmptyState {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 200
-                visible: root.tab === 3 && !root.unavailable && theirPosts.count === 0
+                visible: root.currentTab === 3 && root.shown && theirPosts.count === 0
+                icon: "message-square"
                 title: "No posts yet"
                 body: (root.profile.name || "They") + " hasn't posted in Community."
             }
 
-            Item { Layout.preferredHeight: Theme.spacingXL }
+            Item { Layout.preferredHeight: Theme.spacing3XL }
         }
     }
 
