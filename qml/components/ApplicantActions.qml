@@ -65,16 +65,24 @@ RowLayout {
         onClicked: App.applications.rejectApplication(root.applicationId)
     }
 
+    // Accept and Start job share one width so Reject stays put between a
+    // pending row and an accepted one.
+    readonly property real _nextStepWidth: Math.max(acceptButton.implicitWidth, startButton.implicitWidth)
+
     PrimaryButton {
+        id: acceptButton
         visible: root.status === "pending"
         compact: true
         text: "Accept"
+        Layout.preferredWidth: root._nextStepWidth
         onClicked: App.applications.acceptApplication(root.applicationId)
     }
 
     PrimaryButton {
+        id: startButton
         visible: root.status === "accepted"
         compact: true
+        Layout.preferredWidth: root._nextStepWidth
         text: "Start job"
         onClicked: App.applications.markInProgress(root.applicationId)
     }
