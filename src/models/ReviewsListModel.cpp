@@ -58,6 +58,7 @@ QHash<int, QByteArray> ReviewsListModel::roleNames() const
         { CommentRole,          "comment" },
         { CreatedAtRole,        "createdAt" },
         { CreatedAtDisplayRole, "createdAtDisplay" },
+        { ReviewerAvatarColorRole, "reviewerAvatarColor" },
     };
 }
 
@@ -73,6 +74,7 @@ QVariant ReviewsListModel::roleValue(const Review& r, int role) const
     case CommentRole:          return r.comment;
     case CreatedAtRole:        return r.createdAt;
     case CreatedAtDisplayRole: return fmt::relativeTime(r.createdAt);
+    case ReviewerAvatarColorRole: return r.reviewerAvatarColor;
     default:                   return {};
     }
 }
@@ -121,6 +123,7 @@ void ReviewsListModel::refresh()
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT r.id, r.job_id, r.reviewer_id, r.target_id, r.rating, r.comment, "
         "       r.created_at, COALESCE(j.title,'') AS job_title, u.full_name AS reviewer_name, "
+        "       COALESCE(u.avatar_color, '') AS reviewer_color, "
         "       COALESCE(p.private_profile, 0) AS reviewer_private "
         "FROM reviews r "
         "LEFT JOIN jobs j ON j.id=r.job_id "
@@ -151,6 +154,7 @@ void ReviewsListModel::refresh()
         r.createdAt    = q.value(QStringLiteral("created_at")).toLongLong();
         r.jobTitle     = q.value(QStringLiteral("job_title")).toString();
         r.reviewerName = q.value(QStringLiteral("reviewer_name")).toString();
+        r.reviewerAvatarColor = q.value(QStringLiteral("reviewer_color")).toString();
         if (r.reviewerId != me && q.value(QStringLiteral("reviewer_private")).toInt() != 0)
             r.reviewerName = SafetyService::maskedName(r.reviewerName);
         m_rows.push_back(r);

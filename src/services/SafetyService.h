@@ -41,7 +41,7 @@ public:
     bool privateProfile() const;
     void setPrivateProfile(bool on);
 
-    // [{ id, name }] of the users the current user has blocked.
+    // [{ id, name, avatarColor }] of the users the current user has blocked.
     QVariantList blockedUsers() const;
 
     // Shared rules -----------------------------------------------------------

@@ -19,6 +19,7 @@ struct Review
     // Joined:
     QString jobTitle;
     QString reviewerName;
+    QString reviewerAvatarColor;
 };
 
 } // namespace mw

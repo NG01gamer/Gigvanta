@@ -1208,6 +1208,32 @@ private slots:
         }
         QVERIFY(seenReceived);
     }
+
+    void reviewersAndBlockedUsersCarryAvatarColour()
+    {
+        // Review rows and the blocked-users list show each person's stored colour.
+        const auto colourOf = [](int id) {
+            QSqlQuery q(QStringLiteral("SELECT avatar_color FROM users WHERE id = %1").arg(id), Database::db());
+            return q.next() ? q.value(0).toString() : QString();
+        };
+        loginAs("worker1");
+        ReviewsListModel reviews;
+        reviews.setTargetUserId(userId("worker1@demo.cz"));
+        QVERIFY(reviews.rowCount() > 0);
+        for (int i = 0; i < reviews.rowCount(); ++i) {
+            const QVariantMap r = reviews.get(i);
+            const QString colour = colourOf(r.value("reviewerId").toInt());
+            QVERIFY(!colour.isEmpty());
+            QCOMPARE(r.value("reviewerAvatarColor").toString(), colour);
+        }
+
+        const int employer2 = userId("employer2@demo.cz");
+        QVERIFY(app->safety()->block(employer2));
+        const QVariantList blocked = app->safety()->blockedUsers();
+        QCOMPARE(blocked.size(), 1);
+        QCOMPARE(blocked.first().toMap().value("avatarColor").toString(), colourOf(employer2));
+        QVERIFY(app->safety()->unblock(employer2));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

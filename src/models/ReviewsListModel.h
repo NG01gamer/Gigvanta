@@ -33,6 +33,7 @@ public:
         CommentRole,
         CreatedAtRole,
         CreatedAtDisplayRole,
+        ReviewerAvatarColorRole,
     };
 
     explicit ReviewsListModel(QObject* parent = nullptr);
