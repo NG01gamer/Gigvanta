@@ -38,46 +38,45 @@ Item {
         function onApplicationsChanged() { root._appsTick++; }
     }
 
-    function jobCount(status) {
+    // One pass over the posted jobs, split by status. The groups below show
+    // these arrays directly instead of filtering every job in every group.
+    readonly property var jobsByStatus: {
         root._jobsTick; App.myPostedJobs.count;
-        var n = 0;
-        for (var i = 0; i < App.myPostedJobs.count; ++i)
-            if (App.myPostedJobs.get(i).status === status) n++;
-        return n;
-    }
-    function applicantCount(jobId) {
-        root._appsTick; App.receivedApps.count;
-        var n = 0;
-        for (var i = 0; i < App.receivedApps.count; ++i)
-            if (App.receivedApps.get(i).jobId === jobId) n++;
-        return n;
-    }
-    // Applications for jobId whose status is one of `statuses`.
-    function countWith(jobId, statuses) {
-        root._appsTick; App.receivedApps.count;
-        var n = 0;
-        for (var i = 0; i < App.receivedApps.count; ++i) {
-            var a = App.receivedApps.get(i);
-            if (a.jobId === jobId && statuses.indexOf(a.status) >= 0) n++;
+        var out = { open: [], draft: [], closed: [] };
+        for (var i = 0; i < App.myPostedJobs.count; ++i) {
+            var j = App.myPostedJobs.get(i);
+            if (out[j.status]) out[j.status].push(j);
         }
-        return n;
+        return out;
     }
 
-    // True when a finished job still waits for the employer's review.
+    // canReview() is a plain call; this re-runs it after a review is posted.
     property int _reviewTick: 0
     Connections {
         target: App.reviews
         function onChanged() { root._reviewTick++; }
     }
-    function reviewPending(jobId) {
-        root._reviewTick; root._appsTick; App.receivedApps.count;
+
+    // One pass over the received applications: each job's applicants plus the
+    // counts its card needs. reviewPending is true when a finished job still
+    // waits for the employer's review.
+    readonly property var appsByJob: {
+        root._appsTick; root._reviewTick; App.receivedApps.count;
+        var out = {};
         for (var i = 0; i < App.receivedApps.count; ++i) {
             var a = App.receivedApps.get(i);
-            if (a.jobId === jobId && a.status === "completed" && App.reviews.canReview(a.workerId, jobId))
-                return true;
+            var s = out[a.jobId];
+            if (!s) s = out[a.jobId] = { apps: [], pending: 0, waiting: 0, hasWork: false, reviewPending: false };
+            s.apps.push(a);
+            if (a.status === "pending") s.pending++;
+            if (a.status === "pending" || a.status === "accepted" || a.status === "in_progress") s.waiting++;
+            if (a.status === "in_progress" || a.status === "completed") s.hasWork = true;
+            if (a.status === "completed" && !s.reviewPending && App.reviews.canReview(a.workerId, a.jobId))
+                s.reviewPending = true;
         }
-        return false;
+        return out;
     }
+    readonly property var _noApps: ({ apps: [], pending: 0, waiting: 0, hasWork: false, reviewPending: false })
 
     function setStatus(jobId, status, message) {
         if (App.jobs.setJobStatus(jobId, status)
@@ -170,7 +169,8 @@ Item {
                 delegate: ColumnLayout {
                     id: group
                     required property var modelData
-                    readonly property int count: root.jobCount(modelData.status)
+                    readonly property var jobs: root.jobsByStatus[modelData.status] || []
+                    readonly property int count: jobs.length
 
                     Layout.fillWidth: true
                     visible: count > 0
@@ -200,31 +200,31 @@ Item {
                     }
 
                     Repeater {
-                        model: App.myPostedJobs
+                        model: group.jobs
 
                         delegate: Card {
                             id: jobCard
-                            // Roles copied to plain names (a delegate can't have a property called "id").
-                            readonly property int jobId: model.id
-                            readonly property string title: model.title
-                            readonly property string category: model.category
-                            readonly property string location: model.location
-                            readonly property string paymentDisplay: model.paymentDisplay
-                            readonly property string durationKind: model.durationKind
-                            readonly property string createdAtDisplay: model.createdAtDisplay
-                            readonly property string status: model.status
-                            readonly property bool remote: model.remote
+                            required property var modelData
+                            readonly property int jobId: modelData.id
+                            readonly property string title: modelData.title
+                            readonly property string category: modelData.category
+                            readonly property string location: modelData.location
+                            readonly property string paymentDisplay: modelData.paymentDisplay
+                            readonly property string durationKind: modelData.durationKind
+                            readonly property string createdAtDisplay: modelData.createdAtDisplay
+                            readonly property string status: modelData.status
+                            readonly property bool remote: modelData.remote
+                            readonly property bool isDemo: modelData.isDemo
 
-                            readonly property int applicants: root.applicantCount(jobId)
-                            readonly property int pending: root.countWith(jobId, ["pending"])
-                            readonly property bool hasWork: root.countWith(jobId, ["in_progress", "completed"]) > 0
+                            readonly property var stats: root.appsByJob[jobId] || root._noApps
+                            readonly property int applicants: stats.apps.length
+                            readonly property int pending: stats.pending
+                            readonly property bool hasWork: stats.hasWork
                             readonly property bool isExpanded: root.expanded[jobId] !== undefined
                                 ? root.expanded[jobId]
-                                : (root.countWith(jobId, ["pending", "accepted", "in_progress"]) > 0
-                                   || root.reviewPending(jobId))
+                                : (stats.waiting > 0 || stats.reviewPending)
 
                             Layout.fillWidth: true
-                            visible: status === group.modelData.status
 
                             ColumnLayout {
                                 anchors.left: parent.left
@@ -254,6 +254,7 @@ Item {
                                         }
                                     }
 
+                                    DemoRibbon { visible: jobCard.isDemo }
                                     Badge {
                                         visible: jobCard.pending > 0
                                         text: jobCard.pending + " new"
@@ -343,20 +344,20 @@ Item {
                                     Divider { Layout.fillWidth: true }
 
                                     Repeater {
-                                        model: jobCard.isExpanded ? App.receivedApps : null
+                                        model: jobCard.isExpanded ? jobCard.stats.apps : []
 
                                         delegate: Rectangle {
                                             id: appRow
-                                            readonly property int appId: model.id
-                                            readonly property int jobId: model.jobId
-                                            readonly property int workerId: model.workerId
-                                            readonly property string workerName: model.workerName
-                                            readonly property string coverMessage: model.coverMessage
-                                            readonly property string status: model.status
-                                            readonly property string updatedAtDisplay: model.updatedAtDisplay
+                                            required property var modelData
+                                            readonly property int appId: modelData.id
+                                            readonly property int jobId: modelData.jobId
+                                            readonly property int workerId: modelData.workerId
+                                            readonly property string workerName: modelData.workerName
+                                            readonly property string coverMessage: modelData.coverMessage
+                                            readonly property string status: modelData.status
+                                            readonly property string updatedAtDisplay: modelData.updatedAtDisplay
 
                                             Layout.fillWidth: true
-                                            visible: jobId === jobCard.jobId
                                             implicitHeight: appCol.implicitHeight + Theme.spacingMD * 2
                                             radius: Theme.radiusMD
                                             color: "transparent"
