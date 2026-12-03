@@ -35,4 +35,6 @@ foreach(tst_file IN LISTS MW_TEST_SOURCES)
         Qt6::Core Qt6::Gui Qt6::Test Qt6::Network Qt6::Sql Qt6::Qml
     )
     add_test(NAME ${tst_name} COMMAND ${tst_name})
+    # No display on CI servers; the tests don't draw anything.
+    set_tests_properties(${tst_name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()

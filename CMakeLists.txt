@@ -51,7 +51,8 @@ file(GLOB_RECURSE MW_QML_FILES
 set_source_files_properties(qml/theme/Theme.qml PROPERTIES
     QT_QML_SINGLETON_TYPE TRUE
 )
-file(GLOB_RECURSE MW_SEED_SQL CONFIGURE_DEPENDS
+# Relative paths: Qt 6.8 refuses absolute paths in QML module resources.
+file(GLOB_RECURSE MW_SEED_SQL CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
     "seed/*.sql"
 )
 
