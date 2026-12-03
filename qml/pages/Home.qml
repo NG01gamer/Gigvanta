@@ -703,11 +703,23 @@ Item {
                                         Text {
                                             textFormat: Text.PlainText
                                             Layout.fillWidth: true
-                                            text: workerName + " · " + jobTitle
+                                            text: workerName
                                             color: Theme.text
                                             font.pixelSize: Theme.fontMD
                                             font.bold: true
                                             font.family: Theme.fontFamily
+                                            elide: Text.ElideRight
+                                        }
+                                        // Own line, so the action buttons can't squeeze it away.
+                                        Text {
+                                            textFormat: Text.PlainText
+                                            Layout.fillWidth: true
+                                            text: jobTitle
+                                            color: Theme.text
+                                            font.pixelSize: Theme.fontSM
+                                            font.family: Theme.fontFamily
+                                            wrapMode: Text.Wrap
+                                            maximumLineCount: 2
                                             elide: Text.ElideRight
                                         }
                                         Text {
