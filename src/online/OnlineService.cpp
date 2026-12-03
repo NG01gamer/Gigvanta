@@ -186,6 +186,7 @@ int OnlineService::ensureLocalUser()
 void OnlineService::enterAccount(bool firstTime)
 {
     Q_UNUSED(firstTime);
+    stopWaitingForLink();   // never resolve a link against another account's copy
     const QString uid = m_client->userId();
     QSettings s;
     s.setValue("online/userId", uid);
@@ -233,6 +234,7 @@ void OnlineService::resumeOnStartup()
             // The session ended (signed out elsewhere, password changed).
             QSettings().remove("online/refreshToken");
             setWorking(false);
+            if (!m_pendingLink.isEmpty()) askToSignInForLink();
             return;
         }
         // Offline: open the cached copy and sync once the network is back.
@@ -248,11 +250,17 @@ void OnlineService::resumeOnStartup()
         }
         setWorking(false);
         emit changed();
+        if (!m_pendingLink.isEmpty()) {
+            if (m_active) openLink(std::exchange(m_pendingLink, {}));   // from the cached copy, if it's there
+            else askToSignInForLink();
+        }
     });
 }
 
 void OnlineService::signOut()
 {
+    stopWaitingForLink();
+    m_pendingLink.clear();
     m_periodic.stop();
     m_debounce.stop();
     const bool wasActive = m_active;
@@ -270,6 +278,7 @@ void OnlineService::signOut()
 
 void OnlineService::leaveOnlineMode()
 {
+    m_pendingLink.clear();   // a link from before must not open after a later sign-in
     if (m_active || Database::instance().fileName() != QLatin1String("microwork.db")) {
         if (m_active) signOut();
         else m_switchDatabase(QStringLiteral("microwork.db"), false);
@@ -314,35 +323,62 @@ bool OnlineService::copyShareLink(const QString& kind, int localId)
     return true;
 }
 
+void OnlineService::askToSignInForLink()
+{
+    emit rejected(tr("Sign in to your online account to open this link."));
+}
+
+void OnlineService::stopWaitingForLink()
+{
+    disconnect(m_linkSynced);
+    disconnect(m_linkFailed);
+}
+
 void OnlineService::openLink(const QString& url)
 {
     static const QRegularExpression rx(QStringLiteral(
-        "^microwork://(job|profile)/([0-9a-fA-F-]{36})/?$"));
+        "^microwork://(job|profile)/([0-9a-fA-F-]{36})/?$"), QRegularExpression::CaseInsensitiveOption);
     const auto m = rx.match(url.trimmed());
-    if (!m.hasMatch()) return;
-    if (!m_active) { m_pendingLink = url; return; }   // after sign-in
-
-    const bool job = m.captured(1) == QLatin1String("job");
-    QSqlQuery q = Database::prepared(QStringLiteral("SELECT id FROM %1 WHERE remote_id = :r")
-                                         .arg(job ? "jobs" : "users"));
-    q.bindValue(QStringLiteral(":r"), m.captured(2).toLower());
-    if (q.exec() && q.next()) {
-        emit navigateRequested((job ? QStringLiteral("jobDetail:") : QStringLiteral("user:"))
-                               + QString::number(q.value(0).toInt()));
+    if (!m.hasMatch()) { emit rejected(tr("That link isn't valid.")); return; }
+    if (!available()) { emit rejected(tr("This copy of MicroWork can't open shared links.")); return; }
+    if (!m_active) {
+        m_pendingLink = url.trimmed();   // opens after sign-in
+        if (!m_working) askToSignInForLink();   // otherwise a sign-in is already on its way
         return;
     }
-    // Not in the local copy yet: sync, then try once more.
-    auto once = std::make_shared<QMetaObject::Connection>();
-    *once = connect(m_engine, &SyncEngine::synced, this, [=] {
-        disconnect(*once);
-        QSqlQuery again = Database::prepared(QStringLiteral("SELECT id FROM %1 WHERE remote_id = :r")
-                                                 .arg(job ? "jobs" : "users"));
-        again.bindValue(QStringLiteral(":r"), m.captured(2).toLower());
-        if (again.exec() && again.next())
-            emit navigateRequested((job ? QStringLiteral("jobDetail:") : QStringLiteral("user:"))
-                                   + QString::number(again.value(0).toInt()));
-        else
-            emit rejected(tr("That link isn't available to you."));
+
+    const bool job = m.captured(1).compare(QLatin1String("job"), Qt::CaseInsensitive) == 0;
+    const QString table = job ? QStringLiteral("jobs") : QStringLiteral("users");
+    const QString remoteId = m.captured(2).toLower();
+    auto findLocal = [table, remoteId] {
+        QSqlQuery q = Database::prepared(QStringLiteral("SELECT id FROM %1 WHERE remote_id = :r").arg(table));
+        q.bindValue(QStringLiteral(":r"), remoteId);
+        return (q.exec() && q.next()) ? q.value(0).toInt() : 0;
+    };
+    auto show = [this, job](int id) {
+        emit navigateRequested((job ? QStringLiteral("jobDetail:") : QStringLiteral("user:")) + QString::number(id));
+    };
+    if (const int id = findLocal()) { show(id); return; }
+
+    // Not in the local copy yet: sync, then look again.
+    stopWaitingForLink();   // only the latest link waits
+    if (!m_client->signedIn()) {
+        emit rejected(tr("You're offline, so this link can't be opened yet. Try again when you're back online."));
+        return;
+    }
+    // A sync that's already running started before this link and may not
+    // bring its row; wait for the run queued after it.
+    auto skip = std::make_shared<int>(m_engine->busy() ? 1 : 0);
+    m_linkSynced = connect(m_engine, &SyncEngine::synced, this, [this, skip, findLocal, show] {
+        if ((*skip)-- > 0) return;
+        stopWaitingForLink();
+        if (const int id = findLocal()) show(id);
+        else emit rejected(tr("That link isn't available to you."));
+    });
+    m_linkFailed = connect(m_engine, &SyncEngine::failed, this, [this, skip] {
+        if ((*skip)-- > 0) return;
+        stopWaitingForLink();
+        emit rejected(tr("Couldn't reach MicroWork to open this link. Check your internet connection."));
     });
     m_engine->sync();
 }

@@ -11,7 +11,7 @@ class Migrations
 {
 public:
     // Current target version the C++ knows how to migrate up to.
-    static constexpr int kCurrentVersion = 4;
+    static constexpr int kCurrentVersion = 5;
 
     // Reads meta.schema_version and applies any missing upgrades until the
     // database is at kCurrentVersion. Returns true on success. On failure

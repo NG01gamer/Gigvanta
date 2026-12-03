@@ -337,6 +337,7 @@ footer a { color: var(--muted); }
 .skills span { padding: 4px 10px; border-radius: 999px; background: var(--surface-2); font-size: var(--step--1); }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .hint { color: var(--muted); font-size: var(--step--1); }
+[tabindex="-1"]:focus { outline: none; }
 </style>
 </head>
 <body>
@@ -789,16 +790,42 @@ footer a { color: var(--muted); }
 
   // Shared links ------------------------------------------------------------
   var main = document.getElementById('top'), detail = document.getElementById('detail'),
-      detailBody = document.getElementById('detail-body');
+      detailBody = document.getElementById('detail-body'), detailBack = document.getElementById('detail-back');
+  // Each route change bumps routeGen, so answers that arrive after the visitor
+  // has moved on are dropped instead of landing on the wrong page.
+  var routeGen = 0, moveFocus = false;
+  // Where the home page was when a share page opened, so Back can return there.
+  var homeScroll = 0, homeHash = '', homeFocus = null;
+
+  function focusOn(node) {
+    if (!node) return;
+    if (!/^(A|BUTTON|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(node.tagName) && !node.hasAttribute('tabindex')) node.setAttribute('tabindex', '-1');
+    node.focus({ preventScroll: true });
+  }
+  // Page swaps jump straight to the right spot; the smooth scrolling is for in-page links.
+  function jumpTo(y) {
+    var root = document.documentElement, was = root.style.scrollBehavior;
+    root.style.scrollBehavior = 'auto';
+    window.scrollTo(0, y);
+    root.style.scrollBehavior = was;
+  }
+  function rendered(gen) {
+    if (gen !== routeGen) return false;
+    // Only take focus if the visitor hasn't already moved it somewhere else.
+    var at = document.activeElement;
+    if (moveFocus && (!at || at === document.body || at === detailBack || !at.isConnected)) focusOn(detailBody.querySelector('h1'));
+    return true;
+  }
 
   function copyButton(label) {
     var b = el('button', 'btn', label);
     b.type = 'button';
     b.addEventListener('click', function () {
       var url = location.href;
-      try {
-        navigator.clipboard.writeText(url).then(function () { b.textContent = 'Link copied'; }, function () { prompt('Copy this link', url); });
-      } catch (e) { b.textContent = url; }
+      function done() { b.textContent = 'Link copied'; setTimeout(function () { b.textContent = label; }, 2000); }
+      function fallback() { try { window.prompt('Copy this link', url); } catch (e) { /* no dialogs here */ } }
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, fallback);
+      else fallback();
     });
     return b;
   }
@@ -813,20 +840,42 @@ footer a { color: var(--muted); }
     row.appendChild(copyButton('Copy link'));
     return row;
   }
-  function notFound(what) {
+  function notFound(what, gen, failed) {
+    if (gen !== routeGen) return;
+    detailBody.textContent = '';
     var card = el('div', 'detail-card');
-    card.appendChild(el('h1', null, what + " isn't available"));
-    card.appendChild(el('p', 'hint', 'It may have been filled, removed, or made private.'));
-    var home = el('a', 'btn btn-primary', 'See the latest jobs');
-    home.href = '#live';
-    card.appendChild(home);
+    var row = el('div', 'actions');
+    if (failed) {
+      card.appendChild(el('h1', null, "Couldn't load this page"));
+      card.appendChild(el('p', 'hint', 'Check your connection and try again.'));
+      var retry = el('button', 'btn btn-primary', 'Try again');
+      retry.type = 'button';
+      retry.addEventListener('click', function () { moveFocus = true; route(); });
+      row.appendChild(retry);
+    } else {
+      card.appendChild(el('h1', null, what + " isn't available"));
+      card.appendChild(el('p', 'hint', 'It may have been filled, removed, or made private.'));
+    }
+    // The live list only shows when it loaded and has something in it.
+    var live = document.getElementById('live');
+    var home = el('a', failed ? 'btn' : 'btn btn-primary');
+    function aim() {
+      home.textContent = live.hidden ? 'Go to the MicroWork home page' : 'See the latest jobs';
+      home.href = live.hidden ? '#top' : '#live';
+    }
+    aim();
+    home.addEventListener('click', aim);
+    row.appendChild(home);
+    card.appendChild(row);
     detailBody.appendChild(card);
+    rendered(gen);
   }
 
-  function showJob(id) {
+  function showJob(id, gen) {
     api('public_jobs?select=*&id=eq.' + id).then(function (rows) {
+      if (gen !== routeGen) return;
       var job = rows[0];
-      if (!job) return notFound('This job');
+      if (!job) return notFound('This job', gen);
       document.title = job.title + ' · MicroWork';
       var card = el('div', 'detail-card');
       var eyebrow = el('p', 'eyebrow', job.category + (isDemo(job) ? ' · Demonstration listing' : ''));
@@ -849,18 +898,20 @@ footer a { color: var(--muted); }
       card.appendChild(appButtons('job', job.id));
       card.appendChild(el('p', 'hint', 'To apply, open the job in the MicroWork app and sign in.'));
       detailBody.appendChild(card);
-    }).catch(function () { notFound('This job'); });
+      rendered(gen);
+    }).catch(function () { notFound('This job', gen, true); });
   }
 
-  function showProfile(id) {
+  function showProfile(id, gen) {
     Promise.all([
       api('profiles?select=id,display_name,role,avatar_color,bio,skills,location,created_at&id=eq.' + id),
       api('public_jobs?select=*&employer_id=eq.' + id + '&order=created_at.desc'),
       api('reviews?select=rating&target_id=eq.' + id),
       api('public_feed?select=*&author_id=eq.' + id + '&order=created_at.desc&limit=5')
     ]).then(function (res) {
+      if (gen !== routeGen) return;
       var p = res[0][0], jobs = res[1], reviews = res[2], posts = res[3];
-      if (!p) return notFound('This profile');
+      if (!p) return notFound('This profile', gen);
       document.title = p.display_name + ' · MicroWork';
       var card = el('div', 'detail-card');
       var head = el('div', 'post-head');
@@ -888,20 +939,48 @@ footer a { color: var(--muted); }
         detailBody.appendChild(el('h2', null, 'Posts'));
         var feed = el('div', 'live-col'); posts.forEach(function (x) { feed.appendChild(postCard(x)); }); detailBody.appendChild(feed);
       }
-    }).catch(function () { notFound('This profile'); });
+      rendered(gen);
+    }).catch(function () { notFound('This profile', gen, true); });
   }
 
   function route() {
     var m = /^#(job|profile)-(.+)$/.exec(location.hash);
     var target = m && UUID.test(m[2]) && SB_URL && SB_KEY ? m : null;
+    var gen = ++routeGen;
+    var wasDetail = main.hidden;
+    if (target && !wasDetail) {
+      homeScroll = window.scrollY;
+      homeHash = previousHash;
+      homeFocus = main.contains(document.activeElement) ? document.activeElement : null;
+    }
+    previousHash = location.hash;
     detailBody.textContent = '';
     detail.hidden = !target;
     main.hidden = !!target;
-    if (!target) { document.title = 'MicroWork'; return; }
-    window.scrollTo(0, 0);
-    if (m[1] === 'job') showJob(m[2].toLowerCase()); else showProfile(m[2].toLowerCase());
+    if (!target) {
+      document.title = 'MicroWork';
+      if (wasDetail) {
+        // The browser tried to scroll while the page was still hidden, so do it now.
+        var id = location.hash.slice(1), dest = null;
+        try { dest = id && document.getElementById(decodeURIComponent(id)); } catch (e) { dest = null; }
+        if (location.hash === homeHash || !dest || dest.hidden) {
+          jumpTo(location.hash === homeHash ? homeScroll : 0);
+          if (moveFocus) focusOn(homeFocus && homeFocus.isConnected && location.hash === homeHash ? homeFocus : main);
+        } else {
+          if (dest === main) jumpTo(0); else dest.scrollIntoView();
+          if (moveFocus) focusOn(dest);
+        }
+      }
+      return;
+    }
+    jumpTo(0);
+    if (moveFocus) focusOn(detailBack);
+    if (m[1] === 'job') showJob(m[2].toLowerCase(), gen); else showProfile(m[2].toLowerCase(), gen);
   }
-  window.addEventListener('hashchange', route);
+  var previousHash = location.hash;
+  // The router restores the home scroll itself; the browser's own restore races it.
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  window.addEventListener('hashchange', function () { moveFocus = true; route(); });
   route();
   loadLive();
 

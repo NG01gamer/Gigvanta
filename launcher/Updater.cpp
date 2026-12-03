@@ -18,6 +18,8 @@
 #include <QTimer>
 #include <QVersionNumber>
 
+#include <algorithm>
+
 namespace {
 
 constexpr int kManifestTimeoutMs = 6000;
@@ -67,6 +69,27 @@ bool Updater::isAllowedUrl(const QUrl& url)
     // Plain HTTP only for local testing.
     return url.scheme() == QLatin1String("http")
         && (url.host() == QLatin1String("localhost") || url.host() == QLatin1String("127.0.0.1"));
+}
+
+bool Updater::isLink(const QString& text)
+{
+    static const QRegularExpression rx(QStringLiteral("^microwork://(job|profile)/[0-9a-fA-F-]{36}/?$"),
+                                       QRegularExpression::CaseInsensitiveOption);
+    return rx.match(text).hasMatch();
+}
+
+bool Updater::parseLinkLaunch(const QStringList& args, QString* link)
+{
+    const QString openLink = QStringLiteral("--open-link");
+    const bool forLink = std::any_of(args.cbegin(), args.cend(), [&](const QString& a) {
+        return a == openLink || a.startsWith(QLatin1String("microwork:"), Qt::CaseInsensitive);
+    });
+    if (!forLink) return false;
+    QStringList rest;
+    for (const QString& a : args)
+        if (a != openLink && a != QLatin1String("--")) rest << a;
+    if (link) *link = (rest.size() == 1 && isLink(rest.first())) ? rest.first() : QString();
+    return true;
 }
 
 QString Updater::appExecutable()
@@ -187,12 +210,31 @@ bool Updater::appIsRunning() const
 
 // ---- Flow -------------------------------------------------------------------
 
+void Updater::addLink(const QString& link)
+{
+    if (!isLink(link) || m_options.links.contains(link)) return;
+    m_options.links << link;
+    if (!m_started) return;   // start() sees it: links skip the update check
+    if (m_launched) {
+        // The app is already open (or starting): a second start hands the
+        // link to the running window and quits.
+        QProcess::startDetached(appExecutable(), { link });
+        return;
+    }
+    // Checking or downloading: get the person to the link; the update waits
+    // for the next normal start. (Once installing, the link goes along.)
+    skip();
+}
+
 void Updater::start()
 {
+    if (m_started) return;
+    m_started = true;
     // Leftovers from an earlier update (the installer can't delete itself).
     QDir(updatesDir()).removeRecursively();
 
-    if (!m_options.checkForUpdates || !isAllowedUrl(m_options.manifestUrl) || appIsRunning()) {
+    // Opened from a link: get the person to it quickly; updates wait for the next normal start.
+    if (!m_options.checkForUpdates || !m_options.links.isEmpty() || !isAllowedUrl(m_options.manifestUrl) || appIsRunning()) {
         launchApp();
         return;
     }
@@ -210,6 +252,7 @@ void Updater::start()
 void Updater::onManifest(QNetworkReply* reply)
 {
     reply->deleteLater();
+    if (m_done || m_skipped) return;   // a link arrived meanwhile and the app is already starting
     if (reply->error() != QNetworkReply::NoError) {
         qInfo("Launcher: update check skipped (%s)", qUtf8Printable(reply->errorString()));
         launchApp();
@@ -381,6 +424,7 @@ void Updater::launchApp(const QString& reason)
         QTimer::singleShot(6000, this, [this] { emit finished(1); });
         return;
     }
+    m_launched = true;
     // Give a message time to be read; otherwise close quickly.
     QTimer::singleShot(reason.isEmpty() ? 400 : 3000, this, [this] { emit finished(0); });
 }

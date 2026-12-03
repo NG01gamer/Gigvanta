@@ -22,7 +22,7 @@ removals set `deleted = true` so the change reaches other devices.
 
 | table | key columns | notes |
 |---|---|---|
-| `profiles` | `id uuid pk → auth.users(id) on delete cascade`, `display_name`, `role` (`worker`/`employer`), `avatar_color`, `bio`, `skills` (comma-separated), `location`, `private_profile bool` | **public**. `display_name` is maintained by trigger: full name, or "First L." when `private_profile`. |
+| `profiles` | `id uuid pk → auth.users(id) on delete cascade`, `display_name`, `role` (`worker`/`employer`), `avatar_color`, `bio`, `skills` (comma-separated), `location`, `private_profile bool` | **public** to signed-in users; `anon` (the website) only sees profiles with `private_profile = false`. `display_name` is maintained by trigger: full name, or "First L." when `private_profile`. |
 | `private_details` | `user_id uuid pk → profiles`, `full_name`, `birth_year int`, `phone` | **owner only**. |
 | `jobs` | `employer_id → profiles default auth.uid()`, `title`, `description`, `category`, `location`, `payment_type` (`hourly`/`fixed`), `payment numeric > 0`, `duration`, `remote bool`, `skills`, `status` (`open`/`closed`/`draft`), `min_age int 15..21`, `hidden bool default false` | `hidden` is set by trigger when 3 distinct users report the job. |
 | `applications` | `job_id → jobs`, `worker_id → profiles default auth.uid()`, `cover_message`, `status` (`pending`/`accepted`/`rejected`/`in_progress`/`completed`/`withdrawn`) | `unique(job_id, worker_id)` |
@@ -34,9 +34,9 @@ removals set `deleted = true` so the change reaches other devices.
 | `reports` | `reporter_id default auth.uid()`, `target_kind` (`job`/`user`/`message`/`post`/`comment`), `target_id uuid`, `reason` | `unique(reporter_id, target_kind, target_id)`; owner can read own |
 | `notifications` | `user_id`, `kind`, `title`, `body`, `link_id uuid null`, `read bool` | created only by `security definer` triggers |
 | `transactions` | `application_id unique`, `amount`, `completed_at` | created by trigger when an application becomes `completed`; visible to both sides |
-| `posts` | `author_id default auth.uid()`, `body 1..1000`, `deleted` | community feed |
+| `posts` | `author_id default auth.uid()`, `body 1..1000`, `deleted`, `hidden bool default false` | community feed. `hidden` is set by trigger when 3 distinct users (not the author) report the post. |
 | `post_likes` | pk `(post_id, user_id default auth.uid())`, `deleted` | |
-| `post_comments` | `post_id`, `author_id default auth.uid()`, `body 1..500`, `deleted` | |
+| `post_comments` | `post_id`, `author_id default auth.uid()`, `body 1..500`, `deleted`, `hidden bool default false` | `hidden` works like on posts (target kind `comment`). |
 
 Helper functions (`security definer`, `stable`):
 
@@ -47,26 +47,44 @@ Helper functions (`security definer`, `stable`):
 
 | table | select | insert | update |
 |---|---|---|---|
-| profiles | everyone (incl. `anon`) | own row (on sign-up) | own row |
+| profiles | `authenticated`: everyone. `anon`: public profiles only (`not private_profile`) | own row (on sign-up) | own row |
 | private_details | owner | owner | owner |
-| jobs | `anon`: open, not hidden. `authenticated`: own jobs always; others if open, not hidden, not blocked either way, `min_age <= viewer_max_age()` | role = employer, `employer_id = auth.uid()` | owner |
+| jobs | `anon`: open, not hidden, employer's profile public. `authenticated`: own jobs always; others if open, not hidden, not blocked either way, `min_age <= viewer_max_age()` | role = employer, `employer_id = auth.uid()` | owner |
 | applications | the worker or the job's employer | worker role, job open + not hidden, age ok, not blocked, `worker_id = auth.uid()` | employer: status → accepted/rejected/in_progress/completed; worker: → withdrawn |
 | conversations | participants | a participant, not blocked | participants |
 | messages | participants | participant + not blocked, `sender_id = auth.uid()` | participants (mark read) |
-| reviews | everyone | reviewer took part in a completed application for that job with the target | none |
+| reviews | `authenticated`: everyone. `anon`: only when reviewer and target profiles are both public | reviewer took part in a completed application for that job with the target | none |
 | saved_jobs, blocked_users | owner | owner | owner |
 | reports | own | `reporter_id = auth.uid()` | none |
 | notifications | owner | (triggers only) | owner (mark read) |
 | transactions | worker or employer of the application | (trigger only) | none |
-| posts, post_comments | everyone; `authenticated` excludes authors blocked either way | own | own (edit/delete) |
+| posts, post_comments | `anon`: not deleted, not hidden, author's profile public (comments: post visible too). `authenticated`: own rows always (incl. deleted/hidden, so the flags sync); others if not hidden and not blocked either way (deleted rows still sync) | own; commenting/liking needs a visible, non-hidden post | own (edit/delete; `hidden` is moderation-only) |
 | post_likes | everyone | own | own |
 
-`anon` (the website) can read: `profiles`, open non-hidden `jobs`,
-non-deleted `posts`/`post_comments`/`post_likes`, `reviews`.
+`anon` (the website) can read: public `profiles`, open non-hidden `jobs`,
+non-deleted non-hidden `posts`/`post_comments`, `post_likes`, `reviews`.
+
+**Private profiles and the website.** MicroWork is used by teenagers, so a
+profile with `private_profile = true` is not on the public website at all.
+The rule is simple: `anon` sees nothing that identifies a private person, so
+their profile, their posts and comments, their job ads (private employers)
+and reviews they wrote or received are all left out for `anon`. Signed-in
+users still see everything as before, with the masked "First L." name. Only
+anonymous aggregate numbers stay: likes by private users still count in
+`like_count`, and `post_likes` rows carry just a user id that `anon` cannot
+resolve to a profile.
+
+**Moderation.** 3 distinct reporters (not counting the author or employer)
+hide a job, post or comment (`private.reports_auto_hide`). Hidden content is
+gone for `anon` and for every other signed-in user; its author still reads the
+row with `hidden = true`, and the app hides it locally too (as in offline
+mode, where the local report count does the same).
 
 Views for the website (`security_invoker = on`): `public_jobs` (open,
 not hidden, with employer display name and average rating) and `public_feed`
-(posts with author display name, like and comment counts).
+(posts that are not deleted or hidden, with author display name, like and
+comment counts; hidden comments are not counted). Both join `profiles`, so for
+`anon` they drop rows of private people automatically.
 
 ## 2. Auth
 
@@ -86,7 +104,9 @@ Client endpoints (base = project URL, header `apikey: <anon key>`):
 
 * Local SQLite schema v3 adds `remote_id TEXT`, `updated_at INTEGER`, `dirty
   INTEGER` (and `deleted` where needed) to synced tables, `jobs.hidden`, the
-  posts tables and `sync_state(table_name, cursor)`.
+  posts tables and `sync_state(table_name, cursor)`. Schema v5 adds
+  `posts.hidden` and `post_comments.hidden` (pulled from the server, never
+  pushed); `SafetyService::contentVisibilityClause` filters on them.
 * **Write path**: services write locally (instant UI) with `dirty = 1`; the
   sync engine pushes dirty rows in dependency order (profiles → jobs →
   applications → conversations → messages → reviews → saved/blocked/reports →
@@ -96,6 +116,9 @@ Client endpoints (base = project URL, header `apikey: <anon key>`):
 * **Read path**: for each table in the same order, `GET ?updated_at=gt.<cursor>
   &order=updated_at.asc&limit=500`, upsert locally by `remote_id` (server wins
   for non-dirty rows), advance the cursor.
+* **Reconcile**: after pulling, rows of `jobs`, `posts` and `post_comments` the
+  server no longer returns (hidden, blocked) are removed locally, except rows
+  the account owns or still references (e.g. jobs it applied to).
 * Runs on sign-in, every 20 s while the app is open, and right after a local write.
 
 ## 4. Sharing

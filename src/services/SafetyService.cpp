@@ -213,9 +213,12 @@ void SafetyService::bindJobVisibility(QSqlQuery& q, int viewerId, const QString&
 
 QString SafetyService::contentVisibilityClause(const QString& alias, const QString& kind)
 {
-    // alias and kind come from code, never from users.
+    // alias and kind come from code, never from users. `hidden` is the
+    // server's moderation flag (online accounts, where other people's reports
+    // never reach this database); the report count covers offline data.
     return QStringLiteral(
         "  AND %1.deleted = 0 "
+        "  AND %1.hidden = 0 "
         "  AND %1.author_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id=:me) "
         "  AND %1.author_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id=:me) "
         "  AND NOT EXISTS(SELECT 1 FROM reports rc WHERE rc.target_kind='%2' AND rc.target_id=%1.id "

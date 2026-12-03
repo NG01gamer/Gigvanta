@@ -217,10 +217,12 @@ Section "$(SecApp)" SecMain
   WriteRegDWORD HKCU "${UNINST_KEY}" "DesktopShortcut" 0
 
   ; microwork:// links ("Open in MicroWork" on the website) open the launcher.
+  ; --open-link tells it the rest is only a link: it ignores every other option,
+  ; even ones smuggled in through quotes in a crafted link.
   WriteRegStr HKCU "Software\Classes\microwork" "" "URL:MicroWork link"
   WriteRegStr HKCU "Software\Classes\microwork" "URL Protocol" ""
   WriteRegStr HKCU "Software\Classes\microwork\DefaultIcon" "" '"$INSTDIR\${APP_EXE}",0'
-  WriteRegStr HKCU "Software\Classes\microwork\shell\open\command" "" '"$INSTDIR\${LAUNCHER}" "%1"'
+  WriteRegStr HKCU "Software\Classes\microwork\shell\open\command" "" '"$INSTDIR\${LAUNCHER}" --open-link "%1"'
 
   ; Installed apps / Programs and Features entry.
   WriteRegStr   HKCU "${UNINST_KEY}" "DisplayName"          "${APP_NAME}"

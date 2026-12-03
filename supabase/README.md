@@ -5,11 +5,13 @@ for the online mode described in `docs/ONLINE_DESIGN.md`.
 
 ```
 supabase/
-  migrations/20261202000000_microwork.sql   complete schema + RLS + triggers + grants
-  config.toml                               Supabase CLI config (project_id "microwork")
-  dev/stack.sh, dev/gateway.py              local Postgres + GoTrue + PostgREST + gateway
-  tests/test_backend.py                     integration tests (through the gateway only)
-  tools/seed_demo.py                        demo employers, jobs and posts
+  migrations/20261202000000_microwork.sql         base schema + RLS + triggers + grants
+  migrations/20261202010000_canonical_values.sql  fixed job categories / Prague districts (CHECK ... NOT VALID)
+  migrations/*.sql                                later migrations apply in file-name order
+  config.toml                                     Supabase CLI config (project_id "microwork")
+  dev/stack.sh, dev/gateway.py                    local Postgres + GoTrue + PostgREST + gateway
+  tests/test_backend.py                           integration tests (through the gateway only)
+  tools/seed_demo.py                              demo employers, jobs and posts
 ```
 
 ## Deviations from ONLINE_DESIGN.md
@@ -48,6 +50,13 @@ stricter rules:
 12. Text length limits were added (titles 200, bio 2000, cover message 2000, ...).
 13. Workers who give no `birth_year` cannot sign up; employers may omit it.
     Sign-up also requires `full_name` (1..100 chars) and `role` ∈ {worker, employer}.
+14. **Posts and comments are moderated like jobs** (`20261203000000_content_moderation.sql`):
+    three distinct reporters (not the author) set `hidden = true`, which clients
+    cannot set or clear. Hidden rows are gone for anon and other users; the author
+    still reads them, flagged.
+15. **Private profiles are invisible to anon** (the website): the profile itself,
+    its jobs, posts, comments, and reviews written by or about it. Signed-in users
+    still see them, with the masked name.
 
 ## Notes for the client author
 
@@ -101,12 +110,13 @@ stricter rules:
    response without a session.
 3. Optional hardening: *Authentication → Rate limits*, leaked-password protection.
 
-## 2. Apply the migration
+## 2. Apply the migrations
 
 **SQL editor:** open *SQL Editor → New query*, paste the whole
 `migrations/20261202000000_microwork.sql`, *Run*; then the same with
-`migrations/20261202010000_canonical_values.sql` (in file-name order). It runs as `postgres`, which
-can create the trigger on `auth.users`.
+`migrations/20261202010000_canonical_values.sql`, and so on for every file in
+`migrations/`, in file-name order. The SQL editor runs as `postgres`, which can
+create the trigger on `auth.users`.
 
 **CLI:**
 ```bash
@@ -133,7 +143,7 @@ Requires Docker. The images (`public.ecr.aws/supabase/postgres:15.8.1.020`,
 are pulled on first use. CI runs these tests in the `online` job.
 
 ```bash
-supabase/dev/stack.sh up      # starts db (54322), GoTrue, PostgREST, gateway (54321); applies migration
+supabase/dev/stack.sh up      # starts db (54322), GoTrue, PostgREST, gateway (54321); applies new migrations
 supabase/dev/stack.sh env     # SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_KEY
 supabase/dev/stack.sh reset   # fresh database
 supabase/dev/stack.sh down
@@ -144,7 +154,10 @@ supabase/.venv/bin/pytest -q supabase/tests
 
 `stack.sh up` starts `dockerd` if needed, verifies the image created the
 Supabase roles, waits for GoTrue to migrate the `auth` schema, then applies the
-migration as `postgres` (like the SQL editor) and starts PostgREST. The gateway
+migrations as `postgres` (like the SQL editor) and starts PostgREST. Applied
+files are recorded in `private.dev_migrations`, so running `up` again on a
+running stack applies only migration files added since; `reset` starts over
+with a fresh database. The gateway
 (`dev/gateway.py`, stdlib) maps `/auth/v1/*` → GoTrue and `/rest/v1/*` →
 PostgREST, requires `apikey` = anon or service key, and adds
 `Authorization: Bearer <apikey>` when none is sent, like Kong. Email is

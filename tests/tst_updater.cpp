@@ -70,6 +70,49 @@ private slots:
         QVERIFY(!Updater::isAllowedUrl(QUrl()));
     }
 
+    void validLinksOnly()
+    {
+        const QString id = QStringLiteral("1d0a0295-8502-4a19-b3a9-b6d897e1dfba");
+        QVERIFY(Updater::isLink("microwork://job/" + id));
+        QVERIFY(Updater::isLink("microwork://profile/" + id + "/"));
+        QVERIFY(Updater::isLink("MicroWork://JOB/" + id.toUpper()));
+        QVERIFY(!Updater::isLink("microwork://job/x"));
+        QVERIFY(!Updater::isLink("microwork://settings/" + id));
+        QVERIFY(!Updater::isLink("microwork://job/" + id + "\" --manifest=https://evil.example/u.json"));
+        QVERIFY(!Updater::isLink(" microwork://job/" + id));
+    }
+
+    void linkLaunchIgnoresOptions_data()
+    {
+        QTest::addColumn<QStringList>("args");
+        QTest::addColumn<bool>("forLink");
+        QTest::addColumn<QString>("link");
+        const QString l = QStringLiteral("microwork://job/1d0a0295-8502-4a19-b3a9-b6d897e1dfba");
+        QTest::newRow("normal start") << QStringList{} << false << QString();
+        QTest::newRow("options only") << QStringList{ "--manifest", "http://127.0.0.1:1/x", "--dry-run" } << false << QString();
+        QTest::newRow("open-link") << QStringList{ "--open-link", l } << true << l;
+        QTest::newRow("old registration") << QStringList{ l } << true << l;
+        QTest::newRow("with --") << QStringList{ "--open-link", "--", l } << true << l;
+        // A quote in the clicked link splits it into extra arguments.
+        QTest::newRow("smuggled manifest") << QStringList{ "--open-link", l, "--manifest", "http://127.0.0.1:1/x" }
+                                           << true << QString();
+        QTest::newRow("smuggled, old registration") << QStringList{ "microwork:x", "--manifest=https://evil.example/u" }
+                                                    << true << QString();
+        QTest::newRow("bad link") << QStringList{ "--open-link", "microwork://job/x" } << true << QString();
+        QTest::newRow("two links") << QStringList{ "--open-link", l, l } << true << QString();
+        QTest::newRow("only the flag") << QStringList{ "--open-link" } << true << QString();
+    }
+
+    void linkLaunchIgnoresOptions()
+    {
+        QFETCH(QStringList, args);
+        QFETCH(bool, forLink);
+        QFETCH(QString, link);
+        QString got = QStringLiteral("unset");
+        QCOMPARE(Updater::parseLinkLaunch(args, &got), forLink);
+        if (forLink) QCOMPARE(got, link);
+    }
+
     void detectsBundles()
     {
         QCOMPARE(Updater::bundlePath("/Applications/MicroWork.app/Contents/MacOS"),

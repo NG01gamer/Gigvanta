@@ -128,10 +128,12 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
             { "target_id", "target_id", Type::Ref, "*report", true, false },
             text("reason"), time("created_at") } },
         { "posts", "posts", "author_id = :me",
-          { ref("author_id", "users"), text("body", true), boolean("deleted", true), time("created_at") } },
+          { ref("author_id", "users"), text("body", true), boolean("deleted", true),
+            { "hidden", "hidden", Type::Bool, {}, false, false }, time("created_at") } },
         { "post_comments", "post_comments", "author_id = :me",
           { ref("post_id", "posts"), ref("author_id", "users"), text("body", true),
-            boolean("deleted", true), time("created_at") } },
+            boolean("deleted", true), { "hidden", "hidden", Type::Bool, {}, false, false },
+            time("created_at") } },
     };
     m_pairs = {
         { "saved_jobs", "saved_jobs", ref("user_id", "users"), ref("job_id", "jobs"), "saved_at", "user_id" },
@@ -186,6 +188,7 @@ void SyncEngine::sync()
                   "OR id IN (SELECT job_id FROM reviews)", n);
     };
     steps << [this](Next n) { reconcile("posts", "posts", "author_id = :me", n); };
+    steps << [this](Next n) { reconcile("post_comments", "post_comments", "author_id = :me", n); };
     run(steps, 0);
 }
 

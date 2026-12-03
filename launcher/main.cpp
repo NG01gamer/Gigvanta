@@ -2,7 +2,9 @@
 // It checks for a newer release, installs it if there is one, then starts
 // microwork. Options: --no-update, --just-updated, --manifest <url>, --dry-run.
 // microwork:// links (from the website's "Open in MicroWork") are passed on to
-// the app; Windows gives them as arguments, macOS as open-URL events.
+// the app; Windows gives them as arguments (--open-link "<link>"), macOS as
+// open-URL events. A launch for a link ignores every option: whatever opened
+// the link controls that command line.
 #include <QCommandLineParser>
 #include <QFileOpenEvent>
 #include <QGuiApplication>
@@ -10,6 +12,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QScreen>
+#include <QTimer>
 #include <QWindow>
 
 #include "Updater.h"
@@ -19,7 +22,16 @@ int main(int argc, char* argv[])
     QGuiApplication::setOrganizationName(QStringLiteral("MicroWork"));
     QGuiApplication::setApplicationName(QStringLiteral("MicroWork"));
     QGuiApplication::setApplicationVersion(QStringLiteral(MW_VERSION_STRING));
-    QGuiApplication app(argc, argv);
+
+    // Opened for a link: keep only the link. Qt doesn't even see the other
+    // arguments, since some of its own options (-platformpluginpath and the
+    // like) would load code.
+    QStringList rawArgs;
+    for (int i = 1; i < argc; ++i) rawArgs << QString::fromLocal8Bit(argv[i]);
+    QString link;
+    const bool linkLaunch = Updater::parseLinkLaunch(rawArgs, &link);
+    int appArgc = linkLaunch ? 1 : argc;
+    QGuiApplication app(appArgc, argv);
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/microwork.png")));
 
     QCommandLineParser cli;
@@ -31,16 +43,22 @@ int main(int argc, char* argv[])
     QCommandLineOption dryRun(QStringLiteral("dry-run"), QStringLiteral("Check and download, but don't install or start anything."));
     cli.addOptions({ noUpdate, justUpdated, manifest, dryRun });
     cli.addPositionalArgument(QStringLiteral("link"), QStringLiteral("A microwork:// link to open."), QStringLiteral("[link]"));
-    cli.process(app);
 
     Updater::Options options;
-    options.manifestUrl = QUrl(cli.isSet(manifest) ? cli.value(manifest) : QStringLiteral(MW_UPDATE_URL));
-    options.checkForUpdates = !cli.isSet(noUpdate) && !cli.isSet(justUpdated);
-    options.dryRun = cli.isSet(dryRun);
-    for (const QString& arg : cli.positionalArguments())
-        if (arg.startsWith(QLatin1String("microwork://"), Qt::CaseInsensitive)) options.links << arg;
-    // Opened from a link: get the person to the job quickly; updates wait for the next normal start.
-    if (!options.links.isEmpty()) options.checkForUpdates = false;
+    options.manifestUrl = QUrl(QStringLiteral(MW_UPDATE_URL));
+    if (linkLaunch) {
+        // Opened from a link: get the person to it quickly; updates wait for the next normal start.
+        options.checkForUpdates = false;
+        if (link.isEmpty()) qWarning("Launcher: ignoring a link that isn't a MicroWork job or profile");
+        else options.links << link;
+    } else {
+        cli.process(app);
+        if (cli.isSet(manifest)) options.manifestUrl = QUrl(cli.value(manifest));
+        options.checkForUpdates = !cli.isSet(noUpdate) && !cli.isSet(justUpdated);
+        options.dryRun = cli.isSet(dryRun);
+        for (const QString& arg : cli.positionalArguments())
+            if (Updater::isLink(arg)) options.links << arg;
+    }
 
     Updater updater(options);
 
@@ -80,6 +98,12 @@ int main(int argc, char* argv[])
         }
     }
 
-    updater.start();
+    // Start once the event loop runs: on macOS the link that opened us arrives
+    // as an event just after launch and must be seen before deciding anything.
+#if defined(Q_OS_MACOS)
+    QTimer::singleShot(150, &updater, &Updater::start);
+#else
+    QTimer::singleShot(0, &updater, &Updater::start);
+#endif
     return app.exec();
 }

@@ -182,7 +182,8 @@ int main(int argc, char* argv[])
     }
 
     QQmlApplicationEngine engine;
-    engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
+    engine.addImportPath(QStringLiteral("qrc:/qt/qml"));   // Qt 6.5+ module layout
+    engine.addImportPath(QStringLiteral("qrc:/"));         // Qt 6.4 module layout
 
     // QML_SINGLETON types register themselves via qt_add_qml_module. On Qt 6.5+
     // we can use loadFromModule which doesn't care about the internal resource
@@ -229,9 +230,19 @@ int main(int argc, char* argv[])
 
     QLocalServer linkServer;
     linkServer.setSocketOptions(QLocalServer::UserAccessOption);
-    if (!linkServer.listen(serverName)) {
-        QLocalServer::removeServer(serverName);   // left over from a crash
-        linkServer.listen(serverName);
+    {
+        // Another MicroWork window may already receive links: leave its name
+        // alone (listening anyway would take it over). Only a name nobody
+        // answers on is a leftover from a crash and safe to replace.
+        QLocalSocket probe;
+        probe.connectToServer(serverName);
+        if (probe.waitForConnected(300)) {
+            probe.disconnectFromServer();
+        } else {
+            QLocalServer::removeServer(serverName);
+            if (!linkServer.listen(serverName))
+                qWarning("MicroWork: can't receive links (%s)", qUtf8Printable(linkServer.errorString()));
+        }
     }
     QObject::connect(&linkServer, &QLocalServer::newConnection, &app, [&linkServer, online, &engine] {
         while (QLocalSocket* socket = linkServer.nextPendingConnection()) {

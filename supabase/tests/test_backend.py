@@ -255,18 +255,18 @@ def test_private_profile_masks_display_name():
     assert ok(get("profiles", params={"id": f"eq.{w.id}"}))[0]["display_name"] == "Eliska Marie Dvorakova"
     upd = ok(patch("profiles", {"private_profile": True, "bio": "Hi"}, w, params={"id": f"eq.{w.id}"}))
     assert upd[0]["display_name"] == "Eliska D."
-    assert ok(get("profiles", params={"id": f"eq.{w.id}"}))[0]["display_name"] == "Eliska D."
+    viewer = worker()   # private profiles are for signed-in users only
+    assert ok(get("profiles", viewer, params={"id": f"eq.{w.id}"}))[0]["display_name"] == "Eliska D."
     # clients cannot set display_name directly
     upd = ok(patch("profiles", {"display_name": "Someone Else"}, w, params={"id": f"eq.{w.id}"}))
     assert upd[0]["display_name"] == "Eliska D."
     # renaming in private_details updates the derived name
     ok(patch("private_details", {"full_name": "Eliska Novotna"}, w, params={"user_id": f"eq.{w.id}"}))
-    assert ok(get("profiles", params={"id": f"eq.{w.id}"}))[0]["display_name"] == "Eliska N."
+    assert ok(get("profiles", viewer, params={"id": f"eq.{w.id}"}))[0]["display_name"] == "Eliska N."
     ok(patch("profiles", {"private_profile": False}, w, params={"id": f"eq.{w.id}"}))
     assert ok(get("profiles", params={"id": f"eq.{w.id}"}))[0]["display_name"] == "Eliska Novotna"
     # another user cannot edit my profile
-    other = worker()
-    assert denied(patch("profiles", {"bio": "hacked"}, other, params={"id": f"eq.{w.id}"}))
+    assert denied(patch("profiles", {"bio": "hacked"}, viewer, params={"id": f"eq.{w.id}"}))
 
 
 # ----------------------------------------------------------------------------
@@ -559,6 +559,95 @@ def test_posts_comments_likes_crud_with_soft_delete():
     assert r.status_code in (401, 403)
 
 
+def test_three_distinct_reports_hide_a_post_and_a_comment():
+    a, b = worker(name="Eva Novakova"), worker(name="Jan Dlouhy")
+    p = ok(post("posts", {"body": "Nahlaseny prispevek"}, a), 201)[0]
+    c = ok(post("post_comments", {"post_id": p["id"], "body": "Nahlaseny komentar"}, b), 201)[0]
+    other = ok(post("post_comments", {"post_id": p["id"], "body": "Slusny komentar"}, a), 201)[0]
+    pid, cid = {"id": f"eq.{p['id']}"}, {"id": f"eq.{c['id']}"}
+    # clients cannot hide (or pre-hide) content themselves
+    assert ok(post("posts", {"body": "x", "hidden": True}, a), 201)[0]["hidden"] is False
+    assert ok(patch("posts", {"hidden": True}, a, params=pid))[0]["hidden"] is False
+
+    reporters = [worker(), worker(), worker()]
+    # the authors' own reports do not count
+    ok(post("reports", {"target_kind": "post", "target_id": p["id"]}, a), 201)
+    ok(post("reports", {"target_kind": "comment", "target_id": c["id"]}, b), 201)
+    for u in reporters[:2]:
+        ok(post("reports", {"target_kind": "post", "target_id": p["id"], "reason": "spam"}, u), 201)
+        ok(post("reports", {"target_kind": "comment", "target_id": c["id"], "reason": "spam"}, u), 201)
+    assert ok(get("public_feed", params=pid))[0]["comment_count"] == 2
+    assert ok(get("post_comments", params=cid)) != []
+
+    # third distinct reporter: the comment is hidden first
+    ok(post("reports", {"target_kind": "comment", "target_id": c["id"]}, reporters[2]), 201)
+    assert ok(get("post_comments", params=cid)) == []                    # anon
+    assert ok(get("post_comments", worker(), params=cid)) == []          # other users
+    assert ok(get("public_feed", params=pid))[0]["comment_count"] == 1
+    own = ok(get("post_comments", b, params=cid))
+    assert own[0]["hidden"] is True                                      # author syncs the flag
+    assert ok(patch("post_comments", {"hidden": False}, b, params=cid))[0]["hidden"] is True
+
+    ok(post("reports", {"target_kind": "post", "target_id": p["id"]}, reporters[2]), 201)
+    assert ok(get("posts", params=pid)) == []                            # anon
+    assert ok(get("public_feed", params=pid)) == []
+    assert ok(get("public_feed", reporters[0], params=pid)) == []
+    assert ok(get("posts", worker(), params=pid)) == []                  # other users
+    assert ok(get("posts", a, params=pid))[0]["hidden"] is True          # author still sees it, flagged
+    assert ok(patch("posts", {"hidden": False}, a, params=pid))[0]["hidden"] is True
+    # comments under a hidden post are gone for anon; nobody can add more or like it
+    assert ok(get("post_comments", params={"id": f"eq.{other['id']}"})) == []
+    assert post("post_comments", {"post_id": p["id"], "body": "late"}, b).status_code == 403
+    assert post("post_likes", {"post_id": p["id"]}, b).status_code == 403
+
+
+def test_private_profile_is_invisible_to_anon():
+    w = signup("Klara Mlada", "worker", 15)
+    e = employer("Soukroma Firma")
+    pub = worker(name="Verejny Clovek")
+    p = ok(post("posts", {"body": "Soukromy prispevek"}, w), 201)[0]
+    pub_post = ok(post("posts", {"body": "Verejny prispevek"}, pub), 201)[0]
+    c = ok(post("post_comments", {"post_id": pub_post["id"], "body": "Soukromy komentar"}, w), 201)[0]
+    job = new_job(e)
+    ok(patch("profiles", {"private_profile": True}, w, params={"id": f"eq.{w.id}"}))
+    ok(patch("profiles", {"private_profile": True}, e, params={"id": f"eq.{e.id}"}))
+
+    # anon (website): no profile, no posts, comments or jobs, no reviews
+    assert ok(get("profiles", params={"id": f"eq.{w.id}"})) == []
+    assert ok(get("profiles", params={"id": f"in.({w.id},{e.id})"})) == []
+    assert ok(get("public_feed", params={"author_id": f"eq.{w.id}"})) == []
+    assert ok(get("posts", params={"id": f"eq.{p['id']}"})) == []
+    assert ok(get("post_comments", params={"id": f"eq.{c['id']}"})) == []
+    assert ok(get("public_feed", params={"id": f"eq.{pub_post['id']}"}))[0]["comment_count"] == 0
+    assert ok(get("public_jobs", params={"employer_id": f"eq.{e.id}"})) == []
+    assert ok(get("jobs", params={"id": f"eq.{job['id']}"})) == []
+    # public people are unaffected
+    assert len(ok(get("profiles", params={"id": f"eq.{pub.id}"}))) == 1
+    assert len(ok(get("public_feed", params={"id": f"eq.{pub_post['id']}"}))) == 1
+
+    # signed-in users still see everything, with the masked name
+    viewer = worker()
+    assert ok(get("profiles", viewer, params={"id": f"eq.{w.id}"}))[0]["display_name"] == "Klara M."
+    assert ok(get("public_feed", viewer, params={"id": f"eq.{p['id']}"}))[0]["author_name"] == "Klara M."
+    assert len(ok(get("post_comments", viewer, params={"id": f"eq.{c['id']}"}))) == 1
+    assert len(ok(get("public_jobs", viewer, params={"employer_id": f"eq.{e.id}"}))) == 1
+
+    # reviews involving a private profile are not public either
+    w2 = worker(name="Recenze Autor")
+    e2 = employer("Verejna Firma")
+    job2, _ = complete_application(e2, w2)
+    ok(post("reviews", {"job_id": job2["id"], "target_id": e2.id, "rating": 5, "comment": "Super"}, w2), 201)
+    assert len(ok(get("reviews", params={"target_id": f"eq.{e2.id}"}))) == 1
+    ok(patch("profiles", {"private_profile": True}, w2, params={"id": f"eq.{w2.id}"}))
+    assert ok(get("reviews", params={"target_id": f"eq.{e2.id}"})) == []
+    assert len(ok(get("reviews", viewer, params={"target_id": f"eq.{e2.id}"}))) == 1
+
+    # going public again restores everything
+    ok(patch("profiles", {"private_profile": False}, w, params={"id": f"eq.{w.id}"}))
+    assert ok(get("profiles", params={"id": f"eq.{w.id}"}))[0]["display_name"] == "Klara Mlada"
+    assert len(ok(get("public_feed", params={"author_id": f"eq.{w.id}"}))) == 1
+
+
 def test_saved_jobs_upsert_and_toggle():
     e, w = employer(), worker()
     job = new_job(e)
@@ -727,7 +816,7 @@ def test_own_profile_and_private_details_patches():
     d = ok(patch("private_details", {"full_name": "Karolina Novakova", "phone": "777123456",
                                      "birth_year": by}, w, params=mine))[0]
     assert d["full_name"] == "Karolina Novakova" and d["birth_year"] == by
-    assert ok(get("profiles", params=me))[0]["display_name"] == "Karolina N."
+    assert ok(get("profiles", w, params=me))[0]["display_name"] == "Karolina N."
     # correcting to a later year (younger, stricter) is allowed, but not below 15 ...
     assert ok(patch("private_details", {"birth_year": by + 1}, w, params=mine))[0]["birth_year"] == by + 1
     assert patch("private_details", {"birth_year": YEAR - 10}, w, params=mine).status_code == 403

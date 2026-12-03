@@ -37,8 +37,10 @@ public:
 
     explicit Updater(Options options, QObject* parent = nullptr);
 
-    // A microwork:// link that arrived after start (macOS sends them as events).
-    void addLink(const QString& link) { if (!m_options.links.contains(link)) m_options.links << link; }
+    // A microwork:// link that arrived as an event (macOS). Before start() it
+    // just joins the others; during an update check or download it cancels the
+    // update and opens the app; once the app is running it is sent there.
+    void addLink(const QString& link);
     QStringList links() const { return m_options.links; }
 
     QString status() const { return m_status; }
@@ -53,6 +55,14 @@ public:
     // Helpers, public for tests ----------------------------------------------
     static bool isNewer(const QString& remote, const QString& local);
     static bool isAllowedUrl(const QUrl& url);
+    // microwork://job/<uuid> or microwork://profile/<uuid>, nothing else.
+    static bool isLink(const QString& text);
+    // True when the command line (without the program name) is a launch for a
+    // link: some argument is --open-link or starts with "microwork:". Such a
+    // command line can come from anywhere (a web page, a document), so none of
+    // its options count: *link gets the one valid link when that is the only
+    // other argument, otherwise it is left empty.
+    static bool parseLinkLaunch(const QStringList& args, QString* link);
     // The app the launcher starts: microwork.exe / MicroWork (in the bundle) / microwork.
     static QString appExecutable();
     // Path of the enclosing .app when running inside a macOS bundle, else empty.
@@ -94,6 +104,8 @@ private:
     QString m_detail;
     double m_progress = -1;
     bool m_canSkip = false;
+    bool m_started = false;
     bool m_done = false;
     bool m_skipped = false;
+    bool m_launched = false;   // the app was started (not a dry run)
 };

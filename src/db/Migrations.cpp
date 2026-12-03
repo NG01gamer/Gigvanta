@@ -247,6 +247,13 @@ CREATE TABLE IF NOT EXISTS post_comments (
 CREATE INDEX IF NOT EXISTS idx_comments_post ON post_comments(post_id, created_at)
 )SQL";
 
+// v5: server moderation flag for community posts and comments (3+ distinct
+// reporters hide them on the server; the sync engine pulls the flag).
+constexpr const char* kSchemaV5 = R"SQL(
+ALTER TABLE posts ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE post_comments ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0
+)SQL";
+
 bool Migrations::applyStatements(int version, const char* sql)
 {
     return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
@@ -418,6 +425,12 @@ bool Migrations::migrate()
             return false;
         }
         current = 4;
+    }
+    if (current < 5) {
+        if (!applyStatements(5, kSchemaV5)) {
+            return false;
+        }
+        current = 5;
     }
 
     if (current != kCurrentVersion) {

@@ -29,8 +29,9 @@ open on the website and in the app. No payments either way.
   * jobs carry a minimum age (15+/16+/18+); workers only see jobs they're old enough for
   * configurable minimum age to register as a worker
   * hidden categories, private profiles (employers see "Eva N.")
-  * block users; report jobs, users and messages; jobs reported by three
-    different people are hidden automatically
+  * block users; report jobs, users, messages, posts and comments; jobs, posts
+    and comments reported by three different people are hidden automatically
+  * private profiles, and what they post, don't appear on the public website
 
 ## Demo accounts
 
@@ -144,16 +145,22 @@ its tests and the local Docker stack are in [`supabase/`](supabase/README.md).
 
 ## Going live
 
-1. **GitHub:** create a repository, push this folder to `main`.
-2. **Supabase:** create a project and apply the two migrations
+1. **GitHub:** create a **public** repository and push this folder to `main`.
+   It has to be public: GitHub Pages is free only for public repositories, and
+   the auto-updater downloads releases without signing in.
+2. **Supabase:** create a project and apply the migrations in file-name order
    ([supabase/README.md](supabase/README.md), steps 1–3). Optional: seed demo
    jobs with `supabase/tools/seed_demo.py`.
 3. **Repository variables** (*Settings → Secrets and variables → Actions → Variables*):
    * `SUPABASE_URL`: `https://<ref>.supabase.co`
    * `SUPABASE_ANON_KEY`: the anon/publishable key (public by design; never the `service_role` key)
    * `WEBSITE_URL` (optional): defaults to `https://<owner>.github.io/<repo>/`
-4. **Pages:** *Settings → Pages → Source: GitHub Actions*. The `Website`
-   workflow publishes `website/` with the Supabase address filled in.
+4. **Pages:** *Settings → Pages → Source: GitHub Actions*, then *Actions → Website →
+   Run workflow*. It publishes `website/` with the Supabase address filled in.
+   Run it again whenever you change `SUPABASE_URL` or `SUPABASE_ANON_KEY`. It
+   also runs by itself on pushes that change `website/` and on release tags; for
+   tags to deploy, open *Settings → Environments → github-pages* and add a
+   deployment tag rule `v*` (by default only `main` may deploy).
 5. **Release:** `git tag v1.0.0 && git push --tags`. The release workflow builds the
    Windows installer and the macOS app with the online service built in, and the
    download buttons on the site point at them automatically.
@@ -201,7 +208,9 @@ On macOS it only updates itself when it can write to the folder the app is in
 (normally /Applications). When it can't, for example when running from the disk
 image, it opens the download page instead. A failed Windows update reopens the
 previous version.
-Options: `--no-update`, `--manifest <url>`, `--dry-run`. The manifest URL is
+Options: `--no-update`, `--manifest <url>`, `--dry-run`. A start for a
+`microwork://` link ignores every option (whoever opened the link wrote that
+command line) and never checks for updates. The manifest URL is
 compiled in from the CMake variable `MW_UPDATE_URL` (empty = no update checks).
 
 **Code signing.** Nothing is signed with a paid certificate yet:

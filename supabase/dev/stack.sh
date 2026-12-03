@@ -2,7 +2,7 @@
 # Local Supabase-compatible dev stack for MicroWork (Postgres + GoTrue + PostgREST
 # + a tiny Kong-like gateway). Usage: stack.sh {up|down|reset|env|status}
 #
-#   up     start everything (idempotent), apply the migration, print env lines
+#   up     start everything (idempotent), apply new migrations, print env lines
 #   down   stop and remove containers + network (all data is discarded)
 #   reset  down + up (fresh database)
 #   env    print SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_KEY
@@ -46,7 +46,13 @@ ensure_docker() {
     docker info >/dev/null 2>&1 || die "dockerd did not start (see $RUN/dockerd.log)"
   fi
   for img in "$PG_IMAGE" "$AUTH_IMAGE" "$REST_IMAGE"; do
-    docker image inspect "$img" >/dev/null 2>&1 || docker pull -q "$img" >/dev/null || die "image $img couldn't be pulled"
+    docker image inspect "$img" >/dev/null 2>&1 && continue
+    local try
+    for try in 1 2 3 4; do   # public.ecr.aws sometimes refuses or throttles a pull
+      docker pull -q "$img" >/dev/null && continue 2
+      log "pulling $img failed (attempt $try), retrying ..."; sleep $((try * 10))
+    done
+    die "image $img couldn't be pulled"
   done
 }
 
@@ -125,13 +131,36 @@ start_auth() {
 
 apply_migrations() {
   # GoTrue must have migrated auth.users before our trigger on it is created.
-  local applied
-  applied=$(psql_db -At -c "select to_regclass('public.profiles') is not null")
-  if [ "$applied" = t ]; then log "migration already applied"; return; fi
+  # Applied files are recorded in private.dev_migrations, so `up` on an existing
+  # database applies only the files added since (in file-name order).
+  local had_table
+  had_table=$(psql_db -At -c "select to_regclass('private.dev_migrations') is not null")
+  psql_db -c "create schema if not exists private; revoke all on schema private from public;
+    create table if not exists private.dev_migrations(name text primary key, applied_at timestamptz not null default now());
+    revoke all on private.dev_migrations from public;" >/dev/null
+  if [ "$had_table" != t ]; then
+    # Databases created before this tracking existed: record what the old
+    # script had already applied, so it isn't run a second time.
+    psql_db -c "insert into private.dev_migrations(name)
+      select '20261202000000_microwork.sql' where to_regclass('public.profiles') is not null
+      union all
+      select '20261202010000_canonical_values.sql'
+        where exists (select 1 from pg_constraint where conname = 'jobs_category_canonical')
+      on conflict do nothing" >/dev/null
+  fi
+  local f n count=0
   for f in "$MIGRATIONS"/*.sql; do
-    log "applying $(basename "$f")"
-    psql_db -1 -f - <"$f" >/dev/null || die "migration $(basename "$f") failed"
+    [ -e "$f" ] || continue
+    n=$(basename "$f")
+    [[ "$n" =~ ^[A-Za-z0-9_.-]+$ ]] || die "unexpected migration file name: $n"
+    [ "$(psql_db -At -c "select 1 from private.dev_migrations where name = '$n'")" = 1 ] && continue
+    log "applying $n"
+    # The file and its tracking row go in one transaction: all or nothing.
+    { cat "$f"; printf '\n;\ninsert into private.dev_migrations(name) values (%s);\n' "'$n'"; } \
+      | psql_db -1 -f - >/dev/null || die "migration $n failed (stack.sh reset starts from a fresh database)"
+    count=$((count + 1))
   done
+  [ "$count" -gt 0 ] || log "migrations up to date"
 }
 
 start_rest() {

@@ -355,6 +355,30 @@ private slots:
         feed->refresh();
         for (int i = 0; i < feed->rowCount(); ++i)
             QVERIFY(feed->get(i).value("id").toInt() != spam);
+
+        // The server's moderation flag (synced for online accounts, where other
+        // people's reports never arrive) hides posts and comments as well.
+        const int flagged = app->posts()->createPost("Flagged by the server");
+        const int other = app->posts()->createPost("Has a flagged comment");
+        const int flaggedComment = app->posts()->addComment(other, "Flagged comment");
+        QVERIFY(flagged > 0 && other > 0 && flaggedComment > 0);
+        QSqlQuery hp = Database::prepared(QStringLiteral("UPDATE posts SET hidden=1 WHERE id=:id"));
+        hp.bindValue(QStringLiteral(":id"), flagged);
+        QVERIFY(hp.exec());
+        QSqlQuery hc = Database::prepared(QStringLiteral("UPDATE post_comments SET hidden=1 WHERE id=:id"));
+        hc.bindValue(QStringLiteral(":id"), flaggedComment);
+        QVERIFY(hc.exec());
+        feed->refresh();
+        bool sawOther = false;
+        for (int i = 0; i < feed->rowCount(); ++i) {
+            QVERIFY(feed->get(i).value("id").toInt() != flagged);
+            sawOther = sawOther || feed->get(i).value("id").toInt() == other;
+        }
+        QVERIFY(sawOther);
+        CommentsListModel comments;
+        comments.setPostId(other);
+        comments.refresh();
+        QCOMPARE(comments.rowCount(), 0);
     }
 
     void publicProfiles()

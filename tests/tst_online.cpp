@@ -23,7 +23,7 @@ class TestOnline : public QObject
     AppContext* app = nullptr;
     QString employerEmail, workerEmail;
     const QString password = "correct horse battery";
-    QString jobTitle, adultJobTitle;
+    QString jobTitle, adultJobTitle, runTag;
 
     bool waitUntil(const std::function<bool()>& cond, int ms = 20000)
     {
@@ -65,6 +65,19 @@ class TestOnline : public QObject
         for (int i = 0; i < m->rowCount(); ++i) out << m->get(i).value("title").toString();
         return out;
     }
+    int localIdByRemote(const QString& table, const QString& rid)
+    {
+        QSqlQuery q = Database::prepared(QStringLiteral("SELECT id FROM %1 WHERE remote_id = :r").arg(table));
+        q.bindValue(":r", rid);
+        return (q.exec() && q.next()) ? q.value(0).toInt() : 0;
+    }
+    bool feedHasPost(int localId)
+    {
+        app->feed()->refresh();
+        for (int i = 0; i < app->feed()->rowCount(); ++i)
+            if (app->feed()->get(i).value("id").toInt() == localId) return true;
+        return false;
+    }
     int userIdByRemote(const QString& rid)
     {
         QSqlQuery q = Database::prepared("SELECT id FROM users WHERE remote_id = :r");
@@ -86,6 +99,7 @@ private slots:
         QVERIFY(app->online()->available());
 
         const QString run = QString::number(QDateTime::currentMSecsSinceEpoch());
+        runTag = run;
         employerEmail = "employer." + run + "@example.com";
         workerEmail = "worker." + run + "@example.com";
         jobTitle = "Online test job " + run;
@@ -232,6 +246,44 @@ private slots:
         QCOMPARE(rejected.count(), 1);                   // …refused by the server…
         QCOMPARE(rejected.first().first().toString(), QStringLiteral("Your message couldn't be delivered."));
         QCOMPARE(messageCount(), before);                // …and removed again.
+    }
+
+    void reportedPostIsHiddenByTheServer()
+    {
+        // Three other people report the worker's post: the server hides it, so
+        // it leaves every other device and the author's own copy is flagged.
+        signIn(workerEmail);
+        const int postId = app->posts()->createPost("Please report me " + runTag);
+        QVERIFY(postId > 0);
+        QVERIFY(sync());
+        const QString rid = remoteId("posts", postId);
+        QVERIFY(!rid.isEmpty());
+
+        for (int i = 0; i < 3; ++i) {
+            const QString email = QStringLiteral("reporter%1.%2@example.com").arg(i).arg(runTag);
+            app->online()->signOut();
+            app->online()->createAccount(QStringLiteral("Reporter %1").arg(i), email, password, "worker",
+                                         QDate::currentDate().year() - 18);
+            QVERIFY(waitForAccount());
+            const int local = localIdByRemote("posts", rid);
+            QVERIFY2(local > 0, "the post reached the reporter before it was hidden");
+            QVERIFY(feedHasPost(local));
+            QVERIFY(app->safety()->report("post", local, "Spam", {}));
+            QVERIFY(!feedHasPost(local));                // hidden for the reporter straight away
+            QVERIFY(sync());
+        }
+        // The last reporter's sync ran after the third report: the post is gone.
+        QCOMPARE(localIdByRemote("posts", rid), 0);
+
+        signIn(workerEmail);
+        QVERIFY(sync());
+        const int own = localIdByRemote("posts", rid);
+        QVERIFY(own > 0);
+        QSqlQuery h = Database::prepared("SELECT hidden FROM posts WHERE id = :id");
+        h.bindValue(":id", own);
+        QVERIFY(h.exec() && h.next());
+        QCOMPARE(h.value(0).toInt(), 1);
+        QVERIFY2(!feedHasPost(own), "the server's moderation flag hides it locally too");
     }
 };
 

@@ -1,12 +1,16 @@
 name: Website
 
 # Publishes website/ to GitHub Pages.
-# One-time setup: repository Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+# One-time setup: repository Settings -> Pages -> Build and deployment -> Source: "GitHub Actions",
+# then Actions -> Website -> Run workflow. Run it again after changing SUPABASE_URL /
+# SUPABASE_ANON_KEY. Release tags (v*) also republish the site with the current variables
+# once Settings -> Environments -> github-pages allows the tag rule "v*".
 
 on:
   push:
     branches: [main, master]
     paths: ['website/**', '.github/workflows/pages.yml']
+    tags: ['v*']   # path filters don't apply to tag pushes, so every release tag runs this
   workflow_dispatch:
 
 permissions:

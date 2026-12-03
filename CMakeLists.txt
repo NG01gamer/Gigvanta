@@ -30,6 +30,11 @@ find_package(Qt6 6.4 REQUIRED COMPONENTS
 )
 
 qt_standard_project_setup(REQUIRES 6.4)
+# Qt 6.5+: put the QML module under qrc:/qt/qml/ (where loadFromModule looks).
+# Without this Qt 6.5-6.8 keep the old qrc:/ layout and "Main" isn't found.
+if(QT_KNOWN_POLICY_QTP0001)
+    qt_policy(SET QTP0001 NEW)
+endif()
 
 # ----------------------------------------------------------------------------
 # Source collection
@@ -72,10 +77,10 @@ qt_add_qml_module(microwork
 )
 
 target_compile_definitions(microwork PRIVATE
-    MW_VERSION_STRING="${PROJECT_VERSION}"
-    MW_SUPABASE_URL="${MW_SUPABASE_URL}"
-    MW_SUPABASE_ANON_KEY="${MW_SUPABASE_ANON_KEY}"
-    MW_WEBSITE_URL="${MW_WEBSITE_URL}"
+    $<$<COMPILE_LANGUAGE:CXX>:MW_VERSION_STRING="${PROJECT_VERSION}">
+    $<$<COMPILE_LANGUAGE:CXX>:MW_SUPABASE_URL="${MW_SUPABASE_URL}">
+    $<$<COMPILE_LANGUAGE:CXX>:MW_SUPABASE_ANON_KEY="${MW_SUPABASE_ANON_KEY}">
+    $<$<COMPILE_LANGUAGE:CXX>:MW_WEBSITE_URL="${MW_WEBSITE_URL}">
 )
 
 # Icons at a fixed resource prefix (":/icons/..."), independent of the QML
@@ -143,8 +148,8 @@ qt_add_resources(microwork-launcher "launcher_icons"
     FILES assets/icons/microwork.svg assets/icons/microwork.png
 )
 target_compile_definitions(microwork-launcher PRIVATE
-    MW_VERSION_STRING="${PROJECT_VERSION}"
-    MW_UPDATE_URL="${MW_UPDATE_URL}"
+    $<$<COMPILE_LANGUAGE:CXX>:MW_VERSION_STRING="${PROJECT_VERSION}">
+    $<$<COMPILE_LANGUAGE:CXX>:MW_UPDATE_URL="${MW_UPDATE_URL}">
 )
 target_link_libraries(microwork-launcher PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::Svg
@@ -210,4 +215,16 @@ if(MW_BUILD_TESTS)
     set_tests_properties(smoke_ui PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
         TIMEOUT 120)
+
+    # The same, run from an empty folder (on macOS the bundle already is one).
+    # Catches QML that only loads because build/ happens to sit next to the exe.
+    if(NOT APPLE)
+        add_test(NAME smoke_ui_relocated
+                 COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:microwork>
+                         -DDIR=${CMAKE_CURRENT_BINARY_DIR}/relocated-smoke
+                         -P ${CMAKE_SOURCE_DIR}/cmake/RunRelocated.cmake)
+        set_tests_properties(smoke_ui_relocated PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
+            TIMEOUT 120)
+    endif()
 endif()

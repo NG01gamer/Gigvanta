@@ -55,7 +55,8 @@ public:
     Q_INVOKABLE bool copyShareLink(const QString& kind, int localId);
     Q_INVOKABLE QString shareLink(const QString& kind, int localId) const;
 
-    // Handles microwork://job/<uuid> and microwork://profile/<uuid>.
+    // Handles microwork://job/<uuid> and microwork://profile/<uuid>. Without an
+    // open online account the link waits until the person signs in.
     Q_INVOKABLE void openLink(const QString& url);
 
     // Called once at startup: reopens the last online account, if any.
@@ -81,6 +82,8 @@ private:
     void setWorking(bool on);
     QString friendlyAuthError(int status, const QString& error) const;
     QString remoteIdFor(const QString& table, int localId) const;
+    void askToSignInForLink();
+    void stopWaitingForLink();
 
     Session* m_session = nullptr;
     SwitchDatabase m_switchDatabase;
@@ -88,7 +91,9 @@ private:
     SyncEngine* m_engine = nullptr;
     QTimer m_periodic;
     QTimer m_debounce;
-    QString m_pendingLink;
+    QString m_pendingLink;               // opens after the next sign-in
+    QMetaObject::Connection m_linkSynced; // a link waiting for a sync to bring its row
+    QMetaObject::Connection m_linkFailed;
     QString m_lastError;
     bool m_active = false;
     bool m_working = false;
