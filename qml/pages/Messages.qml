@@ -83,109 +83,94 @@ Item {
                     model: App.conversations
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                    delegate: Item {
+                    delegate: ListRow {
                         id: convRow
                         readonly property bool current: model.id === root.activeConvId
                         readonly property bool unread: model.unreadCount > 0
 
                         width: ListView.view.width
-                        height: 68
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: model.otherUserName + (unread ? ", " + model.unreadCount + " unread" : "")
-
-                        Rectangle {
-                            anchors.fill: parent
-                            color: convRow.current || convHover.hovered ? Theme.surfaceAlt : "transparent"
+                        height: implicitHeight
+                        clickable: true
+                        selected: current
+                        tintOutset: 0
+                        topPadding: 16
+                        bottomPadding: 15
+                        leftPadding: Theme.spacingLG
+                        rightPadding: Theme.spacingLG
+                        rowSpacing: Theme.spacingMD
+                        accessibleName: model.otherUserName + (unread ? ", " + model.unreadCount + " unread" : "")
+                        onClicked: {
+                            root.activeConvId = model.id
+                            App.messaging.markRead(model.id)
+                            messagesModel.conversationId = model.id
                         }
+
                         // Current conversation: 2px accent bar at the left edge.
                         Rectangle {
+                            parent: convRow
                             visible: convRow.current
                             width: 2
                             height: parent.height
                             color: Theme.accent
                         }
 
-                        HoverHandler { id: convHover; cursorShape: Qt.PointingHandCursor }
+                        Avatar {
+                            name: model.otherUserName
+                            color: model.otherUserAvatarColor || Theme.accent
+                            size: 36
+                        }
 
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: Theme.spacingLG
-                            anchors.rightMargin: Theme.spacingLG
-                            spacing: Theme.spacingMD
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 2
 
-                            Avatar {
-                                name: model.otherUserName
-                                color: model.otherUserAvatarColor || Theme.accent
-                                size: 36
-                            }
-
-                            ColumnLayout {
+                            RowLayout {
                                 Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                spacing: 2
+                                spacing: Theme.spacingSM
 
-                                RowLayout {
+                                Text {
+                                    textFormat: Text.PlainText
+                                    text: model.otherUserName
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontMD
+                                    font.weight: convRow.unread ? Font.Bold : Font.DemiBold
+                                    color: convRow.current ? Theme.accentText : Theme.text
+                                    elide: Text.ElideRight
                                     Layout.fillWidth: true
-                                    spacing: Theme.spacingSM
-
-                                    Text {
-                                        textFormat: Text.PlainText
-                                        text: model.otherUserName
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: Theme.fontMD
-                                        font.weight: convRow.unread ? Font.Bold : Font.DemiBold
-                                        color: convRow.current ? Theme.accentText : Theme.text
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                    }
-                                    Text {
-                                        textFormat: Text.PlainText
-                                        text: model.lastMessageDisplay || ""
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: Theme.fontXS
-                                        color: Theme.textFaint
-                                        horizontalAlignment: Text.AlignRight
-                                    }
+                                    Layout.minimumWidth: 0
                                 }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Theme.spacingSM
-
-                                    Text {
-                                        textFormat: Text.PlainText
-                                        text: (model.lastMessage || "").replace(/\s+/g, " ")
-                                        maximumLineCount: 1
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: Theme.fontSM
-                                        color: convRow.unread ? Theme.text : Theme.textMuted
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                    }
-                                    // Unread: a plain dot; the number lives in the sidebar.
-                                    Rectangle {
-                                        visible: convRow.unread
-                                        width: 8; height: 8; radius: 4
-                                        color: Theme.dangerFill
-                                    }
+                                Text {
+                                    textFormat: Text.PlainText
+                                    text: model.lastMessageDisplay || ""
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontXS
+                                    color: Theme.textFaint
+                                    horizontalAlignment: Text.AlignRight
                                 }
                             }
-                        }
 
-                        Divider {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                        }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Theme.spacingSM
 
-                        TapHandler {
-                            onTapped: {
-                                root.activeConvId = model.id
-                                App.messaging.markRead(model.id)
-                                messagesModel.conversationId = model.id
+                                Text {
+                                    textFormat: Text.PlainText
+                                    text: (model.lastMessage || "").replace(/\s+/g, " ")
+                                    maximumLineCount: 1
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSM
+                                    color: convRow.unread ? Theme.text : Theme.textMuted
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                }
+                                // Unread: a plain dot; the number lives in the sidebar.
+                                Rectangle {
+                                    visible: convRow.unread
+                                    width: 8; height: 8; radius: 4
+                                    color: Theme.dangerFill
+                                }
                             }
                         }
                     }
@@ -243,10 +228,11 @@ Item {
                         name: root.activeOtherName
                         color: root.activeOtherColor
                         size: 36
-                        MouseArea {
+                        LinkArea {
                             anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.openOtherProfile()
+                            focusRadius: width / 2
+                            accessibleName: "Profile of " + root.activeOtherName
+                            onActivated: root.openOtherProfile()
                         }
                     }
 
@@ -266,6 +252,7 @@ Item {
                             font.letterSpacing: Theme.tracking(Theme.fontXL)
                             font.underline: otherNameArea.containsMouse
                             color: Theme.text
+                            // The avatar beside it is the keyboard stop for the same link.
                             MouseArea {
                                 id: otherNameArea
                                 anchors.left: parent.left

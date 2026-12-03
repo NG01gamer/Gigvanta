@@ -112,7 +112,7 @@ Item {
             model: App.notificationsModel
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-            delegate: Item {
+            delegate: ListRow {
                 id: row
                 readonly property int notificationId: model.id
                 readonly property string kind: model.kind
@@ -125,19 +125,20 @@ Item {
                 readonly property bool linked: root.targetFor(kind, linkId) !== ""
 
                 width: ListView.view.width
-                implicitHeight: content.implicitHeight + Theme.spacingLG * 2
                 height: implicitHeight
-
-                Accessible.role: Accessible.Button
-                Accessible.name: (row.read ? "" : "Unread: ") + row.title
-
-                Rectangle {
-                    anchors.fill: parent
-                    color: rowHover.hovered ? Theme.surfaceAlt : "transparent"
-                }
+                clickable: true
+                tintOutset: 0
+                topPadding: Theme.spacingLG
+                bottomPadding: Theme.spacingLG
+                leftPadding: Theme.spacingXL
+                rightPadding: Theme.spacingSM
+                rowSpacing: Theme.spacingMD
+                accessibleName: (row.read ? "" : "Unread: ") + row.title
+                onClicked: root.open(row.notificationId, row.kind, row.linkId)
 
                 // Unread: 6px accent dot in the left margin.
                 Rectangle {
+                    parent: row
                     visible: !row.read
                     x: Theme.spacingSM
                     y: Theme.spacingLG + 7
@@ -145,92 +146,69 @@ Item {
                     color: Theme.accent
                 }
 
-                RowLayout {
-                    id: content
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.topMargin: Theme.spacingLG
-                    anchors.leftMargin: Theme.spacingXL
-                    anchors.rightMargin: Theme.spacingSM
-                    spacing: Theme.spacingMD
+                Icon {
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 2
+                    name: root.iconFor(row.kind)
+                    size: 16
+                    color: row.read ? Theme.textFaint : Theme.textMuted
+                }
 
-                    Icon {
-                        Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: 2
-                        name: root.iconFor(row.kind)
-                        size: 16
-                        color: row.read ? Theme.textFaint : Theme.textMuted
-                    }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 2
 
-                    ColumnLayout {
+                    Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        spacing: 2
-
-                        Text {
-                            textFormat: Text.PlainText
-                            Layout.fillWidth: true
-                            text: row.title
-                            color: Theme.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontMD
-                            font.bold: !row.read
-                            elide: Text.ElideRight
-                        }
-
-                        Text {
-                            textFormat: Text.PlainText
-                            Layout.fillWidth: true
-                            visible: text.length > 0
-                            text: row.body
-                            color: Theme.textMuted
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSM
-                            lineHeight: Theme.lineHeightBody
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 3
-                            elide: Text.ElideRight
-                        }
+                        text: row.title
+                        color: Theme.text
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontMD
+                        font.weight: row.read ? Font.Normal : Font.DemiBold
+                        elide: Text.ElideRight
                     }
 
                     Text {
                         textFormat: Text.PlainText
-                        Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: 1
-                        text: row.createdAtDisplay
-                        color: Theme.textFaint
+                        Layout.fillWidth: true
+                        visible: text.length > 0
+                        text: row.body
+                        color: Theme.textMuted
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontXS
-                        horizontalAlignment: Text.AlignRight
-                    }
-
-                    // Keeps its space when there is nowhere to go so times line up.
-                    Item {
-                        Layout.alignment: Qt.AlignTop
-                        Layout.preferredWidth: 16
-                        Layout.preferredHeight: 18
-                        Icon {
-                            anchors.centerIn: parent
-                            visible: row.linked
-                            name: "chevron-right"
-                            size: 16
-                            color: Theme.textFaint
-                        }
+                        font.pixelSize: Theme.fontSM
+                        lineHeight: Theme.lineHeightBody
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
                     }
                 }
 
-                Divider {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 1
+                    text: row.createdAtDisplay
+                    color: Theme.textFaint
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontXS
+                    horizontalAlignment: Text.AlignRight
                 }
 
-                HoverHandler {
-                    id: rowHover
-                    cursorShape: (row.linked || !row.read) ? Qt.PointingHandCursor : Qt.ArrowCursor
+                // Keeps its space when there is nowhere to go so times line up.
+                Item {
+                    Layout.alignment: Qt.AlignTop
+                    Layout.preferredWidth: 16
+                    Layout.preferredHeight: 18
+                    Icon {
+                        anchors.centerIn: parent
+                        visible: row.linked
+                        name: "chevron-right"
+                        size: 16
+                        color: Theme.textFaint
+                    }
                 }
-                TapHandler { onTapped: root.open(row.notificationId, row.kind, row.linkId) }
             }
         }
 

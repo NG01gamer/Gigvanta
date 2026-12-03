@@ -160,45 +160,11 @@ Item {
 
     // ---------- Row pieces ----------
 
-    // A plain list row on the page: hover tint a little wider than the
-    // text column, a hairline below, the whole row opens `target`.
-    component ListRow: Item {
-        id: listRow
+    // A list row (components/ListRow.qml) that opens `target` on click.
+    component PageRow: ListRow {
         property string target: ""
-        property bool showDivider: true
-        default property alias content: rowBody.data
-        Layout.fillWidth: true
-        implicitHeight: rowBody.implicitHeight + 28 + (showDivider ? 1 : 0)
-        activeFocusOnTab: target.length > 0
-        Keys.onReturnPressed: if (target) root.navigate(target)
-        Keys.onEnterPressed: if (target) root.navigate(target)
-
-        Rectangle {
-            anchors.fill: parent
-            anchors.leftMargin: -Theme.spacingSM
-            anchors.rightMargin: -Theme.spacingSM
-            anchors.bottomMargin: listRow.showDivider ? 1 : 0
-            color: Theme.surfaceAlt
-            visible: rowHover.hovered && listRow.target.length > 0
-        }
-        FocusRing { target: listRow; radius: Theme.radiusSM }
-        HoverHandler { id: rowHover; cursorShape: listRow.target ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        TapHandler { enabled: listRow.target.length > 0; onTapped: root.navigate(listRow.target) }
-
-        RowLayout {
-            id: rowBody
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.topMargin: 14
-            spacing: Theme.spacingLG
-        }
-        Divider {
-            visible: listRow.showDivider
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-        }
+        clickable: target.length > 0
+        onClicked: root.navigate(target)
     }
 
     // Title followed directly by the DEMO stamp; elides only when narrow.
@@ -394,7 +360,7 @@ Item {
                     }
                     Repeater {
                         model: root.isEmployer ? App.receivedApps : null
-                        delegate: ListRow {
+                        delegate: PageRow {
                             id: appRow
                             required property int index
                             required property int id
@@ -416,6 +382,7 @@ Item {
                             readonly property string appStatus: status
                             visible: index < 5
                             target: "user:" + workerId
+                            accessibleName: workerName + ", " + Labels.statusLabel(status) + ", " + jobTitle
 
                             Avatar {
                                 Layout.alignment: Qt.AlignTop
@@ -521,10 +488,11 @@ Item {
                     }
                     Repeater {
                         model: root.upcoming
-                        delegate: ListRow {
+                        delegate: PageRow {
                             id: upRow
                             required property var modelData
                             target: "jobDetail:" + modelData.jobId
+                            accessibleName: modelData.jobTitle + (modelData.isDemo ? ", demo listing" : "")
 
                             Avatar {
                                 Layout.alignment: Qt.AlignTop
@@ -623,13 +591,14 @@ Item {
                     }
                     Repeater {
                         model: App.recentJobs
-                        delegate: ListRow {
+                        delegate: PageRow {
                             id: recentRow
                             required property int index
                             required property var model
                             visible: index < 5
                             showDivider: index < Math.min(5, App.recentJobs.count) - 1
                             target: "jobDetail:" + model.id
+                            accessibleName: model.title + (model.isDemo ? ", demo listing" : "")
 
                             ColumnLayout {
                                 Layout.fillWidth: true
