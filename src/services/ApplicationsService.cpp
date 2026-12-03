@@ -112,7 +112,7 @@ void ApplicationsService::apply(int jobId, const QString& coverMessage)
 
     // Lookup job + employer for notification payload; also confirms job exists.
     auto jq = Database::prepared(QStringLiteral(
-        "SELECT j.employer_id, j.title, j.min_age, j.status FROM jobs j WHERE j.id = :id"));
+        "SELECT j.employer_id, j.title, j.min_age, j.status, j.category FROM jobs j WHERE j.id = :id"));
     jq.bindValue(QStringLiteral(":id"), jobId);
     if (!jq.exec() || !jq.next()) {
         const QString r = QStringLiteral("Job not found.");
@@ -127,6 +127,10 @@ void ApplicationsService::apply(int jobId, const QString& coverMessage)
 
     if (jq.value(3).toString() != QLatin1String("open")) {
         emit applicationFailed(QStringLiteral("This job is no longer accepting applications."));
+        return;
+    }
+    if (SafetyService::categoryProhibited(jq.value(4).toString())) {
+        emit applicationFailed(QStringLiteral("You've hidden this kind of job in Settings."));
         return;
     }
     if (SafetyService::maxJobAgeFor(workerId, QStringLiteral("worker")) < minAge) {

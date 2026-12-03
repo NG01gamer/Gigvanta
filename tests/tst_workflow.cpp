@@ -324,6 +324,39 @@ private slots:
         QVERIFY(visibleTitles(app->allJobs()).contains("Dog walking in Letná park"));
     }
 
+    void prohibitedCategoriesBlockSavedAndDirectAccess()
+    {
+        loginAs("worker1");
+        const int dog = jobIdByTitle(QString::fromUtf8("Dog walking in Letná park"));
+        QVERIFY(dog > 0);
+        if (!app->saved()->isSaved(dog)) app->saved()->toggle(dog);
+        QVERIFY(app->saved()->isSaved(dog));
+
+        auto savedTitles = [this] {
+            app->savedJobs()->refresh();
+            QStringList out;
+            for (int i = 0; i < app->savedJobs()->rowCount(); ++i)
+                out << app->savedJobs()->get(i).value(QStringLiteral("title")).toString();
+            return out;
+        };
+        QVERIFY(savedTitles().contains(QString::fromUtf8("Dog walking in Letná park")));
+
+        app->settings()->setProhibitedCategories({ "Pet sitting" });
+        QVERIFY(!savedTitles().contains(QString::fromUtf8("Dog walking in Letná park")));
+        QVERIFY(app->jobs()->jobById(dog).value("unavailable").toBool());
+        QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
+        QSignalSpy created(app->applications(), &ApplicationsService::applicationCreated);
+        app->applications()->apply(dog, "please");
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(created.count(), 0);
+
+        app->settings()->setProhibitedCategories({});
+        QVERIFY(savedTitles().contains(QString::fromUtf8("Dog walking in Letná park")));
+        QVERIFY(!app->jobs()->jobById(dog).value("unavailable").toBool());
+        app->saved()->toggle(dog);
+        QVERIFY(!app->saved()->isSaved(dog));
+    }
+
     void privateProfilesAreMaskedForEmployers()
     {
         loginAs("worker1");

@@ -1,6 +1,8 @@
 #include "services/SafetyService.h"
 
+#include "core/AppContext.h"
 #include "core/Session.h"
+#include "core/Settings.h"
 #include "database/Database.h"
 
 #include <QDate>
@@ -201,7 +203,8 @@ QString SafetyService::jobVisibilityClause()
         "  AND (SELECT COUNT(DISTINCT rp.reporter_id) FROM reports rp "
         "       WHERE rp.target_kind='job' AND rp.target_id=j.id) < :hideAt "
         "  AND j.min_age <= :maxAge "
-        "  AND j.hidden = 0 ");
+        "  AND j.hidden = 0 "
+        "  AND instr(COALESCE(:prohibited,''), '|' || COALESCE(j.category,'') || '|') = 0 ");
 }
 
 void SafetyService::bindJobVisibility(QSqlQuery& q, int viewerId, const QString& viewerRole)
@@ -209,6 +212,24 @@ void SafetyService::bindJobVisibility(QSqlQuery& q, int viewerId, const QString&
     q.bindValue(QStringLiteral(":me"), viewerId);
     q.bindValue(QStringLiteral(":hideAt"), kAutoHideReports);
     q.bindValue(QStringLiteral(":maxAge"), maxJobAgeFor(viewerId, viewerRole));
+    q.bindValue(QStringLiteral(":prohibited"), prohibitedCategoriesKey());
+}
+
+QString SafetyService::prohibitedCategoriesKey()
+{
+    // The categories this user chose not to see (Settings > Safety), as
+    // "|A|B|" so one instr() in jobVisibilityClause() can test membership.
+    AppContext* app = AppContext::instance();
+    const QStringList cats = app && app->settings() ? app->settings()->prohibitedCategories()
+                                                    : QStringList{};
+    if (cats.isEmpty()) return QString();
+    return QLatin1Char('|') + cats.join(QLatin1Char('|')) + QLatin1Char('|');
+}
+
+bool SafetyService::categoryProhibited(const QString& category)
+{
+    const QString key = prohibitedCategoriesKey();
+    return !key.isEmpty() && key.contains(QLatin1Char('|') + category + QLatin1Char('|'));
 }
 
 QString SafetyService::contentVisibilityClause(const QString& alias, const QString& kind)

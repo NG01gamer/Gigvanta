@@ -53,9 +53,12 @@ public:
     static int maxJobAgeFor(int userId, const QString& role);
     // SQL fragment ("AND …") that hides jobs the viewer mustn't see: from a
     // blocked employer, reported by the viewer, auto-hidden after
-    // kAutoHideReports reports, or above the viewer's age. Expects the jobs
+    // kAutoHideReports reports, above the viewer's age, or in a category the
+    // viewer hid in Settings. Expects the jobs
     // table aliased as j; bind with bindJobVisibility().
     static QString jobVisibilityClause();
+    // True when the signed-in user hid this category in Settings.
+    static bool categoryProhibited(const QString& category);
     static void bindJobVisibility(QSqlQuery& q, int viewerId, const QString& viewerRole);
     // Same idea for user content (posts, comments): hides deleted items, items
     // by users blocked either way, items the viewer reported, and items
@@ -78,6 +81,7 @@ signals:
     void failed(QString reason);
 
 private:
+    static QString prohibitedCategoriesKey();
     int me() const;
     Session* m_session = nullptr;
 };

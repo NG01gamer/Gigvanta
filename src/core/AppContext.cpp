@@ -141,6 +141,7 @@ AppContext::AppContext(QObject* parent)
         m_allJobs->refresh();
         m_recommended->refresh();
         m_recentJobs->refresh();
+        m_savedJobs->refresh();
     });
     QObject::connect(m_notifications, &NotificationsService::changed, this, [this] {
         m_notifications_model->refresh();

@@ -236,7 +236,7 @@ Item {
                         }
                         Text {
                             textFormat: Text.PlainText
-                            text: "Jobs in the selected categories won't appear in Find work or your recommendations."
+                            text: "You won't see or be able to apply to jobs in the selected categories, including ones you saved."
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontXS
                             font.family: Theme.fontFamily

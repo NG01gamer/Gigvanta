@@ -1,8 +1,6 @@
 #include "models/JobsListModel.h"
 
-#include "core/AppContext.h"
 #include "core/Session.h"
-#include "core/Settings.h"
 #include "services/SafetyService.h"
 #include "database/Database.h"
 #include "services/JobsService.h"
@@ -200,7 +198,6 @@ void JobsListModel::refresh()
     const int me = m_session ? m_session->currentUserId() : 0;
 
     const QString role = m_session ? m_session->currentUserRole() : QString();
-    const QStringList hidden = AppContext::instance()->settings()->prohibitedCategories();
 
     QSqlQuery q;
 
@@ -297,8 +294,6 @@ void JobsListModel::refresh()
         r.minAge         = q.value(QStringLiteral("min_age")).toInt();
         r.durationKind   = q.value(QStringLiteral("duration_kind")).toString();
         r.experienceLevel = q.value(QStringLiteral("experience_level")).toString();
-        // Categories the user chose to hide in Settings (not for an employer's own list).
-        if (m_mode != MyPosted && hidden.contains(r.category)) continue;
         m_rows.push_back(r);
         if (m_mode == Recommended && m_rows.size() >= 6) break;
     }
