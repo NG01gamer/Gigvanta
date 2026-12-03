@@ -27,23 +27,14 @@ Item {
             spacing: 2
             visible: App.savedJobs.count > 0
 
+            // One muted intro line; the page title lives in the TopBar.
             Text {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
-                text: App.savedJobs.count + (App.savedJobs.count === 1 ? " saved job" : " saved jobs")
-                color: Theme.text
-                font.family: Theme.headingFamily
-                font.pixelSize: Theme.fontXXL
-                font.weight: Font.Bold
-                font.letterSpacing: Theme.tracking(Theme.fontXXL)
-                Accessible.role: Accessible.Heading
-            }
-            Text {
-                textFormat: Text.PlainText
-                Layout.fillWidth: true
-                text: "Jobs you starred. Click the star on a row again to remove it."
+                text: (App.savedJobs.count === 1 ? "1 saved job" : App.savedJobs.count + " saved jobs")
+                      + ". Click a star again to remove a job from this list."
                 color: Theme.textMuted
-                font.pixelSize: Theme.fontSM
+                font.pixelSize: Theme.fontMD
                 font.family: Theme.fontFamily
                 wrapMode: Text.WordWrap
             }

@@ -47,7 +47,7 @@ Item {
 
     readonly property int _gutter: Theme.gutter(root.width)
 
-    // Active filters as one plain line under the result count.
+    // Active filters as one plain line beside the result count.
     function _filterSummary() {
         root.modelTick
         const m = App.allJobs
@@ -105,35 +105,41 @@ Item {
             Layout.maximumWidth: Theme.contentMaxWidth - 248
             spacing: 0
 
+            // Results header: the count, with the active filters on the right.
+            // The page title itself lives in the TopBar.
             ColumnLayout {
                 id: summary
                 Layout.fillWidth: true
                 Layout.rightMargin: Theme.spacingMD
-                spacing: 2
+                spacing: 0
 
-                Text {
-                    textFormat: Text.PlainText
+                RowLayout {
                     Layout.fillWidth: true
-                    text: {
-                        root.modelTick
-                        const n = App.allJobs.count
-                        return n === 0 ? "No jobs" : n === 1 ? "1 job" : (n + " jobs")
+                    spacing: Theme.spacingLG
+
+                    Text {
+                        textFormat: Text.PlainText
+                        text: {
+                            root.modelTick
+                            const n = App.allJobs.count
+                            return n === 0 ? "No jobs" : n === 1 ? "1 job" : (n + " jobs")
+                        }
+                        color: Theme.text
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontLG
+                        font.weight: Font.DemiBold
+                        Accessible.role: Accessible.Heading
                     }
-                    color: Theme.text
-                    font.family: Theme.headingFamily
-                    font.pixelSize: Theme.fontXXL
-                    font.weight: Font.Bold
-                    font.letterSpacing: Theme.tracking(Theme.fontXXL)
-                    Accessible.role: Accessible.Heading
-                }
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    text: root._filterSummary()
-                    color: Theme.textMuted
-                    font.pixelSize: Theme.fontSM
-                    font.family: Theme.fontFamily
-                    elide: Text.ElideRight
+                    Text {
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignRight
+                        text: root._filterSummary()
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSM
+                        font.family: Theme.fontFamily
+                        elide: Text.ElideRight
+                    }
                 }
                 Divider { Layout.topMargin: Theme.spacingMD }
             }
