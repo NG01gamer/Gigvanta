@@ -76,14 +76,18 @@ Rectangle {
                 TextField {
                     id: searchInput
                     Layout.fillWidth: true
-                    placeholderText: "Search opportunities..."
+                    placeholderText: "Search jobs…"
                     color: Theme.text
                     placeholderTextColor: Theme.textMuted
                     font.family: Qt.application.font.family
                     font.pixelSize: Theme.fontMD
                     selectByMouse: true
                     background: Item {}
-                    onAccepted: root.searchSubmitted(text)
+                    onAccepted: {
+                        root.searchSubmitted(text);
+                        text = "";
+                        focus = false;
+                    }
                 }
             }
         }
@@ -135,6 +139,9 @@ Rectangle {
 
             HoverHandler { id: bellHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.openNotifications() }
+            ToolTip.visible: bellHover.hovered
+            ToolTip.delay: 600
+            ToolTip.text: "Notifications"
         }
 
         // Theme switch

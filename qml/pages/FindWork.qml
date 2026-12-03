@@ -8,6 +8,10 @@ Item {
 
     signal navigate(string page)
 
+    // Set by the top-bar search; applied to the job list when the page opens.
+    property string initialSearch: ""
+    Component.onCompleted: if (initialSearch !== "") App.allJobs.searchTerm = initialSearch
+
     // Dummy tick to force Repeater re-evaluation when filters change.
     property int modelTick: 0
     Connections {

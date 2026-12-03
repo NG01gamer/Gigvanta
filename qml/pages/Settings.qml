@@ -367,7 +367,9 @@ Item {
 
                     Text {
                         textFormat: Text.PlainText
-                        text: "Reset your in-app preferences or sign out of this demo account."
+                        text: App.session.currentUserRole === "worker"
+                              ? "Put the theme, minimum age, hidden categories and private profile back to how they started. You stay signed in."
+                              : "Put the theme, minimum age and hidden categories back to how they started. You stay signed in."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontSM
                         font.family: Qt.application.font.family
@@ -381,17 +383,7 @@ Item {
 
                         SecondaryButton {
                             text: "Reset preferences"
-                            onClicked: {
-                                App.settings.resetToDefaults();
-                                if (typeof toast !== "undefined") {
-                                    toast.show("Preferences reset to defaults", "info");
-                                }
-                            }
-                        }
-
-                        SecondaryButton {
-                            text: "Logout"
-                            onClicked: App.auth.logout()
+                            onClicked: resetDialog.open()
                         }
 
                         Item { Layout.fillWidth: true }
@@ -427,6 +419,22 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    MwDialog {
+        id: resetDialog
+        objectName: "resetPreferencesDialog"
+        title: "Reset preferences?"
+        body: (App.session.currentUserRole === "worker"
+               ? "The app goes back to the dark theme and the default minimum age, all categories show again and your profile is no longer private."
+               : "The app goes back to the dark theme and the default minimum age, and all categories show again.")
+              + " Your account, jobs and messages stay as they are, and you stay signed in."
+        confirmText: "Reset"
+        cancelText: "Cancel"
+        onAccepted: {
+            App.settings.resetToDefaults();
+            toast.show("Preferences reset", "success");
         }
     }
 }
