@@ -841,6 +841,54 @@ private slots:
         }
         QVERIFY(found);
     }
+
+    void conversationSearch()
+    {
+        loginAs("worker1");
+        const int employer1 = userId("employer1@demo.cz");
+        const int employer2 = userId("employer2@demo.cz");
+        const int a = app->messaging()->openConversation(employer1);
+        const int b = app->messaging()->openConversation(employer2);
+        QVERIFY(a > 0 && b > 0 && a != b);
+        app->messaging()->sendMessage(a, QStringLiteral("Zebra crossing near the school"));
+        app->messaging()->sendMessage(b, QStringLiteral("See you on Monday"));
+
+        ConversationsListModel* convs = app->conversations();
+        auto ids = [convs] {
+            QList<int> out;
+            for (int i = 0; i < convs->rowCount(); ++i)
+                out << convs->get(i).value(QStringLiteral("id")).toInt();
+            return out;
+        };
+        const int total = convs->rowCount();
+        QVERIFY(ids().contains(a) && ids().contains(b));
+
+        // Last message, case-insensitive.
+        QSignalSpy termChanged(convs, &ConversationsListModel::searchTermChanged);
+        convs->setSearchTerm(QStringLiteral("  zEBRA "));
+        QCOMPARE(termChanged.count(), 1);
+        QCOMPARE(ids(), QList<int>{ a });
+        QCOMPARE(convs->property("count").toInt(), 1);
+
+        // Other user's name.
+        const QString otherName = convs->getById(b).value(QStringLiteral("otherUserName")).toString();
+        QVERIFY(!otherName.isEmpty());
+        convs->setSearchTerm(otherName.toUpper());
+        QVERIFY(ids().contains(b));
+        QVERIFY(!ids().contains(a));
+
+        // Filtered-out conversations can still be looked up by id (chat header).
+        QCOMPARE(convs->getById(a).value(QStringLiteral("id")).toInt(), a);
+
+        convs->setSearchTerm(QStringLiteral("no conversation matches this"));
+        QCOMPARE(convs->rowCount(), 0);
+
+        // A refresh keeps the filter; clearing it shows everything again.
+        convs->refresh();
+        QCOMPARE(convs->rowCount(), 0);
+        convs->setSearchTerm(QString());
+        QCOMPARE(convs->rowCount(), total);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)
