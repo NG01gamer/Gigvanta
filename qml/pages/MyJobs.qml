@@ -230,6 +230,7 @@ Item {
 
                             readonly property int applicants: root.applicantCount(jobId)
                             readonly property int pending: root.countWith(jobId, ["pending"])
+                            readonly property bool hasWork: root.countWith(jobId, ["in_progress", "completed"]) > 0
                             readonly property bool isExpanded: root.expanded[jobId] !== undefined
                                 ? root.expanded[jobId]
                                 : (root.countWith(jobId, ["pending", "accepted", "in_progress"]) > 0
@@ -337,7 +338,10 @@ Item {
                                         text: "Publish"
                                         onClicked: root.setStatus(jobCard.jobId, "open", "Job published")
                                     }
+                                    // Jobs with work under way or done keep their reviews, so
+                                    // they can only be closed, not deleted.
                                     SecondaryButton {
+                                        visible: !jobCard.hasWork
                                         text: "Delete"
                                         onClicked: deleteDialog.openFor(jobCard.jobId, jobCard.title, jobCard.applicants)
                                     }
@@ -486,7 +490,7 @@ Item {
         title: "Delete \"" + jobTitle + "\"?"
         body: applicants > 0
               ? "This also removes its " + (applicants === 1 ? "application" : applicants + " applications")
-                + ". If you only want to stop new applications, close the job instead."
+                + ". This can't be undone. If you only want to stop new applications, close the job instead."
               : "This can't be undone."
         confirmText: "Delete job"
         danger: true

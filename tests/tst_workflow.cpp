@@ -555,6 +555,33 @@ private slots:
         QVERIFY(!dup.exec());
     }
 
+    void deleteKeepsFinishedWork()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Delete guard job", &jobId);
+        QVERIFY(appId > 0);
+        loginAs("employer1");
+        app->applications()->acceptApplication(appId);
+        app->applications()->markInProgress(appId);
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        app->jobs()->deleteJob(jobId);                     // work under way
+        QCOMPARE(failed.count(), 1);
+        app->applications()->markCompleted(appId);
+        app->reviews()->addReview(userId("worker1@demo.cz"), jobId, 5, "Great");
+        app->jobs()->deleteJob(jobId);                     // finished and reviewed
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(jobId)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM reviews WHERE job_id=%1").arg(jobId)), 1);
+
+        // A job with only pending applications can still be deleted.
+        int job2 = 0;
+        QVERIFY(applyToNewJob("Delete guard job 2", &job2) > 0);
+        loginAs("employer1");
+        app->jobs()->deleteJob(job2);
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(job2)), 0);
+    }
+
     void jobByIdRespectsSafety()
     {
         const int adultJob = jobIdByTitle("Event assistant for weekend tasting");   // 18+, employer2

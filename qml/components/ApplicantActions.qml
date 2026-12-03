@@ -27,10 +27,9 @@ RowLayout {
         target: App.reviews
         function onChanged() { root._reviewTick++; }
     }
-    readonly property bool _canReview: {
-        root._reviewTick;
-        return root.status === "completed" && App.reviews.canReview(root.workerId, root.jobId);
-    }
+    // The tick must be part of the expression for the binding to track it.
+    readonly property bool _canReview: root._reviewTick >= 0 && root.status === "completed"
+                                       && App.reviews.canReview(root.workerId, root.jobId)
 
     // The dialog covers the whole window, so it lives on the window's content
     // item rather than inside the (small, often clipped) row.

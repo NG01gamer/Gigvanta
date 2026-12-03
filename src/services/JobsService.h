@@ -38,7 +38,9 @@ public:
     // createJob). Only the employer who owns the row may update it.
     Q_INVOKABLE void updateJob(int jobId, const QVariantMap& fields);
 
-    // Deletes a job. Only the owning employer may delete.
+    // Deletes a job. Only the owning employer may delete, and only while no
+    // application is in progress or completed and no review exists (reviews
+    // would go with it); otherwise emits jobFailed and the job stays.
     Q_INVOKABLE void deleteJob(int jobId);
 
     // Owner only: "open" | "closed" | "draft". Returns false (and emits

@@ -294,6 +294,18 @@ void JobsService::deleteJob(int jobId)
         return;
     }
 
+    // Reviews belong to the job (ON DELETE CASCADE), so a job with work under
+    // way or done must stay; the employer can close it instead.
+    QSqlQuery work = Database::prepared(QStringLiteral(
+        "SELECT (SELECT COUNT(*) FROM applications WHERE job_id=:id1 AND status IN ('in_progress','completed'))"
+        " + (SELECT COUNT(*) FROM reviews WHERE job_id=:id2)"));
+    work.bindValue(QStringLiteral(":id1"), jobId);
+    work.bindValue(QStringLiteral(":id2"), jobId);
+    if (!work.exec() || !work.next() || work.value(0).toInt() > 0) {
+        emit jobFailed(tr("This job has work under way or finished, so it can't be deleted. Close it instead."));
+        return;
+    }
+
     QSqlQuery q = Database::prepared(QStringLiteral(
         "DELETE FROM jobs WHERE id=:id"));
     q.bindValue(QStringLiteral(":id"), jobId);
