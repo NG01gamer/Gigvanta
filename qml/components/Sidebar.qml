@@ -33,6 +33,7 @@ Rectangle {
         { key: "find",         label: "Find Work",       glyph: "⌕" },
         { key: "feed",         label: "Community",       glyph: "✦" },
         { key: "post",         label: "Post a Job",      glyph: "✎" },
+        { key: "myJobs",       label: "My Jobs",         glyph: "☰" },
         { key: "applications", label: "My Applications", glyph: "⎘" },
         { key: "saved",        label: "Saved Jobs",      glyph: "★" },
         { key: "messages",     label: "Messages",        glyph: "✉" },
@@ -46,6 +47,7 @@ Rectangle {
         if (key === "post" && role === "worker") return true;
         if (key === "applications" && role === "employer") return true;
         if (key === "saved" && role === "employer") return true;
+        if (key === "myJobs" && role !== "employer") return true;
         return false;
     }
 

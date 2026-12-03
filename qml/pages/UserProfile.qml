@@ -178,6 +178,16 @@ Item {
                             delegate: Tag { required property var modelData; text: String(modelData).trim() }
                         }
                     }
+                    Text { textFormat: Text.PlainText; text: "Experience"; color: Theme.text; font.pixelSize: Theme.fontMD; font.bold: true; visible: !!root.profile.experience }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: !!root.profile.experience
+                        text: root.profile.experience || ""
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontMD
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                    }
                 }
             }
 

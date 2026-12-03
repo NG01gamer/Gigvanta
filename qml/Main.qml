@@ -48,7 +48,9 @@ ApplicationWindow {
             "jobDetail":    Qt.resolvedUrl("pages/JobDetail.qml"),
             "feed":         Qt.resolvedUrl("pages/Feed.qml"),
             "user":         Qt.resolvedUrl("pages/UserProfile.qml"),
-            "notifications": Qt.resolvedUrl("pages/Notifications.qml")
+            "notifications": Qt.resolvedUrl("pages/Notifications.qml"),
+            "myJobs":       Qt.resolvedUrl("pages/MyJobs.qml"),
+            "editJob":      Qt.resolvedUrl("pages/PostJob.qml")
         };
         // Your own public profile is the editable Profile page.
         if (page === "user" && arg === App.session.currentUserId) {
@@ -61,6 +63,7 @@ ApplicationWindow {
         var props = {};
         if (page === "jobDetail") props.jobId = arg;
         if (page === "user") props.userId = arg;
+        if (page === "editJob") props.editJobId = arg;
         if (page === "messages" && arg > 0) props.activeConvId = arg;
         if (page === "find" && pendingSearch !== "") props.initialSearch = pendingSearch;
         pendingSearch = "";
@@ -207,6 +210,8 @@ ApplicationWindow {
                         case "feed": return "Community";
                         case "user": return "Profile";
                         case "notifications": return "Notifications";
+                        case "myJobs": return "My jobs";
+                        case "editJob": return "Edit job";
                         default: return "";
                     }
                 }

@@ -29,6 +29,7 @@ Item {
     readonly property string skills: profile.skills || ""
     readonly property string location: profile.location || ""
     readonly property string phone: profile.phone || ""
+    readonly property string experience: profile.experience || ""
 
     function _avg() {
         try {
@@ -126,36 +127,19 @@ Item {
             }
 
             // ----- TAB STRIP -----
-            RowLayout {
-                Layout.fillWidth: true
+            Row {
                 spacing: Theme.spacingSM
-
-                SecondaryButton {
-                    text: "Overview"
-                    onClicked: root.activeTab = 0
-                }
-                SecondaryButton {
-                    text: "Reviews"
-                    onClicked: root.activeTab = 1
-                }
-                SecondaryButton {
-                    text: "Posted jobs"
-                    visible: root.isEmployer
-                    onClicked: root.activeTab = 2
-                }
-
-                Item { Layout.fillWidth: true }
-
-                Text {
-                    textFormat: Text.PlainText
-                    text: {
-                        if (root.activeTab === 0) return "Profile overview"
-                        if (root.activeTab === 1) return "Reviews received"
-                        return "Jobs you have posted"
+                Repeater {
+                    model: root.isEmployer
+                           ? [{ key: 0, label: "Overview" }, { key: 1, label: "Reviews" }, { key: 2, label: "Posted jobs" }]
+                           : [{ key: 0, label: "Overview" }, { key: 1, label: "Reviews" }]
+                    delegate: Tag {
+                        required property var modelData
+                        text: modelData.label
+                        interactive: true
+                        selected: root.activeTab === modelData.key
+                        onClicked: root.activeTab = modelData.key
                     }
-                    color: Theme.textMuted
-                    font.pixelSize: Theme.fontSM
-                    font.family: Qt.application.font.family
                 }
             }
 
@@ -210,6 +194,30 @@ Item {
                                 text: (modelData + "").trim()
                             }
                         }
+                    }
+
+                    Text {
+                        textFormat: Text.PlainText
+                        visible: root.isWorker || root.experience.length > 0
+                        text: "Experience"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontMD
+                        font.bold: true
+                        font.family: Qt.application.font.family
+                        Layout.topMargin: Theme.spacingSM
+                    }
+
+                    Text {
+                        textFormat: Text.PlainText
+                        visible: root.isWorker || root.experience.length > 0
+                        text: root.experience.length > 0 ? root.experience
+                              : "Add past jobs, volunteering or anything else you've done."
+                        font.italic: root.experience.length === 0
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSM
+                        font.family: Qt.application.font.family
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
                     }
 
                     RowLayout {
@@ -423,13 +431,23 @@ Item {
                     width: parent ? parent.width : 0
                     spacing: Theme.spacingMD
 
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "Jobs you have posted"
-                        color: Theme.text
-                        font.pixelSize: Theme.fontLG
-                        font.bold: true
-                        font.family: Qt.application.font.family
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingMD
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            text: "Jobs you have posted"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontLG
+                            font.bold: true
+                            font.family: Qt.application.font.family
+                        }
+                        SecondaryButton {
+                            visible: postedRepeater.count > 0
+                            text: "Manage in My jobs"
+                            onClicked: root.navigate("myJobs")
+                        }
                     }
 
                     EmptyState {
@@ -437,7 +455,7 @@ Item {
                         Layout.minimumHeight: 180
                         visible: postedRepeater.count === 0
                         title: "No posted jobs"
-                        body: "Create your first short-term opportunity from the sidebar."
+                        body: "Post your first job and it will show up here."
                         iconText: "✎"
                         actionText: "Post a job"
                         onActionClicked: root.navigate("post")
@@ -452,10 +470,18 @@ Item {
 
                             Rectangle {
                                 anchors.fill: parent
-                                color: "transparent"
+                                color: postedMouse.containsMouse ? Theme.surfaceAlt : "transparent"
                                 border.color: Theme.border
                                 border.width: 1
                                 radius: Theme.radiusMD
+                            }
+
+                            MouseArea {
+                                id: postedMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.navigate("jobDetail:" + model.id)
                             }
 
                             RowLayout {
@@ -484,6 +510,12 @@ Item {
                                         font.pixelSize: Theme.fontXS
                                         font.family: Qt.application.font.family
                                     }
+                                }
+
+                                Badge {
+                                    visible: model.status === "draft" || model.status === "closed"
+                                    text: model.status === "draft" ? "Draft" : "Closed"
+                                    color: Theme.textMuted
                                 }
 
                                 Badge {
@@ -522,6 +554,7 @@ Item {
             skillsField.text = root.skills.split(",").join(", ");
             locationField.text = root.location;
             phoneField.text = root.phone;
+            experienceField.text = root.experience;
             open();
         }
 
@@ -530,7 +563,8 @@ Item {
             "bio": bioField.text,
             "skills": skillsField.text,
             "location": locationField.text,
-            "phone": phoneField.text
+            "phone": phoneField.text,
+            "experience": experienceField.text
         })
 
         MwTextField {
@@ -550,6 +584,15 @@ Item {
             Layout.fillWidth: true
             labelText: "Skills (comma-separated)"
             placeholder: "maths, english, dog walking"
+        }
+        MwTextArea {
+            id: experienceField
+            Layout.fillWidth: true
+            minLines: 2
+            maxLines: 5
+            labelText: "Experience"
+            placeholder: root.isEmployer ? "Anything workers should know about past jobs with you"
+                                         : "Past jobs, volunteering, school projects…"
         }
         RowLayout {
             Layout.fillWidth: true

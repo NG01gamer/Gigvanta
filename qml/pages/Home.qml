@@ -165,7 +165,7 @@ Item {
                         SecondaryButton {
                             visible: root.isEmployer
                             text: "My jobs"
-                            onClicked: root.navigate("profile")
+                            onClicked: root.navigate("myJobs")
                         }
 
                         Item { Layout.fillWidth: true }
@@ -384,6 +384,14 @@ Item {
                                 required property string jobTitle
                                 required property string status
                                 required property string coverMessage
+                                required property int jobId
+                                // Distinct names for the actions row, whose own
+                                // properties would shadow the role names.
+                                readonly property int appId: id
+                                readonly property int appJobId: jobId
+                                readonly property int appWorkerId: workerId
+                                readonly property string appWorkerName: workerName
+                                readonly property string appStatus: status
 
                                 RowLayout {
                                     anchors.fill: parent
@@ -434,16 +442,13 @@ Item {
                                              : Theme.textMuted
                                     }
 
-                                    SecondaryButton {
-                                        visible: status === "pending"
-                                        text: "Reject"
-                                        onClicked: App.applications.rejectApplication(id)
-                                    }
-
-                                    PrimaryButton {
-                                        visible: status === "pending"
-                                        text: "Accept"
-                                        onClicked: App.applications.acceptApplication(id)
+                                    ApplicantActions {
+                                        applicationId: appId
+                                        jobId: appJobId
+                                        workerId: appWorkerId
+                                        workerName: appWorkerName
+                                        status: appStatus
+                                        onNavigate: function(page) { root.navigate(page); }
                                     }
                                 }
                             }

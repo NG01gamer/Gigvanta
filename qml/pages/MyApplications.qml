@@ -19,6 +19,17 @@ Item {
     ]
     property string currentFilter: ""
 
+    // canReview() is a plain call; this re-runs it after a review is posted.
+    property int _reviewTick: 0
+    Connections {
+        target: App.reviews
+        function onChanged() { root._reviewTick++; }
+    }
+    function canReview(targetUserId, jobId) {
+        root._reviewTick;
+        return App.reviews.canReview(targetUserId, jobId);
+    }
+
     function _statusColor(s) {
         if (s === "pending") return Theme.accent
         if (s === "accepted") return Theme.success
@@ -173,7 +184,7 @@ Item {
 
                                 PrimaryButton {
                                     text: "Open conversation"
-                                    visible: appCard.status === "accepted"
+                                    visible: appCard.status === "accepted" || appCard.status === "in_progress"
                                     onClicked: {
                                         const cid = App.messaging.openConversation(appCard.employerId, appCard.jobId)
                                         root.navigate("messages:" + cid)
@@ -183,66 +194,27 @@ Item {
                                 PrimaryButton {
                                     text: "Leave review"
                                     visible: appCard.status === "completed"
-                                    onClicked: reviewDialog.open()
+                                             && root.canReview(appCard.employerId, appCard.jobId)
+                                    onClicked: reviewDialog.openFor(appCard.employerId, appCard.jobId, appCard.employerName)
                                 }
-                            }
-                        }
-
-                        MwDialog {
-                            id: reviewDialog
-                            title: "Leave a review"
-                            confirmText: "Submit"
-                            cancelText: "Cancel"
-
-                            property int _rating: 5
-
-                            ColumnLayout {
-                                spacing: Theme.spacingMD
-                                Layout.fillWidth: true
 
                                 Text {
                                     textFormat: Text.PlainText
-                                    text: "Rate your experience"
-                                    color: Theme.text
-                                    font.pixelSize: Theme.fontMD
+                                    visible: appCard.status === "completed"
+                                             && !root.canReview(appCard.employerId, appCard.jobId)
+                                    text: "Reviewed"
+                                    color: Theme.textMuted
+                                    font.pixelSize: Theme.fontSM
                                 }
-
-                                RowLayout {
-                                    spacing: Theme.spacingXS
-
-                                    Repeater {
-                                        model: 5
-                                        delegate: Text {
-                                            textFormat: Text.PlainText
-                                            required property int index
-                                            text: (index < reviewDialog._rating) ? "★" : "☆"
-                                            color: Theme.warning
-                                            font.pixelSize: Theme.fontXL
-
-                                            MouseArea {
-                                                anchors.fill: parent
-                                                onClicked: reviewDialog._rating = parent.index + 1
-                                            }
-                                        }
-                                    }
-                                }
-
-                                MwTextArea {
-                                    id: reviewComment
-                                    Layout.fillWidth: true
-                                    labelText: "Comment"
-                                    placeholder: "How did it go?"
-                                }
-                            }
-
-                            onAccepted: {
-                                App.reviews.addReview(appCard.employerId, appCard.jobId,
-                                                      reviewDialog._rating, reviewComment.text)
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    ReviewDialog {
+        id: reviewDialog
     }
 }

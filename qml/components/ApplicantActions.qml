@@ -1,0 +1,93 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Layouts
+import MicroWork
+
+// Employer-side buttons for one application, by its status (spec §9):
+// pending -> Reject / Accept, accepted -> Start job, in_progress ->
+// Confirm completion, completed -> Review worker (once). Message is offered
+// while the job is accepted or under way.
+RowLayout {
+    id: root
+
+    property int applicationId: 0
+    property int jobId: 0
+    property int workerId: 0
+    property string workerName: ""
+    property string status: ""
+    property bool showMessage: true
+
+    signal navigate(string page)
+
+    spacing: Theme.spacingSM
+
+    // canReview() is a plain call, so re-evaluate it when reviews change.
+    property int _reviewTick: 0
+    Connections {
+        target: App.reviews
+        function onChanged() { root._reviewTick++; }
+    }
+    readonly property bool _canReview: {
+        root._reviewTick;
+        return root.status === "completed" && App.reviews.canReview(root.workerId, root.jobId);
+    }
+
+    // The dialog covers the whole window, so it lives on the window's content
+    // item rather than inside the (small, often clipped) row.
+    property var _dialog: null
+    Component { id: reviewComp; ReviewDialog {} }
+    function _openReview() {
+        if (!root._dialog)
+            root._dialog = reviewComp.createObject(root.Window.contentItem || root);
+        root._dialog.openFor(root.workerId, root.jobId, root.workerName);
+    }
+    Component.onDestruction: if (root._dialog) root._dialog.destroy()
+
+    SecondaryButton {
+        visible: root.showMessage && (root.status === "accepted" || root.status === "in_progress")
+        text: "Message"
+        onClicked: {
+            const cid = App.messaging.openConversation(root.workerId, root.jobId);
+            if (cid > 0) root.navigate("messages:" + cid);
+        }
+    }
+
+    SecondaryButton {
+        visible: root.status === "pending" || root.status === "accepted"
+        text: "Reject"
+        onClicked: App.applications.rejectApplication(root.applicationId)
+    }
+
+    PrimaryButton {
+        visible: root.status === "pending"
+        text: "Accept"
+        onClicked: App.applications.acceptApplication(root.applicationId)
+    }
+
+    PrimaryButton {
+        visible: root.status === "accepted"
+        text: "Start job"
+        onClicked: App.applications.markInProgress(root.applicationId)
+    }
+
+    PrimaryButton {
+        visible: root.status === "in_progress"
+        text: "Confirm completion"
+        onClicked: App.applications.markCompleted(root.applicationId)
+    }
+
+    PrimaryButton {
+        visible: root._canReview
+        text: "Review worker"
+        onClicked: root._openReview()
+    }
+
+    Text {
+        textFormat: Text.PlainText
+        visible: root.status === "completed" && !root._canReview
+        text: "Reviewed"
+        color: Theme.textMuted
+        font.pixelSize: Theme.fontSM
+        font.family: Qt.application.font.family
+    }
+}
