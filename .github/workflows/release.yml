@@ -114,21 +114,17 @@ jobs:
           arch: x64
 
       - name: Configure
+        # PowerShell runs this: quote -D values, or "-DMW_VERSION=1.0.0" arrives as "1".
         run: >
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          -DMW_VERSION=${{ env.VERSION }}
-          -DMW_UPDATE_URL=https://github.com/${{ github.repository }}/releases/latest/download/update.json
+          "-DMW_VERSION=${{ env.VERSION }}"
+          "-DMW_UPDATE_URL=https://github.com/${{ github.repository }}/releases/latest/download/update.json"
           "-DMW_SUPABASE_URL=${{ env.ONLINE_SUPABASE_URL }}"
           "-DMW_SUPABASE_ANON_KEY=${{ env.ONLINE_SUPABASE_ANON_KEY }}"
           "-DMW_WEBSITE_URL=${{ env.ONLINE_WEBSITE_URL }}"
 
       - name: Build
         run: cmake --build build --config Release --parallel
-
-      - name: Show the generated resource file
-        if: failure()
-        shell: pwsh
-        run: Get-Content build\microwork.rc -TotalCount 14 | ForEach-Object { "[$_]" }
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
