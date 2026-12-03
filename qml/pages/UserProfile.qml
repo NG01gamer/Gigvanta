@@ -113,6 +113,11 @@ Item {
                         font.family: Theme.fontFamily
                     }
                     Stars { anchors.verticalCenter: parent.verticalCenter; rating: reviewRow.rating }
+                    DemoRibbon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: Labels.isDemoText(reviewRow.comment)
+                        accessibleName: "Demo review"
+                    }
                 }
                 Text {
                     id: whenText
@@ -128,8 +133,8 @@ Item {
             Text {
                 textFormat: Text.PlainText
                 width: Math.min(parent.width, Theme.textMaxWidth)
-                visible: reviewRow.comment.length > 0
-                text: reviewRow.comment
+                visible: text.length > 0
+                text: Labels.withoutDemoPrefix(reviewRow.comment)
                 color: Theme.text
                 font.pixelSize: Theme.fontMD
                 font.family: Theme.fontFamily

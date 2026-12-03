@@ -18,6 +18,15 @@ QtObject {
         return i >= 0 ? experienceNames[i] : "";
     }
 
+    // Seeded demonstration text starts with "(Demo) ". Lists show the DEMO
+    // stamp for it instead, so the prefix is dropped from the visible text.
+    function isDemoText(s) {
+        return !!s && String(s).indexOf("(Demo)") === 0;
+    }
+    function withoutDemoPrefix(s) {
+        return String(s || "").replace(/^\(Demo\)\s*/, "");
+    }
+
     function statusLabel(s) {
         return ({ "pending": "Pending", "accepted": "Accepted", "in_progress": "In progress",
                   "completed": "Completed", "rejected": "Rejected", "withdrawn": "Withdrawn" })[s] || s;

@@ -36,6 +36,7 @@ public:
         OtherUserInitialsRole,
         JobIdRole,
         JobTitleRole,
+        JobIsDemoRole,
         LastMessageRole,
         LastMessageAtRole,
         LastMessageDisplayRole,

@@ -83,14 +83,24 @@ Item {
                         onClicked: root.authorClicked(root.authorId)
                     }
                 }
-                Text {
-                    textFormat: Text.PlainText
+                RowLayout {
                     Layout.fillWidth: true
-                    text: (root.authorRole === "employer" ? "Employer" : "Worker") + " · " + root.createdAtDisplay
-                    color: Theme.textFaint
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontXS
-                    elide: Text.ElideRight
+                    spacing: Theme.spacingSM
+                    Text {
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: Math.ceil(implicitWidth)
+                        text: (root.authorRole === "employer" ? "Employer" : "Worker") + " · " + root.createdAtDisplay
+                        color: Theme.textFaint
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontXS
+                        elide: Text.ElideRight
+                    }
+                    DemoRibbon {
+                        visible: Labels.isDemoText(root.body)
+                        accessibleName: "Demo post"
+                    }
+                    Item { Layout.fillWidth: true }
                 }
             }
 
@@ -169,7 +179,7 @@ Item {
         Text {
             Layout.preferredWidth: Math.min(root.width - root._indent, 680)
             Layout.leftMargin: root._indent
-            text: root.body
+            text: Labels.withoutDemoPrefix(root.body)
             color: Theme.text
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontMD
@@ -285,10 +295,15 @@ Item {
                                     font.pixelSize: Theme.fontXS
                                     anchors.baseline: commentAuthor.baseline
                                 }
+                                DemoRibbon {
+                                    anchors.verticalCenter: commentAuthor.verticalCenter
+                                    visible: Labels.isDemoText(model.body)
+                                    accessibleName: "Demo comment"
+                                }
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: model.body
+                                text: Labels.withoutDemoPrefix(model.body)
                                 color: Theme.text
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontSM

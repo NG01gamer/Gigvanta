@@ -277,16 +277,25 @@ Item {
                                 onClicked: root.openOtherProfile()
                             }
                         }
-                        Text {
-                            textFormat: Text.PlainText
-                            visible: text.length > 0
-                            text: root.activeConv && root.activeConv.jobTitle ? "About " + root.activeConv.jobTitle : ""
+                        RowLayout {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            elide: Text.ElideRight
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSM
-                            color: Theme.textMuted
+                            visible: aboutText.text.length > 0
+                            spacing: Theme.spacingSM
+                            Text {
+                                id: aboutText
+                                textFormat: Text.PlainText
+                                text: root.activeConv && root.activeConv.jobTitle ? "About " + root.activeConv.jobTitle : ""
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.maximumWidth: Math.ceil(implicitWidth) + 4
+                                elide: Text.ElideRight
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fontSM
+                                color: Theme.textMuted
+                            }
+                            DemoRibbon { visible: !!(root.activeConv && root.activeConv.jobIsDemo) }
+                            Item { Layout.fillWidth: true }
                         }
                     }
 

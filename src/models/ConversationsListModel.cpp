@@ -39,6 +39,7 @@ QHash<int, QByteArray> ConversationsListModel::roleNames() const
         { OtherUserInitialsRole,    "otherUserInitials" },
         { JobIdRole,                "jobId" },
         { JobTitleRole,             "jobTitle" },
+        { JobIsDemoRole,            "jobIsDemo" },
         { LastMessageRole,          "lastMessage" },
         { LastMessageAtRole,        "lastMessageAt" },
         { LastMessageDisplayRole,   "lastMessageDisplay" },
@@ -65,6 +66,7 @@ QVariant ConversationsListModel::data(const QModelIndex& index, int role) const
     case OtherUserInitialsRole:    return c.otherUserInitials;
     case JobIdRole:                return c.jobId;
     case JobTitleRole:             return c.jobTitle;
+    case JobIsDemoRole:            return c.jobIsDemo;
     case LastMessageRole:          return c.lastMessage;
     case LastMessageAtRole:        return static_cast<qlonglong>(c.lastMessageAt);
     case LastMessageDisplayRole:   return mw::fmt::relativeTime(c.lastMessageAt);
@@ -83,6 +85,7 @@ QVariantMap ConversationsListModel::toMap(const Conversation& c)
     m.insert(QStringLiteral("otherUserInitials"),    c.otherUserInitials);
     m.insert(QStringLiteral("jobId"),                c.jobId);
     m.insert(QStringLiteral("jobTitle"),             c.jobTitle);
+    m.insert(QStringLiteral("jobIsDemo"),            c.jobIsDemo);
     m.insert(QStringLiteral("lastMessage"),          c.lastMessage);
     m.insert(QStringLiteral("lastMessageAt"),        static_cast<qlonglong>(c.lastMessageAt));
     m.insert(QStringLiteral("lastMessageDisplay"),   mw::fmt::relativeTime(c.lastMessageAt));
@@ -162,7 +165,8 @@ void ConversationsListModel::refresh()
         "          WHERE m2.conversation_id = c.id "
         "            AND m2.read = 0 "
         "            AND m2.sender_id <> :me) AS unread, "
-        "       COALESCE(p.private_profile, 0) AS private_profile "
+        "       COALESCE(p.private_profile, 0) AS private_profile, "
+        "       (COALESCE(j.description, '') LIKE '(Demo)%') AS job_is_demo "
         "FROM conversations c "
         "LEFT JOIN jobs j ON j.id = c.job_id "
         "LEFT JOIN users u ON u.id = CASE WHEN c.user_a = :me THEN c.user_b ELSE c.user_a END "
@@ -199,6 +203,7 @@ void ConversationsListModel::refresh()
         c.lastMessageAt        = q.value(8).toLongLong();
         c.lastMessage          = q.value(9).toString();
         c.unreadCount          = q.value(10).toInt();
+        c.jobIsDemo            = q.value(12).toInt() != 0;
         m_all.push_back(std::move(c));
     }
 

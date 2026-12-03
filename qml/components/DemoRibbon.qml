@@ -5,6 +5,7 @@ import MicroWork
 // 1px outline of the same colour, no fill, 2px radius, 18px tall.
 Rectangle {
     id: root
+    property string accessibleName: "Demo listing"
     implicitWidth: label.implicitWidth + 10
     implicitHeight: 18
     radius: Theme.radiusXS
@@ -13,7 +14,7 @@ Rectangle {
     border.color: Theme.demo
 
     Accessible.role: Accessible.StaticText
-    Accessible.name: "Demo listing"
+    Accessible.name: root.accessibleName
 
     Text {
         textFormat: Text.PlainText

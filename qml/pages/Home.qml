@@ -390,6 +390,7 @@ Item {
                             required property int workerId
                             required property string workerAvatarColor
                             required property string jobTitle
+                            required property bool isDemo
                             required property string status
                             required property string coverMessage
                             required property string updatedAtDisplay
@@ -435,16 +436,21 @@ Item {
                                     Item { Layout.fillWidth: true }
                                 }
                                 // Own line, so the action buttons can't squeeze it away.
-                                Text {
-                                    textFormat: Text.PlainText
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    text: appRow.jobTitle
-                                    color: Theme.text
-                                    font.pixelSize: Theme.fontSM
-                                    font.family: Theme.fontFamily
-                                    wrapMode: Text.Wrap
-                                    maximumLineCount: 2
-                                    elide: Text.ElideRight
+                                    spacing: Theme.spacingSM
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        Layout.fillWidth: true
+                                        Layout.maximumWidth: Math.ceil(implicitWidth) + 4
+                                        text: appRow.jobTitle
+                                        color: Theme.text
+                                        font.pixelSize: Theme.fontSM
+                                        font.family: Theme.fontFamily
+                                        elide: Text.ElideRight
+                                    }
+                                    DemoRibbon { visible: appRow.isDemo }
+                                    Item { Layout.fillWidth: true }
                                 }
                                 Text {
                                     textFormat: Text.PlainText

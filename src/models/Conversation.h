@@ -24,6 +24,7 @@ struct Conversation
     QString otherUserInitials;
 
     QString jobTitle;               // "" when no job linked
+    bool    jobIsDemo          = false;  // the linked job is seeded demo data
     QString lastMessage;            // "" when no messages yet
     int     unreadCount        = 0;
 };

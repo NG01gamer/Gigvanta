@@ -434,7 +434,8 @@ Item {
                                 id: descriptionText
                                 width: root._mainWidth
                                 textFormat: Text.PlainText
-                                text: root.job.description ? root.job.description : ""
+                                // The DEMO stamp by the title already says so.
+                                text: Labels.withoutDemoPrefix(root.job.description)
                                 color: Theme.text
                                 font.pixelSize: Theme.fontLG - 1
                                 font.family: Theme.fontFamily
@@ -540,6 +541,11 @@ Item {
                                         font.pixelSize: Theme.fontSM
                                         font.family: Theme.fontFamily
                                     }
+                                    DemoRibbon {
+                                        Layout.leftMargin: Theme.spacingSM
+                                        visible: Labels.isDemoText(reviewRow.model.comment)
+                                        accessibleName: "Demo review"
+                                    }
                                 }
                                 Item {
                                     Layout.fillWidth: true
@@ -549,7 +555,7 @@ Item {
                                         id: commentText
                                         width: root._mainWidth
                                         textFormat: Text.PlainText
-                                        text: reviewRow.model.comment ? reviewRow.model.comment : ""
+                                        text: Labels.withoutDemoPrefix(reviewRow.model.comment)
                                         color: Theme.text
                                         font.pixelSize: Theme.fontMD
                                         font.family: Theme.fontFamily
