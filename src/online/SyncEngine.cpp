@@ -38,10 +38,25 @@ QString reportTargetTable(const QString& kind)
     return map.value(kind);
 }
 
+// A notification links to the conversation for "message", otherwise the job.
+QString notificationLinkTable(const QString& kind)
+{
+    return kind == QLatin1String("message") ? QStringLiteral("conversations") : QStringLiteral("jobs");
+}
+
+// Which local table a polymorphic reference points into for this row.
+QString refTable(const QString& ref, const QString& targetKind, const QString& notificationKind)
+{
+    if (ref == QLatin1String("*report")) return reportTargetTable(targetKind);
+    if (ref == QLatin1String("*notify")) return notificationLinkTable(notificationKind);
+    return ref;
+}
+
 // Columns that may legitimately point at nothing.
 bool nullableRef(const QString& table, const QString& col)
 {
-    return table == QLatin1String("conversations") && col == QLatin1String("job_id");
+    return (table == QLatin1String("conversations") && col == QLatin1String("job_id"))
+        || (table == QLatin1String("notifications") && col == QLatin1String("link_id"));
 }
 
 // Server-side unique keys: when an insert collides, the row already exists on
@@ -123,7 +138,9 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
           { ref("application_id", "applications"), real("amount"), time("completed_at") } },
         { "notifications", "notifications", {},
           { ref("user_id", "users"), text("kind"), text("title"), text("body"),
-            boolean("read", true), time("created_at") } },
+            boolean("read", true), time("created_at"),
+            // Pulled only: the job, or the conversation for a message.
+            { "link_id", "link_id", Type::Ref, "*notify", false, false } } },
         { "reports", "reports", "reporter_id = :me",
           { ref("reporter_id", "users"), text("target_kind"),
             { "target_id", "target_id", Type::Ref, "*report", true, false },
@@ -406,8 +423,8 @@ bool SyncEngine::buildBody(const RowSpec& spec, const QMap<QString, QVariant>& r
         case Type::Bool: body->insert(c.remote, v.toInt() != 0); break;
         case Type::Time: break;
         case Type::Ref: {
-            const QString table = c.ref == QLatin1String("*report")
-                ? reportTargetTable(row.value("target_kind").toString()) : c.ref;
+            const QString table = refTable(c.ref, row.value("target_kind").toString(),
+                                           row.value("kind").toString());
             const int localId = v.toInt();
             if (localId <= 0) {
                 if (!nullableRef(spec.local, c.local)) return false;
@@ -755,8 +772,8 @@ bool SyncEngine::applyRow(const RowSpec& spec, const QJsonObject& r)
                 out = QVariant();
                 break;
             }
-            const QString table = c.ref == QLatin1String("*report")
-                ? reportTargetTable(r.value("target_kind").toString()) : c.ref;
+            const QString table = refTable(c.ref, r.value("target_kind").toString(),
+                                           r.value("kind").toString());
             const int id = table == QLatin1String("users") ? ensureUser(v.toString()) : localIdOf(table, v.toString());
             if (!id) {
                 if (!nullableRef(spec.local, c.local)) return false;   // parent not visible to us

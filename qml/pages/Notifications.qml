@@ -23,6 +23,8 @@ Item {
     function targetFor(kind, linkId) {
         switch (kind) {
         case "application":
+        case "application_status":
+        case "application_withdrawn":
         case "new_application":
         case "job":
         case "review":

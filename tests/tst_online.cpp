@@ -249,6 +249,23 @@ private slots:
 
         app->notificationsModel()->refresh();
         QVERIFY2(app->notificationsModel()->rowCount() >= 2, "server triggers notified the worker");
+        // Pulled notifications keep their link: the job for a status change,
+        // the conversation for a message.
+        bool sawStatus = false, sawMessage = false;
+        for (int i = 0; i < app->notificationsModel()->rowCount(); ++i) {
+            const QVariantMap n = app->notificationsModel()->get(i);
+            const QString kind = n.value("kind").toString();
+            const int link = n.value("linkId").toInt();
+            if (kind == QLatin1String("application_status")) {
+                sawStatus = true;
+                QCOMPARE(link, app->myApplications()->get(0).value("jobId").toInt());
+            } else if (kind == QLatin1String("message")) {
+                sawMessage = true;
+                QCOMPARE(link, app->conversations()->get(0).value("id").toInt());
+            }
+        }
+        QVERIFY(sawStatus);
+        QVERIFY(sawMessage);
 
         app->feed()->refresh();
         for (int i = 0; i < app->feed()->rowCount(); ++i)
