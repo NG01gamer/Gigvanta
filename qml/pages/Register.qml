@@ -109,12 +109,16 @@ Item {
                     spacing: Theme.spacingMD
                     SecondaryButton {
                         Layout.fillWidth: true
-                        text: root.role === "worker" ? "✓ Find work" : "Find work"
+                        Layout.preferredWidth: 1   // equal halves whatever the labels
+                        text: "Find work"
+                        selected: root.role === "worker"
                         onClicked: root.role = "worker"
                     }
                     SecondaryButton {
                         Layout.fillWidth: true
-                        text: root.role === "employer" ? "✓ Hire people" : "Hire people"
+                        Layout.preferredWidth: 1
+                        text: "Hire people"
+                        selected: root.role === "employer"
                         onClicked: root.role = "employer"
                     }
                 }

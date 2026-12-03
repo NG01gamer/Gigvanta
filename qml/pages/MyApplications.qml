@@ -71,7 +71,8 @@ Item {
                     model: root._tabs
                     delegate: SecondaryButton {
                         required property var modelData
-                        text: (root.currentFilter === modelData.value ? "● " : "") + modelData.label
+                        text: modelData.label
+                        selected: root.currentFilter === modelData.value
                         onClicked: {
                             root.currentFilter = modelData.value
                             App.myApplications.statusFilter = modelData.value

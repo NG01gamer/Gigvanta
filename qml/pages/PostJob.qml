@@ -233,12 +233,16 @@ Item {
                             spacing: Theme.spacingSM
 
                             SecondaryButton {
-                                text: (root.paymentType === "Hourly" ? "● " : "○ ") + "Hourly"
+                                Layout.preferredWidth: 110
+                                text: "Hourly"
+                                selected: root.paymentType === "Hourly"
                                 onClicked: root.paymentType = "Hourly"
                             }
 
                             SecondaryButton {
-                                text: (root.paymentType === "Fixed" ? "● " : "○ ") + "Fixed"
+                                Layout.preferredWidth: 110
+                                text: "Fixed"
+                                selected: root.paymentType === "Fixed"
                                 onClicked: root.paymentType = "Fixed"
                             }
                         }
