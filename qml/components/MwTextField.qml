@@ -83,6 +83,10 @@ Item {
                     echoMode: root.password ? TextInput.Password : TextInput.Normal
                     selectByMouse: true
                     verticalAlignment: TextInput.AlignVCenter
+                    // The row's margin is the inset; no extra Basic-style
+                    // padding, so text lines up with MwComboBox values.
+                    leftPadding: 0
+                    rightPadding: 0
                     background: Item {}
                     onEditingFinished: root.editingFinished()
                     onAccepted: root.accepted()

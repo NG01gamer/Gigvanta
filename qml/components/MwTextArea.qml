@@ -71,6 +71,10 @@ Item {
                     font.family: Theme.fontFamily
                     selectByMouse: true
                     wrapMode: TextEdit.Wrap
+                    // With the ScrollView margin, text starts spacingMD in,
+                    // like MwTextField and MwComboBox.
+                    leftPadding: Theme.spacingMD - Theme.spacingSM
+                    rightPadding: Theme.spacingMD - Theme.spacingSM
                     background: Item {}
                     onEditingFinished: root.editingFinished()
                 }
