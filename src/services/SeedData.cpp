@@ -523,8 +523,8 @@ void populateIfEmpty(AuthService* /*auth*/)
     };
     const NotifSeed notifs[] = {
         { worker1Id, "welcome",
-          "Welcome to MicroWork!",
-          "Browse jobs around Prague and apply with one click. Your demo profile is ready to go.",
+          "Your demo account is set up",
+          "Eva's profile, applications, messages and saved jobs are sample data that stays on this computer.",
           -1, false, 300 },
         { worker1Id, "application",
           "Application accepted",
