@@ -42,6 +42,49 @@ bool validPayment(double payment)
     return std::isfinite(payment) && payment > 0.0 && payment <= 999999.0;
 }
 
+const QStringList& jobStatuses()
+{
+    static const QStringList v{ QStringLiteral("open"), QStringLiteral("closed"), QStringLiteral("draft") };
+    return v;
+}
+
+// The rules a job's fields must meet, shared by createJob and updateJob.
+// With partial (an edit), only the keys present are checked; otherwise
+// missing optional keys take createJob's defaults. Returns the message to
+// show, or an empty string when everything is valid. Status is checked by
+// the callers, since a new job can't start closed.
+QString validateJobFields(const QVariantMap& f, bool partial)
+{
+    auto has = [&](const char* key) { return !partial || f.contains(QString::fromLatin1(key)); };
+    auto text = [&](const char* key, const char* fallback = "") {
+        return f.value(QString::fromLatin1(key), QString::fromLatin1(fallback)).toString().trimmed();
+    };
+
+    for (const char* key : { "title", "description", "category", "location", "duration" }) {
+        if (has(key) && text(key).isEmpty())
+            return JobsService::tr("Please fill in every required field.");
+    }
+    if (has("paymentType") && text("paymentType") != QLatin1String("hourly")
+        && text("paymentType") != QLatin1String("fixed"))
+        return JobsService::tr("Payment type must be 'hourly' or 'fixed'.");
+    if (has("title") && text("title").size() > JobsService::kMaxTitleLength)
+        return JobsService::tr("Keep the title under %1 characters.").arg(JobsService::kMaxTitleLength);
+    if (has("description") && text("description").size() > JobsService::kMaxDescriptionLength)
+        return JobsService::tr("Keep the description under %1 characters.").arg(JobsService::kMaxDescriptionLength);
+    if (has("payment") && !validPayment(f.value(QStringLiteral("payment")).toDouble()))
+        return JobsService::tr("Please enter a payment greater than zero.");
+    if (has("durationKind") && !durationKinds().contains(text("durationKind", "hours")))
+        return JobsService::tr("Please choose how long the job takes.");
+    if (has("experienceLevel") && !experienceLevels().contains(text("experienceLevel", "none")))
+        return JobsService::tr("Please choose the experience level.");
+    if (has("minAge")) {
+        const int minAge = f.value(QStringLiteral("minAge"), 15).toInt();
+        if (minAge < 15 || minAge > 21)
+            return JobsService::tr("Minimum age must be between 15 and 21.");
+    }
+    return QString();
+}
+
 } // namespace
 
 static QString skillsToString(const QVariant& v)
@@ -79,37 +122,8 @@ int JobsService::createJob(const QVariantMap& fields)
     const QString durationKind = fields.value(QStringLiteral("durationKind"), QStringLiteral("hours")).toString();
     const QString experience   = fields.value(QStringLiteral("experienceLevel"), QStringLiteral("none")).toString();
 
-    if (title.isEmpty() || description.isEmpty() || category.isEmpty()
-        || location.isEmpty() || duration.isEmpty()) {
-        emit jobFailed(tr("Please fill in every required field."));
-        return -1;
-    }
-    if (paymentType != QLatin1String("hourly") && paymentType != QLatin1String("fixed")) {
-        emit jobFailed(tr("Payment type must be 'hourly' or 'fixed'."));
-        return -1;
-    }
-    if (title.size() > kMaxTitleLength) {
-        emit jobFailed(tr("Keep the title under %1 characters.").arg(kMaxTitleLength));
-        return -1;
-    }
-    if (description.size() > kMaxDescriptionLength) {
-        emit jobFailed(tr("Keep the description under %1 characters.").arg(kMaxDescriptionLength));
-        return -1;
-    }
-    if (!validPayment(payment)) {
-        emit jobFailed(tr("Please enter a payment greater than zero."));
-        return -1;
-    }
-    if (!durationKinds().contains(durationKind)) {
-        emit jobFailed(tr("Please choose how long the job takes."));
-        return -1;
-    }
-    if (!experienceLevels().contains(experience)) {
-        emit jobFailed(tr("Please choose the experience level."));
-        return -1;
-    }
-    if (minAge < 15 || minAge > 21) {
-        emit jobFailed(tr("Minimum age must be between 15 and 21."));
+    if (const QString error = validateJobFields(fields, false); !error.isEmpty()) {
+        emit jobFailed(error);
         return -1;
     }
     if (status != QLatin1String("open") && status != QLatin1String("draft")) {
@@ -173,48 +187,13 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
     }
 
     // Validate the keys that are present with the same rules as createJob.
+    if (const QString error = validateJobFields(fields, true); !error.isEmpty()) {
+        emit jobFailed(error);
+        return;
+    }
     auto text = [&](const char* key) { return fields.value(QString::fromLatin1(key)).toString().trimmed(); };
-    auto has = [&](const char* key) { return fields.contains(QString::fromLatin1(key)); };
-    for (const char* key : { "title", "description", "category", "location", "duration" }) {
-        if (has(key) && text(key).isEmpty()) {
-            emit jobFailed(tr("Please fill in every required field."));
-            return;
-        }
-    }
-    if (has("title") && text("title").size() > kMaxTitleLength) {
-        emit jobFailed(tr("Keep the title under %1 characters.").arg(kMaxTitleLength));
-        return;
-    }
-    if (has("description") && text("description").size() > kMaxDescriptionLength) {
-        emit jobFailed(tr("Keep the description under %1 characters.").arg(kMaxDescriptionLength));
-        return;
-    }
-    if (has("paymentType") && text("paymentType") != QLatin1String("hourly")
-        && text("paymentType") != QLatin1String("fixed")) {
-        emit jobFailed(tr("Payment type must be 'hourly' or 'fixed'."));
-        return;
-    }
-    if (has("payment") && !validPayment(fields.value(QStringLiteral("payment")).toDouble())) {
-        emit jobFailed(tr("Please enter a payment greater than zero."));
-        return;
-    }
-    if (has("minAge")) {
-        const int minAge = fields.value(QStringLiteral("minAge")).toInt();
-        if (minAge < 15 || minAge > 21) {
-            emit jobFailed(tr("Minimum age must be between 15 and 21."));
-            return;
-        }
-    }
-    if (has("status") && !QStringList{ "open", "closed", "draft" }.contains(text("status"))) {
+    if (fields.contains(QStringLiteral("status")) && !jobStatuses().contains(text("status"))) {
         emit jobFailed(tr("A job can only be open, closed or a draft."));
-        return;
-    }
-    if (has("durationKind") && !durationKinds().contains(text("durationKind"))) {
-        emit jobFailed(tr("Please choose how long the job takes."));
-        return;
-    }
-    if (has("experienceLevel") && !experienceLevels().contains(text("experienceLevel"))) {
-        emit jobFailed(tr("Please choose the experience level."));
         return;
     }
 
@@ -324,8 +303,7 @@ bool JobsService::setJobStatus(int jobId, const QString& status)
         emit jobFailed(tr("You must be logged in."));
         return false;
     }
-    if (status != QLatin1String("open") && status != QLatin1String("closed")
-        && status != QLatin1String("draft")) {
+    if (!jobStatuses().contains(status)) {
         emit jobFailed(tr("A job can only be open, closed or a draft."));
         return false;
     }
