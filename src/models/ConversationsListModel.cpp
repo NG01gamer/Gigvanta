@@ -73,11 +73,9 @@ QVariant ConversationsListModel::data(const QModelIndex& index, int role) const
     }
 }
 
-QVariantMap ConversationsListModel::get(int row) const
+QVariantMap ConversationsListModel::toMap(const Conversation& c)
 {
     QVariantMap m;
-    if (row < 0 || row >= m_rows.size()) return m;
-    const Conversation& c = m_rows.at(row);
     m.insert(QStringLiteral("id"),                   c.id);
     m.insert(QStringLiteral("otherUserId"),          c.otherUserId);
     m.insert(QStringLiteral("otherUserName"),        c.otherUserName);
@@ -92,14 +90,56 @@ QVariantMap ConversationsListModel::get(int row) const
     return m;
 }
 
+QVariantMap ConversationsListModel::get(int row) const
+{
+    if (row < 0 || row >= m_rows.size()) return {};
+    return toMap(m_rows.at(row));
+}
+
+QVariantMap ConversationsListModel::getById(int conversationId) const
+{
+    for (const Conversation& c : m_all)
+        if (c.id == conversationId) return toMap(c);
+    return {};
+}
+
+void ConversationsListModel::setSearchTerm(const QString& term)
+{
+    if (term == m_searchTerm) return;
+    m_searchTerm = term;
+    beginResetModel();
+    applyFilter();
+    endResetModel();
+    emit searchTermChanged();
+    emit countChanged();
+}
+
+bool ConversationsListModel::matches(const Conversation& c) const
+{
+    const QString t = m_searchTerm.trimmed();
+    if (t.isEmpty()) return true;
+    return c.otherUserName.contains(t, Qt::CaseInsensitive)
+        || c.jobTitle.contains(t, Qt::CaseInsensitive)
+        || c.lastMessage.contains(t, Qt::CaseInsensitive);
+}
+
+void ConversationsListModel::applyFilter()
+{
+    m_rows.clear();
+    for (const Conversation& c : m_all)
+        if (matches(c)) m_rows.push_back(c);
+}
+
 void ConversationsListModel::refresh()
 {
     beginResetModel();
+    m_all.clear();
     m_rows.clear();
 
     const int me = m_session ? m_session->currentUserId() : 0;
     if (me <= 0) {
         endResetModel();
+        emit countChanged();
         return;
     }
 
@@ -139,6 +179,7 @@ void ConversationsListModel::refresh()
         qWarning("ConversationsListModel::refresh: query failed: %s",
                  qUtf8Printable(q.lastError().text()));
         endResetModel();
+        emit countChanged();
         return;
     }
 
@@ -158,9 +199,10 @@ void ConversationsListModel::refresh()
         c.lastMessageAt        = q.value(8).toLongLong();
         c.lastMessage          = q.value(9).toString();
         c.unreadCount          = q.value(10).toInt();
-        m_rows.push_back(std::move(c));
+        m_all.push_back(std::move(c));
     }
 
+    applyFilter();
     endResetModel();
     emit countChanged();
 }

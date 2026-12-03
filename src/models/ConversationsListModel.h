@@ -23,6 +23,9 @@ class ConversationsListModel : public QAbstractListModel
     QML_ELEMENT
     QML_UNCREATABLE("ConversationsListModel is owned by AppContext.")
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+    // Case-insensitive filter on the other person's name, the job title and
+    // the last message. Empty shows every conversation.
+    Q_PROPERTY(QString searchTerm READ searchTerm WRITE setSearchTerm NOTIFY searchTermChanged)
 
 public:
     enum Roles {
@@ -49,14 +52,26 @@ public:
 
     Q_INVOKABLE void         refresh();
     Q_INVOKABLE QVariantMap  get(int row) const;
+    // Looks a conversation up by id, ignoring the search filter.
+    Q_INVOKABLE QVariantMap  getById(int conversationId) const;
+
+    QString searchTerm() const { return m_searchTerm; }
+    void    setSearchTerm(const QString& term);
 
 signals:
     void countChanged();
+    void searchTermChanged();
 
 private:
     Session*              m_session = nullptr;
     MessagingService*     m_svc     = nullptr;
-    QVector<Conversation> m_rows;
+    QVector<Conversation> m_all;   // every conversation, unfiltered
+    QVector<Conversation> m_rows;  // m_all filtered by m_searchTerm
+    QString               m_searchTerm;
+
+    static QVariantMap toMap(const Conversation& c);
+    bool matches(const Conversation& c) const;
+    void applyFilter();
 };
 
 } // namespace mw

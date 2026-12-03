@@ -10,15 +10,19 @@ Item {
 
     property int activeConvId: 0
     // Derived from the model so the header is right however the page is opened.
+    // Looked up by id so the header stays right while a search hides the
+    // open conversation from the list.
     readonly property var activeConv: {
         App.conversations.count;
-        for (let i = 0; i < App.conversations.count; ++i) {
-            const c = App.conversations.get(i);
-            if (c.id === activeConvId) return c;
-        }
-        return null;
+        if (activeConvId === 0) return null;
+        const c = App.conversations.getById(activeConvId);
+        return c.id === activeConvId ? c : null;
     }
     readonly property string activeOtherName: activeConv ? activeConv.otherUserName : ""
+
+    // The conversations model is shared: start each visit unfiltered.
+    Component.onCompleted: App.conversations.searchTerm = ""
+    Component.onDestruction: App.conversations.searchTerm = ""
 
     RowLayout {
         anchors.fill: parent
@@ -26,7 +30,8 @@ Item {
 
         // Left pane: conversations list
         Rectangle {
-            Layout.preferredWidth: 320
+            // Narrower at small window sizes so the chat pane keeps its buttons.
+            Layout.preferredWidth: root.width < 900 ? 260 : 320
             Layout.fillHeight: true
             color: Theme.surface
             border.color: Theme.border
@@ -37,8 +42,26 @@ Item {
                 anchors.margins: Theme.spacingLG
                 spacing: Theme.spacingMD
 
+                SearchField {
+                    id: convSearch
+                    objectName: "conversationSearch"
+                    Layout.fillWidth: true
+                    implicitWidth: 0
+                    placeholder: "Search conversations"
+                    onTextChanged: App.conversations.searchTerm = text
+                }
 
-                Divider { Layout.fillWidth: true }
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    visible: App.conversations.count === 0
+                    text: convSearch.text.trim().length > 0
+                          ? "No conversations match \u201C" + convSearch.text.trim() + "\u201D."
+                          : "No conversations yet. When you message someone about a job, it shows up here."
+                    wrapMode: Text.Wrap
+                    font.pixelSize: Theme.fontSM
+                    color: Theme.textMuted
+                }
 
                 ListView {
                     id: convList
@@ -88,10 +111,8 @@ Item {
 
                                 Text {
                                     textFormat: Text.PlainText
-                                    text: {
-                                        var m = model.lastMessage || "";
-                                        return m.length > 32 ? m.substring(0, 32) + "…" : m;
-                                    }
+                                    text: (model.lastMessage || "").replace(/\s+/g, " ")
+                                    maximumLineCount: 1
                                     font.pixelSize: Theme.fontSM
                                     color: Theme.textMuted
                                     elide: Text.ElideRight
@@ -176,9 +197,13 @@ Item {
 
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         spacing: 2
                         Text {
                             textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            elide: Text.ElideRight
                             text: root.activeOtherName
                             font.pixelSize: Theme.fontLG
                             font.bold: true
@@ -186,7 +211,10 @@ Item {
                             color: Theme.text
                             MouseArea {
                                 id: otherNameArea
-                                anchors.fill: parent
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                width: Math.min(parent.implicitWidth, parent.width)
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: if (root.activeConv) root.navigate("user:" + root.activeConv.otherUserId)
@@ -196,6 +224,9 @@ Item {
                             textFormat: Text.PlainText
                             visible: text.length > 0
                             text: root.activeConv && root.activeConv.jobTitle ? "Re: " + root.activeConv.jobTitle : ""
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            elide: Text.ElideRight
                             font.pixelSize: Theme.fontSM
                             color: Theme.textMuted
                         }
@@ -238,7 +269,7 @@ Item {
                             anchors.right: model.mine ? parent.right : undefined
                             anchors.left: model.mine ? undefined : parent.left
                             width: Math.min(Math.ceil(bodyMetrics.advanceWidth) + Theme.spacingMD * 2 + 2,
-                                            parent.width * 0.72)
+                                            parent.width * 0.7)
                             height: bubbleText.implicitHeight + Theme.spacingMD * 2
                             radius: Theme.radiusLG
                             color: model.mine ? Theme.accent : Theme.surfaceAlt
@@ -278,6 +309,8 @@ Item {
                     MwTextField {
                         id: input
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        implicitWidth: 0
                         placeholder: "Type a message..."
                         onAccepted: sendBtn.clicked()
                     }
