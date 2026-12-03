@@ -62,6 +62,7 @@ QHash<int, QByteArray> JobsListModel::roleNames() const
         { DurationKindRole,      "durationKind" },
         { ExperienceLevelRole,   "experienceLevel" },
         { StatusRole,            "status" },
+        { IsDemoRole,            "isDemo" },
     };
 }
 
@@ -92,6 +93,7 @@ QVariant JobsListModel::roleValue(const Job& r, int role) const
     case DurationKindRole:      return r.durationKind;
     case ExperienceLevelRole:   return r.experienceLevel;
     case StatusRole:            return r.status;
+    case IsDemoRole:            return r.description.startsWith(QLatin1String("(Demo)"));
     default:                    return {};
     }
 }

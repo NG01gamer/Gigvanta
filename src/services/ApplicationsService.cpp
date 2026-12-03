@@ -327,7 +327,8 @@ QVariantList ApplicationsService::upcomingJobs() const
     auto q = Database::prepared(QStringLiteral(
         "SELECT a.id, a.job_id, j.title, a.status, j.payment_type, j.payment, "
         "       CASE WHEN a.worker_id = :me THEN j.employer_id ELSE a.worker_id END AS other_id, "
-        "       ou.full_name, COALESCE(op.private_profile, 0) "
+        "       ou.full_name, COALESCE(op.private_profile, 0), "
+        "       (j.description LIKE '(Demo)%') "
         "FROM applications a "
         "JOIN jobs j ON j.id = a.job_id "
         "JOIN users ou ON ou.id = CASE WHEN a.worker_id = :me THEN j.employer_id ELSE a.worker_id END "
@@ -352,6 +353,7 @@ QVariantList ApplicationsService::upcomingJobs() const
             { QStringLiteral("paymentDisplay"), fmt::payment(q.value(4).toString(), q.value(5).toDouble()) },
             { QStringLiteral("otherUserId"),    q.value(6).toInt() },
             { QStringLiteral("otherName"),      q.value(8).toInt() != 0 ? SafetyService::maskedName(name) : name },
+            { QStringLiteral("isDemo"),         q.value(9).toInt() != 0 },
         });
     }
     return out;

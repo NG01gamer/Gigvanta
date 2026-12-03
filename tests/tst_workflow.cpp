@@ -898,6 +898,37 @@ private slots:
         QVERIFY(e.contains("thisMonth"));
     }
 
+    void demoListingsAreFlagged()
+    {
+        // Seeded jobs carry isDemo in every list that shows them; real ones don't.
+        loginAs("worker1");
+        bool upcomingDemo = false;
+        for (const QVariant& v : app->applications()->upcomingJobs()) {
+            QVERIFY(v.toMap().contains("isDemo"));
+            upcomingDemo = upcomingDemo || v.toMap().value("isDemo").toBool();
+        }
+        QVERIFY(upcomingDemo);
+        app->myApplications()->refresh();
+        QVERIFY(app->myApplications()->rowCount() > 0);
+        bool sawDemo = false;
+        for (int i = 0; i < app->myApplications()->rowCount(); ++i)
+            sawDemo = sawDemo || app->myApplications()->get(i).value("isDemo").toBool();
+        QVERIFY(sawDemo);
+
+        loginAs("employer1");
+        const int real = postJob(QStringLiteral("Real listing for the demo flag"));
+        QVERIFY(real > 0);
+        app->myPostedJobs()->refresh();
+        bool sawReal = false, sawSeeded = false;
+        for (int i = 0; i < app->myPostedJobs()->rowCount(); ++i) {
+            const QVariantMap j = app->myPostedJobs()->get(i);
+            if (j.value("id").toInt() == real) { sawReal = true; QVERIFY(!j.value("isDemo").toBool()); }
+            else if (j.value("isDemo").toBool()) sawSeeded = true;
+        }
+        QVERIFY(sawReal && sawSeeded);
+        app->jobs()->deleteJob(real);
+    }
+
     void categoryRename()
     {
         bool found = false;

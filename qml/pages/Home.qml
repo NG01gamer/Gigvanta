@@ -334,6 +334,7 @@ Item {
                                             elide: Text.ElideRight
                                         }
                                     }
+                                    DemoRibbon { visible: !!upRow.modelData.isDemo }
                                     Badge {
                                         text: Labels.statusLabel(upRow.modelData.status)
                                         color: Labels.statusColor(upRow.modelData.status)
@@ -861,6 +862,7 @@ Item {
                                         elide: Text.ElideRight
                                     }
                                 }
+                                DemoRibbon { visible: !!recentRow.model.isDemo }
                                 Badge {
                                     text: recentRow.model.paymentDisplay
                                     color: Theme.accent

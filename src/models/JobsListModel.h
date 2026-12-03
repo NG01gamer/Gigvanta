@@ -63,6 +63,7 @@ public:
         DurationKindRole,
         ExperienceLevelRole,
         StatusRole,
+        IsDemoRole,     // seeded demonstration listing ("(Demo) " description)
     };
 
     explicit JobsListModel(Mode mode, Session* session, JobsService* svc,

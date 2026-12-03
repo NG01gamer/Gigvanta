@@ -111,6 +111,7 @@ Item {
                         required property string createdAtDisplay
                         required property int employerId
                         required property int jobId
+                        required property bool isDemo
 
                         Layout.fillWidth: true
 
@@ -147,6 +148,7 @@ Item {
                                         text: Labels.statusLabel(appCard.status)
                                         color: Labels.statusColor(appCard.status)
                                     }
+                                    DemoRibbon { visible: appCard.isDemo }
 
                                     Text {
                                         textFormat: Text.PlainText

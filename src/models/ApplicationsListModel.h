@@ -47,7 +47,8 @@ public:
         UpdatedAtDisplayRole,
         PaymentRole,
         PaymentDisplayRole,
-        PaymentTypeRole
+        PaymentTypeRole,
+        IsDemoRole
     };
 
     explicit ApplicationsListModel(Mode mode,

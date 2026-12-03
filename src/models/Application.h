@@ -25,6 +25,7 @@ struct Application
     QString employerName;
     double  payment       = 0.0;
     QString paymentType;   // "hourly" | "fixed"
+    bool    isDemo        = false;   // the job is seeded demonstration data
 };
 
 } // namespace mw

@@ -48,7 +48,8 @@ QHash<int, QByteArray> ApplicationsListModel::roleNames() const
         { UpdatedAtDisplayRole, "updatedAtDisplay" },
         { PaymentRole,          "payment" },
         { PaymentDisplayRole,   "paymentDisplay" },
-        { PaymentTypeRole,      "paymentType" }
+        { PaymentTypeRole,      "paymentType" },
+        { IsDemoRole,           "isDemo" }
     };
 }
 
@@ -80,6 +81,7 @@ QVariant ApplicationsListModel::data(const QModelIndex& index, int role) const
     case PaymentRole:          return a.payment;
     case PaymentDisplayRole:   return mw::fmt::payment(a.paymentType, a.payment);
     case PaymentTypeRole:      return a.paymentType;
+    case IsDemoRole:           return a.isDemo;
     default:                   return {};
     }
 }
@@ -121,6 +123,7 @@ QVariantMap ApplicationsListModel::get(int row) const
     m.insert(QStringLiteral("payment"),          a.payment);
     m.insert(QStringLiteral("paymentDisplay"),   mw::fmt::payment(a.paymentType, a.payment));
     m.insert(QStringLiteral("paymentType"),      a.paymentType);
+    m.insert(QStringLiteral("isDemo"),           a.isDemo);
     return m;
 }
 
@@ -138,7 +141,8 @@ void ApplicationsListModel::refresh()
         "       a.created_at, a.updated_at, "
         "       j.title, j.payment, j.payment_type, j.employer_id, "
         "       eu.full_name AS employer_name, wu.full_name AS worker_name, "
-        "       COALESCE(wp.private_profile, 0) AS worker_private "
+        "       COALESCE(wp.private_profile, 0) AS worker_private, "
+        "       (j.description LIKE '(Demo)%') AS is_demo "
         "FROM applications a "
         "JOIN jobs j ON j.id = a.job_id "
         "JOIN users wu ON wu.id = a.worker_id "
@@ -205,6 +209,7 @@ void ApplicationsListModel::refresh()
         // Employers see only first name + initial of workers with a private profile.
         if (m_mode != Mine && q.value(13).toInt() != 0)
             a.workerName = SafetyService::maskedName(a.workerName);
+        a.isDemo       = q.value(14).toInt() != 0;
         m_rows.push_back(std::move(a));
     }
 
