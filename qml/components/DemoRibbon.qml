@@ -13,7 +13,7 @@ Rectangle {
         id: label
         anchors.centerIn: parent
         text: "DEMO"
-        color: Theme.background
+        color: "#0B0F1C"   // dark text on the warning fill in both themes
         font.pixelSize: Theme.fontXS
         font.bold: true
         font.letterSpacing: 1
