@@ -27,6 +27,10 @@ RowLayout {
         target: App.reviews
         function onChanged() { root._reviewTick++; }
     }
+    Connections {
+        target: App
+        function onDataRefreshed() { root._reviewTick++; }
+    }
     // The tick must be part of the expression for the binding to track it.
     readonly property bool _canReview: root._reviewTick >= 0 && root.status === "completed"
                                        && App.reviews.canReview(root.workerId, root.jobId)

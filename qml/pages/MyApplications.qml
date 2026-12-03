@@ -25,6 +25,10 @@ Item {
         target: App.reviews
         function onChanged() { root._reviewTick++; }
     }
+    Connections {
+        target: App
+        function onDataRefreshed() { root._reviewTick++; }
+    }
     function canReview(targetUserId, jobId) {
         root._reviewTick;
         return App.reviews.canReview(targetUserId, jobId);

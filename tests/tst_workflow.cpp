@@ -931,6 +931,15 @@ private slots:
         app->jobs()->deleteJob(real);
     }
 
+    void refreshAllAnnouncesNewData()
+    {
+        // A sync refreshes the models without the per-service signals; pages
+        // recompute dashboard values (upcoming jobs, earnings) on this one.
+        QSignalSpy refreshed(app, &AppContext::dataRefreshed);
+        app->refreshAll();
+        QCOMPARE(refreshed.count(), 1);
+    }
+
     void categoryRename()
     {
         bool found = false;

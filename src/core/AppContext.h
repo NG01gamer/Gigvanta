@@ -106,6 +106,12 @@ public:
     ConversationsListModel*   conversations() const { return m_conversations; }
     NotificationsListModel*   notificationsModel() const { return m_notifications_model; }
 
+signals:
+    // Every model was refreshed (sign-in, database switch, or a sync that
+    // pulled other people's changes). Values QML computes from service calls
+    // re-run on this, since a sync doesn't emit the per-service signals.
+    void dataRefreshed();
+
 private:
     // Private so QML must use create() and share the single instance with C++.
     explicit AppContext(QObject* parent = nullptr);

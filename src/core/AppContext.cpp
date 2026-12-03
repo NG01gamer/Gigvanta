@@ -169,6 +169,7 @@ void AppContext::refreshAll()
     m_feed->refresh();
     emit m_messaging->unreadCountChanged();
     emit m_notifications->unreadCountChanged();
+    emit dataRefreshed();
 }
 
 void AppContext::switchDatabase(const QString& fileName, bool online)

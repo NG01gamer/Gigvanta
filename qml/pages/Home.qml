@@ -93,6 +93,11 @@ Item {
         target: App.reviews
         function onChanged() { root._reviewsTick += 1 }
     }
+    // A sync brings in other people's changes without the signals above.
+    Connections {
+        target: App
+        function onDataRefreshed() { root._applicationsTick += 1; root._jobsTick += 1; root._reviewsTick += 1; }
+    }
 
     // Same apply flow as Find Work and Job details, without leaving Home.
     MwDialog {

@@ -37,6 +37,11 @@ Item {
         target: App.applications
         function onApplicationsChanged() { root._appsTick++; }
     }
+    // A sync brings in other people's changes without the signals above.
+    Connections {
+        target: App
+        function onDataRefreshed() { root._jobsTick++; root._appsTick++; root._reviewTick++; }
+    }
 
     // One pass over the posted jobs, split by status. The groups below show
     // these arrays directly instead of filtering every job in every group.
