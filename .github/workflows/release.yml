@@ -26,12 +26,12 @@ permissions:
 
 env:
   QT_VERSION: '6.8.3'
-  # Online accounts, shared links and the community feed. Set these as repository
-  # variables (Settings -> Secrets and variables -> Actions -> Variables); the anon
-  # key is public by design (row-level security protects the data). Left empty, the
-  # apps build in offline demo mode. Not named MW_* so tests never pick them up.
-  ONLINE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-  ONLINE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+  # Online accounts, shared links and the community feed. Defaults to the project's
+  # Supabase instance; repository variables SUPABASE_URL / SUPABASE_ANON_KEY override
+  # it. The anon key is public by design (row-level security protects the data).
+  # Not named MW_* so tests never pick them up.
+  ONLINE_SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://sdgsjpczhbdfxgtkvayw.supabase.co' }}
+  ONLINE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNkZ3NqcGN6aGJkZnhndGt2YXl3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzMDEyOTIsImV4cCI6MjExMTg3NzI5Mn0.95PLEi3x6g15vVA1HQvc32IP4zia-ag_36WcR21hbNo' }}
   ONLINE_WEBSITE_URL: ${{ vars.WEBSITE_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
 
 jobs:

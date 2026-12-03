@@ -35,8 +35,8 @@ jobs:
       # builds use (empty = the site works as a plain download page).
       - name: Point the site at the online service
         env:
-          SB_URL: ${{ vars.SUPABASE_URL }}
-          SB_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          SB_URL: ${{ vars.SUPABASE_URL || 'https://sdgsjpczhbdfxgtkvayw.supabase.co' }}
+          SB_KEY: ${{ vars.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNkZ3NqcGN6aGJkZnhndGt2YXl3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzMDEyOTIsImV4cCI6MjExMTg3NzI5Mn0.95PLEi3x6g15vVA1HQvc32IP4zia-ag_36WcR21hbNo' }}
         run: |
           python3 - <<'PY'
           import html, os
