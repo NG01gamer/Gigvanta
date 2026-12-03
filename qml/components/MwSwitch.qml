@@ -33,6 +33,7 @@ Switch {
     }
 
     contentItem: Text {
+        textFormat: Text.PlainText
         text: control.text
         font.pixelSize: Theme.fontMD
         color: Theme.text

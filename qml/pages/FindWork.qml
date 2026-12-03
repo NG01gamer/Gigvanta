@@ -65,6 +65,7 @@ Item {
                 spacing: Theme.spacingMD
 
                 Text {
+                    textFormat: Text.PlainText
                     id: summary
                     Layout.fillWidth: true
                     text: {

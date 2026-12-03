@@ -32,6 +32,7 @@ Item {
     }
 
     Text {
+        textFormat: Text.PlainText
         anchors.centerIn: parent
         text: root.glyph
         color: root.glyphColor
@@ -52,6 +53,7 @@ Item {
         anchors.topMargin: -Theme.spacingXS
 
         Text {
+            textFormat: Text.PlainText
             id: badgeText
             anchors.centerIn: parent
             text: root.badgeCount > 9 ? "9+" : String(root.badgeCount)

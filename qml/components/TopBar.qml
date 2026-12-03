@@ -35,6 +35,7 @@ Rectangle {
         spacing: Theme.spacingLG
 
         Text {
+            textFormat: Text.PlainText
             text: root.pageTitle
             color: Theme.text
             font.family: Qt.application.font.family
@@ -65,6 +66,7 @@ Rectangle {
                 spacing: Theme.spacingSM
 
                 Text {
+                    textFormat: Text.PlainText
                     text: "⌕"
                     color: Theme.textMuted
                     font.family: Qt.application.font.family
@@ -97,6 +99,7 @@ Rectangle {
             Behavior on color { ColorAnimation { duration: 150 } }
 
             Text {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 text: "◎"
                 color: Theme.text
@@ -119,6 +122,7 @@ Rectangle {
                 border.color: Theme.surface
 
                 Text {
+                    textFormat: Text.PlainText
                     id: badgeLabel
                     anchors.centerIn: parent
                     text: root.unreadNotifications > 9 ? "9+" : root.unreadNotifications
@@ -178,6 +182,7 @@ Rectangle {
                     spacing: 2
 
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.leftMargin: Theme.spacingSM
                         Layout.topMargin: Theme.spacingXS
@@ -189,6 +194,7 @@ Rectangle {
                         elide: Text.ElideRight
                     }
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.leftMargin: Theme.spacingSM
                         Layout.bottomMargin: Theme.spacingXS
@@ -213,6 +219,7 @@ Rectangle {
                         color: profileHover.hovered ? Theme.surfaceAlt : "transparent"
                         Behavior on color { ColorAnimation { duration: 150 } }
                         Text {
+                            textFormat: Text.PlainText
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left
                             anchors.leftMargin: Theme.spacingSM
@@ -233,6 +240,7 @@ Rectangle {
                         color: settingsHover.hovered ? Theme.surfaceAlt : "transparent"
                         Behavior on color { ColorAnimation { duration: 150 } }
                         Text {
+                            textFormat: Text.PlainText
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left
                             anchors.leftMargin: Theme.spacingSM
@@ -260,6 +268,7 @@ Rectangle {
                             anchors.leftMargin: Theme.spacingSM
                             anchors.rightMargin: Theme.spacingSM
                             Text {
+                                textFormat: Text.PlainText
                                 text: "Switch demo account"
                                 color: Theme.text
                                 font.family: Qt.application.font.family
@@ -267,6 +276,7 @@ Rectangle {
                                 Layout.fillWidth: true
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 text: demoHeader.expanded ? "▾" : "▸"
                                 color: Theme.textMuted
                                 font.family: Qt.application.font.family
@@ -299,6 +309,7 @@ Rectangle {
                                 color: demoRowHover.hovered ? Theme.surfaceAlt : "transparent"
                                 Behavior on color { ColorAnimation { duration: 150 } }
                                 Text {
+                                    textFormat: Text.PlainText
                                     anchors.verticalCenter: parent.verticalCenter
                                     anchors.left: parent.left
                                     anchors.leftMargin: Theme.spacingSM
@@ -332,6 +343,7 @@ Rectangle {
                         color: logoutHover.hovered ? Theme.surfaceAlt : "transparent"
                         Behavior on color { ColorAnimation { duration: 150 } }
                         Text {
+                            textFormat: Text.PlainText
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left
                             anchors.leftMargin: Theme.spacingSM

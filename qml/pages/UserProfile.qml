@@ -75,6 +75,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: Theme.spacingXS
                         Text {
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true
                             text: root.profile.name || ""
                             color: Theme.text
@@ -89,6 +90,7 @@ Item {
                                 color: root.profile.role === "employer" ? Theme.warning : Theme.accent
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 text: "Member since " + (root.profile.memberSince || "")
                                       + (root.profile.location ? " · " + root.profile.location : "")
                                 color: Theme.textMuted
@@ -96,6 +98,7 @@ Item {
                             }
                         }
                         Text {
+                            textFormat: Text.PlainText
                             text: root.profile.reviewCount > 0
                                   ? "★ " + Number(root.profile.rating).toFixed(1) + "  ·  " + root.profile.reviewCount
                                     + (root.profile.reviewCount === 1 ? " review" : " reviews")
@@ -156,7 +159,7 @@ Item {
                 ColumnLayout {
                     width: parent.width
                     spacing: Theme.spacingMD
-                    Text { text: "About"; color: Theme.text; font.pixelSize: Theme.fontLG; font.bold: true }
+                    Text { textFormat: Text.PlainText; text: "About"; color: Theme.text; font.pixelSize: Theme.fontLG; font.bold: true }
                     Text {
                         Layout.fillWidth: true
                         text: root.profile.bio || "No bio yet."
@@ -166,7 +169,7 @@ Item {
                         wrapMode: Text.WordWrap
                         textFormat: Text.PlainText
                     }
-                    Text { text: "Skills"; color: Theme.text; font.pixelSize: Theme.fontMD; font.bold: true; visible: !!root.profile.skills }
+                    Text { textFormat: Text.PlainText; text: "Skills"; color: Theme.text; font.pixelSize: Theme.fontMD; font.bold: true; visible: !!root.profile.skills }
                     Flow {
                         Layout.fillWidth: true
                         spacing: Theme.spacingSM
@@ -213,6 +216,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 2
                             Text {
+                                textFormat: Text.PlainText
                                 text: "★".repeat(model.rating) + "☆".repeat(5 - model.rating) + "   " + model.reviewerName
                                       + " · " + model.createdAtDisplay
                                 color: Theme.text
@@ -228,7 +232,7 @@ Item {
                             }
                         }
                     }
-                    Text { visible: reviews.count === 0; text: "No reviews yet."; color: Theme.textMuted; font.pixelSize: Theme.fontSM }
+                    Text { textFormat: Text.PlainText; visible: reviews.count === 0; text: "No reviews yet."; color: Theme.textMuted; font.pixelSize: Theme.fontSM }
                 }
             }
 

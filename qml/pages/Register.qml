@@ -86,6 +86,7 @@ Item {
                 spacing: Theme.spacingMD
                 Logo { size: 36; Layout.preferredWidth: 36; Layout.preferredHeight: 36 }
                 Text {
+                    textFormat: Text.PlainText
                     text: "Create your account"
                     color: Theme.text
                     font.pixelSize: Theme.fontXL
@@ -97,6 +98,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: Theme.spacingSM
                 Text {
+                    textFormat: Text.PlainText
                     text: "I want to"
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontSM
@@ -149,6 +151,7 @@ Item {
             }
 
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 visible: root.role === "worker"
                 text: "Workers must be at least " + root.minAge + ". We count your age as of 1 January and show only jobs you're allowed to do."
@@ -158,6 +161,7 @@ Item {
             }
 
             Text {
+                textFormat: Text.PlainText
                 id: formError
                 Layout.fillWidth: true
                 visible: text.length > 0
@@ -179,11 +183,13 @@ Item {
                 spacing: Theme.spacingXS
 
                 Text {
+                    textFormat: Text.PlainText
                     text: "Already have an account?"
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontSM
                 }
                 Text {
+                    textFormat: Text.PlainText
                     text: "Sign in"
                     color: Theme.accent
                     font.pixelSize: Theme.fontSM

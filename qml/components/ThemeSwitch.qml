@@ -29,6 +29,7 @@ Item {
 
     // Sun on the left, moon on the right — muted when the knob is not over them
     Text {
+        textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
         x: 6
         text: "☀"
@@ -38,6 +39,7 @@ Item {
         Behavior on color { ColorAnimation { duration: 150 } }
     }
     Text {
+        textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
         x: parent.width - width - 6
         text: "☾"
@@ -60,6 +62,7 @@ Item {
         antialiasing: true
 
         Text {
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             text: root.dark ? "☾" : "☀"
             font.family: Qt.application.font.family

@@ -20,6 +20,10 @@ foreach(tst_file IN LISTS MW_TEST_SOURCES)
         target_sources(${tst_name} PRIVATE
             ${CMAKE_SOURCE_DIR}/src/utils/PasswordHasher.cpp
         )
+    elseif(tst_name STREQUAL "tst_local_network")
+        find_package(Qt6 REQUIRED COMPONENTS Quick)
+        target_sources(${tst_name} PRIVATE ${CMAKE_SOURCE_DIR}/src/utils/LocalOnlyNetwork.cpp)
+        target_link_libraries(${tst_name} PRIVATE Qt6::Quick)
     elseif(tst_name STREQUAL "tst_updater")
         target_sources(${tst_name} PRIVATE
             ${CMAKE_SOURCE_DIR}/launcher/Updater.cpp

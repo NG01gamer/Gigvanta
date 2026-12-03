@@ -26,6 +26,7 @@ Item {
         spacing: Theme.spacingXS
 
         Text {
+            textFormat: Text.PlainText
             visible: root.labelText.length > 0
             text: root.labelText
             color: Theme.textMuted
@@ -77,6 +78,7 @@ Item {
         }
 
         Text {
+            textFormat: Text.PlainText
             visible: root.errorText.length > 0
             text: root.errorText
             color: Theme.danger

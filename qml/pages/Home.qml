@@ -124,6 +124,7 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: "Hi, " + root.userName + " 👋"
                         color: Theme.text
@@ -134,6 +135,7 @@ Item {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: root.isWorker
                               ? "Small jobs. Big opportunities. Discover work that fits your schedule."
@@ -252,6 +254,7 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: "Popular categories"
                         color: Theme.text
@@ -315,6 +318,7 @@ Item {
                     RowLayout {
                         Layout.fillWidth: true
                         Text {
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true
                             text: root.isWorker ? "Recommended for you" : "Latest applications"
                             color: Theme.text
@@ -399,6 +403,7 @@ Item {
                                         Layout.fillWidth: true
                                         spacing: Theme.spacingXS
                                         Text {
+                                            textFormat: Text.PlainText
                                             Layout.fillWidth: true
                                             text: workerName + " · " + jobTitle
                                             color: Theme.text
@@ -408,6 +413,7 @@ Item {
                                             elide: Text.ElideRight
                                         }
                                         Text {
+                                            textFormat: Text.PlainText
                                             Layout.fillWidth: true
                                             text: coverMessage
                                             color: Theme.textMuted
@@ -467,6 +473,7 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: root.isWorker ? "Applications per day" : "Received per day"
                         color: Theme.text
@@ -476,6 +483,7 @@ Item {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: "Last 7 days"
                         color: Theme.textMuted

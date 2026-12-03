@@ -77,6 +77,7 @@ Item {
                                 spacing: 2
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: model.otherUserName
                                     font.pixelSize: Theme.fontMD
                                     font.bold: true
@@ -86,6 +87,7 @@ Item {
                                 }
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: {
                                         var m = model.lastMessage || "";
                                         return m.length > 32 ? m.substring(0, 32) + "…" : m;
@@ -111,6 +113,7 @@ Item {
                                 Item { Layout.fillHeight: true }
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: model.lastMessageDisplay || ""
                                     font.pixelSize: Theme.fontXS
                                     color: Theme.textMuted
@@ -175,6 +178,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: 2
                         Text {
+                            textFormat: Text.PlainText
                             text: root.activeOtherName
                             font.pixelSize: Theme.fontLG
                             font.bold: true
@@ -189,6 +193,7 @@ Item {
                             }
                         }
                         Text {
+                            textFormat: Text.PlainText
                             visible: text.length > 0
                             text: root.activeConv && root.activeConv.jobTitle ? "Re: " + root.activeConv.jobTitle : ""
                             font.pixelSize: Theme.fontSM
@@ -239,6 +244,7 @@ Item {
                             color: model.mine ? Theme.accent : Theme.surfaceAlt
 
                             Text {
+                                textFormat: Text.PlainText
                                 id: bubbleText
                                 anchors.fill: parent
                                 anchors.margins: Theme.spacingMD
@@ -250,6 +256,7 @@ Item {
                         }
 
                         Text {
+                            textFormat: Text.PlainText
                             id: stamp
                             anchors.top: bubble.bottom
                             anchors.topMargin: 2

@@ -38,6 +38,7 @@ Item {
         spacing: Theme.spacingSM
 
         Text {
+            textFormat: Text.PlainText
             visible: root.iconText.length > 0
             text: root.iconText
             color: Theme.text
@@ -47,6 +48,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
         }
         Text {
+            textFormat: Text.PlainText
             text: root.text
             color: Theme.text
             font.pixelSize: Theme.fontMD

@@ -48,6 +48,7 @@ Card {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
                         Text {
+                            textFormat: Text.PlainText
                             text: root.authorName
                             color: Theme.text
                             font.pixelSize: Theme.fontMD
@@ -55,6 +56,7 @@ Card {
                             font.underline: authorArea.containsMouse
                         }
                         Text {
+                            textFormat: Text.PlainText
                             text: (root.authorRole === "employer" ? "Employer" : "Worker") + " · " + root.createdAtDisplay
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontXS
@@ -99,6 +101,7 @@ Card {
                                 radius: Theme.radiusSM
                                 color: itemArea.containsMouse ? Theme.surfaceAlt : "transparent"
                                 Text {
+                                    textFormat: Text.PlainText
                                     anchors.verticalCenter: parent.verticalCenter
                                     x: Theme.spacingMD
                                     text: modelData.label
@@ -171,6 +174,7 @@ Card {
                             Layout.fillWidth: true
                             spacing: 2
                             Text {
+                                textFormat: Text.PlainText
                                 text: model.authorName + "  ·  " + model.createdAtDisplay
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
@@ -190,6 +194,7 @@ Card {
                             }
                         }
                         Text {
+                            textFormat: Text.PlainText
                             Layout.alignment: Qt.AlignTop
                             text: model.mine ? "Delete" : "Report"
                             color: Theme.textMuted
@@ -205,6 +210,7 @@ Card {
                 }
 
                 Text {
+                    textFormat: Text.PlainText
                     visible: comments.count === 0
                     text: "No comments yet. Start the conversation."
                     color: Theme.textMuted

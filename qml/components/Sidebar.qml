@@ -69,6 +69,7 @@ Rectangle {
                     Layout.preferredHeight: 32
                 }
                 Text {
+                    textFormat: Text.PlainText
                     text: "MicroWork"
                     color: Theme.text
                     font.family: Qt.application.font.family
@@ -140,6 +141,7 @@ Rectangle {
                             spacing: Theme.spacingMD
 
                             Text {
+                                textFormat: Text.PlainText
                                 text: row.modelData.glyph
                                 color: row.active ? Theme.accent : Theme.text
                                 font.family: Qt.application.font.family
@@ -150,6 +152,7 @@ Rectangle {
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 text: row.modelData.label
                                 color: row.active ? Theme.accent : Theme.text
                                 font.family: Qt.application.font.family
@@ -171,6 +174,7 @@ Rectangle {
                                 color: Theme.danger
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     id: badgeText
                                     anchors.centerIn: parent
                                     text: row.badgeValue > 9 ? "9+" : row.badgeValue
@@ -230,6 +234,7 @@ Rectangle {
                 Behavior on color { ColorAnimation { duration: 150 } }
 
                 Text {
+                    textFormat: Text.PlainText
                     anchors.centerIn: parent
                     text: root.collapsed ? "❯" : "❮"
                     color: Theme.textMuted

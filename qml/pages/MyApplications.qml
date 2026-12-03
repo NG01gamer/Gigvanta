@@ -122,6 +122,7 @@ Item {
                                 spacing: Theme.spacingXS
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: appCard.jobTitle
                                     color: Theme.text
                                     font.pixelSize: Theme.fontLG
@@ -131,6 +132,7 @@ Item {
                                 }
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: appCard.employerName
                                     color: Theme.textMuted
                                     font.pixelSize: Theme.fontSM
@@ -145,12 +147,14 @@ Item {
                                     }
 
                                     Text {
+                                        textFormat: Text.PlainText
                                         text: appCard.paymentDisplay
                                         color: Theme.text
                                         font.pixelSize: Theme.fontSM
                                     }
 
                                     Text {
+                                        textFormat: Text.PlainText
                                         text: "· " + appCard.createdAtDisplay
                                         color: Theme.textMuted
                                         font.pixelSize: Theme.fontXS
@@ -197,6 +201,7 @@ Item {
                                 Layout.fillWidth: true
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: "Rate your experience"
                                     color: Theme.text
                                     font.pixelSize: Theme.fontMD
@@ -208,6 +213,7 @@ Item {
                                     Repeater {
                                         model: 5
                                         delegate: Text {
+                                            textFormat: Text.PlainText
                                             required property int index
                                             text: (index < reviewDialog._rating) ? "★" : "☆"
                                             color: Theme.warning

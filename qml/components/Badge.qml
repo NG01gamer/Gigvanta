@@ -23,6 +23,7 @@ Rectangle {
         spacing: Theme.spacingXS
 
         Text {
+            textFormat: Text.PlainText
             text: root.text
             color: root.textColor
             font.pixelSize: Theme.fontXS

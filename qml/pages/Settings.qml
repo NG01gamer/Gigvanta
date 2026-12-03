@@ -39,12 +39,14 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         text: App.online.active ? "Online account" : "Demo mode"
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
                         font.bold: true
                     }
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         color: Theme.textMuted
@@ -81,6 +83,7 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "Appearance"
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
@@ -97,12 +100,14 @@ Item {
                             spacing: 2
 
                             Text {
+                                textFormat: Text.PlainText
                                 text: "Dark mode"
                                 color: Theme.text
                                 font.pixelSize: Theme.fontMD
                                 font.family: Qt.application.font.family
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 text: "Switch between the midnight-navy and bright palettes."
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
@@ -128,6 +133,7 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "Safety"
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
@@ -145,12 +151,14 @@ Item {
                             Layout.fillWidth: true
                             spacing: 2
                             Text {
+                                textFormat: Text.PlainText
                                 text: "Private profile"
                                 color: Theme.text
                                 font.pixelSize: Theme.fontMD
                                 font.family: Qt.application.font.family
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 text: "Employers see only your first name and initial, for example Eva N."
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
@@ -178,12 +186,14 @@ Item {
                             Layout.fillWidth: true
                             spacing: 2
                             Text {
+                                textFormat: Text.PlainText
                                 text: "Minimum age to join as a worker"
                                 color: Theme.text
                                 font.pixelSize: Theme.fontMD
                                 font.family: Qt.application.font.family
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 text: "New worker accounts younger than this can't be created. Workers only see jobs they are old enough for."
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
@@ -218,12 +228,14 @@ Item {
                         spacing: Theme.spacingSM
 
                         Text {
+                            textFormat: Text.PlainText
                             text: "Hidden categories"
                             color: Theme.text
                             font.pixelSize: Theme.fontMD
                             font.family: Qt.application.font.family
                         }
                         Text {
+                            textFormat: Text.PlainText
                             text: "Jobs in the selected categories won't appear in Find work or your recommendations."
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontXS
@@ -259,6 +271,7 @@ Item {
                                     }
 
                                     Text {
+                                        textFormat: Text.PlainText
                                         id: label
                                         anchors.centerIn: parent
                                         text: (model.icon ? model.icon + "  " : "") + model.name
@@ -293,12 +306,14 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "Blocked users"
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
                         font.bold: true
                     }
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: blockedRepeater.count === 0
                               ? "You haven't blocked anyone. You can block someone from a job page or a conversation."
@@ -317,6 +332,7 @@ Item {
                             spacing: Theme.spacingMD
                             Avatar { name: modelData.name; size: 32 }
                             Text {
+                                textFormat: Text.PlainText
                                 Layout.fillWidth: true
                                 text: modelData.name
                                 color: Theme.text
@@ -341,6 +357,7 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "Data"
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
@@ -349,6 +366,7 @@ Item {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "Reset your in-app preferences or sign out of this demo account."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontSM
@@ -390,6 +408,7 @@ Item {
                     spacing: Theme.spacingXS
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "About"
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
@@ -398,6 +417,7 @@ Item {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "MicroWork " + Qt.application.version + " — all jobs and earnings shown are demonstration data."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontXS

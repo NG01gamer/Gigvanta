@@ -24,6 +24,7 @@ Item {
         spacing: Theme.spacingXS
 
         Text {
+            textFormat: Text.PlainText
             visible: root.labelText.length > 0
             text: root.labelText
             color: Theme.textMuted
@@ -42,6 +43,7 @@ Item {
             onActivated: (idx) => root.activated(idx)
 
             contentItem: Text {
+                textFormat: Text.PlainText
                 leftPadding: Theme.spacingMD
                 rightPadding: cb.indicator.width + Theme.spacingSM
                 text: cb.displayText
@@ -63,6 +65,7 @@ Item {
             }
 
             indicator: Text {
+                textFormat: Text.PlainText
                 x: cb.width - width - Theme.spacingMD
                 y: (cb.height - height) / 2
                 text: "▾"
@@ -98,6 +101,7 @@ Item {
                 height: 36
 
                 contentItem: Text {
+                    textFormat: Text.PlainText
                     text: cb.textRole
                           ? (Array.isArray(cb.model) ? modelData[cb.textRole] : model[cb.textRole])
                           : (Array.isArray(cb.model) ? modelData : (model.modelData !== undefined ? model.modelData : model))

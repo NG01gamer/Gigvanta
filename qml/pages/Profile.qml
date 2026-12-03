@@ -72,6 +72,7 @@ Item {
                         spacing: Theme.spacingXS
 
                         Text {
+                            textFormat: Text.PlainText
                             text: App.session.currentUserName || "Guest"
                             color: Theme.text
                             font.pixelSize: Theme.fontXXL
@@ -90,6 +91,7 @@ Item {
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 text: root.profile.memberSince ? "Member since " + root.profile.memberSince : "Member of MicroWork"
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontSM
@@ -98,6 +100,7 @@ Item {
                         }
 
                         Text {
+                            textFormat: Text.PlainText
                             text: App.session.currentUserEmail
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM
@@ -144,6 +147,7 @@ Item {
                 Item { Layout.fillWidth: true }
 
                 Text {
+                    textFormat: Text.PlainText
                     text: {
                         if (root.activeTab === 0) return "Profile overview"
                         if (root.activeTab === 1) return "Reviews received"
@@ -165,6 +169,7 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "About"
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
@@ -173,6 +178,7 @@ Item {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         text: root.bio.length > 0 ? root.bio
                               : (root.isEmployer ? "Add a short description so workers know who you are."
                                                  : "Add a short bio so employers know what you're good at.")
@@ -185,6 +191,7 @@ Item {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "Skills"
                         color: Theme.text
                         font.pixelSize: Theme.fontMD
@@ -213,12 +220,14 @@ Item {
                         ColumnLayout {
                             spacing: Theme.spacingXS
                             Text {
+                                textFormat: Text.PlainText
                                 text: "Location"
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
                                 font.family: Qt.application.font.family
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 text: root.location || "Not set"
                                 color: Theme.text
                                 font.pixelSize: Theme.fontMD
@@ -229,12 +238,14 @@ Item {
                         ColumnLayout {
                             spacing: Theme.spacingXS
                             Text {
+                                textFormat: Text.PlainText
                                 text: "Phone"
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
                                 font.family: Qt.application.font.family
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 text: root.phone || "Not set"
                                 color: Theme.text
                                 font.pixelSize: Theme.fontMD
@@ -245,12 +256,14 @@ Item {
                         ColumnLayout {
                             spacing: Theme.spacingXS
                             Text {
+                                textFormat: Text.PlainText
                                 text: "Average rating"
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontXS
                                 font.family: Qt.application.font.family
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 text: {
                                     var avg = root._avg();
                                     var count = aggregateCounter.count;
@@ -291,6 +304,7 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "Reviews received"
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
@@ -350,6 +364,7 @@ Item {
                                     RowLayout {
                                         spacing: Theme.spacingSM
                                         Text {
+                                            textFormat: Text.PlainText
                                             text: model.reviewerName || "Anonymous"
                                             color: Theme.text
                                             font.pixelSize: Theme.fontMD
@@ -357,6 +372,7 @@ Item {
                                             font.family: Qt.application.font.family
                                         }
                                         Text {
+                                            textFormat: Text.PlainText
                                             text: "★ " + (model.rating || 0)
                                             color: Theme.warning
                                             font.pixelSize: Theme.fontSM
@@ -364,6 +380,7 @@ Item {
                                         }
                                         Item { Layout.fillWidth: true }
                                         Text {
+                                            textFormat: Text.PlainText
                                             text: model.createdAtDisplay || ""
                                             color: Theme.textMuted
                                             font.pixelSize: Theme.fontXS
@@ -372,6 +389,7 @@ Item {
                                     }
 
                                     Text {
+                                        textFormat: Text.PlainText
                                         text: model.comment || ""
                                         color: Theme.textMuted
                                         font.pixelSize: Theme.fontSM
@@ -381,6 +399,7 @@ Item {
                                     }
 
                                     Text {
+                                        textFormat: Text.PlainText
                                         visible: (model.jobTitle || "").length > 0
                                         text: "Job: " + (model.jobTitle || "")
                                         color: Theme.textMuted
@@ -405,6 +424,7 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "Jobs you have posted"
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
@@ -448,6 +468,7 @@ Item {
                                     Layout.fillWidth: true
                                     spacing: 2
                                     Text {
+                                        textFormat: Text.PlainText
                                         text: model.title || ""
                                         color: Theme.text
                                         font.pixelSize: Theme.fontMD
@@ -457,6 +478,7 @@ Item {
                                         Layout.fillWidth: true
                                     }
                                     Text {
+                                        textFormat: Text.PlainText
                                         text: (model.category || "") + " · " + (model.location || "")
                                         color: Theme.textMuted
                                         font.pixelSize: Theme.fontXS
@@ -470,6 +492,7 @@ Item {
                                 }
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: model.createdAtDisplay || ""
                                     color: Theme.textMuted
                                     font.pixelSize: Theme.fontXS

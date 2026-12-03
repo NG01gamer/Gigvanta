@@ -41,6 +41,7 @@ Item {
                 readonly property real _avail: height - Theme.spacingLG
 
                 Text {
+                    textFormat: Text.PlainText
                     id: tooltip
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: bar.top
@@ -90,6 +91,7 @@ Item {
                 height: label.implicitHeight
 
                 Text {
+                    textFormat: Text.PlainText
                     id: label
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: root.labels[index] !== undefined ? root.labels[index] : ""

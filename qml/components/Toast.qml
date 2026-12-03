@@ -82,6 +82,7 @@ Item {
                     spacing: Theme.spacingSM
 
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: toastRow.rowMessage
                         color: Theme.text

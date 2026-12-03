@@ -37,6 +37,7 @@ Card {
         }
 
         Text {
+            textFormat: Text.PlainText
             text: "Category"
             color: Theme.textMuted
             font.pixelSize: Theme.fontSM
@@ -103,6 +104,7 @@ Card {
             spacing: Theme.spacingXS
 
             Text {
+                textFormat: Text.PlainText
                 text: "Min payment: " + Math.round(payment.value) + " Kč"
                 color: Theme.text
                 font.pixelSize: Theme.fontSM
@@ -128,6 +130,7 @@ Card {
             spacing: Theme.spacingSM
 
             Text {
+                textFormat: Text.PlainText
                 text: "Remote only"
                 color: Theme.text
                 font.pixelSize: Theme.fontSM

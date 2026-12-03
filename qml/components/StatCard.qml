@@ -20,6 +20,7 @@ Card {
         spacing: Theme.spacingSM
 
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.title.toUpperCase()
             color: Theme.textMuted
@@ -29,6 +30,7 @@ Card {
         }
 
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.value
             color: Theme.text
@@ -39,6 +41,7 @@ Card {
         }
 
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.sub
             visible: root.sub.length > 0

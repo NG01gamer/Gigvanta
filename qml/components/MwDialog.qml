@@ -78,6 +78,7 @@ Rectangle {
             spacing: Theme.spacingMD
 
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 visible: root.title.length > 0
                 text: root.title
@@ -89,6 +90,7 @@ Rectangle {
             }
 
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 visible: root.body.length > 0
                 text: root.body
@@ -120,6 +122,7 @@ Rectangle {
                     rightPadding: Theme.spacingLG
 
                     contentItem: Text {
+                        textFormat: Text.PlainText
                         text: cancelBtn.text
                         color: Theme.text
                         font.pixelSize: Theme.fontMD
@@ -156,6 +159,7 @@ Rectangle {
                     opacity: enabled ? 1 : 0.5
 
                     contentItem: Text {
+                        textFormat: Text.PlainText
                         text: confirmBtn.text
                         color: "white"
                         font.pixelSize: Theme.fontMD

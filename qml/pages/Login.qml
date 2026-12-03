@@ -60,6 +60,7 @@ Item {
                     Layout.preferredHeight: 44
                 }
                 Text {
+                    textFormat: Text.PlainText
                     text: "MicroWork"
                     color: Theme.text
                     font.pixelSize: Theme.fontXXL
@@ -68,6 +69,7 @@ Item {
             }
 
             Text {
+                textFormat: Text.PlainText
                 Layout.alignment: Qt.AlignHCenter
                 text: root.online ? "Sign in to see jobs and people near you" : "Welcome back"
                 color: Theme.textMuted
@@ -91,6 +93,7 @@ Item {
             }
 
             Text {
+                textFormat: Text.PlainText
                 id: formError
                 Layout.fillWidth: true
                 visible: text.length > 0
@@ -108,6 +111,7 @@ Item {
             }
 
             Text {
+                textFormat: Text.PlainText
                 Layout.alignment: Qt.AlignHCenter
                 text: root.online ? "Or explore with demo data (offline)" : "Try a demo account"
                 color: Theme.textMuted
@@ -141,11 +145,13 @@ Item {
                 spacing: Theme.spacingXS
 
                 Text {
+                    textFormat: Text.PlainText
                     text: "Don't have an account?"
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontSM
                 }
                 Text {
+                    textFormat: Text.PlainText
                     id: registerLink
                     text: "Register"
                     color: Theme.accent
@@ -161,6 +167,7 @@ Item {
             }
 
             Text {
+                textFormat: Text.PlainText
                 Layout.alignment: Qt.AlignHCenter
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter

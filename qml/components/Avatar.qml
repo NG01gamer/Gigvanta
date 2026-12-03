@@ -33,6 +33,7 @@ Item {
         antialiasing: true
 
         Text {
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             text: root._initials(root.name)
             color: "white"

@@ -22,6 +22,7 @@ Item {
         spacing: Theme.spacingMD
 
         Text {
+            textFormat: Text.PlainText
             Layout.alignment: Qt.AlignHCenter
             text: root.iconText
             color: Theme.textMuted
@@ -31,6 +32,7 @@ Item {
         }
 
         Text {
+            textFormat: Text.PlainText
             Layout.alignment: Qt.AlignHCenter
             Layout.fillWidth: true
             visible: root.title.length > 0
@@ -44,6 +46,7 @@ Item {
         }
 
         Text {
+            textFormat: Text.PlainText
             Layout.alignment: Qt.AlignHCenter
             Layout.fillWidth: true
             visible: root.body.length > 0
@@ -65,6 +68,7 @@ Item {
             rightPadding: Theme.spacingLG
 
             contentItem: Text {
+                textFormat: Text.PlainText
                 text: parent.text
                 color: "white"
                 font.pixelSize: Theme.fontMD

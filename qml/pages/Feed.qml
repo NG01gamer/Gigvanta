@@ -42,6 +42,7 @@ Item {
                         spacing: Theme.spacingMD
                         Avatar { name: App.session.currentUserName; size: 36 }
                         Text {
+                            textFormat: Text.PlainText
                             text: "Share with the MicroWork community"
                             color: Theme.text
                             font.pixelSize: Theme.fontLG
@@ -58,6 +59,7 @@ Item {
                     RowLayout {
                         Layout.fillWidth: true
                         Text {
+                            textFormat: Text.PlainText
                             readonly property int remaining: 1000 - composer.text.length
                             text: remaining >= 0 ? remaining + " characters left" : (-remaining) + " characters too many"
                             color: remaining >= 0 ? Theme.textMuted : Theme.danger

@@ -28,6 +28,7 @@ Rectangle {
         spacing: Theme.spacingXS
 
         Text {
+            textFormat: Text.PlainText
             text: root.text
             color: root.selected ? Theme.accent : Theme.textMuted
             font.bold: root.selected

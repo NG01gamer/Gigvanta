@@ -18,6 +18,7 @@ Item {
 
 
         Text {
+            textFormat: Text.PlainText
             text: App.savedJobs.count + " saved opportunit" + (App.savedJobs.count === 1 ? "y" : "ies")
             font.pixelSize: Theme.fontSM
             color: Theme.textMuted

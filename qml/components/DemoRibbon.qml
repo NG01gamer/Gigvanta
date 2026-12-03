@@ -9,6 +9,7 @@ Rectangle {
     color: Theme.warning
 
     Text {
+        textFormat: Text.PlainText
         id: label
         anchors.centerIn: parent
         text: "DEMO"

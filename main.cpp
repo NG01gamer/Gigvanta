@@ -22,6 +22,7 @@
 
 #include "core/AppContext.h"
 #include "db/Database.h"
+#include "utils/LocalOnlyNetwork.h"
 
 namespace {
 
@@ -182,6 +183,7 @@ int main(int argc, char* argv[])
     }
 
     QQmlApplicationEngine engine;
+    mw::installLocalOnlyNetwork(engine);   // other people's text can never make us contact a server
     engine.addImportPath(QStringLiteral("qrc:/qt/qml"));   // Qt 6.5+ module layout
     engine.addImportPath(QStringLiteral("qrc:/"));         // Qt 6.4 module layout
 

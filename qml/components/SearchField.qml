@@ -31,6 +31,7 @@ Item {
             spacing: Theme.spacingSM
 
             Text {
+                textFormat: Text.PlainText
                 text: "⌕"
                 color: Theme.textMuted
                 font.pixelSize: Theme.fontLG

@@ -87,6 +87,7 @@ Item {
             spacing: Theme.spacingLG
 
             Text {
+                textFormat: Text.PlainText
                 text: "Post a new job"
                 color: Theme.text
                 font.pixelSize: Theme.fontXXL
@@ -141,6 +142,7 @@ Item {
                         spacing: Theme.spacingSM
 
                         Text {
+                            textFormat: Text.PlainText
                             text: "Payment type"
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM

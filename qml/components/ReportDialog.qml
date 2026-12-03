@@ -67,6 +67,7 @@ MwDialog {
                 }
             }
             contentItem: Text {
+                textFormat: Text.PlainText
                 leftPadding: option.indicator.width + Theme.spacingSM
                 text: option.text
                 color: Theme.text

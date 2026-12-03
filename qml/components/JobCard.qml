@@ -72,6 +72,7 @@ Card {
         }
 
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: jobData && jobData.title ? jobData.title : ""
             color: Theme.text
@@ -82,6 +83,7 @@ Card {
         }
 
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: jobData && jobData.description ? jobData.description : ""
             color: Theme.textMuted
@@ -122,6 +124,7 @@ Card {
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     Text {
+                        textFormat: Text.PlainText
                         text: jobData && jobData.employerName ? jobData.employerName : ""
                         color: Theme.text
                         font.underline: employerArea.containsMouse
@@ -130,6 +133,7 @@ Card {
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     Text {
+                        textFormat: Text.PlainText
                         text: {
                             var r = jobData && jobData.employerRating !== undefined ? jobData.employerRating : 0;
                             return r > 0 ? " ★ " + Number(r).toFixed(1) : "No reviews yet";

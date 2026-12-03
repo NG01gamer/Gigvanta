@@ -22,6 +22,7 @@ Item {
         }
 
         Text {
+            textFormat: Text.PlainText
             id: label
             Layout.alignment: Qt.AlignHCenter
             visible: root.text.length > 0

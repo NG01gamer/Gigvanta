@@ -138,6 +138,7 @@ Item {
                         }
 
                         Text {
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true
                             text: root.job.title ? root.job.title : ""
                             font.pixelSize: Theme.fontHero
@@ -160,6 +161,7 @@ Item {
                             ColumnLayout {
                                 spacing: 2
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: root.job.employerName ? root.job.employerName : ""
                                     color: Theme.text
                                     font.pixelSize: Theme.fontMD
@@ -174,6 +176,7 @@ Item {
                                     }
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: {
                                         const r = root.job.employerRating ? Number(root.job.employerRating) : 0
                                         return r > 0 ? ("★ " + r.toFixed(1)) : "No ratings yet"
@@ -244,6 +247,7 @@ Item {
                             spacing: Theme.spacingLG
 
                             Text {
+                                textFormat: Text.PlainText
                                 text: "⚑ Report job"
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontSM
@@ -252,6 +256,7 @@ Item {
                                 TapHandler { onTapped: reportDialog.openFor("job", root.job.id, "this job") }
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 text: "Block employer"
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontSM
@@ -276,12 +281,14 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "About this job"
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
                         font.bold: true
                     }
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: root.job.description ? root.job.description : ""
                         color: Theme.text
@@ -292,23 +299,27 @@ Item {
                     RowLayout {
                         spacing: Theme.spacingLG
                         Text {
+                            textFormat: Text.PlainText
                             text: root.job.location ? ("📍 " + root.job.location) : ""
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM
                             visible: text.length > 0
                         }
                         Text {
+                            textFormat: Text.PlainText
                             text: root.job.duration ? ("⏱ " + root.job.duration) : ""
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM
                             visible: text.length > 0
                         }
                         Text {
+                            textFormat: Text.PlainText
                             text: "Age " + (root.job.minAge || 15) + "+"
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM
                         }
                         Text {
+                            textFormat: Text.PlainText
                             text: root.job.createdAtDisplay ? ("Posted " + root.job.createdAtDisplay) : ""
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM
@@ -331,6 +342,7 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "Skills"
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
@@ -360,6 +372,7 @@ Item {
                     spacing: Theme.spacingMD
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "Employer reputation"
                         color: Theme.text
                         font.pixelSize: Theme.fontLG
@@ -371,6 +384,7 @@ Item {
                         property double avg: root.job.employerId ? App.reviews.averageRating(root.job.employerId) : 0
 
                         Text {
+                            textFormat: Text.PlainText
                             text: {
                                 const avg = root.job.employerId ? App.reviews.averageRating(root.job.employerId) : 0
                                 return avg > 0 ? ("★ " + avg.toFixed(1)) : "—"
@@ -380,6 +394,7 @@ Item {
                             font.bold: true
                         }
                         Text {
+                            textFormat: Text.PlainText
                             text: {
                                 const avg = root.job.employerId ? App.reviews.averageRating(root.job.employerId) : 0
                                 return avg > 0 ? "Rated by past workers" : "No reviews yet"
