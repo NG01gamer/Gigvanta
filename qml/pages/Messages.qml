@@ -38,8 +38,9 @@ Item {
 
         // Left pane: conversations list
         Item {
-            // Narrower at small window sizes so the thread keeps its actions.
-            Layout.preferredWidth: root.width < 900 ? 260 : 320
+            // 320 as the design doc says; only very narrow pages give some
+            // of it up so the thread keeps its actions.
+            Layout.preferredWidth: root.width < 720 ? 260 : 320
             Layout.fillHeight: true
 
             ColumnLayout {
