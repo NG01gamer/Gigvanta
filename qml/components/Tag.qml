@@ -2,40 +2,50 @@ import QtQuick
 import QtQuick.Layouts
 import MicroWork
 
-Rectangle {
+// Small metadata word. Plain muted text by default; `outlined` draws a 1px
+// hairline box with a 2px radius (skills on JobDetail). `interactive` tags
+// are outlined and clickable; `selected` gives an accent border and
+// accentText.
+Item {
     id: root
 
     property string text: ""
     property bool interactive: false
     property bool selected: false
+    property bool outlined: interactive || selected
     signal clicked()
 
-    implicitWidth: row.implicitWidth + Theme.spacingSM * 2
-    implicitHeight: row.implicitHeight + Theme.spacingXS * 2
-    radius: Theme.radiusSM
-    color: selected ? Theme.accentSoft
-         : hover.hovered && interactive ? Qt.darker(Theme.surfaceAlt, 1.1) : Theme.surfaceAlt
-    border.width: selected ? 1 : 0
-    border.color: Theme.accent
+    readonly property bool _box: outlined || selected
+    implicitWidth: label.implicitWidth + (_box ? 12 : 0)
+    implicitHeight: label.implicitHeight + (_box ? 4 : 0)
 
-    Behavior on color {
-        ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+    activeFocusOnTab: interactive
+    Accessible.role: interactive ? Accessible.CheckBox : Accessible.StaticText
+    Accessible.name: text
+    Accessible.checked: selected
+    Keys.onSpacePressed: if (interactive) clicked()
+    Keys.onReturnPressed: if (interactive) clicked()
+
+    FocusRing { target: root; show: root.interactive && root.activeFocus }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: root._box
+        radius: Theme.radiusXS
+        color: hover.hovered && root.interactive ? Theme.surfaceAlt : "transparent"
+        border.width: 1
+        border.color: root.selected ? Theme.accent : (root.interactive ? Theme.borderStrong : Theme.border)
     }
 
-    Row {
-        id: row
+    Text {
+        id: label
+        textFormat: Text.PlainText
         anchors.centerIn: parent
-        spacing: Theme.spacingXS
-
-        Text {
-            textFormat: Text.PlainText
-            text: root.text
-            color: root.selected ? Theme.accent : Theme.textMuted
-            font.bold: root.selected
-            font.pixelSize: Theme.fontXS
-            font.family: Theme.fontFamily
-            verticalAlignment: Text.AlignVCenter
-        }
+        text: root.text
+        color: root.selected ? Theme.accentText : (root._box ? Theme.text : Theme.textMuted)
+        font.weight: root.selected ? Font.Medium : Font.Normal
+        font.pixelSize: Theme.fontSM
+        font.family: Theme.fontFamily
     }
 
     HoverHandler {

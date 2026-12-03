@@ -1,22 +1,30 @@
 import QtQuick
 import MicroWork
 
+// The DEMO stamp on seeded listings: letterspaced caps in Theme.demo with a
+// 1px outline of the same colour, no fill, 2px radius, 18px tall.
 Rectangle {
     id: root
-    implicitWidth: label.implicitWidth + Theme.spacingSM * 2
-    implicitHeight: label.implicitHeight + Theme.spacingXS * 2
-    radius: height / 2
-    color: Theme.warning
+    implicitWidth: label.implicitWidth + 10
+    implicitHeight: 18
+    radius: Theme.radiusXS
+    color: "transparent"
+    border.width: 1
+    border.color: Theme.demo
+
+    Accessible.role: Accessible.StaticText
+    Accessible.name: "Demo listing"
 
     Text {
         textFormat: Text.PlainText
         id: label
         anchors.centerIn: parent
+        anchors.horizontalCenterOffset: 0.6   // trailing letter spacing
         text: "DEMO"
-        color: "#0B0F1C"   // dark text on the warning fill in both themes
+        color: Theme.demo
         font.pixelSize: Theme.fontXS
-        font.bold: true
-        font.letterSpacing: 1
+        font.weight: Font.DemiBold
+        font.letterSpacing: 1.2
         font.family: Theme.fontFamily
     }
 }

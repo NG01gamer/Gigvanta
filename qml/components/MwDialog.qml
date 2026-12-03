@@ -55,14 +55,19 @@ Rectangle {
 
     Rectangle {
         id: card
-        width: 420
+        width: Math.min(440, root.width - Theme.spacingXL * 2)
         implicitHeight: col.implicitHeight + Theme.spacingXL * 2
         height: implicitHeight
         anchors.centerIn: parent
         color: Theme.surface
-        radius: Theme.radiusLG
+        radius: Theme.radiusMD
         border.width: 1
         border.color: Theme.border
+
+        Accessible.role: Accessible.Dialog
+        Accessible.name: root.title
+
+        Shadow { radius: Theme.radiusMD; spread: 12 }
 
         MouseArea {
             anchors.fill: parent
@@ -83,9 +88,10 @@ Rectangle {
                 visible: root.title.length > 0
                 text: root.title
                 color: Theme.text
-                font.pixelSize: Theme.fontLG
-                font.bold: true
-                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontXL
+                font.weight: Font.DemiBold
+                font.letterSpacing: Theme.tracking(Theme.fontXL)
+                font.family: Theme.headingFamily
                 wrapMode: Text.WordWrap
             }
 
@@ -95,8 +101,9 @@ Rectangle {
                 visible: root.body.length > 0
                 text: root.body
                 color: Theme.textMuted
-                font.pixelSize: Theme.fontSM
+                font.pixelSize: Theme.fontMD
                 font.family: Theme.fontFamily
+                lineHeight: Theme.lineHeightBody
                 wrapMode: Text.WordWrap
             }
 
@@ -109,76 +116,27 @@ Rectangle {
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: Theme.spacingSM
-                spacing: Theme.spacingSM
+                Layout.topMargin: Theme.spacingMD
+                spacing: Theme.spacingLG
 
                 Item { Layout.fillWidth: true }
 
-                Button {
+                TextButton {
                     id: cancelBtn
+                    visible: root.cancelText.length > 0
                     text: root.cancelText
-                    padding: Theme.spacingSM
-                    leftPadding: Theme.spacingLG
-                    rightPadding: Theme.spacingLG
-
-                    contentItem: Text {
-                        textFormat: Text.PlainText
-                        text: cancelBtn.text
-                        color: Theme.text
-                        font.pixelSize: Theme.fontMD
-                        font.family: Theme.fontFamily
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    background: Rectangle {
-                        radius: Theme.radiusMD
-                        color: cancelBtn.hovered ? Theme.surfaceAlt : "transparent"
-                        border.width: 1
-                        border.color: Theme.border
-                        Behavior on color {
-                            ColorAnimation { duration: Theme.animMedium; easing.type: Easing.OutCubic }
-                        }
-                    }
-
+                    muted: true
                     onClicked: {
                         root.rejected();
                         root.close();
                     }
                 }
 
-                Button {
+                PrimaryButton {
                     id: confirmBtn
                     text: root.confirmText
-                    padding: Theme.spacingSM
-                    leftPadding: Theme.spacingLG
-                    rightPadding: Theme.spacingLG
-
-                    property color baseColor: root.danger ? Theme.danger : Theme.accent
+                    destructive: root.danger
                     enabled: root.confirmEnabled
-                    opacity: enabled ? 1 : 0.5
-
-                    contentItem: Text {
-                        textFormat: Text.PlainText
-                        text: confirmBtn.text
-                        color: "white"
-                        font.pixelSize: Theme.fontMD
-                        font.bold: true
-                        font.family: Theme.fontFamily
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    background: Rectangle {
-                        radius: Theme.radiusMD
-                        color: confirmBtn.down ? Qt.darker(confirmBtn.baseColor, 1.15)
-                                               : (confirmBtn.hovered ? Qt.darker(confirmBtn.baseColor, 1.05)
-                                                                     : confirmBtn.baseColor)
-                        Behavior on color {
-                            ColorAnimation { duration: Theme.animMedium; easing.type: Easing.OutCubic }
-                        }
-                    }
-
                     onClicked: {
                         root.accepted();
                         root.close();

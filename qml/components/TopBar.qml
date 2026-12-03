@@ -15,11 +15,11 @@ Rectangle {
     signal openNotifications()
     signal navigate(string page)
 
-    implicitHeight: 60
-    height: 60
-    color: Theme.surface
+    implicitHeight: 56
+    height: 56
+    color: Theme.background
 
-    // Bottom 1px border
+    // Bottom hairline
     Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
@@ -30,9 +30,9 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: Theme.spacingXL
-        anchors.rightMargin: Theme.spacingXL
-        spacing: Theme.spacingLG
+        anchors.leftMargin: Theme.gutter(root.width)
+        anchors.rightMargin: Theme.gutter(root.width)
+        spacing: Theme.spacingMD
 
         Text {
             textFormat: Text.PlainText
@@ -40,9 +40,11 @@ Rectangle {
             color: Theme.text
             font.family: Theme.headingFamily
             font.pixelSize: Theme.fontXL
-            font.bold: true
+            font.weight: Font.DemiBold
+            font.letterSpacing: Theme.tracking(Theme.fontXL)
             elide: Text.ElideRight
             Layout.fillWidth: false
+            Accessible.role: Accessible.Heading
         }
 
         Item { Layout.fillWidth: true }
@@ -50,12 +52,12 @@ Rectangle {
         // Search field
         Rectangle {
             id: searchBox
-            Layout.preferredWidth: 320
-            Layout.preferredHeight: 38
-            radius: Theme.radiusMD
+            Layout.preferredWidth: root.width < 1100 ? 240 : 320
+            Layout.preferredHeight: Theme.controlHeight
+            radius: Theme.radiusSM
             color: Theme.surfaceAlt
-            border.width: 1
-            border.color: searchInput.activeFocus ? Theme.accent : Theme.border
+            border.width: searchInput.activeFocus ? Theme.focusRing : 0
+            border.color: Theme.accent
 
             Behavior on border.color { ColorAnimation { duration: 150 } }
 
@@ -67,7 +69,7 @@ Rectangle {
 
                 Icon {
                     name: "search"
-                    color: Theme.textMuted
+                    color: Theme.textFaint
                     size: 16
                 }
 
@@ -76,7 +78,7 @@ Rectangle {
                     Layout.fillWidth: true
                     placeholderText: "Search jobs…"
                     color: Theme.text
-                    placeholderTextColor: Theme.textMuted
+                    placeholderTextColor: Theme.textFaint
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontMD
                     selectByMouse: true
@@ -93,9 +95,9 @@ Rectangle {
         // Notifications bell (IconButton-like)
         Rectangle {
             id: bell
-            Layout.preferredWidth: 38
-            Layout.preferredHeight: 38
-            radius: 19
+            Layout.preferredWidth: 32
+            Layout.preferredHeight: 32
+            radius: Theme.radiusSM
             color: bellHover.hovered ? Theme.surfaceAlt : "transparent"
 
             Behavior on color { ColorAnimation { duration: 150 } }
@@ -103,8 +105,8 @@ Rectangle {
             Icon {
                 anchors.centerIn: parent
                 name: "bell"
-                color: Theme.text
-                size: 18
+                color: Theme.textMuted
+                size: 16
             }
 
             // Badge
@@ -112,14 +114,14 @@ Rectangle {
                 visible: root.unreadNotifications > 0
                 anchors.top: parent.top
                 anchors.right: parent.right
-                anchors.topMargin: 2
-                anchors.rightMargin: 2
+                anchors.topMargin: -4
+                anchors.rightMargin: -4
                 width: Math.max(16, badgeLabel.implicitWidth + 8)
                 height: 16
                 radius: 8
-                color: Theme.danger
+                color: Theme.dangerFill
                 border.width: 2
-                border.color: Theme.surface
+                border.color: Theme.background
 
                 Text {
                     textFormat: Text.PlainText
@@ -128,11 +130,13 @@ Rectangle {
                     text: root.unreadNotifications > 9 ? "9+" : root.unreadNotifications
                     color: "white"
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontXS
-                    font.bold: true
+                    font.pixelSize: Theme.fontXS - 1
+                    font.weight: Font.DemiBold
                 }
             }
 
+            Accessible.role: Accessible.Button
+            Accessible.name: "Notifications"
             HoverHandler { id: bellHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.openNotifications() }
             ToolTip.visible: bellHover.hovered
@@ -145,13 +149,15 @@ Rectangle {
 
         // Avatar + dropdown
         Item {
-            Layout.preferredWidth: 40
-            Layout.preferredHeight: 40
+            Layout.preferredWidth: 32
+            Layout.preferredHeight: 32
+            Accessible.role: Accessible.Button
+            Accessible.name: "Account menu"
 
             Avatar {
                 id: avatarCtl
                 anchors.centerIn: parent
-                size: 36
+                size: 32
                 name: (App && App.session) ? App.session.currentUserName : ""
                 color: (App && App.session && App.session.currentUserAvatarColor) || Theme.accent
             }
@@ -179,6 +185,8 @@ Rectangle {
                     border.width: 1
                     border.color: Theme.border
                     radius: Theme.radiusMD
+                    // Menus cast the only shadows, with dialogs and toasts.
+                    Shadow { radius: Theme.radiusMD }
                 }
 
                 contentItem: ColumnLayout {
@@ -193,7 +201,7 @@ Rectangle {
                         color: Theme.text
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSM
-                        font.bold: true
+                        font.weight: Font.DemiBold
                         elide: Text.ElideRight
                     }
                     Text {
@@ -278,12 +286,10 @@ Rectangle {
                                 font.pixelSize: Theme.fontMD
                                 Layout.fillWidth: true
                             }
-                            Text {
-                                textFormat: Text.PlainText
-                                text: demoHeader.expanded ? "▾" : "▸"
+                            Icon {
+                                name: demoHeader.expanded ? "chevron-down" : "chevron-right"
                                 color: Theme.textMuted
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fontSM
+                                size: 16
                             }
                         }
                         HoverHandler { id: demoHover; cursorShape: Qt.PointingHandCursor }
@@ -350,7 +356,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left
                             anchors.leftMargin: Theme.spacingSM
-                            text: "Logout"
+                            text: "Log out"
                             color: Theme.danger
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontMD

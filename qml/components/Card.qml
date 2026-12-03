@@ -2,12 +2,17 @@ import QtQuick
 import QtQuick.Controls.Basic
 import MicroWork
 
+// A surface for grouping a form, a composer or a dialog body: Theme.surface,
+// 1px hairline, 6px radius, 24px padding, no shadow. Not for lists (use
+// rows divided by hairlines) and never nested.
 Item {
     id: root
 
     default property alias content: inner.data
     property bool hoverable: false
-    property int padding: Theme.spacingLG
+    property int padding: Theme.spacingXL
+    property bool outlined: true
+    property color fill: Theme.surface
 
     // A plain Item has no implicit size, so derive it from the content.
     function _maxChild(prop) {
@@ -24,23 +29,16 @@ Item {
 
     readonly property bool hovered: hoverable && hover.hovered
 
-    transform: Translate {
-        y: root.hovered ? -2 : 0
-        Behavior on y { NumberAnimation { duration: Theme.animMedium; easing.type: Easing.OutCubic } }
-    }
-
     Rectangle {
         id: bg
         anchors.fill: parent
-        color: Theme.surface
-        radius: Theme.radiusLG
-        border.width: 1
-        border.color: root.hovered
-                      ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
-                      : Theme.border
+        color: root.fill
+        radius: Theme.radiusMD
+        border.width: root.outlined ? 1 : 0
+        border.color: root.hovered ? Theme.borderStrong : Theme.border
 
         Behavior on border.color {
-            ColorAnimation { duration: Theme.animMedium; easing.type: Easing.OutCubic }
+            ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
         }
     }
 

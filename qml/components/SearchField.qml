@@ -11,16 +11,16 @@ Item {
 
     signal submitted(string term)
 
-    implicitHeight: 40
+    implicitHeight: Theme.controlHeight
     implicitWidth: 320
 
     Rectangle {
         id: bg
         anchors.fill: parent
-        radius: Theme.radiusMD
-        color: Theme.surface
-        border.width: 1
-        border.color: field.activeFocus ? Theme.accent : Theme.border
+        radius: Theme.radiusSM
+        color: Theme.surfaceAlt
+        border.width: field.activeFocus ? Theme.focusRing : 0
+        border.color: Theme.accent
 
         Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
 
@@ -32,7 +32,7 @@ Item {
 
             Icon {
                 name: "search"
-                color: Theme.textMuted
+                color: Theme.textFaint
                 size: 16
             }
 
@@ -41,7 +41,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 placeholderText: root.placeholder
-                placeholderTextColor: Theme.textMuted
+                placeholderTextColor: Theme.textFaint
                 color: Theme.text
                 font.pixelSize: Theme.fontMD
                 font.family: Theme.fontFamily
@@ -60,7 +60,7 @@ Item {
                 visible: field.text.length > 0
                 icon: "x"
                 diameter: 28
-                glyphColor: Theme.textMuted
+                accessibleName: "Clear search"
                 onClicked: {
                     field.text = ""
                     field.forceActiveFocus()

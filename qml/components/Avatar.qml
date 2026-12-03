@@ -3,6 +3,8 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
+// Round avatar with initials. Pass the person's stored avatar colour as
+// `color`; Theme.accent is only the fallback.
 Item {
     id: root
 
@@ -15,6 +17,9 @@ Item {
     implicitHeight: size
     width: size
     height: size
+
+    Accessible.role: Accessible.Graphic
+    Accessible.name: name
 
     function _initials(fullName) {
         if (!fullName) return "?";
@@ -38,8 +43,9 @@ Item {
             text: root._initials(root.name)
             color: "white"
             font.family: Theme.fontFamily
-            font.pixelSize: Math.max(Theme.fontXS, Math.round(root.size * 0.42))
-            font.bold: true
+            font.pixelSize: root.size <= 24 ? Math.max(9, Math.round(root.size * 0.42))
+                          : Math.min(Theme.fontXXL, Math.max(Theme.fontXS, Math.round(root.size * 0.38)))
+            font.weight: Font.DemiBold
         }
     }
 

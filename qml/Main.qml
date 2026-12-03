@@ -290,5 +290,6 @@ ApplicationWindow {
         id: toast
         anchors.fill: parent
         z: 1000
+        leftInset: appLayer.visible ? sidebar.width : 0
     }
 }

@@ -12,7 +12,9 @@ Item {
     property string labelText: ""
     property string errorText: ""
     property bool password: false
-    property string iconText: ""
+    property string iconText: ""   // text glyph before the input (legacy)
+    property string icon: ""       // Lucide icon before the input (preferred)
+    property color fill: Theme.background
     property alias readOnly: field.readOnly
     property alias field: field
     property alias validator: field.validator
@@ -33,8 +35,9 @@ Item {
             textFormat: Text.PlainText
             visible: root.labelText.length > 0
             text: root.labelText
-            color: Theme.textMuted
+            color: Theme.text
             font.pixelSize: Theme.fontSM
+            font.weight: Font.Medium
             font.family: Theme.fontFamily
             Layout.fillWidth: true
         }
@@ -42,14 +45,14 @@ Item {
         Rectangle {
             id: fieldBg
             Layout.fillWidth: true
-            implicitHeight: 40
-            radius: Theme.radiusMD
-            color: Theme.surface
-            border.width: 1
+            implicitHeight: Theme.controlHeight
+            radius: Theme.radiusSM
+            color: root.fill
+            border.width: field.activeFocus ? Theme.focusRing : 1
             border.color: {
                 if (root.errorText.length > 0) return Theme.danger
                 if (field.activeFocus) return Theme.accent
-                return Theme.border
+                return Theme.borderStrong
             }
 
             Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
@@ -60,9 +63,16 @@ Item {
                 anchors.rightMargin: Theme.spacingMD
                 spacing: Theme.spacingSM
 
+                Icon {
+                    visible: root.icon.length > 0
+                    name: root.icon
+                    color: Theme.textFaint
+                    size: 16
+                }
+
                 Text {
                     textFormat: Text.PlainText
-                    visible: root.iconText.length > 0
+                    visible: root.iconText.length > 0 && root.icon.length === 0
                     text: root.iconText
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontMD
@@ -76,7 +86,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     placeholderText: root.placeholder
-                    placeholderTextColor: Theme.textMuted
+                    placeholderTextColor: Theme.textFaint
                     color: Theme.text
                     font.pixelSize: Theme.fontMD
                     font.family: Theme.fontFamily

@@ -3,12 +3,17 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
+// Plain bar chart: the highlighted bar (the current period, last by default)
+// in `barColor` (Theme.accent), the others in `restColor`; 2px top corners,
+// a hairline baseline, values above the bars and labels below in fontXS.
 Item {
     id: root
 
     property var values: []
     property var labels: []
     property color barColor: Theme.accent
+    property color restColor: Theme.borderStrong
+    property int highlightIndex: values.length - 1
     property int chartHeight: 140
 
     implicitHeight: chartHeight + Theme.spacingXL
@@ -19,6 +24,7 @@ Item {
         for (var i = 0; i < values.length; ++i) if (values[i] > m) m = values[i];
         return m > 0 ? m : 1;
     }
+    readonly property real _slot: (barsRow.width - (values.length - 1) * Theme.spacingSM) / Math.max(1, values.length)
 
     Row {
         id: barsRow
@@ -34,14 +40,14 @@ Item {
             delegate: Item {
                 id: barItem
                 required property int index
-                width: (barsRow.width - (root.values.length - 1) * Theme.spacingSM) / Math.max(1, root.values.length)
+                width: root._slot
                 height: barsRow.height
 
                 readonly property real _value: root.values[index] !== undefined ? root.values[index] : 0
                 // Room above the tallest bar for its value.
                 readonly property real _avail: height - Theme.spacingLG - Theme.spacingSM
+                readonly property bool _current: index === root.highlightIndex
 
-                // Each day's count, shown above its bar (empty days show none).
                 Text {
                     textFormat: Text.PlainText
                     id: valueLabel
@@ -49,9 +55,9 @@ Item {
                     anchors.bottom: bar.top
                     anchors.bottomMargin: Theme.spacingXS
                     text: Math.round(barItem._value)
-                    color: Theme.text
+                    color: barItem._current ? Theme.text : Theme.textMuted
                     font.pixelSize: Theme.fontXS
-                    font.bold: true
+                    font.weight: barItem._current ? Font.DemiBold : Font.Normal
                     font.family: Theme.fontFamily
                     visible: barItem._value > 0
                 }
@@ -60,16 +66,22 @@ Item {
                     id: bar
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
-                    width: parent.width * 0.7
+                    width: Math.min(parent.width * 0.6, 28)
                     height: (barItem._value / root._maxValue) * barItem._avail
-                    radius: Theme.radiusSM
-                    color: root.barColor
-                    opacity: hover.hovered ? 1.0 : 0.85
+                    radius: Theme.radiusXS
+                    color: barItem._current ? root.barColor : root.restColor
+                    opacity: hover.hovered ? 0.85 : 1.0
+
+                    // Square off the bottom corners.
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: Math.min(parent.height, Theme.radiusXS)
+                        color: parent.color
+                    }
 
                     Behavior on height {
-                        NumberAnimation { duration: Theme.animMedium; easing.type: Easing.OutCubic }
-                    }
-                    Behavior on opacity {
                         NumberAnimation { duration: Theme.animMedium; easing.type: Easing.OutCubic }
                     }
 
@@ -79,18 +91,27 @@ Item {
         }
     }
 
+    // Baseline
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: barsRow.bottom
+        height: 1
+        color: Theme.border
+    }
+
     Row {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: barsRow.bottom
-        anchors.topMargin: Theme.spacingXS
+        anchors.topMargin: Theme.spacingXS + 1
         spacing: Theme.spacingSM
 
         Repeater {
             model: root.values.length
             delegate: Item {
                 required property int index
-                width: (barsRow.width - (root.values.length - 1) * Theme.spacingSM) / Math.max(1, root.values.length)
+                width: root._slot
                 height: label.implicitHeight
 
                 Text {

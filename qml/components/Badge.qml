@@ -2,47 +2,64 @@ import QtQuick
 import QtQuick.Layouts
 import MicroWork
 
-Rectangle {
+// Status label: a 6px dot in `color` followed by `text` in Theme.text
+// (fontXS, weight 500). The word carries the meaning, the dot the colour.
+//
+// kind: "status"  (default) dot + label
+//       "counter" filled Theme.dangerFill pill with a white number, for
+//                 unread counts (set `text` to the number)
+//       "plain"   muted text only, no dot (e.g. "Draft")
+Item {
     id: root
 
     property string text: ""
-    // White or near-black, whichever reads better on the fill (WCAG contrast).
-    property color textColor: _readableOn(color)
+    property color color: Theme.textMuted       // dot colour
+    property string kind: "status"
+    // Label colour. Kept from the old pill API; defaults to Theme.text.
+    property color textColor: kind === "counter" ? Theme.textOnAccent
+                            : kind === "plain" ? Theme.textMuted : Theme.text
 
+    // Kept for callers that used the old WCAG helper.
     function _channel(v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
     function _luminance(c) {
         return 0.2126 * _channel(c.r) + 0.7152 * _channel(c.g) + 0.0722 * _channel(c.b);
     }
-    function _readableOn(fill) {
-        const l = _luminance(fill);
-        const dark = Qt.color("#0B0F1C");
-        const onWhite = 1.05 / (l + 0.05);
-        const onDark = (l + 0.05) / (_luminance(dark) + 0.05);
-        return onWhite >= onDark ? "white" : dark;
+
+    readonly property bool _counter: kind === "counter"
+
+    implicitWidth: _counter ? Math.max(18, label.implicitWidth + 10)
+                            : (dot.visible ? dot.width + Theme.spacingSM - 2 : 0) + label.implicitWidth
+    implicitHeight: _counter ? 18 : Math.max(18, label.implicitHeight)
+
+    Accessible.role: Accessible.StaticText
+    Accessible.name: text
+
+    Rectangle {
+        anchors.fill: parent
+        visible: root._counter
+        radius: height / 2
+        color: Theme.dangerFill
     }
 
-    implicitWidth: row.implicitWidth + Theme.spacingSM * 2
-    implicitHeight: row.implicitHeight + Theme.spacingXS * 2
-    radius: height / 2
-    color: Theme.accent
-
-    Behavior on color {
-        ColorAnimation { duration: Theme.animMedium; easing.type: Easing.OutCubic }
+    Rectangle {
+        id: dot
+        visible: root.kind === "status"
+        width: 6
+        height: 6
+        radius: 3
+        anchors.verticalCenter: parent.verticalCenter
+        color: root.color
     }
 
-    Row {
-        id: row
-        anchors.centerIn: parent
-        spacing: Theme.spacingXS
-
-        Text {
-            textFormat: Text.PlainText
-            text: root.text
-            color: root.textColor
-            font.pixelSize: Theme.fontXS
-            font.bold: true
-            font.family: Theme.fontFamily
-            verticalAlignment: Text.AlignVCenter
-        }
+    Text {
+        id: label
+        textFormat: Text.PlainText
+        anchors.verticalCenter: parent.verticalCenter
+        x: root._counter ? (parent.width - width) / 2 : dot.visible ? dot.width + Theme.spacingSM - 2 : 0
+        text: root.text
+        color: root.textColor
+        font.pixelSize: Theme.fontXS
+        font.weight: root._counter ? Font.DemiBold : Font.Medium
+        font.family: Theme.fontFamily
     }
 }

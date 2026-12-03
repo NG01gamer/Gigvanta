@@ -2,36 +2,52 @@ import QtQuick
 import QtQuick.Controls.Basic
 import MicroWork
 
+// Square icon-only button: 32x32 (`diameter` sets the size), 4px radius, no
+// border, surfaceAlt on hover, 16px icon in textMuted. `active` (saved,
+// liked) tints the icon Theme.accentText. `raised` adds a 1px outline.
 Item {
     id: root
 
     property string glyph: ""      // text fallback when there is no icon
     property string icon: ""       // name in Icons.qml
     property bool iconFilled: false
-    property bool raised: false    // filled circle with a border even at rest
-    property int diameter: 36
+    property bool active: false
+    property bool raised: false
+    property int diameter: 32
+    property int iconSize: Math.max(14, Math.round(diameter / 2))
     property int badgeCount: 0
     property bool enabled: true
-    property color glyphColor: Theme.text
+    property color glyphColor: active ? Theme.accentText : Theme.textMuted
+    property string accessibleName: ""
 
     signal clicked()
 
     implicitWidth: diameter
     implicitHeight: diameter
 
+    activeFocusOnTab: enabled
+    Accessible.role: Accessible.Button
+    Accessible.name: accessibleName.length > 0 ? accessibleName : icon
+    Keys.onReturnPressed: _activate()
+    Keys.onEnterPressed: _activate()
+    Keys.onSpacePressed: _activate()
+    function _activate() { if (root.enabled) root.clicked() }
+
+    FocusRing { target: root; radius: Theme.radiusSM }
+
     Rectangle {
         id: bg
         anchors.fill: parent
-        radius: width / 2
+        radius: Theme.radiusSM
         color: {
             if (!root.enabled) return "transparent"
-            if (mouseArea.pressed) return Theme.accentSoft
+            if (mouseArea.pressed) return Theme.border
             if (mouseArea.containsMouse) return Theme.surfaceAlt
             return root.raised ? Theme.surface : "transparent"
         }
         border.width: root.raised ? 1 : 0
-        border.color: Theme.border
-        opacity: root.enabled ? 1.0 : 0.5
+        border.color: Theme.borderStrong
+        opacity: root.enabled ? 1.0 : 0.4
 
         Behavior on color { ColorAnimation { duration: Theme.animFast } }
     }
@@ -41,7 +57,8 @@ Item {
         name: root.icon
         color: root.glyphColor
         filled: root.iconFilled
-        size: Math.round(root.diameter * 0.5)
+        size: root.iconSize
+        opacity: root.enabled ? 1.0 : 0.4
     }
 
     Text {
@@ -50,17 +67,17 @@ Item {
         visible: root.icon.length === 0
         text: root.glyph
         color: root.glyphColor
-        font.pixelSize: Math.round(root.diameter * 0.5)
+        font.pixelSize: root.iconSize
         font.family: Theme.fontFamily
     }
 
-    // Badge
+    // Unread counter
     Rectangle {
         visible: root.badgeCount > 0
-        width: badgeText.implicitWidth + Theme.spacingSM
-        height: Math.max(16, badgeText.implicitHeight + 2)
+        width: Math.max(16, badgeText.implicitWidth + 8)
+        height: 16
         radius: height / 2
-        color: Theme.danger
+        color: Theme.dangerFill
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.rightMargin: -Theme.spacingXS
@@ -71,9 +88,9 @@ Item {
             id: badgeText
             anchors.centerIn: parent
             text: root.badgeCount > 9 ? "9+" : String(root.badgeCount)
-            color: "white"
-            font.pixelSize: Theme.fontXS
-            font.bold: true
+            color: Theme.textOnAccent
+            font.pixelSize: Theme.fontXS - 1
+            font.weight: Font.DemiBold
             font.family: Theme.fontFamily
         }
     }
@@ -83,8 +100,6 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-        onClicked: {
-            if (root.enabled) root.clicked()
-        }
+        onClicked: root._activate()
     }
 }

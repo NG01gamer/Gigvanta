@@ -3,20 +3,36 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-Card {
+// One job as a full-width row with a hairline below (name kept from when
+// it was a card). Left: title + DEMO stamp, a muted meta line with icons,
+// an optional one-line description and the employer. Right: the pay figure,
+// then Save and Apply / "Applied". The whole row opens the job.
+Item {
     id: root
-    hoverable: true
 
     property var jobData: ({})
+    // One-line description under the meta line; hidden on narrow rows.
+    property bool showDescription: width >= 800
+    // Hairline under the row; turn off for the last row of a section if wanted.
+    property bool showDivider: true
+    property bool showEmployer: true
+    property bool compact: false          // 12px vertical padding instead of 16
 
     signal clicked()
     signal saveToggled()
     signal applyRequested()
     signal employerClicked()
 
-    // Small enough that cards shrink with the window (1024 px minimum).
+    readonly property int _vpad: compact ? Theme.spacingMD : Theme.spacingLG
+
     implicitWidth: 360
-    implicitHeight: col.implicitHeight + Theme.spacingLG * 2
+    implicitHeight: content.implicitHeight + _vpad * 2 + (showDivider ? 1 : 0)
+
+    activeFocusOnTab: true
+    Accessible.role: Accessible.ListItem
+    Accessible.name: (jobData && jobData.title ? jobData.title : "") + (_isDemo() ? ", demo listing" : "")
+    Keys.onReturnPressed: root.clicked()
+    Keys.onEnterPressed: root.clicked()
 
     // Live state, so the star and the Apply button update right after a click
     // even where jobData is a one-time snapshot of a model row.
@@ -40,32 +56,32 @@ Card {
         return root._jobId > 0 && App && App.applications ? App.applications.hasApplied(root._jobId) : false;
     }
     readonly property bool _open: !(jobData && jobData.status) || jobData.status === "open"
+    readonly property bool _employer: !!(App && App.session && App.session.currentUserRole === "employer")
 
-
-    function _metaLine() {
-        if (!jobData) return "";
+    // [{icon, text}] for MetaLine: location, duration, experience, age, category.
+    function _metaParts() {
+        if (!jobData) return [];
         var parts = [];
-        parts.push("📍 " + (jobData.location ? jobData.location : "Remote"));
+        parts.push({ icon: "map-pin", text: jobData.remote && !jobData.location ? "Remote"
+                                         : (jobData.location ? jobData.location : "Remote") });
         var d = Labels.durationLabel(jobData.durationKind);
         if (jobData.duration) d = d ? d + " (" + jobData.duration + ")" : jobData.duration;
-        if (d) parts.push("⏱ " + d);
+        if (d) parts.push({ icon: "clock", text: d });
         var e = Labels.experienceLabel(jobData.experienceLevel);
-        if (e) parts.push(e);
-        return parts.join("   ·   ");
+        if (e) parts.push({ text: e });
+        if (jobData.minAge > 15) parts.push({ text: "Age " + jobData.minAge + "+" });
+        if (jobData.category) parts.push({ text: jobData.category });
+        return parts;
     }
-
-    function _initials(name) {
-        if (!name) return "?";
-        var parts = String(name).trim().split(/\s+/);
-        var r = "";
-        for (var i = 0; i < Math.min(2, parts.length); ++i) {
-            if (parts[i].length > 0) r += parts[i].charAt(0).toUpperCase();
-        }
-        return r.length ? r : "?";
+    // Kept for callers of the old card API.
+    function _metaLine() {
+        return _metaParts().map(function (p) { return p.text; }).join(" · ");
     }
 
     function _isDemo() {
-        return !!(jobData) && !!jobData.description && jobData.description && String(jobData.description).indexOf("(Demo)") === 0;
+        if (!jobData) return false;
+        if (jobData.isDemo !== undefined) return !!jobData.isDemo;
+        return !!jobData.description && String(jobData.description).indexOf("(Demo)") === 0;
     }
 
     function _hideApply() {
@@ -75,167 +91,182 @@ Card {
         return false;
     }
 
-    // Background click: card-level tap handler (children swallow their own clicks via MouseArea).
-    TapHandler {
-        onTapped: root.clicked()
-    }
-
-    ColumnLayout {
-        id: col
+    // Row hover tint, a little wider than the text column.
+    Rectangle {
         anchors.fill: parent
-        spacing: Theme.spacingSM
+        anchors.leftMargin: -Theme.spacingSM
+        anchors.rightMargin: -Theme.spacingSM
+        anchors.bottomMargin: root.showDivider ? 1 : 0
+        color: Theme.surfaceAlt
+        visible: rowHover.hovered
+    }
+    FocusRing { target: root; radius: Theme.radiusSM }
 
-        // Chips row (wraps on narrow cards)
-        Flow {
+    HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
+    // Background click (buttons swallow their own clicks via MouseArea).
+    TapHandler { onTapped: root.clicked() }
+
+    RowLayout {
+        id: content
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.topMargin: root._vpad
+        spacing: Theme.spacingXL
+
+        ColumnLayout {
             Layout.fillWidth: true
-            spacing: Theme.spacingSM
+            Layout.alignment: Qt.AlignTop
+            spacing: 6
 
-            Tag {
-                text: jobData && jobData.category ? jobData.category : ""
-                visible: !!(jobData && jobData.category)
-            }
-            Tag {
-                text: jobData && jobData.remote ? "Remote" : "In person"
-                visible: !!(jobData && jobData.id)
-            }
-            Tag {
-                text: "Closed"
-                visible: !root._open
-            }
-            Tag {
-                text: (jobData && jobData.minAge ? jobData.minAge : 15) + "+"
-                visible: !!(jobData && jobData.minAge > 15)
-            }
-            DemoRibbon {
-                visible: root._isDemo()
-            }
-        }
-
-        Text {
-            textFormat: Text.PlainText
-            Layout.fillWidth: true
-            text: jobData && jobData.title ? jobData.title : ""
-            color: Theme.text
-            font.pixelSize: Theme.fontLG
-            font.bold: true
-            font.family: Theme.fontFamily
-            elide: Text.ElideRight
-        }
-
-        Text {
-            textFormat: Text.PlainText
-            Layout.fillWidth: true
-            text: jobData && jobData.description ? jobData.description : ""
-            color: Theme.textMuted
-            font.pixelSize: Theme.fontSM
-            font.family: Theme.fontFamily
-            wrapMode: Text.WordWrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
-        }
-
-        // Location, estimated duration and experience level (spec: every listing).
-        Text {
-            textFormat: Text.PlainText
-            Layout.fillWidth: true
-            text: root._metaLine()
-            color: Theme.textMuted
-            font.pixelSize: Theme.fontSM
-            font.family: Theme.fontFamily
-            wrapMode: Text.WordWrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
-        }
-
-        Flow {
-            Layout.fillWidth: true
-            spacing: Theme.spacingXS
-            visible: !!(jobData && jobData.skills && jobData.skills.length > 0)
-
-            Repeater {
-                model: jobData && jobData.skills ? jobData.skills : []
-                delegate: Tag { text: modelData }
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Theme.spacingMD
-
-            // Employer name and rating; shrinks and elides on narrow cards.
-            Item {
+            // Title row: the title takes what it needs (eliding only when the
+            // row is too narrow), the stamp follows it directly.
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.minimumWidth: 60
-                implicitWidth: employerRow.implicitWidth
+                spacing: Theme.spacingSM
+
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Math.ceil(implicitWidth) + 4   // slack: variable-font metrics round down
+                    text: jobData && jobData.title ? jobData.title : ""
+                    color: Theme.text
+                    font.pixelSize: Theme.fontLG
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: Theme.tracking(Theme.fontLG)
+                    font.family: Theme.fontFamily
+                    elide: Text.ElideRight
+                }
+                DemoRibbon {
+                    visible: root._isDemo()
+                }
+                Badge {
+                    visible: !root._open
+                    text: "Closed"
+                    color: Theme.danger
+                }
+            }
+
+            MetaLine {
+                Layout.fillWidth: true
+                parts: root._metaParts()
+            }
+
+            Text {
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                visible: root.showDescription && text.length > 0
+                text: jobData && jobData.description ? String(jobData.description).replace(/^\(Demo\)\s*/, "") : ""
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSM
+                font.family: Theme.fontFamily
+                maximumLineCount: 1
+                elide: Text.ElideRight
+            }
+
+            // Employer and rating; opens the employer's profile, not the job.
+            Item {
+                visible: root.showEmployer && !!(jobData && jobData.employerName)
+                Layout.fillWidth: true
+                Layout.topMargin: 2
                 implicitHeight: employerRow.implicitHeight
                 RowLayout {
                     id: employerRow
-                    width: parent.width
-                    spacing: Theme.spacingSM
+                    spacing: 6
+                    width: Math.min(implicitWidth, parent.width)
 
                     Avatar {
                         name: jobData && jobData.employerName ? jobData.employerName : ""
                         color: jobData && jobData.employerAvatarColor ? jobData.employerAvatarColor : Theme.accent
-                        size: 32
+                        size: 20
                     }
-                    ColumnLayout {
+                    Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        spacing: 0
-                        Text {
-                            textFormat: Text.PlainText
-                            Layout.fillWidth: true
-                            text: jobData && jobData.employerName ? jobData.employerName : ""
-                            color: Theme.text
-                            font.underline: employerArea.containsMouse
-                            font.pixelSize: Theme.fontMD
-                            font.family: Theme.fontFamily
-                            elide: Text.ElideRight
+                        Layout.maximumWidth: Math.ceil(implicitWidth) + 4
+                        text: jobData && jobData.employerName ? jobData.employerName : ""
+                        color: Theme.text
+                        font.underline: employerArea.containsMouse
+                        font.pixelSize: Theme.fontSM
+                        font.family: Theme.fontFamily
+                        elide: Text.ElideRight
+                    }
+                    Icon {
+                        readonly property real r: jobData && jobData.employerRating !== undefined ? jobData.employerRating : 0
+                        visible: r > 0
+                        name: "star"
+                        size: 12
+                        filled: true
+                        color: Theme.textMuted
+                    }
+                    Text {
+                        textFormat: Text.PlainText
+                        text: {
+                            var r = jobData && jobData.employerRating !== undefined ? jobData.employerRating : 0;
+                            return r > 0 ? Number(r).toFixed(1) : "No ratings yet";
                         }
-                        Text {
-                            textFormat: Text.PlainText
-                            Layout.fillWidth: true
-                            text: {
-                                var r = jobData && jobData.employerRating !== undefined ? jobData.employerRating : 0;
-                                return r > 0 ? "★ " + Number(r).toFixed(1) : "No reviews yet";
-                            }
-                            color: Theme.textMuted
-                            font.pixelSize: Theme.fontXS
-                            font.family: Theme.fontFamily
-                            elide: Text.ElideRight
-                        }
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSM
+                        font.family: Theme.fontFamily
                     }
                 }
-                // Opens the employer's profile without opening the job.
                 MouseArea {
                     id: employerArea
-                    anchors.fill: parent
+                    width: employerRow.width
+                    height: employerRow.height
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.employerClicked()
                 }
             }
+        }
 
-            Badge {
-                text: jobData && jobData.paymentDisplay ? jobData.paymentDisplay : ""
-                color: Theme.accent
+        ColumnLayout {
+            Layout.alignment: Qt.AlignTop | Qt.AlignRight
+            Layout.minimumWidth: 140
+            spacing: Theme.spacingSM
+
+            PayFigure {
+                Layout.alignment: Qt.AlignRight
+                Layout.preferredWidth: implicitWidth
+                display: jobData && jobData.paymentDisplay ? jobData.paymentDisplay : ""
+                paymentType: jobData && jobData.paymentType ? jobData.paymentType : ""
             }
 
-            // Saving is for workers; employers have no Saved Jobs page.
-            IconButton {
-                visible: !(App && App.session && App.session.currentUserRole === "employer")
-                icon: "star"
-                iconFilled: root._saved
-                glyphColor: root._saved ? Theme.warning : Theme.text
-                diameter: 34
-                onClicked: root.saveToggled()
-            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: Theme.spacingSM
 
-            SecondaryButton {
-                text: root._applied ? "Applied" : "Apply"
-                enabled: !root._applied
-                visible: !root._hideApply() && (root._applied || root._open)
-                onClicked: root.applyRequested()
+                // Saving is for workers; employers have no Saved Jobs page.
+                IconButton {
+                    visible: !root._employer
+                    icon: "star"
+                    iconFilled: root._saved
+                    active: root._saved
+                    accessibleName: root._saved ? "Remove from saved jobs" : "Save job"
+                    onClicked: root.saveToggled()
+                }
+                Badge {
+                    visible: !root._hideApply() && root._applied
+                    text: "Applied"
+                    color: Theme.accentText
+                }
+                PrimaryButton {
+                    compact: true
+                    text: "Apply"
+                    visible: !root._hideApply() && !root._applied && root._open
+                    onClicked: root.applyRequested()
+                }
             }
         }
+    }
+
+    Rectangle {
+        visible: root.showDivider
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 1
+        color: Theme.border
     }
 }

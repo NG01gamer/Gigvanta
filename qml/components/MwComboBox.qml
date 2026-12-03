@@ -12,6 +12,8 @@ Item {
     property alias currentText: cb.currentText
     property alias textRole: cb.textRole
 
+    property color fill: Theme.background
+
     signal activated(int index)
 
     implicitHeight: col.implicitHeight
@@ -27,8 +29,9 @@ Item {
             textFormat: Text.PlainText
             visible: root.labelText.length > 0
             text: root.labelText
-            color: Theme.textMuted
+            color: Theme.text
             font.pixelSize: Theme.fontSM
+            font.weight: Font.Medium
             font.family: Theme.fontFamily
             Layout.fillWidth: true
         }
@@ -36,7 +39,7 @@ Item {
         ComboBox {
             id: cb
             Layout.fillWidth: true
-            implicitHeight: 40
+            implicitHeight: Theme.controlHeight
             font.pixelSize: Theme.fontMD
             font.family: Theme.fontFamily
 
@@ -54,24 +57,22 @@ Item {
             }
 
             background: Rectangle {
-                radius: Theme.radiusMD
-                color: Theme.surface
-                border.width: 1
-                border.color: cb.activeFocus ? Theme.accent : (hoverHandler.hovered ? Qt.darker(Theme.border, 1.1) : Theme.border)
+                radius: Theme.radiusSM
+                color: hoverHandler.hovered && !cb.activeFocus ? Theme.surfaceAlt : root.fill
+                border.width: cb.activeFocus ? Theme.focusRing : 1
+                border.color: cb.activeFocus ? Theme.accent : Theme.borderStrong
 
                 Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
 
                 HoverHandler { id: hoverHandler }
             }
 
-            indicator: Text {
-                textFormat: Text.PlainText
+            indicator: Icon {
                 x: cb.width - width - Theme.spacingMD
                 y: (cb.height - height) / 2
-                text: "▾"
+                name: "chevron-down"
                 color: Theme.textMuted
-                font.pixelSize: Theme.fontMD
-                font.family: Theme.fontFamily
+                size: 16
             }
 
             popup: Popup {
@@ -85,6 +86,7 @@ Item {
                     color: Theme.surface
                     border.width: 1
                     border.color: Theme.border
+                    Shadow { radius: Theme.radiusMD }
                 }
 
                 contentItem: ListView {
@@ -98,15 +100,16 @@ Item {
 
             delegate: ItemDelegate {
                 width: cb.width
-                height: 36
+                height: 32
 
                 contentItem: Text {
                     textFormat: Text.PlainText
                     text: cb.textRole
                           ? (Array.isArray(cb.model) ? modelData[cb.textRole] : model[cb.textRole])
                           : (Array.isArray(cb.model) ? modelData : (model.modelData !== undefined ? model.modelData : model))
-                    color: Theme.text
+                    color: cb.currentIndex === index ? Theme.accentText : Theme.text
                     font.pixelSize: Theme.fontMD
+                    font.weight: cb.currentIndex === index ? Font.Medium : Font.Normal
                     font.family: Theme.fontFamily
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
@@ -114,9 +117,8 @@ Item {
                 }
 
                 background: Rectangle {
-                    radius: Theme.radiusSM
-                    color: cb.highlightedIndex === index ? Theme.accentSoft
-                           : (hovered ? Theme.surfaceAlt : "transparent")
+                    radius: Theme.radiusXS
+                    color: cb.highlightedIndex === index || hovered ? Theme.surfaceAlt : "transparent"
 
                     Behavior on color { ColorAnimation { duration: Theme.animFast } }
                 }

@@ -13,6 +13,7 @@ Item {
     property int minLines: 4
     property int maxLines: 10
     property alias area: area
+    property color fill: Theme.background
 
     signal editingFinished()
 
@@ -29,8 +30,9 @@ Item {
             textFormat: Text.PlainText
             visible: root.labelText.length > 0
             text: root.labelText
-            color: Theme.textMuted
+            color: Theme.text
             font.pixelSize: Theme.fontSM
+            font.weight: Font.Medium
             font.family: Theme.fontFamily
             Layout.fillWidth: true
         }
@@ -38,13 +40,13 @@ Item {
         Rectangle {
             id: fieldBg
             Layout.fillWidth: true
-            radius: Theme.radiusMD
-            color: Theme.surface
-            border.width: 1
+            radius: Theme.radiusSM
+            color: root.fill
+            border.width: area.activeFocus ? Theme.focusRing : 1
             border.color: {
                 if (root.errorText.length > 0) return Theme.danger
                 if (area.activeFocus) return Theme.accent
-                return Theme.border
+                return Theme.borderStrong
             }
 
             Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
@@ -65,7 +67,7 @@ Item {
                 TextArea {
                     id: area
                     placeholderText: root.placeholder
-                    placeholderTextColor: Theme.textMuted
+                    placeholderTextColor: Theme.textFaint
                     color: Theme.text
                     font.pixelSize: Theme.fontMD
                     font.family: Theme.fontFamily

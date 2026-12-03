@@ -2,6 +2,9 @@ import QtQuick
 import QtQuick.Controls.Basic
 import MicroWork
 
+// Light / dark segmented control: two 28x26 segments (sun, moon) in a 4px
+// radius outline; the current theme's segment is filled surfaceAlt with an
+// accentText icon.
 Item {
     id: root
 
@@ -11,72 +14,61 @@ Item {
 
     readonly property bool dark: App && App.settings ? App.settings.dark : Theme.dark
 
-    implicitWidth: 48
-    implicitHeight: 26
-    width: 48
-    height: 26
+    implicitWidth: 56
+    implicitHeight: 28
+    width: 56
+    height: 28
+
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: accessibleName
+    Accessible.checked: dark
+    Keys.onReturnPressed: _set(!dark)
+    Keys.onSpacePressed: _set(!dark)
+
+    function _set(d) {
+        if (d === root.dark) return;
+        if (App && App.settings) {
+            App.settings.dark = d;
+        } else {
+            Theme.dark = d;
+        }
+        root.toggled();
+    }
+
+    FocusRing { target: root; radius: Theme.radiusSM }
 
     Rectangle {
         id: track
         anchors.fill: parent
-        radius: 13
-        color: root.dark ? Theme.surfaceAlt : Theme.accentSoft
+        radius: Theme.radiusSM
+        color: "transparent"
         border.width: 1
         border.color: Theme.border
-
-        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
     }
 
-    // Sun on the left, moon on the right — muted when the knob is not over them
-    Icon {
-        anchors.verticalCenter: parent.verticalCenter
-        x: 6
-        name: "sun"
-        size: 12
-        color: root.dark ? Theme.textMuted : Theme.accent
-    }
-    Icon {
-        anchors.verticalCenter: parent.verticalCenter
-        x: parent.width - width - 6
-        name: "moon"
-        size: 12
-        color: root.dark ? Theme.accent : Theme.textMuted
-    }
-
-    Rectangle {
-        id: knob
-        width: 22
-        height: 22
-        radius: 11
-        y: 2
-        x: root.dark ? 24 : 2
-        color: Theme.surface
-        border.width: 1
-        border.color: Theme.border
-        antialiasing: true
-
-        Icon {
-            anchors.centerIn: parent
-            name: root.dark ? "moon" : "sun"
-            size: 13
-            color: Theme.text
-        }
-
-        Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-        Behavior on color { ColorAnimation { duration: 150 } }
-    }
-
-    MouseArea {
+    Row {
         anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: {
-            if (App && App.settings) {
-                App.settings.dark = !App.settings.dark;
-            } else {
-                Theme.dark = !Theme.dark;
+        anchors.margins: 1
+
+        Repeater {
+            model: [ { icon: "sun", dark: false }, { icon: "moon", dark: true } ]
+            delegate: Rectangle {
+                required property var modelData
+                readonly property bool current: modelData.dark === root.dark
+                width: (root.width - 2) / 2
+                height: root.height - 2
+                radius: Theme.radiusSM - 1
+                color: current ? Theme.surfaceAlt : (segHover.hovered ? Theme.surfaceAlt : "transparent")
+                Icon {
+                    anchors.centerIn: parent
+                    name: modelData.icon
+                    size: 14
+                    color: parent.current ? Theme.accentText : Theme.textMuted
+                }
+                HoverHandler { id: segHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: root._set(modelData.dark) }
             }
-            root.toggled();
         }
     }
 }

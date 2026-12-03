@@ -3,6 +3,8 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
+// Flat navigation column: no filled highlight. The current item gets
+// Theme.accentText text and icon plus a 2px accent bar at the left edge.
 Rectangle {
     id: root
 
@@ -14,12 +16,12 @@ Rectangle {
 
     signal navigate(string page)
 
-    width: collapsed ? 72 : 240
+    width: collapsed ? 64 : 232
     color: Theme.surface
 
     Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-    // Right 1px border
+    // Right hairline
     Rectangle {
         anchors.right: parent.right
         anchors.top: parent.top
@@ -30,12 +32,12 @@ Rectangle {
 
     readonly property var items: [
         { key: "home",         label: "Home",            icon: "house" },
-        { key: "find",         label: "Find Work",       icon: "search" },
+        { key: "find",         label: "Find work",       icon: "search" },
         { key: "feed",         label: "Community",       icon: "users" },
-        { key: "post",         label: "Post a Job",      icon: "square-pen" },
-        { key: "myJobs",       label: "My Jobs",         icon: "briefcase" },
-        { key: "applications", label: "My Applications", icon: "file-text" },
-        { key: "saved",        label: "Saved Jobs",      icon: "star" },
+        { key: "post",         label: "Post a job",      icon: "square-pen" },
+        { key: "myJobs",       label: "My jobs",         icon: "briefcase" },
+        { key: "applications", label: "My applications", icon: "file-text" },
+        { key: "saved",        label: "Saved jobs",      icon: "star" },
         { key: "messages",     label: "Messages",        icon: "message-square" },
         { key: "profile",      label: "Profile",         icon: "user" },
         { key: "settings",     label: "Settings",        icon: "settings" }
@@ -53,50 +55,52 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 0
+        anchors.rightMargin: 1
         spacing: 0
 
-        // Logo header
+        // Logo header (same height as the TopBar so the hairlines line up)
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 60
+            Layout.preferredHeight: 56
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: Theme.spacingLG
+                anchors.leftMargin: 18
                 anchors.rightMargin: Theme.spacingLG
                 spacing: Theme.spacingMD
 
                 Logo {
-                    size: 32
-                    Layout.preferredWidth: 32
-                    Layout.preferredHeight: 32
+                    size: 28
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 28
                 }
                 Text {
                     textFormat: Text.PlainText
                     text: "MicroWork"
                     color: Theme.text
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontLG
-                    font.bold: true
+                    font.family: Theme.headingFamily
+                    font.pixelSize: Theme.fontLG + 2
+                    font.weight: Font.Bold
+                    font.letterSpacing: -0.3
                     opacity: root.collapsed ? 0 : 1
                     Behavior on opacity { NumberAnimation { duration: 180 } }
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                 }
             }
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            color: Theme.border
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 1
+                color: Theme.border
+            }
         }
 
         // Nav items
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.topMargin: Theme.spacingMD
-            spacing: Theme.spacingXS
+            Layout.topMargin: Theme.spacingLG
+            spacing: 0
 
             Repeater {
                 model: root.items
@@ -105,9 +109,7 @@ Rectangle {
                     id: row
                     required property var modelData
                     Layout.fillWidth: true
-                    Layout.preferredHeight: visible ? 44 : 0
-                    Layout.leftMargin: Theme.spacingSM
-                    Layout.rightMargin: Theme.spacingSM
+                    Layout.preferredHeight: visible ? 40 : 0
 
                     visible: !root._hidden(modelData.key)
 
@@ -115,103 +117,82 @@ Rectangle {
                     readonly property bool isMessages: modelData.key === "messages"
                     readonly property int badgeValue: isMessages ? root.unreadMessageCount : 0
 
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData.label
+                    Accessible.checked: active
+                    Keys.onReturnPressed: root.navigate(modelData.key)
+                    Keys.onSpacePressed: root.navigate(modelData.key)
+
                     Rectangle {
-                        id: bg
                         anchors.fill: parent
-                        radius: Theme.radiusMD
-                        color: row.active
-                               ? Theme.accentSoft
-                               : (hover.hovered ? Qt.darker(Theme.surfaceAlt, 0.9) : "transparent")
+                        color: hover.hovered && !row.active ? Theme.surfaceAlt : "transparent"
+                        border.width: row.activeFocus ? Theme.focusRing : 0
+                        border.color: Theme.accent
+                    }
 
-                        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                    // Current-page bar at the left edge
+                    Rectangle {
+                        width: 2
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        color: Theme.accent
+                        visible: row.active
+                    }
 
-                        // Left active indicator
-                        Rectangle {
-                            width: 3
-                            height: parent.height - 12
-                            radius: 1.5
-                            anchors.left: parent.left
-                            anchors.leftMargin: 2
-                            anchors.verticalCenter: parent.verticalCenter
-                            color: Theme.accent
-                            visible: row.active
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 24
+                        anchors.rightMargin: Theme.spacingLG
+                        spacing: Theme.spacingMD
+
+                        Icon {
+                            name: row.modelData.icon
+                            color: row.active ? Theme.accentText : Theme.textMuted
+                            size: 16
+                            Layout.preferredWidth: 16
                         }
 
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: Theme.spacingMD
-                            anchors.rightMargin: Theme.spacingMD
-                            spacing: Theme.spacingMD
-
-                            Item {
-                                Layout.preferredWidth: 24
-                                Layout.preferredHeight: 24
-                                Icon {
-                                    anchors.centerIn: parent
-                                    name: row.modelData.icon
-                                    color: row.active ? Theme.accent : Theme.text
-                                    size: 20
-                                }
-                            }
-
-                            Text {
-                                textFormat: Text.PlainText
-                                text: row.modelData.label
-                                color: row.active ? Theme.accent : Theme.text
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fontMD
-                                font.bold: row.active
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                                opacity: root.collapsed ? 0 : 1
-                                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                Behavior on color { ColorAnimation { duration: 150 } }
-                            }
-
-                            // Inline badge for messages
-                            Rectangle {
-                                visible: row.badgeValue > 0 && !root.collapsed
-                                Layout.preferredHeight: 18
-                                Layout.preferredWidth: Math.max(18, badgeText.implicitWidth + 10)
-                                radius: 9
-                                color: Theme.danger
-
-                                Text {
-                                    textFormat: Text.PlainText
-                                    id: badgeText
-                                    anchors.centerIn: parent
-                                    text: row.badgeValue > 9 ? "9+" : row.badgeValue
-                                    color: "white"
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fontXS
-                                    font.bold: true
-                                }
-                            }
+                        Text {
+                            textFormat: Text.PlainText
+                            text: row.modelData.label
+                            color: row.active ? Theme.accentText : Theme.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontMD
+                            font.weight: row.active ? Font.DemiBold : Font.Normal
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            opacity: root.collapsed ? 0 : 1
+                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         }
 
-                        // Collapsed-mode badge dot (top-right of the glyph area)
-                        Rectangle {
-                            visible: row.badgeValue > 0 && root.collapsed
-                            width: 10
-                            height: 10
-                            radius: 5
-                            color: Theme.danger
-                            anchors.top: parent.top
-                            anchors.right: parent.right
-                            anchors.topMargin: 6
-                            anchors.rightMargin: 10
-                            border.width: 2
-                            border.color: Theme.surface
+                        // Unread counter for messages
+                        Badge {
+                            visible: row.badgeValue > 0 && !root.collapsed
+                            kind: "counter"
+                            text: row.badgeValue > 9 ? "9+" : String(row.badgeValue)
                         }
+                    }
 
-                        HoverHandler {
-                            id: hover
-                            cursorShape: Qt.PointingHandCursor
-                        }
+                    // Collapsed-mode unread dot (top-right of the icon)
+                    Rectangle {
+                        visible: row.badgeValue > 0 && root.collapsed
+                        width: 8
+                        height: 8
+                        radius: 4
+                        color: Theme.dangerFill
+                        x: 24 + 16 - 3
+                        y: 10
+                    }
 
-                        TapHandler {
-                            onTapped: root.navigate(row.modelData.key)
-                        }
+                    HoverHandler {
+                        id: hover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+
+                    TapHandler {
+                        onTapped: root.navigate(row.modelData.key)
                     }
                 }
             }
@@ -224,32 +205,13 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 52
 
-            Rectangle {
-                id: chevron
-                width: 32
-                height: 32
-                radius: Theme.radiusMD
+            IconButton {
                 anchors.left: parent.left
-                anchors.leftMargin: Theme.spacingMD
+                anchors.leftMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
-                color: chevHover.hovered ? Theme.surfaceAlt : "transparent"
-
-                Behavior on color { ColorAnimation { duration: 150 } }
-
-                Icon {
-                    anchors.centerIn: parent
-                    name: root.collapsed ? "chevron-right" : "chevron-left"
-                    color: Theme.textMuted
-                    size: 18
-                }
-
-                HoverHandler {
-                    id: chevHover
-                    cursorShape: Qt.PointingHandCursor
-                }
-                TapHandler {
-                    onTapped: root.collapsed = !root.collapsed
-                }
+                icon: root.collapsed ? "chevron-right" : "chevron-left"
+                accessibleName: root.collapsed ? "Expand sidebar" : "Collapse sidebar"
+                onClicked: root.collapsed = !root.collapsed
             }
         }
     }

@@ -2,9 +2,14 @@ import QtQuick
 import QtQuick.Layouts
 import MicroWork
 
+// Short confirmation messages, stacked at the bottom-left of the content
+// area (`leftInset` skips the sidebar). Inverted colours: Theme.text fill
+// with Theme.background text; success and danger toasts get a 6px dot.
 Item {
     id: root
     anchors.fill: parent
+
+    property int leftInset: 0
 
     function show(message, kind) {
         var k = kind === undefined || kind === null || kind === "" ? "info" : kind;
@@ -18,19 +23,21 @@ Item {
         id: toasts
     }
 
+    // Dot colour per kind, picked to read on the inverted (Theme.text) fill.
     function stripeColor(kind) {
-        if (kind === "success") return Theme.success;
-        if (kind === "danger") return Theme.danger;
-        return Theme.accent;
+        if (kind === "success") return Theme.dark ? "#1B7446" : "#3FC97F";
+        if (kind === "danger") return Theme.dangerFill;
+        return "transparent";
     }
 
     Column {
         id: stack
-        anchors.right: parent.right
+        anchors.left: parent.left
         anchors.bottom: parent.bottom
-        anchors.margins: Theme.spacingLG
+        anchors.leftMargin: root.leftInset + Theme.spacingXL
+        anchors.bottomMargin: Theme.spacingXL
         spacing: Theme.spacingSM
-        width: 320
+        width: Math.min(360, root.width - root.leftInset - Theme.spacingXL * 2)
 
         Repeater {
             model: toasts
@@ -39,61 +46,57 @@ Item {
                 id: toastRow
                 width: stack.width
                 height: contentRow.implicitHeight + Theme.spacingMD * 2
-                color: Theme.surface
+                color: Theme.text
                 radius: Theme.radiusMD
-                border.width: 1
-                border.color: Theme.border
                 opacity: 0
-                x: 40
+                y: 0
 
                 property int rowIndex: index
                 property string rowKind: kind
                 property string rowMessage: message
 
-                Component.onCompleted: {
-                    opacity = 1;
-                    x = 0;
-                }
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: rowMessage
+
+                Component.onCompleted: opacity = 1
 
                 Behavior on opacity {
                     NumberAnimation { duration: Theme.animMedium; easing.type: Easing.OutCubic }
                 }
-                Behavior on x {
-                    NumberAnimation { duration: Theme.animMedium; easing.type: Easing.OutCubic }
-                }
 
-                Rectangle {
-                    id: stripe
-                    width: 4
-                    height: parent.height
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    radius: Theme.radiusMD
-                    color: root.stripeColor(toastRow.rowKind)
-                }
+                Shadow { radius: Theme.radiusMD }
 
                 RowLayout {
                     id: contentRow
                     anchors.fill: parent
-                    anchors.leftMargin: Theme.spacingMD + stripe.width
-                    anchors.rightMargin: Theme.spacingMD
+                    anchors.leftMargin: Theme.spacingLG
+                    anchors.rightMargin: Theme.spacingLG
                     anchors.topMargin: Theme.spacingMD
                     anchors.bottomMargin: Theme.spacingMD
                     spacing: Theme.spacingSM
+
+                    Rectangle {
+                        visible: toastRow.rowKind === "success" || toastRow.rowKind === "danger"
+                        width: 6
+                        height: 6
+                        radius: 3
+                        color: root.stripeColor(toastRow.rowKind)
+                        Layout.alignment: Qt.AlignVCenter
+                    }
 
                     Text {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: toastRow.rowMessage
-                        color: Theme.text
-                        font.pixelSize: Theme.fontSM
+                        color: Theme.background
+                        font.pixelSize: Theme.fontMD
                         font.family: Theme.fontFamily
                         wrapMode: Text.WordWrap
                     }
                 }
 
                 Timer {
-                    interval: 3000
+                    interval: 4000
                     running: true
                     repeat: false
                     onTriggered: {

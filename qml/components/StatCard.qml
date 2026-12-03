@@ -3,44 +3,72 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-Card {
+// One figure in an inline stats row: the number in the heading face at
+// fontXXL with a small muted label beneath and an optional faint sub-label.
+// No box. Set `leadingRule: true` on every stat after the first to draw the
+// 1px vertical hairline that separates them (32px gap either side).
+Item {
     id: root
 
-    property string title: ""
+    property string title: ""        // label under the number
     property string value: ""
     property string sub: ""
     property string trend: "neutral" // "up" | "down" | "neutral"
+    property bool leadingRule: false
 
-    implicitWidth: 180
-    implicitHeight: col.implicitHeight + Theme.spacingLG * 2
+    readonly property int _inset: leadingRule ? Theme.spacingXXL : 0
+
+    implicitWidth: Math.max(valueText.implicitWidth, titleText.implicitWidth,
+                            subText.visible ? subText.implicitWidth : 0) + _inset
+    implicitHeight: col.implicitHeight
+
+    Accessible.role: Accessible.StaticText
+    Accessible.name: value + " " + title
+
+    Rectangle {
+        visible: root.leadingRule
+        width: 1
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.topMargin: Theme.spacingXS
+        anchors.bottomMargin: Theme.spacingXS
+        color: Theme.border
+    }
 
     ColumnLayout {
         id: col
-        anchors.fill: parent
-        spacing: Theme.spacingSM
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: root._inset
+        spacing: 2
 
         Text {
-            textFormat: Text.PlainText
-            Layout.fillWidth: true
-            text: root.title.toUpperCase()
-            color: Theme.textMuted
-            font.pixelSize: Theme.fontSM
-            font.family: Theme.fontFamily
-            font.letterSpacing: 1
-        }
-
-        Text {
+            id: valueText
             textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.value
             color: Theme.text
             font.pixelSize: Theme.fontXXL
-            font.bold: true
+            font.weight: Font.Bold
             font.family: Theme.headingFamily
+            font.letterSpacing: Theme.tracking(Theme.fontXXL)
             elide: Text.ElideRight
         }
 
         Text {
+            id: titleText
+            textFormat: Text.PlainText
+            Layout.fillWidth: true
+            text: root.title
+            color: Theme.textMuted
+            font.pixelSize: Theme.fontSM
+            font.family: Theme.fontFamily
+            elide: Text.ElideRight
+        }
+
+        Text {
+            id: subText
             textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.sub
@@ -49,7 +77,7 @@ Card {
             font.family: Theme.fontFamily
             color: root.trend === "up" ? Theme.success
                  : root.trend === "down" ? Theme.danger
-                 : Theme.textMuted
+                 : Theme.textFaint
             elide: Text.ElideRight
         }
     }
