@@ -351,6 +351,7 @@ Item {
                                 name: root.job.employerName ? root.job.employerName : "?"
                                 color: root.job.employerAvatarColor || Theme.accent
                                 size: 24
+                                // Mouse only: the name beside it is the keyboard stop.
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
@@ -365,14 +366,11 @@ Item {
                                 font.weight: Font.DemiBold
                                 font.family: Theme.fontFamily
                                 font.underline: employerNameArea.containsMouse
-                                Accessible.role: Accessible.Link
-                                Accessible.name: "Employer profile: " + text
-                                MouseArea {
+                                LinkArea {
                                     id: employerNameArea
                                     anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.navigate("user:" + root.job.employerId)
+                                    accessibleName: "Employer profile: " + parent.text
+                                    onActivated: root.navigate("user:" + root.job.employerId)
                                 }
                             }
                             Icon {

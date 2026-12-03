@@ -52,6 +52,7 @@ Item {
                 name: root.authorName
                 color: root.authorColor || Theme.accent
                 size: 32
+                // Mouse only: the name beside it is the keyboard stop.
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
@@ -75,12 +76,11 @@ Item {
                     font.weight: Font.DemiBold
                     font.underline: authorArea.containsMouse
                     elide: Text.ElideRight
-                    MouseArea {
+                    LinkArea {
                         id: authorArea
                         anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.authorClicked(root.authorId)
+                        accessibleName: "Profile of " + root.authorName
+                        onActivated: root.authorClicked(root.authorId)
                     }
                 }
                 RowLayout {
@@ -135,7 +135,7 @@ Item {
                                 width: 220
                                 height: 34
                                 radius: Theme.radiusSM
-                                color: itemArea.containsMouse ? Theme.surfaceAlt : "transparent"
+                                color: itemArea.containsMouse || itemArea.activeFocus ? Theme.surfaceAlt : "transparent"
                                 Row {
                                     anchors.verticalCenter: parent.verticalCenter
                                     x: Theme.spacingMD
@@ -157,12 +157,13 @@ Item {
                                         font.pixelSize: Theme.fontSM
                                     }
                                 }
-                                MouseArea {
+                                LinkArea {
                                     id: itemArea
                                     anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
+                                    focusRadius: Theme.radiusSM
+                                    accessibleName: modelData.label
+                                    Accessible.role: Accessible.MenuItem
+                                    onActivated: {
                                         menu.close();
                                         if (modelData.action === "delete") root.deleteRequested(root.postId);
                                         else if (modelData.action === "report") root.reportRequested("post", root.postId, "this post");
@@ -279,12 +280,11 @@ Item {
                                     font.pixelSize: Theme.fontSM
                                     font.weight: Font.DemiBold
                                     font.underline: commentAuthorArea.containsMouse
-                                    MouseArea {
+                                    LinkArea {
                                         id: commentAuthorArea
                                         anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.authorClicked(model.authorId)
+                                        accessibleName: "Profile of " + model.authorName
+                                        onActivated: root.authorClicked(model.authorId)
                                     }
                                 }
                                 Text {

@@ -271,14 +271,11 @@ Item {
                                                 font.underline: titleMouse.containsMouse
                                                 font.family: Theme.fontFamily
                                                 elide: Text.ElideRight
-                                                Accessible.role: Accessible.Link
-                                                Accessible.name: text
-                                                MouseArea {
+                                                LinkArea {
                                                     id: titleMouse
                                                     anchors.fill: parent
-                                                    hoverEnabled: true
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: root.navigate("jobDetail:" + appRow.jobId)
+                                                    accessibleName: parent.text + (appRow.isDemo ? ", demo listing" : "")
+                                                    onActivated: root.navigate("jobDetail:" + appRow.jobId)
                                                 }
                                             }
                                             DemoRibbon { visible: appRow.isDemo }

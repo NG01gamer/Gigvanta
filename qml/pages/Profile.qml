@@ -430,12 +430,12 @@ Item {
                                 anchors.bottomMargin: 1
                                 color: postedMouse.containsMouse ? Theme.surfaceAlt : "transparent"
                             }
-                            MouseArea {
+                            LinkArea {
                                 id: postedMouse
                                 anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.navigate("jobDetail:" + model.id)
+                                focusRadius: Theme.radiusSM
+                                accessibleName: (model.title || "") + (model.isDemo ? ", demo listing" : "")
+                                onActivated: root.navigate("jobDetail:" + model.id)
                             }
 
                             RowLayout {

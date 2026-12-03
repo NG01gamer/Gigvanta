@@ -241,13 +241,12 @@ Item {
                         font.family: Theme.fontFamily
                     }
                 }
-                MouseArea {
+                LinkArea {
                     id: employerArea
                     width: employerRow.width
                     height: employerRow.height
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.employerClicked()
+                    accessibleName: "Employer profile: " + (jobData && jobData.employerName ? jobData.employerName : "")
+                    onActivated: root.employerClicked()
                 }
             }
         }

@@ -267,14 +267,11 @@ Item {
                                                 font.underline: titleMouse.containsMouse
                                                 font.family: Theme.fontFamily
                                                 elide: Text.ElideRight
-                                                Accessible.role: Accessible.Link
-                                                Accessible.name: text
-                                                MouseArea {
+                                                LinkArea {
                                                     id: titleMouse
                                                     anchors.fill: parent
-                                                    hoverEnabled: true
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: root.navigate("jobDetail:" + jobRow.jobId)
+                                                    accessibleName: parent.text + (jobRow.isDemo ? ", demo listing" : "")
+                                                    onActivated: root.navigate("jobDetail:" + jobRow.jobId)
                                                 }
                                             }
                                             DemoRibbon { visible: jobRow.isDemo }
@@ -402,6 +399,7 @@ Item {
                                                     name: appRow.workerName
                                                     color: appRow.workerColor.length > 0 ? appRow.workerColor : Theme.accent
                                                     size: 32
+                                                    // Mouse only: the name beside it is the keyboard stop.
                                                     MouseArea {
                                                         anchors.fill: parent
                                                         cursorShape: Qt.PointingHandCursor
@@ -429,14 +427,11 @@ Item {
                                                             font.underline: nameMouse.containsMouse
                                                             font.family: Theme.fontFamily
                                                             elide: Text.ElideRight
-                                                            Accessible.role: Accessible.Link
-                                                            Accessible.name: text
-                                                            MouseArea {
+                                                            LinkArea {
                                                                 id: nameMouse
                                                                 anchors.fill: parent
-                                                                hoverEnabled: true
-                                                                cursorShape: Qt.PointingHandCursor
-                                                                onClicked: root.navigate("user:" + appRow.workerId)
+                                                                accessibleName: "Profile of " + parent.text
+                                                                onActivated: root.navigate("user:" + appRow.workerId)
                                                             }
                                                         }
                                                         Badge {
