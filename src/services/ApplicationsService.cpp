@@ -5,6 +5,15 @@
 #include "db/Database.h"
 #include "services/SafetyService.h"
 #include "services/NotificationsService.h"
+#include "utils/Formatting.h"
+
+#include <QDate>
+#include <QDateTime>
+#include <QHash>
+#include <QSqlDatabase>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
 
 #include <QSqlQuery>
 #include <QSqlError>
@@ -26,13 +35,14 @@ struct AppRow {
     QString jobTitle;
     QString workerName;
     double  payment     = 0.0;
+    QString status;
 };
 
 bool loadAppRow(int applicationId, AppRow& out, QString& err)
 {
     auto q = Database::prepared(QStringLiteral(
         "SELECT a.id, a.job_id, a.worker_id, "
-        "       j.employer_id, j.title, j.payment, u.full_name "
+        "       j.employer_id, j.title, j.payment, u.full_name, a.status "
         "FROM applications a "
         "JOIN jobs j ON j.id = a.job_id "
         "JOIN users u ON u.id = a.worker_id "
@@ -53,6 +63,7 @@ bool loadAppRow(int applicationId, AppRow& out, QString& err)
     out.jobTitle   = q.value(4).toString();
     out.payment    = q.value(5).toDouble();
     out.workerName = q.value(6).toString();
+    out.status     = q.value(7).toString();
     return true;
 }
 
@@ -94,6 +105,10 @@ void ApplicationsService::apply(int jobId, const QString& coverMessage)
         return;
     }
     const int workerId = m_session->currentUserId();
+    if (coverMessage.trimmed().size() > kMaxCoverMessageLength) {
+        emit applicationFailed(QStringLiteral("Keep your message under %1 characters.").arg(kMaxCoverMessageLength));
+        return;
+    }
 
     // Lookup job + employer for notification payload; also confirms job exists.
     auto jq = Database::prepared(QStringLiteral(
@@ -146,7 +161,7 @@ void ApplicationsService::apply(int jobId, const QString& coverMessage)
         "VALUES(:job_id, :worker_id, :cover, 'pending', :created_at, :updated_at)"));
     ins.bindValue(QStringLiteral(":job_id"),     jobId);
     ins.bindValue(QStringLiteral(":worker_id"),  workerId);
-    ins.bindValue(QStringLiteral(":cover"),      coverMessage);
+    ins.bindValue(QStringLiteral(":cover"),      coverMessage.trimmed());
     ins.bindValue(QStringLiteral(":created_at"), ts);
     ins.bindValue(QStringLiteral(":updated_at"), ts);
     if (!ins.exec()) {
@@ -161,228 +176,215 @@ void ApplicationsService::apply(int jobId, const QString& coverMessage)
     pushTo(employerId,
            QStringLiteral("application"),
            QStringLiteral("New application"),
-           m_session->currentUserName() + QStringLiteral(" applied to ") + jobTitle,
+           SafetyService::displayNameFor(workerId) + QStringLiteral(" applied to ") + jobTitle,
            jobId);
 
     emit applicationCreated(newId);
     emit applicationsChanged();
 }
 
-void ApplicationsService::withdraw(int applicationId)
+bool ApplicationsService::changeStatus(int applicationId, const QString& to)
 {
     if (!m_session || !m_session->loggedIn()) {
         emit applicationFailed(QStringLiteral("You must be logged in."));
-        return;
+        return false;
     }
     AppRow row;
     QString err;
     if (!loadAppRow(applicationId, row, err)) {
-        qWarning("ApplicationsService::withdraw: %s", qUtf8Printable(err));
-        emit applicationFailed(err);
-        return;
-    }
-    if (row.workerId != m_session->currentUserId()) {
-        const QString r = QStringLiteral("Only the applicant can withdraw.");
-        qWarning("ApplicationsService::withdraw: not owner");
-        emit applicationFailed(r);
-        return;
+        qWarning("ApplicationsService::changeStatus: %s", qUtf8Printable(err));
+        emit applicationFailed(QStringLiteral("This application no longer exists."));
+        return false;
     }
 
+    // The spec §9 workflow; the server enforces the same table
+    // (private.applications_guard).
+    struct Rule { QStringList from; bool byWorker; const char* notAllowed; };
+    static const QHash<QString, Rule> rules = {
+        { QStringLiteral("accepted"),    { { QStringLiteral("pending") }, false,
+                                           "Only new applications can be accepted." } },
+        { QStringLiteral("rejected"),    { { QStringLiteral("pending"), QStringLiteral("accepted") }, false,
+                                           "This application can no longer be declined." } },
+        { QStringLiteral("in_progress"), { { QStringLiteral("accepted") }, false,
+                                           "Accept the application before starting the job." } },
+        { QStringLiteral("completed"),   { { QStringLiteral("in_progress") }, false,
+                                           "Start the job before confirming it's complete." } },
+        { QStringLiteral("withdrawn"),   { { QStringLiteral("pending"), QStringLiteral("accepted") }, true,
+                                           "You can only withdraw before the job has started." } },
+    };
+    const Rule rule = rules.value(to);
+    const int me = m_session->currentUserId();
+    if (rule.byWorker ? row.workerId != me : row.employerId != me) {
+        emit applicationFailed(rule.byWorker ? QStringLiteral("Only the applicant can withdraw.")
+                                             : QStringLiteral("Only the employer can do this."));
+        return false;
+    }
+    if (row.status == to) return false;   // repeated click: nothing to do
+    if (!rule.from.contains(row.status)) {
+        emit applicationFailed(QString::fromUtf8(rule.notAllowed));
+        return false;
+    }
+
+    QSqlDatabase db = Database::db();
+    const bool inTx = db.transaction();
     const qint64 ts = Database::now();
     auto up = Database::prepared(QStringLiteral(
-        "UPDATE applications SET status='withdrawn', updated_at=:ts WHERE id=:id"));
+        "UPDATE applications SET status=:to, updated_at=:ts WHERE id=:id AND status=:from"));
+    up.bindValue(QStringLiteral(":to"), to);
     up.bindValue(QStringLiteral(":ts"), ts);
     up.bindValue(QStringLiteral(":id"), applicationId);
-    if (!up.exec()) {
-        const QString r = up.lastError().text();
-        qWarning("ApplicationsService::withdraw: update failed: %s", qUtf8Printable(r));
-        emit applicationFailed(r);
-        return;
+    up.bindValue(QStringLiteral(":from"), row.status);
+    if (!up.exec() || up.numRowsAffected() != 1) {
+        qWarning("ApplicationsService::changeStatus: update failed: %s", qUtf8Printable(up.lastError().text()));
+        if (inTx) db.rollback();
+        emit applicationFailed(QStringLiteral("Couldn't update the application. Please try again."));
+        return false;
+    }
+    if (to == QLatin1String("completed")) {
+        auto tx = Database::prepared(QStringLiteral(
+            "INSERT INTO transactions(application_id, amount, completed_at) "
+            "SELECT :app_id, :amount, :ts "
+            "WHERE NOT EXISTS (SELECT 1 FROM transactions WHERE application_id = :app_id)"));
+        tx.bindValue(QStringLiteral(":app_id"), applicationId);
+        tx.bindValue(QStringLiteral(":amount"), row.payment);
+        tx.bindValue(QStringLiteral(":ts"),     ts);
+        if (!tx.exec()) {
+            qWarning("ApplicationsService::changeStatus: transaction insert failed: %s",
+                     qUtf8Printable(tx.lastError().text()));
+            if (inTx) db.rollback();
+            emit applicationFailed(QStringLiteral("Couldn't complete the job. Please try again."));
+            return false;
+        }
+    }
+    if (inTx && !db.commit()) {
+        db.rollback();
+        emit applicationFailed(QStringLiteral("Couldn't update the application. Please try again."));
+        return false;
     }
 
-    pushTo(row.employerId,
-           QStringLiteral("application"),
-           QStringLiteral("Application withdrawn"),
-           row.workerName + QStringLiteral(" withdrew their application to ") + row.jobTitle,
-           row.jobId);
+    if (to == QLatin1String("withdrawn")) {
+        pushTo(row.employerId, QStringLiteral("application"), QStringLiteral("Application withdrawn"),
+               SafetyService::displayNameFor(row.workerId)
+                   + QStringLiteral(" withdrew their application to ") + row.jobTitle,
+               row.jobId);
+    } else if (to == QLatin1String("accepted")) {
+        pushTo(row.workerId, QStringLiteral("application"), QStringLiteral("Accepted"),
+               QStringLiteral("Your application to ") + row.jobTitle + QStringLiteral(" was accepted."),
+               row.jobId);
+    } else if (to == QLatin1String("rejected")) {
+        pushTo(row.workerId, QStringLiteral("application"), QStringLiteral("Rejected"),
+               QStringLiteral("Your application to ") + row.jobTitle + QStringLiteral(" was not accepted."),
+               row.jobId);
+    } else if (to == QLatin1String("in_progress")) {
+        pushTo(row.workerId, QStringLiteral("application"), QStringLiteral("Job in progress"),
+               row.jobTitle + QStringLiteral(" is now in progress."), row.jobId);
+    } else if (to == QLatin1String("completed")) {
+        pushTo(row.workerId, QStringLiteral("application"), QStringLiteral("Job completed"),
+               row.jobTitle + QStringLiteral(" has been marked completed."), row.jobId);
+    }
 
     emit applicationsChanged();
+    return true;
+}
+
+void ApplicationsService::withdraw(int applicationId)
+{
+    changeStatus(applicationId, QStringLiteral("withdrawn"));
 }
 
 void ApplicationsService::acceptApplication(int applicationId)
 {
-    if (!m_session || !m_session->loggedIn()) {
-        emit applicationFailed(QStringLiteral("You must be logged in."));
-        return;
-    }
-    AppRow row;
-    QString err;
-    if (!loadAppRow(applicationId, row, err)) {
-        qWarning("ApplicationsService::acceptApplication: %s", qUtf8Printable(err));
-        emit applicationFailed(err);
-        return;
-    }
-    if (row.employerId != m_session->currentUserId()) {
-        const QString r = QStringLiteral("Only the employer can accept.");
-        qWarning("ApplicationsService::acceptApplication: not employer");
-        emit applicationFailed(r);
-        return;
-    }
-
-    const qint64 ts = Database::now();
-    auto up = Database::prepared(QStringLiteral(
-        "UPDATE applications SET status='accepted', updated_at=:ts WHERE id=:id"));
-    up.bindValue(QStringLiteral(":ts"), ts);
-    up.bindValue(QStringLiteral(":id"), applicationId);
-    if (!up.exec()) {
-        const QString r = up.lastError().text();
-        qWarning("ApplicationsService::acceptApplication: update failed: %s",
-                 qUtf8Printable(r));
-        emit applicationFailed(r);
-        return;
-    }
-
-    pushTo(row.workerId,
-           QStringLiteral("application"),
-           QStringLiteral("Accepted"),
-           QStringLiteral("Your application to ") + row.jobTitle
-               + QStringLiteral(" was accepted."),
-           row.jobId);
-
-    emit applicationsChanged();
+    changeStatus(applicationId, QStringLiteral("accepted"));
 }
 
 void ApplicationsService::rejectApplication(int applicationId)
 {
-    if (!m_session || !m_session->loggedIn()) {
-        emit applicationFailed(QStringLiteral("You must be logged in."));
-        return;
-    }
-    AppRow row;
-    QString err;
-    if (!loadAppRow(applicationId, row, err)) {
-        qWarning("ApplicationsService::rejectApplication: %s", qUtf8Printable(err));
-        emit applicationFailed(err);
-        return;
-    }
-    if (row.employerId != m_session->currentUserId()) {
-        emit applicationFailed(QStringLiteral("Only the employer can reject."));
-        return;
-    }
-
-    const qint64 ts = Database::now();
-    auto up = Database::prepared(QStringLiteral(
-        "UPDATE applications SET status='rejected', updated_at=:ts WHERE id=:id"));
-    up.bindValue(QStringLiteral(":ts"), ts);
-    up.bindValue(QStringLiteral(":id"), applicationId);
-    if (!up.exec()) {
-        const QString r = up.lastError().text();
-        qWarning("ApplicationsService::rejectApplication: update failed: %s",
-                 qUtf8Printable(r));
-        emit applicationFailed(r);
-        return;
-    }
-
-    pushTo(row.workerId,
-           QStringLiteral("application"),
-           QStringLiteral("Rejected"),
-           QStringLiteral("Your application to ") + row.jobTitle
-               + QStringLiteral(" was not accepted."),
-           row.jobId);
-
-    emit applicationsChanged();
+    changeStatus(applicationId, QStringLiteral("rejected"));
 }
 
 void ApplicationsService::markInProgress(int applicationId)
 {
-    if (!m_session || !m_session->loggedIn()) {
-        emit applicationFailed(QStringLiteral("You must be logged in."));
-        return;
-    }
-    AppRow row;
-    QString err;
-    if (!loadAppRow(applicationId, row, err)) {
-        qWarning("ApplicationsService::markInProgress: %s", qUtf8Printable(err));
-        emit applicationFailed(err);
-        return;
-    }
-    if (row.employerId != m_session->currentUserId()) {
-        emit applicationFailed(QStringLiteral("Only the employer can start the job."));
-        return;
-    }
-
-    const qint64 ts = Database::now();
-    auto up = Database::prepared(QStringLiteral(
-        "UPDATE applications SET status='in_progress', updated_at=:ts WHERE id=:id"));
-    up.bindValue(QStringLiteral(":ts"), ts);
-    up.bindValue(QStringLiteral(":id"), applicationId);
-    if (!up.exec()) {
-        const QString r = up.lastError().text();
-        qWarning("ApplicationsService::markInProgress: update failed: %s",
-                 qUtf8Printable(r));
-        emit applicationFailed(r);
-        return;
-    }
-
-    pushTo(row.workerId,
-           QStringLiteral("application"),
-           QStringLiteral("Job in progress"),
-           row.jobTitle + QStringLiteral(" is now in progress."),
-           row.jobId);
-
-    emit applicationsChanged();
+    changeStatus(applicationId, QStringLiteral("in_progress"));
 }
 
 void ApplicationsService::markCompleted(int applicationId)
 {
-    if (!m_session || !m_session->loggedIn()) {
-        emit applicationFailed(QStringLiteral("You must be logged in."));
-        return;
-    }
-    AppRow row;
-    QString err;
-    if (!loadAppRow(applicationId, row, err)) {
-        qWarning("ApplicationsService::markCompleted: %s", qUtf8Printable(err));
-        emit applicationFailed(err);
-        return;
-    }
-    if (row.employerId != m_session->currentUserId()) {
-        emit applicationFailed(QStringLiteral("Only the employer can complete the job."));
-        return;
-    }
+    changeStatus(applicationId, QStringLiteral("completed"));
+}
 
-    const qint64 ts = Database::now();
-    auto up = Database::prepared(QStringLiteral(
-        "UPDATE applications SET status='completed', updated_at=:ts WHERE id=:id"));
-    up.bindValue(QStringLiteral(":ts"), ts);
-    up.bindValue(QStringLiteral(":id"), applicationId);
-    if (!up.exec()) {
-        const QString r = up.lastError().text();
-        qWarning("ApplicationsService::markCompleted: update failed: %s",
-                 qUtf8Printable(r));
-        emit applicationFailed(r);
-        return;
+QVariantList ApplicationsService::upcomingJobs() const
+{
+    QVariantList out;
+    if (!m_session || !m_session->loggedIn()) return out;
+    const int me = m_session->currentUserId();
+    auto q = Database::prepared(QStringLiteral(
+        "SELECT a.id, a.job_id, j.title, a.status, j.payment_type, j.payment, "
+        "       CASE WHEN a.worker_id = :me THEN j.employer_id ELSE a.worker_id END AS other_id, "
+        "       ou.full_name, COALESCE(op.private_profile, 0) "
+        "FROM applications a "
+        "JOIN jobs j ON j.id = a.job_id "
+        "JOIN users ou ON ou.id = CASE WHEN a.worker_id = :me THEN j.employer_id ELSE a.worker_id END "
+        "LEFT JOIN profiles op ON op.user_id = ou.id "
+        "WHERE a.status IN ('accepted', 'in_progress') "
+        "  AND (a.worker_id = :me OR j.employer_id = :me) "
+        "  AND ou.id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id = :me) "
+        "  AND ou.id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id = :me) "
+        "ORDER BY CASE a.status WHEN 'in_progress' THEN 0 ELSE 1 END, a.updated_at DESC"));
+    q.bindValue(QStringLiteral(":me"), me);
+    if (!q.exec()) {
+        qWarning("ApplicationsService::upcomingJobs: %s", qUtf8Printable(q.lastError().text()));
+        return out;
     }
-
-    auto tx = Database::prepared(QStringLiteral(
-        "INSERT INTO transactions(application_id, amount, completed_at) "
-        "VALUES(:app_id, :amount, :ts)"));
-    tx.bindValue(QStringLiteral(":app_id"), applicationId);
-    tx.bindValue(QStringLiteral(":amount"), row.payment);
-    tx.bindValue(QStringLiteral(":ts"),     ts);
-    if (!tx.exec()) {
-        qWarning("ApplicationsService::markCompleted: transaction insert failed: %s",
-                 qUtf8Printable(tx.lastError().text()));
-        // Non-fatal to the state change; still notify + emit.
+    while (q.next()) {
+        const QString name = q.value(7).toString();
+        out.append(QVariantMap{
+            { QStringLiteral("id"),             q.value(0).toInt() },
+            { QStringLiteral("jobId"),          q.value(1).toInt() },
+            { QStringLiteral("jobTitle"),       q.value(2).toString() },
+            { QStringLiteral("status"),         q.value(3).toString() },
+            { QStringLiteral("paymentDisplay"), fmt::payment(q.value(4).toString(), q.value(5).toDouble()) },
+            { QStringLiteral("otherUserId"),    q.value(6).toInt() },
+            { QStringLiteral("otherName"),      q.value(8).toInt() != 0 ? SafetyService::maskedName(name) : name },
+        });
     }
+    return out;
+}
 
-    pushTo(row.workerId,
-           QStringLiteral("application"),
-           QStringLiteral("Job completed"),
-           row.jobTitle + QStringLiteral(" has been marked completed."),
-           row.jobId);
-
-    emit applicationsChanged();
+QVariantMap ApplicationsService::earningsSummary() const
+{
+    QVariantMap out;
+    if (!m_session || !m_session->loggedIn()) return out;
+    const bool worker = m_session->currentUserRole() == QLatin1String("worker");
+    const QDate today = QDate::currentDate();
+    const qint64 monthStart = QDateTime(QDate(today.year(), today.month(), 1), QTime(0, 0))
+                                  .toSecsSinceEpoch();
+    auto q = Database::prepared(QStringLiteral(
+        "SELECT COALESCE(SUM(t.amount), 0), "
+        "       COALESCE(SUM(CASE WHEN t.completed_at >= :month THEN t.amount ELSE 0 END), 0), "
+        "       COUNT(DISTINCT t.application_id) "
+        "FROM transactions t "
+        "JOIN applications a ON a.id = t.application_id "
+        "JOIN jobs j ON j.id = a.job_id "
+        "WHERE %1 = :me").arg(worker ? QStringLiteral("a.worker_id") : QStringLiteral("j.employer_id")));
+    q.bindValue(QStringLiteral(":month"), monthStart);
+    q.bindValue(QStringLiteral(":me"), m_session->currentUserId());
+    double total = 0, month = 0;
+    int count = 0;
+    if (q.exec() && q.next()) {
+        total = q.value(0).toDouble();
+        month = q.value(1).toDouble();
+        count = q.value(2).toInt();
+    } else {
+        qWarning("ApplicationsService::earningsSummary: %s", qUtf8Printable(q.lastError().text()));
+    }
+    const QString totalKey = worker ? QStringLiteral("total") : QStringLiteral("spent");
+    out.insert(totalKey, total);
+    out.insert(totalKey + QStringLiteral("Display"), fmt::money(total));
+    out.insert(QStringLiteral("thisMonth"), month);
+    out.insert(QStringLiteral("thisMonthDisplay"), fmt::money(month));
+    out.insert(QStringLiteral("completedCount"), count);
+    out.insert(QStringLiteral("currency"), QStringLiteral("CZK"));
+    return out;
 }
 
 bool ApplicationsService::hasApplied(int jobId) const

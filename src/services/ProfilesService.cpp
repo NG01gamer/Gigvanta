@@ -25,7 +25,8 @@ QVariantMap ProfilesService::publicProfile(int userId) const
     const int me = m_session ? m_session->currentUserId() : 0;
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT u.full_name, u.role, u.avatar_color, u.created_at, COALESCE(p.bio, ''), "
-        "       COALESCE(p.skills, ''), COALESCE(p.location, ''), COALESCE(p.private_profile, 0) "
+        "       COALESCE(p.skills, ''), COALESCE(p.location, ''), COALESCE(p.private_profile, 0), "
+        "       COALESCE(p.experience, '') "
         "FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = :id"));
     q.bindValue(QStringLiteral(":id"), userId);
     if (!q.exec() || !q.next()) return out;
@@ -51,6 +52,7 @@ QVariantMap ProfilesService::publicProfile(int userId) const
     out.insert(QStringLiteral("bio"), q.value(4).toString());
     out.insert(QStringLiteral("skills"), q.value(5).toString());
     out.insert(QStringLiteral("location"), q.value(6).toString());
+    out.insert(QStringLiteral("experience"), q.value(8).toString());
 
     auto scalar = [userId](const char* sql) {
         QSqlQuery s = Database::prepared(QString::fromLatin1(sql));

@@ -119,7 +119,7 @@ ctest --test-dir build --output-on-failure
   supabase/dev/stack.sh up
   eval "$(supabase/dev/stack.sh env)"
   MW_SUPABASE_URL=$SUPABASE_URL MW_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY ./build/tests/tst_online
-  python3 -m pytest -q supabase/tests     # 27 row-level-security and trigger tests
+  python3 -m pytest -q supabase/tests     # 35 row-level-security and trigger tests
   ```
 
 ## Online accounts and sharing

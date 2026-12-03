@@ -67,6 +67,9 @@ public:
     static void bindContentVisibility(QSqlQuery& q, int viewerId);
     // "Eva Novák" -> "Eva N."
     static QString maskedName(const QString& fullName);
+    // The name other people see for userId: masked when their profile is
+    // private. Use it for every text stored for someone else (notifications).
+    static QString displayNameFor(int userId);
 
 signals:
     void changed();

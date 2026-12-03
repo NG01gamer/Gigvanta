@@ -254,6 +254,41 @@ ALTER TABLE posts ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE post_comments ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0
 )SQL";
 
+// v6: spec fields (duration kind, experience level, worker experience), one
+// review per reviewer/target/job, the spec's category name, and "(Demo) "
+// labels on the seeded reviews. Changes to existing rows run with the sync
+// guard on: the server migration makes the same changes, so they must not be
+// pushed back as local edits.
+QStringList Migrations::schemaV6()
+{
+    return {
+        QStringLiteral("ALTER TABLE jobs ADD COLUMN duration_kind TEXT NOT NULL DEFAULT 'hours'"),
+        QStringLiteral("ALTER TABLE jobs ADD COLUMN experience_level TEXT NOT NULL DEFAULT 'none'"),
+        QStringLiteral("ALTER TABLE profiles ADD COLUMN experience TEXT DEFAULT ''"),
+        QStringLiteral("UPDATE sync_guard SET active = 1"),
+        QStringLiteral("UPDATE jobs SET category = 'Social media management' WHERE category = 'Social media'"),
+        // A best guess for existing jobs from their free-text duration.
+        QStringLiteral("UPDATE jobs SET duration_kind = CASE "
+                       " WHEN lower(duration) LIKE '%week%' OR lower(duration) LIKE '%month%' "
+                       "   OR lower(duration) LIKE '%retainer%' OR lower(duration) LIKE '%ongoing%' THEN 'ongoing' "
+                       " WHEN lower(duration) LIKE '%days%' OR lower(duration) LIKE '%weekend%' THEN 'days' "
+                       " WHEN lower(duration) LIKE '%day%' THEN 'day' "
+                       " ELSE 'hours' END WHERE remote_id IS NULL"),
+        // Seeded reviews predate the demo accounts (they are back-dated).
+        QStringLiteral("UPDATE reviews SET comment = '(Demo) ' || comment "
+                       "WHERE remote_id IS NULL AND comment NOT LIKE '(Demo)%' "
+                       "  AND reviewer_id IN (SELECT id FROM users WHERE email LIKE '%@demo.cz') "
+                       "  AND target_id IN (SELECT id FROM users WHERE email LIKE '%@demo.cz') "
+                       "  AND created_at < (SELECT MIN(created_at) FROM users WHERE email LIKE '%@demo.cz')"),
+        // Keep the oldest of any duplicate reviews before adding the unique key.
+        QStringLiteral("DELETE FROM reviews WHERE id NOT IN "
+                       "(SELECT MIN(id) FROM reviews GROUP BY reviewer_id, target_id, job_id)"),
+        QStringLiteral("UPDATE sync_guard SET active = 0"),
+        QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS idx_reviews_once "
+                       "ON reviews(reviewer_id, target_id, job_id)"),
+    };
+}
+
 bool Migrations::applyStatements(int version, const char* sql)
 {
     return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
@@ -431,6 +466,12 @@ bool Migrations::migrate()
             return false;
         }
         current = 5;
+    }
+    if (current < 6) {
+        if (!applyStatements(6, schemaV6())) {
+            return false;
+        }
+        current = 6;
     }
 
     if (current != kCurrentVersion) {

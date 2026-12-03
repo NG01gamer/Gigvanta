@@ -41,7 +41,7 @@ JOBS = [
      "Hledáme pomocnou ruku za bar: příprava nápojů, úklid stolů, doplňování zásob."),
     ("cafe", "Roznos letáků na Letné", "Freelancing", "Praha 7", "fixed", 600, "1 odpoledne", False, "spolehlivost", 15,
      "Roznos 300 letáků do schránek v okolí Letenského náměstí."),
-    ("cafe", "Fotky jídel na Instagram", "Social media", "Praha 7", "fixed", 1200, "2 dny", False, "fotografie, Instagram", 16,
+    ("cafe", "Fotky jídel na Instagram", "Social media management", "Praha 7", "fixed", 1200, "2 dny", False, "fotografie, Instagram", 16,
      "Nafoťte naše nové menu a připravte 10 příspěvků na sociální sítě."),
     ("cafe", "Úprava jídelního lístku v Canvě", "Graphic design", "Praha 7", "fixed", 800, "1 týden", True, "Canva, grafika", 15,
      "Přepracování jídelního lístku do moderní podoby, dvě varianty."),

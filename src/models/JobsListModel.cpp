@@ -61,6 +61,9 @@ QHash<int, QByteArray> JobsListModel::roleNames() const
         { CreatedAtRole,         "createdAt" },
         { CreatedAtDisplayRole,  "createdAtDisplay" },
         { MinAgeRole,            "minAge" },
+        { DurationKindRole,      "durationKind" },
+        { ExperienceLevelRole,   "experienceLevel" },
+        { StatusRole,            "status" },
     };
 }
 
@@ -88,6 +91,9 @@ QVariant JobsListModel::roleValue(const Job& r, int role) const
     case CreatedAtRole:         return r.createdAt;
     case CreatedAtDisplayRole:  return fmt::relativeTime(r.createdAt);
     case MinAgeRole:            return r.minAge;
+    case DurationKindRole:      return r.durationKind;
+    case ExperienceLevelRole:   return r.experienceLevel;
+    case StatusRole:            return r.status;
     default:                    return {};
     }
 }
@@ -151,6 +157,30 @@ void JobsListModel::setRemoteOnly(bool v)
     emit filterChanged();
 }
 
+void JobsListModel::setDurationKind(const QString& v)
+{
+    if (m_durationKind == v) return;
+    m_durationKind = v;
+    refresh();
+    emit filterChanged();
+}
+
+void JobsListModel::setExperienceLevel(const QString& v)
+{
+    if (m_experienceLevel == v) return;
+    m_experienceLevel = v;
+    refresh();
+    emit filterChanged();
+}
+
+void JobsListModel::setPaymentType(const QString& v)
+{
+    if (m_paymentType == v) return;
+    m_paymentType = v;
+    refresh();
+    emit filterChanged();
+}
+
 static QStringList splitSkills(const QString& s)
 {
     QStringList out;
@@ -178,7 +208,7 @@ void JobsListModel::refresh()
         q = Database::prepared(QStringLiteral(
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
-            "       j.created_at, j.min_age, u.full_name AS employer_name, "
+            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, "
             "       COALESCE((SELECT AVG(rating) FROM reviews WHERE target_id=j.employer_id),0) AS rating, "
             "       0 AS saved "
             "FROM jobs j JOIN users u ON u.id=j.employer_id "
@@ -189,7 +219,7 @@ void JobsListModel::refresh()
         q = Database::prepared(QStringLiteral(
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
-            "       j.created_at, j.min_age, u.full_name AS employer_name, "
+            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, "
             "       COALESCE((SELECT AVG(rating) FROM reviews WHERE target_id=j.employer_id),0) AS rating, "
             "       (CASE WHEN EXISTS(SELECT 1 FROM saved_jobs sj "
             "                         WHERE sj.user_id=:me AND sj.job_id=j.id) THEN 1 ELSE 0 END) AS saved "
@@ -211,7 +241,7 @@ void JobsListModel::refresh()
         q = Database::prepared(QStringLiteral(
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
-            "       j.created_at, j.min_age, u.full_name AS employer_name, "
+            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, "
             "       COALESCE((SELECT AVG(rating) FROM reviews WHERE target_id=j.employer_id),0) AS rating, "
             "       (CASE WHEN EXISTS(SELECT 1 FROM saved_jobs sj "
             "                         WHERE sj.user_id=:me AND sj.job_id=j.id) THEN 1 ELSE 0 END) AS saved "
@@ -220,7 +250,9 @@ void JobsListModel::refresh()
             "  AND (COALESCE(:q,'')='' OR j.title LIKE :qlike OR j.description LIKE :qlike OR j.skills LIKE :qlike) "
             "  AND (COALESCE(:cat,'')='' OR j.category=:cat) "
             "  AND (COALESCE(:loc,'')='' OR j.location=:loc) "
-            "  AND (j.payment >= :minpay) "
+            "  AND (COALESCE(:ptype,'')='' OR (j.payment_type=:ptype AND j.payment >= :minpay)) "
+            "  AND (COALESCE(:dkind,'')='' OR j.duration_kind=:dkind) "
+            "  AND (COALESCE(:exp,'')='' OR j.experience_level=:exp) "
             "  AND (:rem=0 OR j.remote=1) "
             ) + SafetyService::jobVisibilityClause() + QStringLiteral(
             "ORDER BY j.created_at DESC"));
@@ -230,6 +262,9 @@ void JobsListModel::refresh()
         q.bindValue(QStringLiteral(":cat"),    m_category);
         q.bindValue(QStringLiteral(":loc"),    m_location);
         q.bindValue(QStringLiteral(":minpay"), m_minPayment);
+        q.bindValue(QStringLiteral(":ptype"),  m_paymentType);
+        q.bindValue(QStringLiteral(":dkind"),  m_durationKind);
+        q.bindValue(QStringLiteral(":exp"),    m_experienceLevel);
         q.bindValue(QStringLiteral(":rem"),    m_remoteOnly ? 1 : 0);
         SafetyService::bindJobVisibility(q, me, role);
     }
@@ -260,6 +295,8 @@ void JobsListModel::refresh()
         r.employerRating = q.value(QStringLiteral("rating")).toDouble();
         r.savedByMe      = q.value(QStringLiteral("saved")).toInt() != 0;
         r.minAge         = q.value(QStringLiteral("min_age")).toInt();
+        r.durationKind   = q.value(QStringLiteral("duration_kind")).toString();
+        r.experienceLevel = q.value(QStringLiteral("experience_level")).toString();
         // Categories the user chose to hide in Settings (not for an employer's own list).
         if (m_mode != MyPosted && hidden.contains(r.category)) continue;
         m_rows.push_back(r);

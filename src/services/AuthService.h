@@ -18,6 +18,9 @@ class AuthService : public QObject
     QML_ELEMENT
     QML_UNCREATABLE("Owned by AppContext; reach it via App.<x>.")
 public:
+    static constexpr int kMaxBioLength = 1000;
+    static constexpr int kMaxExperienceLength = 2000;
+
     explicit AuthService(Session* session, QObject* parent = nullptr);
 
     // birthYear is required for workers (age eligibility); optional for employers.
@@ -31,7 +34,8 @@ public:
     Q_INVOKABLE void loginAsDemo(const QString& demoKey);
 
     // The signed-in user's account + profile:
-    // { fullName, email, role, bio, skills, location, phone, birthYear, memberSince }
+    // { fullName, email, role, bio, skills, location, phone, birthYear,
+    //   experience, memberSince }
     Q_INVOKABLE QVariantMap profile() const;
     // Accepts the same keys as profile() (except email/role/memberSince).
     Q_INVOKABLE bool updateProfile(const QVariantMap& fields);

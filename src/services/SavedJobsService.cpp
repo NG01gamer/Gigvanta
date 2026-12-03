@@ -2,6 +2,7 @@
 
 #include "core/Session.h"
 #include "db/Database.h"
+#include "services/JobsService.h"
 
 #include <QSqlQuery>
 #include <QSqlError>
@@ -39,6 +40,11 @@ void SavedJobsService::toggle(int jobId)
             return;
         }
     } else {
+        // Only jobs the user may see can be saved (age limit, blocks, reports).
+        if (!JobsService::visibleTo(jobId, me, m_session->currentUserRole())) {
+            qWarning("SavedJobsService::toggle: job %d is not available", jobId);
+            return;
+        }
         QSqlQuery q = Database::prepared(QStringLiteral(
             "INSERT INTO saved_jobs (user_id, job_id, saved_at) "
             "VALUES (:user_id, :job_id, :saved_at)"));

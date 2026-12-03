@@ -28,9 +28,11 @@ stricter rules:
    (Otherwise a minor could edit their birth year or role to unlock 18+ jobs.)
 2. **`display_name` is always server-computed.** Values sent by clients are ignored.
 3. **Application status transitions** are a state machine:
-   employer `pending→accepted|rejected`, `accepted→in_progress|completed|rejected`,
-   `in_progress→completed`; worker `pending|accepted→withdrawn`, and may edit
-   `cover_message` only while `pending`. Anything else → 403.
+   employer forward along `pending→accepted→in_progress→completed` (several
+   steps may arrive as one jump, since a device syncs only its latest state)
+   or `pending|accepted→rejected`; worker `pending|accepted→withdrawn`, and may
+   edit `cover_message` only while `pending`. Anything else → 403. The app
+   itself allows one step at a time (`20261203010000_spec_fields.sql`).
 4. **Amendment (client author): jobs stay readable to their applicants**: a
    worker can read any job they have an application for (any status), even if
    closed, hidden or above their age. Blocking (either way) still hides it.
@@ -57,6 +59,11 @@ stricter rules:
 15. **Private profiles are invisible to anon** (the website): the profile itself,
     its jobs, posts, comments, and reviews written by or about it. Signed-in users
     still see them, with the masked name.
+16. **Spec fields** (`20261203010000_spec_fields.sql`): `jobs.duration_kind`
+    (`hours|day|days|ongoing`), `jobs.experience_level` (`none|some|experienced`),
+    `profiles.experience` (<= 2000), readable by anon (also via `public_jobs`).
+    Category "Social media" is now "Social media management". Review comments
+    <= 1000 characters, message bodies <= 4000.
 
 ## Notes for the client author
 

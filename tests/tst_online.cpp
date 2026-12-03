@@ -12,6 +12,7 @@
 #include <QtTest>
 
 #include "core/AppContext.h"
+#include "models/ReviewsListModel.h"
 #include "db/Database.h"
 
 using namespace mw;
@@ -130,6 +131,7 @@ private slots:
                                   { "location", "Praha 2" }, { "paymentType", "hourly" }, { "payment", 220 },
                                   { "duration", "4 h" } };
         QVariantMap job = fields; job.insert("title", jobTitle);
+        job.insert("durationKind", "days"); job.insert("experienceLevel", "some");
         QVariantMap adult = fields; adult.insert("title", adultJobTitle); adult.insert("minAge", 18);
         const int id = app->jobs()->createJob(job);
         const int adultId = app->jobs()->createJob(adult);
@@ -154,6 +156,9 @@ private slots:
         // The employer's real name (not a placeholder) is what others see.
         QCOMPARE(app->jobs()->jobById(jobIdByTitle(jobTitle)).value("employerName").toString(),
                  QStringLiteral("Online Café"));
+        // The spec job fields travel through the server.
+        QCOMPARE(app->jobs()->jobById(jobIdByTitle(jobTitle)).value("durationKind").toString(), QStringLiteral("days"));
+        QCOMPARE(app->jobs()->jobById(jobIdByTitle(jobTitle)).value("experienceLevel").toString(), QStringLiteral("some"));
         QVERIFY2(!visible.contains(adultJobTitle), "the server hides 18+ jobs from a 16-year-old");
 
         QSignalSpy created(app->applications(), &ApplicationsService::applicationCreated);
@@ -162,7 +167,8 @@ private slots:
         QVERIFY(sync());
         QVERIFY(!remoteId("applications", created.first().first().toInt()).isEmpty());
 
-        QVERIFY(app->auth()->updateProfile({ { "bio", "Student in Praha 2" }, { "skills", "coffee, english" } }));
+        QVERIFY(app->auth()->updateProfile({ { "bio", "Student in Praha 2" }, { "skills", "coffee, english" },
+                                             { "experience", "Two summers in a café" } }));
         QVERIFY(app->posts()->createPost("Hello from the online test!") > 0);
         QVERIFY(sync());
     }
@@ -184,6 +190,8 @@ private slots:
 
         // The worker's profile edit and post arrived too.
         QCOMPARE(app->profiles()->publicProfile(workerId).value("bio").toString(), QStringLiteral("Student in Praha 2"));
+        QCOMPARE(app->profiles()->publicProfile(workerId).value("experience").toString(),
+                 QStringLiteral("Two summers in a café"));
         app->feed()->refresh();
         bool sawPost = false;
         for (int i = 0; i < app->feed()->rowCount(); ++i) {
@@ -215,6 +223,59 @@ private slots:
         for (int i = 0; i < app->feed()->rowCount(); ++i)
             if (app->feed()->get(i).value("mine").toBool())
                 QCOMPARE(app->feed()->get(i).value("likeCount").toInt(), 1);
+    }
+
+    void employerCompletesAndBothReview()
+    {
+        // Employer starts and confirms the job (twice: a double click), then
+        // reviews the worker; the worker reviews the employer. The server
+        // accepts all of it, and records a single transaction.
+        signIn(employerEmail);
+        app->receivedApps()->refresh();
+        const QVariantMap application = app->receivedApps()->get(0);
+        const int appId = application.value("id").toInt();
+        const int jobId = application.value("jobId").toInt();
+        const int workerId = application.value("workerId").toInt();
+        QVERIFY(!app->reviews()->canReview(workerId, jobId));
+        QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->markCompleted(appId);            // accepted -> completed is refused
+        QCOMPARE(failed.count(), 1);
+        app->applications()->markInProgress(appId);
+        app->applications()->markCompleted(appId);
+        app->applications()->markCompleted(appId);
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(app->reviews()->canReview(workerId, jobId));
+        app->reviews()->addReview(workerId, jobId, 5, "Reliable and friendly");
+        QVERIFY(!app->reviews()->canReview(workerId, jobId));
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 0);
+
+        signIn(workerEmail);
+        QVERIFY(sync());
+        app->myApplications()->refresh();
+        QCOMPARE(app->myApplications()->get(0).value("status").toString(), QStringLiteral("completed"));
+        const int localJob = app->myApplications()->get(0).value("jobId").toInt();
+        QSqlQuery e("SELECT employer_id FROM jobs WHERE id = " + QString::number(localJob), Database::db());
+        QVERIFY(e.next());
+        const int employerId = e.value(0).toInt();
+        ReviewsListModel mine;
+        mine.setTargetUserId(app->session()->currentUserId());
+        mine.refresh();
+        QCOMPARE(mine.rowCount(), 1);
+        QCOMPARE(mine.get(0).value("comment").toString(), QStringLiteral("Reliable and friendly"));
+        QVERIFY(app->reviews()->canReview(employerId, localJob));
+        app->reviews()->addReview(employerId, localJob, 4, "Clear instructions");
+        QVERIFY(!app->reviews()->canReview(employerId, localJob));
+        QSignalSpy rejected2(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        QCOMPARE(rejected2.count(), 0);
+        QSqlQuery r("SELECT remote_id FROM reviews WHERE reviewer_id = "
+                    + QString::number(app->session()->currentUserId()), Database::db());
+        QVERIFY(r.next() && !r.value(0).toString().isEmpty());
+        QSqlQuery t("SELECT COUNT(*) FROM transactions", Database::db());
+        QVERIFY(t.next());
+        QCOMPARE(t.value(0).toInt(), 1);
     }
 
     void blockingIsEnforcedByTheServer()

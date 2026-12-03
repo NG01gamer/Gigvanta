@@ -29,6 +29,13 @@ class JobsListModel : public QAbstractListModel
     Q_PROPERTY(QString location   READ location   WRITE setLocation   NOTIFY filterChanged)
     Q_PROPERTY(double  minPayment READ minPayment WRITE setMinPayment NOTIFY filterChanged)
     Q_PROPERTY(bool    remoteOnly READ remoteOnly WRITE setRemoteOnly NOTIFY filterChanged)
+    // "" = any; otherwise "hours" | "day" | "days" | "ongoing".
+    Q_PROPERTY(QString durationKind    READ durationKind    WRITE setDurationKind    NOTIFY filterChanged)
+    // "" = any; otherwise "none" | "some" | "experienced".
+    Q_PROPERTY(QString experienceLevel READ experienceLevel WRITE setExperienceLevel NOTIFY filterChanged)
+    // "" = any; otherwise "hourly" | "fixed". minPayment applies only when a
+    // pay type is chosen (hourly rates and fixed totals aren't comparable).
+    Q_PROPERTY(QString paymentType     READ paymentType     WRITE setPaymentType     NOTIFY filterChanged)
 
 public:
     enum Mode { AllOpen, MyPosted, Recommended, Filtered };
@@ -53,6 +60,9 @@ public:
         CreatedAtRole,
         CreatedAtDisplayRole,
         MinAgeRole,
+        DurationKindRole,
+        ExperienceLevelRole,
+        StatusRole,
     };
 
     explicit JobsListModel(Mode mode, Session* session, JobsService* svc,
@@ -67,12 +77,18 @@ public:
     QString location()   const { return m_location; }
     double  minPayment() const { return m_minPayment; }
     bool    remoteOnly() const { return m_remoteOnly; }
+    QString durationKind()    const { return m_durationKind; }
+    QString experienceLevel() const { return m_experienceLevel; }
+    QString paymentType()     const { return m_paymentType; }
 
     void setSearchTerm(const QString& v);
     void setCategory(const QString& v);
     void setLocation(const QString& v);
     void setMinPayment(double v);
     void setRemoteOnly(bool v);
+    void setDurationKind(const QString& v);
+    void setExperienceLevel(const QString& v);
+    void setPaymentType(const QString& v);
 
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE void refresh();
@@ -93,6 +109,9 @@ private:
     QString m_location;
     double  m_minPayment = 0.0;
     bool    m_remoteOnly = false;
+    QString m_durationKind;
+    QString m_experienceLevel;
+    QString m_paymentType;
 
     QVector<Job> m_rows;
 };

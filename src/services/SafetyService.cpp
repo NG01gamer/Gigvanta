@@ -240,4 +240,15 @@ QString SafetyService::maskedName(const QString& fullName)
     return parts.first() + QLatin1Char(' ') + parts.last().left(1) + QLatin1Char('.');
 }
 
+QString SafetyService::displayNameFor(int userId)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT u.full_name, COALESCE(p.private_profile, 0) "
+        "FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = :id"));
+    q.bindValue(QStringLiteral(":id"), userId);
+    if (!q.exec() || !q.next()) return QStringLiteral("Someone");
+    const QString name = q.value(0).toString();
+    return q.value(1).toInt() != 0 ? maskedName(name) : name;
+}
+
 } // namespace mw

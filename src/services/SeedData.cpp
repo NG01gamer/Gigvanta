@@ -80,7 +80,7 @@ constexpr JobSeed kJobs[] = {
 
     { 0, "Social-media post series — launch week",
          "Five Instagram posts and five stories around our spring course launch. Copy + simple graphics.",
-         "Social media", "Praha 2", "fixed", 2500.0, "1 week", true, "instagram,copywriting,canva" },
+         "Social media management", "Praha 2", "fixed", 2500.0, "1 week", true, "instagram,copywriting,canva" },
 
     { 1, "Café barista — weekend shifts",
          "Serve coffee, take orders and keep the counter tidy on Saturday and Sunday mornings.",
@@ -100,7 +100,7 @@ constexpr JobSeed kJobs[] = {
 
     { 0, "Flyer handout at university campus",
          "Distribute A5 flyers announcing our free trial lessons to passing students.",
-         "Social media", "Praha 6", "hourly", 220.0, "3 h", false, "outgoing,students" },
+         "Social media management", "Praha 6", "hourly", 220.0, "3 h", false, "outgoing,students" },
 
     { 1, "Retail restock — shop assistant",
          "Restock shelves and label winter stock in our boutique on Wenceslas Square.",
@@ -148,12 +148,26 @@ constexpr JobSeed kJobs[] = {
 
     { 0, "Instagram manager — language-school account",
          "Plan and publish 3 posts a week, reply to DMs and keep the content calendar healthy.",
-         "Social media", "Praha 3", "fixed", 3500.0, "monthly retainer", true, "instagram,planning,copywriting" },
+         "Social media management", "Praha 3", "fixed", 3500.0, "monthly retainer", true, "instagram,planning,copywriting" },
 
     { 1, "Christmas-market helper",
          "Serve mulled wine and pastries at our stall during Advent weekends on Old Town Square.",
          "Event assistance", "Praha 1", "hourly", 260.0, "6 h shift", false, "hospitality,outdoor,christmas" },
 };
+
+// Spec filter fields for kJobs, index by index.
+constexpr const char* kDurationKinds[] = {
+    "hours", "hours", "days", "hours", "ongoing", "days", "ongoing", "ongoing", "days", "hours",
+    "hours", "days", "days", "ongoing", "days", "hours", "hours", "hours", "hours", "ongoing",
+    "ongoing", "ongoing", "ongoing", "ongoing", "days", "days", "day", "days", "ongoing", "hours",
+};
+constexpr const char* kExperienceLevels[] = {
+    "some", "none", "experienced", "none", "experienced", "some", "some", "some", "some", "some",
+    "none", "some", "none", "none", "none", "none", "none", "none", "none", "none",
+    "some", "some", "experienced", "some", "some", "experienced", "none", "none", "some", "none",
+};
+static_assert(sizeof(kDurationKinds) / sizeof(kDurationKinds[0]) == sizeof(kJobs) / sizeof(kJobs[0]));
+static_assert(sizeof(kExperienceLevels) / sizeof(kExperienceLevels[0]) == sizeof(kJobs) / sizeof(kJobs[0]));
 
 // Convenience: run a prepared statement, log on failure. Returns the lastInsertId
 // (or 0 if the statement had no insert / failed).
@@ -298,8 +312,10 @@ void populateIfEmpty(AuthService* /*auth*/)
 
         QSqlQuery q = Database::prepared(QStringLiteral(
             "INSERT INTO jobs (employer_id, title, description, category, location, "
-            "                  payment_type, payment, duration, remote, skills, status, min_age, created_at) "
-            "VALUES (:emp, :title, :desc, :cat, :loc, :ptype, :pay, :dur, :remote, :skills, 'open', :minAge, :createdAt)"));
+            "                  payment_type, payment, duration, remote, skills, status, min_age, "
+            "                  duration_kind, experience_level, created_at) "
+            "VALUES (:emp, :title, :desc, :cat, :loc, :ptype, :pay, :dur, :remote, :skills, 'open', :minAge, "
+            "        :durKind, :exp, :createdAt)"));
         q.bindValue(QStringLiteral(":emp"),       employerId);
         q.bindValue(QStringLiteral(":title"),     QString::fromUtf8(j.title));
         q.bindValue(QStringLiteral(":desc"),
@@ -312,6 +328,8 @@ void populateIfEmpty(AuthService* /*auth*/)
         q.bindValue(QStringLiteral(":remote"),    j.remote ? 1 : 0);
         q.bindValue(QStringLiteral(":skills"),    QString::fromUtf8(j.skills));
         q.bindValue(QStringLiteral(":minAge"),    minAgeFor(j.title));
+        q.bindValue(QStringLiteral(":durKind"),   QString::fromLatin1(kDurationKinds[i]));
+        q.bindValue(QStringLiteral(":exp"),       QString::fromLatin1(kExperienceLevels[i]));
         q.bindValue(QStringLiteral(":createdAt"), createdAt);
         const qint64 id = runInsert(q, "jobs insert");
         if (!id) {
@@ -363,6 +381,16 @@ void populateIfEmpty(AuthService* /*auth*/)
                      qPrintable(q.lastError().text()));
             conn.rollback();
             return;
+        }
+        // Completed demo jobs come with their (demo) earnings.
+        if (qstrcmp(a.status, "completed") == 0) {
+            QSqlQuery tx = Database::prepared(QStringLiteral(
+                "INSERT INTO transactions (application_id, amount, completed_at) "
+                "VALUES (:app, :amount, :at)"));
+            tx.bindValue(QStringLiteral(":app"),    q.lastInsertId());
+            tx.bindValue(QStringLiteral(":amount"), kJobs[a.jobIndex].payment);
+            tx.bindValue(QStringLiteral(":at"),     now - qint64(a.jobIndex) * 1800);
+            runInsert(tx, "transactions insert");
         }
     }
 
@@ -462,7 +490,7 @@ void populateIfEmpty(AuthService* /*auth*/)
         q.bindValue(QStringLiteral(":rev"),       r.reviewerId);
         q.bindValue(QStringLiteral(":target"),    r.targetId);
         q.bindValue(QStringLiteral(":rating"),    r.rating);
-        q.bindValue(QStringLiteral(":comment"),   QString::fromUtf8(r.comment));
+        q.bindValue(QStringLiteral(":comment"),   QStringLiteral("(Demo) ") + QString::fromUtf8(r.comment));
         q.bindValue(QStringLiteral(":createdAt"), now - 2 * 24 * 3600);
         if (!q.exec()) {
             qWarning("SeedData: review insert failed: %s",

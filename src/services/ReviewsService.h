@@ -18,8 +18,16 @@ class ReviewsService : public QObject
     QML_UNCREATABLE("ReviewsService is provided via AppContext.")
 
 public:
+    static constexpr int kMaxCommentLength = 1000;
+
     explicit ReviewsService(Session* session, QObject* parent = nullptr);
 
+    // True when the current user may review targetUserId for jobId: the two
+    // of them are the worker and the employer of a completed application for
+    // that job, and the current user hasn't reviewed them for it yet.
+    Q_INVOKABLE bool   canReview(int targetUserId, int jobId) const;
+    // Enforces canReview, rating 1..5 and a comment of at most
+    // kMaxCommentLength characters; emits reviewFailed(reason) otherwise.
     Q_INVOKABLE void   addReview(int targetUserId, int jobId, int rating,
                                  const QString& comment);
     Q_INVOKABLE double averageRating(int targetUserId) const;
@@ -29,6 +37,9 @@ signals:
     void reviewFailed(QString reason);
 
 private:
+    // Why the current user can't review targetUserId for jobId ("" = can).
+    QString reviewBlocker(int targetUserId, int jobId) const;
+
     Session* m_session = nullptr;
 };
 

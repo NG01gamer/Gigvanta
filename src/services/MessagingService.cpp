@@ -100,6 +100,11 @@ void MessagingService::sendMessage(int conversationId, const QString& body)
         emit messagingFailed(QStringLiteral("Message body is empty."));
         return;
     }
+    if (trimmed.size() > kMaxMessageLength) {
+        emit messagingFailed(QStringLiteral("Messages can be up to %1 characters. Try splitting it into two.")
+                                 .arg(kMaxMessageLength));
+        return;
+    }
 
     // Verify the sender is actually part of this conversation and find the
     // other participant for the notification push.
@@ -160,8 +165,7 @@ void MessagingService::sendMessage(int conversationId, const QString& body)
             if (preview.size() > kMaxPreview) {
                 preview = preview.left(kMaxPreview - 1) + QChar(0x2026); // …
             }
-            const QString myName = m_session ? m_session->currentUserName()
-                                             : QStringLiteral("Someone");
+            const QString myName = SafetyService::displayNameFor(me);
             notif->push(otherUserId,
                         QStringLiteral("message"),
                         QStringLiteral("New message from ") + myName,
