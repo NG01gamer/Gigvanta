@@ -309,6 +309,16 @@ void runSmokeTest(QObject* root)
     });
     steps->push_back([auth] { auth->logout(); });
 
+    // Regression: a MicroWork still running at start-up (its data waits) was
+    // only mentioned on stderr. The start-up notice must open on screen.
+    steps->push_back([root] {
+        QMetaObject::invokeMethod(root, "showNotice", Q_ARG(QVariant, QStringLiteral("Smoke notice")),
+                                  Q_ARG(QVariant, QStringLiteral("Shown in the window.")));
+        QObject* dialog = smokeFind(root, "noticeDialog");
+        if (!dialog || !dialog->property("visible").toBool()) smokeFail("Start-up: the notice didn't open");
+        if (dialog) QMetaObject::invokeMethod(dialog, "close");
+    });
+
     // Regression: the account menu said "Log out" while the rest of the app
     // says "Sign in" and "Sign out".
     steps->push_back([root] {
@@ -967,6 +977,7 @@ int main(int argc, char* argv[])
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     const bool smokeTest = app.arguments().contains(QStringLiteral("--smoke-test"));
+    mw::legacy::Notice legacyNotice;
     if (smokeTest) {
         // Count warnings from the start, so a failed load of Main.qml (which
         // happens before the steps run) fails the smoke test too.
@@ -978,7 +989,8 @@ int main(int argc, char* argv[])
     } else {
         // First start after the rename: bring the person's MicroWork data,
         // settings and online session along (copied; the original is kept).
-        mw::legacy::migrateFromMicroWork();
+        // What happened is told in the window (see below), not only logged.
+        legacyNotice = mw::legacy::noticeFor(mw::legacy::migrateFromMicroWork());
     }
 
     // Make sure the per-user data directory exists; Database uses it.
@@ -1046,6 +1058,12 @@ int main(int argc, char* argv[])
         runSmokeTest(engine.rootObjects().constFirst());
         return app.exec();
     }
+
+    // MicroWork still running, a copy that failed, or work set aside after a
+    // copy that had to wait: say so on screen.
+    if (!legacyNotice.title.isEmpty())
+        QMetaObject::invokeMethod(engine.rootObjects().constFirst(), "showNotice",
+                                  Q_ARG(QVariant, legacyNotice.title), Q_ARG(QVariant, legacyNotice.body));
 
     // Reopen the last online account (works offline from its local copy) and
     // handle a gigvanta://job/<id> or gigvanta://profile/<id> link, which the

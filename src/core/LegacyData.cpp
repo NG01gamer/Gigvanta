@@ -76,7 +76,8 @@ bool hasData(const QString& dir)
     return !QDir(dir).entryList({ QStringLiteral("*.db") }, QDir::Files | QDir::Hidden).isEmpty();
 }
 
-Outcome migrateDataDir(const QString& oldDir, const QString& newDir, QString* error, const Options& options)
+Outcome migrateDataDir(const QString& oldDir, const QString& newDir, QString* error, const Options& options,
+                       QStringList* setAside)
 {
     QString why;
     if (!error) error = &why;
@@ -142,6 +143,7 @@ Outcome migrateDataDir(const QString& oldDir, const QString& newDir, QString* er
                 *error = QStringLiteral("cannot set %1 aside").arg(f);
                 return Outcome::Failed;
             }
+            if (setAside && f.endsWith(QLatin1String(".db"))) *setAside << QDir(newPath).filePath(f + suffix);
         }
     }
 
@@ -256,13 +258,17 @@ QString legacyDataDir()
     return dir;
 }
 
-void migrateFromMicroWork()
+Report migrateFromMicroWork()
 {
     const QString newDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     const QString oldDir = legacyDataDir();
 
-    QString error;
-    const Outcome outcome = migrateDataDir(oldDir, newDir, &error);
+    Report report;
+    report.oldDir = oldDir;
+    report.newDir = newDir;
+    QString& error = report.error;
+    const Outcome outcome = migrateDataDir(oldDir, newDir, &error, {}, &report.setAside);
+    report.outcome = outcome;
     switch (outcome) {
     case Outcome::Migrated:
         qInfo("Gigvanta: copied your MicroWork data from %s", qUtf8Printable(QDir::toNativeSeparators(oldDir)));
@@ -302,6 +308,34 @@ void migrateFromMicroWork()
     }
 
     adoptLegacyDatabaseName(newDir);
+    return report;
+}
+
+Notice noticeFor(const Report& report)
+{
+    const QString oldDir = QDir::toNativeSeparators(report.oldDir);
+    switch (report.outcome) {
+    case Outcome::LegacyInUse:
+        return { QStringLiteral("MicroWork is still open"),
+                 QStringLiteral("Gigvanta is the new name of MicroWork. Your MicroWork data comes over the next time "
+                                "you start Gigvanta with MicroWork closed: quit both, then open Gigvanta again. "
+                                "Until then Gigvanta starts fresh, and anything you do in it now is kept aside, "
+                                "not deleted, when your MicroWork data comes over.") };
+    case Outcome::Failed:
+        return { QStringLiteral("Your MicroWork data wasn't copied"),
+                 QStringLiteral("Gigvanta couldn't bring over your MicroWork data this time (%1). It is safe in %2, "
+                                "and Gigvanta will try again the next time it starts.").arg(report.error, oldDir) };
+    case Outcome::Migrated:
+        if (report.setAside.isEmpty()) return {};
+        return { QStringLiteral("Your MicroWork data is here"),
+                 QStringLiteral("Gigvanta has brought over your MicroWork data. What you did in Gigvanta before "
+                                "that is kept, not deleted, in %1.")
+                     .arg(QDir::toNativeSeparators(report.setAside.join(QStringLiteral(", ")))) };
+    case Outcome::NothingToMigrate:
+    case Outcome::NewHasData:
+        break;
+    }
+    return {};
 }
 
 } // namespace mw::legacy

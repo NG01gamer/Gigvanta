@@ -377,6 +377,20 @@ ApplicationWindow {
         Timer { id: shieldTimer; interval: Math.max(400, Qt.styleHints.mouseDoubleClickInterval) }
     }
 
+    // A one-off message from start-up (e.g. MicroWork's data is waiting for
+    // MicroWork to close), on top of whatever page or sign-in form shows.
+    function showNotice(title, body) {
+        noticeDialog.title = title;
+        noticeDialog.body = body;
+        noticeDialog.open();
+    }
+    MwDialog {
+        id: noticeDialog
+        objectName: "noticeDialog"
+        cancelText: ""
+        confirmText: "OK"
+    }
+
     // ---------- Toast layer ----------
     Toast {
         id: toast

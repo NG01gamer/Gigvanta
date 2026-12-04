@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 #include <functional>
 
@@ -68,9 +69,11 @@ struct Options {
 bool hasData(const QString& dir);
 
 // Copies oldDir to newDir as described above. Skips the launcher's update
-// downloads ("updates"), lock files and the marker.
+// downloads ("updates"), lock files and the marker. `setAside` receives the
+// paths the databases made while the copy waited were renamed to.
 Outcome migrateDataDir(const QString& oldDir, const QString& newDir,
-                       QString* error = nullptr, const Options& options = {});
+                       QString* error = nullptr, const Options& options = {},
+                       QStringList* setAside = nullptr);
 
 enum class SettingsMode {
     IntoEmptyStore,   // copy everything, but only when `to` has no keys
@@ -94,8 +97,23 @@ bool adoptLegacyDatabaseName(const QString& dir);
 // Where MicroWork kept its data on this computer.
 QString legacyDataDir();
 
+// What a start's migration did, for telling the person.
+struct Report {
+    Outcome outcome = Outcome::NothingToMigrate;
+    QString oldDir;
+    QString newDir;
+    QStringList setAside;   // databases renamed aside (full paths)
+    QString error;
+};
+
 // All of the above for the real locations. Call after the application's
 // names are set and before the data folder is used.
-void migrateFromMicroWork();
+Report migrateFromMicroWork();
+
+// What to tell the person about a start's migration, shown in the window:
+// stderr is unseen in a GUI app (and missing on Windows). Empty title and
+// body when there is nothing to say: no old data, or a plain copy.
+struct Notice { QString title; QString body; };
+Notice noticeFor(const Report& report);
 
 } // namespace mw::legacy

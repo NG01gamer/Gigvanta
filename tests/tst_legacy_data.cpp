@@ -187,14 +187,56 @@ private slots:
         //    copies after all and sets that database aside instead of deleting it.
         writeFile(newDir + "/gigvanta.db", "fresh demo data");
         writeFile(newDir + "/gigvanta.db-wal", "fresh wal");
-        QCOMPARE(migrateDataDir(oldDir, newDir, &error), Outcome::Migrated);
+        QStringList setAside;
+        QCOMPARE(migrateDataDir(oldDir, newDir, &error, {}, &setAside), Outcome::Migrated);
         QCOMPARE(readFile(newDir + "/microwork.db"), before.value("microwork.db"));
         QVERIFY(!QFileInfo::exists(newDir + "/" + kPendingFile));
         const QStringList aside = QDir(newDir).entryList({ "gigvanta.db*.before-microwork-data-*" }, QDir::Files);
         QCOMPARE(aside.size(), 2);
+        // The database set aside is reported (not its -wal), for the notice.
+        QCOMPARE(setAside.size(), 1);
+        QVERIFY(setAside.first().startsWith(newDir + "/gigvanta.db.before-microwork-data-"));
+        QCOMPARE(readFile(setAside.first()), QByteArray("fresh demo data"));
         QVERIFY(!QFileInfo::exists(newDir + "/gigvanta.db"));
         QVERIFY(adoptLegacyDatabaseName(newDir));
         QCOMPARE(readFile(newDir + "/gigvanta.db"), before.value("microwork.db"));
+    }
+
+    // Waiting for MicroWork to close, and later setting aside what was done
+    // meanwhile, were only logged to stderr: a GUI user saw nothing. They
+    // now have words for the window; a plain copy needs none.
+    void tellsThePersonWhatHappened()
+    {
+        Report report;
+        report.oldDir = "/home/eva/.local/share/MicroWork/MicroWork";
+        report.newDir = "/home/eva/.local/share/Gigvanta/Gigvanta";
+
+        report.outcome = Outcome::NothingToMigrate;
+        QVERIFY(noticeFor(report).title.isEmpty());
+        report.outcome = Outcome::NewHasData;
+        QVERIFY(noticeFor(report).title.isEmpty());
+        report.outcome = Outcome::Migrated;
+        QVERIFY(noticeFor(report).title.isEmpty());
+
+        report.outcome = Outcome::LegacyInUse;
+        Notice n = noticeFor(report);
+        QCOMPARE(n.title, QStringLiteral("MicroWork is still open"));
+        QVERIFY(n.body.contains("MicroWork closed"));
+        QVERIFY(n.body.contains("kept aside, not deleted"));
+
+        report.outcome = Outcome::Migrated;
+        report.setAside = { report.newDir + "/gigvanta.db.before-microwork-data-20261204-171224" };
+        n = noticeFor(report);
+        QCOMPARE(n.title, QStringLiteral("Your MicroWork data is here"));
+        QVERIFY(n.body.contains(QDir::toNativeSeparators(report.setAside.first())));
+
+        report.outcome = Outcome::Failed;
+        report.error = "the copy of microwork.db doesn't match the original";
+        n = noticeFor(report);
+        QVERIFY(!n.title.isEmpty());
+        QVERIFY(n.body.contains(report.error));
+        QVERIFY(n.body.contains(QDir::toNativeSeparators(report.oldDir)));
+        QVERIFY(n.body.contains("try again"));
     }
 
     void waitsWhileMicroWorkIsRunning()
