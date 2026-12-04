@@ -1,75 +1,154 @@
 import QtQuick
 
 // Small splash shown while the launcher checks for and installs updates.
+// Dark brand surface with the Gigvanta lockup (chevron mark, "gigvanta." in
+// Space Grotesk Bold with a lime period, the slogan in Inter). Colours are the
+// dark-theme tokens of qml/themes/Theme.qml; fonts are the bundled OFL fonts
+// (registered in launcher/main.cpp). Motion follows the app's rules: short
+// transitions, one busy ring as the only loop, and nothing moves when the
+// person turned on Reduce motion (`reduceMotion`, read from the settings).
 Window {
     id: win
-    width: 420
-    height: 260
+    width: 440
+    height: 268
     visible: true
     color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.Window
     title: "Gigvanta"
 
+    // Theme tokens (dark).
+    readonly property color cBackground: "#111310"
+    readonly property color cSurface: "#292D27"
+    readonly property color cBorder: "#2E332C"
+    readonly property color cText: "#F2F3EC"
+    readonly property color cMuted: "#ABB1A4"
+    readonly property color cFaint: "#9DA396"
+    readonly property color cAccent: "#C5F653"
+    readonly property string heading: headingFamily
+    readonly property string body: bodyFamily
+    readonly property bool still: reduceMotion
+
+    readonly property string chevrons: "M136 170 L202 170 L288 256 L202 342 L136 342 L222 256 Z "
+                                       + "M186 124 L252 124 L384 256 L252 388 L186 388 L318 256 Z"
+
     Rectangle {
         anchors.fill: parent
         radius: 16
-        color: "#111310"
-        border.color: "#2F342D"
+        color: win.cBackground
+        border.color: win.cBorder
         border.width: 1
 
         Column {
-            anchors.centerIn: parent
-            width: parent.width - 64
-            spacing: 14
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 40
+            anchors.rightMargin: 40
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 0
 
-            Image {
-                anchors.horizontalCenter: parent.horizontalCenter
-                source: "qrc:/icons/gigvanta.svg"
-                sourceSize: Qt.size(128, 128)
-                width: 64
-                height: 64
+            // Lockup: mark aligned to the word, slogan under the word.
+            Row {
+                spacing: 12
+                Image {
+                    y: wordText.y + (wordText.height - height) / 2 + 1
+                    width: 30
+                    height: 30
+                    sourceSize: Qt.size(120, 120)
+                    smooth: true
+                    source: "data:image/svg+xml;base64," + Qt.btoa(
+                        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
+                        + '<path transform="translate(-216.7 -209.4) scale(1.818)" d="' + win.chevrons
+                        + '" fill="#C5F653"/></svg>')
+                }
+                Column {
+                    spacing: 4
+                    Text {
+                        id: wordText
+                        textFormat: Text.StyledText
+                        text: "gigvanta<font color=\"#C5F653\">.</font>"
+                        color: win.cText
+                        font.family: win.heading
+                        font.pixelSize: 30
+                        font.weight: Font.Bold
+                        font.letterSpacing: -0.9
+                    }
+                    Text {
+                        text: "Start small. Go further."
+                        color: win.cMuted
+                        font.family: win.body
+                        font.pixelSize: 13
+                    }
+                }
             }
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "Gigvanta"
-                color: "#F5F5EF"
-                font.pixelSize: 22
-                font.bold: true
-            }
-            Text {
+
+            Item { width: 1; height: 32 }
+
+            Row {
                 width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: updater.status
-                color: "#D9DCD2"
-                font.pixelSize: 14
-                elide: Text.ElideRight
+                spacing: 10
+                // Busy ring while there is no figure to show.
+                Canvas {
+                    id: ring
+                    visible: updater.progress < 0
+                    width: 16
+                    height: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    antialiasing: true
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.reset();
+                        const r = width / 2 - 1.5;
+                        ctx.lineWidth = 2;
+                        ctx.lineCap = "round";
+                        ctx.strokeStyle = Qt.rgba(197 / 255, 246 / 255, 83 / 255, 0.25);
+                        ctx.beginPath();
+                        ctx.arc(width / 2, height / 2, r, 0, Math.PI * 2);
+                        ctx.stroke();
+                        ctx.strokeStyle = "#C5F653";
+                        ctx.beginPath();
+                        ctx.arc(width / 2, height / 2, r, -Math.PI / 2, Math.PI * 0.25);
+                        ctx.stroke();
+                    }
+                    RotationAnimator on rotation {
+                        from: 0
+                        to: 360
+                        duration: 1000
+                        loops: Animation.Infinite
+                        running: ring.visible && !win.still
+                    }
+                }
+                Text {
+                    width: parent.width - (ring.visible ? ring.width + parent.spacing : 0)
+                    text: updater.status
+                    color: win.cText
+                    font.family: win.body
+                    font.pixelSize: 14
+                    elide: Text.ElideRight
+                    anchors.verticalCenter: parent.verticalCenter
+                }
             }
 
-            // Determinate bar while downloading, a sliding segment otherwise.
+            Item { width: 1; height: 14 }
+
+            // Download progress (only while there is a figure).
             Rectangle {
                 id: track
                 width: parent.width
-                height: 6
-                radius: 3
-                color: "#292D27"
-                clip: true
+                height: 4
+                radius: 2
+                color: win.cSurface
+                opacity: updater.progress >= 0 ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: win.still ? 0 : 180 } }
                 Rectangle {
                     height: parent.height
-                    radius: 3
-                    color: "#C5F653"
-                    width: updater.progress >= 0 ? track.width * updater.progress : track.width * 0.3
-                    x: updater.progress >= 0 ? 0 : track.slideX
-                    Behavior on width { NumberAnimation { duration: 120 } }
-                }
-                property real slideX: 0
-                NumberAnimation on slideX {
-                    from: -track.width * 0.3
-                    to: track.width
-                    duration: 1100
-                    loops: Animation.Infinite
-                    running: updater.progress < 0
+                    radius: 2
+                    color: win.cAccent
+                    width: track.width * Math.max(0, updater.progress)
+                    Behavior on width { NumberAnimation { duration: win.still ? 0 : 140 } }
                 }
             }
+
+            Item { width: 1; height: 12 }
 
             Item {
                 width: parent.width
@@ -78,7 +157,8 @@ Window {
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
                     text: updater.detail || ("Version " + updater.currentVersion)
-                    color: "#A3A89C"
+                    color: win.cFaint
+                    font.family: win.body
                     font.pixelSize: 12
                     elide: Text.ElideRight
                     width: parent.width - (skipLink.visible ? skipLink.width + 12 : 0)
@@ -89,8 +169,10 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: updater.canSkip
                     text: "Skip for now"
-                    color: "#C5F653"
+                    color: win.cAccent
+                    font.family: win.body
                     font.pixelSize: 12
+                    font.weight: Font.Medium
                     font.underline: skipHover.hovered
                     HoverHandler { id: skipHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: updater.skip() }

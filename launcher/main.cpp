@@ -8,11 +8,13 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFileOpenEvent>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QScreen>
+#include <QSettings>
 #include <QTimer>
 #include <QWindow>
 
@@ -99,8 +101,23 @@ int main(int argc, char* argv[])
         QCoreApplication::exit(code);
     });
 
+    // Bundled OFL fonts for the splash; the system font stands in if they fail.
+    for (const QString& file : {QStringLiteral(":/fonts/SpaceGrotesk-Bold.ttf"),
+                                QStringLiteral(":/fonts/Inter-Regular.ttf"),
+                                QStringLiteral(":/fonts/Inter-Medium.ttf")})
+        QFontDatabase::addApplicationFont(file);
+    const QString bodyFamily = QFontDatabase::hasFamily(QStringLiteral("Inter"))
+        ? QStringLiteral("Inter") : app.font().family();
+    const QString headingFamily = QFontDatabase::hasFamily(QStringLiteral("Space Grotesk"))
+        ? QStringLiteral("Space Grotesk") : bodyFamily;
+    // The app's "Reduce motion" switch (same settings store: org/app Gigvanta).
+    const bool reduceMotion = QSettings().value(QStringLiteral("ui/reduceMotion"), false).toBool();
+
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("updater"), &updater);
+    engine.rootContext()->setContextProperty(QStringLiteral("headingFamily"), headingFamily);
+    engine.rootContext()->setContextProperty(QStringLiteral("bodyFamily"), bodyFamily);
+    engine.rootContext()->setContextProperty(QStringLiteral("reduceMotion"), reduceMotion);
     engine.load(QUrl(QStringLiteral("qrc:/launcher/Launcher.qml")));
     // Without the splash (e.g. a graphics problem) carry on headless: the
     // shortcut must still start Gigvanta.

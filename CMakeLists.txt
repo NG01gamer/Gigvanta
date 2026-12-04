@@ -168,6 +168,14 @@ qt_add_resources(gigvanta-launcher "launcher_icons"
     BASE assets/icons
     FILES assets/icons/gigvanta.svg assets/icons/gigvanta.png
 )
+# The splash's wordmark and text use the same OFL fonts as the app.
+qt_add_resources(gigvanta-launcher "launcher_fonts"
+    PREFIX "/fonts"
+    BASE assets/fonts
+    FILES assets/fonts/Inter-Regular.ttf assets/fonts/Inter-Medium.ttf
+          assets/fonts/SpaceGrotesk-Bold.ttf
+          assets/fonts/Inter-OFL.txt assets/fonts/SpaceGrotesk-OFL.txt
+)
 target_compile_definitions(gigvanta-launcher PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:MW_VERSION_STRING="${PROJECT_VERSION}">
     $<$<COMPILE_LANGUAGE:CXX>:MW_UPDATE_URL="${MW_UPDATE_URL}">
