@@ -99,7 +99,15 @@ Item {
             spacing: 0
 
             // ----- ACCOUNT -----
-            ColumnLayout {
+            // A Column, not a ColumnLayout: the page is first laid out at a
+            // narrow transient width, where the status line wraps to three
+            // lines. When this section was a nested layout, the Paragraph
+            // kept that three-line height after the outer layout widened it
+            // (its implicitHeight change arrived while the layouts were
+            // rearranging and was dropped), so the buttons overlapped
+            // "Appearance" until the status text next changed. A Column
+            // follows the Paragraph's own height.
+            Column {
                 id: accountSection
                 Layout.fillWidth: true
                 Layout.bottomMargin: Theme.spacing3XL
@@ -110,9 +118,10 @@ Item {
                 property int tick: 0
                 Timer { interval: 30000; running: App.online.active; repeat: true; onTriggered: accountSection.tick++ }
 
-                SectionHeader { title: App.online.active ? "Online account" : "Demo mode" }
+                SectionHeader { width: parent.width; title: App.online.active ? "Online account" : "Demo mode" }
+                Item { width: 1; height: Theme.spacingMD }
                 Paragraph {
-                    Layout.topMargin: Theme.spacingMD
+                    width: parent.width
                     text: {
                         accountSection.tick;
                         return App.online.active
@@ -120,8 +129,8 @@ Item {
                             : "You're using sample data that stays on this computer. Sign out and create an account to see real jobs and people.";
                     }
                 }
+                Item { width: 1; height: Theme.spacingLG }
                 RowLayout {
-                    Layout.topMargin: Theme.spacingLG
                     spacing: Theme.spacingMD
                     PrimaryButton {
                         visible: App.online.active
