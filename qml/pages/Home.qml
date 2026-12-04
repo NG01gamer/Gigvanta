@@ -50,6 +50,30 @@ Item {
         return labels;
     }
 
+    // "Thursday 4 December", in English like the rest of the app.
+    readonly property string _todayLabel: {
+        var days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+        var months = ["January", "February", "March", "April", "May", "June", "July",
+                      "August", "September", "October", "November", "December"];
+        var d = new Date();
+        return days[d.getDay()] + " " + d.getDate() + " " + months[d.getMonth()];
+    }
+
+    // Entrance: the greeting, then the figures, fade and rise into place
+    // (Theme.motionOffset; durations are 0 under Reduce motion).
+    Component.onCompleted: pageEnter.start()
+    SequentialAnimation {
+        id: pageEnter
+        ParallelAnimation {
+            NumberAnimation { target: greeting; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+            NumberAnimation { target: greetingRise; property: "y"; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
+        }
+        ParallelAnimation {
+            NumberAnimation { target: figures; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+            NumberAnimation { target: figuresRise; property: "y"; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
+        }
+    }
+
     // Accepted / in-progress jobs and the payment totals (from transactions).
     // The tick (and the user) must be tested, not just read: a bare
     // `root._applicationsTick;` statement is dropped by the QML compiler, so
@@ -202,56 +226,86 @@ Item {
             spacing: 0
 
             // ---------------- Greeting ----------------
-            RowLayout {
+            // Date line and a large greeting, then one sentence with the
+            // page's one lime action at its right.
+            ColumnLayout {
+                id: greeting
                 Layout.fillWidth: true
-                spacing: Theme.spacingLG
+                spacing: 0
+                opacity: 0
+                transform: Translate { id: greetingRise; y: Theme.motionOffset }
 
-                ColumnLayout {
+                Text {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    spacing: Theme.spacingXS
-                    Text {
-                        textFormat: Text.PlainText
-                        Layout.fillWidth: true
-                        // First name for people; organisations keep their full name.
-                        text: "Hi, " + (root.isWorker ? root.userName.split(" ")[0] : root.userName)
-                        color: Theme.text
-                        font.pixelSize: Theme.fontXXL
-                        font.weight: Font.Bold
-                        font.letterSpacing: Theme.tracking(Theme.fontXXL)
-                        font.family: Theme.headingFamily
-                        elide: Text.ElideRight
-                        Accessible.role: Accessible.Heading
-                    }
+                    text: root._todayLabel + "  ·  " + (root.isWorker ? "Worker" : "Employer")
+                    color: Theme.textMuted
+                    font.pixelSize: Theme.fontSM
+                    font.weight: Font.Medium
+                    font.family: Theme.fontFamily
+                    elide: Text.ElideRight
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    Layout.topMargin: Theme.spacingMD
+                    // First name for people; organisations keep their full name.
+                    text: "Hi, " + (root.isWorker ? root.userName.split(" ")[0] : root.userName)
+                    color: Theme.text
+                    font.pixelSize: Theme.fontHero
+                    font.weight: Font.Bold
+                    font.letterSpacing: Theme.tracking(Theme.fontHero)
+                    font.family: Theme.headingFamily
+                    lineHeight: Theme.lineHeightHeading
+                    elide: Text.ElideRight
+                    Accessible.role: Accessible.Heading
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: Theme.spacingMD
+                    spacing: Theme.spacingXL
                     Caption {
-                        font.pixelSize: Theme.fontMD
+                        Layout.alignment: Qt.AlignVCenter
+                        font.pixelSize: Theme.fontLG
+                        // One short line; a wrapping text here gets a stale
+                        // two-line height from the row's first layout pass.
                         wrapMode: Text.NoWrap
                         elide: Text.ElideRight
+                        lineHeight: 1.0   // centre on the buttons, not on the extra leading
                         text: root.isWorker
                               ? "Small jobs around Prague that fit around school."
                               : "Post a job and pick from the people who apply."
                     }
-                }
-
-                PrimaryButton {
-                    Layout.alignment: Qt.AlignTop
-                    Layout.topMargin: Theme.spacingXS
-                    text: root.isWorker ? "Find work" : "Post a job"
-                    icon: root.isWorker ? "search" : "plus"
-                    onClicked: root.navigate(root.isWorker ? "find" : "post")
-                }
-                TextButton {
-                    Layout.alignment: Qt.AlignTop
-                    Layout.topMargin: Theme.spacingXS + 2
-                    text: root.isWorker ? "My applications" : "My jobs"
-                    onClicked: root.navigate(root.isWorker ? "applications" : "myJobs")
+                    PrimaryButton {
+                        Layout.alignment: Qt.AlignVCenter
+                        text: root.isWorker ? "Find work" : "Post a job"
+                        icon: root.isWorker ? "search" : "plus"
+                        onClicked: root.navigate(root.isWorker ? "find" : "post")
+                    }
+                    TextButton {
+                        Layout.alignment: Qt.AlignVCenter
+                        text: root.isWorker ? "My applications" : "My jobs"
+                        trailingIcon: "arrow-right"
+                        onClicked: root.navigate(root.isWorker ? "applications" : "myJobs")
+                    }
                 }
             }
 
             // ---------------- Figures ----------------
-            Flow {
+            // A hairline above the stats separates the greeting from the
+            // working part of the page.
+            Divider {
                 Layout.fillWidth: true
                 Layout.topMargin: Theme.spacingXXL
+                opacity: figures.opacity
+            }
+            Flow {
+                id: figures
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.spacingXL
                 spacing: Theme.spacingXXL
+                opacity: 0
+                transform: Translate { id: figuresRise; y: Theme.motionOffset }
                 Accessible.role: Accessible.Grouping
                 Accessible.name: "Summary"
 
@@ -333,6 +387,7 @@ Item {
                     // ---- Employer: latest applications ----
                     SectionHeader {
                         visible: root.isEmployer
+                        marker: true
                         title: "Latest applications"
                         count: App.receivedApps.count > 0 ? String(App.receivedApps.count) : ""
                         // Applications are handled in My jobs (Messages has none).
@@ -467,6 +522,7 @@ Item {
 
                     // ---- Upcoming jobs (both roles) ----
                     SectionHeader {
+                        marker: root.isWorker   // the page's one section marker
                         title: "Upcoming jobs"
                         count: root.upcoming.length > 0 ? String(root.upcoming.length) : ""
                     }
@@ -476,6 +532,8 @@ Item {
                             id: upRow
                             required property var modelData
                             target: "jobDetail:" + modelData.jobId
+                            showChevron: true
+                            rightPadding: Theme.spacingXL
                             accessibleName: modelData.jobTitle + (modelData.isDemo ? ", demo listing" : "")
 
                             Avatar {
@@ -580,6 +638,8 @@ Item {
                             visible: index < 5
                             showDivider: index < Math.min(5, App.recentJobs.count) - 1
                             target: "jobDetail:" + model.id
+                            showChevron: true
+                            rightPadding: Theme.spacingXL
                             accessibleName: model.title + (model.isDemo ? ", demo listing" : "")
 
                             ColumnLayout {
@@ -646,7 +706,7 @@ Item {
                                 // A category hidden in Settings has no jobs to show here.
                                 visible: App.settings.prohibitedCategories.indexOf(name) < 0
                                 Layout.fillWidth: true
-                                implicitHeight: 32
+                                implicitHeight: 38
                                 activeFocusOnTab: true
                                 Accessible.role: Accessible.Link
                                 Accessible.name: name + ", " + jobs + " open jobs"
@@ -659,22 +719,52 @@ Item {
                                 Keys.onEnterPressed: activate()
                                 Keys.onSpacePressed: activate()
 
+                                readonly property bool lit: catHover.hovered || catRow.activeFocus
+
                                 HoverHandler { id: catHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: catRow.activate() }
                                 FocusRing { target: catRow; radius: Theme.radiusSM }
 
+                                // Same translucent hover tint as the list rows.
+                                Rectangle {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: -Theme.spacingMD
+                                    anchors.rightMargin: -Theme.spacingMD
+                                    anchors.topMargin: 1
+                                    anchors.bottomMargin: 1
+                                    radius: Theme.radiusSM
+                                    color: catHover.hovered ? Theme.hover : "transparent"
+                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+                                }
                                 Text {
                                     textFormat: Text.PlainText
                                     anchors.left: parent.left
-                                    anchors.right: catCount.left
+                                    anchors.right: catChevron.left
                                     anchors.rightMargin: Theme.spacingMD
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: catRow.name
-                                    color: catHover.hovered ? Theme.accentText : Theme.text
+                                    color: catRow.lit ? Theme.accentText : Theme.text
                                     font.pixelSize: Theme.fontMD
+                                    font.weight: catRow.lit ? Font.DemiBold : Font.Normal
                                     font.family: Theme.fontFamily
-                                    font.underline: catHover.hovered
                                     elide: Text.ElideRight
+                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+                                }
+                                // Forward chevron that slides in on hover / focus.
+                                Icon {
+                                    id: catChevron
+                                    name: "chevron-right"
+                                    size: 14
+                                    color: Theme.accentText
+                                    anchors.right: catCount.left
+                                    anchors.rightMargin: Theme.spacingXS
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    opacity: catRow.lit ? 1 : 0
+                                    transform: Translate {
+                                        x: catRow.lit ? 0 : -Theme.motionOffset / 2
+                                        Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+                                    }
+                                    Behavior on opacity { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
                                 }
                                 Text {
                                     id: catCount
@@ -684,9 +774,10 @@ Item {
                                     width: 32
                                     horizontalAlignment: Text.AlignRight
                                     text: String(catRow.jobs)
-                                    color: catRow.jobs > 0 ? Theme.textMuted : Theme.textFaint
-                                    font.pixelSize: Theme.fontMD
-                                    font.family: Theme.fontFamily
+                                    color: catRow.jobs > 0 ? Theme.text : Theme.textFaint
+                                    font.pixelSize: Theme.fontLG
+                                    font.weight: Font.Medium
+                                    font.family: Theme.headingFamily
                                 }
                             }
                         }
