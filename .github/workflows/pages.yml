@@ -45,9 +45,9 @@ jobs:
           p = 'website/index.html'
           s = open(p, encoding='utf-8').read()
           for name, value in (('supabase-url', os.environ['SB_URL']), ('supabase-anon-key', os.environ['SB_KEY'])):
-              old = '<meta name="microwork:%s" content="">' % name
+              old = '<meta name="gigvanta:%s" content="">' % name
               assert old in s, old
-              s = s.replace(old, '<meta name="microwork:%s" content="%s">' % (name, html.escape(value.strip(), quote=True)))
+              s = s.replace(old, '<meta name="gigvanta:%s" content="%s">' % (name, html.escape(value.strip(), quote=True)))
           # Link previews need absolute URLs; crawlers don't resolve relative ones.
           site = os.environ['SITE_URL'].strip().rstrip('/') + '/'
           old = '<meta property="og:image" content="img/find.webp">'

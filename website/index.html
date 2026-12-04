@@ -3,55 +3,53 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>MicroWork</title>
-<meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="MicroWork is a free desktop app that connects young people in Prague with tutoring, pet sitting, event help and freelance gigs. Download for Windows or macOS.">
+<title>Gigvanta</title>
+<meta name="description" content="Gigvanta is a free desktop app for small jobs in Prague: tutoring, dog walking, help at events. Download it for Windows or macOS.">
 <!-- GitHub repository that hosts the releases, as "owner/repo". Leave empty on
      GitHub Pages: it is worked out from the site's address automatically. -->
-<meta name="microwork:repo" content="">
+<meta name="gigvanta:repo" content="">
 <!-- Online data (Supabase). The anon key is public by design; row-level
      security on the server decides what it can read. Filled in by the Pages
      workflow from the repository variables SUPABASE_URL / SUPABASE_ANON_KEY.
      Empty = the page works without live jobs and share pages. -->
-<meta name="microwork:supabase-url" content="">
-<meta name="microwork:supabase-anon-key" content="">
+<meta name="gigvanta:supabase-url" content="">
+<meta name="gigvanta:supabase-anon-key" content="">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
-<meta property="og:title" content="MicroWork — small jobs in Prague">
-<meta property="og:description" content="Find tutoring, pet sitting and event work near you. Free desktop app for Windows and macOS.">
+<meta property="og:title" content="Gigvanta: start small, go further">
+<meta property="og:description" content="Small jobs in Prague for students and young people. Free desktop app for Windows and macOS.">
 <!-- The Pages workflow makes og:image absolute and adds og:url. -->
 <meta property="og:image" content="img/find.webp">
 <style>
-/* MicroWork download page, set like the app's "Prague noticeboard" design:
-   warm paper in light mode, midnight navy in dark mode, sections introduced by
-   a heading and a hairline, lists as ruled rows, pay and steps set as figures.
-   Tokens mirror qml/themes/Theme.qml. Accent fills only the primary download
-   button; links use accent-text. No uppercase except the DEMO stamp. */
-@font-face { font-family: "Bricolage Grotesque"; src: url("fonts/BricolageGrotesque-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
-@font-face { font-family: "Bricolage Grotesque"; src: url("fonts/BricolageGrotesque-Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "Instrument Sans"; src: url("fonts/InstrumentSans-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Instrument Sans"; src: url("fonts/InstrumentSans-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
-@font-face { font-family: "Instrument Sans"; src: url("fonts/InstrumentSans-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
+/* Gigvanta download page. One job: say what the app is and get it onto the
+   visitor's computer. Tokens mirror qml/themes/Theme.qml: ink #111310 and
+   lime #C5F653 in dark, paper #F5F5EF with olive text accents in light.
+   Lime is a fill (ink text on it); on light, links use the olive accent. */
+@font-face { font-family: "Space Grotesk"; src: url("fonts/SpaceGrotesk-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url("fonts/SpaceGrotesk-Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("fonts/Inter-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("fonts/Inter-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
 
 :root {
-  --bg: #0B1020;
-  --surface: #121A2E;
-  --surface-alt: #19223A;
-  --line: #232C45;          /* hairline, decorative */
-  --line-strong: #5D6A8E;   /* outlines that mean something: buttons, stamp */
-  --fg: #ECEEF5;
-  --muted: #9CA4BF;
-  --faint: #828AA6;
-  --accent: #7955F5;
-  --accent-hover: #6845E6;
-  --accent-ink: #FFFFFF;
-  --accent-text: #A890FF;
-  --demo: #D9A441;
-  --warning: #E0A63A;
+  --bg: #111310;
+  --surface: #292D27;
+  --surface-alt: #32372F;
+  --line: #2E332C;
+  --line-strong: #767D70;
+  --fg: #F2F3EC;
+  --muted: #ABB1A4;
+  --accent: #C5F653;
+  --accent-hover: #D4FA7C;
+  --accent-ink: #111310;
+  --accent-edge: transparent;
+  --accent-text: #C5F653;
+  --demo: #F4BD50;
+  --shot-edge: #2E332C;
 
-  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
-  --font-body: "Instrument Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --ease: cubic-bezier(.2, .7, .2, 1);
 
   --gutter-l: max(clamp(16px, 4vw, 48px), env(safe-area-inset-left, 0px));
   --gutter-r: max(clamp(16px, 4vw, 48px), env(safe-area-inset-right, 0px));
@@ -59,16 +57,18 @@
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --bg: #F7F5F0; --surface: #FFFDF9; --surface-alt: #EFECE5; --line: #E2DED4; --line-strong: #8C8778;
-    --fg: #1B1A1F; --muted: #5C5862; --faint: #6A6670; --accent-text: #5B37DB; --demo: #8A5A0B; --warning: #94600A;
+    --bg: #F5F5EF; --surface: #FFFFFF; --surface-alt: #ECECE4; --line: #E2E2D9; --line-strong: #878B7E;
+    --fg: #111310; --muted: #50564C; --accent-hover: #B9EE3C; --accent-edge: #9CC52F; --accent-text: #4A6400;
+    --demo: #8C5B00; --shot-edge: #E2E2D9;
     color-scheme: light;
   }
   :root:not([data-theme="dark"]) .only-dark { display: none; }
   :root:not([data-theme="dark"]) .only-light { display: block; }
 }
 :root[data-theme="light"] {
-  --bg: #F7F5F0; --surface: #FFFDF9; --surface-alt: #EFECE5; --line: #E2DED4; --line-strong: #8C8778;
-  --fg: #1B1A1F; --muted: #5C5862; --faint: #6A6670; --accent-text: #5B37DB; --demo: #8A5A0B; --warning: #94600A;
+  --bg: #F5F5EF; --surface: #FFFFFF; --surface-alt: #ECECE4; --line: #E2E2D9; --line-strong: #878B7E;
+  --fg: #111310; --muted: #50564C; --accent-hover: #B9EE3C; --accent-edge: #9CC52F; --accent-text: #4A6400;
+  --demo: #8C5B00; --shot-edge: #E2E2D9;
   color-scheme: light;
 }
 :root[data-theme="light"] .only-dark { display: none; }
@@ -85,129 +85,142 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--fg);
-  font: 400 1rem/1.55 var(--font-body);
+  font: 400 1rem/1.6 var(--font-body);
   -webkit-font-smoothing: antialiased;
 }
 body::before {
   content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px);
   z-index: 10; background: var(--bg);
 }
-img { max-width: 100%; display: block; }
+img { max-width: 100%; height: auto; display: block; }
 a { color: var(--accent-text); text-underline-offset: 3px; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
 a:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
-  outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px;
+  outline: 2px solid var(--accent-text); outline-offset: 3px; border-radius: 3px;
 }
-h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; margin: 0; letter-spacing: -0.015em; font-weight: 700; }
-h3 { font-weight: 600; letter-spacing: -0.005em; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 700; line-height: 1.08; margin: 0; letter-spacing: -0.03em; }
+h3 { font-weight: 500; letter-spacing: -0.015em; }
 p { margin: 0; }
-.wrap {
-  max-width: 1240px; margin: 0 auto;
-  padding-left: var(--gutter-l); padding-right: var(--gutter-r);
-}
+.wrap { max-width: 1200px; margin: 0 auto; padding-left: var(--gutter-l); padding-right: var(--gutter-r); }
 .mono { font-family: var(--font-mono); font-size: 0.875em; }
 .muted { color: var(--muted); }
-.lede { color: var(--muted); max-width: 46ch; }
-.fig { font-variant-numeric: tabular-nums; }
+.lede { color: var(--muted); font-size: 1.125rem; max-width: 46ch; }
+
+/* The chevron motif: two forward chevrons, used sparingly. */
+.chev { display: inline-block; width: 14px; height: 14px; flex: none; color: var(--accent-text); }
 
 /* Header ---------------------------------------------------------------- */
 .site-header {
   position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
-  background: var(--bg); border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
 }
-.site-header .wrap { display: flex; align-items: center; gap: 28px; min-height: 60px; }
-.brand { display: flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none; font: 700 1.125rem var(--font-display); letter-spacing: -0.01em; }
-.brand img { width: 26px; height: 26px; }
-.site-nav { display: flex; gap: 24px; margin-left: auto; }
-.site-nav a { color: var(--muted); text-decoration: none; font-weight: 500; font-size: 0.9375rem; padding-block: 6px; }
+.site-header .wrap { display: flex; align-items: center; gap: 28px; min-height: 64px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none;
+  font: 700 1.375rem/1 var(--font-display); letter-spacing: -0.03em; }
+.brand img { width: 28px; height: 28px; border-radius: 7px; }
+.brand .dot { color: var(--accent-text); }
+.site-nav { display: flex; gap: 28px; margin-left: auto; }
+.site-nav a { color: var(--muted); text-decoration: none; font-weight: 600; font-size: 0.9375rem; padding-block: 6px; transition: color .15s var(--ease); }
 .site-nav a:hover { color: var(--fg); }
 @media (max-width: 760px) { .site-nav { display: none; } .site-header .btn { margin-left: auto; } }
 
 /* Buttons ---------------------------------------------------------------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-  min-height: 44px; padding: 0 18px; border-radius: 4px;
-  font: 500 0.9375rem/1 var(--font-body); text-decoration: none; cursor: pointer;
+  min-height: 44px; padding: 0 18px; border-radius: 999px;
+  font: 600 0.9375rem/1 var(--font-body); text-decoration: none; cursor: pointer;
   border: 1px solid var(--line-strong); background: transparent; color: var(--fg);
-  transition: background .15s ease;
+  transition: background-color .15s var(--ease), border-color .15s var(--ease), transform .15s var(--ease);
 }
 .btn:hover { background: var(--surface-alt); }
-.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); } /* white on it 5.9:1 */
-.site-header .btn { min-height: 38px; padding: 0 14px; }
-.btn-lg { min-height: 50px; padding: 0 22px; font-size: 1.0625rem; }
-.btn svg { width: 18px; height: 18px; flex: none; }
+.btn-primary { background: var(--accent); border-color: var(--accent-edge); color: var(--accent-ink); }
+.btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
+.btn-primary:active { transform: none; }
+.site-header .btn { min-height: 38px; padding: 0 16px; }
+.btn-lg { min-height: 56px; padding: 0 28px; font-size: 1.0625rem; }
+.btn svg { width: 20px; height: 20px; flex: none; }
 
-/* DEMO is an outlined stamp (the only uppercase text on the page). */
 .demo-tag, .tag.tag-demo {
   display: inline-block; font: 600 11px/16px var(--font-body); letter-spacing: 1.2px; text-transform: uppercase;
-  color: var(--demo); background: transparent; border: 1px solid currentColor; padding: 0 5px; border-radius: 2px;
+  color: var(--demo); background: transparent; border: 1px solid currentColor; padding: 0 5px; border-radius: 3px;
   vertical-align: 2px;
 }
 
-/* Sections: a hairline, then a left-aligned heading. Spacing varies on purpose. */
-section { scroll-margin-top: 68px; }
-.sec > .wrap > .rule { border-top: 1px solid var(--line); padding-top: 20px; }
-.sec-tight { padding-block: 40px; }
-.sec-mid { padding-block: 56px; }
-.sec-wide { padding-block: 72px 64px; }
-.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
-@media (min-width: 960px) {
-  .split { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 48px; }
-  .split > .sec-head { position: sticky; top: 84px; align-self: start; }
-}
-.sec-head { display: grid; gap: 10px; align-content: start; }
-.sec-head h2 { font-size: clamp(1.625rem, 1.25rem + 1.2vw, 2.25rem); }
-.stack-head { display: grid; gap: 10px; margin-bottom: 32px; }
-.stack-head h2 { font-size: clamp(1.625rem, 1.25rem + 1.2vw, 2.25rem); }
-.stack-head .lede { max-width: 60ch; }
-@media (max-width: 700px) { .sec-wide { padding-block: 48px; } .sec-mid { padding-block: 40px; } .sec-tight { padding-block: 32px; } }
+/* Sections ---------------------------------------------------------------- */
+section { scroll-margin-top: 72px; }
+.sec { padding-block: 96px; }
+.sec + .sec { border-top: 1px solid var(--line); }
+.sec-head { display: grid; gap: 14px; margin-bottom: 48px; max-width: 720px; }
+.sec-head h2 { font-size: clamp(2rem, 1.4rem + 2.2vw, 3rem); }
+.marker { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font: 500 0.9375rem var(--font-display); letter-spacing: 0; }
+@media (max-width: 700px) { .sec { padding-block: 64px; } .sec-head { margin-bottom: 32px; } }
 
 /* Hero ------------------------------------------------------------------- */
-.hero { padding-block: 56px 48px; }
-.hero-grid { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); gap: 64px; align-items: start; }
-.hero h1 { font-size: clamp(2.375rem, 1.5rem + 3.4vw, 4rem); line-height: 1.04; letter-spacing: -0.03em; max-width: 12ch; margin-bottom: 22px; }
-.hero .lede { font-size: 1.125rem; max-width: 40ch; }
-.cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; align-items: center; }
-.cta-meta { margin-top: 14px; color: var(--muted); font-size: 0.875rem; }
-.cta-meta .mono { color: var(--fg); }
-.alt-downloads { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 0.9375rem; max-width: 40ch; }
-.alt-downloads a { font-weight: 500; }
+.hero { padding-block: 88px 96px; }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; align-items: center; }
+.hero h1 { font-size: clamp(2.75rem, 1.6rem + 4.6vw, 5.25rem); line-height: 0.98; letter-spacing: -0.045em; margin-bottom: 28px; }
+.hero h1 span { display: block; }
+.hero h1 .go { color: var(--accent-text); }
+.hero .lede { font-size: 1.1875rem; max-width: 34ch; }
+.cta { margin-top: 36px; display: grid; gap: 14px; justify-items: start; }
+.cta-meta { color: var(--muted); font-size: 0.9375rem; }
+.other-os { color: var(--muted); font-size: 0.9375rem; }
+.other-os a { font-weight: 600; }
+.hero-shot { border-radius: 14px; overflow: hidden; border: 1px solid var(--shot-edge); box-shadow: 0 30px 80px -30px rgba(0,0,0,.55); }
 @media (max-width: 960px) {
-  .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 40px; }
-  .hero { padding-block: 36px 32px; }
+  .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 48px; }
+  .hero { padding-block: 48px 64px; }
 }
+.reveal { animation: rise .22s var(--ease) both; }
+.reveal.d2 { animation-delay: .06s; }
+.reveal.d3 { animation-delay: .12s; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
-/* Sample listings: a static board of the app's demo jobs, set like a timetable. */
-.board-head { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line-strong); font-size: 0.875rem; color: var(--muted); }
-.sample-list { list-style: none; margin: 0; padding: 0; }
-.sample-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: baseline; padding: 10px 0 11px; border-bottom: 1px solid var(--line); }
-.sample-list b { font-weight: 600; min-width: 0; }
-.sample-list .where { grid-row: 2; color: var(--muted); font-size: 0.875rem; }
-.sample-list .rate { grid-row: 1 / span 2; align-self: center; font: 600 1.25rem/1.2 var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
-.sample-list .rate small { font: 500 0.75rem var(--font-body); color: var(--muted); display: block; letter-spacing: 0; }
-@media (max-width: 560px) { .sample-list li:nth-child(n+6) { display: none; } }
+/* Install: two columns, three numbered steps each ------------------------- */
+.os-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+@media (max-width: 860px) { .os-grid { grid-template-columns: minmax(0, 1fr); } }
+.os-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 32px; display: grid; gap: 24px; align-content: start; }
+.os-card.is-yours { border-color: var(--accent-edge); box-shadow: inset 0 3px 0 var(--accent); }
+.os-card header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
+.os-card h3 { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.03em; }
+.os-card .req { color: var(--muted); font-size: 0.9375rem; }
+.yours { display: none; font: 600 12px/20px var(--font-body); padding: 0 8px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); vertical-align: 5px; margin-left: 8px; letter-spacing: 0; }
+.os-card.is-yours .yours { display: inline-block; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: step; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 16px; padding: 18px 0; border-top: 1px solid var(--line); }
+.steps li::before {
+  content: counter(step); font: 700 1.5rem/1 var(--font-display); color: var(--accent-text); letter-spacing: -0.02em; padding-top: 2px;
+}
+.steps li > div > b { display: block; font-weight: 600; margin-bottom: 4px; }
+.steps p b { color: var(--fg); font-weight: 600; }
+.steps p { color: var(--muted); }
+.os-card .btn { justify-self: start; }
+.alt { font-size: 0.9375rem; color: var(--muted); }
+.reassure { margin-top: 32px; display: flex; flex-wrap: wrap; gap: 10px 32px; color: var(--muted); font-size: 0.9375rem; }
+.reassure span { display: inline-flex; align-items: center; gap: 8px; }
 
 /* Live data -------------------------------------------------------------- */
-.live-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+.live-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 48px; align-items: start; }
 @media (max-width: 1100px) { .live-grid { grid-template-columns: minmax(0, 1fr); } }
 .live-col { display: grid; align-content: start; min-width: 0; }
-.live-col > h3 { font-size: 1.125rem; padding-bottom: 10px; border-bottom: 1px solid var(--line-strong); }
+.live-col > h3 { font-size: 1.25rem; padding-bottom: 12px; border-bottom: 1px solid var(--line-strong); }
 .job-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; align-items: baseline;
-  padding: 14px 0 15px; border-bottom: 1px solid var(--line);
-  color: var(--fg); text-decoration: none;
+  padding: 16px 0 17px; border-bottom: 1px solid var(--line);
+  color: var(--fg); text-decoration: none; transition: background-color .15s var(--ease);
 }
-.job-row:hover { background: var(--surface-alt); box-shadow: -8px 0 0 var(--surface-alt), 8px 0 0 var(--surface-alt); }
+.job-row:hover { background: var(--surface-alt); box-shadow: -10px 0 0 var(--surface-alt), 10px 0 0 var(--surface-alt); }
 .job-row:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .job-row b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.job-row .rate { grid-column: 2; grid-row: 1 / span 2; align-self: center; text-align: right; font: 600 1.25rem/1.2 var(--font-display); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; }
-.job-row .rate small, .pay-figure small { font: 500 0.75rem var(--font-body); color: var(--muted); letter-spacing: 0; }
+.job-row .rate { grid-column: 2; grid-row: 1 / span 2; align-self: center; text-align: right; font: 700 1.25rem/1.2 var(--font-display); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; }
+.job-row .rate small, .pay-figure small { font: 400 0.75rem var(--font-body); color: var(--muted); letter-spacing: 0; }
 .job-row .rate small { display: block; }
 .job-row .meta { grid-column: 1; color: var(--muted); font-size: 0.875rem; }
-.tag { display: inline-block; font: 500 12px/16px var(--font-body); padding: 0 5px; border: 1px solid var(--line-strong);
-  border-radius: 2px; color: var(--muted); margin-left: 8px; vertical-align: 2px; }
-.post { padding: 14px 0 15px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+.tag { display: inline-block; font: 600 12px/16px var(--font-body); padding: 0 5px; border: 1px solid var(--line-strong);
+  border-radius: 3px; color: var(--muted); margin-left: 8px; vertical-align: 2px; }
+.post { padding: 16px 0 17px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
 .post-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .post-head a { color: var(--fg); font-weight: 600; text-decoration: none; }
 .post-head a:hover { text-decoration: underline; }
@@ -215,122 +228,64 @@ section { scroll-margin-top: 68px; }
 .post-head span.tag { font-size: 11px; }
 .post p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .post .counts { color: var(--muted); font-size: 0.875rem; }
-.dot, .post-head span.dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none;
-  color: #fff; font: 600 11px var(--font-body); }
+.disc { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  font: 600 11px var(--font-body); }
+.post-head span.disc { color: #111310; font-size: 11px; }
 
-/* How it works: a timetable ------------------------------------------------ */
-.timetable { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.timetable th { text-align: left; font: 500 0.875rem var(--font-body); color: var(--muted); padding: 0 16px 10px 0; border-bottom: 1px solid var(--line-strong); }
-.timetable td { vertical-align: baseline; padding: 16px 16px 17px 0; border-bottom: 1px solid var(--line); }
-.timetable td:last-child, .timetable th:last-child { padding-right: 0; }
-.timetable .n { width: 3.5rem; font: 700 1.5rem/1 var(--font-display); }
-.timetable .who { width: 8rem; color: var(--muted); }
-.timetable b { font-weight: 600; display: block; margin-bottom: 2px; }
-.timetable .what { color: var(--muted); }
-.timetable .what b { color: var(--fg); }
-@media (max-width: 560px) {
-  .timetable .n { width: 2.25rem; font-size: 1.25rem; }
-  .timetable .who { width: 5.25rem; font-size: 0.875rem; }
-}
-
-/* Two accounts ------------------------------------------------------------ */
-.audiences { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 56px; }
-.audience h3 { font-size: 1.375rem; padding-bottom: 10px; border-bottom: 1px solid var(--line-strong); }
-.ruled { list-style: none; margin: 0; padding: 0; }
-.ruled > li { padding: 12px 0 13px; border-bottom: 1px solid var(--line); color: var(--muted); }
-.ruled > li b { color: var(--fg); font-weight: 600; }
-@media (max-width: 760px) { .audiences { grid-template-columns: minmax(0, 1fr); } }
-
-/* Gallery: native horizontal scroller with snap; screenshots shown flat. */
-.gallery {
-  display: flex; gap: 28px; overflow-x: auto; scroll-snap-type: x mandatory;
-  padding-bottom: 14px; scrollbar-width: thin; min-width: 0;
-}
-.gallery figure { margin: 0; flex: 0 0 min(880px, 86%); scroll-snap-align: start; display: grid; gap: 12px; min-width: 0; align-content: start; }
-.shot { border: 1px solid var(--line); border-radius: 2px; overflow: hidden; background: var(--surface); }
-.shot img { width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; }
-.gallery figcaption { display: flex; gap: 6px 14px; align-items: baseline; flex-wrap: wrap; }
-.gallery figcaption b { font: 600 1.125rem var(--font-display); }
-.gallery figcaption span { color: var(--muted); }
-.gallery-controls { display: flex; gap: 8px; margin-top: 16px; align-items: center; }
-.icon-btn { width: 44px; height: 44px; border-radius: 4px; border: 1px solid var(--line-strong); background: transparent; color: var(--fg); display: grid; place-items: center; cursor: pointer; }
-.icon-btn:hover { background: var(--surface-alt); }
-.icon-btn svg { width: 18px; height: 18px; }
-.gallery-controls .muted { margin-left: 8px; font-size: 0.875rem; }
-
-/* Facts: a two-column ruled definition list ---------------------------------- */
-.facts { margin: 0; border-top: 1px solid var(--line-strong); }
-.facts > div { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); gap: 4px 32px; padding: 14px 0 15px; border-bottom: 1px solid var(--line); }
-.facts dt { font-weight: 600; }
-.facts dd { margin: 0; color: var(--muted); max-width: 62ch; }
-@media (max-width: 640px) { .facts > div { grid-template-columns: minmax(0, 1fr); } }
-.sec-head .lede + .lede { margin-top: 4px; }
-
-/* Install --------------------------------------------------------------------- */
-.install-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 56px; align-items: start; }
-@media (max-width: 860px) { .install-grid { grid-template-columns: minmax(0, 1fr); } }
-.os-head { font-size: 1.375rem; padding-bottom: 10px; border-bottom: 1px solid var(--line-strong); }
-.install-steps { margin: 0; padding: 0; list-style: none; counter-reset: inst; }
-.install-steps li { counter-increment: inst; display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); gap: 8px; padding: 14px 0 15px; border-bottom: 1px solid var(--line); }
-.install-steps li::before { content: counter(inst); font: 700 1.25rem/1.25 var(--font-display); font-variant-numeric: tabular-nums; }
-.install-steps b { display: block; font-weight: 600; margin-bottom: 2px; }
-.install-steps p { color: var(--muted); }
-.note { margin-top: 20px; padding: 2px 0 2px 16px; border-left: 2px solid var(--warning); font-size: 0.9375rem; color: var(--muted); max-width: 60ch; }
-.note b { color: var(--fg); font-weight: 600; }
-.demo-accounts .os-head { display: flex; align-items: center; gap: 12px; }
-.demo-list { list-style: none; margin: 0; padding: 0; }
-.demo-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 11px 0 12px; border-bottom: 1px solid var(--line); }
-.demo-list b { font-weight: 600; }
-.demo-list span { color: var(--muted); font-size: 0.875rem; }
-.small-print { margin-top: 12px; color: var(--muted); font-size: 0.9375rem; max-width: 60ch; }
-.req { margin: 0; }
-.req > div { display: grid; grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr); gap: 16px; padding: 11px 0 12px; border-bottom: 1px solid var(--line); }
-.req dt { color: var(--muted); }
-.req dd { margin: 0; font-weight: 500; }
+/* What it does ---------------------------------------------------------------- */
+.uses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; }
+@media (max-width: 860px) { .uses { grid-template-columns: minmax(0, 1fr); gap: 40px; } }
+.use h3 { font-size: 1.5rem; margin-bottom: 16px; }
+.use ul { list-style: none; margin: 0 0 28px; padding: 0; }
+.use li { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.use li .chev { margin-top: 5px; }
+.use figure { margin: 0; }
+.use .shot { border-radius: 12px; overflow: hidden; border: 1px solid var(--shot-edge); }
 
 /* FAQ --------------------------------------------------------------------- */
-.faq { border-top: 1px solid var(--line-strong); }
+.faq { border-top: 1px solid var(--line-strong); max-width: 820px; }
 .faq details { border-bottom: 1px solid var(--line); }
-.faq summary { cursor: pointer; list-style: none; padding: 16px 40px 17px 0; position: relative; font: 600 1.0625rem/1.4 var(--font-body); }
+.faq summary { cursor: pointer; list-style: none; padding: 20px 44px 21px 0; position: relative; font: 600 1.0625rem/1.4 var(--font-body); transition: color .15s var(--ease); }
 .faq summary:hover { color: var(--accent-text); }
 .faq summary::-webkit-details-marker { display: none; }
 .faq summary::after {
-  content: ""; position: absolute; right: 8px; top: 23px; width: 8px; height: 8px;
-  border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted);
-  transform: rotate(45deg); transition: transform .15s ease;
+  content: ""; position: absolute; right: 10px; top: 27px; width: 8px; height: 8px;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg); transition: transform .18s var(--ease);
 }
-.faq details[open] summary::after { transform: rotate(-135deg); top: 27px; }
-.faq details p { padding: 0 0 20px; color: var(--muted); max-width: 66ch; }
+.faq details[open] summary::after { transform: rotate(-135deg); top: 31px; }
+.faq details p { padding: 0 0 22px; color: var(--muted); max-width: 66ch; }
 
-/* Closing download row and footer ------------------------------------------ */
-.closing { display: flex; flex-wrap: wrap; gap: 20px 40px; align-items: center; justify-content: space-between; }
-.closing h2 { font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem); }
-.closing p { color: var(--muted); margin-top: 6px; }
+/* Closing and footer ------------------------------------------------------- */
+.closing { display: flex; flex-wrap: wrap; gap: 24px 40px; align-items: center; justify-content: space-between; }
+.closing h2 { font-size: clamp(2rem, 1.4rem + 2.2vw, 3rem); }
+.closing p { color: var(--muted); margin-top: 8px; }
 footer { padding-block: 0 48px; color: var(--muted); font-size: 0.875rem; }
-footer .wrap > div { border-top: 1px solid var(--line); padding-top: 20px; display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; justify-content: space-between; }
-footer .brand { font-size: 1rem; }
+footer .wrap > div { border-top: 1px solid var(--line); padding-top: 24px; display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; justify-content: space-between; }
+footer .brand { font-size: 1.125rem; }
+footer .brand img { width: 22px; height: 22px; border-radius: 6px; }
 footer a { color: var(--muted); }
 footer a:hover { color: var(--fg); }
 
 /* Share pages ---------------------------------------------------------------- */
-.detail { padding-block: 40px 88px; }
+.detail { padding-block: 48px 96px; }
 .detail .wrap { max-width: 880px; display: grid; gap: 28px; }
-.detail .back { color: var(--muted); text-decoration: none; font-weight: 500; justify-self: start; }
+.detail .back { color: var(--muted); text-decoration: none; font-weight: 600; justify-self: start; }
 .detail .back:hover { color: var(--fg); text-decoration: underline; }
-.detail h2 { font-size: 1.25rem; margin: 40px 0 0; padding-bottom: 10px; border-bottom: 1px solid var(--line-strong); }
-.detail-card { display: grid; gap: 16px; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
-.detail-card h1 { font-size: clamp(2rem, 1.5rem + 2vw, 2.75rem); letter-spacing: -0.025em; overflow-wrap: anywhere; }
-.detail-card h1 .tag-demo { margin-left: 12px; vertical-align: 8px; }
-.eyebrow { color: var(--muted); font-size: 0.9375rem; font-weight: 500; }
+.detail h2 { font-size: 1.375rem; margin: 40px 0 0; padding-bottom: 12px; border-bottom: 1px solid var(--line-strong); }
+.detail-card { display: grid; gap: 16px; padding-bottom: 28px; border-bottom: 1px solid var(--line); animation: rise .22s var(--ease) both; }
+.detail-card h1 { font-size: clamp(2.25rem, 1.6rem + 2.4vw, 3.25rem); letter-spacing: -0.035em; overflow-wrap: anywhere; }
+.detail-card h1 .tag-demo { margin-left: 12px; vertical-align: 10px; }
+.eyebrow { color: var(--muted); font-size: 0.9375rem; font-weight: 600; }
 .facts-row { display: flex; flex-wrap: wrap; gap: 6px 24px; color: var(--muted); }
-.facts-row b { color: var(--fg); font-weight: 500; }
+.facts-row b { color: var(--fg); font-weight: 600; }
 .facts-row .k { color: var(--muted); }
-.pay-figure { font: 700 1.75rem/1.1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.pay-figure { font: 700 2rem/1.1 var(--font-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .pay-figure small { font-size: 0.875rem; margin-left: 4px; }
 .detail-card > .facts-row + .facts-row { padding-block: 12px; border-block: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .detail-card .body { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 68ch; }
 .skills { display: flex; flex-wrap: wrap; gap: 6px; }
-.skills span { padding: 2px 8px; border-radius: 2px; border: 1px solid var(--line-strong); font-size: 0.875rem; }
+.skills span { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 0.875rem; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
 .hint { color: var(--muted); font-size: 0.875rem; }
 .detail-card .post-head { gap: 16px; }
@@ -340,15 +295,18 @@ footer a:hover { color: var(--fg); }
 </head>
 <body>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="chev" viewBox="0 0 16 16"><path d="M2 3h3l5 5-5 5H2l5-5zM7 3h3l5 5-5 5H7l5-5z" fill="currentColor"/></symbol>
+  <symbol id="dl" viewBox="0 0 24 24"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
 <header class="site-header">
   <div class="wrap">
-    <a class="brand" href="#top"><img src="img/logo.svg" alt="" width="26" height="26">MicroWork</a>
+    <a class="brand" href="#top" aria-label="Gigvanta home"><img src="img/logo.svg" alt="" width="28" height="28"><span>gigvanta<span class="dot">.</span></span></a>
     <nav class="site-nav" aria-label="Sections">
-      <a href="#how">How it works</a>
-      <a href="#screens">Screenshots</a>
-      <a href="#safety">Safety</a>
-      <a href="#install">Install</a>
-      <a href="#faq">FAQ</a>
+      <a href="#install">How to install</a>
+      <a href="#what">What it does</a>
+      <a href="#faq">Questions</a>
     </nav>
     <a class="btn btn-primary" href="#install" data-asset="primary" data-header-cta>Download</a>
   </div>
@@ -358,254 +316,147 @@ footer a:hover { color: var(--fg); }
   <section class="hero">
     <div class="wrap hero-grid">
       <div>
-        <h1>Small jobs in Prague for students</h1>
-        <p class="lede">MicroWork connects students in Prague with tutoring, dog walking, event shifts and freelance gigs from local employers. Browse, apply and chat in one app. Try it offline with demo accounts, or create a free online account.</p>
-        <div class="cta-row">
+        <h1 class="reveal"><span>Start small.</span><span class="go">Go further.</span></h1>
+        <p class="lede reveal d2">Gigvanta is a free app for small jobs in Prague: tutoring, dog walking, help at events. Find work or hire someone, then apply and chat in one place.</p>
+        <div class="cta reveal d3">
           <a class="btn btn-primary btn-lg" href="#install" data-asset="primary" id="primary-cta">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+            <svg aria-hidden="true"><use href="#dl"/></svg>
             <span data-label="primary">Download for Windows</span>
           </a>
-          <a class="btn btn-lg" href="#screens">See the screenshots</a>
+          <p class="cta-meta">Free · <span data-version>latest version</span> · <span data-req="primary">Windows 10 and 11, 64-bit</span></p>
+          <p class="other-os"><span data-other="primary">On a Mac?</span> <a href="#install" data-asset="other" data-label="other">Download for macOS</a> · <a href="#install">Install help</a></p>
         </div>
-        <p class="cta-meta"><span class="mono" data-file="primary">MicroWork-Setup.exe</span> · <span data-version>latest version</span> · <span data-req="primary">Windows 10 and 11, 64-bit</span></p>
-        <p class="alt-downloads">
-          <a href="#install" data-asset="dmg">macOS (.dmg)</a>
-          <a href="#install" data-asset="portable">Windows portable (.zip)</a>
-          <a href="#install" data-asset="releases">All releases</a>
-        </p>
       </div>
-
-      <div class="samples" role="region" aria-labelledby="samples-title">
-        <p class="board-head"><span class="demo-tag">DEMO</span><span id="samples-title">Sample listings from the app's demo data</span></p>
-        <ul class="sample-list">
-          <li><b>Mathematics tutoring for high-schoolers</b><span class="where">Praha 1</span><span class="rate">350 <small>Kč/h</small></span></li>
-          <li><b>Dog walking in Letná park</b><span class="where">Praha 7</span><span class="rate">200 <small>Kč/h</small></span></li>
-          <li><b>Website development for small school</b><span class="where">Praha 2 · Remote possible</span><span class="rate">3&nbsp;500 <small>Kč fixed</small></span></li>
-          <li><b>Event assistant for weekend tasting</b><span class="where">Praha 3</span><span class="rate">250 <small>Kč/h</small></span></li>
-          <li><b>English tutoring — B2 conversation</b><span class="where">Praha 4</span><span class="rate">400 <small>Kč/h</small></span></li>
-          <li><b>Birthday party photography</b><span class="where">Praha 8</span><span class="rate">1&nbsp;800 <small>Kč fixed</small></span></li>
-          <li><b>Music tutoring — classical piano</b><span class="where">Praha 1</span><span class="rate">500 <small>Kč/h</small></span></li>
-          <li><b>Cat sitting over long weekend</b><span class="where">Praha 10</span><span class="rate">150 <small>Kč/h</small></span></li>
-          <li><b>Christmas-market helper</b><span class="where">Praha 1</span><span class="rate">260 <small>Kč/h</small></span></li>
-        </ul>
+      <div class="hero-shot reveal d2">
+        <img class="only-dark" src="img/find.webp" alt="Gigvanta's Find work page: filters for category, district and minimum pay beside a list of Prague jobs, such as mathematics tutoring for 350 Kč per hour." width="1600" height="1000">
+        <img class="only-light" src="img/lightfind.webp" alt="Gigvanta's Find work page in light mode, listing Prague jobs with their hourly rates." width="1600" height="1000">
       </div>
     </div>
   </section>
 
-  <section class="sec sec-mid" id="live" hidden>
+  <section class="sec" id="install">
     <div class="wrap">
-      <div class="rule split">
-        <div class="sec-head">
-          <h2>Newest on MicroWork</h2>
-          <p class="lede">The latest jobs and community posts from MicroWork users. Accounts are not verified: meet in public and never pay to apply. Open one to share it with a friend.</p>
-        </div>
-        <div class="live-grid">
-          <div class="live-col" id="live-jobs"><h3>Newest jobs</h3></div>
-          <div class="live-col" id="live-posts"><h3>From the community</h3></div>
-        </div>
+      <div class="sec-head">
+        <p class="marker"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg>How to install</p>
+        <h2>Three steps, about a minute.</h2>
+        <p class="lede">Download the file for your computer, open it, and sign in. Gigvanta keeps itself up to date after that.</p>
+      </div>
+      <div class="os-grid">
+        <article class="os-card" id="os-windows" aria-labelledby="win-title">
+          <header>
+            <h3 id="win-title">Windows<span class="yours">Your computer</span></h3>
+            <span class="req">Windows 10 or 11, 64-bit</span>
+          </header>
+          <ol class="steps">
+            <li><div><b>Download <span class="mono">Gigvanta-Setup.exe</span></b><p>Use the button below<span data-size="setup"></span>. No administrator rights needed.</p></div></li>
+            <li><div><b>Open it and click Next</b><p>If Windows says "Windows protected your PC", click <b>More info</b>, then <b>Run anyway</b>. The installer isn't code-signed yet.</p></div></li>
+            <li><div><b>Sign in or try a demo</b><p>Create a free account, or pick a demo account on the sign-in screen to look around.</p></div></li>
+          </ol>
+          <a class="btn btn-primary" href="#install" data-asset="setup"><svg aria-hidden="true"><use href="#dl"/></svg>Download for Windows</a>
+          <p class="alt">No installing? Get the <a href="#install" data-asset="portable">portable ZIP</a> and open <span class="mono">gigvanta-launcher.exe</span> (it doesn't update itself).</p>
+        </article>
+        <article class="os-card" id="os-mac" aria-labelledby="mac-title">
+          <header>
+            <h3 id="mac-title">Mac<span class="yours">Your computer</span></h3>
+            <span class="req">macOS 12 or newer, Apple Silicon or Intel</span>
+          </header>
+          <ol class="steps">
+            <li><div><b>Download <span class="mono">Gigvanta-macOS.dmg</span></b><p>Use the button below. One download runs natively on Apple Silicon and Intel Macs.</p></div></li>
+            <li><div><b>Drag Gigvanta into Applications</b><p>Open the disk image and drag the app onto the Applications folder.</p></div></li>
+            <li><div><b>Open it with Control-click → Open</b><p>The first time only, because the app isn't notarized by Apple yet. On macOS 15: System Settings → Privacy &amp; Security → <b>Open Anyway</b>.</p></div></li>
+          </ol>
+          <a class="btn btn-primary" href="#install" data-asset="dmg"><svg aria-hidden="true"><use href="#dl"/></svg>Download for macOS</a>
+          <p class="alt">Keep it in Applications and new versions install themselves when you open it.</p>
+        </article>
+      </div>
+      <p class="reassure">
+        <span><svg class="chev" aria-hidden="true"><use href="#chev"/></svg>Free, no in-app payments</span>
+        <span><svg class="chev" aria-hidden="true"><use href="#chev"/></svg>Updates install themselves</span>
+        <span><svg class="chev" aria-hidden="true"><use href="#chev"/></svg>Every update checked against its SHA-256 fingerprint</span>
+        <span><a href="#install" data-asset="releases">All downloads and checksums</a></span>
+      </p>
+    </div>
+  </section>
+
+  <section class="sec" id="live" hidden>
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="marker"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg>Right now</p>
+        <h2>Newest on Gigvanta</h2>
+        <p class="lede">The latest jobs and posts from people using the app. Accounts are not verified: meet in public and never pay to apply.</p>
+      </div>
+      <div class="live-grid">
+        <div class="live-col" id="live-jobs"><h3>Newest jobs</h3></div>
+        <div class="live-col" id="live-posts"><h3>From the community</h3></div>
       </div>
     </div>
   </section>
 
-  <section class="sec sec-wide" id="how">
+  <section class="sec" id="what">
     <div class="wrap">
-      <div class="rule split">
-        <div class="sec-head">
-          <h2>How a job runs</h2>
-          <p class="lede">From posting to a review, in five steps. Every step happens in the app and is saved the moment you take it.</p>
-        </div>
-        <table class="timetable">
-          <thead><tr><th scope="col">Step</th><th scope="col">Who</th><th scope="col">What happens</th></tr></thead>
-          <tbody>
-            <tr><td class="n">1</td><td class="who">Employer</td><td class="what"><b>Post a job</b>Title, district, hourly or fixed pay in Kč, skills and duration.</td></tr>
-            <tr><td class="n">2</td><td class="who">Worker</td><td class="what"><b>Apply</b>Send a short cover note. The employer is notified straight away.</td></tr>
-            <tr><td class="n">3</td><td class="who">Employer</td><td class="what"><b>Accept</b>Review applicants and accept or decline. Chat to agree the details.</td></tr>
-            <tr><td class="n">4</td><td class="who">Both</td><td class="what"><b>Do the work</b>The job moves to in progress, then the employer confirms completion.</td></tr>
-            <tr><td class="n">5</td><td class="who">Both</td><td class="what"><b>Review</b>Rate each other from 1 to 5 stars. Ratings show on future listings.</td></tr>
-          </tbody>
-        </table>
+      <div class="sec-head">
+        <p class="marker"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg>What it does</p>
+        <h2>One app, two sides.</h2>
+        <p class="lede">Pick worker or employer when you sign up. Pay is agreed directly between you; Gigvanta never handles money.</p>
       </div>
-    </div>
-  </section>
-
-  <section class="sec sec-tight" id="features">
-    <div class="wrap">
-      <div class="rule">
-        <div class="stack-head">
-          <h2>Two kinds of account: worker and employer</h2>
-        </div>
-        <div class="audiences">
-          <div class="audience">
-            <h3>Looking for work</h3>
-            <ul class="ruled">
-              <li><b>Search and filter</b> by category, Prague district, minimum pay and remote work.</li>
-              <li><b>Save jobs</b> for later and get recommendations on your home screen.</li>
-              <li><b>Track applications</b> from pending to completed, and see your earnings add up.</li>
-              <li><b>Message employers</b> in threads tied to the job you applied for.</li>
-            </ul>
-          </div>
-          <div class="audience">
-            <h3>Hiring</h3>
-            <ul class="ruled">
-              <li><b>Post a job</b> with hourly or fixed pay, skills and a draft option.</li>
-              <li><b>Review applicants</b> and accept or decline from your dashboard.</li>
-              <li><b>Confirm completion</b> and leave a review that helps the next employer.</li>
-              <li><b>See activity at a glance</b>: active jobs, new applicants and your rating.</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec sec-wide" id="screens">
-    <div class="wrap">
-      <div class="rule">
-        <div class="stack-head">
-          <h2>Screenshots</h2>
-          <p class="lede">Dark and light themes, a collapsible sidebar and fast search. Every screen below is the real app.</p>
-        </div>
-        <div class="gallery" id="gallery" tabindex="0" aria-label="Screenshot gallery. Use the arrow keys to move between screenshots.">
-          <figure>
-            <div class="shot"><img class="only-dark" src="img/find.webp" alt="The Find work page: filters for category, location and minimum pay beside a list of Prague jobs sorted newest first, such as Mathematics tutoring for 350 Kč per hour." width="2000" height="1250" loading="lazy"><img class="only-light" src="img/lightfind.webp" alt="The Find work page in light mode, listing Prague jobs with category tags and hourly rates." width="2000" height="1250" loading="lazy"></div>
-            <figcaption><b>Find work</b><span>Filter by category, district and minimum pay, and sort by newest or by pay.</span></figcaption>
-          </figure>
-          <figure>
-            <div class="shot"><img class="only-dark" src="img/home.webp" alt="Worker home screen with a greeting, counts of applications, completed jobs and earnings, popular categories and recommended jobs." width="2000" height="1250" loading="lazy"><img class="only-light" src="img/lighthome.webp" alt="Worker home screen in light mode with application counts, upcoming jobs and recommended jobs." width="2000" height="1250" loading="lazy"></div>
-            <figcaption><b>Your dashboard</b><span>Applications, earnings and jobs picked for you.</span></figcaption>
-          </figure>
-          <figure>
-            <div class="shot"><img class="only-dark" src="img/detail.webp" alt="A job detail page with the employer's rating, pay, apply, save and message buttons." width="2000" height="1250" loading="lazy"><img class="only-light" src="img/lightdetail.webp" alt="A job detail page in light mode." width="2000" height="1250" loading="lazy"></div>
-            <figcaption><b>Job details</b><span>Pay, district, skills and the employer's reputation.</span></figcaption>
-          </figure>
-          <figure>
-            <div class="shot"><img class="only-dark" src="img/msgs.webp" alt="Messages: a conversation list with unread badges beside a chat with an employer." width="2000" height="1250" loading="lazy"><img class="only-light" src="img/lightmsgs.webp" alt="Messages in light mode: a conversation list beside a chat with an employer." width="2000" height="1250" loading="lazy"></div>
-            <figcaption><b>Messages</b><span>Every conversation is linked to the job it is about.</span></figcaption>
-          </figure>
-          <figure>
-            <div class="shot"><img class="only-dark" src="img/ehome.webp" alt="Employer dashboard with active jobs, new applicants, average rating and the latest applications to accept or decline." width="2000" height="1250" loading="lazy"><img class="only-light" src="img/lightehome.webp" alt="Employer dashboard in light mode with the latest applications to accept or decline." width="2000" height="1250" loading="lazy"></div>
-            <figcaption><b>For employers</b><span>New applicants and one-click accept or decline.</span></figcaption>
-          </figure>
-          <figure>
-            <div class="shot"><img class="only-dark" src="img/login.webp" alt="Sign-in screen with links to try the four demo accounts." width="2000" height="1250" loading="lazy"><img class="only-light" src="img/lightlogin.webp" alt="Sign-in screen in light mode with links to try the four demo accounts." width="2000" height="1250" loading="lazy"></div>
-            <figcaption><b>Demo accounts</b><span>Four demo accounts, one click each.</span></figcaption>
+      <div class="uses">
+        <div class="use">
+          <h3>Looking for work</h3>
+          <ul>
+            <li><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span>Search by category, Prague district and minimum pay.</span></li>
+            <li><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span>Apply with a short note and follow each application.</span></li>
+            <li><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span>Message the employer and collect reviews.</span></li>
+          </ul>
+          <figure class="shot">
+            <img class="only-dark" src="img/home.webp" alt="A worker's home screen: applications, upcoming jobs and recommended jobs." width="1600" height="1000" loading="lazy">
+            <img class="only-light" src="img/lighthome.webp" alt="A worker's home screen in light mode." width="1600" height="1000" loading="lazy">
           </figure>
         </div>
-        <div class="gallery-controls">
-          <button class="icon-btn" type="button" id="gal-prev" aria-label="Previous screenshot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
-          <button class="icon-btn" type="button" id="gal-next" aria-label="Next screenshot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
-          <span class="muted">Six screens</span>
+        <div class="use">
+          <h3>Hiring</h3>
+          <ul>
+            <li><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span>Post a job with hourly or fixed pay in a minute.</span></li>
+            <li><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span>Accept or decline applicants from your dashboard.</span></li>
+            <li><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span>Confirm the work is done and leave a review.</span></li>
+          </ul>
+          <figure class="shot">
+            <img class="only-dark" src="img/ehome.webp" alt="An employer's dashboard with active jobs and the latest applicants to accept or decline." width="1600" height="1000" loading="lazy">
+            <img class="only-light" src="img/lightehome.webp" alt="An employer's dashboard in light mode." width="1600" height="1000" loading="lazy">
+          </figure>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="sec sec-wide" id="safety">
+  <section class="sec" id="faq">
     <div class="wrap">
-      <div class="rule split">
-        <div class="sec-head">
-          <h2>Safety and privacy</h2>
-          <p class="lede">Demo accounts stay on your computer. An online account is stored on MicroWork's server (hosted by Supabase) and kept in sync with a copy on your computer. Applications and messages are visible only to the people involved.</p>
-        </div>
-        <dl class="facts">
-          <div><dt>Age limits</dt><dd>Every job has a minimum age (15+, 16+ or 18+) set by the employer. Workers only see jobs they're old enough for, based on the year of birth they give when signing up.</dd></div>
-          <div><dt>Blocked categories</dt><dd>Hide whole categories of work you don't want to see.</dd></div>
-          <div><dt>Public by default</dt><dd>With an online account, your name, profile, reviews, open jobs and posts can be seen by anyone on the web, also without signing in.</dd></div>
-          <div><dt>Private profile</dt><dd>Off unless you turn it on. Workers can switch it on in Settings to show everyone only their first name and initial and to stay off this website.</dd></div>
-          <div><dt>Passwords</dt><dd>Demo and offline accounts keep passwords as salted PBKDF2-SHA256 hashes on your computer. Online accounts use Supabase Auth, which stores only a salted bcrypt hash on the server. Passwords are never stored in plain text.</dd></div>
-          <div><dt>No payments in the app</dt><dd>MicroWork never asks for card details. Agree payment with the employer directly.</dd></div>
-          <div><dt>Demo data is labelled</dt><dd>Sample jobs, reviews and earnings carry a Demo badge. Employers are not verified.</dd></div>
-          <div><dt>Block and report</dt><dd>Block anyone from a job or a chat. Jobs, posts and comments reported by three different people are hidden automatically.</dd></div>
-          <div><dt>Verified updates</dt><dd>An installed MicroWork checks for a new version each time you open it, and every update is checked against its SHA-256 fingerprint before it's installed.</dd></div>
-        </dl>
+      <div class="sec-head">
+        <p class="marker"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg>Questions</p>
+        <h2>Good to know</h2>
+      </div>
+      <div class="faq">
+        <details><summary>Is Gigvanta free?</summary><p>Yes. No fees, subscriptions or in-app purchases, and the app never asks for card details. You agree on pay directly with the person you work for.</p></details>
+        <details><summary>Which file do I need?</summary><p>On Windows, <span class="mono">Gigvanta-Setup.exe</span>. On a Mac, <span class="mono">Gigvanta-macOS.dmg</span>. The big download button at the top already picks the right one for the computer you're on. The portable ZIP is only for Windows computers where you can't install programs.</p></details>
+        <details><summary>Why does Windows or my Mac warn me?</summary><p>Gigvanta isn't signed with a paid certificate yet, so Windows SmartScreen and macOS ask before opening it the first time. On Windows click More info, then Run anyway. On a Mac Control-click the app in Applications and choose Open (on macOS 15: System Settings → Privacy &amp; Security → Open Anyway). You can compare the file with the published <a href="#install" data-asset="checksums">SHA-256 checksums</a> first.</p></details>
+        <details><summary>How do I update?</summary><p>You don't need to. Each time you open Gigvanta it checks for a new version, verifies it and installs it, keeping your data. If you're offline it just opens. The portable ZIP is the exception: download the new ZIP from this page.</p></details>
+        <details><summary>I used MicroWork. What happens now?</summary><p>MicroWork is now called Gigvanta. Open MicroWork as usual and it updates itself to Gigvanta; your accounts, jobs, messages and settings come along. Installing Gigvanta by hand over MicroWork does the same.</p></details>
+        <details><summary>Are the jobs real?</summary><p>Jobs posted with an online account are real posts from other users; nobody checks them, so meet in public and never pay to apply. The demo accounts come with sample jobs marked <span class="demo-tag">Demo</span> so you can try everything straight away.</p></details>
+        <details><summary>Where is my data, and what is public?</summary><p>Demo accounts stay on your computer. An online account is stored on Gigvanta's server (hosted by Supabase) with a copy on your computer. Your name, profile, reviews, open jobs and posts are public, also on this website; your email, year of birth, phone number, applications and messages never are. Workers can turn on Private profile in Settings to show only their first name and initial. Jobs have a minimum age (15+, 16+ or 18+), and you can block people and report posts.</p></details>
+        <details><summary>Can I build it myself?</summary><p>Yes. Gigvanta is written in C++20 with Qt 6. The <a href="#install" data-asset="source">source code and build instructions</a> are on GitHub.</p></details>
       </div>
     </div>
   </section>
 
-  <section class="sec sec-mid" id="install">
-    <div class="wrap">
-      <div class="rule">
-        <div class="stack-head">
-          <h2>Install</h2>
-          <p class="lede">An installer or a portable ZIP for Windows, and a disk image for macOS. The installed app updates itself; the portable ZIP does not.</p>
-        </div>
-        <div class="install-grid">
-          <div>
-            <h3 class="os-head">On Windows</h3>
-            <ol class="install-steps">
-              <li><div><b>Download the installer</b><p><a href="#install" data-asset="setup"><span class="mono">MicroWork-Setup.exe</span></a><span data-size="setup"></span>. No administrator rights needed.</p></div></li>
-              <li><div><b>Run it and follow the steps</b><p>Choose English or Čeština, pick a folder and whether you want a desktop shortcut.</p></div></li>
-              <li><div><b>Create an account or try a demo</b><p>A worker or employer account you create is an online account, stored on MicroWork's server. Demo accounts work offline and stay on your PC.</p></div></li>
-              <li><div><b>Updates install themselves</b><p>New versions install when you open MicroWork, so you only download it once.</p></div></li>
-            </ol>
-            <div class="note" role="note">
-              <p><b>Windows may show "Windows protected your PC".</b> The installer isn't code-signed yet, so SmartScreen doesn't recognise it. Click <b>More info</b>, then <b>Run anyway</b>. You can compare the file against the published <a href="#install" data-asset="checksums">SHA-256 checksums</a> first (the same list covers the Mac downloads).</p>
-            </div>
-          </div>
-          <div>
-            <h3 class="os-head">On a Mac</h3>
-            <ol class="install-steps">
-              <li><div><b>Open <a href="#install" data-asset="dmg"><span class="mono">MicroWork-macOS.dmg</span></a></b><p>Drag MicroWork into the Applications folder. One download runs natively on Apple Silicon and Intel Macs.</p></div></li>
-              <li><div><b>Open it the first time with Control-click → Open</b><p>MicroWork isn't notarized by Apple yet, so macOS asks once. On macOS 15, use System Settings → Privacy &amp; Security → Open Anyway.</p></div></li>
-              <li><div><b>Updates install themselves</b><p>Keep MicroWork in Applications and new versions are installed when you open it.</p></div></li>
-            </ol>
-          </div>
-          <div class="demo-accounts">
-            <h3 class="os-head">Demo accounts <span class="demo-tag">DEMO</span></h3>
-            <ul class="demo-list">
-              <li><b>Eva Novák</b><span>Worker</span></li>
-              <li><b>Jakub Horák</b><span>Worker</span></li>
-              <li><b>Prague Language School</b><span>Employer</span></li>
-              <li><b>Café Novák</b><span>Employer</span></li>
-            </ul>
-            <p class="small-print">Under the sign-in form, choose one of these names to open a demo account. Demo accounts work offline with made-up jobs and people, and are separate from online accounts.</p>
-          </div>
-          <div>
-            <h3 class="os-head">System requirements</h3>
-            <dl class="req">
-              <div><dt>Windows</dt><dd>Windows 10 or 11, 64-bit</dd></div>
-              <div><dt>macOS</dt><dd>macOS 12 or newer, Apple Silicon or Intel</dd></div>
-              <div><dt>Disk space</dt><dd>About 70 MB</dd></div>
-            </dl>
-          </div>
-        </div>
+  <section class="sec">
+    <div class="wrap closing">
+      <div>
+        <h2>Ready when you are.</h2>
+        <p>Free for Windows and macOS.</p>
       </div>
-    </div>
-  </section>
-
-  <section class="sec sec-wide" id="faq">
-    <div class="wrap">
-      <div class="rule split">
-        <div class="sec-head">
-          <h2>Questions</h2>
-          <p class="lede">About cost, data, updates and the warnings Windows and macOS show.</p>
-        </div>
-        <div class="faq">
-          <details><summary>Is MicroWork free?</summary><p>Yes. There are no fees, subscriptions or in-app purchases, and the app never handles money. Pay is agreed between you and the employer.</p></details>
-          <details><summary>Are the jobs real?</summary><p>The 30 jobs that come with the app are demonstration data so you can try every feature straight away. They're marked with a Demo badge. Jobs posted with an online account are stored on MicroWork's server and shown to other users; nobody checks them, so employers are not verified. Jobs posted from a demo account stay on your computer.</p></details>
-          <details><summary>Where is my data stored?</summary><p>It depends on the account. Demo accounts live only in a local database at <span class="mono">%LOCALAPPDATA%\MicroWork\MicroWork</span> on Windows or <span class="mono">~/Library/Application Support/MicroWork/MicroWork</span> on macOS. An online account is stored on MicroWork's server, hosted by Supabase: your email and password (as a hash), your name, year of birth and phone number if you add one, and your profile, jobs, applications, messages, reviews and community posts. A copy is cached in the same folder as <span class="mono">online-&lt;id&gt;.db</span>. Only you can read your email, year of birth and phone number; applications and messages are visible only to the people involved; your profile, open jobs, reviews and posts are public (see “What is public?”). On Windows, uninstalling asks whether to keep or delete the local folder; it doesn't delete your online account.</p></details>
-          <details><summary>What is public?</summary><p>With an online account, your name, bio, skills, district, reviews, open jobs and community posts can be seen by anyone on the web, including on this website, without signing in. Workers can turn on Private profile in Settings: everyone then sees only your first name and initial (for example Eva N.), and your profile, posts and reviews are left off this website. Your email, year of birth, phone number, applications and messages are never public. Demo accounts aren't online at all.</p></details>
-          <details><summary>Why does Windows warn me about the installer?</summary><p>SmartScreen warns about any program that isn't signed with a paid code-signing certificate and hasn't been downloaded many times yet. Choose More info, then Run anyway. If you prefer, use the portable ZIP, which needs no installation. The portable copy doesn't update itself: when a new version is out, <span class="mono">microwork-launcher.exe</span> opens this page so you can download the new ZIP.</p></details>
-          <details><summary>How do I update?</summary><p>If you used the installer or the Mac app, you don't need to. Each time you open MicroWork it checks for a new version, downloads it, verifies its fingerprint and installs it, keeping all your data. If you're offline it just opens. On a Mac this works when MicroWork is in your Applications folder; if it's somewhere it can't update itself, it opens this page instead. The Windows portable ZIP never updates itself; download the new ZIP from this page.</p></details>
-          <details><summary>Why does my Mac say it can't check MicroWork for malicious software?</summary><p>Apple shows this for apps that haven't been notarized, which needs a paid Apple Developer account. Control-click MicroWork in Applications and choose Open, or on macOS 15 go to System Settings → Privacy &amp; Security and click Open Anyway. You only need to do this once.</p></details>
-          <details><summary>Can I build it myself?</summary><p>Yes. MicroWork is written in C++20 with Qt 6. The <a href="#install" data-asset="source">source code and build instructions</a> are on GitHub.</p></details>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec sec-tight">
-    <div class="wrap">
-      <div class="rule closing">
-        <div>
-          <h2>Download MicroWork</h2>
-          <p>Free for Windows and macOS.</p>
-        </div>
-        <a class="btn btn-primary btn-lg" href="#install" data-asset="primary">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
-          <span data-label="primary">Download for Windows</span>
-        </a>
-      </div>
+      <a class="btn btn-primary btn-lg" href="#install" data-asset="primary">
+        <svg aria-hidden="true"><use href="#dl"/></svg>
+        <span data-label="primary">Download for Windows</span>
+      </a>
     </div>
   </section>
 </main>
@@ -613,7 +464,7 @@ footer a:hover { color: var(--fg); }
 <!-- Shared links (#job-<id>, #profile-<id>) render here instead of the page. -->
 <section class="detail" id="detail" hidden aria-live="polite">
   <div class="wrap">
-    <a class="back" href="#top" id="detail-back">← MicroWork home</a>
+    <a class="back" href="#top" id="detail-back">← Gigvanta home</a>
     <div id="detail-body"></div>
   </div>
 </section>
@@ -621,8 +472,8 @@ footer a:hover { color: var(--fg); }
 <footer>
   <div class="wrap">
     <div>
-      <a class="brand" href="#top"><img src="img/logo.svg" alt="" width="22" height="22">MicroWork</a>
-      <p>Jobs, posts and profiles marked DEMO are sample data. Employers are not verified. <span data-version-footer></span></p>
+      <a class="brand" href="#top" aria-label="Gigvanta home"><img src="img/logo.svg" alt="" width="22" height="22"><span>gigvanta<span class="dot">.</span></span></a>
+      <p>Start small. Go further. Items marked DEMO are sample data; employers are not verified. <span data-version-footer></span></p>
       <p><a href="#install" data-asset="source">Source code</a> · <a href="#install" data-asset="releases">Releases</a></p>
     </div>
   </div>
@@ -632,7 +483,7 @@ footer a:hover { color: var(--fg); }
 (function () {
   // ---- Where the downloads live ------------------------------------------
   function resolveRepo() {
-    var meta = document.querySelector('meta[name="microwork:repo"]');
+    var meta = document.querySelector('meta[name="gigvanta:repo"]');
     var configured = meta && meta.content.trim();
     if (configured) return configured;
     var host = location.hostname;
@@ -646,28 +497,35 @@ footer a:hover { color: var(--fg); }
 
   var repo = resolveRepo();
   var isMac = /Mac/i.test(navigator.platform || '') || /Macintosh/i.test(navigator.userAgent || '');
-  var files = { setup: 'MicroWork-Setup.exe', portable: 'MicroWork-Portable.zip', dmg: 'MicroWork-macOS.dmg', checksums: 'SHA256SUMS.txt' };
+  var files = { setup: 'Gigvanta-Setup.exe', portable: 'Gigvanta-Portable.zip', dmg: 'Gigvanta-macOS.dmg', checksums: 'SHA256SUMS.txt' };
 
   // Phones and tablets can't run the desktop app: the main buttons explain
-  // that and lead to the install section instead of downloading the .exe.
+  // that and lead to the install steps instead of downloading the .exe.
+  // Otherwise the big button offers this computer's download and the line
+  // under it the other one.
   var isHandheld = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
     || (/Mac/i.test(navigator.platform || '') && navigator.maxTouchPoints > 1);
   if (isHandheld) {
     document.querySelectorAll('[data-label="primary"]').forEach(function (el) { el.textContent = 'Get it for your computer'; });
-    var hf = document.querySelector('[data-file="primary"]'); if (hf) hf.textContent = 'Desktop app';
     var hr = document.querySelector('[data-req="primary"]'); if (hr) hr.textContent = 'Windows or macOS: open this page on your computer to download';
     var hc = document.querySelector('[data-header-cta]'); if (hc) hc.textContent = 'Install';
+    var oo = document.querySelector('.other-os'); if (oo) oo.hidden = true;
     document.querySelectorAll('[data-asset="primary"]').forEach(function (a) { a.removeAttribute('data-asset'); a.href = '#install'; });
   } else if (isMac) {
     document.querySelectorAll('[data-label="primary"]').forEach(function (el) { el.textContent = 'Download for macOS'; });
-    var f = document.querySelector('[data-file="primary"]'); if (f) f.textContent = files.dmg;
-    var req = document.querySelector('[data-req="primary"]'); if (req) req.textContent = 'macOS 12 or newer, Apple Silicon or Intel';
+    var req = document.querySelector('[data-req="primary"]'); if (req) req.textContent = 'macOS 12 or newer';
+    var other = document.querySelector('[data-other="primary"]'); if (other) other.textContent = 'On Windows?';
+    var otherLink = document.querySelector('[data-label="other"]'); if (otherLink) otherLink.textContent = 'Download for Windows';
   }
+  var isWindows = /Win/i.test(navigator.platform || '') || /Windows/i.test(navigator.userAgent || '');
+  var yours = isMac ? document.getElementById('os-mac') : isWindows ? document.getElementById('os-windows') : null;
+  if (yours) yours.classList.add('is-yours');
 
   function hrefFor(kind) {
     if (!repo) return null;
     var base = 'https://github.com/' + repo;
     if (kind === 'primary') kind = isMac ? 'dmg' : 'setup';
+    if (kind === 'other') kind = isMac ? 'setup' : 'dmg';
     if (kind === 'releases') return base + '/releases';
     if (kind === 'source') return base;
     if (files[kind]) return base + '/releases/latest/download/' + files[kind];
@@ -698,24 +556,8 @@ footer a:hover { color: var(--fg); }
       .catch(function () { /* offline or rate-limited: keep the static text */ });
   }
 
-  // ---- Gallery: buttons and arrow keys drive the native scroller ----------
-  var gallery = document.getElementById('gallery');
-  function step(dir) {
-    var item = gallery.querySelector('figure');
-    if (!item) return;
-    var width = item.getBoundingClientRect().width + (parseFloat(getComputedStyle(gallery).columnGap) || 0);
-    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    gallery.scrollBy({ left: dir * width, behavior: reduce ? 'auto' : 'smooth' });
-  }
-  document.getElementById('gal-prev').addEventListener('click', function () { step(-1); });
-  document.getElementById('gal-next').addEventListener('click', function () { step(1); });
-  gallery.addEventListener('keydown', function (e) {
-    if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
-    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
-  });
-
   // ---- Live data and share pages (Supabase, read-only, public data) --------
-  var sbMeta = function (n) { var m = document.querySelector('meta[name="microwork:' + n + '"]'); return m ? m.content.trim() : ''; };
+  var sbMeta = function (n) { var m = document.querySelector('meta[name="gigvanta:' + n + '"]'); return m ? m.content.trim() : ''; };
   var SB_URL = sbMeta('supabase-url').replace(/\/$/, '');
   var SB_KEY = sbMeta('supabase-anon-key');
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -763,14 +605,14 @@ footer a:hover { color: var(--fg); }
       return c.map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); })
         .reduce(function (sum, v, i) { return sum + v * [0.2126, 0.7152, 0.0722][i]; }, 0);
     }
-    var inkLum = lum([0x1B, 0x1A, 0x1F]), bg = lum(rgb);
-    if ((bg + 0.05) / (inkLum + 0.05) >= Math.max(4.5, 1.05 / (bg + 0.05))) return { fill: hex, ink: '#1B1A1F' };
+    var inkLum = lum([0x11, 0x13, 0x10]), bg = lum(rgb);
+    if ((bg + 0.05) / (inkLum + 0.05) >= Math.max(4.5, 1.05 / (bg + 0.05))) return { fill: hex, ink: '#111310' };
     while (1.05 / (lum(rgb) + 0.05) < 4.5) rgb = rgb.map(function (v) { return Math.floor(v * 0.96); });
     return { fill: 'rgb(' + rgb.join(',') + ')', ink: '#FFFFFF' };
   }
   function avatar(name, color) {
-    var d = el('span', 'dot', initials(name));
-    var c = /^#[0-9a-f]{6}$/i.test(color || '') ? discColors(color) : { fill: 'var(--accent)', ink: '#FFFFFF' };
+    var d = el('span', 'disc', initials(name));
+    var c = /^#[0-9a-f]{6}$/i.test(color || '') ? discColors(color) : { fill: 'var(--accent)', ink: '#111310' };
     d.style.background = c.fill;
     d.style.color = c.ink;
     d.setAttribute('aria-hidden', 'true');
@@ -866,9 +708,9 @@ footer a:hover { color: var(--fg); }
     });
     return b;
   }
-  // microwork:// links only open where the installed app registered them: the
+  // gigvanta:// links only open where the installed app registered them: the
   // Windows installer or the macOS app. Phones, tablets and other computers
-  // get the way to install MicroWork instead of a button that does nothing.
+  // get the way to install Gigvanta instead of a button that does nothing.
   var ua = navigator.userAgent || '', platform = navigator.platform || '';
   var isTouchDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1);
   var canOpenApp = !isTouchDevice && (isMac || /Win/i.test(platform) || /Windows/i.test(ua));
@@ -876,23 +718,23 @@ footer a:hover { color: var(--fg); }
     var out = document.createDocumentFragment();
     var row = el('div', 'actions');
     if (canOpenApp) {
-      var open = el('a', 'btn btn-primary', 'Open in MicroWork');
-      open.href = 'microwork://' + kind + '/' + id;
+      var open = el('a', 'btn btn-primary', 'Open in Gigvanta');
+      open.href = 'gigvanta://' + kind + '/' + id;
       row.appendChild(open);
-      var get = el('a', 'btn', 'Download MicroWork');
+      var get = el('a', 'btn', 'Download Gigvanta');
       get.href = hrefFor('primary') || '#install';
       row.appendChild(get);
     } else {
-      var how = el('a', 'btn btn-primary', 'Get MicroWork for your computer');
+      var how = el('a', 'btn btn-primary', 'Get Gigvanta for your computer');
       how.href = '#install';
       row.appendChild(how);
     }
     row.appendChild(copyButton('Copy link'));
     out.appendChild(row);
     out.appendChild(el('p', 'hint', canOpenApp
-      ? (isMac ? 'Open in MicroWork works once the app is installed on this Mac.'
-               : 'Open in MicroWork works once the app is installed with the Windows installer (not the portable ZIP).')
-      : 'MicroWork runs on Windows and Mac computers. Open this link on one with MicroWork installed to see it in the app.'));
+      ? (isMac ? 'Open in Gigvanta works once the app is installed on this Mac.'
+               : 'Open in Gigvanta works once the app is installed with the Windows installer (not the portable ZIP).')
+      : 'Gigvanta runs on Windows and Mac computers. Open this link on one with Gigvanta installed to see it in the app.'));
     return out;
   }
   function notFound(what, gen, failed) {
@@ -915,7 +757,7 @@ footer a:hover { color: var(--fg); }
     var live = document.getElementById('live');
     var home = el('a', failed ? 'btn' : 'btn btn-primary');
     function aim() {
-      home.textContent = live.hidden ? 'Go to the MicroWork home page' : 'See the latest jobs';
+      home.textContent = live.hidden ? 'Go to the Gigvanta home page' : 'See the latest jobs';
       home.href = live.hidden ? '#top' : '#live';
     }
     aim();
@@ -931,7 +773,7 @@ footer a:hover { color: var(--fg); }
       if (gen !== routeGen) return;
       var job = rows[0];
       if (!job) return notFound('This job', gen);
-      document.title = job.title + ' · MicroWork';
+      document.title = job.title + ' · Gigvanta';
       var card = el('div', 'detail-card');
       var eyebrow = el('p', 'eyebrow', job.category + (isDemo(job) ? ' · Demonstration listing' : ''));
       card.appendChild(eyebrow);
@@ -952,7 +794,7 @@ footer a:hover { color: var(--fg); }
       var skills = String(job.skills || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
       if (skills.length) { var sk = el('div', 'skills'); skills.forEach(function (x) { sk.appendChild(el('span', null, x)); }); card.appendChild(sk); }
       card.appendChild(appButtons('job', job.id));
-      card.appendChild(el('p', 'hint', 'To apply, open the job in the MicroWork app and sign in. Employers are not verified: meet in public and never pay to apply.'));
+      card.appendChild(el('p', 'hint', 'To apply, open the job in the Gigvanta app and sign in. Employers are not verified: meet in public and never pay to apply.'));
       detailBody.appendChild(card);
       rendered(gen);
     }).catch(function () { notFound('This job', gen, true); });
@@ -968,7 +810,7 @@ footer a:hover { color: var(--fg); }
       if (gen !== routeGen) return;
       var p = res[0][0], jobs = res[1], reviews = res[2], posts = res[3];
       if (!p) return notFound('This profile', gen);
-      document.title = p.display_name + ' · MicroWork';
+      document.title = p.display_name + ' · Gigvanta';
       var card = el('div', 'detail-card');
       var head = el('div', 'post-head');
       var big = avatar(p.display_name, p.avatar_color); big.style.width = big.style.height = '56px'; big.style.fontSize = '20px';
@@ -1017,7 +859,7 @@ footer a:hover { color: var(--fg); }
     detail.hidden = !target;
     main.hidden = !!target;
     if (!target) {
-      document.title = 'MicroWork';
+      document.title = 'Gigvanta';
       if (wasDetail) {
         // The browser tried to scroll while the page was still hidden, so do it now.
         var id = location.hash.slice(1), dest = null;

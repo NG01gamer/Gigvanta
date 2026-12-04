@@ -160,7 +160,7 @@ Item {
 
                 Repeater {
                     model: [
-                        "Everyone signed in to MicroWork can read what you post here.",
+                        "Everyone signed in to Gigvanta can read what you post here.",
                         "Keep it about work: when you're free, questions, thanks, tips.",
                         "Don't post phone numbers, addresses or payment details. Use Messages for that.",
                         "Use the menu on a post to report it or block its author."

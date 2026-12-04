@@ -6,7 +6,7 @@ import MicroWork
 ApplicationWindow {
     id: root
 
-    title: "MicroWork"
+    title: "Gigvanta"
     width: 1280
     height: 800
     minimumWidth: 1024
@@ -67,6 +67,12 @@ ApplicationWindow {
         var parts = String(target).split(":");
         var page = parts[0];
         var arg = parts.length > 1 ? parseInt(parts[1]) : 0;
+        // Signed out, "register" opens the sign-up form (also for MW_START_PAGE).
+        if (page === "register") {
+            if (!App.session.loggedIn)
+                showRegister = true;
+            return;
+        }
         var map = {
             "home":         Qt.resolvedUrl("pages/Home.qml"),
             "find":         Qt.resolvedUrl("pages/FindWork.qml"),

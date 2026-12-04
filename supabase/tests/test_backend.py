@@ -1,4 +1,4 @@
-"""Integration tests for the MicroWork Supabase backend.
+"""Integration tests for the Gigvanta Supabase backend.
 
 They talk ONLY through the gateway, exactly like the desktop app:
   * auth:  POST /auth/v1/signup, /auth/v1/token?grant_type=password

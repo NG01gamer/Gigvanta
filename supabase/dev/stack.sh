@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local Supabase-compatible dev stack for MicroWork (Postgres + GoTrue + PostgREST
+# Local Supabase-compatible dev stack for Gigvanta (Postgres + GoTrue + PostgREST
 # + a tiny Kong-like gateway). Usage: stack.sh {up|down|reset|env|status}
 #
 #   up     start everything (idempotent), apply new migrations, print env lines

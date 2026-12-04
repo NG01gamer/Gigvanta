@@ -311,7 +311,7 @@ Item {
                     leadingRule: true
                     title: root.isWorker ? "earned this month" : "paid this month"
                     value: root.earnings.thisMonthDisplay || root._formatCzk(0)
-                    sub: root.demoMode ? "demo figures, no real payments" : "paid directly, not through MicroWork"
+                    sub: root.demoMode ? "demo figures, no real payments" : "paid directly, not through Gigvanta"
                 }
             }
 
@@ -754,7 +754,7 @@ Item {
                         text: {
                             var n = root.earnings.completedCount || 0;
                             var jobs = n === 1 ? "1 completed job" : n + " completed jobs";
-                            return "Per month, from " + jobs + ". MicroWork doesn't handle money; employers pay workers directly."
+                            return "Per month, from " + jobs + ". Gigvanta doesn't handle money; employers pay workers directly."
                                    + (root.demoMode ? " Demo figures." : "");
                         }
                     }

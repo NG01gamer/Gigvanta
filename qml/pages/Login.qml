@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import MicroWork
 
 // Sign-in: on the page background, a left column with the wordmark and one
-// plain sentence about MicroWork, the 400px form surface on the right, and
+// the slogan and one plain sentence, the 400px form surface on the right, and
 // the demo accounts as a short list of text links under the form.
 Item {
     id: root
@@ -77,27 +77,30 @@ Item {
                 Layout.topMargin: Theme.spacingXL
                 spacing: 0
 
-                RowLayout {
-                    spacing: Theme.spacingMD
-                    Logo { size: 36; Layout.preferredWidth: 36; Layout.preferredHeight: 36 }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "MicroWork"
-                        color: Theme.text
-                        font.pixelSize: Theme.fontXL
-                        font.family: Theme.headingFamily
-                        font.weight: Font.Bold
-                        font.letterSpacing: Theme.tracking(Theme.fontXL)
-                    }
+                Wordmark { size: 30 }
+
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    Layout.topMargin: Theme.spacing3XL
+                    text: "Start small.\nGo further."
+                    color: Theme.text
+                    font.pixelSize: Theme.fontDisplay
+                    font.family: Theme.headingFamily
+                    font.weight: Font.Bold
+                    font.letterSpacing: Theme.tracking(Theme.fontDisplay)
+                    lineHeight: 1.05
+                    wrapMode: Text.WordWrap
+                    Accessible.role: Accessible.Heading
                 }
 
                 Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    Layout.topMargin: Theme.spacingXXL
+                    Layout.topMargin: Theme.spacingXL
                     text: "Small jobs in Prague for students and young people: tutoring, dog walking, help at events."
-                    color: Theme.text
-                    font.pixelSize: Theme.fontXL
+                    color: Theme.textMuted
+                    font.pixelSize: Theme.fontLG
                     font.family: Theme.fontFamily
                     lineHeight: Theme.lineHeightBody
                     wrapMode: Text.WordWrap
@@ -149,7 +152,7 @@ Item {
                             Text {
                                 textFormat: Text.PlainText
                                 Layout.fillWidth: true
-                                text: root.online ? "Use your MicroWork account to see jobs and people near you."
+                                text: root.online ? "Use your Gigvanta account to see jobs and people near you."
                                                   : "Use the email and password you registered with."
                                 color: Theme.textMuted
                                 font.pixelSize: Theme.fontSM

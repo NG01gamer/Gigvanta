@@ -99,31 +99,21 @@ Item {
                 Layout.topMargin: Theme.spacingXL
                 spacing: 0
 
-                RowLayout {
-                    spacing: Theme.spacingMD
-                    Logo { size: 36; Layout.preferredWidth: 36; Layout.preferredHeight: 36 }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "MicroWork"
-                        color: Theme.text
-                        font.pixelSize: Theme.fontXL
-                        font.family: Theme.headingFamily
-                        font.weight: Font.Bold
-                        font.letterSpacing: Theme.tracking(Theme.fontXL)
-                    }
-                }
+                Wordmark { size: 30 }
 
                 Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    Layout.topMargin: Theme.spacingXXL
+                    Layout.topMargin: Theme.spacing3XL
                     text: root.role === "worker"
                           ? "Find small jobs in Prague, apply and message the people who post them."
                           : "Post a small job in Prague and message the people who apply."
                     color: Theme.text
-                    font.pixelSize: Theme.fontXL
-                    font.family: Theme.fontFamily
-                    lineHeight: Theme.lineHeightBody
+                    font.pixelSize: Theme.fontXXL
+                    font.family: Theme.headingFamily
+                    font.weight: Font.Bold
+                    font.letterSpacing: Theme.tracking(Theme.fontXXL)
+                    lineHeight: 1.1
                     wrapMode: Text.WordWrap
                 }
 
@@ -131,7 +121,7 @@ Item {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
                     Layout.topMargin: Theme.spacingXL
-                    text: "MicroWork doesn't handle payments or check employers. You agree on pay directly with each other."
+                    text: "Gigvanta doesn't handle payments or check employers. You agree on pay directly with each other."
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontSM
                     font.family: Theme.fontFamily

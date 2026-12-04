@@ -1,4 +1,4 @@
-# Minimal Supabase CLI config for MicroWork (`supabase start`, `supabase db push`).
+# Minimal Supabase CLI config for Gigvanta (`supabase start`, `supabase db push`).
 project_id = "microwork"
 
 [api]

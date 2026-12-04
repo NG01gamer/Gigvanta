@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tiny Kong-like gateway for the local MicroWork dev stack (stdlib only).
+"""Tiny Kong-like gateway for the local Gigvanta dev stack (stdlib only).
 
     /auth/v1/*  -> GoTrue    (AUTH_UPSTREAM, default http://127.0.0.1:54331)
     /rest/v1/*  -> PostgREST (REST_UPSTREAM, default http://127.0.0.1:54332)

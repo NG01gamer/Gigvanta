@@ -161,7 +161,7 @@ Item {
                 visible: root.isWorker
                 label: "Private profile"
                 help: App.online.active
-                      ? "Off: anyone on the web can see your full name, profile, reviews and posts. On: everyone sees only your first name and initial, for example Eva N., and you're left off the MicroWork website."
+                      ? "Off: anyone on the web can see your full name, profile, reviews and posts. On: everyone sees only your first name and initial, for example Eva N., and you're left off the Gigvanta website."
                       : "Other people see only your first name and initial, for example Eva N."
                 MwSwitch {
                     id: privateSwitch
@@ -329,7 +329,7 @@ Item {
             SectionHeader { Layout.topMargin: Theme.spacing3XL - Theme.spacingLG; title: "About" }
             Paragraph {
                 Layout.topMargin: Theme.spacingMD
-                text: "MicroWork " + Qt.application.version + ". All jobs, reviews and earnings in the demo are sample data. MicroWork doesn't handle payments."
+                text: "Gigvanta " + Qt.application.version + ". All jobs, reviews and earnings in the demo are sample data. Gigvanta doesn't handle payments."
             }
         }
     }

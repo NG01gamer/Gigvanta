@@ -8,7 +8,7 @@ supabase/
   migrations/20261202000000_microwork.sql         base schema + RLS + triggers + grants
   migrations/20261202010000_canonical_values.sql  fixed job categories / Prague districts (CHECK ... NOT VALID)
   migrations/*.sql                                later migrations apply in file-name order
-  config.toml                                     Supabase CLI config (project_id "microwork")
+  config.toml                                     Supabase CLI config (project_id "microwork", the name it was linked with)
   dev/stack.sh, dev/gateway.py                    local Postgres + GoTrue + PostgREST + gateway
   tests/test_backend.py                           integration tests (through the gateway only)
   tools/seed_demo.py                              demo employers, jobs and posts
