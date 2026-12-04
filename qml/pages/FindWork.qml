@@ -62,6 +62,7 @@ Item {
     // pay are ordered. Up / Down move between rows, Return / Space choose.
     component SortRow: Rectangle {
         id: sortRow
+        objectName: "sortRow"
         required property int index
         required property string modelData
         property bool current: false
@@ -71,7 +72,7 @@ Item {
         width: 260
         height: hint.length ? 48 : 34
         radius: Theme.radiusSM
-        color: sortRowHover.hovered || activeFocus ? Theme.hover : "transparent"
+        color: sortRowHover.containsMouse || activeFocus ? Theme.hover : "transparent"
         Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
         activeFocusOnTab: true
@@ -124,8 +125,17 @@ Item {
             color: Theme.accentText
             size: 16
         }
-        HoverHandler { id: sortRowHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: sortRow.chosen() }
+        // A MouseArea, not a TapHandler: on Qt 6.4 a tap that no item inside a
+        // popup accepts also reaches the TapHandlers under it, so choosing a
+        // row opened the job card beneath the menu (or rebuilt it mid-tap and
+        // logged "QObject::disconnect: Unexpected nullptr parameter").
+        MouseArea {
+            id: sortRowHover
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: sortRow.chosen()
+        }
     }
 
     RowLayout {
@@ -227,6 +237,7 @@ Item {
                         }
                         TextButton {
                             id: sortButton
+                            objectName: "sortButton"
                             text: root._sortLabels[root._sortIndex]
                             trailingIcon: "chevron-down"
                             fontSize: Theme.fontSM

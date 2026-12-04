@@ -31,6 +31,7 @@
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QMouseEvent>
 #include <QSqlQuery>
 #include "utils/LocalOnlyNetwork.h"
 
@@ -83,6 +84,21 @@ QList<QObject*> smokeItems(QObject* root, const char* name)
     };
     walk(window->contentItem());
     return out;
+}
+
+// A real left click at the centre of a visual item, delivered through the
+// window like the mouse would, so pointer handlers under it see it too.
+void smokeClick(QObject* root, QObject* target)
+{
+    auto* window = qobject_cast<QQuickWindow*>(root);
+    auto* item = qobject_cast<QQuickItem*>(target);
+    if (!window || !item) { smokeFail("smokeClick: no window or item"); return; }
+    const QPointF pos = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+    const QPointF global = window->mapToGlobal(pos);
+    QMouseEvent press(QEvent::MouseButtonPress, pos, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, pos, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &release);
 }
 
 // Signs in as each role and visits every page, then exits with 0 only if no
@@ -168,6 +184,31 @@ void runSmokeTest(QObject* root)
                 smokeFail("Find work: a refresh replayed the job cards' entrance");
                 break;
             }
+    });
+
+    // Regression: choosing a sort option with the mouse also tapped the job
+    // card under the menu (Qt 6.4 lets an unaccepted tap in a popup through
+    // to TapHandlers below), which logged "QObject::disconnect: Unexpected
+    // nullptr parameter" or opened that job.
+    steps->push_back([root] {
+        QObject* button = smokeFind(root, "sortButton");
+        if (!button) { smokeFail("Find work: no sort button"); return; }
+        QMetaObject::invokeMethod(button, "clicked");
+    });
+    steps->push_back([root] {
+        QObject* row = nullptr;
+        for (QObject* r : smokeItems(root, "sortRow"))
+            if (r->property("index").toInt() == 1) row = r;
+        if (!row) { smokeFail("Find work: the sort menu didn't open"); return; }
+        smokeClick(root, row);
+    });
+    steps->push_back([root] {
+        auto* jobs = mw::AppContext::instance()->allJobs();
+        if (jobs->property("sortOrder").toString() != QLatin1String("payHigh"))
+            smokeFail("Find work: clicking Highest pay didn't sort by pay");
+        if (root->property("currentTarget").toString() != QLatin1String("find"))
+            smokeFail("Find work: clicking a sort option also opened the job under the menu");
+        jobs->setProperty("sortOrder", QStringLiteral("newest"));
     });
 
     // Regression: a category hidden in Settings was still offered, and

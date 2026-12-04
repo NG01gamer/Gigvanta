@@ -29,7 +29,7 @@ Rectangle {
         Layout.fillWidth: true
         Layout.preferredHeight: rowHeight
         radius: Theme.radiusSM
-        color: menuRowHover.hovered || activeFocus ? Theme.hover : "transparent"
+        color: menuRowHover.containsMouse || activeFocus ? Theme.hover : "transparent"
         Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
 
         activeFocusOnTab: true
@@ -69,8 +69,17 @@ Rectangle {
                 size: 16
             }
         }
-        HoverHandler { id: menuRowHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: menuRow.activated() }
+        // A MouseArea, not a TapHandler: on Qt 6.4 a tap that no item inside a
+        // popup accepts also reaches the TapHandlers under it, so choosing a
+        // row opened the job card beneath the menu (or rebuilt it mid-tap and
+        // logged "QObject::disconnect: Unexpected nullptr parameter").
+        MouseArea {
+            id: menuRowHover
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: menuRow.activated()
+        }
     }
 
     implicitHeight: 64
