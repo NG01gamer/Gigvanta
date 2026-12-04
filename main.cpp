@@ -148,6 +148,12 @@ void smokeCheckFocusRings(QObject* root, const QString& where)
                     }
                 }
             }
+            // Regression: Job details' Back link was grey while every other
+            // Back link uses the accent colour.
+            if (QByteArray(target->metaObject()->className()).startsWith("TextButton")
+                && target->property("text").toString() == QLatin1String("Back")
+                && target->property("muted").toBool())
+                smokeFail(qPrintable(QStringLiteral("%1: the Back link is muted").arg(where)));
             if (QByteArray(target->metaObject()->className()).startsWith("TextButton")
                 && item->x() > -kTextButtonRingGap)
                 smokeFail(qPrintable(QStringLiteral("%1: the focus ring hugs the text button \"%2\"")
@@ -263,6 +269,14 @@ void runSmokeTest(QObject* root)
         smokeCheckLayouts(root, QStringLiteral("new employer's My jobs"));
     });
     steps->push_back([auth] { auth->logout(); });
+
+    // Regression: the account menu said "Log out" while the rest of the app
+    // says "Sign in" and "Sign out".
+    steps->push_back([root] {
+        QObject* item = smokeFind(root, "signOutMenuItem");
+        if (!item || item->property("text").toString() != QLatin1String("Sign out"))
+            smokeFail("Account menu: the sign-out item doesn't say \"Sign out\"");
+    });
 
     // Regression: Return in the sign-in Email field did nothing; only the
     // Password field submitted.

@@ -340,10 +340,11 @@ Rectangle {
                         color: Theme.border
                     }
 
-                    // Logout
+                    // Sign out (the app's word everywhere, as in "Sign in")
                     MenuRow {
                         id: logoutItem
-                        text: "Log out"
+                        objectName: "signOutMenuItem"
+                        text: "Sign out"
                         textColor: Theme.danger
                         onActivated: { menuPopup.close(); root.logout(); }
                     }

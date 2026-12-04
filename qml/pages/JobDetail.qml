@@ -288,7 +288,6 @@ Item {
                 Layout.topMargin: Theme.spacingLG
                 text: "Back"
                 icon: "arrow-left"
-                muted: true
                 onClicked: root.back()
             }
 
