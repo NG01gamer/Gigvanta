@@ -172,6 +172,17 @@ LangString LinkName     ${LANG_CZECH}   "Odkaz Gigvanta"
   !insertmacro EndsWithFolder ${RESULT} "$INSTDIR" "${APP_NAME}"
 !macroend
 
+; True when DIR is, or holds, Gigvanta's data: %LOCALAPPDATA%\Gigvanta is Qt's
+; data root (the data itself is in its Gigvanta\ subfolder). The program must
+; never live there, or uninstalling would delete the data with it.
+!macro IsDataFolder RESULT DIR
+  StrCpy ${RESULT} 0
+  ${If} "${DIR}" == "$LOCALAPPDATA\${APP_NAME}"
+  ${OrIf} ${FileExists} "${DIR}\${APP_NAME}\*.*"
+    StrCpy ${RESULT} 1
+  ${EndIf}
+!macroend
+
 !macro WaitForAppToClose
   !insertmacro WaitForFile "$INSTDIR\${APP_EXE}" app
   !insertmacro WaitForFile "$INSTDIR\${LAUNCHER}" launcher
@@ -336,6 +347,14 @@ Function .onInit
       ${If} $R4 != ""
         StrCpy $INSTDIR "$R4\${APP_NAME}"
       ${EndIf}
+      ; MicroWork installed into its own data root (Browse… to %LOCALAPPDATA%
+      ; gave %LOCALAPPDATA%\MicroWork): "beside it" would be Gigvanta's data
+      ; root, so use the default folder instead.
+      !insertmacro IsDataFolder $R5 "$INSTDIR"
+      ${If} $R5 == 1
+      ${OrIf} ${FileExists} "$LegacyDir\${LEGACY_NAME}\*.*"
+        StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${APP_NAME}"
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 
@@ -366,6 +385,11 @@ Function .onVerifyInstDir
   ; Always install into a folder of our own (Browse… appends \Gigvanta).
   !insertmacro IsOwnFolder $R0
   ${If} $R0 != 1
+    Abort
+  ${EndIf}
+  ; …but never Gigvanta's data folder (%LOCALAPPDATA%\Gigvanta).
+  !insertmacro IsDataFolder $R0 "$INSTDIR"
+  ${If} $R0 == 1
     Abort
   ${EndIf}
 FunctionEnd
@@ -404,8 +428,13 @@ Section "Uninstall"
   ${If} $R3 == "$INSTDIR\${LAUNCHER}"
     DeleteRegKey HKCU "Software\Classes\microwork"
   ${EndIf}
+  ; A folder of our own is removed whole, unless Gigvanta's data is in it
+  ; (an install from before this check in %LOCALAPPDATA%\Gigvanta): then only
+  ; the program files go, whatever the answer about data below.
   !insertmacro IsOwnFolder $R0
+  !insertmacro IsDataFolder $R4 "$INSTDIR"
   ${If} $R0 == 1
+  ${AndIf} $R4 != 1
     RMDir /r "$INSTDIR"
   ${Else}
     ; Not our own folder: remove only what we installed.
