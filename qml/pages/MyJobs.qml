@@ -21,7 +21,18 @@ Item {
         var e = Object.assign({}, expanded);
         e[jobId] = !current;
         expanded = e;
+        root._openedJob = current ? 0 : jobId;
+        openedTimer.restart();
     }
+    // The job whose applicant list was just opened: only those rows fade in,
+    // not every list that rebuilds after a status change.
+    property int _openedJob: 0
+    Timer { id: openedTimer; interval: 400; onTriggered: root._openedJob = 0 }
+
+    // Rows fade and rise in when the page opens; rows rebuilt later (after an
+    // action) just appear, so the list doesn't flash on every click.
+    property bool _settled: false
+    Timer { running: true; interval: 600; onTriggered: root._settled = true }
 
     // Status changes keep the row count, so counts also follow these ticks.
     property int _jobsTick: 0
@@ -83,6 +94,18 @@ Item {
     }
     readonly property var _noApps: ({ apps: [], pending: 0, waiting: 0, hasWork: false, reviewPending: false })
 
+    // Figures for the summary above the lists.
+    readonly property var appTotals: {
+        var t = { pending: 0, underway: 0 };
+        if (root._appsTick < 0) return t;   // a bare read would be compiled away
+        for (var i = 0; i < App.receivedApps.count; ++i) {
+            var s = App.receivedApps.get(i).status;
+            if (s === "pending") t.pending++;
+            else if (s === "accepted" || s === "in_progress") t.underway++;
+        }
+        return t;
+    }
+
     function setStatus(jobId, status, message) {
         if (App.jobs.setJobStatus(jobId, status)
                 && typeof toast !== "undefined" && toast !== null)
@@ -93,8 +116,68 @@ Item {
     readonly property var groups: [
         { status: "open",   title: "Open",   hint: "Visible to workers and taking applications." },
         { status: "draft",  title: "Drafts", hint: "Only you can see these until you publish them." },
-        { status: "closed", title: "Closed", hint: "Hidden from Find Work. Reopen a job to take new applications." }
+        { status: "closed", title: "Closed", hint: "Hidden from Find work. Reopen a job to take new applications." }
     ]
+    // The first group on screen carries the page's one chevron marker.
+    readonly property string firstGroup: jobsByStatus.open.length > 0 ? "open"
+                                       : jobsByStatus.draft.length > 0 ? "draft" : "closed"
+
+    // Group heading: Space Grotesk title and count, a muted line saying what
+    // the group holds, then the hairline the rows hang from.
+    component GroupHeader: ColumnLayout {
+        id: gh
+        property string title: ""
+        property int count: 0
+        property string hint: ""
+        property bool marker: false
+        spacing: 0
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.spacingSM
+            Logo {
+                visible: gh.marker
+                tile: false
+                size: 16
+                Layout.preferredWidth: 16
+                Layout.preferredHeight: 16
+                Layout.rightMargin: 2
+                Layout.alignment: Qt.AlignVCenter
+            }
+            Text {
+                textFormat: Text.PlainText
+                text: gh.title
+                color: Theme.text
+                font.family: Theme.headingFamily
+                font.pixelSize: Theme.fontXL
+                font.weight: Font.Bold
+                font.letterSpacing: Theme.tracking(Theme.fontXL)
+                Layout.alignment: Qt.AlignBaseline
+                Accessible.role: Accessible.Heading
+            }
+            Text {
+                textFormat: Text.PlainText
+                text: String(gh.count)
+                color: Theme.textFaint
+                font.family: Theme.headingFamily
+                font.pixelSize: Theme.fontMD
+                font.weight: Font.Medium
+                Layout.alignment: Qt.AlignBaseline
+            }
+            Item { Layout.fillWidth: true }
+        }
+        Text {
+            textFormat: Text.PlainText
+            Layout.fillWidth: true
+            Layout.topMargin: Theme.spacingXS
+            text: gh.hint
+            color: Theme.textMuted
+            font.pixelSize: Theme.fontSM
+            font.family: Theme.fontFamily
+            wrapMode: Text.WordWrap
+        }
+        Divider { Layout.fillWidth: true; Layout.topMargin: Theme.spacingLG }
+    }
 
     readonly property int gutter: Theme.gutter(root.width)
 
@@ -130,7 +213,7 @@ Item {
             width: Math.min(flick.width - root.gutter * 2, Theme.contentMaxWidth)
             spacing: 0
 
-            // ----- Intro line -----
+            // ----- Intro: what the page is for, and its one primary action -----
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.spacingXL
@@ -139,18 +222,54 @@ Item {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
                     Layout.maximumWidth: Theme.textMaxWidth
+                    Layout.alignment: Qt.AlignVCenter
                     text: "Edit your jobs, see who applied and move each job from accepted to done."
                     color: Theme.textMuted
-                    font.pixelSize: Theme.fontMD
+                    font.pixelSize: Theme.fontLG
                     font.family: Theme.fontFamily
+                    lineHeight: Theme.lineHeightBody
                     wrapMode: Text.WordWrap
-                    verticalAlignment: Text.AlignVCenter
                 }
                 Item { Layout.fillWidth: true }
                 PrimaryButton {
+                    Layout.alignment: Qt.AlignVCenter
                     text: "Post a job"
                     icon: "plus"
                     onClicked: root.navigate("post")
+                }
+            }
+
+            // ----- Figures: where things stand, at a glance -----
+            Flow {
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.spacingXXL
+                visible: App.myPostedJobs.count > 0
+                spacing: Theme.spacingXXL
+                Accessible.role: Accessible.Grouping
+                Accessible.name: "Summary"
+
+                StatCard {
+                    width: implicitWidth + 6   // variable-font metrics round down
+                    title: "open"
+                    value: String(root.jobsByStatus.open.length)
+                }
+                StatCard {
+                    width: implicitWidth + 6
+                    leadingRule: true
+                    title: root.jobsByStatus.draft.length === 1 ? "draft" : "drafts"
+                    value: String(root.jobsByStatus.draft.length)
+                }
+                StatCard {
+                    width: implicitWidth + 6
+                    leadingRule: true
+                    title: "waiting on you"
+                    value: String(root.appTotals.pending)
+                }
+                StatCard {
+                    width: implicitWidth + 6
+                    leadingRule: true
+                    title: "accepted or under way"
+                    value: String(root.appTotals.underway)
                 }
             }
 
@@ -181,24 +300,16 @@ Item {
                     readonly property int count: jobs.length
 
                     Layout.fillWidth: true
-                    Layout.topMargin: index === 0 ? Theme.spacingXXL : Theme.spacing3XL
+                    Layout.topMargin: Theme.spacing3XL
                     visible: count > 0
                     spacing: 0
 
-                    SectionHeader {
+                    GroupHeader {
                         width: group.width
                         title: group.modelData.title
-                        count: String(group.count)
-                    }
-                    Item { width: 1; height: Theme.spacingMD }
-                    Text {
-                        textFormat: Text.PlainText
-                        width: group.width
-                        text: group.modelData.hint
-                        color: Theme.textMuted
-                        font.pixelSize: Theme.fontSM
-                        font.family: Theme.fontFamily
-                        wrapMode: Text.WordWrap
+                        count: group.count
+                        hint: group.modelData.hint
+                        marker: root.firstGroup === group.modelData.status
                     }
 
                     Repeater {
@@ -232,6 +343,16 @@ Item {
                             // stays put while wrapped text settles its height.
                             implicitHeight: jobBody.implicitHeight + 1
 
+                            // Entrance: fade and rise by the Theme motion tokens (none with
+                            // Reduce motion, none for rows rebuilt after an action).
+                            transform: Translate { id: jobRise }
+                            Component.onCompleted: if (!root._settled) { opacity = 0; jobRise.y = Theme.motionOffset; jobEnter.start(); }
+                            ParallelAnimation {
+                                id: jobEnter
+                                NumberAnimation { target: jobRow; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+                                NumberAnimation { target: jobRise; property: "y"; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
+                            }
+
                             ColumnLayout {
                                 id: jobBody
                                 anchors.left: parent.left
@@ -241,14 +362,14 @@ Item {
 
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    Layout.topMargin: Theme.spacingLG
-                                    Layout.bottomMargin: Theme.spacingLG
+                                    Layout.topMargin: 20
+                                    Layout.bottomMargin: 20
                                     spacing: Theme.spacingXL
 
                                     ColumnLayout {
                                         Layout.fillWidth: true
                                         Layout.alignment: Qt.AlignTop
-                                        spacing: 6
+                                        spacing: Theme.spacingSM
 
                                         // Title, DEMO stamp, new-applicant label
                                         RowLayout {
@@ -261,11 +382,11 @@ Item {
                                                 Layout.maximumWidth: Math.ceil(implicitWidth) + 4   // slack: variable-font metrics round down
                                                 text: jobRow.title
                                                 color: Theme.text
-                                                font.pixelSize: Theme.fontLG
+                                                font.pixelSize: Theme.fontLG + 2
                                                 font.weight: Font.DemiBold
-                                                font.letterSpacing: Theme.tracking(Theme.fontLG)
+                                                font.letterSpacing: Theme.tracking(Theme.fontLG + 2)
                                                 font.underline: titleMouse.containsMouse
-                                                font.family: Theme.fontFamily
+                                                font.family: Theme.headingFamily
                                                 elide: Text.ElideRight
                                                 LinkArea {
                                                     id: titleMouse
@@ -274,12 +395,13 @@ Item {
                                                     onActivated: root.navigate("jobDetail:" + jobRow.jobId)
                                                 }
                                             }
+                                            RowArrow { shown: titleMouse.containsMouse }
                                             DemoRibbon { visible: jobRow.isDemo }
                                             Badge {
                                                 visible: jobRow.pending > 0
                                                 Layout.leftMargin: Theme.spacingXS
                                                 text: jobRow.pending + " new"
-                                                color: Theme.dangerFill
+                                                color: Theme.indicator
                                             }
                                             Item { Layout.fillWidth: true }
                                         }
@@ -362,12 +484,14 @@ Item {
                                 Column {
                                     id: applicantList
                                     Layout.fillWidth: true
-                                    Layout.leftMargin: Theme.spacing3XL
-                                    Layout.bottomMargin: Theme.spacingSM
+                                    Layout.leftMargin: Theme.spacingXXL
+                                    Layout.bottomMargin: Theme.spacingMD
                                     visible: jobRow.isExpanded && jobRow.applicants > 0
 
                                     Repeater {
-                                        model: jobRow.isExpanded ? jobRow.stats.apps : []
+                                        // Built only once the list is shown: a Badge made while hidden measures
+                                        // itself without its dot and overlaps the text after it.
+                                        model: applicantList.visible ? jobRow.stats.apps : []
 
                                         delegate: ColumnLayout {
                                             id: appRow
@@ -384,19 +508,28 @@ Item {
                                             width: applicantList.width
                                             spacing: 0
 
+                                            // Fades in when its list is opened.
+                                            transform: Translate { id: appRise }
+                                            Component.onCompleted: if (root._openedJob === jobRow.jobId) { opacity = 0; appRise.y = Theme.motionOffset; appEnter.start(); }
+                                            ParallelAnimation {
+                                                id: appEnter
+                                                NumberAnimation { target: appRow; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+                                                NumberAnimation { target: appRise; property: "y"; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
+                                            }
+
                                             Divider { Layout.fillWidth: true }
 
                                             RowLayout {
                                                 Layout.fillWidth: true
-                                                Layout.topMargin: Theme.spacingMD
-                                                Layout.bottomMargin: Theme.spacingMD
-                                                spacing: Theme.spacingMD
+                                                Layout.topMargin: Theme.spacingLG
+                                                Layout.bottomMargin: Theme.spacingLG
+                                                spacing: Theme.spacingLG
 
                                                 Avatar {
                                                     Layout.alignment: Qt.AlignTop
                                                     name: appRow.workerName
                                                     color: appRow.workerColor.length > 0 ? appRow.workerColor : Theme.accent
-                                                    size: 32
+                                                    size: 36
                                                     // Mouse only: the name beside it is the keyboard stop.
                                                     MouseArea {
                                                         anchors.fill: parent
@@ -493,7 +626,25 @@ Item {
         }
     }
 
-    // ---------- Delete confirmation ----------
+    // The row arrow: a small chevron that slides in beside a hovered title.
+    // It keeps its slot when hidden, so nothing after it shifts.
+    component RowArrow: Icon {
+        id: arrow
+        property bool shown: false
+        name: "chevron-right"
+        size: 16
+        color: Theme.accentText
+        Layout.leftMargin: -6
+        Layout.rightMargin: -4
+        opacity: arrow.shown ? 1 : 0
+        transform: Translate {
+            x: arrow.shown ? 0 : -4
+            Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+        }
+        Behavior on opacity { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+    }
+
+    // ---------- Dialogs: review, reject / complete, delete ----------
     ReviewDialog { id: reviewDialog }
     ApplicationStepDialog { id: stepDialog }
 
@@ -512,7 +663,7 @@ Item {
             open();
         }
 
-        title: "Delete \"" + jobTitle + "\"?"
+        title: "Delete “" + jobTitle + "”?"
         body: applicants > 0
               ? "This also removes its " + (applicants === 1 ? "application" : applicants + " applications")
                 + ". This can't be undone. If you only want to stop new applications, close the job instead."

@@ -64,64 +64,72 @@ MwDialog {
     }
 
     // Five star icons: filled up to the rating, outlined after it. Click a
-    // star, or focus the row and use the arrow keys.
-    Item {
-        id: starsBox
-        implicitWidth: stars.implicitWidth
-        implicitHeight: stars.implicitHeight
-        activeFocusOnTab: true
-        Accessible.role: Accessible.Slider
-        Accessible.name: "Rating"
-        Accessible.description: root.rating + " of 5"
-        Keys.onLeftPressed: root.rating = Math.max(1, root.rating - 1)
-        Keys.onRightPressed: root.rating = Math.min(5, root.rating + 1)
+    // star, or focus the row and use the arrow keys. The caption sits
+    // outside the focusable box, so the focus ring hugs the stars only.
+    RowLayout {
+        spacing: Theme.spacingMD
 
-        FocusRing { target: starsBox; radius: Theme.radiusSM }
+        Item {
+            id: starsBox
+            implicitWidth: stars.implicitWidth
+            implicitHeight: stars.implicitHeight
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Slider
+            Accessible.name: "Rating"
+            Accessible.description: root.rating + " of 5"
+            Keys.onLeftPressed: root.rating = Math.max(1, root.rating - 1)
+            Keys.onRightPressed: root.rating = Math.min(5, root.rating + 1)
 
-        RowLayout {
-            id: stars
-            spacing: 0
+            FocusRing { target: starsBox; radius: Theme.radiusSM + 4 }
 
-            Repeater {
-                model: 5
-                delegate: Item {
-                    id: star
-                    required property int index
-                    readonly property bool on: index < root.rating
-                    implicitWidth: 32
-                    implicitHeight: 32
+            RowLayout {
+                id: stars
+                spacing: 0
 
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: Theme.radiusSM
-                        color: starMouse.containsMouse ? Theme.hover : "transparent"
-                    }
-                    Icon {
-                        anchors.centerIn: parent
-                        name: "star"
-                        size: 22
-                        filled: star.on
-                        color: star.on ? Theme.warning : Theme.borderStrong
-                    }
-                    MouseArea {
-                        id: starMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.rating = star.index + 1
+                Repeater {
+                    model: 5
+                    delegate: Item {
+                        id: star
+                        required property int index
+                        readonly property bool on: index < root.rating
+                        implicitWidth: 32
+                        implicitHeight: 32
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Theme.radiusSM
+                            color: starMouse.containsMouse ? Theme.hover : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+                        }
+                        // On: the brand indicator (lime on dark, olive on light).
+                        Icon {
+                            anchors.centerIn: parent
+                            name: "star"
+                            size: 22
+                            filled: star.on
+                            color: star.on ? Theme.indicator : Theme.borderStrong
+                            scale: starMouse.pressed ? 0.9 : 1
+                            Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+                        }
+                        MouseArea {
+                            id: starMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.rating = star.index + 1
+                        }
                     }
                 }
             }
+        }
 
-            Text {
-                textFormat: Text.PlainText
-                Layout.leftMargin: Theme.spacingMD
-                Layout.alignment: Qt.AlignVCenter
-                text: root.rating + " of 5, " + ["", "poor", "fair", "good", "very good", "excellent"][root.rating]
-                color: Theme.textMuted
-                font.pixelSize: Theme.fontSM
-                font.family: Theme.fontFamily
-            }
+        Text {
+            textFormat: Text.PlainText
+            Layout.alignment: Qt.AlignVCenter
+            text: root.rating + " of 5, " + ["", "poor", "fair", "good", "very good", "excellent"][root.rating]
+            color: Theme.textMuted
+            font.pixelSize: Theme.fontSM
+            font.family: Theme.fontFamily
         }
     }
 

@@ -191,22 +191,68 @@ Item {
         }
     }
 
-    // A small heading with a hairline, used for each group of fields.
+    // A heading with a hairline, used for each group of fields.
     component FieldGroup: ColumnLayout {
         id: fieldGroup
         property string title: ""
         Layout.fillWidth: true
-        spacing: Theme.spacingSM
+        spacing: Theme.spacingMD
         Text {
             textFormat: Text.PlainText
             text: fieldGroup.title
             color: Theme.text
             font.family: Theme.headingFamily
-            font.pixelSize: Theme.fontLG
+            font.pixelSize: Theme.fontLG + 2
             font.weight: Font.DemiBold
-            font.letterSpacing: Theme.tracking(Theme.fontLG)
+            font.letterSpacing: Theme.tracking(Theme.fontLG + 2)
+            Accessible.role: Accessible.Heading
         }
         Divider { Layout.fillWidth: true }
+    }
+
+    // One step of "From post to paid": a figure in the heading face, then a
+    // short title and a line of explanation.
+    component GuideStep: RowLayout {
+        id: step
+        property string number: ""
+        property string title: ""
+        property string body: ""
+        Layout.fillWidth: true
+        spacing: Theme.spacingLG
+        Text {
+            textFormat: Text.PlainText
+            Layout.alignment: Qt.AlignTop
+            Layout.preferredWidth: 28
+            text: step.number
+            color: Theme.accentText
+            font.family: Theme.headingFamily
+            font.pixelSize: Theme.fontMD
+            font.weight: Font.Bold
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Theme.spacingXS
+            Text {
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                text: step.title
+                color: Theme.text
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontMD
+                font.weight: Font.DemiBold
+                wrapMode: Text.WordWrap
+            }
+            Text {
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                text: step.body
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSM
+                lineHeight: Theme.lineHeightBody
+                wrapMode: Text.WordWrap
+            }
+        }
     }
 
     Flickable {
@@ -214,16 +260,24 @@ Item {
         anchors.fill: parent
         visible: App.session.currentUserRole === "employer" && !root.cannotEdit
         contentWidth: width
-        contentHeight: formColumn.implicitHeight + Theme.spacingXXL + Theme.spacing3XL
+        contentHeight: Math.max(formColumn.implicitHeight,
+                                guide.visible ? guide.y - formColumn.y + guide.implicitHeight : 0)
+                       + Theme.spacingXXL + Theme.spacing3XL
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+
+        // The form fills the text column; a short guide to what happens next
+        // sits beside it once there is room for both.
+        readonly property int guideWidth: 280
+        readonly property bool showGuide: flick.width - root.gutter * 2
+                                          >= Theme.textMaxWidth + Theme.spacing3XL + guideWidth
 
         ColumnLayout {
             id: formColumn
             x: root.gutter
             y: Theme.spacingXXL
             width: Math.min(flick.width - root.gutter * 2, Theme.textMaxWidth)
-            spacing: Theme.spacingXL
+            spacing: Theme.spacingXXL
 
             Text {
                 textFormat: Text.PlainText
@@ -232,14 +286,24 @@ Item {
                       ? "Changes show up in Find work as soon as you save them."
                       : "Workers see the title, pay and district first, so make those specific. You can save a draft and publish it later."
                 color: Theme.textMuted
-                font.pixelSize: Theme.fontMD
+                font.pixelSize: Theme.fontLG
                 font.family: Theme.fontFamily
                 lineHeight: Theme.lineHeightBody
                 wrapMode: Text.WordWrap
             }
 
             Card {
+                id: formCard
                 Layout.fillWidth: true
+
+                // Entrance: the form settles in by the Theme motion tokens.
+                transform: Translate { id: cardRise }
+                Component.onCompleted: { opacity = 0; cardRise.y = Theme.motionOffset; cardEnter.start(); }
+                ParallelAnimation {
+                    id: cardEnter
+                    NumberAnimation { target: formCard; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+                    NumberAnimation { target: cardRise; property: "y"; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
+                }
 
                 GridLayout {
                     anchors.left: parent.left
@@ -299,7 +363,7 @@ Item {
                     FieldGroup {
                         title: "Pay and time"
                         Layout.columnSpan: root.wide ? 2 : 1
-                        Layout.topMargin: Theme.spacingSM
+                        Layout.topMargin: Theme.spacingXL
                     }
 
                     ColumnLayout {
@@ -363,7 +427,7 @@ Item {
                     FieldGroup {
                         title: "Who can apply"
                         Layout.columnSpan: root.wide ? 2 : 1
-                        Layout.topMargin: Theme.spacingSM
+                        Layout.topMargin: Theme.spacingXL
                     }
 
                     MwComboBox {
@@ -387,10 +451,14 @@ Item {
                     }
 
                     // ----- Actions, bottom-left -----
+                    Divider {
+                        Layout.fillWidth: true
+                        Layout.columnSpan: root.wide ? 2 : 1
+                        Layout.topMargin: Theme.spacingSM
+                    }
                     RowLayout {
                         Layout.fillWidth: true
                         Layout.columnSpan: root.wide ? 2 : 1
-                        Layout.topMargin: Theme.spacingMD
                         spacing: Theme.spacingMD
 
                         PrimaryButton {
@@ -426,6 +494,66 @@ Item {
 
                         Item { Layout.fillWidth: true }
                     }
+                }
+            }
+        }
+
+        ColumnLayout {
+            id: guide
+            visible: flick.showGuide
+            x: formColumn.x + formColumn.width + Theme.spacing3XL
+            y: formColumn.y + formCard.y
+            width: flick.guideWidth
+            spacing: 0
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.spacingSM
+                Logo {
+                    tile: false
+                    size: 16
+                    Layout.preferredWidth: 16
+                    Layout.preferredHeight: 16
+                    Layout.rightMargin: 2
+                    Layout.alignment: Qt.AlignVCenter
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    text: "From post to paid"
+                    color: Theme.text
+                    font.family: Theme.headingFamily
+                    font.pixelSize: Theme.fontXL
+                    font.weight: Font.Bold
+                    font.letterSpacing: Theme.tracking(Theme.fontXL)
+                    Accessible.role: Accessible.Heading
+                }
+            }
+            Divider { Layout.fillWidth: true; Layout.topMargin: Theme.spacingLG; Layout.bottomMargin: Theme.spacingXL }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Theme.spacingXL
+
+                GuideStep {
+                    number: "01"
+                    title: "Publish"
+                    body: "The job shows up in Find work straight away. A draft stays private until you publish it."
+                }
+                GuideStep {
+                    number: "02"
+                    title: "Choose who does it"
+                    body: "Applications arrive in My jobs. Accept the person who fits and message them to agree the details."
+                }
+                GuideStep {
+                    number: "03"
+                    title: "Start the job"
+                    body: "Mark it started when the work begins. You can keep messaging each other."
+                }
+                GuideStep {
+                    number: "04"
+                    title: "Confirm and review"
+                    body: "Confirming completion records the payment, which you pay the worker directly. Then you review each other."
                 }
             }
         }

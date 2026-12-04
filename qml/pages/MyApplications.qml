@@ -67,6 +67,89 @@ Item {
         { key: "finished", title: "Finished", hint: "Completed, rejected or withdrawn." }
     ]
 
+    // Rows fade and rise in when the page opens or the filter changes; rows
+    // rebuilt by a status change just appear, so a click doesn't flash the
+    // whole list.
+    property bool _settled: false
+    Timer { id: settleTimer; running: true; interval: 600; onTriggered: root._settled = true }
+    function _replayEntrance() { root._settled = false; settleTimer.restart(); }
+
+    // Group heading: Space Grotesk title and count, a muted line saying what
+    // the group holds, then the hairline the rows hang from. The first group
+    // carries the page's one chevron marker.
+    component GroupHeader: ColumnLayout {
+        id: gh
+        property string title: ""
+        property int count: 0
+        property string hint: ""
+        property bool marker: false
+        spacing: 0
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.spacingSM
+            Logo {
+                visible: gh.marker
+                tile: false
+                size: 16
+                Layout.preferredWidth: 16
+                Layout.preferredHeight: 16
+                Layout.rightMargin: 2
+                Layout.alignment: Qt.AlignVCenter
+            }
+            Text {
+                textFormat: Text.PlainText
+                text: gh.title
+                color: Theme.text
+                font.family: Theme.headingFamily
+                font.pixelSize: Theme.fontXL
+                font.weight: Font.Bold
+                font.letterSpacing: Theme.tracking(Theme.fontXL)
+                Layout.alignment: Qt.AlignBaseline
+                Accessible.role: Accessible.Heading
+            }
+            Text {
+                textFormat: Text.PlainText
+                text: String(gh.count)
+                color: Theme.textFaint
+                font.family: Theme.headingFamily
+                font.pixelSize: Theme.fontMD
+                font.weight: Font.Medium
+                Layout.alignment: Qt.AlignBaseline
+            }
+            Item { Layout.fillWidth: true }
+        }
+        Text {
+            textFormat: Text.PlainText
+            Layout.fillWidth: true
+            Layout.topMargin: Theme.spacingXS
+            text: gh.hint
+            color: Theme.textMuted
+            font.pixelSize: Theme.fontSM
+            font.family: Theme.fontFamily
+            wrapMode: Text.WordWrap
+        }
+        Divider { Layout.fillWidth: true; Layout.topMargin: Theme.spacingLG }
+    }
+
+    // The row arrow: a small chevron that slides in beside a hovered title.
+    // It keeps its slot when hidden, so nothing after it shifts.
+    component RowArrow: Icon {
+        id: arrow
+        property bool shown: false
+        name: "chevron-right"
+        size: 16
+        color: Theme.accentText
+        Layout.leftMargin: -6
+        Layout.rightMargin: -4
+        opacity: arrow.shown ? 1 : 0
+        transform: Translate {
+            x: arrow.shown ? 0 : -4
+            Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+        }
+        Behavior on opacity { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+    }
+
     // ---------- Not a worker ----------
     EmptyState {
         anchors.left: parent.left
@@ -106,6 +189,7 @@ Item {
                 model: root._tabs
                 current: root.currentFilter
                 onSelected: function (value) {
+                    root._replayEntrance();
                     root.currentFilter = value;
                     App.myApplications.statusFilter = value;
                 }
@@ -127,6 +211,7 @@ Item {
                     if (root.currentFilter === "") {
                         root.navigate("find");
                     } else {
+                        root._replayEntrance();
                         root.currentFilter = "";
                         App.myApplications.statusFilter = "";
                     }
@@ -146,25 +231,17 @@ Item {
                     readonly property var rows: root.grouped[modelData.key] || []
 
                     Layout.fillWidth: true
-                    Layout.topMargin: index === 0 || root.grouped.active.length === 0
-                                      ? Theme.spacingXXL : Theme.spacing3XL
+                    readonly property bool first: index === 0 || root.grouped.active.length === 0
+                    Layout.topMargin: first ? Theme.spacingXXL : Theme.spacing3XL
                     visible: rows.length > 0
                     spacing: 0
 
-                    SectionHeader {
+                    GroupHeader {
                         width: group.width
                         title: group.modelData.title
-                        count: String(group.rows.length)
-                    }
-                    Item { width: 1; height: Theme.spacingMD }
-                    Text {
-                        textFormat: Text.PlainText
-                        width: group.width
-                        text: group.modelData.hint
-                        color: Theme.textMuted
-                        font.pixelSize: Theme.fontSM
-                        font.family: Theme.fontFamily
-                        wrapMode: Text.WordWrap
+                        count: group.rows.length
+                        hint: group.modelData.hint
+                        marker: group.first
                     }
 
                     Repeater {
@@ -193,6 +270,15 @@ Item {
                             // stays put while wrapped text settles its height.
                             implicitHeight: appBody.implicitHeight + 1
 
+                            // Entrance: fade and rise by the Theme motion tokens.
+                            transform: Translate { id: rise }
+                            Component.onCompleted: if (!root._settled) { opacity = 0; rise.y = Theme.motionOffset; enter.start(); }
+                            ParallelAnimation {
+                                id: enter
+                                NumberAnimation { target: appRow; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+                                NumberAnimation { target: rise; property: "y"; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
+                            }
+
                             ColumnLayout {
                                 id: appBody
                                 anchors.left: parent.left
@@ -202,14 +288,14 @@ Item {
 
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    Layout.topMargin: Theme.spacingLG
-                                    Layout.bottomMargin: Theme.spacingLG
+                                    Layout.topMargin: 20
+                                    Layout.bottomMargin: 20
                                     spacing: Theme.spacingXL
 
                                     ColumnLayout {
                                         Layout.fillWidth: true
                                         Layout.alignment: Qt.AlignTop
-                                        spacing: 6
+                                        spacing: Theme.spacingSM
 
                                         RowLayout {
                                             Layout.fillWidth: true
@@ -221,11 +307,11 @@ Item {
                                                 Layout.maximumWidth: Math.ceil(implicitWidth) + 4   // slack: variable-font metrics round down
                                                 text: appRow.jobTitle
                                                 color: Theme.text
-                                                font.pixelSize: Theme.fontLG
+                                                font.pixelSize: Theme.fontLG + 2
                                                 font.weight: Font.DemiBold
-                                                font.letterSpacing: Theme.tracking(Theme.fontLG)
+                                                font.letterSpacing: Theme.tracking(Theme.fontLG + 2)
                                                 font.underline: titleMouse.containsMouse
-                                                font.family: Theme.fontFamily
+                                                font.family: Theme.headingFamily
                                                 elide: Text.ElideRight
                                                 LinkArea {
                                                     id: titleMouse
@@ -234,6 +320,7 @@ Item {
                                                     onActivated: root.navigate("jobDetail:" + appRow.jobId)
                                                 }
                                             }
+                                            RowArrow { shown: titleMouse.containsMouse }
                                             DemoRibbon { visible: appRow.isDemo }
                                             Item { Layout.fillWidth: true }
                                         }
@@ -284,7 +371,7 @@ Item {
                                                          && root._reviewTick >= 0
                                                          && App.reviews.hasReviewed(appRow.employerId, appRow.jobId)
                                                 spacing: Theme.spacingXS
-                                                Icon { name: "check"; size: 14; color: Theme.textFaint }
+                                                Icon { name: "check"; size: 14; color: Theme.success }
                                                 Text {
                                                     textFormat: Text.PlainText
                                                     text: "Reviewed"
@@ -335,7 +422,7 @@ Item {
             open();
         }
         title: "Withdraw your application?"
-        body: "The employer is told you withdrew" + (jobTitle ? " from \"" + jobTitle + "\"" : "")
+        body: "The employer is told you withdrew" + (jobTitle ? " from “" + jobTitle + "”" : "")
               + ". You can apply again while the job is open."
         confirmText: "Withdraw"
         danger: true

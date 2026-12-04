@@ -43,8 +43,10 @@ RowLayout {
     readonly property bool _canReview: root._reviewTick >= 0 && root.status === "completed"
                                        && App.reviews.canReview(root.workerId, root.jobId)
 
-    // Compact controls in a row: Message as a text link, Reject as an
-    // outline, the next step of the workflow as the one solid button.
+    // Compact controls in a row: Message as a text link, Reject as a quiet
+    // muted link, the next step of the workflow as an outlined button with
+    // its icon. No lime fill here: a list of applicants would otherwise
+    // carry one per row, and the page keeps lime for its one main action.
     TextButton {
         visible: root.showMessage && (root.status === "accepted" || root.status === "in_progress")
         text: "Message"
@@ -55,10 +57,12 @@ RowLayout {
         }
     }
 
-    SecondaryButton {
+    TextButton {
         visible: root.status === "pending" || root.status === "accepted"
-        compact: true
+        Layout.leftMargin: Theme.spacingSM
+        Layout.rightMargin: Theme.spacingXS
         text: "Reject"
+        muted: true
         onClicked: root.rejectRequested(root.applicationId)
     }
 
@@ -66,34 +70,38 @@ RowLayout {
     // pending row and an accepted one.
     readonly property real _nextStepWidth: Math.max(acceptButton.implicitWidth, startButton.implicitWidth)
 
-    PrimaryButton {
+    SecondaryButton {
         id: acceptButton
         visible: root.status === "pending"
         compact: true
+        icon: "check"
         text: "Accept"
         Layout.preferredWidth: root._nextStepWidth
         onClicked: App.applications.acceptApplication(root.applicationId)
     }
 
-    PrimaryButton {
+    SecondaryButton {
         id: startButton
         visible: root.status === "accepted"
         compact: true
+        icon: "arrow-right"
         Layout.preferredWidth: root._nextStepWidth
         text: "Start job"
         onClicked: App.applications.markInProgress(root.applicationId)
     }
 
-    PrimaryButton {
+    SecondaryButton {
         visible: root.status === "in_progress"
         compact: true
+        icon: "circle-check"
         text: "Confirm completion"
         onClicked: root.completeRequested(root.applicationId)
     }
 
-    PrimaryButton {
+    SecondaryButton {
         visible: root._canReview
         compact: true
+        icon: "star"
         text: "Review worker"
         onClicked: root.reviewRequested(root.workerId, root.jobId, root.workerName)
     }
@@ -102,7 +110,7 @@ RowLayout {
         visible: root.status === "completed" && !root._canReview && root._reviewTick >= 0
                  && App.reviews.hasReviewed(root.workerId, root.jobId)
         spacing: Theme.spacingXS
-        Icon { name: "check"; size: 14; color: Theme.textFaint }
+        Icon { name: "check"; size: 14; color: Theme.success }
         Text {
             textFormat: Text.PlainText
             text: "Reviewed"

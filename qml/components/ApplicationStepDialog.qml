@@ -80,14 +80,35 @@ MwDialog {
         onAccepted: if (root.hoursValid) root.accepted()
     }
 
-    Text {
-        textFormat: Text.PlainText
+    // The payment that will be recorded, set as a figure.
+    RowLayout {
         visible: root.hourly && root.hoursValid
         Layout.fillWidth: true
-        text: "Payment: " + App.applications.formatMoney(Math.round((root.summary.payment || 0) * root.hours * 100) / 100)
-        color: Theme.text
-        font.pixelSize: Theme.fontMD
-        font.weight: Font.DemiBold
-        font.family: Theme.fontFamily
+        Layout.topMargin: Theme.spacingXS
+        spacing: Theme.spacingMD
+
+        Accessible.role: Accessible.StaticText
+        Accessible.name: "Payment " + amount.text
+
+        Text {
+            textFormat: Text.PlainText
+            Layout.alignment: Qt.AlignBaseline
+            text: "Payment"
+            color: Theme.textMuted
+            font.pixelSize: Theme.fontSM
+            font.family: Theme.fontFamily
+        }
+        Text {
+            id: amount
+            textFormat: Text.PlainText
+            Layout.alignment: Qt.AlignBaseline
+            text: App.applications.formatMoney(Math.round((root.summary.payment || 0) * root.hours * 100) / 100)
+            color: Theme.text
+            font.pixelSize: Theme.fontXL
+            font.weight: Font.Bold
+            font.letterSpacing: Theme.tracking(Theme.fontXL)
+            font.family: Theme.headingFamily
+        }
+        Item { Layout.fillWidth: true }
     }
 }
