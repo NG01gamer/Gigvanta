@@ -132,36 +132,10 @@ Item {
         function onDataRefreshed() { root._applicationsTick += 1; root._jobsTick += 1; root._reviewsTick += 1; }
     }
 
-    // Same apply flow as Find Work and Job details, without leaving Home.
     ReviewDialog { id: reviewDialog }
 
-    MwDialog {
-        id: applyDialog
-        objectName: "homeApplyDialog"
-        property int targetJobId: 0
-        property string targetTitle: ""
-        title: "Apply for " + (targetTitle || "this job")
-        body: "Introduce yourself and say why you're a fit."
-        confirmText: "Send application"
-        cancelText: "Cancel"
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: Theme.spacingMD
-            MwTextArea {
-                id: coverField
-                Layout.fillWidth: true
-                labelText: "Cover message"
-                placeholder: "Hi there, I'd like to help with your project because…"
-            }
-        }
-
-        onAccepted: {
-            App.applications.apply(applyDialog.targetJobId, coverField.text)
-            coverField.text = ""
-        }
-        onRejected: coverField.text = ""
-    }
+    // Same apply flow as Find Work and Job details, without leaving Home.
+    ApplyDialog { id: applyDialog }
 
     // ---------- Row pieces ----------
 
@@ -570,9 +544,7 @@ Item {
                             onEmployerClicked: root.navigate("user:" + jobData.employerId)
                             onSaveToggled: App.saved.toggle(jobData.id)
                             onApplyRequested: {
-                                applyDialog.targetJobId = jobData.id
-                                applyDialog.targetTitle = jobData.title
-                                applyDialog.open()
+                                applyDialog.openFor(jobData.id, jobData.title)
                             }
                         }
                     }

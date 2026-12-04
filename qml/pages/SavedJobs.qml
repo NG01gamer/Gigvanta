@@ -8,8 +8,6 @@ Item {
 
     signal navigate(string page)
 
-    property int applyJobId: 0
-    property string applyJobTitle: ""
 
     readonly property int _gutter: Theme.gutter(root.width)
 
@@ -71,9 +69,7 @@ Item {
                             App.saved.toggle(jobData.id)
                         }
                         onApplyRequested: {
-                            root.applyJobId = jobData.id
-                            root.applyJobTitle = jobData.title
-                            applyDialog.open()
+                            applyDialog.openFor(jobData.id, jobData.title)
                         }
                     }
                 }
@@ -99,25 +95,5 @@ Item {
     }
 
     // Apply dialog (factored inside this page)
-    MwDialog {
-        id: applyDialog
-        title: "Apply to: " + root.applyJobTitle
-        body: "Write a short cover message to the employer."
-        confirmText: "Send application"
-        cancelText: "Cancel"
-        onAccepted: {
-            App.applications.apply(root.applyJobId, coverField.text)
-            coverField.text = ""
-        }
-        onRejected: {
-            coverField.text = ""
-        }
-
-        MwTextArea {
-            id: coverField
-            Layout.fillWidth: true
-            labelText: "Cover message"
-            placeholder: "Hello, I'd love to help with this job because…"
-        }
-    }
+    ApplyDialog { id: applyDialog }
 }

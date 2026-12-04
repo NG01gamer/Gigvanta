@@ -85,30 +85,30 @@ ApplicationsService::ApplicationsService(Session* session, QObject* parent)
 {
 }
 
-void ApplicationsService::apply(int jobId, const QString& coverMessage)
+bool ApplicationsService::apply(int jobId, const QString& coverMessage)
 {
     if (!m_session || !m_session->loggedIn()) {
         const QString r = QStringLiteral("You must be logged in to apply.");
         qWarning("ApplicationsService::apply: not logged in");
         emit applicationFailed(r);
-        return;
+        return false;
     }
     if (m_session->currentUserRole() != QStringLiteral("worker")) {
         const QString r = QStringLiteral("Only workers can apply to jobs.");
         qWarning("ApplicationsService::apply: wrong role");
         emit applicationFailed(r);
-        return;
+        return false;
     }
     if (jobId <= 0) {
         const QString r = QStringLiteral("Invalid job.");
         qWarning("ApplicationsService::apply: invalid job id");
         emit applicationFailed(r);
-        return;
+        return false;
     }
     const int workerId = m_session->currentUserId();
     if (coverMessage.trimmed().size() > kMaxCoverMessageLength) {
         emit applicationFailed(QStringLiteral("Keep your message under %1 characters.").arg(kMaxCoverMessageLength));
-        return;
+        return false;
     }
 
     // Lookup job + employer for notification payload; also confirms job exists.
@@ -120,7 +120,7 @@ void ApplicationsService::apply(int jobId, const QString& coverMessage)
         qWarning("ApplicationsService::apply: job lookup failed: %s",
                  qUtf8Printable(jq.lastError().text()));
         emit applicationFailed(r);
-        return;
+        return false;
     }
     const int employerId   = jq.value(0).toInt();
     const QString jobTitle = jq.value(1).toString();
@@ -128,15 +128,15 @@ void ApplicationsService::apply(int jobId, const QString& coverMessage)
 
     if (jq.value(3).toString() != QLatin1String("open")) {
         emit applicationFailed(QStringLiteral("This job is no longer accepting applications."));
-        return;
+        return false;
     }
     if (SafetyService::categoryProhibited(jq.value(4).toString())) {
         emit applicationFailed(QStringLiteral("You've hidden this kind of job in Settings."));
-        return;
+        return false;
     }
     if (SafetyService::maxJobAgeFor(workerId, QStringLiteral("worker")) < minAge) {
         emit applicationFailed(QStringLiteral("This job is only open to people aged %1 or over.").arg(minAge));
-        return;
+        return false;
     }
     {
         auto rq = Database::prepared(QStringLiteral(
@@ -144,12 +144,12 @@ void ApplicationsService::apply(int jobId, const QString& coverMessage)
         rq.bindValue(QStringLiteral(":id"), jobId);
         if (rq.exec() && rq.next() && rq.value(0).toInt() >= SafetyService::kAutoHideReports) {
             emit applicationFailed(QStringLiteral("This job is under review and isn't accepting applications."));
-            return;
+            return false;
         }
     }
     if (SafetyService::blockedEitherWay(workerId, employerId)) {
         emit applicationFailed(QStringLiteral("You can't apply to jobs from this employer."));
-        return;
+        return false;
     }
 
     // Duplicate guard.
@@ -157,7 +157,7 @@ void ApplicationsService::apply(int jobId, const QString& coverMessage)
         const QString r = QStringLiteral("You have already applied to this job.");
         qWarning("ApplicationsService::apply: duplicate");
         emit applicationFailed(r);
-        return;
+        return false;
     }
 
     const qint64 ts = Database::now();
@@ -173,7 +173,7 @@ void ApplicationsService::apply(int jobId, const QString& coverMessage)
         const QString r = ins.lastError().text();
         qWarning("ApplicationsService::apply: insert failed: %s", qUtf8Printable(r));
         emit applicationFailed(QStringLiteral("Failed to apply: %1").arg(r));
-        return;
+        return false;
     }
 
     const int newId = ins.lastInsertId().toInt();
@@ -186,6 +186,7 @@ void ApplicationsService::apply(int jobId, const QString& coverMessage)
 
     emit applicationCreated(newId);
     emit applicationsChanged();
+    return true;
 }
 
 bool ApplicationsService::changeStatus(int applicationId, const QString& to)

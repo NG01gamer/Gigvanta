@@ -62,31 +62,7 @@ Item {
         }
     }
 
-    MwDialog {
-        id: applyDialog
-        objectName: "applyDialog"
-        title: "Apply for this job"
-        body: "Send a short cover message to the employer."
-        confirmText: "Send application"
-        cancelText: "Cancel"
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: Theme.spacingMD
-            MwTextArea {
-                id: coverField
-                Layout.fillWidth: true
-                labelText: "Cover message"
-                placeholder: "Introduce yourself and explain why you're a fit."
-            }
-        }
-
-        onAccepted: {
-            App.applications.apply(root.job.id, coverField.text)
-            coverField.text = ""
-        }
-        onRejected: coverField.text = ""
-    }
+    ApplyDialog { id: applyDialog }
 
     readonly property int _gutter: Theme.gutter(root.width)
     // Main column + 300px aside side by side when there is room; otherwise
@@ -147,7 +123,7 @@ Item {
                     text: applied ? "Already applied" : root.isOpen ? "Apply" : "Not taking applications"
                     enabled: visible && !applied && root.isOpen
                     visible: root._canApply
-                    onClicked: applyDialog.open()
+                    onClicked: applyDialog.openFor(root.job.id, root.job.title)
                 }
 
                 // Saving is for workers; employers have no Saved Jobs page.

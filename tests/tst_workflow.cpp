@@ -1388,6 +1388,35 @@ private slots:
         app->auth()->logout();
         QCOMPARE(app->applications()->applicationCounts().value("total").toInt(), 0);
     }
+
+    // A refused save must be reported to the caller, so the dialog (or the
+    // message box) can stay open with what was typed instead of losing it.
+    void refusedSavesReportFailure()
+    {
+        loginAs("employer1");
+        const int jobId = postJob("Refused saves job");
+        loginAs("worker1");
+        QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
+        QVERIFY(!app->applications()->apply(jobId, QString(ApplicationsService::kMaxCoverMessageLength + 1, 'x')));
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(!app->applications()->hasApplied(jobId));
+        QVERIFY(app->applications()->apply(jobId, "Short and sweet"));
+        QVERIFY(!app->applications()->apply(jobId, "Again"));   // duplicate
+
+        QSignalSpy profileFailed(app->auth(), &AuthService::profileFailed);
+        const QString bioBefore = app->auth()->profile().value("bio").toString();
+        QVERIFY(!app->auth()->updateProfile({ { "bio", "New bio" }, { "phone", "abc" } }));
+        QCOMPARE(profileFailed.count(), 1);
+        QCOMPARE(app->auth()->profile().value("bio").toString(), bioBefore);   // all or nothing
+
+        const int conv = app->messaging()->openConversation(userId("employer1@demo.cz"), jobId);
+        QVERIFY(conv > 0);
+        QSignalSpy msgFailed(app->messaging(), &MessagingService::messagingFailed);
+        QVERIFY(!app->messaging()->sendMessage(conv, "     "));
+        QCOMPARE(msgFailed.takeFirst().at(0).toString(), QStringLiteral("Write a message first."));
+        QVERIFY(!app->messaging()->sendMessage(conv, QString(MessagingService::kMaxMessageLength + 1, 'x')));
+        QVERIFY(app->messaging()->sendMessage(conv, "Hello there"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

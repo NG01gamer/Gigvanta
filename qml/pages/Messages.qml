@@ -400,17 +400,22 @@ Item {
                             implicitWidth: 0
                             fill: Theme.background
                             placeholder: "Write a message"
-                            onAccepted: sendBtn.clicked()
+                            onAccepted: sendBtn._activate()
+                            // Same limit as MessagingService::kMaxMessageLength.
+                            readonly property int _length: input.text.trim().length
+                            errorText: _length > 4000
+                                       ? "Messages can be up to 4000 characters (" + (_length - 4000) + " over)." : ""
                         }
 
                         PrimaryButton {
                             id: sendBtn
                             text: "Send"
-                            enabled: input.text.length > 0
+                            enabled: input._length > 0 && input._length <= 4000
                             onClicked: {
-                                if (input.text.length === 0 || root.activeConvId === 0) return;
-                                App.messaging.sendMessage(root.activeConvId, input.text)
-                                input.text = ""
+                                if (root.activeConvId === 0) return;
+                                // Keep the text when the message is refused.
+                                if (App.messaging.sendMessage(root.activeConvId, input.text))
+                                    input.text = "";
                             }
                         }
                     }

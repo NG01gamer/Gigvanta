@@ -256,7 +256,7 @@ ApplicationWindow {
     Connections {
         target: App.auth
         function onProfileUpdated() { toast.show("Profile saved", "success"); }
-        function onProfileFailed(reason) { toast.show(reason, "danger"); }
+        // A refused profile save is shown in the Edit profile dialog itself.
     }
     Connections {
         target: App.online

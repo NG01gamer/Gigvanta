@@ -550,6 +550,8 @@ Item {
                               : "Shown to employers when you apply."
         confirmText: "Save"
         confirmEnabled: nameField.text.trim().length >= 2
+        // A refused save keeps the dialog open with everything as typed.
+        closeOnAccept: false
 
         function openWithCurrent() {
             nameField.text = root.profile.fullName || App.session.currentUserName;
@@ -561,14 +563,24 @@ Item {
             open();
         }
 
-        onAccepted: App.auth.updateProfile({
-            "fullName": nameField.text,
-            "bio": bioField.text,
-            "skills": skillsField.text,
-            "location": locationField.text,
-            "phone": phoneField.text,
-            "experience": experienceField.text
-        })
+        property bool _saving: false
+        onAccepted: {
+            editDialog._saving = true;
+            const ok = App.auth.updateProfile({
+                "fullName": nameField.text,
+                "bio": bioField.text,
+                "skills": skillsField.text,
+                "location": locationField.text,
+                "phone": phoneField.text,
+                "experience": experienceField.text
+            });
+            editDialog._saving = false;
+            if (ok) editDialog.finish();
+        }
+        Connections {
+            target: App.auth
+            function onProfileFailed(reason) { if (editDialog._saving) editDialog.errorText = reason; }
+        }
 
         MwTextField {
             id: nameField
@@ -579,6 +591,9 @@ Item {
             id: bioField
             Layout.fillWidth: true
             labelText: "Bio"
+            // Same limit as AuthService::kMaxBioLength.
+            errorText: text.trim().length > 1000
+                       ? "Keep your bio to 1000 characters or fewer (" + (text.trim().length - 1000) + " over)." : ""
             placeholder: root.isEmployer ? "What you do and what kind of help you hire for"
                                          : "What you're studying, what you enjoy, when you're free"
         }
@@ -594,6 +609,9 @@ Item {
             minLines: 2
             maxLines: 5
             labelText: "Experience"
+            // Same limit as AuthService::kMaxExperienceLength.
+            errorText: text.trim().length > 2000
+                       ? "Keep this to 2000 characters or fewer (" + (text.trim().length - 2000) + " over)." : ""
             placeholder: root.isEmployer ? "Anything workers should know about past jobs with you"
                                          : "Past jobs, volunteering, school projects…"
         }
@@ -603,14 +621,18 @@ Item {
             MwTextField {
                 id: locationField
                 Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
                 labelText: "Location"
                 placeholder: "Praha 2"
             }
             MwTextField {
                 id: phoneField
                 Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
                 labelText: "Phone"
                 placeholder: "+420 777 123 456"
+                errorText: /^[+0-9 ()-]{0,20}$/.test(text.trim()) ? ""
+                           : "Use digits, spaces, +, - and brackets (up to 20)."
             }
         }
     }

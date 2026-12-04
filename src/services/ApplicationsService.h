@@ -26,7 +26,8 @@ public:
 
     explicit ApplicationsService(Session* session, QObject* parent = nullptr);
 
-    Q_INVOKABLE void apply(int jobId, const QString& coverMessage);
+    // True when the application was saved; otherwise applicationFailed(reason).
+    Q_INVOKABLE bool apply(int jobId, const QString& coverMessage);
     Q_INVOKABLE void withdraw(int applicationId);
     Q_INVOKABLE void acceptApplication(int applicationId);
     Q_INVOKABLE void rejectApplication(int applicationId);

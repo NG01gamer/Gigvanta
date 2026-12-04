@@ -84,26 +84,26 @@ int MessagingService::openConversation(int otherUserId, int jobId)
     return newId;
 }
 
-void MessagingService::sendMessage(int conversationId, const QString& body)
+bool MessagingService::sendMessage(int conversationId, const QString& body)
 {
     const int me = m_session ? m_session->currentUserId() : 0;
     if (me <= 0) {
         emit messagingFailed(QStringLiteral("Not logged in."));
-        return;
+        return false;
     }
     if (conversationId <= 0) {
         emit messagingFailed(QStringLiteral("Invalid conversation."));
-        return;
+        return false;
     }
     const QString trimmed = body.trimmed();
     if (trimmed.isEmpty()) {
-        emit messagingFailed(QStringLiteral("Message body is empty."));
-        return;
+        emit messagingFailed(QStringLiteral("Write a message first."));
+        return false;
     }
     if (trimmed.size() > kMaxMessageLength) {
         emit messagingFailed(QStringLiteral("Messages can be up to %1 characters. Try splitting it into two.")
                                  .arg(kMaxMessageLength));
-        return;
+        return false;
     }
 
     // Verify the sender is actually part of this conversation and find the
@@ -117,19 +117,19 @@ void MessagingService::sendMessage(int conversationId, const QString& body)
             qWarning("MessagingService::sendMessage: conversation not found: %s",
                      qUtf8Printable(q.lastError().text()));
             emit messagingFailed(QStringLiteral("Conversation not found."));
-            return;
+            return false;
         }
         const int ua = q.value(0).toInt();
         const int ub = q.value(1).toInt();
         if (ua != me && ub != me) {
             emit messagingFailed(QStringLiteral("Not a participant in this conversation."));
-            return;
+            return false;
         }
         otherUserId = (ua == me) ? ub : ua;
     }
     if (SafetyService::blockedEitherWay(me, otherUserId)) {
         emit messagingFailed(QStringLiteral("You can't message this user."));
-        return;
+        return false;
     }
 
     const qint64 now = Database::now();
@@ -145,7 +145,7 @@ void MessagingService::sendMessage(int conversationId, const QString& body)
         qWarning("MessagingService::sendMessage: insert failed: %s",
                  qUtf8Printable(ins.lastError().text()));
         emit messagingFailed(ins.lastError().text());
-        return;
+        return false;
     }
 
     auto upd = Database::prepared(QStringLiteral(
@@ -177,6 +177,7 @@ void MessagingService::sendMessage(int conversationId, const QString& body)
     emit messageSent(conversationId);
     emit messagesChanged();
     emit unreadCountChanged();
+    return true;
 }
 
 void MessagingService::markRead(int conversationId)

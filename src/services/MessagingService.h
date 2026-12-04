@@ -34,7 +34,8 @@ public:
     // Inserts a new outgoing message, bumps the conversation's last_message_at,
     // emits messageSent + messagesChanged + unreadCountChanged, and pushes a
     // notification to the OTHER user.
-    Q_INVOKABLE void sendMessage(int conversationId, const QString& body);
+    // True when the message was saved; otherwise messagingFailed(reason).
+    Q_INVOKABLE bool sendMessage(int conversationId, const QString& body);
 
     // Marks every message the OTHER user sent in this conversation as read.
     Q_INVOKABLE void markRead(int conversationId);

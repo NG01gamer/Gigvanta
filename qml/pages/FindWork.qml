@@ -19,31 +19,7 @@ Item {
         function onFilterChanged() { root.modelTick++ }
     }
 
-    MwDialog {
-        id: applyDialog
-        title: "Apply for this job"
-        body: "Introduce yourself and say why you're a fit."
-        confirmText: "Send application"
-        cancelText: "Cancel"
-        property int targetJobId: 0
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: Theme.spacingMD
-            MwTextArea {
-                id: coverField
-                Layout.fillWidth: true
-                labelText: "Cover message"
-                placeholder: "Hi there, I'd like to help with your project because…"
-            }
-        }
-
-        onAccepted: {
-            App.applications.apply(applyDialog.targetJobId, coverField.text)
-            coverField.text = ""
-        }
-        onRejected: coverField.text = ""
-    }
+    ApplyDialog { id: applyDialog }
 
     readonly property int _gutter: Theme.gutter(root.width)
 
@@ -330,8 +306,7 @@ Item {
                             onEmployerClicked: root.navigate("user:" + jobData.employerId)
                             onSaveToggled: App.saved.toggle(jobData.id)
                             onApplyRequested: {
-                                applyDialog.targetJobId = jobData.id
-                                applyDialog.open()
+                                applyDialog.openFor(jobData.id, jobData.title)
                             }
                         }
                     }
