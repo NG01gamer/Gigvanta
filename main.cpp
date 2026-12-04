@@ -2,6 +2,7 @@
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QtQml/qqml.h>
 #include <QQuickStyle>
 #include <QDir>
 #include <QFile>
@@ -193,11 +194,22 @@ void smokeCheckLayouts(QObject* root, const QString& where)
             for (QQuickItem* child : item->childItems())
                 if (child->isVisible() && child->width() > 0 && child->height() > 0) cells << child;
             std::sort(cells.begin(), cells.end(), [](QQuickItem* a, QQuickItem* b) { return a->x() < b->x(); });
+            // Names an item well enough to find it: its QML file and line, its
+            // objectName and where it sits.
+            auto describe = [](QQuickItem* it) {
+                QString name = it->objectName();
+                if (QQmlContext* ctx = qmlContext(it)) {
+                    const QString file = ctx->baseUrl().fileName();
+                    if (!file.isEmpty()) name += (name.isEmpty() ? QString() : QStringLiteral(" ")) + file;
+                }
+                if (name.isEmpty()) name = QString::fromLatin1(it->metaObject()->className());
+                return QStringLiteral("%1 [x %2, w %3]").arg(name).arg(it->x()).arg(it->width());
+            };
             for (int i = 1; i < cells.size(); ++i) {
                 if (cells[i]->x() < cells[i - 1]->x() + cells[i - 1]->width() - 1.5) {
-                    smokeFail(qPrintable(QStringLiteral("%1: %2 overlaps %3 in a row")
-                                             .arg(where, QString::fromLatin1(cells[i]->metaObject()->className()),
-                                                  QString::fromLatin1(cells[i - 1]->metaObject()->className()))));
+                    smokeFail(qPrintable(QStringLiteral("%1: %2 overlaps %3 in a row (row in %4, width %5)")
+                                             .arg(where, describe(cells[i]), describe(cells[i - 1]),
+                                                  describe(item)).arg(item->width())));
                     return;
                 }
             }
@@ -350,10 +362,22 @@ void runSmokeTest(QObject* root)
         password->setProperty("text", QStringLiteral("demo1234"));
         auto* input = email->property("field").value<QQuickItem*>();
         if (!input) { smokeFail("Sign in: the Email field has no input"); return; }
+        // A build with online accounts signs in online from this page; the
+        // smoke test must not reach the real service, so there Return with an
+        // empty password is checked instead (it moves on to the password).
+        if (mw::AppContext::instance()->online()->available())
+            password->setProperty("text", QString());
         input->forceActiveFocus(Qt::TabFocusReason);
         smokeKey(root, Qt::Key_Return, input);
     });
-    steps->push_back([] {
+    steps->push_back([root] {
+        if (mw::AppContext::instance()->online()->available()) {
+            auto* password = smokeFind(root, "loginPassword");
+            auto* input = password ? password->property("field").value<QQuickItem*>() : nullptr;
+            if (!input || !input->hasFocus())
+                smokeFail("Sign in: Return in the Email field didn't move on to the empty password");
+            return;
+        }
         if (!mw::AppContext::instance()->session()->loggedIn())
             smokeFail("Sign in: Return in the Email field didn't sign in");
     });
