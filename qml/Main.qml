@@ -116,8 +116,15 @@ ApplicationWindow {
         if (page === "messages" && arg > 0) App.messaging.markRead(arg);
     }
 
+    // "Reduce motion" is kept with the other preferences when the settings
+    // store has a place for it (App.settings.reduceMotion); otherwise it
+    // lasts for this run only.
+    readonly property bool motionSettingStored: App.settings.reduceMotion !== undefined
+
     Component.onCompleted: {
         Theme.dark = App.settings.dark;
+        if (motionSettingStored)
+            Theme.reduceMotion = App.settings.reduceMotion;
         if (App.session.loggedIn) {
             signedInUserId = App.session.currentUserId;
             navigate("home");
@@ -136,6 +143,21 @@ ApplicationWindow {
         target: App.settings
         function onDarkChanged() {
             Theme.dark = App.settings.dark;
+        }
+    }
+    // The same for Reduce motion (Settings > Appearance).
+    Connections {
+        target: Theme
+        function onReduceMotionChanged() {
+            if (root.motionSettingStored && App.settings.reduceMotion !== Theme.reduceMotion)
+                App.settings.reduceMotion = Theme.reduceMotion;
+        }
+    }
+    Connections {
+        target: App.settings
+        ignoreUnknownSignals: true
+        function onReduceMotionChanged() {
+            Theme.reduceMotion = App.settings.reduceMotion;
         }
     }
 
@@ -270,11 +292,18 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 clip: true
 
+                // Page change: the new page fades in and rises by
+                // motionOffset while the old one fades out a little faster.
+                // Both read the motion tokens, so Reduce motion makes the
+                // change instant.
                 replaceEnter: Transition {
-                    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animMedium; easing.type: Easing.OutCubic }
+                    ParallelAnimation {
+                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+                        NumberAnimation { property: "y"; from: Theme.motionOffset; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
+                    }
                 }
                 replaceExit: Transition {
-                    NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.animFast; easing.type: Easing.OutCubic }
+                    NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.animFast; easing.type: Theme.easing }
                 }
             }
         }

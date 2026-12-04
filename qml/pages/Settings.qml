@@ -3,9 +3,11 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-// Settings as a left-aligned column of sections (heading + hairline). Each
-// setting is a row: label and help text on the left, its control on the
-// right, with a hairline under it.
+// Settings as sections divided by hairlines. On a wide window each section's
+// heading and a one-line summary sit in a narrow left column with the
+// settings beside them; narrower, the heading goes above. Each setting is a
+// row: label and help text on the left, its control on the right, with a
+// hairline under it. About closes the page with the full Gigvanta lockup.
 Item {
     id: root
 
@@ -14,6 +16,9 @@ Item {
     readonly property bool isWorker: App.session.currentUserRole === "worker"
     readonly property int gutter: Theme.gutter(width)
     readonly property int hiddenCount: App.settings.prohibitedCategories.length
+    // Heading column beside the settings when there's room for both.
+    readonly property bool split: col.width >= 880
+    readonly property int headWidth: 232
 
     // One setting: label + help on the left, the control (children) right.
     component SettingRow: Item {
@@ -72,6 +77,81 @@ Item {
         }
     }
 
+    // One section: a hairline (except on the first), then the heading (with
+    // an optional count and summary) and the settings (children). Placed by
+    // hand rather than in nested layouts, so wrapped help text never leaves
+    // a stale height behind when the window is resized.
+    component Section: Item {
+        id: sec
+        property string title: ""
+        property string count: ""
+        property string summary: ""
+        property bool first: false
+        default property alias content: body.data
+
+        readonly property int _top: first ? 0 : Theme.spacingXXL + 1
+
+        width: parent ? parent.width : 0
+        implicitHeight: _top + (root.split ? Math.max(head.implicitHeight, body.implicitHeight)
+                                           : head.implicitHeight + Theme.spacingSM + body.implicitHeight)
+
+        Divider {
+            visible: !sec.first
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+        }
+        Column {
+            id: head
+            y: sec._top
+            width: root.split ? root.headWidth : sec.width
+            // Beside the rows, level with the first row's label.
+            topPadding: root.split ? Theme.spacingMD : 0
+            spacing: Theme.spacingSM
+            Row {
+                spacing: Theme.spacingSM
+                Text {
+                    id: headTitle
+                    textFormat: Text.PlainText
+                    text: sec.title
+                    color: Theme.text
+                    font.family: Theme.headingFamily
+                    font.pixelSize: Theme.fontXL
+                    font.weight: Font.Bold
+                    font.letterSpacing: Theme.tracking(Theme.fontXL)
+                    Accessible.role: Accessible.Heading
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    anchors.baseline: headTitle.baseline
+                    visible: sec.count.length > 0
+                    text: sec.count
+                    color: Theme.textFaint
+                    font.family: Theme.headingFamily
+                    font.pixelSize: Theme.fontMD
+                }
+            }
+            Text {
+                textFormat: Text.PlainText
+                width: parent.width
+                visible: sec.summary.length > 0
+                text: sec.summary
+                color: Theme.textMuted
+                font.pixelSize: Theme.fontSM
+                font.family: Theme.fontFamily
+                lineHeight: 1.35
+                wrapMode: Text.WordWrap
+            }
+        }
+        ColumnLayout {
+            id: body
+            x: root.split ? root.headWidth + Theme.spacing3XL : 0
+            y: sec._top + (root.split ? 0 : head.implicitHeight + Theme.spacingSM)
+            width: sec.width - x
+            spacing: 0
+        }
+    }
+
     component Paragraph: Text {
         textFormat: Text.PlainText
         Layout.fillWidth: true
@@ -91,172 +171,199 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-        ColumnLayout {
+        Column {
             id: col
             x: root.gutter
             y: Theme.spacingXXL
-            width: Math.min(Theme.textMaxWidth, flick.width - root.gutter * 2)
-            spacing: 0
+            width: Math.min(960, flick.width - root.gutter * 2)
+            spacing: Theme.spacingXL
 
             // ----- ACCOUNT -----
-            // A Column, not a ColumnLayout: the page is first laid out at a
-            // narrow transient width, where the status line wraps to three
-            // lines. When this section was a nested layout, the Paragraph
-            // kept that three-line height after the outer layout widened it
-            // (its implicitHeight change arrived while the layouts were
-            // rearranging and was dropped), so the buttons overlapped
-            // "Appearance" until the status text next changed. A Column
-            // follows the Paragraph's own height.
-            Column {
+            Section {
                 id: accountSection
-                Layout.fillWidth: true
-                Layout.bottomMargin: Theme.spacing3XL
+                first: true
                 visible: App.online.available
-                spacing: 0
+                title: App.online.active ? "Online account" : "Demo mode"
+                summary: App.online.active ? "Your Gigvanta account on this computer." : "Sample data, on this computer only."
 
                 // Re-evaluates the "Synced 2 min ago" text once a minute.
                 property int tick: 0
                 Timer { interval: 30000; running: App.online.active; repeat: true; onTriggered: accountSection.tick++ }
 
-                SectionHeader { width: parent.width; title: App.online.active ? "Online account" : "Demo mode" }
-                Item { width: 1; height: Theme.spacingMD }
-                Paragraph {
-                    width: parent.width
-                    text: {
-                        accountSection.tick;
-                        return App.online.active
-                            ? "Signed in as " + App.online.email + ". " + App.online.status
-                            : "You're using sample data that stays on this computer. Sign out and create an account to see real jobs and people.";
+                // A Column, not a ColumnLayout: the page is first laid out at
+                // a narrow transient width, where the status line wraps to
+                // three lines. In a nested layout the Paragraph kept that
+                // three-line height after the layout widened it, so the
+                // buttons overlapped the next section until the status text
+                // next changed. A Column follows the Paragraph's own height.
+                Column {
+                    Layout.fillWidth: true
+                    topPadding: root.split ? Theme.spacingMD : 0
+                    spacing: 0
+                    Paragraph {
+                        width: parent.width
+                        text: {
+                            accountSection.tick;
+                            return App.online.active
+                                ? "Signed in as " + App.online.email + ". " + App.online.status
+                                : "You're using sample data that stays on this computer. Sign out and create an account to see real jobs and people.";
+                        }
                     }
-                }
-                Item { width: 1; height: Theme.spacingLG }
-                RowLayout {
-                    spacing: Theme.spacingMD
-                    PrimaryButton {
-                        visible: App.online.active
-                        text: App.online.syncing ? "Syncing…" : "Sync now"
-                        enabled: !App.online.syncing
-                        onClicked: App.online.syncNow()
-                    }
-                    SecondaryButton {
-                        text: App.online.active ? "Sign out" : "Sign out of demo"
-                        icon: "log-out"
-                        onClicked: App.auth.logout()
+                    Item { width: 1; height: Theme.spacingLG }
+                    RowLayout {
+                        spacing: Theme.spacingMD
+                        PrimaryButton {
+                            visible: App.online.active
+                            text: App.online.syncing ? "Syncing…" : "Sync now"
+                            enabled: !App.online.syncing
+                            onClicked: App.online.syncNow()
+                        }
+                        SecondaryButton {
+                            text: App.online.active ? "Sign out" : "Sign out of demo"
+                            icon: "log-out"
+                            onClicked: App.auth.logout()
+                        }
                     }
                 }
             }
 
             // ----- APPEARANCE -----
-            SectionHeader { title: "Appearance" }
-            SettingRow {
-                label: "Theme"
-                help: "Dark or light. The switch in the top bar changes the same setting."
-                divider: false
-                ThemeSwitch { accessibleName: "Toggle dark mode" }
+            Section {
+                first: !App.online.available
+                title: "Appearance"
+                summary: "How Gigvanta looks and moves on this computer."
+                SettingRow {
+                    label: "Theme"
+                    help: "Dark or light. The switch in the top bar changes the same setting."
+                    ThemeSwitch { accessibleName: "Toggle dark mode" }
+                }
+                SettingRow {
+                    label: "Reduce motion"
+                    help: "Pages, lists and dialogs appear without fading or sliding, and loading spinners stand still."
+                    divider: false
+                    MwSwitch {
+                        id: motionSwitch
+                        objectName: "reduceMotionSwitch"
+                        // Flush with the right edge like the other controls.
+                        leftPadding: 0
+                        spacing: 0   // no gap after the track (there is no label)
+                        rightPadding: 0
+                        Accessible.name: "Reduce motion"
+                        checked: Theme.reduceMotion
+                        // Main.qml keeps the saved setting in step.
+                        onToggled: Theme.reduceMotion = checked
+                    }
+                }
             }
 
             // ----- SAFETY -----
-            SectionHeader { Layout.topMargin: Theme.spacing3XL - Theme.spacingLG; title: "Safety" }
-            SettingRow {
-                visible: root.isWorker
-                label: "Private profile"
-                help: App.online.active
-                      ? "Off: anyone on the web can see your full name, profile, reviews and posts. On: everyone sees only your first name and initial, for example Eva N., and you're left off the Gigvanta website."
-                      : "Other people see only your first name and initial, for example Eva N."
-                MwSwitch {
-                    id: privateSwitch
-                    // Flush with the right edge like the other controls.
-                    leftPadding: 0
-                    rightPadding: 0
-                    Accessible.name: "Private profile"
-                    checked: App.safety.privateProfile
-                    onToggled: App.safety.privateProfile = checked
+            Section {
+                title: "Safety"
+                summary: root.isWorker ? "What others see of you, and which jobs you see."
+                                       : "Who can join as a worker on this computer."
+                SettingRow {
+                    visible: root.isWorker
+                    label: "Private profile"
+                    help: App.online.active
+                          ? "Off: anyone on the web can see your full name, profile, reviews and posts. On: everyone sees only your first name and initial, for example Eva N., and you're left off the Gigvanta website."
+                          : "Other people see only your first name and initial, for example Eva N."
+                    MwSwitch {
+                        id: privateSwitch
+                        leftPadding: 0
+                        spacing: 0   // no gap after the track (there is no label)
+                        rightPadding: 0
+                        Accessible.name: "Private profile"
+                        checked: App.safety.privateProfile
+                        onToggled: App.safety.privateProfile = checked
+                    }
                 }
-            }
-            SettingRow {
-                label: "Minimum age to join as a worker"
-                help: "New worker accounts younger than this can't be created. Workers only see jobs they are old enough for. Between 15 (the youngest age any job is open to) and 21."
-                MwTextField {
-                    id: ageField
-                    width: 88
-                    fill: Theme.surface
-                    text: App.settings.minAgeAllowed + ""
-                    validator: IntValidator { bottom: 15; top: 21 }
+                SettingRow {
+                    label: "Minimum age to join as a worker"
+                    help: "New worker accounts younger than this can't be created. Workers only see jobs they are old enough for. Between 15 (the youngest age any job is open to) and 21."
+                    divider: root.isWorker
+                    MwTextField {
+                        id: ageField
+                        width: 88
+                        fill: Theme.surface
+                        text: App.settings.minAgeAllowed + ""
+                        validator: IntValidator { bottom: 15; top: 21 }
 
-                    function commit() {
-                        var n = parseInt(text, 10);
-                        if (!isNaN(n) && n >= 15 && n <= 21) {
-                            App.settings.minAgeAllowed = n;
-                        } else {
-                            text = App.settings.minAgeAllowed + "";
+                        function commit() {
+                            var n = parseInt(text, 10);
+                            if (!isNaN(n) && n >= 15 && n <= 21) {
+                                App.settings.minAgeAllowed = n;
+                            } else {
+                                text = App.settings.minAgeAllowed + "";
+                            }
+                        }
+                        onEditingFinished: commit()
+                        // The validator holds back editingFinished for a value it
+                        // can't accept yet ("2"), so leaving the field must also
+                        // put the saved value back rather than keep showing "2".
+                        Connections {
+                            target: ageField.field
+                            function onActiveFocusChanged() { if (!ageField.field.activeFocus) ageField.commit(); }
                         }
                     }
-                    onEditingFinished: commit()
-                    // The validator holds back editingFinished for a value it
-                    // can't accept yet ("2"), so leaving the field must also
-                    // put the saved value back rather than keep showing "2".
-                    Connections {
-                        target: ageField.field
-                        function onActiveFocusChanged() { if (!ageField.field.activeFocus) ageField.commit(); }
-                    }
                 }
-            }
 
-            // Hidden categories: a wrapping set of outlined toggles. A worker's
-            // own choice, kept with their account (employers see every job).
-            ColumnLayout {
-                visible: root.isWorker
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.spacingLG
-                spacing: 2
-                RowLayout {
+                // Hidden categories: a wrapping set of outlined toggles. A
+                // worker's own choice, kept with their account (employers see
+                // every job).
+                ColumnLayout {
+                    visible: root.isWorker
                     Layout.fillWidth: true
+                    Layout.topMargin: Theme.spacingLG
+                    spacing: 2
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            text: "Hidden categories"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontMD
+                            font.weight: Font.Medium
+                            font.family: Theme.fontFamily
+                        }
+                        Text {
+                            textFormat: Text.PlainText
+                            text: root.hiddenCount === 0 ? "None hidden" : root.hiddenCount + " hidden"
+                            color: root.hiddenCount === 0 ? Theme.textFaint : Theme.accentText
+                            font.pixelSize: Theme.fontSM
+                            font.weight: root.hiddenCount === 0 ? Font.Normal : Font.DemiBold
+                            font.family: Theme.fontFamily
+                        }
+                    }
                     Text {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
-                        text: "Hidden categories"
-                        color: Theme.text
-                        font.pixelSize: Theme.fontMD
-                        font.weight: Font.Medium
-                        font.family: Theme.fontFamily
-                    }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: root.hiddenCount === 0 ? "None hidden" : root.hiddenCount + " hidden"
-                        color: root.hiddenCount === 0 ? Theme.textFaint : Theme.accentText
+                        text: "You won't see or be able to apply to jobs in the categories you select, including ones you saved."
+                        color: Theme.textMuted
                         font.pixelSize: Theme.fontSM
                         font.family: Theme.fontFamily
+                        lineHeight: Theme.lineHeightBody
+                        wrapMode: Text.WordWrap
                     }
-                }
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    text: "You won't see or be able to apply to jobs in the categories you select, including ones you saved."
-                    color: Theme.textMuted
-                    font.pixelSize: Theme.fontSM
-                    font.family: Theme.fontFamily
-                    lineHeight: Theme.lineHeightBody
-                    wrapMode: Text.WordWrap
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    Layout.topMargin: Theme.spacingMD
-                    Layout.bottomMargin: Theme.spacingLG
-                    spacing: Theme.spacingSM
+                    Flow {
+                        Layout.fillWidth: true
+                        Layout.topMargin: Theme.spacingMD
+                        spacing: Theme.spacingSM
 
-                    Repeater {
-                        model: App.categories
-                        delegate: Tag {
-                            required property var model
-                            text: model.name
-                            interactive: true
-                            selected: App.settings.prohibitedCategories.indexOf(model.name) !== -1
-                            Accessible.name: "Hide " + model.name
-                            onClicked: {
-                                var list = App.settings.prohibitedCategories.slice();
-                                var i = list.indexOf(model.name);
-                                if (i === -1) list.push(model.name); else list.splice(i, 1);
-                                App.settings.prohibitedCategories = list;
+                        Repeater {
+                            model: App.categories
+                            delegate: Tag {
+                                required property var model
+                                text: model.name
+                                interactive: true
+                                selected: App.settings.prohibitedCategories.indexOf(model.name) !== -1
+                                Accessible.name: "Hide " + model.name
+                                onClicked: {
+                                    var list = App.settings.prohibitedCategories.slice();
+                                    var i = list.indexOf(model.name);
+                                    if (i === -1) list.push(model.name); else list.splice(i, 1);
+                                    App.settings.prohibitedCategories = list;
+                                }
                             }
                         }
                     }
@@ -264,72 +371,106 @@ Item {
             }
 
             // ----- BLOCKED USERS -----
-            SectionHeader {
-                Layout.topMargin: Theme.spacingXXL
+            Section {
                 title: "Blocked users"
                 count: blockedRepeater.count > 0 ? String(blockedRepeater.count) : ""
-            }
-            Paragraph {
-                Layout.topMargin: Theme.spacingMD
-                Layout.bottomMargin: blockedRepeater.count > 0 ? Theme.spacingSM : 0
-                text: blockedRepeater.count === 0
-                      ? "You haven't blocked anyone. You can block someone from a job page, a profile or a conversation."
-                      : "Blocked users can't message you, and their jobs are hidden from you."
-            }
-            Repeater {
-                id: blockedRepeater
-                model: App.safety.blockedUsers
-                delegate: ColumnLayout {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    spacing: 0
-                    RowLayout {
+                summary: "People you've chosen not to hear from."
+                Paragraph {
+                    Layout.topMargin: root.split ? Theme.spacingMD : 0
+                    Layout.bottomMargin: blockedRepeater.count > 0 ? Theme.spacingSM : 0
+                    text: blockedRepeater.count === 0
+                          ? "You haven't blocked anyone. You can block someone from a job page, a profile or a conversation."
+                          : "Blocked users can't message you, and their jobs are hidden from you."
+                }
+                Repeater {
+                    id: blockedRepeater
+                    model: App.safety.blockedUsers
+                    delegate: ColumnLayout {
+                        required property var modelData
                         Layout.fillWidth: true
-                        Layout.topMargin: Theme.spacingMD
-                        Layout.bottomMargin: Theme.spacingMD
-                        spacing: Theme.spacingMD
-                        Avatar {
-                            name: modelData.name
-                            color: modelData.avatarColor || Theme.accent
-                            size: 32
-                        }
-                        Text {
-                            textFormat: Text.PlainText
+                        spacing: 0
+                        RowLayout {
                             Layout.fillWidth: true
-                            text: modelData.name
-                            color: Theme.text
-                            font.pixelSize: Theme.fontMD
-                            font.family: Theme.fontFamily
-                            elide: Text.ElideRight
+                            Layout.topMargin: Theme.spacingMD
+                            Layout.bottomMargin: Theme.spacingMD
+                            spacing: Theme.spacingMD
+                            Avatar {
+                                name: modelData.name
+                                color: modelData.avatarColor || Theme.accent
+                                size: 32
+                            }
+                            Text {
+                                textFormat: Text.PlainText
+                                Layout.fillWidth: true
+                                text: modelData.name
+                                color: Theme.text
+                                font.pixelSize: Theme.fontMD
+                                font.family: Theme.fontFamily
+                                elide: Text.ElideRight
+                            }
+                            TextButton {
+                                text: "Unblock"
+                                onClicked: App.safety.unblock(modelData.id)
+                            }
                         }
-                        TextButton {
-                            text: "Unblock"
-                            onClicked: App.safety.unblock(modelData.id)
-                        }
+                        Divider { Layout.fillWidth: true }
                     }
-                    Divider { Layout.fillWidth: true }
                 }
             }
 
             // ----- DATA -----
-            SectionHeader { Layout.topMargin: Theme.spacing3XL; title: "Data" }
-            SettingRow {
-                label: "Reset preferences"
-                help: root.isWorker
-                      ? "Put the theme, minimum age, hidden categories and private profile back to how they started. You stay signed in."
-                      : "Put the theme, minimum age and hidden categories back to how they started. You stay signed in."
-                divider: false
-                SecondaryButton {
-                    text: "Reset"
-                    onClicked: resetDialog.open()
+            Section {
+                title: "Data"
+                summary: "Preferences kept on this computer."
+                SettingRow {
+                    label: "Reset preferences"
+                    help: root.isWorker
+                          ? "Put the theme, motion, minimum age, hidden categories and private profile back to how they started. You stay signed in."
+                          : "Put the theme, motion and minimum age back to how they started. You stay signed in."
+                    divider: false
+                    SecondaryButton {
+                        text: "Reset"
+                        onClicked: resetDialog.open()
+                    }
                 }
             }
 
             // ----- ABOUT -----
-            SectionHeader { Layout.topMargin: Theme.spacing3XL - Theme.spacingLG; title: "About" }
-            Paragraph {
-                Layout.topMargin: Theme.spacingMD
-                text: "Gigvanta " + Qt.application.version + ". All jobs, reviews and earnings in the demo are sample data. Gigvanta doesn't handle payments."
+            // The one place inside the app with the full lockup: mark,
+            // wordmark and slogan, then the version and what the app is.
+            Section {
+                title: "About"
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: root.split ? Theme.spacingMD : Theme.spacingSM
+                    spacing: 0
+                    Wordmark {
+                        objectName: "aboutWordmark"
+                        size: 28
+                        showSlogan: true
+                    }
+                    Text {
+                        objectName: "aboutVersion"
+                        textFormat: Text.PlainText
+                        Layout.topMargin: Theme.spacingXL
+                        text: "Version " + Qt.application.version
+                        color: Theme.text
+                        font.pixelSize: Theme.fontLG
+                        font.weight: Font.Medium
+                        font.family: Theme.headingFamily
+                    }
+                    Paragraph {
+                        Layout.topMargin: Theme.spacingSM
+                        Layout.maximumWidth: 560
+                        text: "Short-term work for young people, from a first small job to the next one. All jobs, reviews and earnings in the demo are sample data. Gigvanta doesn't handle payments."
+                    }
+                    TextButton {
+                        Layout.topMargin: Theme.spacingMD
+                        visible: App.online.websiteUrl.length > 0
+                        text: "Visit the website"
+                        onClicked: Qt.openUrlExternally(App.online.websiteUrl)
+                    }
+                }
             }
         }
     }
@@ -339,13 +480,14 @@ Item {
         objectName: "resetPreferencesDialog"
         title: "Reset preferences?"
         body: (root.isWorker
-               ? "The app goes back to the dark theme and the default minimum age, the categories you hid show again and your profile is no longer private."
-               : "The app goes back to the dark theme and the default minimum age.")
+               ? "The app goes back to the dark theme with motion on and the default minimum age, the categories you hid show again and your profile is no longer private."
+               : "The app goes back to the dark theme with motion on and the default minimum age.")
               + " Your account, jobs and messages stay as they are, and you stay signed in."
         confirmText: "Reset"
         cancelText: "Cancel"
         onAccepted: {
             App.resetPreferences();
+            Theme.reduceMotion = false;
             toast.show("Preferences reset", "success");
         }
     }

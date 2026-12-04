@@ -49,6 +49,9 @@ Item {
         .map(function(s) { return s.trim(); }).filter(function(s) { return s.length > 0; })
 
     readonly property int gutter: Theme.gutter(width)
+    readonly property bool wide: width >= 1200
+    // The name is the page's one big heading; a size smaller when narrow.
+    readonly property int nameSize: wide ? Theme.fontHero : Theme.fontXXL
 
     // Five 12px stars: filled up to the rating, outlined after it.
     component Stars: Row {
@@ -63,7 +66,7 @@ Item {
                 name: "star"
                 size: 12
                 filled: index < parent.rating
-                color: index < parent.rating ? Theme.text : Theme.borderStrong
+                color: index < parent.rating ? Theme.accentText : Theme.borderStrong
             }
         }
     }
@@ -209,13 +212,13 @@ Item {
                     Layout.alignment: Qt.AlignTop
                     name: root.profile.name || ""
                     color: root.profile.avatarColor || Theme.accent
-                    size: 72
+                    size: root.wide ? 88 : 72
                 }
 
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
-                    spacing: Theme.spacingXS
+                    spacing: Theme.spacingSM
                     Text {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
@@ -224,10 +227,11 @@ Item {
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                         color: Theme.text
-                        font.pixelSize: Theme.fontXXL
+                        font.pixelSize: root.nameSize
                         font.family: Theme.headingFamily
                         font.weight: Font.Bold
-                        font.letterSpacing: Theme.tracking(Theme.fontXXL)
+                        font.letterSpacing: Theme.tracking(root.nameSize)
+                        lineHeight: Theme.lineHeightHeading
                         elide: Text.ElideRight
                         Accessible.role: Accessible.Heading
                     }

@@ -51,6 +51,9 @@ Item {
 
     readonly property int gutter: Theme.gutter(width)
     readonly property bool wide: width >= 1200
+    // The name is the page's one big heading; it steps down a size when the
+    // window is narrow so it doesn't crowd the actions beside it.
+    readonly property int nameSize: wide ? Theme.fontHero : Theme.fontXXL
 
     // ----- Local building blocks -----
 
@@ -67,7 +70,7 @@ Item {
                 name: "star"
                 size: 12
                 filled: index < parent.rating
-                color: index < parent.rating ? Theme.text : Theme.borderStrong
+                color: index < parent.rating ? Theme.accentText : Theme.borderStrong
             }
         }
     }
@@ -221,14 +224,14 @@ Item {
                 Avatar {
                     Layout.alignment: Qt.AlignTop
                     name: App.session.currentUserName
-                    size: 72
+                    size: root.wide ? 88 : 72
                     color: App.session.currentUserAvatarColor || Theme.accent
                 }
 
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
-                    spacing: Theme.spacingXS
+                    spacing: Theme.spacingSM
 
                     Text {
                         textFormat: Text.PlainText
@@ -238,10 +241,11 @@ Item {
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                         color: Theme.text
-                        font.pixelSize: Theme.fontXXL
+                        font.pixelSize: root.nameSize
                         font.weight: Font.Bold
                         font.family: Theme.headingFamily
-                        font.letterSpacing: Theme.tracking(Theme.fontXXL)
+                        font.letterSpacing: Theme.tracking(root.nameSize)
+                        lineHeight: Theme.lineHeightHeading
                         elide: Text.ElideRight
                         Accessible.role: Accessible.Heading
                     }
@@ -425,76 +429,59 @@ Item {
                     Repeater {
                         id: postedRepeater
                         model: root.isEmployer ? App.myPostedJobs : null
-                        delegate: Item {
+                        // Hairline rows with the rounded hover tint and the
+                        // chevron that slides in, like every other list.
+                        delegate: ListRow {
                             required property var model
                             Layout.fillWidth: true
-                            implicitHeight: postedRow.implicitHeight + Theme.spacingLG * 2 + 1
+                            clickable: true
+                            showChevron: true
+                            rightPadding: Theme.spacingXL + Theme.spacingSM
+                            accessibleName: (model.title || "") + (model.isDemo ? ", demo listing" : "")
+                            onClicked: root.navigate("jobDetail:" + model.id)
 
-                            Rectangle {
-                                anchors.fill: parent
-                                anchors.bottomMargin: 1
-                                color: postedMouse.containsMouse ? Theme.surfaceAlt : "transparent"
-                            }
-                            LinkArea {
-                                id: postedMouse
-                                anchors.fill: parent
-                                focusRadius: Theme.radiusSM
-                                accessibleName: (model.title || "") + (model.isDemo ? ", demo listing" : "")
-                                onActivated: root.navigate("jobDetail:" + model.id)
-                            }
-
-                            RowLayout {
-                                id: postedRow
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.top: parent.top
-                                anchors.topMargin: Theme.spacingLG
-                                spacing: Theme.spacingLG
-
-                                ColumnLayout {
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: Theme.spacingXS
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    spacing: Theme.spacingXS
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: Theme.spacingSM
-                                        Text {
-                                            textFormat: Text.PlainText
-                                            // Shrinks (and elides) only when the row is too narrow.
-                                            Layout.preferredWidth: Math.ceil(implicitWidth) + 1
-                                            text: model.title || ""
-                                            color: Theme.text
-                                            font.pixelSize: Theme.fontLG
-                                            font.weight: Font.DemiBold
-                                            font.letterSpacing: Theme.tracking(Theme.fontLG)
-                                            font.family: Theme.fontFamily
-                                            elide: Text.ElideRight
-                                        }
-                                        DemoRibbon { visible: !!model.isDemo }
-                                        Item { Layout.fillWidth: true }
+                                    spacing: Theme.spacingSM
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        // Shrinks (and elides) only when the row is too narrow.
+                                        Layout.preferredWidth: Math.ceil(implicitWidth) + 1
+                                        text: model.title || ""
+                                        color: Theme.text
+                                        font.pixelSize: Theme.fontLG
+                                        font.weight: Font.DemiBold
+                                        font.letterSpacing: Theme.tracking(Theme.fontLG)
+                                        font.family: Theme.fontFamily
+                                        elide: Text.ElideRight
                                     }
-                                    RowLayout {
-                                        spacing: Theme.spacingMD
-                                        Badge {
-                                            visible: model.status === "draft" || model.status === "closed"
-                                            text: Labels.statusLabel(model.status)
-                                            color: Labels.statusColor(model.status)
-                                        }
-                                        MetaLine {
-                                            Layout.fillWidth: true
-                                            parts: [model.category || ""]
-                                                .concat(Labels.placeParts(model.location, model.remote, false))
-                                                .concat([model.createdAtDisplay ? "Posted " + model.createdAtDisplay : ""])
-                                        }
-                                    }
+                                    DemoRibbon { visible: !!model.isDemo }
+                                    Item { Layout.fillWidth: true }
                                 }
-
-                                PayFigure {
-                                    Layout.alignment: Qt.AlignTop
-                                    display: model.paymentDisplay || ""
-                                    paymentType: model.paymentType || ""
+                                RowLayout {
+                                    spacing: Theme.spacingMD
+                                    Badge {
+                                        visible: model.status === "draft" || model.status === "closed"
+                                        text: Labels.statusLabel(model.status)
+                                        color: Labels.statusColor(model.status)
+                                    }
+                                    MetaLine {
+                                        Layout.fillWidth: true
+                                        parts: [model.category || ""]
+                                            .concat(Labels.placeParts(model.location, model.remote, false))
+                                            .concat([model.createdAtDisplay ? "Posted " + model.createdAtDisplay : ""])
+                                    }
                                 }
                             }
-                            Divider { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom }
+
+                            PayFigure {
+                                Layout.alignment: Qt.AlignTop
+                                display: model.paymentDisplay || ""
+                                paymentType: model.paymentType || ""
+                            }
                         }
                     }
                 }
