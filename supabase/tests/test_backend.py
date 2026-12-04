@@ -970,3 +970,34 @@ def test_cannot_apply_again_to_a_closed_job():
     ok(set_status(w, app["id"], "withdrawn"))
     ok(patch("jobs", {"status": "closed"}, e, params={"id": f"eq.{job['id']}"}))
     assert set_status(w, app["id"], "pending").status_code == 403
+
+
+def test_employer_deletes_own_job_and_applicants_are_told():
+    e, w1, w2 = employer(), worker(), worker()
+    job = new_job(e, title="Delete me")
+    a1 = ok(apply(w1, job), 201)[0]
+    ok(apply(w2, job), 201)
+    ok(set_status(e, a1["id"], "accepted"))
+    conv = _conversation(e, w1, job)
+    # nobody else may delete it
+    assert S.delete(f"{URL}/rest/v1/jobs", headers=_headers(w1), params={"id": f"eq.{job['id']}"}).json() == []
+    assert S.delete(f"{URL}/rest/v1/jobs", headers=_headers(employer()), params={"id": f"eq.{job['id']}"}).json() == []
+    r = S.delete(f"{URL}/rest/v1/jobs", headers=_headers(e), params={"id": f"eq.{job['id']}"})
+    assert [x["id"] for x in ok(r)] == [job["id"]]
+    assert ok(get("jobs", e, params={"id": f"eq.{job['id']}"})) == []
+    assert ok(get("public_jobs", params={"id": f"eq.{job['id']}"})) == []
+    for w in (w1, w2):
+        removed = [n for n in notifications(w) if n["kind"] == "job_removed"]
+        assert len(removed) == 1 and "Delete me" in removed[0]["body"]
+        assert ok(get("applications", w)) == []
+    # the conversation about it stays, no longer tied to the job
+    kept = ok(get("conversations", e, params={"id": f"eq.{conv['id']}"}))
+    assert len(kept) == 1 and kept[0]["job_id"] is None
+
+
+def test_job_with_work_under_way_cannot_be_deleted():
+    e, w = employer(), worker()
+    job, app = complete_application(e, w)
+    r = S.delete(f"{URL}/rest/v1/jobs", headers=_headers(e), params={"id": f"eq.{job['id']}"})
+    assert ok(r) == []
+    assert len(ok(get("jobs", e, params={"id": f"eq.{job['id']}"}))) == 1

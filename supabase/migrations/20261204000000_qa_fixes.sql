@@ -116,4 +116,62 @@ $$;
 
 revoke all on function private.applications_after() from public, anon, authenticated;
 
+-- -----------------------------------------------------------------------------
+-- 2. An employer can delete their own job. Deleting used to happen only on
+--    the employer's device: clients had no DELETE right on jobs, so the job
+--    stayed open on the server for every worker and came back on the next
+--    sync. Deleting is allowed while no work on the job is under way or done
+--    and it has no reviews (as the app checks; otherwise close it). Workers
+--    with a pending or accepted application are told the job was removed,
+--    and conversations about the job are kept (detached from it) where that
+--    doesn't collide with the pair's general conversation.
+-- -----------------------------------------------------------------------------
+
+create or replace function private.job_deletable(p_job uuid)
+returns boolean
+language sql stable security definer
+set search_path = public, pg_temp
+as $$
+  select exists (select 1 from public.jobs j where j.id = p_job and j.employer_id = auth.uid())
+     and not exists (select 1 from public.applications a
+                      where a.job_id = p_job and a.status in ('in_progress', 'completed'))
+     and not exists (select 1 from public.reviews r where r.job_id = p_job);
+$$;
+
+revoke all on function private.job_deletable(uuid) from public, anon;
+grant execute on function private.job_deletable(uuid) to authenticated;
+
+drop policy if exists jobs_delete_own on public.jobs;
+create policy jobs_delete_own on public.jobs
+  for delete to authenticated
+  using (employer_id = (select auth.uid()) and private.job_deletable(id));
+
+grant delete on public.jobs to authenticated;
+
+create or replace function private.jobs_before_delete()
+returns trigger
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform private.notify(a.worker_id, 'job_removed', 'Job removed',
+                         format('"%s" was removed by the employer, so your application was closed.', old.title),
+                         null)
+     from public.applications a
+    where a.job_id = old.id and a.status in ('pending', 'accepted');
+
+  update public.conversations c set job_id = null
+   where c.job_id = old.id
+     and not exists (select 1 from public.conversations o
+                      where o.user_a = c.user_a and o.user_b = c.user_b and o.job_id is null);
+  return old;
+end;
+$$;
+
+revoke all on function private.jobs_before_delete() from public, anon, authenticated;
+
+drop trigger if exists jobs_before_delete on public.jobs;
+create trigger jobs_before_delete before delete on public.jobs
+  for each row execute function private.jobs_before_delete();
+
 notify pgrst, 'reload schema';

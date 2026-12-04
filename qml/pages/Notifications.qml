@@ -29,6 +29,8 @@ Item {
         case "job":
         case "review":
             return linkId > 0 ? "jobDetail:" + linkId : "";
+        case "job_removed":
+            return "applications";
         case "message":
             return linkId > 0 && _conversationExists(linkId) ? "messages:" + linkId : "messages";
         case "post":
@@ -52,7 +54,8 @@ Item {
         case "application":
         case "new_application": return "file-text";
         case "application_status": return "circle-check";
-        case "application_withdrawn": return "x";
+        case "application_withdrawn":
+        case "job_removed": return "x";
         case "job": return "briefcase";
         case "review": return "star";
         case "message": return "message-circle";

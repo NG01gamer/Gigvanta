@@ -1447,6 +1447,24 @@ private slots:
         app->applications()->acceptApplication(appId);
         QCOMPARE(appStatus(appId), QStringLiteral("accepted"));
     }
+
+    // Deleting a job with an accepted (or pending) worker removed their
+    // application silently; they kept an "accepted" notification for a job
+    // that no longer existed.
+    void deletingAJobTellsItsApplicants()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Job to delete", &jobId);
+        QVERIFY(appId > 0);
+        const int worker = app->session()->currentUserId();
+        loginAs("employer1");
+        app->applications()->acceptApplication(appId);
+        app->jobs()->deleteJob(jobId);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(jobId)), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM applications WHERE id=%1").arg(appId)), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND kind='job_removed' "
+                                       "AND body LIKE '%Job to delete%'").arg(worker)), 1);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

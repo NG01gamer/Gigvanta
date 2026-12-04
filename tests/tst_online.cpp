@@ -394,6 +394,58 @@ private slots:
         QCOMPARE(h.value(0).toInt(), 1);
         QVERIFY2(!feedHasPost(own), "the server's moderation flag hides it locally too");
     }
+
+    // Deleting a job used to happen on the employer's device only: the job
+    // stayed open on the server and came back with the next sync.
+    void deletedJobIsDeletedOnTheServer()
+    {
+        const QString title = "Delete me " + runTag;
+        const QString applicant = "applicant." + runTag + "@example.com";
+        signIn(employerEmail);
+        const int jobId = app->jobs()->createJob({ { "title", title }, { "description", "Soon gone" },
+                                                   { "category", "Retail assistance" }, { "location", "Praha 2" },
+                                                   { "paymentType", "fixed" }, { "payment", 500 },
+                                                   { "duration", "1 day" } });
+        QVERIFY(jobId > 0);
+        QVERIFY(sync());
+
+        app->online()->signOut();
+        app->online()->createAccount("Applicant Test", applicant, password, "worker", QDate::currentDate().year() - 18);
+        QVERIFY(waitForAccount());
+        QVERIFY(app->applications()->apply(jobIdByTitle(title), "Count me in"));
+        QVERIFY(sync());
+
+        signIn(employerEmail);
+        QVERIFY(sync());
+        const int local = jobIdByTitle(title);
+        app->receivedApps()->refresh();
+        int appId = 0;
+        for (int i = 0; i < app->receivedApps()->rowCount(); ++i)
+            if (app->receivedApps()->get(i).value("jobId").toInt() == local)
+                appId = app->receivedApps()->get(i).value("id").toInt();
+        QVERIFY(appId > 0);
+        app->applications()->acceptApplication(appId);
+        QVERIFY(sync());
+        app->jobs()->deleteJob(local);
+        QCOMPARE(jobIdByTitle(title), 0);
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 0);
+        QCOMPARE(jobIdByTitle(title), 0);   // it doesn't come back
+
+        // The accepted worker is told, and their application is gone.
+        signIn(applicant);
+        QVERIFY(sync());
+        QCOMPARE(jobIdByTitle(title), 0);
+        app->myApplications()->refresh();
+        QCOMPARE(app->myApplications()->rowCount(), 0);
+        app->notificationsModel()->refresh();
+        bool told = false;
+        for (int i = 0; i < app->notificationsModel()->rowCount(); ++i)
+            told = told || app->notificationsModel()->get(i).value("kind").toString() == QLatin1String("job_removed");
+        QVERIFY(told);
+    }
 };
 
 QTEST_MAIN(TestOnline)

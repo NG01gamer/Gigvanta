@@ -200,7 +200,10 @@ void SyncEngine::sync()
         steps << [this, p](Next n) { pullTable(p.remote, [this, p](const QJsonObject& r) { return applyPair(p, r); }, n); };
     }
     // Drop what RLS no longer lets this account see (hidden, blocked, closed),
-    // keeping anything the account owns or still references.
+    // keeping anything the account owns or still references. Applications
+    // go when their job was deleted (the server cascades), before the jobs
+    // they would otherwise keep.
+    steps << [this](Next n) { reconcile("applications", "applications", "0", n); };
     steps << [this](Next n) {
         reconcile("jobs", "jobs",
                   "employer_id = :me OR id IN (SELECT job_id FROM applications) "
@@ -633,11 +636,14 @@ void SyncEngine::pushPairs(const PairSpec& spec, Next next)
 void SyncEngine::pushTombstones(Next next)
 {
     QSqlQuery q = Database::prepared(QStringLiteral(
-        "SELECT id, table_name, COALESCE(key_a, 0), COALESCE(key_b, 0) FROM sync_tombstones ORDER BY id"));
+        "SELECT id, table_name, COALESCE(key_a, 0), COALESCE(key_b, 0), COALESCE(remote_id, '') "
+        "FROM sync_tombstones ORDER BY id"));
     if (!q.exec()) { next(true); return; }
-    struct Tomb { int id; QString table; int a, b; };
+    struct Tomb { int id; QString table; int a, b; QString remote; };
     auto tombs = std::make_shared<QList<Tomb>>();
-    while (q.next()) tombs->append({ q.value(0).toInt(), q.value(1).toString(), q.value(2).toInt(), q.value(3).toInt() });
+    while (q.next())
+        tombs->append({ q.value(0).toInt(), q.value(1).toString(), q.value(2).toInt(), q.value(3).toInt(),
+                        q.value(4).toString() });
 
     auto drop = [](int id) {
         QSqlQuery d = Database::prepared(QStringLiteral("DELETE FROM sync_tombstones WHERE id = :id"));
@@ -648,9 +654,26 @@ void SyncEngine::pushTombstones(Next next)
     *step = [=, this](int i) {
         if (i >= tombs->size()) { next(true); return; }
         const Tomb t = tombs->at(i);
+        // An employer deleting their own job deletes it on the server too
+        // (the server only allows it while no work is under way or done, and
+        // tells the workers who had applied). If it refuses, the job comes
+        // back with the next pull of jobs.
+        if (t.table == QLatin1String("jobs") && !t.remote.isEmpty()) {
+            m_client->request("DELETE", "jobs", "id=eq." + SupabaseClient::enc(t.remote), {},
+                              "return=representation", [=, this](const SupabaseClient::Reply& r) {
+                if (isNetworkError(r.status)) { m_lastError = r.error; next(false); return; }
+                if (!r.ok() || r.json.array().isEmpty()) {
+                    setCursor("jobs", kEpoch);
+                    emit rejected(tr("Your job couldn't be deleted online, so it is back in My jobs."));
+                }
+                drop(t.id);
+                (*step)(i + 1);
+            });
+            return;
+        }
         const PairSpec* spec = nullptr;
         for (const PairSpec& p : m_pairs) if (p.local == t.table) spec = &p;
-        // Server rows of ordinary tables are never deleted by clients.
+        // Other server rows of ordinary tables are never deleted by clients.
         if (!spec) { drop(t.id); (*step)(i + 1); return; }
         const QString ra = remoteIdOf(spec->a.ref, t.a), rb = remoteIdOf(spec->b.ref, t.b);
         if (ra.isEmpty() || rb.isEmpty()) { drop(t.id); (*step)(i + 1); return; }

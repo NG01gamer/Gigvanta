@@ -1,7 +1,9 @@
 #include "services/JobsService.h"
 
+#include "core/AppContext.h"
 #include "core/Session.h"
 #include "database/Database.h"
+#include "services/NotificationsService.h"
 #include "services/SafetyService.h"
 #include "utils/Formatting.h"
 
@@ -285,6 +287,24 @@ void JobsService::deleteJob(int jobId)
         return;
     }
 
+    // Workers still waiting on the job (pending) or accepted for it lose their
+    // application with it, so they are told rather than left with a stale
+    // "accepted" that leads nowhere.
+    QString title;
+    QList<int> applicants;
+    {
+        QSqlQuery a = Database::prepared(QStringLiteral(
+            "SELECT j.title, a.worker_id FROM jobs j LEFT JOIN applications a "
+            "  ON a.job_id = j.id AND a.status IN ('pending','accepted') WHERE j.id=:id"));
+        a.bindValue(QStringLiteral(":id"), jobId);
+        if (a.exec()) {
+            while (a.next()) {
+                title = a.value(0).toString();
+                if (!a.value(1).isNull()) applicants << a.value(1).toInt();
+            }
+        }
+    }
+
     QSqlQuery q = Database::prepared(QStringLiteral(
         "DELETE FROM jobs WHERE id=:id"));
     q.bindValue(QStringLiteral(":id"), jobId);
@@ -293,6 +313,13 @@ void JobsService::deleteJob(int jobId)
                  qUtf8Printable(q.lastError().text()));
         emit jobFailed(tr("Could not delete job."));
         return;
+    }
+    if (auto* ctx = AppContext::instance()) {
+        if (auto* notif = ctx->notifications()) {
+            for (int workerId : std::as_const(applicants))
+                notif->push(workerId, QStringLiteral("job_removed"), tr("Job removed"),
+                            tr("\"%1\" was removed by the employer, so your application was closed.").arg(title), 0);
+        }
     }
     emit jobsChanged();
 }
