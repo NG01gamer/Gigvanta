@@ -75,9 +75,12 @@ class TestOnline : public QObject
     void signIn(const QString& email)
     {
         app->online()->signOut();
+        QSignalSpy signedIn(app->online(), &OnlineService::signedIn);
         app->online()->signIn(email, password);
         QVERIFY(waitForAccount());
         QCOMPARE(app->online()->email(), email);
+        QTRY_COMPARE(signedIn.count(), 1);
+        QCOMPARE(signedIn.first().at(0).toBool(), false);
     }
     QString remoteId(const QString& table, int id)
     {
@@ -153,8 +156,13 @@ private slots:
 
     void employerSignsUpAndPosts()
     {
+        // Main.qml shows "Account created. Signed in as ..." on this signal;
+        // the online path used to emit nothing, so no toast appeared.
+        QSignalSpy signedIn(app->online(), &OnlineService::signedIn);
         app->online()->createAccount("Online Café", employerEmail, password, "employer", 0);
         QVERIFY(waitForAccount());
+        QTRY_COMPARE(signedIn.count(), 1);
+        QCOMPARE(signedIn.first().at(0).toBool(), true);
         QVERIFY(app->online()->active());
         QCOMPARE(app->session()->currentUserRole(), QStringLiteral("employer"));
         QVERIFY(Database::instance().fileName().startsWith("online-"));

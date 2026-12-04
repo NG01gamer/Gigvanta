@@ -183,9 +183,8 @@ int OnlineService::ensureLocalUser()
     return id;
 }
 
-void OnlineService::enterAccount(bool firstTime)
+void OnlineService::enterAccount(bool firstTime, bool announce)
 {
-    Q_UNUSED(firstTime);
     stopWaitingForLink();   // never resolve a link against another account's copy
     const QString uid = m_client->userId();
     QSettings s;
@@ -200,13 +199,14 @@ void OnlineService::enterAccount(bool firstTime)
     emit changed();
 
     // First sync pulls our profile (name, role) before the UI opens.
-    auto openUi = [this, me] {
+    auto openUi = [this, me, firstTime, announce] {
         QSqlQuery u = Database::prepared(QStringLiteral("SELECT full_name, email, role FROM users WHERE id = :id"));
         u.bindValue(QStringLiteral(":id"), me);
         if (u.exec() && u.next())
             m_session->setCurrentUser(me, u.value(0).toString(), m_client->email(), u.value(2).toString());
         setWorking(false);
         m_periodic.start();
+        if (announce) emit signedIn(firstTime);
         if (!m_pendingLink.isEmpty()) openLink(std::exchange(m_pendingLink, {}));
     };
     auto once = std::make_shared<QMetaObject::Connection>();
@@ -229,7 +229,7 @@ void OnlineService::resumeOnStartup()
 
     setWorking(true);
     m_client->resume(token, [this, uid](const SupabaseClient::Reply& r) {
-        if (r.ok()) { enterAccount(false); return; }
+        if (r.ok()) { enterAccount(false, false); return; }
         if (r.status >= 400 && r.status < 500) {
             // The session ended (signed out elsewhere, password changed).
             QSettings().remove("online/refreshToken");

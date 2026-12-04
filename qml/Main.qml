@@ -297,6 +297,12 @@ ApplicationWindow {
         target: App.online
         function onRejected(reason) { toast.show(reason, "danger"); }
         function onNavigateRequested(target) { root.navigate(target); }
+        // Online accounts sign in through OnlineService, not App.auth.
+        function onSignedIn(newAccount) {
+            toast.clear();
+            toast.show((newAccount ? "Account created. Signed in as " : "Signed in as ")
+                       + App.session.currentUserName, "success");
+        }
     }
     Connections {
         target: App.safety

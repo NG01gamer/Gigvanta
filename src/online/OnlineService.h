@@ -75,9 +75,12 @@ signals:
     void confirmEmail(QString email);
     void rejected(QString reason);
     void navigateRequested(QString target);
+    // Sign-in or sign-up (newAccount) finished and the account is open. Not
+    // emitted when a saved session is resumed at startup.
+    void signedIn(bool newAccount);
 
 private:
-    void enterAccount(bool firstTime);
+    void enterAccount(bool firstTime, bool announce = true);
     int ensureLocalUser();
     void setWorking(bool on);
     QString friendlyAuthError(int status, const QString& error) const;

@@ -44,20 +44,29 @@ Item {
             if (mouseArea.containsMouse) return root._fillHover
             return root._fill
         }
-        opacity: (root.enabled && !root.loading) ? 1.0 : 0.4
+        opacity: !root.enabled ? 0.4 : root.loading ? 0.7 : 1.0
 
         Behavior on color { ColorAnimation { duration: Theme.animFast } }
         Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
     }
 
+    // While loading the label stays (callers set a "Signing in…" text) and
+    // a small spinner takes the icon's place.
     RowLayout {
         id: contentRow
         anchors.centerIn: parent
         spacing: Theme.spacingSM
-        visible: !root.loading
 
+        BusyIndicator {
+            visible: root.loading
+            running: root.loading
+            implicitWidth: 16
+            implicitHeight: 16
+            padding: 0
+            palette.dark: Theme.textOnAccent
+        }
         Icon {
-            visible: root.icon.length > 0
+            visible: root.icon.length > 0 && !root.loading
             name: root.icon
             color: Theme.textOnAccent
             size: 16
@@ -71,14 +80,6 @@ Item {
             font.weight: Font.Medium
             font.family: Theme.fontFamily
         }
-    }
-
-    BusyIndicator {
-        anchors.centerIn: parent
-        visible: root.loading
-        running: root.loading
-        implicitWidth: 20
-        implicitHeight: 20
     }
 
     MouseArea {
