@@ -20,6 +20,18 @@ void Settings::setDark(bool v)
     emit darkChanged();
 }
 
+bool Settings::reduceMotion() const
+{
+    return m_s.value(QStringLiteral("ui/reduceMotion"), false).toBool();
+}
+
+void Settings::setReduceMotion(bool v)
+{
+    if (reduceMotion() == v) return;
+    m_s.setValue(QStringLiteral("ui/reduceMotion"), v);
+    emit reduceMotionChanged();
+}
+
 int Settings::minAgeAllowed() const
 {
     return qBound(kMinWorkerAgeLowest, m_s.value(QStringLiteral("safety/minAge"), 15).toInt(), kMinWorkerAgeHighest);
@@ -90,10 +102,12 @@ void Settings::resetToDefaults()
     // Preferences only. The same QSettings store also holds the online
     // session (online/*) and the last-used email, which must survive.
     m_s.remove(QStringLiteral("ui/dark"));
+    m_s.remove(QStringLiteral("ui/reduceMotion"));
     m_s.remove(QStringLiteral("safety/minAge"));
     if (!m_account.isEmpty()) m_s.remove(prohibitedKey());   // this account's only
     m_s.remove(QStringLiteral("privacy/privateProfile"));   // unused since v6; tidy old stores
     emit darkChanged();
+    emit reduceMotionChanged();
     emit minAgeAllowedChanged();
     emit prohibitedCategoriesChanged();
 }

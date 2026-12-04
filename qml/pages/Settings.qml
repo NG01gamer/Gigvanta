@@ -487,7 +487,6 @@ Item {
         cancelText: "Cancel"
         onAccepted: {
             App.resetPreferences();
-            Theme.reduceMotion = false;
             toast.show("Preferences reset", "success");
         }
     }

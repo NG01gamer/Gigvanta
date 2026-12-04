@@ -116,15 +116,9 @@ ApplicationWindow {
         if (page === "messages" && arg > 0) App.messaging.markRead(arg);
     }
 
-    // "Reduce motion" is kept with the other preferences when the settings
-    // store has a place for it (App.settings.reduceMotion); otherwise it
-    // lasts for this run only.
-    readonly property bool motionSettingStored: App.settings.reduceMotion !== undefined
-
     Component.onCompleted: {
         Theme.dark = App.settings.dark;
-        if (motionSettingStored)
-            Theme.reduceMotion = App.settings.reduceMotion;
+        Theme.reduceMotion = App.settings.reduceMotion;
         if (App.session.loggedIn) {
             signedInUserId = App.session.currentUserId;
             navigate("home");
@@ -149,13 +143,11 @@ ApplicationWindow {
     Connections {
         target: Theme
         function onReduceMotionChanged() {
-            if (root.motionSettingStored && App.settings.reduceMotion !== Theme.reduceMotion)
-                App.settings.reduceMotion = Theme.reduceMotion;
+            App.settings.reduceMotion = Theme.reduceMotion;
         }
     }
     Connections {
         target: App.settings
-        ignoreUnknownSignals: true
         function onReduceMotionChanged() {
             Theme.reduceMotion = App.settings.reduceMotion;
         }

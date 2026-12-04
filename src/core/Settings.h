@@ -7,7 +7,7 @@
 namespace mw {
 
 // Thin wrapper over QSettings, exposed to QML via AppContext.settings. Stores
-// the theme and the minimum age for new worker accounts (this device), and
+// the theme, Reduce motion and the minimum age for new worker accounts (this device), and
 // the signed-in worker's hidden categories (per account: see setAccount).
 class Settings : public QObject
 {
@@ -16,6 +16,7 @@ class Settings : public QObject
     QML_NAMED_ELEMENT(MwSettings)
 
     Q_PROPERTY(bool    dark              READ dark              WRITE setDark              NOTIFY darkChanged)
+    Q_PROPERTY(bool    reduceMotion      READ reduceMotion      WRITE setReduceMotion      NOTIFY reduceMotionChanged)
     Q_PROPERTY(int     minAgeAllowed     READ minAgeAllowed     WRITE setMinAgeAllowed     NOTIFY minAgeAllowedChanged)
     Q_PROPERTY(QStringList prohibitedCategories
                                          READ prohibitedCategories
@@ -35,6 +36,9 @@ public:
     bool dark() const;
     void setDark(bool v);
 
+    bool reduceMotion() const;
+    void setReduceMotion(bool v);
+
     int minAgeAllowed() const;
     void setMinAgeAllowed(int v);
 
@@ -52,6 +56,7 @@ public:
 
 signals:
     void darkChanged();
+    void reduceMotionChanged();
     void minAgeAllowedChanged();
     void prohibitedCategoriesChanged();
     void lastEmailChanged();

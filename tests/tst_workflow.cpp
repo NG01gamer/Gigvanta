@@ -824,6 +824,8 @@ private slots:
         QSettings raw;
         raw.setValue(QStringLiteral("online/userId"), QStringLiteral("kept"));
         app->settings()->setDark(false);
+        app->settings()->setReduceMotion(true);
+        QVERIFY(QSettings().value(QStringLiteral("ui/reduceMotion")).toBool());
         app->settings()->setMinAgeAllowed(18);
         app->settings()->setProhibitedCategories({ "Tutoring" });
         app->safety()->setPrivateProfile(true);
@@ -832,6 +834,7 @@ private slots:
         app->resetPreferences();
         QVERIFY(dark.count() >= 1);
         QVERIFY(app->settings()->dark());
+        QVERIFY(!app->settings()->reduceMotion());
         QCOMPARE(app->settings()->minAgeAllowed(), 15);
         QVERIFY(app->settings()->prohibitedCategories().isEmpty());
         // The Settings page promises workers their profile is no longer private.
