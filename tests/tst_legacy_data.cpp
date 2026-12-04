@@ -240,6 +240,56 @@ private slots:
         QCOMPARE(oldS.value("ui/dark").toBool(), false);   // old store unchanged
     }
 
+    void fillsMissingSettingsAfterADelayedCopy()
+    {
+        QTemporaryDir tmp;
+        QSettings oldS(tmp.filePath("MicroWork.conf"), QSettings::IniFormat);
+        oldS.setValue("ui/dark", false);
+        oldS.setValue("safety/minAge", 17);
+        oldS.setValue("online/userId", "old-user");
+        oldS.setValue("online/refreshToken", "old-token");
+        oldS.sync();
+
+        // Gigvanta ran meanwhile: a theme choice of its own, no session.
+        QSettings newS(tmp.filePath("Gigvanta.conf"), QSettings::IniFormat);
+        newS.setValue("ui/dark", true);
+        QCOMPARE(migrateSettings(oldS, newS), 0);   // not empty: nothing
+        QCOMPARE(migrateSettings(oldS, newS, SettingsMode::FillMissing), 3);
+        QCOMPARE(newS.value("ui/dark").toBool(), true);        // its own choice wins
+        QCOMPARE(newS.value("safety/minAge").toInt(), 17);
+        QCOMPARE(newS.value("online/userId").toString(), QStringLiteral("old-user"));
+
+        // A session of its own is never mixed with MicroWork's.
+        QSettings other(tmp.filePath("Other.conf"), QSettings::IniFormat);
+        other.setValue("online/userId", "new-user");
+        QCOMPARE(migrateSettings(oldS, other, SettingsMode::FillMissing), 2);
+        QCOMPARE(other.value("online/userId").toString(), QStringLiteral("new-user"));
+        QVERIFY(!other.contains("online/refreshToken"));
+    }
+
+    void handsTheSessionOverOnce()
+    {
+        QTemporaryDir tmp;
+        QSettings oldS(tmp.filePath("MicroWork.conf"), QSettings::IniFormat);
+        oldS.setValue("online/userId", "u1");
+        oldS.setValue("online/refreshToken", "token-1");
+        QSettings newS(tmp.filePath("Gigvanta.conf"), QSettings::IniFormat);
+
+        QVERIFY(!handOverSession(oldS, newS));              // Gigvanta doesn't hold it
+        newS.setValue("online/refreshToken", "token-2");
+        QVERIFY(!handOverSession(oldS, newS));              // a different session
+        QCOMPARE(oldS.value("online/refreshToken").toString(), QStringLiteral("token-1"));
+
+        QCOMPARE(migrateSettings(oldS, newS, SettingsMode::IntoEmptyStore), 0);
+        newS.clear();
+        QCOMPARE(migrateSettings(oldS, newS), 2);
+        QVERIFY(handOverSession(oldS, newS));
+        QVERIFY(!oldS.contains("online/refreshToken"));
+        QCOMPARE(oldS.value("online/userId").toString(), QStringLiteral("u1"));   // the rest stays
+        QCOMPARE(newS.value("online/refreshToken").toString(), QStringLiteral("token-1"));
+        QVERIFY(!handOverSession(oldS, newS));              // idempotent
+    }
+
     void renamesTheDemoDatabase()
     {
         QTemporaryDir tmp;
@@ -296,6 +346,19 @@ private slots:
             QSettings old(QSettings::NativeFormat, QSettings::UserScope, "MicroWork", "MicroWork");
             old.setValue("ui/dark", false);
             old.setValue("online/userId", "6f1c");
+            old.setValue("online/refreshToken", "rt-1");
+        }
+
+        // MicroWork is running: neither the data nor the settings move yet.
+        {
+            QFile::remove(oldDir + "/microwork.lock");
+            QLockFile running(oldDir + "/microwork.lock");
+            QVERIFY(running.tryLock(0));
+            migrateFromMicroWork();
+            QSettings now;
+            QVERIFY(!now.contains("online/refreshToken"));
+            QVERIFY(!QFileInfo::exists(newDir + "/gigvanta.db"));
+            now.setValue("ui/reduceMotion", true);   // Gigvanta used meanwhile
         }
 
         migrateFromMicroWork();
@@ -307,6 +370,13 @@ private slots:
         QSettings now;
         QCOMPARE(now.value("ui/dark").toBool(), false);
         QCOMPARE(now.value("online/userId").toString(), QStringLiteral("6f1c"));
+        QCOMPARE(now.value("online/refreshToken").toString(), QStringLiteral("rt-1"));
+        QCOMPARE(now.value("ui/reduceMotion").toBool(), true);
+        {
+            QSettings old(QSettings::NativeFormat, QSettings::UserScope, "MicroWork", "MicroWork");
+            QVERIFY(!old.contains("online/refreshToken"));   // handed over, not shared
+            QCOMPARE(old.value("ui/dark").toBool(), false);
+        }
 
         // Second start: nothing changes.
         const auto first = snapshot(newDir);

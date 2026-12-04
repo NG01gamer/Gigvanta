@@ -1,5 +1,7 @@
 #include "core/LegacyData.h"
 
+#include <algorithm>
+
 #include "database/Database.h"
 
 #include <QCoreApplication>
@@ -184,15 +186,34 @@ Outcome migrateDataDir(const QString& oldDir, const QString& newDir, QString* er
     return Outcome::Migrated;
 }
 
-int migrateSettings(QSettings& from, QSettings& to)
+int migrateSettings(QSettings& from, QSettings& to, SettingsMode mode)
 {
     from.setFallbacksEnabled(false);
     to.setFallbacksEnabled(false);
-    if (!to.allKeys().isEmpty()) return 0;
-    const QStringList keys = from.allKeys();
-    for (const QString& key : keys) to.setValue(key, from.value(key));
+    const QStringList existing = to.allKeys();
+    if (mode == SettingsMode::IntoEmptyStore && !existing.isEmpty()) return 0;
+    const QString online = QStringLiteral("online/");
+    const bool hasSession = std::any_of(existing.cbegin(), existing.cend(),
+                                        [&](const QString& k) { return k.startsWith(online); });
+    int copied = 0;
+    for (const QString& key : from.allKeys()) {
+        if (existing.contains(key)) continue;
+        if (hasSession && key.startsWith(online)) continue;
+        to.setValue(key, from.value(key));
+        ++copied;
+    }
     to.sync();
-    return keys.size();
+    return copied;
+}
+
+bool handOverSession(QSettings& from, QSettings& to)
+{
+    const QString key = QStringLiteral("online/refreshToken");
+    const QString token = from.value(key).toString();
+    if (token.isEmpty() || to.value(key).toString() != token) return false;
+    from.remove(key);
+    from.sync();
+    return from.status() == QSettings::NoError;
 }
 
 bool adoptLegacyDatabaseName(const QString& dir)
@@ -241,7 +262,8 @@ void migrateFromMicroWork()
     const QString oldDir = legacyDataDir();
 
     QString error;
-    switch (migrateDataDir(oldDir, newDir, &error)) {
+    const Outcome outcome = migrateDataDir(oldDir, newDir, &error);
+    switch (outcome) {
     case Outcome::Migrated:
         qInfo("Gigvanta: copied your MicroWork data from %s", qUtf8Printable(QDir::toNativeSeparators(oldDir)));
         break;
@@ -257,16 +279,27 @@ void migrateFromMicroWork()
         break;
     }
 
-    // Preferences and the online session. macOS names the store after the
-    // organisation's domain, other systems after the organisation.
+    // Preferences and the online session wait with the data: copied now
+    // they would share a live session with a running MicroWork and point at
+    // an online database that isn't here yet.
+    if (outcome != Outcome::LegacyInUse && outcome != Outcome::Failed) {
+        // macOS names the store after the organisation's domain, other
+        // systems after the organisation.
 #if defined(Q_OS_DARWIN)
-    QSettings oldSettings(QString::fromLatin1(kLegacyDomain), QString::fromLatin1(kLegacyName));
+        QSettings oldSettings(QString::fromLatin1(kLegacyDomain), QString::fromLatin1(kLegacyName));
 #else
-    QSettings oldSettings(QString::fromLatin1(kLegacyName), QString::fromLatin1(kLegacyName));
+        QSettings oldSettings(QString::fromLatin1(kLegacyName), QString::fromLatin1(kLegacyName));
 #endif
-    QSettings newSettings;
-    if (const int n = migrateSettings(oldSettings, newSettings))
-        qInfo("Gigvanta: copied %d MicroWork setting(s)", n);
+        QSettings newSettings;
+        // After a copy that had to wait, Gigvanta may have saved settings of
+        // its own meanwhile: keep those and fill in the rest.
+        const SettingsMode mode = outcome == Outcome::Migrated ? SettingsMode::FillMissing
+                                                               : SettingsMode::IntoEmptyStore;
+        if (const int n = migrateSettings(oldSettings, newSettings, mode))
+            qInfo("Gigvanta: copied %d MicroWork setting(s)", n);
+        if (handOverSession(oldSettings, newSettings))
+            qInfo("Gigvanta: took over MicroWork's online session");
+    }
 
     adoptLegacyDatabaseName(newDir);
 }

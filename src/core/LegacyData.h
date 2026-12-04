@@ -23,14 +23,23 @@ class QSettings;
 //   1. copies the old data folder to the new one when the new one has no
 //      database yet and the old one has; every file is checked (size and
 //      SHA-256) before the copy is put in place, in one rename;
-//   2. copies the old settings when the new store is empty;
-//   3. renames microwork.db to gigvanta.db in the new folder.
+//   2. copies the old settings when the new store is empty, or, right after
+//      a data copy that had to wait (MicroWork was running, or a copy
+//      failed), the keys Gigvanta hasn't set meanwhile; settings wait with
+//      the data, so the online session never points at a database that
+//      hasn't been copied yet;
+//   3. hands the online session over: once Gigvanta holds MicroWork's
+//      refresh token, it is removed from MicroWork's store, so the two apps
+//      never both rotate one token (the server would then sign out both);
+//   4. renames microwork.db to gigvanta.db in the new folder.
 // The old folder and settings are never deleted or changed, except for a
 // note (kMarkerFile) left in the old folder after a successful copy so it is
-// not copied again (and a stale microwork.lock of a crashed MicroWork, which
-// the check for a running MicroWork clears as MicroWork itself would). A failure leaves the old folder as it was and marks the
-// new one (kPendingFile) so the next start tries again; databases Gigvanta
-// created in between are then renamed aside, never deleted.
+// not copied again, the handed-over refresh token, and a stale
+// microwork.lock of a crashed MicroWork (which the check for a running
+// MicroWork clears as MicroWork itself would). A failure leaves the old
+// folder as it was and marks the new one (kPendingFile) so the next start
+// tries again; databases Gigvanta created in between are then renamed
+// aside, never deleted.
 namespace mw::legacy {
 
 inline constexpr const char* kLegacyName = "MicroWork";
@@ -63,9 +72,19 @@ bool hasData(const QString& dir);
 Outcome migrateDataDir(const QString& oldDir, const QString& newDir,
                        QString* error = nullptr, const Options& options = {});
 
-// Copies every key from `from` into `to` when `to` has none. Returns the
-// number of keys copied.
-int migrateSettings(QSettings& from, QSettings& to);
+enum class SettingsMode {
+    IntoEmptyStore,   // copy everything, but only when `to` has no keys
+    FillMissing,      // copy the keys `to` lacks; the online/ group only
+                      // when `to` has no online/ key (a session is one unit)
+};
+
+// Copies keys from `from` into `to` as `mode` says. Returns the number of
+// keys copied.
+int migrateSettings(QSettings& from, QSettings& to, SettingsMode mode = SettingsMode::IntoEmptyStore);
+
+// When `to` holds the same online/refreshToken as `from`, removes it from
+// `from` (MicroWork's store). Returns true when it removed one.
+bool handOverSession(QSettings& from, QSettings& to);
 
 // In dir: renames microwork.db (and its -wal, -shm and -journal files) to
 // gigvanta.db when there is no gigvanta.db yet. Returns true when dir then

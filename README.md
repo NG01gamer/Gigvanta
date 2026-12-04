@@ -324,8 +324,10 @@ installs of MicroWork 1.0.0 update themselves:
   or `~/.local/share/MicroWork/MicroWork`: the demo database and each online
   account's `online-<id>.db`) to its own (`…/Gigvanta/Gigvanta`), checking every
   file, and copies MicroWork's settings and online sign-in. It does this only
-  while Gigvanta has no data of its own, never while MicroWork is running, and
-  only once. The MicroWork folder is left in place as a backup, with a note
+  while Gigvanta has no data of its own, never while MicroWork is running (the
+  settings wait with the data), and only once. The online sign-in is then
+  removed from MicroWork's settings, so the two apps never share one session
+  (a MicroWork copy left installed asks you to sign in again). The MicroWork folder is left in place as a backup, with a note
   (`COPIED-TO-GIGVANTA.txt`) saying where the data went. If the copy fails,
   the old data is untouched and the next start tries again. The database
   format is unchanged; `microwork.db` becomes `gigvanta.db`.
