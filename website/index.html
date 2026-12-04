@@ -201,8 +201,10 @@ section { scroll-margin-top: 68px; }
 .job-row:hover { background: var(--surface-alt); }
 .job-row:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .job-row b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.job-row .rate { font: 600 1.25rem/1.2 var(--font-display); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; }
-.job-row .meta { grid-column: 1 / -1; color: var(--muted); font-size: 0.875rem; }
+.job-row .rate { grid-column: 2; grid-row: 1 / span 2; align-self: center; text-align: right; font: 600 1.25rem/1.2 var(--font-display); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; }
+.job-row .rate small, .pay-figure small { font: 500 0.75rem var(--font-body); color: var(--muted); letter-spacing: 0; }
+.job-row .rate small { display: block; }
+.job-row .meta { grid-column: 1; color: var(--muted); font-size: 0.875rem; }
 .tag { display: inline-block; font: 500 12px/16px var(--font-body); padding: 0 5px; border: 1px solid var(--line-strong);
   border-radius: 2px; color: var(--muted); margin-left: 8px; vertical-align: 2px; }
 .post { padding: 14px 0 15px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
@@ -321,7 +323,10 @@ footer a:hover { color: var(--fg); }
 .detail-card h1 .tag-demo { margin-left: 12px; vertical-align: 8px; }
 .eyebrow { color: var(--muted); font-size: 0.9375rem; font-weight: 500; }
 .facts-row { display: flex; flex-wrap: wrap; gap: 6px 24px; color: var(--muted); }
-.facts-row b { color: var(--fg); font-weight: 600; }
+.facts-row b { color: var(--fg); font-weight: 500; }
+.facts-row .k { color: var(--muted); }
+.pay-figure { font: 700 1.75rem/1.1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.pay-figure small { font-size: 0.875rem; margin-left: 4px; }
 .detail-card > .facts-row + .facts-row { padding-block: 12px; border-block: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .detail-card .body { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 68ch; }
 .skills { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -716,9 +721,11 @@ footer a:hover { color: var(--fg); }
     if (text !== undefined && text !== null) e.textContent = String(text);
     return e;
   }
-  function pay(job) {
-    var n = new Intl.NumberFormat('cs-CZ').format(Number(job.payment));
-    return n + ' Kč' + (job.payment_type === 'hourly' ? '/h' : '');
+  // Pay as the app sets it (PayFigure): the figure, then its unit, "Kč/h" or "Kč fixed".
+  function payFigure(job, cls) {
+    var e = el('span', cls, new Intl.NumberFormat('cs-CZ').format(Number(job.payment)) + ' ');
+    e.appendChild(el('small', null, job.payment_type === 'hourly' ? 'Kč/h' : 'Kč fixed'));
+    return e;
   }
   // Where a job happens, by the app's rule (Labels.placeParts): the district
   // always shows when there is one, and "remote" only adds that the work can
@@ -755,7 +762,7 @@ footer a:hover { color: var(--fg); }
     if (isDemo(job)) title.appendChild(demoTag());
     if (job.min_age > 15) title.appendChild(el('span', 'tag', job.min_age + '+'));
     a.appendChild(title);
-    a.appendChild(el('span', 'rate', pay(job)));
+    a.appendChild(payFigure(job, 'rate'));
     a.appendChild(el('span', 'meta', [job.employer_name, job.category, place(job), when(job.created_at)].join(' · ')));
     return a;
   }
@@ -885,6 +892,7 @@ footer a:hover { color: var(--fg); }
       var eyebrow = el('p', 'eyebrow', job.category + (isDemo(job) ? ' · Demonstration listing' : ''));
       card.appendChild(eyebrow);
       card.appendChild(el('h1', null, job.title));
+      var figure = el('p', 'pay-figure'); figure.appendChild(payFigure(job)); card.appendChild(figure);
       var facts = el('div', 'facts-row');
       var by = el('span'); by.appendChild(document.createTextNode('Posted by '));
       var emp = el('a', null, job.employer_name); emp.href = '#profile-' + job.employer_id; by.appendChild(emp);
@@ -893,8 +901,8 @@ footer a:hover { color: var(--fg); }
       facts.appendChild(el('span', null, when(job.created_at)));
       card.appendChild(facts);
       var key = el('div', 'facts-row');
-      [['Pay', pay(job)], ['Where', place(job, true)], ['Duration', job.duration], ['Age', job.min_age + '+']]
-        .forEach(function (f) { var s = el('span'); s.appendChild(el('b', null, f[0] + ': ')); s.appendChild(document.createTextNode(f[1])); key.appendChild(s); });
+      [['Where', place(job, true)], ['Duration', job.duration], ['Age', job.min_age + '+']]
+        .forEach(function (f) { var s = el('span'); s.appendChild(el('span', 'k', f[0] + ': ')); s.appendChild(el('b', null, f[1])); key.appendChild(s); });
       card.appendChild(key);
       card.appendChild(el('p', 'body', job.description));
       var skills = String(job.skills || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
