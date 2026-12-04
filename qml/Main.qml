@@ -172,6 +172,7 @@ ApplicationWindow {
                 root.signedInUserId = App.session.currentUserId;
                 authLoader.active = false;
                 root.navigate("home");
+                clickShield.start();
             }
         }
     }
@@ -357,6 +358,23 @@ ApplicationWindow {
         function onUnreadCountChanged() {
             sidebar.unreadMessageCount = App.messaging.unreadCount;
         }
+    }
+
+    // Signing in swaps the whole window for Home in one click, so the second
+    // click of a double-click on "Sign in" or "Create account" landed on
+    // whatever Home has under the pointer (a category row, which opened Find
+    // work filtered to it). For a double-click's length after the swap,
+    // clicks are swallowed.
+    MouseArea {
+        id: clickShield
+        objectName: "clickShield"
+        anchors.fill: parent
+        z: 999
+        enabled: shieldTimer.running
+        visible: enabled
+        acceptedButtons: Qt.AllButtons
+        function start() { shieldTimer.restart(); }
+        Timer { id: shieldTimer; interval: Math.max(400, Qt.styleHints.mouseDoubleClickInterval) }
     }
 
     // ---------- Toast layer ----------

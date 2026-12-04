@@ -700,6 +700,7 @@ Item {
                             model: App.categories
                             delegate: Item {
                                 id: catRow
+                                objectName: "homeCategoryRow"
                                 required property string name
                                 required property int index
                                 readonly property int jobs: root.categoryCounts[name] || 0

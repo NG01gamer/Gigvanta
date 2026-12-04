@@ -237,6 +237,22 @@ void runSmokeTest(QObject* root)
         qobject_cast<QQuickWindow*>(root)->resize(1440, 900);   // two columns, as reported
         auth->registerUser(QStringLiteral("Smoke Worker"), QStringLiteral("smoke.worker@example.com"),
                            QStringLiteral("smoke-password-1"), QStringLiteral("worker"), 2008);
+        // Regression: the second click of a double-click on "Create account"
+        // landed on Home, which had just replaced the form, and opened Find
+        // work filtered to the category under the pointer.
+        // The second click comes once Home has faded in.
+        QTimer::singleShot(250, root, [root] {
+            const auto rows = smokeItems(root, "homeCategoryRow");
+            if (rows.isEmpty()) smokeFail("Home: no category rows right after signing up");
+            else smokeClick(root, rows.constFirst());
+        });
+    });
+    steps->push_back([root] {
+        auto* jobs = mw::AppContext::instance()->allJobs();
+        if (root->property("currentTarget").toString() != QLatin1String("home")
+            || !jobs->property("category").toString().isEmpty())
+            smokeFail("Register: a second click right after signing up went through to Home");
+        jobs->setProperty("category", QString());
     });
     // It only showed after Home had settled and Profile had finished
     // opening, so wait as a person would.
@@ -265,8 +281,8 @@ void runSmokeTest(QObject* root)
 
     // Regression: a new employer's first published job landed on My jobs
     // with the group's chevron drawn over the "O" of "Open".
-    steps->push_back([root, auth] {
-        auth->logout();
+    steps->push_back([auth] { auth->logout(); });
+    steps->push_back([auth] {
         auth->registerUser(QStringLiteral("Smoke Bakery"), QStringLiteral("smoke.bakery@example.com"),
                            QStringLiteral("smoke-password-1"), QStringLiteral("employer"));
     });
