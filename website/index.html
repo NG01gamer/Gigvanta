@@ -856,16 +856,34 @@ footer a:hover { color: var(--fg); }
     });
     return b;
   }
+  // microwork:// links only open where the installed app registered them: the
+  // Windows installer or the macOS app. Phones, tablets and other computers
+  // get the way to install MicroWork instead of a button that does nothing.
+  var ua = navigator.userAgent || '', platform = navigator.platform || '';
+  var isTouchDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1);
+  var canOpenApp = !isTouchDevice && (isMac || /Win/i.test(platform) || /Windows/i.test(ua));
   function appButtons(kind, id) {
+    var out = document.createDocumentFragment();
     var row = el('div', 'actions');
-    var open = el('a', 'btn btn-primary', 'Open in MicroWork');
-    open.href = 'microwork://' + kind + '/' + id;
-    row.appendChild(open);
-    var get = el('a', 'btn', 'Download MicroWork');
-    get.href = hrefFor('primary') || '#install';
-    row.appendChild(get);
+    if (canOpenApp) {
+      var open = el('a', 'btn btn-primary', 'Open in MicroWork');
+      open.href = 'microwork://' + kind + '/' + id;
+      row.appendChild(open);
+      var get = el('a', 'btn', 'Download MicroWork');
+      get.href = hrefFor('primary') || '#install';
+      row.appendChild(get);
+    } else {
+      var how = el('a', 'btn btn-primary', 'Get MicroWork for your computer');
+      how.href = '#install';
+      row.appendChild(how);
+    }
     row.appendChild(copyButton('Copy link'));
-    return row;
+    out.appendChild(row);
+    out.appendChild(el('p', 'hint', canOpenApp
+      ? (isMac ? 'Open in MicroWork works once the app is installed on this Mac.'
+               : 'Open in MicroWork works once the app is installed with the Windows installer (not the portable ZIP).')
+      : 'MicroWork runs on Windows and Mac computers. Open this link on one with MicroWork installed to see it in the app.'));
+    return out;
   }
   function notFound(what, gen, failed) {
     if (gen !== routeGen) return;
