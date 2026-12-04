@@ -21,6 +21,37 @@ ApplicationWindow {
         toast.show(message, kind);
     }
 
+    // Qt Quick doesn't scroll a Flickable/ScrollView to the item that takes
+    // keyboard focus, so tabbing past the fold left the focused control out
+    // of sight. Every Flickable around the focused item scrolls just enough
+    // to show it (an item taller than the view only needs to overlap it, so
+    // a long text area isn't pulled back to its top).
+    onActiveFocusItemChanged: ensureFocusVisible(activeFocusItem)
+    function ensureFocusVisible(item) {
+        if (!item || !item.visible) return;
+        const margin = Theme.spacingLG;
+        for (let p = item.parent; p; p = p.parent) {
+            const isFlickable = p.contentY !== undefined && p.contentItem !== undefined
+                                && p.flickableDirection !== undefined;
+            if (!isFlickable || !p.contentItem) continue;
+            if (p.contentHeight <= p.height) continue;
+            const r = item.mapToItem(p.contentItem, 0, 0, item.width, item.height);
+            const top = p.contentY, bottom = p.contentY + p.height;
+            let y = top;
+            if (r.height + margin * 2 > p.height) {
+                if (r.y + r.height < top || r.y > bottom) y = r.y - margin;   // no overlap at all
+            } else if (r.y < top) {
+                y = r.y - margin;
+            } else if (r.y + r.height > bottom) {
+                y = r.y + r.height + margin - p.height;
+            }
+            const minY = p.originY !== undefined ? p.originY - p.topMargin : 0;
+            const maxY = minY + Math.max(0, p.contentHeight + p.topMargin + p.bottomMargin - p.height);
+            y = Math.max(minY, Math.min(maxY, y));
+            if (Math.abs(y - top) > 0.5) p.contentY = y;
+        }
+    }
+
     // Targets are "page" or "page:id" (e.g. "jobDetail:12", "messages:3").
     property string currentTarget: "home"
     property string previousTarget: "home"

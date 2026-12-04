@@ -22,6 +22,7 @@
 #include "database/Database.h"
 #include "services/ApplicationsService.h"
 
+#include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSqlQuery>
@@ -145,6 +146,39 @@ void runSmokeTest(QObject* root)
             if (!card->property("_applied").toBool()) smokeFail("Find work: the card still offers Apply after applying");
         }
         if (!seen) smokeFail("Find work: the applied job's card is gone");
+    });
+
+    // Regression: keyboard focus moving below the fold didn't scroll the page,
+    // so the focused control was out of sight.
+    auto scrolled = std::make_shared<QPointer<QQuickItem>>();
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home"))); });
+    steps->push_back([root, scrolled] {
+        auto* home = qobject_cast<QQuickItem*>(smokeFind(root, "homePage"));
+        if (!home) { smokeFail("Home: page not found"); return; }
+        QQuickItem* flick = nullptr;
+        std::function<void(QQuickItem*)> findFlick = [&](QQuickItem* it) {
+            if (flick) return;
+            if (it->inherits("QQuickFlickable") && it->property("contentHeight").toReal() > it->height() + 200)
+                flick = it;
+            for (QQuickItem* c : it->childItems()) findFlick(c);
+        };
+        findFlick(home);
+        if (!flick) { smokeFail("Home: no scrolling area"); return; }
+        QQuickItem* target = nullptr;
+        std::function<void(QQuickItem*)> findTarget = [&](QQuickItem* it) {
+            if (target || !it->isVisible()) return;
+            if (it->activeFocusOnTab() && it->mapToItem(flick, QPointF(0, 0)).y() > flick->height() + 50)
+                target = it;
+            for (QQuickItem* c : it->childItems()) findTarget(c);
+        };
+        findTarget(flick);
+        if (!target) { smokeFail("Home: no control below the fold"); return; }
+        *scrolled = flick;
+        target->forceActiveFocus(Qt::TabFocusReason);
+    });
+    steps->push_back([scrolled] {
+        if (*scrolled && (*scrolled)->property("contentY").toReal() <= 0)
+            smokeFail("Home: the page did not scroll to the focused control");
     });
 
     steps->push_back([auth] { auth->logout(); });
