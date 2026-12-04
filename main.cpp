@@ -181,6 +181,18 @@ void runSmokeTest(QObject* root)
             smokeFail("Home: the page did not scroll to the focused control");
     });
 
+    // Regression: "New review" opened the job page, which shows the
+    // employer's reputation, not the review the worker received.
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("notifications"))); });
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "notificationsPage");
+        QVariant target;
+        if (!page || !QMetaObject::invokeMethod(page, "targetFor", Q_RETURN_ARG(QVariant, target),
+                                                Q_ARG(QVariant, QStringLiteral("review")), Q_ARG(QVariant, 1))
+            || target.toString() != QLatin1String("profile"))
+            smokeFail("Notifications: a review notification doesn't open the profile");
+    });
+
     steps->push_back([auth] { auth->logout(); });
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("employer1")); });
     for (const QString& page : employerPages)

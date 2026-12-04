@@ -7,6 +7,7 @@ import MicroWork
 // first. Opening one marks it read and goes to what it is about.
 Item {
     id: root
+    objectName: "notificationsPage"
 
     signal navigate(string page)
 
@@ -27,8 +28,12 @@ Item {
         case "application_withdrawn":
         case "new_application":
         case "job":
-        case "review":
             return linkId > 0 ? "jobDetail:" + linkId : "";
+        case "review":
+            // A review is always about the person notified; their received
+            // reviews are listed on their own profile (the job page only
+            // shows the employer's reputation).
+            return "profile";
         case "job_removed":
             return "applications";
         case "message":
