@@ -41,9 +41,25 @@ Item {
 
     // The conversations model is shared: start each visit unfiltered. The
     // open conversation is listed even before its first message.
-    Component.onCompleted: { App.conversations.searchTerm = ""; App.conversations.openId = root.activeConvId; }
+    Component.onCompleted: {
+        App.conversations.searchTerm = "";
+        App.conversations.openId = root.activeConvId;
+        Qt.callLater(root.focusComposer);
+    }
     Component.onDestruction: { App.conversations.searchTerm = ""; App.conversations.openId = 0; }
-    onActiveConvIdChanged: { Theme.openEntrance(); App.conversations.openId = root.activeConvId; }
+    onActiveConvIdChanged: {
+        Theme.openEntrance();
+        App.conversations.openId = root.activeConvId;
+        Qt.callLater(root.focusComposer);
+    }
+
+    // Opening a conversation (from the inbox, a Message button or a
+    // notification) puts the cursor in the message box, so typing goes
+    // straight into it instead of nowhere.
+    function focusComposer() {
+        if (root.activeConvId > 0 && root.activeConv && composer.visible)
+            input.field.forceActiveFocus(Qt.OtherFocusReason);
+    }
 
     // The newest message id shown in the open conversation (see the thread
     // delegate's entrance).
@@ -121,18 +137,36 @@ Item {
                 Divider { Layout.fillWidth: true }
 
                 Text {
+                    id: inboxEmpty
+                    objectName: "inboxEmptyText"
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
                     Layout.margins: Theme.spacingXL
                     visible: App.conversations.count === 0
+                    // Conversations with people you blocked are hidden, so
+                    // after blocking your only contact the inbox is empty
+                    // but "No conversations yet" would be untrue.
+                    readonly property bool _hiddenByBlock: convSearch.text.trim().length === 0
+                                                           && App.safety.blockedUsers.length > 0
                     text: convSearch.text.trim().length > 0
                           ? "No conversations match “" + convSearch.text.trim() + "”."
+                          : _hiddenByBlock
+                          ? "No conversations to show. Conversations with people you've blocked are hidden until you unblock them."
                           : "No conversations yet. When you message someone about a job, it shows up here."
                     wrapMode: Text.Wrap
                     lineHeight: Theme.lineHeightBody
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSM
                     color: Theme.textMuted
+                }
+                TextButton {
+                    Layout.leftMargin: Theme.spacingXL
+                    Layout.topMargin: -Theme.spacingSM
+                    visible: App.conversations.count === 0 && inboxEmpty._hiddenByBlock
+                    text: "Blocked users in Settings"
+                    trailingIcon: "arrow-right"
+                    fontSize: Theme.fontSM
+                    onClicked: root.navigate("settings")
                 }
 
                 ListView {
@@ -536,6 +570,7 @@ Item {
 
                         MwTextField {
                             id: input
+                            objectName: "composerInput"
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             implicitWidth: 0

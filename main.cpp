@@ -248,6 +248,21 @@ void runSmokeTest(QObject* root)
     for (int i = 0; i < 2; ++i) steps->push_back([] {});
     steps->push_back([root] { smokeCheckLayouts(root, QStringLiteral("new worker's profile")); });
 
+    // Regression: with every conversation hidden by a block, the inbox said
+    // "No conversations yet", as if there had never been one.
+    auto blockedId = std::make_shared<int>(0);
+    steps->push_back([root, blockedId] {
+        *blockedId = smokeScalar(QStringLiteral("SELECT id FROM users WHERE email = 'employer2@demo.cz'"));
+        mw::AppContext::instance()->safety()->block(*blockedId);
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("messages")));
+    });
+    steps->push_back([root, blockedId] {
+        QObject* empty = smokeFind(root, "inboxEmptyText");
+        if (!empty || !empty->property("text").toString().contains(QLatin1String("blocked")))
+            smokeFail("Messages: an inbox emptied by a block doesn't say conversations are hidden");
+        mw::AppContext::instance()->safety()->unblock(*blockedId);
+    });
+
     // Regression: a new employer's first published job landed on My jobs
     // with the group's chevron drawn over the "O" of "Open".
     steps->push_back([root, auth] {
@@ -562,8 +577,13 @@ void runSmokeTest(QObject* root)
         if (rows.isEmpty()) { smokeFail("Messages: no conversation rows"); return; }
         QMetaObject::invokeMethod(rows.constFirst(), "clicked");
     });
-    // Regression: toasts sat on the start of the message box.
+    // Regression: toasts sat on the start of the message box; and opening a
+    // conversation left the message box unfocused, so typing was lost.
     steps->push_back([root] {
+        QObject* box = smokeFind(root, "composerInput");
+        auto* input = box ? box->property("field").value<QQuickItem*>() : nullptr;
+        if (!input || !input->hasActiveFocus())
+            smokeFail("Messages: opening a conversation didn't focus the message box");
         QObject* toast = smokeFind(root, "toast");
         auto* composer = qobject_cast<QQuickItem*>(smokeFind(root, "composer"));
         auto* stack = qobject_cast<QQuickItem*>(smokeFind(root, "toastStack"));
