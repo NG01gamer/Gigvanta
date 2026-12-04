@@ -40,6 +40,9 @@ std::atomic<int> g_smokeWarnings{0};
 void smokeMessageHandler(QtMsgType type, const QMessageLogContext&, const QString& msg)
 {
     if (msg.contains(QLatin1String("XDG_RUNTIME_DIR"))) return;
+    // The offscreen platform on Windows looks for Qt's own font folder, which
+    // Qt no longer ships; the app bundles and loads its fonts itself.
+    if (msg.contains(QLatin1String("QFontDatabase: Cannot find font directory"))) return;
     if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) {
         ++g_smokeWarnings;
         fprintf(stderr, "SMOKE WARNING: %s\n", qPrintable(msg));
