@@ -3,9 +3,11 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-// Sign-in: on the page background, a left column with the wordmark and one
-// the slogan and one plain sentence, the 400px form surface on the right, and
-// the demo accounts as a short list of text links under the form.
+// Sign-in, split in two on the page background. Left: the lockup with the
+// slogan, one large statement of what Gigvanta is, a short line under it and
+// the demo-data note at the foot, with the mark drawn large and faint behind.
+// Right: the form on a Card, then the demo accounts as hairline rows. Both
+// halves rise into place once (Theme motion tokens, so Reduce motion stops it).
 Item {
     id: root
     anchors.fill: parent
@@ -21,6 +23,16 @@ Item {
 
     // Named as the accounts are now (a demo user may have renamed themselves).
     readonly property var demoAccounts: App.auth.demoAccounts()
+
+    // Wide window: the display size; the 1024 minimum gets the hero size.
+    readonly property bool roomy: width >= 1280
+    readonly property int gutter: Theme.gutter(width)
+    // Short window (the 700 px minimum): tighter padding so the form fits.
+    readonly property bool compact: height < 820
+    // The form starts below the theme switch (24 + 30 px) and centres when
+    // there's room.
+    readonly property int formTop: Theme.spacing3XL + Theme.spacingSM
+    readonly property int statementSize: root.roomy ? Theme.fontDisplay : Theme.fontHero
 
     function isValid() {
         return emailInput.text.indexOf("@") >= 0 && passwordInput.text.length >= 4 && !App.online.working;
@@ -45,51 +57,112 @@ Item {
         function onSignInFailed(reason) { formError.text = reason; }
     }
 
-    Rectangle { anchors.fill: parent; color: Theme.background }
-
-    // Theme switch in the corner, so the choice can be made before signing in.
-    ThemeSwitch {
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.margins: Theme.spacingXL
-        z: 1
+    // Fades and rises its item into place once, `step` beats after the page
+    // opens. Every number comes from Theme, so Reduce motion makes it instant.
+    component Reveal: Item {
+        id: reveal
+        property int step: 0
+        default property alias content: holder.data
+        implicitWidth: holder.childrenRect.width
+        implicitHeight: holder.childrenRect.height
+        opacity: 0
+        Item {
+            id: holder
+            anchors.fill: parent
+            transform: Translate { id: lift; y: Theme.motionOffset * 2 }
+        }
+        SequentialAnimation {
+            running: true
+            PauseAnimation { duration: reveal.step * Theme.animFast / 2 }
+            ParallelAnimation {
+                NumberAnimation { target: reveal; property: "opacity"; to: 1; duration: Theme.animSlow; easing.type: Theme.easing }
+                NumberAnimation { target: lift; property: "y"; to: 0; duration: Theme.animSlow; easing.type: Theme.easing }
+            }
+        }
     }
 
-    Flickable {
-        id: flick
-        anchors.fill: parent
-        contentWidth: width
-        contentHeight: Math.max(height, layout.implicitHeight + Theme.spacing3XL * 2)
-        boundsBehavior: Flickable.StopAtBounds
+    Rectangle { anchors.fill: parent; color: Theme.background }
+
+    // ===== Left: the brand half =====
+    Item {
+        id: brand
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: Math.round(parent.width * 0.5)
         clip: true
 
-        RowLayout {
-            id: layout
-            width: Math.min(960, flick.width - Theme.spacing3XL * 2)
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.spacing4XL
+        // The mark, large and faint, leaning out of the lower right corner.
+        Logo {
+            tile: false
+            size: Math.round(Math.min(brand.width, brand.height) * 0.95)
+            color: Theme.dark ? Theme.surface : Theme.border
+            opacity: Theme.dark ? 0.55 : 0.8
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: -Math.round(size * 0.22)
+            anchors.bottomMargin: -Math.round(size * 0.18)
+            Accessible.ignored: true
+        }
 
-            // ----- Left: wordmark and one sentence -----
+        Reveal {
+            step: 0
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.margins: root.gutter
+            anchors.topMargin: Theme.spacingXXL
+            Wordmark { size: 28; showSlogan: true }
+        }
+
+        Reveal {
+            step: 1
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: root.gutter
+            anchors.rightMargin: root.gutter
+            anchors.bottomMargin: Theme.spacingXXL
+            height: statement.implicitHeight
+
             ColumnLayout {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignTop
-                Layout.topMargin: Theme.spacingXL
+                id: statement
+                width: Math.min(parent.width, 560)
                 spacing: 0
 
-                Wordmark { size: 30 }
+                // Section marker: a short lime bar and a quiet caps label.
+                RowLayout {
+                    spacing: Theme.spacingMD
+                    Rectangle {
+                        Layout.preferredWidth: 20
+                        Layout.preferredHeight: 2
+                        Layout.alignment: Qt.AlignVCenter
+                        color: Theme.indicator
+                    }
+                    Text {
+                        textFormat: Text.PlainText
+                        text: "PRAGUE · SHORT-TERM WORK"
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontXS
+                        font.family: Theme.headingFamily
+                        font.weight: Font.Bold
+                        font.letterSpacing: Theme.trackingCaps
+                    }
+                }
 
                 Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    Layout.topMargin: Theme.spacing3XL
-                    text: "Start small.\nGo further."
+                    Layout.topMargin: Theme.spacingXL
+                    text: "Small jobs that\nlead somewhere."
                     color: Theme.text
-                    font.pixelSize: Theme.fontDisplay
+                    font.pixelSize: root.statementSize
                     font.family: Theme.headingFamily
                     font.weight: Font.Bold
-                    font.letterSpacing: Theme.tracking(Theme.fontDisplay)
-                    lineHeight: 1.05
+                    font.letterSpacing: Theme.tracking(root.statementSize)
+                    // Space Grotesk carries tall built-in leading: set the line
+                    // pitch outright so the statement sits tight.
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: Math.round(root.statementSize * 1.06)
                     wrapMode: Text.WordWrap
                     Accessible.role: Accessible.Heading
                 }
@@ -97,8 +170,9 @@ Item {
                 Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
+                    Layout.maximumWidth: 440
                     Layout.topMargin: Theme.spacingXL
-                    text: "Small jobs in Prague for students and young people: tutoring, dog walking, help at events."
+                    text: "Tutoring, dog walking, help at events. Paid work for students and young people, posted by people nearby."
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontLG
                     font.family: Theme.fontFamily
@@ -106,30 +180,82 @@ Item {
                     wrapMode: Text.WordWrap
                 }
 
-                Text {
-                    textFormat: Text.PlainText
+                Divider {
                     Layout.fillWidth: true
-                    Layout.topMargin: Theme.spacingXL
-                    text: root.online ? "Demo accounts use sample data that stays on this computer."
-                                      : "All jobs, reviews and earnings shown are demonstration data. No real payments."
-                    color: Theme.textMuted
-                    font.pixelSize: Theme.fontSM
-                    font.family: Theme.fontFamily
-                    wrapMode: Text.WordWrap
+                    Layout.maximumWidth: 440
+                    Layout.topMargin: Theme.spacingXXL
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 440
+                    Layout.topMargin: Theme.spacingLG
+                    spacing: Theme.spacingMD
+                    DemoRibbon {
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 1
+                        accessibleName: "Demo data"
+                    }
+                    Text {
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        text: root.online ? "Demo accounts use sample data that stays on this computer."
+                                          : "All jobs, reviews and earnings shown are demonstration data. No real payments."
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSM
+                        font.family: Theme.fontFamily
+                        lineHeight: Theme.lineHeightBody
+                        wrapMode: Text.WordWrap
+                    }
                 }
             }
+        }
+    }
 
-            // ----- Right: form + demo accounts -----
+    // Hairline between the halves.
+    Rectangle {
+        x: brand.width
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: Theme.hairline
+        color: Theme.border
+    }
+
+    // ===== Right: the form =====
+    Flickable {
+        id: flick
+        anchors.left: brand.right
+        anchors.leftMargin: Theme.hairline
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        contentWidth: width
+        contentHeight: Math.max(height, formReveal.y + formReveal.height + Theme.spacingXL)
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        // Shown whenever the form runs past the window, so a cut-off form
+        // reads as scrollable.
+        ScrollBar.vertical: ScrollBar {
+            policy: flick.contentHeight > flick.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        }
+
+        Reveal {
+            id: formReveal
+            step: 2
+            width: formColumn.width
+            height: formColumn.implicitHeight
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: Math.max(root.formTop, Math.round((flick.height - height) / 2))
+
             ColumnLayout {
-                Layout.preferredWidth: 400
-                Layout.maximumWidth: 400
-                Layout.minimumWidth: 360
-                Layout.alignment: Qt.AlignTop
-                spacing: Theme.spacingXL
+                id: formColumn
+                width: Math.min(400, flick.width - root.gutter * 2)
+                spacing: root.compact ? Theme.spacingLG + Theme.spacingXS : Theme.spacingXXL
 
                 Card {
                     id: card
                     Layout.fillWidth: true
+                    padding: root.compact ? 28 : Theme.spacingXXL - 8
 
                     ColumnLayout {
                         id: col
@@ -138,15 +264,16 @@ Item {
 
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: Theme.spacingXS
+                            Layout.bottomMargin: root.compact ? 0 : Theme.spacingSM
+                            spacing: Theme.spacingSM
                             Text {
                                 textFormat: Text.PlainText
                                 text: "Sign in"
                                 color: Theme.text
-                                font.pixelSize: Theme.fontXL
+                                font.pixelSize: Theme.fontXXL
                                 font.family: Theme.headingFamily
-                                font.weight: Font.DemiBold
-                                font.letterSpacing: Theme.tracking(Theme.fontXL)
+                                font.weight: Font.Bold
+                                font.letterSpacing: Theme.tracking(Theme.fontXXL)
                                 Accessible.role: Accessible.Heading
                             }
                             Text {
@@ -155,8 +282,9 @@ Item {
                                 text: root.online ? "Use your Gigvanta account to see jobs and people near you."
                                                   : "Use the email and password you registered with."
                                 color: Theme.textMuted
-                                font.pixelSize: Theme.fontSM
+                                font.pixelSize: Theme.fontMD
                                 font.family: Theme.fontFamily
+                                lineHeight: Theme.lineHeightBody
                                 wrapMode: Text.WordWrap
                             }
                         }
@@ -190,7 +318,9 @@ Item {
 
                         PrimaryButton {
                             Layout.fillWidth: true
+                            Layout.topMargin: Theme.spacingXS
                             text: App.online.working ? "Signing in…" : "Sign in"
+                            icon: "arrow-right"
                             loading: App.online.working
                             enabled: root.isValid()
                             onClicked: root.submit()
@@ -215,58 +345,75 @@ Item {
                     }
                 }
 
-                // Demo accounts
+                // Demo accounts: hairline rows, a chevron slides in on hover.
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 0
 
-                    Text {
-                        textFormat: Text.PlainText
+                    RowLayout {
                         Layout.fillWidth: true
-                        text: root.online ? "Or explore offline with a demo account" : "Try a demo account"
-                        color: Theme.textMuted
-                        font.pixelSize: Theme.fontSM
-                        font.weight: Font.DemiBold
-                        font.family: Theme.fontFamily
+                        Layout.bottomMargin: Theme.spacingSM
+                        spacing: Theme.spacingSM
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            text: root.online ? "Or explore offline with a demo account" : "Try a demo account"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontMD
+                            font.weight: Font.DemiBold
+                            font.family: Theme.fontFamily
+                            elide: Text.ElideRight
+                        }
+                        DemoRibbon { accessibleName: "Demo accounts" }
                     }
-                    Divider { Layout.fillWidth: true; Layout.topMargin: Theme.spacingSM }
+                    Divider { Layout.fillWidth: true }
 
                     Repeater {
                         model: root.demoAccounts
-                        delegate: ColumnLayout {
+                        delegate: ListRow {
                             required property var modelData
+                            required property int index
                             Layout.fillWidth: true
-                            spacing: 0
-                            RowLayout {
+                            clickable: true
+                            showChevron: true
+                            topPadding: root.compact ? 9 : Theme.spacingMD
+                            bottomPadding: root.compact ? 9 : Theme.spacingMD
+                            rightPadding: Theme.spacingXL
+                            accessibleName: "Sign in as " + modelData.name + ", demo " + modelData.role
+                            onClicked: App.auth.loginAsDemo(modelData.key)
+
+                            Text {
+                                // A renamed demo account can have a long name:
+                                // it elides instead of widening the column.
+                                textFormat: Text.PlainText
                                 Layout.fillWidth: true
-                                Layout.topMargin: 2
-                                Layout.bottomMargin: 2
-                                spacing: Theme.spacingSM
-                                TextButton {
-                                    // A renamed demo account can have a long name:
-                                    // it shares the row with the role instead of
-                                    // widening the column.
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    Layout.maximumWidth: implicitWidth
-                                    text: modelData.name
-                                    fontSize: Theme.fontSM
-                                    onClicked: App.auth.loginAsDemo(modelData.key)
-                                }
-                                Item { Layout.fillWidth: true }
-                                Text {
-                                    textFormat: Text.PlainText
-                                    text: modelData.role
-                                    color: Theme.textFaint
-                                    font.pixelSize: Theme.fontSM
-                                    font.family: Theme.fontFamily
-                                }
+                                Layout.minimumWidth: 0
+                                text: modelData.name
+                                color: Theme.text
+                                font.pixelSize: Theme.fontMD
+                                font.weight: Font.Medium
+                                font.family: Theme.fontFamily
+                                elide: Text.ElideRight
                             }
-                            Divider { Layout.fillWidth: true }
+                            Text {
+                                textFormat: Text.PlainText
+                                text: modelData.role === "employer" ? "Employer" : "Worker"
+                                color: Theme.textFaint
+                                font.pixelSize: Theme.fontSM
+                                font.family: Theme.fontFamily
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    // Theme switch in the corner, so the choice can be made before signing in.
+    ThemeSwitch {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: Theme.spacingXL
+        z: 1
     }
 }

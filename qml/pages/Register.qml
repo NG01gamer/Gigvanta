@@ -3,6 +3,10 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
+// Create an account, in the same split as sign-in. Left: the lockup with the
+// slogan and one statement that follows the chosen role, the payments note at
+// the foot, the mark large and faint behind. Right: the form on a Card,
+// scrolling on its own when the window is short. Both halves rise in once.
 Item {
     id: root
     anchors.fill: parent
@@ -12,6 +16,15 @@ Item {
 
     readonly property int thisYear: new Date().getFullYear()
     readonly property int minAge: App.settings.minAgeAllowed
+
+    readonly property bool roomy: width >= 1280
+    readonly property int gutter: Theme.gutter(width)
+    // Short window (the 700 px minimum): tighter padding so the form fits.
+    readonly property bool compact: height < 820
+    // The form starts below the theme switch (24 + 30 px) and centres when
+    // there's room.
+    readonly property int formTop: Theme.spacing3XL + Theme.spacingSM
+    readonly property int statementSize: root.roomy ? Theme.fontHero : Theme.fontXXL + 4
 
     // Each check returns the field's error ("" when fine). A shown error is
     // re-checked as the field is edited, so it goes away once it's fixed.
@@ -67,60 +80,129 @@ Item {
         }
     }
 
-    Rectangle { anchors.fill: parent; color: Theme.background }
-
-    ThemeSwitch {
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.margins: Theme.spacingXL
-        z: 1
+    // Fades and rises its item into place once, `step` beats after the page
+    // opens. Every number comes from Theme, so Reduce motion makes it instant.
+    component Reveal: Item {
+        id: reveal
+        property int step: 0
+        default property alias content: holder.data
+        implicitWidth: holder.childrenRect.width
+        implicitHeight: holder.childrenRect.height
+        opacity: 0
+        Item {
+            id: holder
+            anchors.fill: parent
+            transform: Translate { id: lift; y: Theme.motionOffset * 2 }
+        }
+        SequentialAnimation {
+            running: true
+            PauseAnimation { duration: reveal.step * Theme.animFast / 2 }
+            ParallelAnimation {
+                NumberAnimation { target: reveal; property: "opacity"; to: 1; duration: Theme.animSlow; easing.type: Theme.easing }
+                NumberAnimation { target: lift; property: "y"; to: 0; duration: Theme.animSlow; easing.type: Theme.easing }
+            }
+        }
     }
 
-    Flickable {
-        id: flick
-        anchors.fill: parent
-        contentWidth: width
-        contentHeight: Math.max(height, layout.implicitHeight + Theme.spacing3XL * 2)
-        boundsBehavior: Flickable.StopAtBounds
+    Rectangle { anchors.fill: parent; color: Theme.background }
+
+    // ===== Left: the brand half =====
+    Item {
+        id: brand
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: Math.round(parent.width * 0.5)
         clip: true
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-        RowLayout {
-            id: layout
-            width: Math.min(960, flick.width - Theme.spacing3XL * 2)
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.spacing4XL
+        // The mark, large and faint, leaning out of the lower right corner.
+        Logo {
+            tile: false
+            size: Math.round(Math.min(brand.width, brand.height) * 0.95)
+            color: Theme.dark ? Theme.surface : Theme.border
+            opacity: Theme.dark ? 0.55 : 0.8
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: -Math.round(size * 0.22)
+            anchors.bottomMargin: -Math.round(size * 0.18)
+            Accessible.ignored: true
+        }
 
-            // ----- Left: wordmark and what happens next -----
+        Reveal {
+            step: 0
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.margins: root.gutter
+            anchors.topMargin: Theme.spacingXXL
+            Wordmark { size: 28; showSlogan: true }
+        }
+
+        Reveal {
+            step: 1
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: root.gutter
+            anchors.rightMargin: root.gutter
+            anchors.bottomMargin: Theme.spacingXXL
+            height: statement.implicitHeight
+
             ColumnLayout {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignTop
-                Layout.topMargin: Theme.spacingXL
+                id: statement
+                width: Math.min(parent.width, 560)
                 spacing: 0
 
-                Wordmark { size: 30 }
-
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    Layout.topMargin: Theme.spacing3XL
-                    text: root.role === "worker"
-                          ? "Find small jobs in Prague, apply and message the people who post them."
-                          : "Post a small job in Prague and message the people who apply."
-                    color: Theme.text
-                    font.pixelSize: Theme.fontXXL
-                    font.family: Theme.headingFamily
-                    font.weight: Font.Bold
-                    font.letterSpacing: Theme.tracking(Theme.fontXXL)
-                    lineHeight: 1.1
-                    wrapMode: Text.WordWrap
+                // Section marker: a short lime bar and a quiet caps label.
+                RowLayout {
+                    spacing: Theme.spacingMD
+                    Rectangle {
+                        Layout.preferredWidth: 20
+                        Layout.preferredHeight: 2
+                        Layout.alignment: Qt.AlignVCenter
+                        color: Theme.indicator
+                    }
+                    Text {
+                        textFormat: Text.PlainText
+                        text: root.role === "worker" ? "JOIN AS A WORKER" : "JOIN AS AN EMPLOYER"
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontXS
+                        font.family: Theme.headingFamily
+                        font.weight: Font.Bold
+                        font.letterSpacing: Theme.trackingCaps
+                    }
                 }
 
                 Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
                     Layout.topMargin: Theme.spacingXL
+                    text: root.role === "worker"
+                          ? "Find small jobs in Prague, apply and message the people who post them."
+                          : "Post a small job in Prague and message the people who apply."
+                    color: Theme.text
+                    font.pixelSize: root.statementSize
+                    font.family: Theme.headingFamily
+                    font.weight: Font.Bold
+                    font.letterSpacing: Theme.tracking(root.statementSize)
+                    // Space Grotesk carries tall built-in leading: set the line
+                    // pitch outright so the statement sits tight.
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: Math.round(root.statementSize * 1.06)
+                    wrapMode: Text.WordWrap
+                    Accessible.role: Accessible.Heading
+                }
+
+                Divider {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 440
+                    Layout.topMargin: Theme.spacingXXL
+                }
+
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 440
+                    Layout.topMargin: Theme.spacingLG
                     text: "Gigvanta doesn't handle payments or check employers. You agree on pay directly with each other."
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontSM
@@ -129,13 +211,49 @@ Item {
                     wrapMode: Text.WordWrap
                 }
             }
+        }
+    }
 
-            // ----- Right: the form -----
+    // Hairline between the halves.
+    Rectangle {
+        x: brand.width
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: Theme.hairline
+        color: Theme.border
+    }
+
+    // ===== Right: the form =====
+    Flickable {
+        id: flick
+        anchors.left: brand.right
+        anchors.leftMargin: Theme.hairline
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        contentWidth: width
+        contentHeight: Math.max(height, formReveal.y + formReveal.height + Theme.spacingXL)
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        // Shown whenever the form runs past the window, so a cut-off form
+        // reads as scrollable.
+        ScrollBar.vertical: ScrollBar {
+            policy: flick.contentHeight > flick.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        }
+
+        Reveal {
+            id: formReveal
+            step: 2
+            width: card.width
+            height: card.implicitHeight
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: Math.max(root.formTop, Math.round((flick.height - height) / 2))
+
             Card {
                 id: card
-                Layout.preferredWidth: 400
-                Layout.maximumWidth: 400
-                Layout.alignment: Qt.AlignTop
+                width: Math.min(400, flick.width - root.gutter * 2)
+                height: implicitHeight
+                padding: root.compact ? 28 : Theme.spacingXXL - 8
 
                 ColumnLayout {
                     width: parent.width
@@ -145,15 +263,18 @@ Item {
                         textFormat: Text.PlainText
                         text: "Create your account"
                         color: Theme.text
-                        font.pixelSize: Theme.fontXL
+                        font.pixelSize: Theme.fontXXL
                         font.family: Theme.headingFamily
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: Theme.tracking(Theme.fontXL)
+                        font.weight: Font.Bold
+                        font.letterSpacing: Theme.tracking(Theme.fontXXL)
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
                         Accessible.role: Accessible.Heading
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.topMargin: Theme.spacingSM
                         spacing: Theme.spacingXS
                         Text {
                             textFormat: Text.PlainText
@@ -262,7 +383,9 @@ Item {
 
                     PrimaryButton {
                         Layout.fillWidth: true
+                        Layout.topMargin: Theme.spacingXS
                         text: App.online.working ? "Creating your account…" : "Create account"
+                        icon: "arrow-right"
                         loading: App.online.working
                         enabled: !App.online.working
                         onClicked: root.submit()
@@ -286,5 +409,12 @@ Item {
                 }
             }
         }
+    }
+
+    ThemeSwitch {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: Theme.spacingXL
+        z: 1
     }
 }
