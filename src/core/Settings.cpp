@@ -34,9 +34,33 @@ void Settings::setMinAgeAllowed(int v)
     emit minAgeAllowedChanged();
 }
 
+QString Settings::prohibitedKey() const
+{
+    return m_account.isEmpty() ? QString() : QStringLiteral("safety/prohibited/") + m_account;
+}
+
+void Settings::setAccount(const QString& email, const QString& role)
+{
+    const QString account = email.isEmpty() ? QString()
+                                             : QString::fromLatin1(email.trimmed().toLower().toUtf8().toHex());
+    const bool worker = role == QLatin1String("worker");
+    if (account == m_account && worker == m_worker) return;
+    m_account = account;
+    m_worker = worker;
+    // Before 1.0.1 the list was one per device; it goes to the first worker
+    // who signs in after the upgrade (the person who most likely chose it).
+    const QString legacy = QStringLiteral("safety/prohibited");
+    if (m_worker && !m_account.isEmpty() && m_s.contains(legacy)) {
+        if (!m_s.contains(prohibitedKey())) m_s.setValue(prohibitedKey(), m_s.value(legacy));
+        m_s.remove(legacy);
+    }
+    emit prohibitedCategoriesChanged();
+}
+
 QStringList Settings::prohibitedCategories() const
 {
-    QStringList out = m_s.value(QStringLiteral("safety/prohibited"), QStringList{}).toStringList();
+    if (!m_worker || m_account.isEmpty()) return {};
+    QStringList out = m_s.value(prohibitedKey(), QStringList{}).toStringList();
     // The category was renamed to the spec's name in schema v6.
     std::replace(out.begin(), out.end(), QStringLiteral("Social media"),
                  QStringLiteral("Social media management"));
@@ -45,8 +69,8 @@ QStringList Settings::prohibitedCategories() const
 
 void Settings::setProhibitedCategories(const QStringList& v)
 {
-    if (prohibitedCategories() == v) return;
-    m_s.setValue(QStringLiteral("safety/prohibited"), v);
+    if (!m_worker || m_account.isEmpty() || prohibitedCategories() == v) return;
+    m_s.setValue(prohibitedKey(), v);
     emit prohibitedCategoriesChanged();
 }
 
@@ -68,7 +92,7 @@ void Settings::resetToDefaults()
     // session (online/*) and the last-used email, which must survive.
     m_s.remove(QStringLiteral("ui/dark"));
     m_s.remove(QStringLiteral("safety/minAge"));
-    m_s.remove(QStringLiteral("safety/prohibited"));
+    if (!m_account.isEmpty()) m_s.remove(prohibitedKey());   // this account's only
     m_s.remove(QStringLiteral("privacy/privateProfile"));   // unused since v6; tidy old stores
     emit darkChanged();
     emit minAgeAllowedChanged();

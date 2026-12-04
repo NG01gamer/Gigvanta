@@ -59,6 +59,13 @@ AppContext::AppContext(QObject* parent)
 
     m_settings = new Settings(this);
     m_session  = new Session(this);
+    // Hidden categories belong to the signed-in worker. Connected before any
+    // model, so their refresh on a change of account already sees that
+    // account's choice.
+    QObject::connect(m_session, &Session::changed, m_settings, [this] {
+        m_settings->setAccount(m_session->loggedIn() ? m_session->currentUserEmail() : QString(),
+                               m_session->currentUserRole());
+    });
 
     m_auth          = new AuthService(m_session, this);
     m_jobs          = new JobsService(m_session, this);

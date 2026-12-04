@@ -1502,6 +1502,36 @@ private slots:
         QVERIFY(!app->applications()->apply(jobId, "Hello"));
         QCOMPARE(failed.takeFirst().at(0).toString(), QStringLiteral("This job is no longer available."));
     }
+
+    // Hidden categories were one device-wide setting: one worker's choice
+    // hid those jobs from every account on the computer, employers included
+    // (even from their own listings).
+    void hiddenCategoriesBelongToTheWorkerWhoChoseThem()
+    {
+        loginAs("worker1");
+        app->settings()->setProhibitedCategories({ "Programming" });
+        QVERIFY(!visibleTitles(app->allJobs()).contains("Website development for small school"));
+
+        loginAs("worker2");
+        QVERIFY(app->settings()->prohibitedCategories().isEmpty());
+        QVERIFY(visibleTitles(app->allJobs()).contains("Website development for small school"));
+        app->settings()->setProhibitedCategories({ "Gardening" });
+
+        loginAs("employer1");
+        QVERIFY(app->settings()->prohibitedCategories().isEmpty());
+        app->settings()->setProhibitedCategories({ "Tutoring" });   // ignored: not a worker setting
+        QVERIFY(app->settings()->prohibitedCategories().isEmpty());
+        QVERIFY(visibleTitles(app->allJobs()).contains("Website development for small school"));
+
+        loginAs("worker1");
+        QCOMPARE(app->settings()->prohibitedCategories(), QStringList({ "Programming" }));
+        app->settings()->setProhibitedCategories({});
+        loginAs("worker2");
+        QCOMPARE(app->settings()->prohibitedCategories(), QStringList({ "Gardening" }));
+        app->settings()->setProhibitedCategories({});
+        app->auth()->logout();
+        QVERIFY(app->settings()->prohibitedCategories().isEmpty());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

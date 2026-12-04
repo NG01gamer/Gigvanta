@@ -7,8 +7,8 @@
 namespace mw {
 
 // Thin wrapper over QSettings, exposed to QML via AppContext.settings. Stores
-// theme preference, prohibited-category toggles, and the configurable
-// minimum-age limit for job visibility.
+// the theme and the minimum age for new worker accounts (this device), and
+// the signed-in worker's hidden categories (per account: see setAccount).
 class Settings : public QObject
 {
     Q_OBJECT
@@ -40,6 +40,10 @@ public:
 
     Q_INVOKABLE void resetToDefaults();
 
+    // The signed-in account (empty when signed out). Hidden categories are a
+    // worker's own choice: kept per account, and none for employers.
+    void setAccount(const QString& email, const QString& role);
+
 signals:
     void darkChanged();
     void minAgeAllowedChanged();
@@ -47,7 +51,11 @@ signals:
     void lastEmailChanged();
 
 private:
+    QString prohibitedKey() const;
+
     QSettings m_s;
+    QString m_account;   // hex of the lower-case email; "" when signed out
+    bool m_worker = false;
 };
 
 } // namespace mw

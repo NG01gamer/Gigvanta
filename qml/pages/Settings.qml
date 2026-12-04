@@ -194,8 +194,10 @@ Item {
                 }
             }
 
-            // Hidden categories: a wrapping set of outlined toggles.
+            // Hidden categories: a wrapping set of outlined toggles. A worker's
+            // own choice, kept with their account (employers see every job).
             ColumnLayout {
+                visible: root.isWorker
                 Layout.fillWidth: true
                 Layout.topMargin: Theme.spacingLG
                 spacing: 2
@@ -329,8 +331,8 @@ Item {
         objectName: "resetPreferencesDialog"
         title: "Reset preferences?"
         body: (root.isWorker
-               ? "The app goes back to the dark theme and the default minimum age, all categories show again and your profile is no longer private."
-               : "The app goes back to the dark theme and the default minimum age, and all categories show again.")
+               ? "The app goes back to the dark theme and the default minimum age, the categories you hid show again and your profile is no longer private."
+               : "The app goes back to the dark theme and the default minimum age.")
               + " Your account, jobs and messages stay as they are, and you stay signed in."
         confirmText: "Reset"
         cancelText: "Cancel"
