@@ -250,6 +250,28 @@ void runSmokeTest(QObject* root)
         if (dialog) QMetaObject::invokeMethod(dialog, "close");
     });
 
+    // Regression: a post that started in a right-to-left script laid every
+    // paragraph out right to left, reordering a later English line.
+    steps->push_back([root] {
+        mw::AppContext::instance()->posts()->createPost(QString::fromUtf8("שלום עולם\n\nHello world 🙂"));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed")));
+    });
+    steps->push_back([root] {
+        bool checked = false;
+        for (QObject* body : smokeItems(root, "postBody")) {
+            QList<QQuickItem*> lines;
+            for (QQuickItem* c : qobject_cast<QQuickItem*>(body)->childItems())
+                if (c->inherits("QQuickText")) lines << c;
+            if (lines.size() != 3 || !lines.first()->property("text").toString().startsWith(QString::fromUtf8("שלום")))
+                continue;
+            checked = true;
+            if (lines.first()->property("effectiveHorizontalAlignment").toInt() != Qt::AlignRight
+                || lines.last()->property("effectiveHorizontalAlignment").toInt() != Qt::AlignLeft)
+                smokeFail("Community: a post's paragraphs don't each take their own direction");
+        }
+        if (!checked) smokeFail("Community: the mixed-direction post isn't shown");
+    });
+
     // Regression: "New review" opened the job page, which shows the
     // employer's reputation, not the review the worker received.
     steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("notifications"))); });

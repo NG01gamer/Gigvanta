@@ -180,16 +180,28 @@ Item {
             }
         }
 
-        Text {
+        // One Text per paragraph, so each takes its own direction: in a single
+        // Text the first strong character set it for the whole post, and a
+        // post starting in Hebrew or Arabic laid its later English lines out
+        // right to left (reordered) too.
+        Column {
+            objectName: "postBody"
             Layout.preferredWidth: Math.min(root.width - root._indent, 680)
             Layout.leftMargin: root._indent
-            text: Labels.withoutDemoPrefix(root.body)
-            color: Theme.text
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontMD
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            lineHeight: Theme.lineHeightBody
+            Repeater {
+                model: Labels.withoutDemoPrefix(root.body).split("\n")
+                delegate: Text {
+                    required property string modelData
+                    width: parent ? parent.width : 0
+                    text: modelData.length > 0 ? modelData : " "
+                    color: Theme.text
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontMD
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    lineHeight: Theme.lineHeightBody
+                }
+            }
         }
 
         // Like and comment counts
