@@ -69,10 +69,10 @@ Rectangle {
             Layout.preferredHeight: 64
             clip: true
             Wordmark {
-                x: root._iconX - 4
+                x: root._iconX - 2
                 anchors.verticalCenter: parent.verticalCenter
                 size: 20
-                markSize: 28
+                markSize: 22
                 wordOpacity: root.collapsed ? 0 : 1
                 Behavior on wordOpacity { NumberAnimation { duration: Theme.animMedium; easing.type: Theme.easing } }
             }
