@@ -62,6 +62,18 @@ def tile_svg(rx=112, inset=16):
             f'</svg>\n')
 
 
+def small_svg():
+    """Tile for 16-32 px: full-bleed with a tighter radius and the chevrons
+    scaled up 1.18x about the centre, so the gap between them survives the
+    down-sampling."""
+    k = 1.18
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">\n'
+            f'  <rect width="512" height="512" rx="96" fill="{INK}"/>\n'
+            f'  <path d="{CHEVRONS}" fill="{LIME}" '
+            f'transform="translate({256 * (1 - k):g} {256 * (1 - k):g}) scale({k})"/>\n'
+            f'</svg>\n')
+
+
 def square_svg():
     """Full-bleed square for platforms that round the corners themselves."""
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">\n'
@@ -144,10 +156,12 @@ def main():
         rsvg(sq, os.path.join(ROOT, "website", "img", "apple-touch-icon.png"), 180)
         print("website/img/apple-touch-icon.png")
 
+        small = os.path.join(tmp, "small.svg")
+        write_tmp(small, small_svg())
         pngs = []
         for s in (16, 24, 32, 48, 64, 128, 256):
             p = os.path.join(tmp, f"ico{s}.png")
-            rsvg(app_svg, p, s)
+            rsvg(small if s <= 32 else app_svg, p, s)
             pngs.append(p)
         subprocess.run(["convert", *pngs, os.path.join(ICONS, "gigvanta.ico")], check=True)
         print("assets/icons/gigvanta.ico")
@@ -159,7 +173,7 @@ def main():
         icns = []
         for s in (16, 32, 48, 128, 256, 512, 1024):
             p = os.path.join(tmp, f"mac{s}.png")
-            rsvg(mac, p, s)
+            rsvg(small if s <= 32 else mac, p, s)
             icns.append(p)
         subprocess.run(["png2icns", os.path.join(ICONS, "gigvanta.icns"), *icns],
                        check=True, stdout=subprocess.DEVNULL)

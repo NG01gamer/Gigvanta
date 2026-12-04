@@ -4,7 +4,10 @@ import QtQuick.Layouts
 import MicroWork
 
 // Round avatar with initials. Pass the person's stored avatar colour as
-// `color`; Theme.accent is only the fallback.
+// `color`; Theme.accent is only the fallback. The disc shows a softened
+// version of it (same hue, saturation capped, fixed lightness) so the stored
+// colours, which predate the brand, sit quietly next to ink and lime; the
+// initials then come out ink (>= 9:1 on every softened tone).
 Item {
     id: root
 
@@ -38,8 +41,11 @@ Item {
     function _channel(c) { return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
     function _luminance(c) { return 0.2126 * _channel(c.r) + 0.7152 * _channel(c.g) + 0.0722 * _channel(c.b); }
     readonly property color _darkInk: "#111310"
+    readonly property color _disc: root.color.hslHue < 0
+        ? Qt.hsla(0, 0, 0.74, 1)
+        : Qt.hsla(root.color.hslHue, Math.min(root.color.hslSaturation, 0.62), 0.74, 1)
     readonly property color _ink: {
-        const bg = _luminance(root.color);
+        const bg = _luminance(root._disc);
         const onWhite = 1.05 / (bg + 0.05);
         const onDark = (bg + 0.05) / (_luminance(_darkInk) + 0.05);
         return onWhite >= onDark ? "#FFFFFF" : _darkInk;
@@ -49,7 +55,7 @@ Item {
         id: disc
         anchors.fill: parent
         radius: width / 2
-        color: root.color
+        color: root._disc
         antialiasing: true
 
         Text {

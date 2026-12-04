@@ -125,4 +125,7 @@ QtObject {
     readonly property int easing:     Easing.OutCubic          // entering / settling
     readonly property int easingInOut: Easing.InOutCubic       // moving between two states
     readonly property int motionOffset: reduceMotion ? 0 : 8   // px an entering item travels
+    // The one looping motion: a busy spinner's turn. Stopped (not just
+    // zeroed) under reduceMotion by Spinner itself.
+    readonly property int spinPeriod: 1000
 }

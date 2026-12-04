@@ -44,7 +44,7 @@ Item {
         RotationAnimator on rotation {
             from: 0
             to: 360
-            duration: 1000
+            duration: Theme.spinPeriod
             loops: Animation.Infinite
             running: root.running && !Theme.reduceMotion
         }

@@ -3,10 +3,11 @@ import QtQuick.Layouts
 import MicroWork
 
 // Short confirmation messages, stacked at the bottom-left of the content
-// area (`leftInset` skips the sidebar). Inverted colours (Theme.inverseSurface
-// with Theme.inverseText); success and danger toasts lead with a small
-// square in a status colour that reads on the inverted fill. Each toast
-// fades and rises in and fades out.
+// area (`leftInset` skips the sidebar). Dark: a raised surface with a
+// hairline; light: an ink panel (Theme.inverseSurface). Every toast leads
+// with a small square: lime for information, mint / coral for success /
+// danger (all >= 3:1 on either fill). Each toast fades and rises in and
+// fades out.
 Item {
     id: root
     anchors.fill: parent
@@ -30,12 +31,15 @@ Item {
         id: toasts
     }
 
-    // Marker colour per kind, picked to read on the inverted fill (so the
-    // other theme's status colours).
+    readonly property color fill: Theme.dark ? Theme.surface : Theme.inverseSurface
+    readonly property color ink: Theme.dark ? Theme.text : Theme.inverseText
+
+    // Marker colour per kind. Both fills are dark, so the dark theme's
+    // status colours read on either.
     function stripeColor(kind) {
-        if (kind === "success") return Theme.dark ? "#187552" : "#6FD9B4";
-        if (kind === "danger") return Theme.dark ? "#C2362B" : "#FF8A7A";
-        return "transparent";
+        if (kind === "success") return "#6FD9B4";
+        if (kind === "danger") return "#FF8A7A";
+        return Theme.accent;
     }
 
     Column {
@@ -54,8 +58,10 @@ Item {
                 id: toastRow
                 width: stack.width
                 height: contentRow.implicitHeight + Theme.spacingMD * 2 + 2
-                color: Theme.inverseSurface
+                color: root.fill
                 radius: Theme.radiusSM
+                border.width: Theme.dark ? Theme.hairline : 0
+                border.color: Theme.border
                 opacity: 0
 
                 property int rowIndex: index
@@ -85,7 +91,6 @@ Item {
                     spacing: Theme.spacingMD
 
                     Rectangle {
-                        visible: toastRow.rowKind === "success" || toastRow.rowKind === "danger"
                         width: 8
                         height: 8
                         radius: 2
@@ -97,7 +102,7 @@ Item {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: toastRow.rowMessage
-                        color: Theme.inverseText
+                        color: root.ink
                         font.pixelSize: Theme.fontMD
                         font.weight: Font.Medium
                         font.family: Theme.fontFamily
