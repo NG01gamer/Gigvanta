@@ -245,10 +245,12 @@ if(MW_BUILD_TESTS)
     add_subdirectory(tests)
 
     # End-to-end UI check: signs in as worker + employer, visits every page,
-    # fails on any Qt/QML warning. Uses an isolated data directory.
+    # fails on any Qt/QML warning. Uses an isolated data directory, shared by
+    # both smoke tests, so they hold one lock and never run at the same time.
     add_test(NAME smoke_ui COMMAND gigvanta --smoke-test)
     set_tests_properties(smoke_ui PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
+        RESOURCE_LOCK smoke_data_dir
         TIMEOUT 120)
 
     # The same, run from an empty folder (on macOS the bundle already is one).
@@ -260,6 +262,7 @@ if(MW_BUILD_TESTS)
                          -P ${CMAKE_SOURCE_DIR}/cmake/RunRelocated.cmake)
         set_tests_properties(smoke_ui_relocated PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
+            RESOURCE_LOCK smoke_data_dir
             TIMEOUT 120)
     endif()
 endif()
