@@ -77,6 +77,27 @@ void runSmokeTest(QObject* root)
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("worker1")); });
     for (const QString& page : workerPages)
         steps->push_back([root, page] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, page)); });
+
+    // Regression: dialogs only dimmed the page, so the sidebar and top bar
+    // stayed clickable and Tab/Escape went to the page behind them. A dialog
+    // must open on the window overlay as a modal popup and take focus.
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("jobDetail:2"))); });
+    steps->push_back([root] {
+        QObject* dialog = smokeFind(root, "applyDialog");
+        if (!dialog) { smokeFail("Job detail: no apply dialog"); return; }
+        QMetaObject::invokeMethod(dialog, "open");
+    });
+    steps->push_back([root] {
+        QObject* dialog = smokeFind(root, "applyDialog");
+        if (!dialog) return;
+        QObject* parentItem = dialog->property("parent").value<QObject*>();
+        if (!dialog->property("modal").toBool() || !parentItem
+            || !QByteArray(parentItem->metaObject()->className()).contains("Overlay"))
+            smokeFail("Job detail: the apply dialog is not a modal popup on the window overlay");
+        if (!dialog->property("activeFocus").toBool() && !dialog->property("opened").toBool())
+            smokeFail("Job detail: the apply dialog did not open");
+        QMetaObject::invokeMethod(dialog, "close");
+    });
     steps->push_back([auth] { auth->logout(); });
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("employer1")); });
     for (const QString& page : employerPages)

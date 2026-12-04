@@ -1,85 +1,116 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import MicroWork
 
-Rectangle {
+// A modal dialog. It sits on the window's overlay, so the dim covers the
+// sidebar and top bar too and nothing behind it can be clicked or reached
+// with Tab while it is open (the popup is a tab fence). Escape or a click on
+// the dim cancels. Opening it moves keyboard focus to its first control.
+//
+// Extra content (form fields etc.) declared inside MwDialog { ... } is placed
+// in the card between the body text and the buttons.
+//
+// By default Save/OK closes the dialog. A form whose save can be refused
+// sets `closeOnAccept: false`, then calls finish() once the save worked, or
+// sets `errorText` and stays open so nothing typed is lost.
+Popup {
     id: root
-    anchors.fill: parent
-    color: Theme.overlay
-    visible: false
-    opacity: 0
-    z: 1000
 
     property string title: ""
     property string body: ""
     property string confirmText: "OK"
     property string cancelText: "Cancel"
     property bool danger: false
-    // Extra content (form fields etc.) declared inside MwDialog { ... } is
-    // placed in the card between the body text and the buttons.
-    default property alias content: extra.data
     property bool confirmEnabled: true
+    property bool closeOnAccept: true
+    // Shown in red above the buttons; cleared whenever the dialog opens.
+    property string errorText: ""
+    default property alias content: extra.data
 
     signal accepted()
     signal rejected()
 
-    function open() {
-        visible = true;
-        opacity = 1;
-    }
-
-    function close() {
-        opacity = 0;
-        visible = false;
-    }
-
-    Behavior on opacity {
-        NumberAnimation { duration: Theme.animMedium; easing.type: Easing.OutCubic }
-    }
-
-    MouseArea {
-        anchors.fill: parent
-        onClicked: {
-            root.rejected();
-            root.close();
-        }
-    }
-
-    Keys.onEscapePressed: {
-        root.rejected();
+    // Close after a successful save (see closeOnAccept).
+    function finish() {
+        root._done = true;
         root.close();
     }
 
-    focus: visible
+    property bool _done: false
 
-    Rectangle {
-        id: card
-        width: Math.min(440, root.width - Theme.spacingXL * 2)
-        implicitHeight: col.implicitHeight + Theme.spacingXL * 2
-        height: implicitHeight
-        anchors.centerIn: parent
+    parent: T.Overlay.overlay
+    modal: true
+    focus: true
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    padding: Theme.spacingXL
+
+    readonly property real _maxHeight: parent ? parent.height - Theme.spacingXL * 2 : 600
+    width: Math.min(440, (parent ? parent.width : 480) - Theme.spacingXL * 2)
+    height: Math.min(implicitHeight, _maxHeight)
+    x: parent ? Math.round((parent.width - width) / 2) : 0
+    y: parent ? Math.round((parent.height - height) / 2) : 0
+
+    T.Overlay.modal: Rectangle { color: Theme.overlay }
+    dim: true
+
+    enter: Transition {
+        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animMedium; easing.type: Easing.OutCubic }
+    }
+    // While it fades out the dialog still holds the input, so the second
+    // click of a double-click on Save can't land on the page behind it.
+    exit: Transition {
+        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.animMedium; easing.type: Easing.OutCubic }
+    }
+
+    onAboutToShow: {
+        root.errorText = "";
+        root._done = false;
+        flick.contentY = 0;
+    }
+    onOpened: {
+        // Keyboard focus goes to the first control in the dialog.
+        const first = col.nextItemInFocusChain(true);
+        if (first && root._contains(first)) first.forceActiveFocus(Qt.TabFocusReason);
+        else col.forceActiveFocus();
+    }
+    onClosed: {
+        if (!root._done) root.rejected();
+        root._done = false;
+    }
+
+    function _contains(item) {
+        for (let p = item; p; p = p.parent)
+            if (p === root.contentItem) return true;
+        return false;
+    }
+
+    background: Rectangle {
         color: Theme.surface
         radius: Theme.radiusMD
         border.width: 1
         border.color: Theme.border
+        Shadow { radius: Theme.radiusMD; spread: 12 }
+    }
+
+    contentItem: Flickable {
+        id: flick
+        implicitHeight: col.implicitHeight
+        contentHeight: col.implicitHeight
+        contentWidth: width
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+        clip: contentHeight > height
 
         Accessible.role: Accessible.Dialog
         Accessible.name: root.title
 
-        Shadow { radius: Theme.radiusMD; spread: 12 }
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: {}
-        }
+        ScrollBar.vertical: ScrollBar { policy: flick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
 
         ColumnLayout {
             id: col
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: Theme.spacingXL
+            width: flick.width
             spacing: Theme.spacingMD
 
             Text {
@@ -114,6 +145,19 @@ Rectangle {
                 visible: children.length > 0
             }
 
+            Text {
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                visible: root.errorText.length > 0
+                text: root.errorText
+                color: Theme.danger
+                font.pixelSize: Theme.fontSM
+                font.family: Theme.fontFamily
+                wrapMode: Text.WordWrap
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: text
+            }
+
             RowLayout {
                 Layout.fillWidth: true
                 Layout.topMargin: Theme.spacingMD
@@ -126,20 +170,17 @@ Rectangle {
                     visible: root.cancelText.length > 0
                     text: root.cancelText
                     muted: true
-                    onClicked: {
-                        root.rejected();
-                        root.close();
-                    }
+                    onClicked: root.close()
                 }
 
                 PrimaryButton {
                     id: confirmBtn
                     text: root.confirmText
                     destructive: root.danger
-                    enabled: root.confirmEnabled
+                    enabled: root.confirmEnabled && root.opened
                     onClicked: {
                         root.accepted();
-                        root.close();
+                        if (root.closeOnAccept && root.visible) root.finish();
                     }
                 }
             }

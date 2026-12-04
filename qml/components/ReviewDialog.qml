@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import MicroWork
 
 // Star rating + comment for the other party of a completed job.
-// Place it directly in a page root (it fills its parent) and call
+// Declare it in a page (it shows on the window overlay) and call
 // openFor(targetUserId, jobId, name).
 MwDialog {
     id: root
@@ -14,7 +14,6 @@ MwDialog {
     property int jobId: 0
     property string targetName: ""
     property int rating: 5
-    property string errorText: ""
     property bool _waiting: false
 
     title: targetName.length > 0 ? "Review " + targetName : "Leave a review"
@@ -22,13 +21,14 @@ MwDialog {
     confirmText: "Submit review"
     cancelText: "Cancel"
     confirmEnabled: rating >= 1 && rating <= 5 && commentArea.text.length <= 1000
+    // A refused review keeps the dialog open with what they typed.
+    closeOnAccept: false
 
     function openFor(targetUserId, jobId, name) {
         root.targetUserId = targetUserId;
         root.jobId = jobId;
         root.targetName = name || "";
         root.rating = 5;
-        root.errorText = "";
         commentArea.text = "";
         open();
     }
@@ -43,14 +43,12 @@ MwDialog {
     Connections {
         target: App.reviews
         function onReviewFailed(reason) {
-            if (!root._waiting) return;
             // Keep what they typed and show why it was refused.
-            // (MwDialog closes itself right after accepted, so reopen later.)
-            root.errorText = reason;
-            Qt.callLater(root.open);
+            if (root._waiting) root.errorText = reason;
         }
         function onChanged() {
             if (!root._waiting) return;
+            root.finish();
             if (typeof toast !== "undefined" && toast !== null)
                 toast.show("Review posted. Thank you.", "success");
         }
@@ -134,16 +132,5 @@ MwDialog {
         placeholder: "What went well? Anything others should know?"
         errorText: commentArea.text.length > 1000
                    ? "Keep your review under 1000 characters." : ""
-    }
-
-    Text {
-        textFormat: Text.PlainText
-        Layout.fillWidth: true
-        visible: root.errorText.length > 0
-        text: root.errorText
-        color: Theme.danger
-        font.pixelSize: Theme.fontSM
-        font.family: Theme.fontFamily
-        wrapMode: Text.WordWrap
     }
 }
