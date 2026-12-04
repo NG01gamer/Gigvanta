@@ -93,6 +93,29 @@ void NotificationsService::markRead(int notificationId)
     emit unreadCountChanged();
 }
 
+void NotificationsService::markConversationRead(int conversationId)
+{
+    if (!m_session || !m_session->loggedIn() || conversationId <= 0) return;
+
+    // A "message" notification links to its conversation (offline the local
+    // id; online the sync maps the server's conversation id to it).
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "UPDATE notifications SET read=1 "
+        "WHERE user_id=:me AND kind='message' AND link_id=:conv AND read=0"));
+    q.bindValue(QStringLiteral(":me"), m_session->currentUserId());
+    q.bindValue(QStringLiteral(":conv"), conversationId);
+
+    if (!q.exec()) {
+        qWarning("NotificationsService::markConversationRead: SQL error: %s",
+                 qUtf8Printable(q.lastError().text()));
+        return;
+    }
+    if (q.numRowsAffected() <= 0) return;
+
+    emit changed();
+    emit unreadCountChanged();
+}
+
 int NotificationsService::unreadCount() const
 {
     if (!m_session || !m_session->loggedIn()) return 0;

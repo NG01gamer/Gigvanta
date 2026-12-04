@@ -202,6 +202,13 @@ void MessagingService::markRead(int conversationId)
         emit messagesChanged();
         emit unreadCountChanged();
     }
+
+    // Its "New message" notifications too: the bell kept counting a message
+    // already read here (on opening it, or as it arrived while it was open).
+    // After the count above, which SQLite keeps per connection.
+    if (auto* ctx = AppContext::instance()) {
+        if (auto* notif = ctx->notifications()) notif->markConversationRead(conversationId);
+    }
 }
 
 QString MessagingService::unsentKey(int conversationId) const

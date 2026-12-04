@@ -1610,6 +1610,48 @@ private slots:
         app->conversations()->setOpenId(0);
     }
 
+    // Reading a conversation left its "New message" notifications unread, so
+    // the bell kept counting a message already read on screen.
+    void readingAConversationReadsItsMessageNotifications()
+    {
+        loginAs("worker1");
+        const int me = app->session()->currentUserId();
+        const int employer = userId("employer2@demo.cz");
+        const int conv = app->messaging()->openConversation(employer, 0);
+        const int other = app->messaging()->openConversation(userId("employer1@demo.cz"), 0);
+        QVERIFY(conv > 0 && other > 0 && other != conv);
+        // As the sync brings them in: the conversation is the link.
+        auto notify = [&](int linkId) {
+            QVERIFY(Database::exec(QStringLiteral(
+                "INSERT INTO notifications(user_id, kind, title, body, link_id, read, created_at) "
+                "VALUES(%1, 'message', 'New message', 'Hi', %2, 0, %3)").arg(me).arg(linkId).arg(Database::now()))
+                        .lastError().type() == QSqlError::NoError);
+        };
+        app->notifications()->markAllRead();
+        notify(conv);
+        notify(other);
+        QCOMPARE(app->notifications()->unreadCount(), 2);
+
+        // Opened: its notification is read, the other conversation's is not.
+        // The message itself still tells the inbox and badge it was read.
+        QVERIFY(Database::exec(QStringLiteral(
+            "INSERT INTO messages(conversation_id, sender_id, body, read, created_at) "
+            "VALUES(%1, %2, 'Hi', 0, %3)").arg(conv).arg(employer).arg(Database::now()))
+                    .lastError().type() == QSqlError::NoError);
+        QSignalSpy messagesRead(app->messaging(), &MessagingService::unreadCountChanged);
+        app->messaging()->markRead(conv);
+        QCOMPARE(app->notifications()->unreadCount(), 1);
+        QCOMPARE(messagesRead.count(), 1);
+
+        // Open on screen as another one arrives: read with the message.
+        app->conversations()->setOpenId(conv);
+        notify(conv);
+        app->refreshAll();
+        QCOMPARE(app->notifications()->unreadCount(), 1);
+        app->conversations()->setOpenId(0);
+        app->notifications()->markAllRead();
+    }
+
     // Applying to a job that was deleted (or, online, closed and so removed
     // by the sync) said "Job not found." and logged a warning.
     void applyingToAJobThatIsGoneSaysSo()

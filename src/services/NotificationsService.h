@@ -26,6 +26,8 @@ public:
                           const QString& body, int linkId = 0);
     Q_INVOKABLE void markAllRead();
     Q_INVOKABLE void markRead(int notificationId);
+    // The "New message" notifications of a conversation that has been read.
+    void markConversationRead(int conversationId);
     Q_INVOKABLE int  unreadCount() const;
 
 signals:
