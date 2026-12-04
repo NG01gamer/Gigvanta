@@ -16,6 +16,7 @@
 #include "core/AppContext.h"
 #include "models/ApplicationsListModel.h"
 #include "models/ConversationsListModel.h"
+#include "models/FeedListModel.h"
 #include "models/MessagesListModel.h"
 #include "models/ReviewsListModel.h"
 #include "database/Database.h"
@@ -1663,6 +1664,55 @@ private slots:
         QVERIFY(app->messaging()->sendMessage(conv, QStringLiteral("Hello")));
         convs->refresh();
         QVERIFY(listed(conv));                  // listed for good once it has a message
+    }
+
+    // A new comment, a like or a sync reset the whole feed model, which
+    // rebuilt every post: an open comment thread closed and a draft was lost.
+    // The comment count also counted comments the viewer can't see.
+    void feedUpdatesInPlaceAndCountsVisibleComments()
+    {
+        loginAs("worker2");
+        FeedListModel* feed = app->feed();
+        feed->refresh();
+        QVERIFY(feed->rowCount() > 0);
+        const int post = feed->get(0).value(QStringLiteral("id")).toInt();
+        QSignalSpy reset(feed, &QAbstractItemModel::modelReset);
+        QSignalSpy changed(feed, &QAbstractItemModel::dataChanged);
+        const int before = feed->get(0).value(QStringLiteral("commentCount")).toInt();
+        QVERIFY(app->posts()->addComment(post, QStringLiteral("In place")) > 0);
+        app->posts()->toggleLike(post);   // like and unlike (or the other way round)
+        app->posts()->toggleLike(post);
+        QCOMPARE(reset.count(), 0);
+        QVERIFY(changed.count() > 0);
+        QCOMPARE(feed->get(0).value(QStringLiteral("id")).toInt(), post);
+        QCOMPARE(feed->get(0).value(QStringLiteral("commentCount")).toInt(), before + 1);
+        // A new post is inserted, not a reset.
+        const int fresh = app->posts()->createPost(QStringLiteral("A new post in place"));
+        QVERIFY(fresh > 0);
+        QCOMPARE(reset.count(), 0);
+        QCOMPARE(feed->get(0).value(QStringLiteral("id")).toInt(), fresh);
+        QVERIFY(app->posts()->deletePost(fresh));
+        QCOMPARE(reset.count(), 0);
+
+        // Comments from someone the viewer blocked aren't counted.
+        loginAs("employer1");
+        QVERIFY(app->posts()->addComment(post, QStringLiteral("From employer1")) > 0);
+        loginAs("worker2");
+        feed->refresh();
+        int row = -1;
+        for (int i = 0; i < feed->rowCount(); ++i)
+            if (feed->get(i).value(QStringLiteral("id")).toInt() == post) row = i;
+        QVERIFY(row >= 0);
+        const int withEmployer = feed->get(row).value(QStringLiteral("commentCount")).toInt();
+        CommentsListModel comments;
+        comments.setPostId(post);
+        QCOMPARE(withEmployer, comments.rowCount());
+        QVERIFY(app->safety()->block(userId("employer1@demo.cz")));
+        feed->refresh();
+        comments.refresh();
+        QCOMPARE(feed->get(row).value(QStringLiteral("commentCount")).toInt(), withEmployer - 1);
+        QCOMPARE(feed->get(row).value(QStringLiteral("commentCount")).toInt(), comments.rowCount());
+        QVERIFY(app->safety()->unblock(userId("employer1@demo.cz")));
     }
 };
 

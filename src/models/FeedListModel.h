@@ -48,6 +48,11 @@ private:
         bool likedByMe = false, mine = false;
     };
     QVariant value(const Row& r, int role) const;
+    // Moves the model to `fresh` with row inserts, removes and dataChanged
+    // where it can, so posts that stay keep their delegates (an open comment
+    // thread and a half-written comment survive a like, a new comment or a
+    // sync). Falls back to a reset only when posts change order.
+    void applyRows(QVector<Row> fresh);
 
     Session* m_session = nullptr;
     QVector<Row> m_rows;

@@ -7,6 +7,7 @@
 #include "services/SafetyService.h"
 #include "utils/Formatting.h"
 
+#include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 
@@ -51,8 +52,7 @@ void FeedListModel::setAuthorFilter(int id)
 
 void FeedListModel::refresh()
 {
-    beginResetModel();
-    m_rows.clear();
+    QVector<Row> fresh;
     const int me = m_session->currentUserId();
     if (me > 0) {
         QSqlQuery q = Database::prepared(QStringLiteral(
@@ -60,7 +60,11 @@ void FeedListModel::refresh()
             "       COALESCE(pr.private_profile, 0), "
             "       (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id), "
             "       EXISTS(SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = :me), "
-            "       (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id AND c.deleted = 0) "
+            "       (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id ")
+            // Count only the comments this viewer is shown (not blocked
+            // people's, reported or hidden ones), so the count matches the list.
+            + SafetyService::contentVisibilityClause(QStringLiteral("c"), QStringLiteral("comment"))
+            + QStringLiteral(") "
             "FROM posts p JOIN users u ON u.id = p.author_id "
             "LEFT JOIN profiles pr ON pr.user_id = p.author_id "
             "WHERE (:author = 0 OR p.author_id = :author) ")
@@ -84,11 +88,63 @@ void FeedListModel::refresh()
             r.likes = q.value(8).toInt();
             r.likedByMe = q.value(9).toInt() != 0;
             r.comments = q.value(10).toInt();
-            m_rows.push_back(r);
+            fresh.push_back(r);
         }
     }
-    endResetModel();
-    emit countChanged();
+    applyRows(std::move(fresh));
+}
+
+void FeedListModel::applyRows(QVector<Row> fresh)
+{
+    const int before = m_rows.size();
+    QSet<int> freshIds;
+    for (const Row& r : fresh) freshIds.insert(r.id);
+
+    // 1. Remove posts that are gone.
+    for (int i = m_rows.size() - 1; i >= 0; --i) {
+        if (freshIds.contains(m_rows.at(i).id)) continue;
+        beginRemoveRows({}, i, i);
+        m_rows.removeAt(i);
+        endRemoveRows();
+    }
+    // 2. The posts left must be in the same order in `fresh`; otherwise reset.
+    QSet<int> oldIds;
+    for (const Row& r : std::as_const(m_rows)) oldIds.insert(r.id);
+    int k = 0;
+    bool sameOrder = true;
+    for (const Row& r : std::as_const(fresh)) {
+        if (!oldIds.contains(r.id)) continue;
+        if (k >= m_rows.size() || m_rows.at(k).id != r.id) { sameOrder = false; break; }
+        ++k;
+    }
+    if (!sameOrder) {
+        beginResetModel();
+        m_rows = std::move(fresh);
+        endResetModel();
+        emit countChanged();
+        return;
+    }
+    // 3. Insert new posts where they belong, and update the ones that stayed.
+    for (int i = 0; i < fresh.size(); ++i) {
+        const Row& r = fresh.at(i);
+        if (i < m_rows.size() && m_rows.at(i).id == r.id) {
+            const Row& o = m_rows.at(i);
+            const bool changed = o.likes != r.likes || o.comments != r.comments || o.likedByMe != r.likedByMe
+                              || o.authorName != r.authorName || o.authorRole != r.authorRole
+                              || o.authorColor != r.authorColor || o.body != r.body
+                              || o.createdAt != r.createdAt || o.mine != r.mine || o.authorId != r.authorId;
+            m_rows[i] = r;
+            if (changed) emit dataChanged(index(i), index(i));
+            continue;
+        }
+        beginInsertRows({}, i, i);
+        m_rows.insert(i, r);
+        endInsertRows();
+    }
+    // Relative times ("5 min ago") move on even when nothing else changed.
+    if (!m_rows.isEmpty())
+        emit dataChanged(index(0), index(m_rows.size() - 1), { CreatedAtDisplayRole });
+    if (m_rows.size() != before) emit countChanged();
 }
 
 int FeedListModel::rowCount(const QModelIndex& parent) const
