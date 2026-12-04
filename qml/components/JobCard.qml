@@ -5,8 +5,9 @@ import MicroWork
 
 // One job as a full-width row with a hairline below (name kept from when
 // it was a card). Left: title + DEMO stamp, a muted meta line with icons,
-// an optional one-line description and the employer. Right: the pay figure,
-// then Save and Apply / "Applied". The whole row opens the job.
+// an optional one-line description, the required skills and the employer.
+// Right: the pay figure, then Save and Apply / "Applied". The whole row
+// opens the job.
 Item {
     id: root
     objectName: "jobCard"
@@ -79,6 +80,19 @@ Item {
         return _metaParts().map(function (p) { return p.text; }).join(" · ");
     }
 
+    // Required skills (spec §6), at most five, then "+N more".
+    readonly property var _skills: {
+        var s = jobData && jobData.skills ? jobData.skills : [];
+        if (typeof s === "string") s = s.split(",");
+        var out = [];
+        for (var i = 0; i < s.length; ++i) {
+            var t = String(s[i]).trim();
+            if (t.length > 0) out.push(t);
+        }
+        return out;
+    }
+    readonly property int _maxSkills: 5
+
     function _isDemo() {
         if (!jobData) return false;
         if (jobData.isDemo !== undefined) return !!jobData.isDemo;
@@ -115,8 +129,13 @@ Item {
         anchors.topMargin: root._vpad
         spacing: Theme.spacingXL
 
-        ColumnLayout {
+        // A Column, not a ColumnLayout: when the title or the meta line wraps,
+        // a positioner moves the rows below at once, where Qt 6.4 layouts
+        // dropped that re-layout and drew the description over the title.
+        Column {
+            id: textColumn
             Layout.fillWidth: true
+            Layout.preferredWidth: 100
             Layout.alignment: Qt.AlignTop
             spacing: 6
 
@@ -126,7 +145,8 @@ Item {
             // of the meta line so they never float clear of the text.
             RowLayout {
                 id: titleRow
-                Layout.fillWidth: true
+                // As wide as title + stamps, so the stamp follows the title.
+                width: Math.min(textColumn.width, implicitWidth)
                 spacing: Theme.spacingSM
 
                 // Measured from implicit sizes and the row's own width only
@@ -138,7 +158,7 @@ Item {
                                                     + (!root._open ? closedBadge.implicitWidth + spacing : 0)
                 readonly property bool stampsBelow: _stampsWidth > 0
                                                     && Math.ceil(titleText.implicitWidth) + 4 + _stampsWidth
-                                                       > root.width - Math.max(payColumn.Layout.minimumWidth, payColumn.implicitWidth) - content.spacing
+                                                       > textColumn.width
 
                 // The Item follows the wrapped text's real height; a wrapping
                 // Text placed straight in a layout keeps a stale height on 6.4.
@@ -146,6 +166,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignTop
                     Layout.maximumWidth: Math.ceil(titleText.implicitWidth) + 4   // slack: variable-font metrics round down
+                    implicitWidth: Layout.maximumWidth
                     implicitHeight: titleText.height
 
                     Text {
@@ -180,7 +201,7 @@ Item {
             }
 
             MetaLine {
-                Layout.fillWidth: true
+                width: textColumn.width
                 parts: root._metaParts()
                 demo: root._isDemo() && titleRow.stampsBelow
                 closed: !root._open && titleRow.stampsBelow
@@ -188,7 +209,7 @@ Item {
 
             Text {
                 textFormat: Text.PlainText
-                Layout.fillWidth: true
+                width: textColumn.width
                 visible: root.showDescription && text.length > 0
                 text: jobData ? Labels.withoutDemoPrefix(jobData.description) : ""
                 color: Theme.textMuted
@@ -198,14 +219,35 @@ Item {
                 elide: Text.ElideRight
             }
 
+            Flow {
+                width: textColumn.width
+                visible: root._skills.length > 0
+                spacing: 6
+                Accessible.role: Accessible.List
+                Accessible.name: "Required skills"
+                Repeater {
+                    model: root._skills.slice(0, root._maxSkills)
+                    Tag {
+                        required property string modelData
+                        text: modelData
+                        outlined: true
+                    }
+                }
+                Tag {
+                    visible: root._skills.length > root._maxSkills
+                    text: "+" + (root._skills.length - root._maxSkills) + " more"
+                }
+            }
+
             // Employer and rating; opens the employer's profile, not the job.
             Item {
                 visible: root.showEmployer && !!(jobData && jobData.employerName)
-                Layout.fillWidth: true
-                Layout.topMargin: 2
-                implicitHeight: employerRow.implicitHeight
+                width: textColumn.width
+                height: employerRow.implicitHeight + 2
+                implicitHeight: height
                 RowLayout {
                     id: employerRow
+                    y: 2
                     spacing: 6
                     width: Math.min(implicitWidth, parent.width)
 
@@ -246,6 +288,7 @@ Item {
                 }
                 LinkArea {
                     id: employerArea
+                    y: employerRow.y
                     width: employerRow.width
                     height: employerRow.height
                     accessibleName: "Employer profile: " + (jobData && jobData.employerName ? jobData.employerName : "")

@@ -121,6 +121,11 @@ void runSmokeTest(QObject* root)
     auto appliedJob = std::make_shared<int>(0);
     steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("find"))); });
     steps->push_back([root, appliedJob] {
+        // Spec §6: every listing shows its required skills.
+        bool skillsShown = false;
+        for (QObject* card : smokeItems(root, "jobCard"))
+            skillsShown = skillsShown || !card->property("_skills").toList().isEmpty();
+        if (!skillsShown) smokeFail("Find work: no job card shows its required skills");
         for (QObject* card : smokeItems(root, "jobCard")) {
             const int id = card->property("_jobId").toInt();
             if (id > 0 && !card->property("_applied").toBool()
