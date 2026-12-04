@@ -320,13 +320,18 @@ Item {
                         root.jobsModel.minPayment = value;
                 }
 
+                // Rail in borderStrong (>= 3:1 on both backgrounds), the filled
+                // part in the indicator colour. The handle is lime on dark and
+                // olive on light (lime on #F5F5EF is only 1.15:1); a gap ring in
+                // the background colour separates it from the rail, and focus
+                // adds an outer ring.
                 background: Rectangle {
                     x: payment.leftPadding
                     y: payment.topPadding + payment.availableHeight / 2 - height / 2
                     width: payment.availableWidth
                     height: 4
                     radius: 2
-                    color: Theme.border
+                    color: Theme.borderStrong
                     Rectangle {
                         width: payment.visualPosition * parent.width
                         height: parent.height
@@ -337,12 +342,21 @@ Item {
                 handle: Rectangle {
                     x: payment.leftPadding + payment.visualPosition * (payment.availableWidth - width)
                     y: payment.topPadding + payment.availableHeight / 2 - height / 2
-                    implicitWidth: 16
-                    implicitHeight: 16
-                    radius: 8
-                    color: Theme.accent
-                    border.width: payment.activeFocus ? Theme.focusRing : 2
-                    border.color: payment.activeFocus ? Theme.focus : Theme.background
+                    implicitWidth: 18
+                    implicitHeight: 18
+                    radius: 9
+                    color: Theme.dark ? Theme.accent : Theme.indicator
+                    border.width: 2
+                    border.color: Theme.background
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: -3
+                        radius: width / 2
+                        color: "transparent"
+                        border.width: Theme.focusRing
+                        border.color: Theme.focus
+                        visible: payment.visualFocus || payment.activeFocus
+                    }
                 }
             }
         }
