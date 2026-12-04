@@ -903,6 +903,35 @@ void runSmokeTest(QObject* root)
             smokeFail("Edit job: saving lost or doubled the demo marking");
     });
 
+    // Regression: long text in Post a job's Description ran flush against
+    // the box's scroll bar. The text keeps a gap from it.
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("post"))); });
+    steps->push_back([root] {
+        QObject* desc = smokeFind(root, "descField");
+        if (!desc) { smokeFail("Post a job: no Description field"); return; }
+        QStringList lines;
+        for (int i = 0; i < 30; ++i) lines << QStringLiteral("A long description that wraps across the whole width of the box, line %1.").arg(i);
+        desc->setProperty("text", lines.join(QLatin1Char(' ')));
+    });
+    steps->push_back([root] {
+        auto* desc = qobject_cast<QQuickItem*>(smokeFind(root, "descField"));
+        auto* area = desc ? desc->property("area").value<QQuickItem*>() : nullptr;
+        QQuickItem* bar = nullptr;
+        std::function<void(QQuickItem*)> findBar = [&](QQuickItem* it) {
+            if (it->inherits("QQuickScrollBar")) bar = it;
+            for (QQuickItem* c : it->childItems()) if (!bar) findBar(c);
+        };
+        if (desc) findBar(desc);
+        if (!area || !bar || bar->property("size").toReal() >= 1.0) {
+            smokeFail("Post a job: long Description text has no scroll bar");
+        } else {
+            const qreal textRight = area->mapToScene(QPointF(area->width() - area->property("rightPadding").toReal(), 0)).x();
+            if (textRight > bar->mapToScene(QPointF(0, 0)).x() - 2)
+                smokeFail("Post a job: the Description text runs into its scroll bar");
+        }
+        if (desc) desc->setProperty("text", QString());
+    });
+
     // Regression: Home's payments, upcoming jobs and figures stayed stale
     // after Accept / Start job / Confirm completion until the page reloaded.
     steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home"))); });

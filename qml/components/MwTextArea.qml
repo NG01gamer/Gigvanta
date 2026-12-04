@@ -84,9 +84,13 @@ Item {
                     selectionColor: Theme.accent
                     selectedTextColor: Theme.textOnAccent
                     // With the ScrollView margin, text starts spacingMD in,
-                    // like MwTextField and MwComboBox.
+                    // like MwTextField and MwComboBox. The scroll bar is drawn
+                    // over the text's right edge, so it keeps its own room
+                    // there (long lines ran flush against it). Always, not
+                    // only once the text scrolls: that would rewrap the text
+                    // as the bar appears, which changes whether it scrolls.
                     leftPadding: Theme.spacingMD - Theme.spacingSM
-                    rightPadding: Theme.spacingMD - Theme.spacingSM
+                    rightPadding: Theme.spacingMD - Theme.spacingSM + scroll.ScrollBar.vertical.width
                     background: Item {}
                     onEditingFinished: root.editingFinished()
                     // Tab moves on to the next control, as in every other
