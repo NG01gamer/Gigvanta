@@ -453,6 +453,23 @@ void runSmokeTest(QObject* root)
         if (rows.isEmpty()) { smokeFail("Messages: no conversation rows"); return; }
         QMetaObject::invokeMethod(rows.constFirst(), "clicked");
     });
+    // Regression: toasts sat on the start of the message box.
+    steps->push_back([root] {
+        QObject* toast = smokeFind(root, "toast");
+        auto* composer = qobject_cast<QQuickItem*>(smokeFind(root, "composer"));
+        auto* stack = qobject_cast<QQuickItem*>(smokeFind(root, "toastStack"));
+        if (!toast || !composer || !stack) { smokeFail("Messages: no toast or composer"); return; }
+        QMetaObject::invokeMethod(toast, "show", Q_ARG(QVariant, QStringLiteral("Smoke toast")), Q_ARG(QVariant, QString()));
+    });
+    steps->push_back([root] {
+        auto* composer = qobject_cast<QQuickItem*>(smokeFind(root, "composer"));
+        auto* stack = qobject_cast<QQuickItem*>(smokeFind(root, "toastStack"));
+        if (!composer || !stack) return;
+        const qreal toastBottom = stack->mapToScene(QPointF(0, stack->height())).y();
+        if (toastBottom > composer->mapToScene(QPointF(0, 0)).y() + 0.5)
+            smokeFail("Messages: a toast covers the message box");
+        QMetaObject::invokeMethod(smokeFind(root, "toast"), "clear");
+    });
 
     // Regression: deleting your own comment had no confirmation.
     auto smokeComment = std::make_shared<int>(0);
@@ -604,6 +621,24 @@ void runSmokeTest(QObject* root)
             smokeFail("Post a job: the empty Schedule details field isn't marked");
         if (smokeScalar(QStringLiteral("SELECT COUNT(*) FROM jobs")) != before)
             smokeFail("Post a job: an incomplete job was saved");
+    });
+    // Regression: the form scrolled so the first marked field's label was
+    // cut off under the top bar, and "How long is the job?" dropped out of
+    // line with "Schedule details" when the latter showed its error.
+    steps->push_back([root] {
+        auto* flick = qobject_cast<QQuickItem*>(smokeFind(root, "postJobFlick"));
+        auto* title = qobject_cast<QQuickItem*>(smokeFind(root, "titleField"));
+        auto* kind = qobject_cast<QQuickItem*>(smokeFind(root, "durationKindBox"));
+        auto* schedule = qobject_cast<QQuickItem*>(smokeFind(root, "scheduleField"));
+        if (!flick || !title || !kind || !schedule) { smokeFail("Post a job: form fields not found"); return; }
+        // Publish from the bottom of the form, as a person would.
+        flick->forceActiveFocus();
+        flick->setProperty("contentY", flick->property("contentHeight").toReal() - flick->height());
+        QMetaObject::invokeMethod(smokeFind(root, "postJobPage"), "_doSubmit", Q_ARG(QVariant, QStringLiteral("open")));
+        if (title->mapToItem(flick, QPointF(0, 0)).y() < 0)
+            smokeFail("Post a job: the first marked field's label is scrolled out of view");
+        if (qAbs(kind->y() - schedule->y()) > 0.5)
+            smokeFail("Post a job: \"How long is the job?\" isn't level with \"Schedule details\"");
     });
 
     // Regression: Reject and Confirm completion acted on one click, and an

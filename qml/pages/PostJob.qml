@@ -100,9 +100,9 @@ Item {
             if (message.length > 0 && !first) first = marked[i][0]
         }
         if (first) {
+            // The form scrolls to the first marked field and focuses it; a
+            // toast as well only covered the fields further down.
             (first.field || first.area).forceActiveFocus()
-            if (typeof toast !== "undefined" && toast !== null)
-                toast.show("Fix the marked fields to continue.", "danger")
             return false
         }
         return true
@@ -257,12 +257,15 @@ Item {
 
     Flickable {
         id: flick
+        objectName: "postJobFlick"
         anchors.fill: parent
         visible: App.session.currentUserRole === "employer" && !root.cannotEdit
         contentWidth: width
         contentHeight: Math.max(formColumn.implicitHeight,
                                 guide.visible ? guide.y - formColumn.y + guide.implicitHeight : 0)
-                       + Theme.spacingXXL + Theme.spacing3XL
+                       + Theme.spacingXXL + Theme.spacing4XL + Theme.spacingLG
+        // The room at the end keeps Publish job clear of a toast at the
+        // bottom of the window when scrolled all the way down.
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
@@ -317,6 +320,7 @@ Item {
 
                     MwTextField {
                         id: titleField
+                        objectName: "titleField"
                         Layout.fillWidth: true
                         Layout.columnSpan: root.wide ? 2 : 1
                         labelText: "Title"
@@ -338,6 +342,7 @@ Item {
                     MwComboBox {
                         id: categoryBox
                         Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: "Category"
                         model: App.categories
                         textRole: "name"
@@ -346,6 +351,7 @@ Item {
                     MwComboBox {
                         id: locationBox
                         Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: "Location"
                         model: root.locations
                     }
@@ -368,6 +374,7 @@ Item {
 
                     ColumnLayout {
                         Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         spacing: Theme.spacingXS
 
                         Text {
@@ -401,6 +408,7 @@ Item {
                     MwTextField {
                         id: paymentField
                         Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: root.paymentType === "Hourly" ? "Pay per hour (Kč)" : "Pay for the whole job (Kč)"
                         placeholder: "e.g. 350"
                         validator: IntValidator { bottom: 1; top: 999999 }
@@ -409,7 +417,9 @@ Item {
 
                     MwComboBox {
                         id: durationKindBox
+                        objectName: "durationKindBox"
                         Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: "How long is the job?"
                         model: Labels.durationNames
                     }
@@ -418,6 +428,7 @@ Item {
                         id: durationField
                         objectName: "scheduleField"
                         Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: "Schedule details"
                         placeholder: "e.g. 2 h / week, Saturday morning"
                         onTextChanged: errorText = ""
@@ -433,6 +444,7 @@ Item {
                     MwComboBox {
                         id: experienceBox
                         Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: "Experience level"
                         model: Labels.experienceNames
                     }
@@ -440,6 +452,7 @@ Item {
                     MwComboBox {
                         id: ageBox
                         Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
+                        Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: "Minimum age"
                         model: ["15+ (anyone)", "16+", "18+ (alcohol, late evenings)"]
                     }

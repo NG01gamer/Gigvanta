@@ -29,6 +29,11 @@ ApplicationWindow {
     onActiveFocusItemChanged: ensureFocusVisible(activeFocusItem)
     function ensureFocusVisible(item) {
         if (!item || !item.visible) return;
+        // A form field's input sits under its label: bring the whole field
+        // into view, label included (it was cut off under the top bar).
+        for (let p = item.parent, depth = 0; p && depth < 6; p = p.parent, ++depth) {
+            if (p.labelText !== undefined) { item = p; break; }
+        }
         const margin = Theme.spacingLG;
         for (let p = item.parent; p; p = p.parent) {
             const isFlickable = p.contentY !== undefined && p.contentItem !== undefined
@@ -357,8 +362,14 @@ ApplicationWindow {
     // ---------- Toast layer ----------
     Toast {
         id: toast
+        objectName: "toast"
         anchors.fill: parent
         z: 1000
         leftInset: appLayer.visible ? sidebar.width : 0
+        // A page with a control pinned to the bottom (the message composer)
+        // says how tall it is, so toasts stack above it instead of on it.
+        bottomInset: appLayer.visible && contentStack.currentItem
+                     && contentStack.currentItem.toastClearance !== undefined
+                     ? contentStack.currentItem.toastClearance : 0
     }
 }

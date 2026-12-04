@@ -14,6 +14,8 @@ Item {
     signal navigate(string page)
 
     property int activeConvId: 0
+    // Toasts stack above the composer, not on the start of the message box.
+    readonly property int toastClearance: composer.visible ? composer.height : 0
     // Derived from the model so the header is right however the page is opened.
     // Looked up by id so the header stays right while a search hides the
     // open conversation from the list.
@@ -512,6 +514,8 @@ Item {
 
                 // Composer: on the page background, under a hairline.
                 Item {
+                    id: composer
+                    objectName: "composer"
                     Layout.fillWidth: true
                     implicitHeight: composerRow.implicitHeight + Theme.spacingLG * 2
 

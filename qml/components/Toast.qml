@@ -3,7 +3,8 @@ import QtQuick.Layouts
 import MicroWork
 
 // Short confirmation messages, stacked at the bottom-left of the content
-// area (`leftInset` skips the sidebar). Dark: a raised surface with a
+// area (`leftInset` skips the sidebar, `bottomInset` a control the page keeps
+// at the bottom, like the message composer). Dark: a raised surface with a
 // hairline; light: an ink panel (Theme.inverseSurface). Every toast leads
 // with a small square: lime for information, mint / coral for success /
 // danger (all >= 3:1 on either fill). Each toast fades and rises in and
@@ -13,6 +14,7 @@ Item {
     anchors.fill: parent
 
     property int leftInset: 0
+    property int bottomInset: 0
 
     function show(message, kind) {
         var k = kind === undefined || kind === null || kind === "" ? "info" : kind;
@@ -44,10 +46,12 @@ Item {
 
     Column {
         id: stack
+        objectName: "toastStack"
         anchors.left: parent.left
         anchors.bottom: parent.bottom
         anchors.leftMargin: root.leftInset + Theme.spacingXL
-        anchors.bottomMargin: Theme.spacingXL
+        anchors.bottomMargin: Theme.spacingXL + root.bottomInset
+        Behavior on anchors.bottomMargin { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
         spacing: Theme.spacingSM
         width: Math.min(380, root.width - root.leftInset - Theme.spacingXL * 2)
 
