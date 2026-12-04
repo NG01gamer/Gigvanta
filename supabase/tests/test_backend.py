@@ -1001,3 +1001,14 @@ def test_job_with_work_under_way_cannot_be_deleted():
     r = S.delete(f"{URL}/rest/v1/jobs", headers=_headers(e), params={"id": f"eq.{job['id']}"})
     assert ok(r) == []
     assert len(ok(get("jobs", e, params={"id": f"eq.{job['id']}"}))) == 1
+
+
+def test_private_profile_masks_name_in_notifications_already_sent():
+    e, w = employer(), worker(name="Eva Novakova")
+    job = new_job(e, title="Masking job")
+    ok(apply(w, job), 201)
+    assert any("Eva Novakova" in n["body"] for n in notifications(e))
+    ok(patch("profiles", {"private_profile": True}, w, params={"id": f"eq.{w.id}"}))
+    bodies = [n["body"] for n in notifications(e)]
+    assert not any("Eva Novakova" in b for b in bodies)
+    assert any("Eva N." in b for b in bodies)

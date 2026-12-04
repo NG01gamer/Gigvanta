@@ -19,6 +19,7 @@
 #include "models/ReviewsListModel.h"
 #include "database/Database.h"
 #include "database/Migrations.h"
+#include "services/SafetyService.h"
 #include "services/SeedData.h"
 
 using namespace mw;
@@ -1531,6 +1532,28 @@ private slots:
         app->settings()->setProhibitedCategories({});
         app->auth()->logout();
         QVERIFY(app->settings()->prohibitedCategories().isEmpty());
+    }
+
+    // After a worker turned on Private profile, notifications others had
+    // already received still showed their full name.
+    void privateProfileMasksNameInOldNotifications()
+    {
+        loginAs("employer1");
+        const int employer = app->session()->currentUserId();
+        const int jobId = postJob("Privacy notification job");
+        loginAs("worker2");
+        QVERIFY(app->applications()->apply(jobId, "Hi"));
+        const QString full = app->session()->currentUserName();
+        const QString masked = SafetyService::maskedName(full);
+        auto count = [&](const QString& name) {
+            return scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND instr(body, '%2') > 0")
+                              .arg(employer).arg(name));
+        };
+        QVERIFY(count(full) >= 1);
+        app->safety()->setPrivateProfile(true);
+        QCOMPARE(count(full), 0);
+        QVERIFY(count(masked) >= 1);
+        app->safety()->setPrivateProfile(false);
     }
 };
 

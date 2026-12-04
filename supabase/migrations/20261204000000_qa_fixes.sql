@@ -174,4 +174,40 @@ drop trigger if exists jobs_before_delete on public.jobs;
 create trigger jobs_before_delete before delete on public.jobs
   for each row execute function private.jobs_before_delete();
 
+-- -----------------------------------------------------------------------------
+-- 3. Turning on Private profile masks the name everywhere, but notification
+--    texts were written with the full name at the time ("Eva Novak applied
+--    to ..."). Mask it in the notifications other people already have.
+-- -----------------------------------------------------------------------------
+
+create or replace function private.profiles_mask_notifications()
+returns trigger
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_full   text;
+  v_masked text;
+begin
+  if new.private_profile and not old.private_profile then
+    select btrim(full_name) into v_full from public.private_details where user_id = new.id;
+    v_masked := private.format_display_name(v_full, true);
+    if coalesce(v_full, '') <> '' and v_masked <> private.format_display_name(v_full, false) then
+      v_full := private.format_display_name(v_full, false);   -- as the triggers wrote it
+      update public.notifications
+         set title = replace(title, v_full, v_masked), body = replace(body, v_full, v_masked)
+       where user_id <> new.id
+         and (strpos(title, v_full) > 0 or strpos(body, v_full) > 0);
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function private.profiles_mask_notifications() from public, anon, authenticated;
+
+drop trigger if exists profiles_mask_notifications on public.profiles;
+create trigger profiles_mask_notifications after update of private_profile on public.profiles
+  for each row execute function private.profiles_mask_notifications();
+
 notify pgrst, 'reload schema';
