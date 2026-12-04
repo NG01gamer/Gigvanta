@@ -61,6 +61,16 @@ Item {
             root.job = App.jobs.jobById(root.jobId)
         }
     }
+    // The employer may close, edit or delete the job meanwhile (here, or on
+    // another device, which a sync brings in): show it as it is now.
+    Connections {
+        target: App.jobs
+        function onJobsChanged() { root.job = App.jobs.jobById(root.jobId) }
+    }
+    Connections {
+        target: App
+        function onDataRefreshed() { root.job = App.jobs.jobById(root.jobId) }
+    }
 
     ApplyDialog { id: applyDialog }
 

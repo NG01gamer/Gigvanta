@@ -115,11 +115,14 @@ bool ApplicationsService::apply(int jobId, const QString& coverMessage)
     auto jq = Database::prepared(QStringLiteral(
         "SELECT j.employer_id, j.title, j.min_age, j.status, j.category FROM jobs j WHERE j.id = :id"));
     jq.bindValue(QStringLiteral(":id"), jobId);
-    if (!jq.exec() || !jq.next()) {
-        const QString r = QStringLiteral("Job not found.");
-        qWarning("ApplicationsService::apply: job lookup failed: %s",
-                 qUtf8Printable(jq.lastError().text()));
-        emit applicationFailed(r);
+    if (!jq.exec()) {
+        qWarning("ApplicationsService::apply: job lookup failed: %s", qUtf8Printable(jq.lastError().text()));
+        emit applicationFailed(QStringLiteral("Couldn't send your application. Please try again."));
+        return false;
+    }
+    if (!jq.next()) {
+        // Deleted, or (online) closed and no longer visible to this account.
+        emit applicationFailed(QStringLiteral("This job is no longer available."));
         return false;
     }
     const int employerId   = jq.value(0).toInt();

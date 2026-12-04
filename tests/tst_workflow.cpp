@@ -1488,6 +1488,20 @@ private slots:
         app->refreshAll();
         QCOMPARE(pane.rowCount(), before + 1);
     }
+
+    // Applying to a job that was deleted (or, online, closed and so removed
+    // by the sync) said "Job not found." and logged a warning.
+    void applyingToAJobThatIsGoneSaysSo()
+    {
+        loginAs("employer1");
+        const int jobId = postJob("Gone before applying");
+        app->jobs()->deleteJob(jobId);
+        loginAs("worker1");
+        QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QVERIFY(!app->applications()->apply(jobId, "Hello"));
+        QCOMPARE(failed.takeFirst().at(0).toString(), QStringLiteral("This job is no longer available."));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)
