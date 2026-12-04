@@ -106,9 +106,7 @@ Item {
 
     function _metaParts() {
         if (!root.job) return [];
-        var parts = [];
-        parts.push({ icon: "map-pin", text: root.job.location ? root.job.location : "Remote" });
-        if (root.job.location && root.job.remote) parts.push({ text: "Can be done remotely" });
+        var parts = Labels.placeParts(root.job.location, root.job.remote, true);
         var d = Labels.durationLabel(root.job.durationKind);
         if (root.job.duration) d = d ? d + " (" + root.job.duration + ")" : root.job.duration;
         if (d) parts.push({ icon: "clock", text: d });

@@ -476,9 +476,9 @@ Item {
                                         }
                                         MetaLine {
                                             Layout.fillWidth: true
-                                            parts: [model.category || "",
-                                                    { icon: "map-pin", text: model.location || "" },
-                                                    model.createdAtDisplay ? "Posted " + model.createdAtDisplay : ""]
+                                            parts: [model.category || ""]
+                                                .concat(Labels.placeParts(model.location, model.remote, false))
+                                                .concat([model.createdAtDisplay ? "Posted " + model.createdAtDisplay : ""])
                                         }
                                     }
                                 }

@@ -27,6 +27,19 @@ QtObject {
         return String(s || "").replace(/^\(Demo\)\s*/, "");
     }
 
+    // Where a job happens, as MetaLine parts. The district always shows when
+    // there is one; "remote" only adds that the work can also be done from
+    // home ("Remote possible", or `longForm` "Can be done remotely" on the
+    // job page). Without a district: "Remote", or "In person" for a job that
+    // isn't remote.
+    function placeParts(location, remote, longForm) {
+        if (location && location.length)
+            return remote ? [{ icon: "map-pin", text: location },
+                             { text: longForm ? "Can be done remotely" : "Remote possible" }]
+                          : [{ icon: "map-pin", text: location }];
+        return [{ icon: "map-pin", text: remote ? "Remote" : "In person" }];
+    }
+
     function statusLabel(s) {
         return ({ "pending": "Pending", "accepted": "Accepted", "in_progress": "In progress",
                   "completed": "Completed", "rejected": "Rejected", "withdrawn": "Withdrawn" })[s] || s;

@@ -61,10 +61,7 @@ Item {
     // [{icon, text}] for MetaLine: location, duration, experience, age, category.
     function _metaParts() {
         if (!jobData) return [];
-        var parts = [];
-        parts.push({ icon: "map-pin", text: jobData.location ? jobData.location : "Remote" });
-        // A job with a district can still be remote; say so as JobDetail does.
-        if (jobData.location && jobData.remote) parts.push({ text: "Remote possible" });
+        var parts = Labels.placeParts(jobData.location, jobData.remote, false);
         var d = Labels.durationLabel(jobData.durationKind);
         if (jobData.duration) d = d ? d + " (" + jobData.duration + ")" : jobData.duration;
         if (d) parts.push({ icon: "clock", text: d });

@@ -610,12 +610,9 @@ Item {
                                 }
                                 MetaLine {
                                     Layout.fillWidth: true
-                                    parts: [
-                                        { icon: "map-pin", text: recentRow.model.location || "Remote" },
-                                        recentRow.model.category,
-                                        recentRow.model.remote ? "Remote" : "In person",
-                                        { icon: "clock", text: recentRow.model.createdAtDisplay }
-                                    ]
+                                    parts: Labels.placeParts(recentRow.model.location, recentRow.model.remote, false)
+                                        .concat([recentRow.model.category,
+                                                 { icon: "clock", text: recentRow.model.createdAtDisplay }])
                                 }
                             }
                             PayFigure {
