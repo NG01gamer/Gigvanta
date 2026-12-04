@@ -326,7 +326,8 @@ Item {
                         }
 
                         RowLayout {
-                            spacing: Theme.spacingXS
+                            // Room for the link's focus ring.
+                            spacing: Theme.spacingMD
                             Text {
                                 textFormat: Text.PlainText
                                 text: "No account yet?"

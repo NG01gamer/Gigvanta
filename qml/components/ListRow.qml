@@ -55,6 +55,7 @@ Item {
     }
 
     Rectangle {
+        id: tint
         anchors.fill: parent
         anchors.leftMargin: -root.tintOutset
         anchors.rightMargin: -root.tintOutset
@@ -64,7 +65,9 @@ Item {
         color: root.selected ? Theme.accentSoft : root.hovered ? Theme.hover : "transparent"
         Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
     }
-    FocusRing { target: root; targetRadius: Theme.radiusSM }
+    // Around the hover tint, which reaches past the text, so the ring
+    // doesn't run along the first letter.
+    FocusRing { target: tint; show: root.activeFocus; targetRadius: Theme.radiusSM }
     HoverHandler { id: rowHover; cursorShape: root.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor }
     TapHandler { enabled: root.clickable; onTapped: root.clicked() }
 

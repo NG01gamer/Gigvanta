@@ -11,6 +11,9 @@ MouseArea {
 
     property string accessibleName: ""
     property real focusRadius: Theme.radiusXS
+    // Extra room on the sides of the focus ring, so it doesn't touch the
+    // first and last letter of a text link (0 for an avatar or a padded row).
+    property real focusPadding: Theme.spacingXS
 
     signal activated()
 
@@ -25,5 +28,5 @@ MouseArea {
     Keys.onSpacePressed: root.activated()
     onClicked: root.activated()
 
-    FocusRing { target: root; targetRadius: root.focusRadius }
+    FocusRing { target: root; targetRadius: root.focusRadius; horizontalPadding: root.focusPadding }
 }

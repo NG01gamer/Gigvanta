@@ -39,6 +39,10 @@ namespace {
 
 std::atomic<int> g_smokeWarnings{0};
 
+// How far a text button's focus ring must sit outside its label: the ring's
+// own 4px offset plus some air (Theme.focusRing * 2 + Theme.spacingXS).
+constexpr qreal kTextButtonRingGap = 8;
+
 void smokeMessageHandler(QtMsgType type, const QMessageLogContext&, const QString& msg)
 {
     if (msg.contains(QLatin1String("XDG_RUNTIME_DIR"))) return;
@@ -101,6 +105,46 @@ void smokeClick(QObject* root, QObject* target)
     QCoreApplication::sendEvent(window, &release);
 }
 
+// Regression: focus rings hugged bare-text buttons and links, and ran over
+// the like count next to a post's heart. A ring must not reach into a text
+// beside its control in the same row.
+void smokeCheckFocusRings(QObject* root, const QString& where)
+{
+    auto* window = qobject_cast<QQuickWindow*>(root);
+    if (!window) return;
+    std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+        // A ring is hidden until its control has focus; check it anyway.
+        const bool ring = QByteArray(item->metaObject()->className()).startsWith("FocusRing");
+        if (!item->isVisible() && !ring) return;
+        auto* target = ring ? qvariant_cast<QQuickItem*>(item->property("target")) : nullptr;
+        if (target && target->isVisible()) {
+            QQuickItem* row = target->parentItem();
+            if (row && (row->inherits("QQuickRow") || row->inherits("QQuickRowLayout"))) {
+                const QRectF ringRect = item->mapRectToItem(row, QRectF(0, 0, item->width(), item->height()));
+                for (QQuickItem* sibling : row->childItems()) {
+                    const bool isText = sibling->inherits("QQuickText")
+                        || QByteArray(sibling->metaObject()->className()).startsWith("TextButton");
+                    if (sibling == target || !sibling->isVisible() || !isText
+                        || sibling->property("text").toString().isEmpty())
+                        continue;
+                    const QRectF text(sibling->x(), sibling->y(), sibling->width(), sibling->height());
+                    if (ringRect.intersects(text)) {
+                        smokeFail(qPrintable(QStringLiteral("%1: a focus ring covers the text \"%2\"")
+                                                 .arg(where, sibling->property("text").toString())));
+                        break;
+                    }
+                }
+            }
+            if (QByteArray(target->metaObject()->className()).startsWith("TextButton")
+                && item->x() > -kTextButtonRingGap)
+                smokeFail(qPrintable(QStringLiteral("%1: the focus ring hugs the text button \"%2\"")
+                                         .arg(where, target->property("text").toString())));
+        }
+        for (QQuickItem* child : item->childItems()) walk(child);
+    };
+    walk(window->contentItem());
+}
+
 // Signs in as each role and visits every page, then exits with 0 only if no
 // Qt/QML warning was raised. Used by CI against the deployed build. Between
 // the page visits it also drives a few flows that once crashed or left a
@@ -118,8 +162,10 @@ void runSmokeTest(QObject* root)
 
     auto steps = std::make_shared<std::vector<std::function<void()>>>();
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("worker1")); });
-    for (const QString& page : workerPages)
+    for (const QString& page : workerPages) {
         steps->push_back([root, page] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, page)); });
+        steps->push_back([root, page] { smokeCheckFocusRings(root, page); });
+    }
 
     // Regression: dialogs only dimmed the page, so the sidebar and top bar
     // stayed clickable and Tab/Escape went to the page behind them. A dialog
@@ -345,8 +391,10 @@ void runSmokeTest(QObject* root)
 
     steps->push_back([auth] { auth->logout(); });
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("employer1")); });
-    for (const QString& page : employerPages)
+    for (const QString& page : employerPages) {
         steps->push_back([root, page] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, page)); });
+        steps->push_back([root, page] { smokeCheckFocusRings(root, page); });
+    }
 
     // Regression: Home's payments, upcoming jobs and figures stayed stale
     // after Accept / Start job / Confirm completion until the page reloaded.

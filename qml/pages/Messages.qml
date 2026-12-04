@@ -312,6 +312,7 @@ Item {
                         LinkArea {
                             anchors.fill: parent
                             focusRadius: width / 2
+                            focusPadding: 0
                             accessibleName: "Profile of " + root.activeOtherName
                             onActivated: root.openOtherProfile()
                         }

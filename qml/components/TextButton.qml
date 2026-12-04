@@ -32,7 +32,9 @@ Item {
     Keys.onSpacePressed: _activate()
     function _activate() { if (root.enabled) root.clicked() }
 
-    FocusRing { target: root; targetRadius: Theme.radiusSM }
+    // The button is just its label, so the ring keeps a little air on the
+    // sides instead of touching the first and last letter.
+    FocusRing { target: root; targetRadius: Theme.radiusSM; horizontalPadding: Theme.spacingXS }
 
     RowLayout {
         id: contentRow

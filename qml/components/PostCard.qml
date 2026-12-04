@@ -186,6 +186,7 @@ Item {
                                     id: itemArea
                                     anchors.fill: parent
                                     focusRadius: Theme.radiusSM
+                                    focusPadding: 0
                                     accessibleName: modelData.label
                                     Accessible.role: Accessible.MenuItem
                                     onActivated: {
@@ -232,7 +233,8 @@ Item {
             spacing: Theme.spacingLG
 
             Row {
-                spacing: 0
+                // Clear of the button's focus ring, which sits 4px outside it.
+                spacing: Theme.spacingSM
                 IconButton {
                     icon: "heart"
                     iconFilled: root.likedByMe
@@ -253,7 +255,8 @@ Item {
             }
 
             Row {
-                spacing: 0
+                // Clear of the button's focus ring, which sits 4px outside it.
+                spacing: Theme.spacingSM
                 IconButton {
                     icon: "message-square"
                     active: root.showComments
