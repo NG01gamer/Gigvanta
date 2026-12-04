@@ -417,8 +417,12 @@ private slots:
         QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
         QVERIFY(sync());
         QCOMPARE(rejected.count(), 1);                   // …refused by the server…
-        QCOMPARE(rejected.first().first().toString(), QStringLiteral("Your message couldn't be delivered."));
+        QCOMPARE(rejected.first().first().toString(),
+                 QStringLiteral("Your message couldn't be delivered. Its text is back in the message box."));
         QCOMPARE(messageCount(), before);                // …and removed again.
+        // Its text isn't lost: it is kept for the conversation's message box.
+        QCOMPARE(app->messaging()->takeUnsent(conv), QStringLiteral("Are you still coming?"));
+        QCOMPARE(app->messaging()->takeUnsent(conv), QString());
     }
 
     void reportedPostIsHiddenByTheServer()

@@ -104,6 +104,7 @@ AppContext::AppContext(QObject* parent)
         switchDatabase(file, online);
     }, this);
     QObject::connect(m_online->engine(), &SyncEngine::changed, this, &AppContext::refreshAll);
+    QObject::connect(m_online->engine(), &SyncEngine::messageRefused, m_messaging, &MessagingService::keepUnsent);
     auto push = [this] { m_online->scheduleSync(); };
     QObject::connect(m_jobs, &JobsService::jobsChanged, this, push);
     QObject::connect(m_applications, &ApplicationsService::applicationsChanged, this, push);

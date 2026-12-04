@@ -584,6 +584,12 @@ void runSmokeTest(QObject* root)
         auto* input = box ? box->property("field").value<QQuickItem*>() : nullptr;
         if (!input || !input->hasActiveFocus())
             smokeFail("Messages: opening a conversation didn't focus the message box");
+        // Regression: a message the server refused vanished with its text.
+        const int conv = mw::AppContext::instance()->conversations()->openId();
+        mw::AppContext::instance()->messaging()->keepUnsent(conv, QStringLiteral("Smoke refused message"));
+        if (!box || box->property("text").toString() != QLatin1String("Smoke refused message"))
+            smokeFail("Messages: a refused message's text didn't come back into the message box");
+        if (box) box->setProperty("text", QString());
         QObject* toast = smokeFind(root, "toast");
         auto* composer = qobject_cast<QQuickItem*>(smokeFind(root, "composer"));
         auto* stack = qobject_cast<QQuickItem*>(smokeFind(root, "toastStack"));

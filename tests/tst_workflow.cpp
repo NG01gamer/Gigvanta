@@ -1537,6 +1537,23 @@ private slots:
         QCOMPARE(pane.rowCount(), before + 1);
     }
 
+    // A message the server refused vanished with its text; it is now kept
+    // for its conversation's message box, per account, and handed over once.
+    void refusedMessageTextIsKeptForTheMessageBox()
+    {
+        loginAs("worker1");
+        QSignalSpy kept(app->messaging(), &MessagingService::unsentKept);
+        app->messaging()->keepUnsent(7, QStringLiteral("First"));
+        app->messaging()->keepUnsent(7, QStringLiteral("Second"));
+        app->messaging()->keepUnsent(7, QStringLiteral("   "));
+        QCOMPARE(kept.count(), 2);
+        loginAs("worker2");
+        QCOMPARE(app->messaging()->takeUnsent(7), QString());   // another account's
+        loginAs("worker1");
+        QCOMPARE(app->messaging()->takeUnsent(7), QStringLiteral("First\nSecond"));
+        QCOMPARE(app->messaging()->takeUnsent(7), QString());
+    }
+
     // A message synced into the conversation open on screen stayed unread:
     // the inbox kept its dot and the sidebar its Messages badge.
     void messageArrivingInTheOpenConversationIsRead()

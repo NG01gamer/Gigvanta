@@ -204,6 +204,24 @@ void MessagingService::markRead(int conversationId)
     }
 }
 
+QString MessagingService::unsentKey(int conversationId) const
+{
+    return QStringLiteral("%1:%2").arg(m_session ? m_session->currentUserId() : 0).arg(conversationId);
+}
+
+void MessagingService::keepUnsent(int conversationId, const QString& body)
+{
+    if (conversationId <= 0 || body.trimmed().isEmpty()) return;
+    QString& kept = m_unsent[unsentKey(conversationId)];
+    kept = kept.isEmpty() ? body : kept + QLatin1Char('\n') + body;
+    emit unsentKept(conversationId);
+}
+
+QString MessagingService::takeUnsent(int conversationId)
+{
+    return m_unsent.take(unsentKey(conversationId));
+}
+
 int MessagingService::unreadCount() const
 {
     const int me = m_session ? m_session->currentUserId() : 0;

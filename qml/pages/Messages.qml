@@ -57,8 +57,23 @@ Item {
     // notification) puts the cursor in the message box, so typing goes
     // straight into it instead of nowhere.
     function focusComposer() {
-        if (root.activeConvId > 0 && root.activeConv && composer.visible)
+        if (root.activeConvId > 0 && root.activeConv && composer.visible) {
+            root.restoreUnsent();
             input.field.forceActiveFocus(Qt.OtherFocusReason);
+        }
+    }
+
+    // A message the server refused (online, e.g. you were blocked) comes back
+    // into the message box, so it can be copied or sent again, unless
+    // something new is being typed there.
+    function restoreUnsent() {
+        if (root.activeConvId <= 0 || input.text.trim().length > 0) return;
+        const text = App.messaging.takeUnsent(root.activeConvId);
+        if (text.length > 0) { input.text = text; input.field.cursorPosition = text.length; }
+    }
+    Connections {
+        target: App.messaging
+        function onUnsentKept(conversationId) { if (conversationId === root.activeConvId) root.restoreUnsent(); }
     }
 
     // The newest message id shown in the open conversation (see the thread

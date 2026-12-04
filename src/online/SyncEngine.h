@@ -44,6 +44,9 @@ signals:
     void synced();                 // a full run finished
     void failed(QString reason);   // the run stopped early (offline, signed out)
     void rejected(QString reason); // the server refused a local change; it was undone
+    // A sent message the server refused (e.g. the other person blocked you),
+    // with its text, which would otherwise be lost with the undone row.
+    void messageRefused(int conversationId, QString body);
     void changed();                // local data changed because of a pull
 
 public:

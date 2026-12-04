@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
@@ -44,7 +45,14 @@ public:
     // part of (messages the OTHER user sent).
     Q_INVOKABLE int  unreadCount() const;
 
+    // The text of a sent message the server refused, kept for the message
+    // box of its conversation: keepUnsent stores it (after any kept before),
+    // takeUnsent hands it over once and forgets it.
+    void keepUnsent(int conversationId, const QString& body);
+    Q_INVOKABLE QString takeUnsent(int conversationId);
+
 signals:
+    void unsentKept(int conversationId);
     void messagesChanged();
     void messageSent(int conversationId);
     void unreadCountChanged();
@@ -52,6 +60,9 @@ signals:
 
 private:
     Session* m_session = nullptr;
+    // By "<signed-in user>:<conversation>", as each account has its own copy.
+    QHash<QString, QString> m_unsent;
+    QString unsentKey(int conversationId) const;
 };
 
 } // namespace mw

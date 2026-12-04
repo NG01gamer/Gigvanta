@@ -87,7 +87,7 @@ QString overlapped(const QString& cursor)
 QString refusalMessage(const QString& table)
 {
     static const QHash<QString, const char*> text = {
-        { "messages", QT_TRANSLATE_NOOP("SyncEngine", "Your message couldn't be delivered.") },
+        { "messages", QT_TRANSLATE_NOOP("SyncEngine", "Your message couldn't be delivered. Its text is back in the message box.") },
         { "applications", QT_TRANSLATE_NOOP("SyncEngine", "Your application couldn't be sent. The job may no longer be available.") },
         { "jobs", QT_TRANSLATE_NOOP("SyncEngine", "Your job couldn't be published.") },
         { "posts", QT_TRANSLATE_NOOP("SyncEngine", "Your post couldn't be published.") },
@@ -521,7 +521,18 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                     adoptExisting(spec, it.id, body, continueWith);
                     return;
                 } else {
-                    // Refused (permissions, limits): undo it locally.
+                    // Refused (permissions, limits): undo it locally. A
+                    // message's text is handed back first, so it can go back
+                    // into the message box instead of vanishing.
+                    const bool message = spec.local == QLatin1String("messages");
+                    int conversationId = 0;
+                    QString text;
+                    if (message) {
+                        QSqlQuery m = Database::prepared(QStringLiteral(
+                            "SELECT conversation_id, body FROM messages WHERE id = :id"));
+                        m.bindValue(QStringLiteral(":id"), it.id);
+                        if (m.exec() && m.next()) { conversationId = m.value(0).toInt(); text = m.value(1).toString(); }
+                    }
                     setGuard(true);
                     QSqlQuery d = Database::prepared(QStringLiteral("DELETE FROM %1 WHERE id = :id").arg(spec.local));
                     d.bindValue(QStringLiteral(":id"), it.id);
@@ -529,7 +540,11 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                     setGuard(false);
                     m_pulledSomething = true;
                     qInfo("SyncEngine: server refused %s insert: %s", qUtf8Printable(spec.remote), qUtf8Printable(r.error));
+                    if (conversationId > 0) emit messageRefused(conversationId, text);
                     emit rejected(refusalMessage(spec.remote));
+                    // Show it gone now, with the message saying so, rather
+                    // than as "sent" until the end of the run.
+                    if (message) emit changed();
                 }
                 continueWith();
             });
