@@ -79,7 +79,7 @@ MwDialog {
         placeholder: "e.g. 3.5"
         // A binding, not onTextChanged: that handler ran before hoursValid
         // caught up with the new text, so the message was one keystroke behind.
-        errorText: text.trim().length > 0 && !root.hoursValid ? "Enter a number of hours up to 1000, like 3.5" : ""
+        errorText: text.trim().length > 0 && !root.hoursValid ? "Enter hours up to 1000, with at most 2 decimals, like 3.5" : ""
     }
 
     // The payment that will be recorded, set as a figure.
