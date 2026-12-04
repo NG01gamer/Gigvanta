@@ -312,7 +312,8 @@ footer a { color: var(--muted); }
 .job-row .meta { grid-column: 1 / -1; color: var(--muted); font-size: var(--step--1); }
 .tag { display: inline-block; font: 600 11px var(--font-mono); letter-spacing: .06em; padding: 2px 7px;
   border-radius: 999px; background: var(--surface-2); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
-.tag-demo { background: var(--demo); color: var(--bg); }
+.tag.tag-demo { background: var(--demo); color: var(--bg); }
+.post-head span.tag { font-size: 11px; }
 .post { padding: 16px 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); display: grid; gap: 8px; }
 .post-head { display: flex; gap: 10px; align-items: center; }
 .post-head a { color: var(--fg); font-weight: 600; text-decoration: none; }
@@ -415,8 +416,8 @@ footer a { color: var(--muted); }
     <div class="wrap">
       <div class="section-head">
         <p class="eyebrow">Live on MicroWork</p>
-        <h2>Posted by real people in Prague</h2>
-        <p class="lede">The newest jobs and community posts. Open one to share it with a friend.</p>
+        <h2>Newest on MicroWork</h2>
+        <p class="lede">The latest jobs and community posts from MicroWork users. Accounts are not verified: meet in public and never pay to apply. Open one to share it with a friend.</p>
       </div>
       <div class="live-grid">
         <div class="live-col" id="live-jobs"><h3>Newest jobs</h3></div>
@@ -628,7 +629,7 @@ footer a { color: var(--muted); }
 <footer>
   <div class="wrap">
     <a class="brand" href="#top"><img src="img/logo.svg" alt="" width="24" height="24">MicroWork</a>
-    <p>Listings, reviews and earnings in the app are demonstration data. <span data-version-footer></span></p>
+    <p>Jobs, posts and profiles marked DEMO are sample data. Employers are not verified. <span data-version-footer></span></p>
     <p><a href="#install" data-asset="source">Source code</a> · <a href="#install" data-asset="releases">Releases</a></p>
   </div>
 </footer>
@@ -745,13 +746,16 @@ footer a { color: var(--muted); }
     d.setAttribute('aria-hidden', 'true');
     return d;
   }
-  function isDemo(job) { return String(job.description || '').indexOf('(Demo)') === 0; }
+  // Sample content (the app's seed data and supabase/tools/seed_demo.py) starts with "(Demo)".
+  function demoText(text) { return String(text || '').indexOf('(Demo)') === 0; }
+  function isDemo(job) { return demoText(job.description); }
+  function demoTag() { return el('span', 'tag tag-demo', 'DEMO'); }
 
   function jobRow(job) {
     var a = el('a', 'job-row');
     a.href = '#job-' + job.id;
     var title = el('b', null, job.title);
-    if (isDemo(job)) title.appendChild(el('span', 'tag tag-demo', 'DEMO'));
+    if (isDemo(job)) title.appendChild(demoTag());
     if (job.min_age > 15) title.appendChild(el('span', 'tag', job.min_age + '+'));
     a.appendChild(title);
     a.appendChild(el('span', 'rate', pay(job)));
@@ -767,6 +771,7 @@ footer a { color: var(--muted); }
     who.href = '#profile-' + p.author_id;
     head.appendChild(who);
     head.appendChild(el('span', null, when(p.created_at)));
+    if (demoText(p.body)) head.appendChild(demoTag());
     card.appendChild(head);
     card.appendChild(el('p', null, p.body));
     card.appendChild(el('span', 'counts', '♥ ' + (p.like_count || 0) + '   ·   ' + (p.comment_count || 0) + ' comments'));
@@ -897,7 +902,7 @@ footer a { color: var(--muted); }
       var skills = String(job.skills || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
       if (skills.length) { var sk = el('div', 'skills'); skills.forEach(function (x) { sk.appendChild(el('span', null, x)); }); card.appendChild(sk); }
       card.appendChild(appButtons('job', job.id));
-      card.appendChild(el('p', 'hint', 'To apply, open the job in the MicroWork app and sign in.'));
+      card.appendChild(el('p', 'hint', 'To apply, open the job in the MicroWork app and sign in. Employers are not verified: meet in public and never pay to apply.'));
       detailBody.appendChild(card);
       rendered(gen);
     }).catch(function () { notFound('This job', gen, true); });
@@ -918,7 +923,9 @@ footer a { color: var(--muted); }
       var head = el('div', 'post-head');
       var big = avatar(p.display_name, p.avatar_color); big.style.width = big.style.height = '56px'; big.style.fontSize = '20px';
       head.appendChild(big);
-      var name = el('div'); name.appendChild(el('h1', null, p.display_name));
+      var name = el('div'); var h = el('h1', null, p.display_name);
+      if (demoText(p.bio)) h.appendChild(demoTag());
+      name.appendChild(h);
       name.appendChild(el('span', null, (p.role === 'employer' ? 'Employer' : 'Worker') + ' · member since ' +
         new Date(p.created_at).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) + (p.location ? ' · ' + p.location : '')));
       head.appendChild(name);
@@ -931,6 +938,7 @@ footer a { color: var(--muted); }
       var skills = String(p.skills || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
       if (skills.length) { var sk = el('div', 'skills'); skills.forEach(function (x) { sk.appendChild(el('span', null, x)); }); card.appendChild(sk); }
       card.appendChild(appButtons('profile', p.id));
+      card.appendChild(el('p', 'hint', 'Profiles are not verified. Meet in public and never pay to apply.'));
       detailBody.appendChild(card);
       if (jobs.length) {
         detailBody.appendChild(el('h2', null, 'Open jobs'));
