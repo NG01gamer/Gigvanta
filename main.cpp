@@ -587,6 +587,31 @@ void runSmokeTest(QObject* root)
         steps->push_back([root, page] { smokeCheckFocusRings(root, page); smokeCheckLayouts(root, page); });
     }
 
+    // Regression: Edit job showed seeded demo text with its raw "(Demo) "
+    // prefix (saved back as the employer's own words), and no sidebar item
+    // was highlighted.
+    auto editedJob = std::make_shared<int>(0);
+    steps->push_back([root, editedJob] {
+        *editedJob = smokeScalar(QStringLiteral(
+            "SELECT j.id FROM jobs j JOIN users e ON e.id = j.employer_id WHERE e.email = 'employer1@demo.cz' "
+            "AND j.description LIKE '(Demo) %' ORDER BY j.id LIMIT 1"));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("editJob:%1").arg(*editedJob)));
+    });
+    steps->push_back([root, editedJob] {
+        QObject* desc = smokeFind(root, "descField");
+        if (!desc || desc->property("text").toString().startsWith(QLatin1String("(Demo)")))
+            smokeFail("Edit job: the description shows the raw (Demo) prefix");
+        QObject* myJobs = smokeItems(root, "sidebarRow_myJobs").value(0);
+        if (!myJobs || !myJobs->property("active").toBool())
+            smokeFail("Edit job: My jobs isn't highlighted in the sidebar");
+        QMetaObject::invokeMethod(smokeFind(root, "postJobPage"), "_saveEdit", Q_ARG(QVariant, QString()));
+        QSqlQuery q = mw::Database::prepared(QStringLiteral("SELECT description FROM jobs WHERE id = :id"));
+        q.bindValue(QStringLiteral(":id"), *editedJob);
+        const QString saved = q.exec() && q.next() ? q.value(0).toString() : QString();
+        if (!saved.startsWith(QLatin1String("(Demo) ")) || saved.mid(7).startsWith(QLatin1String("(Demo)")))
+            smokeFail("Edit job: saving lost or doubled the demo marking");
+    });
+
     // Regression: Home's payments, upcoming jobs and figures stayed stale
     // after Accept / Start job / Confirm completion until the page reloaded.
     steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home"))); });

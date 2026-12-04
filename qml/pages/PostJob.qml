@@ -38,7 +38,9 @@ Item {
         job = App.jobs.jobById(editJobId);
         if (cannotEdit) return;
         titleField.text = job.title || "";
-        descField.text = job.description || "";
+        // Seeded demo text starts with "(Demo) ", which lists show as a DEMO
+        // stamp instead; edit the text without it (_fields puts it back).
+        descField.text = Labels.withoutDemoPrefix(job.description);
         for (var i = 0; i < App.categories.count; ++i) {
             var row = App.categories.get(i);
             if (row && row.name === job.category) { categoryBox.currentIndex = i; break; }
@@ -73,7 +75,7 @@ Item {
 
         return {
             "title": titleField.text,
-            "description": descField.text,
+            "description": (root.editing && Labels.isDemoText(root.job.description) ? "(Demo) " : "") + descField.text,
             "category": categoryKey,
             "location": locationBox.currentText,
             "paymentType": root.paymentType.toLowerCase(),
@@ -285,7 +287,9 @@ Item {
             Text {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
-                text: root.editing
+                text: root.editing && root.job.status === "draft"
+                      ? "This draft stays private until you publish it. Workers see the title, pay and district first, so make those specific."
+                      : root.editing
                       ? "Changes show up in Find work as soon as you save them."
                       : "Workers see the title, pay and district first, so make those specific. You can save a draft and publish it later."
                 color: Theme.textMuted
@@ -331,6 +335,7 @@ Item {
 
                     MwTextArea {
                         id: descField
+                        objectName: "descField"
                         Layout.fillWidth: true
                         Layout.columnSpan: root.wide ? 2 : 1
                         labelText: "Description"

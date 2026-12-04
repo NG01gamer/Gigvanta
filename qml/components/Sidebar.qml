@@ -91,12 +91,15 @@ Rectangle {
                     id: row
                     required property var modelData
                     required property int index
+                    objectName: "sidebarRow_" + modelData.key
                     Layout.fillWidth: true
                     Layout.preferredHeight: visible ? 40 : 0
 
                     visible: !root._hidden(modelData.key)
 
-                    readonly property bool active: root.currentPage === modelData.key
+                    // Edit job belongs to My jobs, where it is opened from.
+                    readonly property bool active: (root.currentPage === "editJob" ? "myJobs" : root.currentPage)
+                                                   === modelData.key
                     readonly property bool isMessages: modelData.key === "messages"
                     readonly property int badgeValue: isMessages ? root.unreadMessageCount : 0
 
