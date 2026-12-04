@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Window
 import QtQuick.Layouts
 import MicroWork
 
@@ -18,6 +17,10 @@ RowLayout {
     property bool showMessage: true
 
     signal navigate(string page)
+    // The page owns the review dialog: saving a review rebuilds the list this
+    // row sits in, so a dialog owned by the row would be destroyed (with its
+    // QML context) while its own Submit handler is still running.
+    signal reviewRequested(int workerId, int jobId, string workerName)
 
     spacing: Theme.spacingSM
 
@@ -34,17 +37,6 @@ RowLayout {
     // The tick must be part of the expression for the binding to track it.
     readonly property bool _canReview: root._reviewTick >= 0 && root.status === "completed"
                                        && App.reviews.canReview(root.workerId, root.jobId)
-
-    // The dialog covers the whole window, so it lives on the window's content
-    // item rather than inside the (small, often clipped) row.
-    property var _dialog: null
-    Component { id: reviewComp; ReviewDialog {} }
-    function _openReview() {
-        if (!root._dialog)
-            root._dialog = reviewComp.createObject(root.Window.contentItem || root);
-        root._dialog.openFor(root.workerId, root.jobId, root.workerName);
-    }
-    Component.onDestruction: if (root._dialog) root._dialog.destroy()
 
     // Compact controls in a row: Message as a text link, Reject as an
     // outline, the next step of the workflow as the one solid button.
@@ -98,7 +90,7 @@ RowLayout {
         visible: root._canReview
         compact: true
         text: "Review worker"
-        onClicked: root._openReview()
+        onClicked: root.reviewRequested(root.workerId, root.jobId, root.workerName)
     }
 
     RowLayout {

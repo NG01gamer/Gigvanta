@@ -471,6 +471,7 @@ Item {
                                                     workerName: appRow.workerName
                                                     status: appRow.status
                                                     onNavigate: function(page) { root.navigate(page); }
+                                                    onReviewRequested: function(workerId, jobId, name) { reviewDialog.openFor(workerId, jobId, name); }
                                                 }
                                             }
                                         }
@@ -491,6 +492,8 @@ Item {
     }
 
     // ---------- Delete confirmation ----------
+    ReviewDialog { id: reviewDialog }
+
     MwDialog {
         id: deleteDialog
         objectName: "deleteJobDialog"

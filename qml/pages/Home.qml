@@ -130,6 +130,8 @@ Item {
     }
 
     // Same apply flow as Find Work and Job details, without leaving Home.
+    ReviewDialog { id: reviewDialog }
+
     MwDialog {
         id: applyDialog
         objectName: "homeApplyDialog"
@@ -457,6 +459,7 @@ Item {
                                 workerName: appRow.appWorkerName
                                 status: appRow.appStatus
                                 onNavigate: function(page) { root.navigate(page); }
+                                onReviewRequested: function(workerId, jobId, name) { reviewDialog.openFor(workerId, jobId, name); }
                             }
                         }
                     }

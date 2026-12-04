@@ -20,6 +20,9 @@
 #include "controllers/LinkController.h"
 #include "core/AppContext.h"
 #include "database/Database.h"
+#include "services/ApplicationsService.h"
+
+#include <QSqlQuery>
 #include "utils/LocalOnlyNetwork.h"
 
 namespace {
@@ -35,8 +38,30 @@ void smokeMessageHandler(QtMsgType type, const QMessageLogContext&, const QStrin
     }
 }
 
+void smokeFail(const char* what)
+{
+    ++g_smokeWarnings;
+    fprintf(stderr, "SMOKE WARNING: %s\n", what);
+}
+
+int smokeScalar(const QString& sql)
+{
+    QSqlQuery q = mw::Database::prepared(sql);
+    return (q.exec() && q.next()) ? q.value(0).toInt() : 0;
+}
+
+// The one live object with this objectName (pages being replaced are gone
+// by the time a step runs, as steps are 400 ms apart).
+QObject* smokeFind(QObject* root, const char* name)
+{
+    const auto all = root->findChildren<QObject*>(QString::fromLatin1(name));
+    return all.isEmpty() ? nullptr : all.constLast();
+}
+
 // Signs in as each role and visits every page, then exits with 0 only if no
-// Qt/QML warning was raised. Used by CI against the deployed build.
+// Qt/QML warning was raised. Used by CI against the deployed build. Between
+// the page visits it also drives a few flows that once crashed or left a
+// stale screen (see the steps marked "Regression").
 void runSmokeTest(QObject* root)
 {
     qInstallMessageHandler(smokeMessageHandler);
@@ -56,6 +81,38 @@ void runSmokeTest(QObject* root)
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("employer1")); });
     for (const QString& page : employerPages)
         steps->push_back([root, page] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, page)); });
+
+    // Regression: submitting "Review worker" from My jobs crashed the app.
+    // Saving the review rebuilds the applicant row, and the dialog used to be
+    // owned by that row, so it was destroyed while its Submit handler ran.
+    auto reviewApp = std::make_shared<int>(0);
+    steps->push_back([root, reviewApp] {
+        *reviewApp = smokeScalar(QStringLiteral(
+            "SELECT a.id FROM applications a JOIN jobs j ON j.id = a.job_id "
+            "JOIN users e ON e.id = j.employer_id "
+            "WHERE e.email = 'employer1@demo.cz' AND a.status = 'accepted' ORDER BY a.id LIMIT 1"));
+        auto* apps = mw::AppContext::instance()->applications();
+        apps->markInProgress(*reviewApp);
+        apps->markCompleted(*reviewApp);
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("myJobs")));
+    });
+    steps->push_back([root, reviewApp] {
+        QObject* dialog = smokeFind(root, "reviewDialog");
+        if (!dialog || *reviewApp <= 0) { smokeFail("My jobs: no review dialog or completed application"); return; }
+        QSqlQuery q = mw::Database::prepared(QStringLiteral(
+            "SELECT a.worker_id, a.job_id FROM applications a WHERE a.id = :id"));
+        q.bindValue(QStringLiteral(":id"), *reviewApp);
+        if (!q.exec() || !q.next()) { smokeFail("My jobs: application vanished"); return; }
+        QMetaObject::invokeMethod(dialog, "openFor", Q_ARG(QVariant, q.value(0)), Q_ARG(QVariant, q.value(1)),
+                                  Q_ARG(QVariant, QStringLiteral("Worker")));
+        QMetaObject::invokeMethod(dialog, "accepted");
+    });
+    steps->push_back([reviewApp] {
+        if (smokeScalar(QStringLiteral("SELECT COUNT(*) FROM reviews r JOIN applications a "
+                                       "ON a.job_id = r.job_id AND a.worker_id = r.target_id WHERE a.id = %1")
+                            .arg(*reviewApp)) != 1)
+            smokeFail("My jobs: the review was not saved");
+    });
     steps->push_back([] {
         const int n = g_smokeWarnings.load();
         fprintf(stderr, "SMOKE TEST %s (%d warning(s))\n", n == 0 ? "PASSED" : "FAILED", n);
