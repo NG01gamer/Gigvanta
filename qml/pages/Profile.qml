@@ -542,7 +542,11 @@ Item {
         body: root.isEmployer ? "Shown to workers who view your jobs and messages."
                               : "Shown to employers when you apply."
         confirmText: "Save"
-        confirmEnabled: nameField.text.trim().length >= 2
+        // Every field shows its own problem; Save waits until there are none,
+        // so the save can't be refused with the same message again below.
+        confirmEnabled: nameField.errorText === "" && bioField.errorText === "" && skillsField.errorText === ""
+                        && experienceField.errorText === "" && locationField.errorText === ""
+                        && phoneField.errorText === ""
         // A refused save keeps the dialog open with everything as typed.
         closeOnAccept: false
 
@@ -577,8 +581,16 @@ Item {
 
         MwTextField {
             id: nameField
+            objectName: "nameField"
             Layout.fillWidth: true
             labelText: root.isEmployer ? "Name or organisation" : "Full name"
+            // Same limits as AuthService::updateProfile (2 to 80 characters).
+            errorText: {
+                const n = text.trim().length;
+                if (n < 2) return root.isEmployer ? "Enter your name or your organisation's name." : "Enter your name.";
+                if (n > 80) return "Keep your name to 80 characters or fewer (" + (n - 80) + " over).";
+                return "";
+            }
         }
         MwTextArea {
             id: bioField

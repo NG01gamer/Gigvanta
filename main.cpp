@@ -414,7 +414,24 @@ void runSmokeTest(QObject* root)
         if (!save || !phone || !save->isVisible()) { smokeFail("Profile: Edit profile didn't open"); return; }
         if (save->mapToScene(QPointF(0, save->height())).y() > window->height())
             smokeFail("Profile: Edit profile's Save button is below the window at 1024x640");
+        // Regression: an empty or over-long name only greyed Save, or was
+        // refused below the buttons; a bad phone number was reported twice.
+        QObject* name = smokeFind(root, "nameField");
+        if (!name) { smokeFail("Profile: no name field"); return; }
+        const QString realName = name->property("text").toString();
+        auto expectInvalid = [&](const QString& nameText, const QString& phoneText, QObject* faulty) {
+            name->setProperty("text", nameText);
+            phone->setProperty("text", phoneText);
+            if (faulty->property("errorText").toString().isEmpty() || save->property("enabled").toBool())
+                smokeFail(qPrintable(QStringLiteral("Profile: Edit profile accepts name \"%1\", phone \"%2\" "
+                                                    "or doesn't mark the field").arg(nameText, phoneText)));
+        };
+        expectInvalid(QString(), QString(), name);
+        expectInvalid(QString(90, QLatin1Char('x')), QString(), name);
+        expectInvalid(realName, QStringLiteral("abc"), phone);
+        name->setProperty("text", realName);
         phone->setProperty("text", QStringLiteral("+420 777 999 888"));
+        if (!save->property("enabled").toBool()) smokeFail("Profile: Save is disabled for a valid profile");
         if (auto* input = phone->property("field").value<QQuickItem*>()) input->forceActiveFocus(Qt::TabFocusReason);
         smokeKey(root, Qt::Key_Return);
     });
