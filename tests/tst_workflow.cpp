@@ -147,6 +147,23 @@ private slots:
                      "SELECT COUNT(*) FROM notifications n WHERE n.kind='message' AND NOT EXISTS ("
                      " SELECT 1 FROM conversations c WHERE c.id = n.link_id"
                      " AND n.user_id IN (c.user_a, c.user_b))")), 0);
+        // Demo reviews only for completed jobs between the two people, as the
+        // app allows (one was seeded for a job still "accepted").
+        QCOMPARE(scalar(QStringLiteral(
+                     "SELECT COUNT(*) FROM reviews r WHERE NOT EXISTS ("
+                     " SELECT 1 FROM applications a JOIN jobs j ON j.id = a.job_id"
+                     " WHERE a.job_id = r.job_id AND a.status = 'completed'"
+                     " AND ((a.worker_id = r.reviewer_id AND j.employer_id = r.target_id)"
+                     "   OR (j.employer_id = r.reviewer_id AND a.worker_id = r.target_id)))")), 0);
+        // A demo conversation's job belongs to one of the two people in it
+        // (Café Novák's thread was about Prague Language School's piano job).
+        QCOMPARE(scalar(QStringLiteral(
+                     "SELECT COUNT(*) FROM conversations c JOIN jobs j ON j.id = c.job_id"
+                     " WHERE j.employer_id NOT IN (c.user_a, c.user_b)")), 0);
+        // Notification texts name real job titles.
+        QCOMPARE(scalar(QStringLiteral(
+                     "SELECT COUNT(*) FROM notifications n JOIN jobs j ON j.id = n.link_id"
+                     " WHERE n.kind = 'new_application' AND instr(n.body, j.title) = 0")), 0);
     }
 
     void registrationValidatesInput()

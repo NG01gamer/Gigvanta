@@ -457,25 +457,25 @@ void populateIfEmpty(AuthService* /*auth*/)
         }
     }
 
-    // worker1 <-> employer2 (around the piano tutoring job, kJobs[22]).
+    // worker1 <-> employer2 (around Café Novák's dog walking job, kJobs[1]).
     // Its id is what employer2's "New message" notification opens.
-    qint64 pianoConversationId = 0;
+    qint64 dogWalkConversationId = 0;
     {
         const qint64 base = now - 90 * 60;
-        const qint64 convId = insertConversation(worker1Id, employer2Id, jobIds.at(22), base + 6 * 60);
-        pianoConversationId = convId;
+        const qint64 convId = insertConversation(worker1Id, employer2Id, jobIds.at(1), base + 6 * 60);
+        dogWalkConversationId = convId;
         if (convId > 0) {
             insertMessage(convId, worker1Id,
-                          QStringLiteral("Hello! I saw your piano-lesson post and would love to help."),
+                          QStringLiteral("Hello! I saw your dog-walking post and would love to help."),
                           base, true);
             insertMessage(convId, employer2Id,
-                          QStringLiteral("Wonderful — do you have time on Saturday mornings?"),
+                          QStringLiteral("Wonderful — do you have time on Monday, Wednesday and Friday afternoons?"),
                           base + 2 * 60, true);
             insertMessage(convId, worker1Id,
-                          QStringLiteral("Yes, Saturdays 10:00 would be ideal for me."),
+                          QStringLiteral("Yes, 16:00 on those days would be ideal for me."),
                           base + 4 * 60, true);
             insertMessage(convId, employer2Id,
-                          QStringLiteral("Perfect, let's start this Saturday. I'll send the address."),
+                          QStringLiteral("Perfect, let's meet at the Letná park entrance on Monday."),
                           base + 6 * 60, false);
         }
     }
@@ -489,10 +489,10 @@ void populateIfEmpty(AuthService* /*auth*/)
         const char* comment;
     };
     const ReviewSeed reviews[] = {
-        { 0,  employer1Id, worker1Id, 5,
-          "Great tutor — patient, well-prepared and our daughter already looks forward to the next session." },
-        { 0,  worker1Id,   employer1Id, 5,
-          "Lovely family and clear expectations. A pleasure to teach for them." },
+        // Only for completed jobs, as the app allows (the maths tutoring,
+        // kJobs[0], is still under way).
+        { 13, worker1Id,   employer1Id, 5,
+          "Clear instructions and a very friendly puppy. A pleasure to walk her." },
         { 13, employer1Id, worker1Id, 5,
           "Always on time and the puppy adores Eva." },
         { 15, employer2Id, worker2Id, 4,
@@ -540,12 +540,12 @@ void populateIfEmpty(AuthService* /*auth*/)
           2, true, 7200 },
         { employer1Id, "new_application",
           "New application",
-          "Eva Novák applied to your English conversation lessons post.",
+          "Eva Novák applied to your English tutoring — B2 conversation post.",
           4, true, 1800 },
         { employer2Id, "message",
           "New message",
-          "Eva Novák sent you a message about piano lessons.",
-          22, false, 1500 },
+          "Eva Novák sent you a message about dog walking.",
+          1, false, 1500 },
     };
 
     for (const NotifSeed& n : notifs) {
@@ -558,7 +558,7 @@ void populateIfEmpty(AuthService* /*auth*/)
         q.bindValue(QStringLiteral(":body"),      QString::fromUtf8(n.body));
         // "message" notifications open a conversation, the others a job.
         qint64 linkId = n.linkJobIndex >= 0 ? jobIds.at(int(n.linkJobIndex)) : 0;
-        if (qstrcmp(n.kind, "message") == 0) linkId = pianoConversationId > 0 ? pianoConversationId : 0;
+        if (qstrcmp(n.kind, "message") == 0) linkId = dogWalkConversationId > 0 ? dogWalkConversationId : 0;
         q.bindValue(QStringLiteral(":linkId"),    linkId);
         q.bindValue(QStringLiteral(":read"),      n.read ? 1 : 0);
         q.bindValue(QStringLiteral(":createdAt"), now - n.offsetSecs);
