@@ -14,10 +14,7 @@ Item {
     readonly property int unread: App.notifications ? App.notifications.unreadCount : 0
 
     function _conversationExists(id) {
-        for (let i = 0; i < App.conversations.count; ++i) {
-            if (App.conversations.get(i).id === id) return true;
-        }
-        return false;
+        return App.conversations.getById(id).id === id;
     }
 
     // Where a notification leads, or "" when it has nowhere to go.

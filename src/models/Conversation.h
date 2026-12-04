@@ -27,6 +27,7 @@ struct Conversation
     bool    jobIsDemo          = false;  // the linked job is seeded demo data
     QString lastMessage;            // "" when no messages yet
     int     unreadCount        = 0;
+    bool    hasMessages        = true;   // false until the first message is sent
 };
 
 } // namespace mw

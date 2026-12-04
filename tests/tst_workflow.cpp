@@ -15,6 +15,7 @@
 
 #include "core/AppContext.h"
 #include "models/ApplicationsListModel.h"
+#include "models/ConversationsListModel.h"
 #include "models/MessagesListModel.h"
 #include "models/ReviewsListModel.h"
 #include "database/Database.h"
@@ -1634,6 +1635,34 @@ private slots:
         QVERIFY(app->auth()->updateProfile({ { "skills", QString(AuthService::kMaxSkillLength, 'x') },
                                              { "location", QString(AuthService::kMaxLocationLength, 'y') } }));
         QVERIFY(app->auth()->updateProfile({ { "skills", "" }, { "location", "Praha" } }));
+    }
+
+    // "Message employer" made a conversation before anything was sent, and
+    // it stayed in the list for good as a blank row.
+    void emptyConversationsAreListedOnlyWhileOpen()
+    {
+        loginAs("worker2");
+        const int employer1 = userId("employer1@demo.cz");
+        const int job = scalar(QStringLiteral("SELECT id FROM jobs WHERE employer_id=%1 ORDER BY id DESC LIMIT 1")
+                                   .arg(employer1));
+        const int conv = app->messaging()->openConversation(employer1, job);
+        QVERIFY(conv > 0);
+        ConversationsListModel* convs = app->conversations();
+        convs->refresh();
+        auto listed = [convs](int id) {
+            for (int i = 0; i < convs->rowCount(); ++i)
+                if (convs->get(i).value(QStringLiteral("id")).toInt() == id) return true;
+            return false;
+        };
+        QVERIFY(!listed(conv));
+        convs->setOpenId(conv);                 // the open thread is listed
+        QVERIFY(listed(conv));
+        QVERIFY(!convs->getById(conv).value(QStringLiteral("jobTitle")).toString().isEmpty());
+        convs->setOpenId(0);
+        QVERIFY(!listed(conv));
+        QVERIFY(app->messaging()->sendMessage(conv, QStringLiteral("Hello")));
+        convs->refresh();
+        QVERIFY(listed(conv));                  // listed for good once it has a message
     }
 };
 

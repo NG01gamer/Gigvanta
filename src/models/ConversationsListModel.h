@@ -26,6 +26,10 @@ class ConversationsListModel : public QAbstractListModel
     // Case-insensitive filter on the other person's name, the job title and
     // the last message. Empty shows every conversation.
     Q_PROPERTY(QString searchTerm READ searchTerm WRITE setSearchTerm NOTIFY searchTermChanged)
+    // A conversation with no messages yet ("Message employer" opens one before
+    // anything is sent) is listed only while it is the open one, so threads
+    // that were opened and left empty don't pile up as blank rows.
+    Q_PROPERTY(int openId READ openId WRITE setOpenId NOTIFY openIdChanged)
 
 public:
     enum Roles {
@@ -58,10 +62,13 @@ public:
 
     QString searchTerm() const { return m_searchTerm; }
     void    setSearchTerm(const QString& term);
+    int     openId() const { return m_openId; }
+    void    setOpenId(int id);
 
 signals:
     void countChanged();
     void searchTermChanged();
+    void openIdChanged();
 
 private:
     Session*              m_session = nullptr;
@@ -69,6 +76,7 @@ private:
     QVector<Conversation> m_all;   // every conversation, unfiltered
     QVector<Conversation> m_rows;  // m_all filtered by m_searchTerm
     QString               m_searchTerm;
+    int                   m_openId = 0;
 
     static QVariantMap toMap(const Conversation& c);
     bool matches(const Conversation& c) const;

@@ -117,8 +117,20 @@ void ConversationsListModel::setSearchTerm(const QString& term)
     emit countChanged();
 }
 
+void ConversationsListModel::setOpenId(int id)
+{
+    if (id == m_openId) return;
+    m_openId = id;
+    beginResetModel();
+    applyFilter();
+    endResetModel();
+    emit openIdChanged();
+    emit countChanged();
+}
+
 bool ConversationsListModel::matches(const Conversation& c) const
 {
+    if (!c.hasMessages && c.id != m_openId) return false;
     const QString t = m_searchTerm.trimmed();
     if (t.isEmpty()) return true;
     return c.otherUserName.contains(t, Qt::CaseInsensitive)
@@ -166,7 +178,8 @@ void ConversationsListModel::refresh()
         "            AND m2.read = 0 "
         "            AND m2.sender_id <> :me) AS unread, "
         "       COALESCE(p.private_profile, 0) AS private_profile, "
-        "       (COALESCE(j.description, '') LIKE '(Demo)%') AS job_is_demo "
+        "       (COALESCE(j.description, '') LIKE '(Demo)%') AS job_is_demo, "
+        "       EXISTS (SELECT 1 FROM messages m3 WHERE m3.conversation_id = c.id) AS has_messages "
         "FROM conversations c "
         "LEFT JOIN jobs j ON j.id = c.job_id "
         "LEFT JOIN users u ON u.id = CASE WHEN c.user_a = :me THEN c.user_b ELSE c.user_a END "
@@ -204,6 +217,7 @@ void ConversationsListModel::refresh()
         c.lastMessage          = q.value(9).toString();
         c.unreadCount          = q.value(10).toInt();
         c.jobIsDemo            = q.value(12).toInt() != 0;
+        c.hasMessages          = q.value(13).toInt() != 0;
         m_all.push_back(std::move(c));
     }
 

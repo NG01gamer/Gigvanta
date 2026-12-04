@@ -15,8 +15,8 @@ Item {
     // Looked up by id so the header stays right while a search hides the
     // open conversation from the list.
     readonly property var activeConv: {
-        App.conversations.count;
-        if (activeConvId === 0) return null;
+        // Tested, not just read: a bare `App.conversations.count;` is compiled away.
+        if (activeConvId === 0 || App.conversations.count < 0) return null;
         const c = App.conversations.getById(activeConvId);
         return c.id === activeConvId ? c : null;
     }
@@ -24,9 +24,11 @@ Item {
     readonly property color activeOtherColor: activeConv && activeConv.otherUserAvatarColor
                                               ? activeConv.otherUserAvatarColor : Theme.accent
 
-    // The conversations model is shared: start each visit unfiltered.
-    Component.onCompleted: App.conversations.searchTerm = ""
-    Component.onDestruction: App.conversations.searchTerm = ""
+    // The conversations model is shared: start each visit unfiltered. The
+    // open conversation is listed even before its first message.
+    Component.onCompleted: { App.conversations.searchTerm = ""; App.conversations.openId = root.activeConvId; }
+    Component.onDestruction: { App.conversations.searchTerm = ""; App.conversations.openId = 0; }
+    onActiveConvIdChanged: App.conversations.openId = root.activeConvId
 
     function openOtherProfile() {
         if (root.activeConv) root.navigate("user:" + root.activeConv.otherUserId);
@@ -151,13 +153,28 @@ Item {
                                 }
                             }
 
+                            // Conversations are per job, so two about different jobs
+                            // with the same person are told apart here.
+                            Text {
+                                textFormat: Text.PlainText
+                                visible: text.length > 0
+                                text: model.jobTitle ? "About " + model.jobTitle : ""
+                                maximumLineCount: 1
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fontXS
+                                color: Theme.textFaint
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                            }
+
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: Theme.spacingSM
 
                                 Text {
                                     textFormat: Text.PlainText
-                                    text: (model.lastMessage || "").replace(/\s+/g, " ")
+                                    text: model.lastMessage ? model.lastMessage.replace(/\s+/g, " ") : "No messages yet"
                                     maximumLineCount: 1
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Theme.fontSM
