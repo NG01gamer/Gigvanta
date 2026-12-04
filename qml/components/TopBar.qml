@@ -184,6 +184,7 @@ Rectangle {
         // Avatar + dropdown
         Item {
             id: avatarButton
+            objectName: "avatarButton"
             Layout.preferredWidth: 32
             Layout.preferredHeight: 32
             activeFocusOnTab: true
@@ -248,9 +249,16 @@ Rectangle {
                     NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.animFast; easing.type: Theme.easing }
                 }
                 // Opened from the keyboard: land on the first item (Tab and
-                // the arrow keys move on) and come back to the avatar after.
+                // the arrow keys move on). Closed from the keyboard (Escape,
+                // or an item chosen with it), focus comes back to the avatar,
+                // however the menu was opened: after a click and Escape it
+                // used to drop to nowhere, and the next Tab started over at
+                // the sidebar. A click elsewhere leaves focus where it went.
                 onOpened: if (avatarButton._viaKeyboard) profileItem.forceActiveFocus()
-                onClosed: if (avatarButton._viaKeyboard) { avatarButton._viaKeyboard = false; avatarButton.forceActiveFocus(); }
+                onClosed: {
+                    avatarButton._viaKeyboard = false;
+                    if (App.input.keyboard) avatarButton.forceActiveFocus();
+                }
 
                 background: Rectangle {
                     color: Theme.surface

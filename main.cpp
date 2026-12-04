@@ -544,6 +544,32 @@ void runSmokeTest(QObject* root)
         QMetaObject::invokeMethod(menu, "close");
     });
 
+    // Regression: Escape on the account menu opened with a click left
+    // keyboard focus nowhere (or on a control used earlier), so the next Tab
+    // started over at the sidebar. Closed from the keyboard, the menu gives
+    // focus back to the avatar button.
+    steps->push_back([root] {
+        auto* avatar = qobject_cast<QQuickItem*>(smokeFind(root, "avatarButton"));
+        if (!avatar) { smokeFail("Account menu: no avatar button"); return; }
+        smokeClick(root, avatar);
+    });
+    steps->push_back([root] {
+        QObject* menu = smokeFind(root, "accountMenu");
+        if (!menu || !menu->property("opened").toBool()) { smokeFail("Account menu: a click didn't open it"); return; }
+        // Escape goes straight to the menu (an inactive test window drops
+        // keys), so mark the keyboard as in use as the window would.
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        auto* content = menu->property("contentItem").value<QQuickItem*>();
+        if (content && content->parentItem()) smokeKey(root, Qt::Key_Escape, content->parentItem());
+        if (menu->property("opened").toBool()) QMetaObject::invokeMethod(menu, "close");
+    });
+    steps->push_back([root] {
+        auto* avatar = qobject_cast<QQuickItem*>(smokeFind(root, "avatarButton"));
+        if (!avatar || !avatar->hasActiveFocus())
+            smokeFail("Account menu: Escape didn't give focus back to the avatar button");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+    });
+
     // Regression: spaces alone in the search box showed an empty quoted term
     // and "Reset filters" although nothing was filtered.
     steps->push_back([] { mw::AppContext::instance()->allJobs()->setProperty("searchTerm", QStringLiteral("     ")); });
