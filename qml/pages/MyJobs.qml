@@ -132,19 +132,21 @@ Item {
         property bool marker: false
         spacing: 0
 
-        RowLayout {
+        // A Row, not a RowLayout: on Qt 6.4 the nested layout didn't move the
+        // title over when the marker appeared while the group was hidden (a
+        // new employer's first job), so the chevron sat on the "O" of "Open".
+        Row {
             Layout.fillWidth: true
             spacing: Theme.spacingSM
-            Logo {
+            Item {
                 visible: gh.marker
-                tile: false
-                size: 16
-                Layout.preferredWidth: 16
-                Layout.preferredHeight: 16
-                Layout.rightMargin: 2
-                Layout.alignment: Qt.AlignVCenter
+                width: 16 + 2
+                height: 16
+                anchors.verticalCenter: titleText.verticalCenter
+                Logo { tile: false; size: 16 }
             }
             Text {
+                id: titleText
                 textFormat: Text.PlainText
                 text: gh.title
                 color: Theme.text
@@ -152,19 +154,17 @@ Item {
                 font.pixelSize: Theme.fontXL
                 font.weight: Font.Bold
                 font.letterSpacing: Theme.tracking(Theme.fontXL)
-                Layout.alignment: Qt.AlignBaseline
                 Accessible.role: Accessible.Heading
             }
             Text {
                 textFormat: Text.PlainText
+                anchors.baseline: titleText.baseline
                 text: String(gh.count)
                 color: Theme.textFaint
                 font.family: Theme.headingFamily
                 font.pixelSize: Theme.fontMD
                 font.weight: Font.Medium
-                Layout.alignment: Qt.AlignBaseline
             }
-            Item { Layout.fillWidth: true }
         }
         Text {
             textFormat: Text.PlainText

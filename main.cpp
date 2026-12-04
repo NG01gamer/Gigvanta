@@ -12,6 +12,7 @@
 #include <QFont>
 #include <QFontDatabase>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <memory>
@@ -159,14 +160,30 @@ void smokeCheckFocusRings(QObject* root, const QString& where)
 
 // Regression: on Qt 6.4 a layout could keep the sizes from its first pass
 // (a wrapped text laid out at zero width, many lines tall), leaving a gap
-// and pushing the last section past the end of the page. Every visible item
-// in a layout must lie within that layout.
+// and pushing the last section past the end of the page, or keep a title in
+// place when a marker appeared before it, drawing one on the other. Every
+// visible item in a layout must lie within that layout, and the items of a
+// row must not overlap.
 void smokeCheckLayouts(QObject* root, const QString& where)
 {
     auto* window = qobject_cast<QQuickWindow*>(root);
     if (!window) return;
     std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
         if (!item->isVisible()) return;
+        if (item->inherits("QQuickRow") || item->inherits("QQuickRowLayout")) {
+            QList<QQuickItem*> cells;
+            for (QQuickItem* child : item->childItems())
+                if (child->isVisible() && child->width() > 0 && child->height() > 0) cells << child;
+            std::sort(cells.begin(), cells.end(), [](QQuickItem* a, QQuickItem* b) { return a->x() < b->x(); });
+            for (int i = 1; i < cells.size(); ++i) {
+                if (cells[i]->x() < cells[i - 1]->x() + cells[i - 1]->width() - 1.5) {
+                    smokeFail(qPrintable(QStringLiteral("%1: %2 overlaps %3 in a row")
+                                             .arg(where, QString::fromLatin1(cells[i]->metaObject()->className()),
+                                                  QString::fromLatin1(cells[i - 1]->metaObject()->className()))));
+                    return;
+                }
+            }
+        }
         if (item->inherits("QQuickLayout")) {
             for (QQuickItem* child : item->childItems()) {
                 if (!child->isVisible() || child->height() <= 0) continue;
@@ -216,6 +233,35 @@ void runSmokeTest(QObject* root)
     });
     for (int i = 0; i < 2; ++i) steps->push_back([] {});
     steps->push_back([root] { smokeCheckLayouts(root, QStringLiteral("new worker's profile")); });
+
+    // Regression: a new employer's first published job landed on My jobs
+    // with the group's chevron drawn over the "O" of "Open".
+    steps->push_back([root, auth] {
+        auth->logout();
+        auth->registerUser(QStringLiteral("Smoke Bakery"), QStringLiteral("smoke.bakery@example.com"),
+                           QStringLiteral("smoke-password-1"), QStringLiteral("employer"));
+    });
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("post"))); });
+    steps->push_back([] {
+        mw::AppContext::instance()->jobs()->createJob({
+            { QStringLiteral("title"), QStringLiteral("Bread delivery") },
+            { QStringLiteral("description"), QStringLiteral("Deliver fresh bread to three cafés on Saturday morning.") },
+            { QStringLiteral("category"), QStringLiteral("Retail assistance") },
+            { QStringLiteral("location"), QStringLiteral("Praha 2") },
+            { QStringLiteral("paymentType"), QStringLiteral("hourly") },
+            { QStringLiteral("payment"), 200 },
+            { QStringLiteral("duration"), QStringLiteral("Saturday 7-10") },
+            { QStringLiteral("durationKind"), QStringLiteral("hours") },
+            { QStringLiteral("experienceLevel"), QStringLiteral("none") },
+            { QStringLiteral("status"), QStringLiteral("open") },
+        });
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        if (root->property("currentTarget").toString() != QLatin1String("myJobs"))
+            smokeFail("Post a job: publishing didn't open My jobs");
+        smokeCheckLayouts(root, QStringLiteral("new employer's My jobs"));
+    });
     steps->push_back([auth] { auth->logout(); });
 
     // Regression: Return in the sign-in Email field did nothing; only the
