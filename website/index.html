@@ -362,7 +362,7 @@ footer a { color: var(--muted); }
       <div>
         <p class="eyebrow">Free desktop app · Prague</p>
         <h1>Small jobs. <em>Big opportunities.</em></h1>
-        <p class="lede">MicroWork connects students in Prague with tutoring, dog walking, event shifts and freelance gigs from local employers. Browse, apply and chat in one app. It runs entirely on your computer.</p>
+        <p class="lede">MicroWork connects students in Prague with tutoring, dog walking, event shifts and freelance gigs from local employers. Browse, apply and chat in one app. Try it offline with demo accounts, or create a free online account to work with other people.</p>
         <div class="cta-row">
           <a class="btn btn-primary btn-lg" href="#install" data-asset="primary" id="primary-cta">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
@@ -514,7 +514,7 @@ footer a { color: var(--muted); }
       <div class="section-head">
         <p class="eyebrow">Safety and privacy</p>
         <h2>Made for a young audience</h2>
-        <p class="lede">MicroWork is a local app. Your account, messages and job history are stored in a database on your own computer and never uploaded anywhere.</p>
+        <p class="lede">Demo accounts stay on your computer. An online account is stored on MicroWork's server (hosted by Supabase) and kept in sync with a copy on your computer. Applications and messages are visible only to the people involved.</p>
       </div>
       <div class="facts">
         <div class="fact"><h3>Age limits</h3><p>Set a minimum age so unsuitable jobs stay hidden.</p></div>
@@ -542,7 +542,7 @@ footer a { color: var(--muted); }
           <ol class="install-steps">
             <li><div><b>Download the installer</b><p><a href="#install" data-asset="setup"><span class="mono">MicroWork-Setup.exe</span></a><span data-size="setup"></span>. No administrator rights needed.</p></div></li>
             <li><div><b>Run it and follow the steps</b><p>Choose English or Čeština, pick a folder and whether you want a desktop shortcut.</p></div></li>
-            <li><div><b>Sign in with a demo account</b><p>Or create your own worker or employer account. Everything is saved on your PC.</p></div></li>
+            <li><div><b>Create an account or try a demo</b><p>A worker or employer account you create is an online account, stored on MicroWork's server. Demo accounts work offline and stay on your PC.</p></div></li>
             <li><div><b>That's it</b><p>Updates install themselves when you open MicroWork, so you only download it once.</p></div></li>
           </ol>
           <div class="note" role="note">
@@ -590,8 +590,8 @@ footer a { color: var(--muted); }
       </div>
       <div class="faq">
         <details><summary>Is MicroWork free?</summary><p>Yes. There are no fees, subscriptions or in-app purchases, and the app never handles money. Pay is agreed between you and the employer.</p></details>
-        <details><summary>Are the jobs real?</summary><p>The 30 jobs that come with the app are demonstration data so you can try every feature straight away. They're marked with a Demo badge. Jobs that you or other people post on your copy of the app are stored on your computer.</p></details>
-        <details><summary>Where is my data stored?</summary><p>In a local database at <span class="mono">%LOCALAPPDATA%\MicroWork\MicroWork</span> on Windows or <span class="mono">~/Library/Application Support/MicroWork/MicroWork</span> on macOS. On Windows, uninstalling asks whether to keep or delete it.</p></details>
+        <details><summary>Are the jobs real?</summary><p>The 30 jobs that come with the app are demonstration data so you can try every feature straight away. They're marked with a Demo badge. Jobs posted with an online account are stored on MicroWork's server and shown to other users; nobody checks them, so employers are not verified. Jobs posted from a demo account stay on your computer.</p></details>
+        <details><summary>Where is my data stored?</summary><p>It depends on the account. Demo accounts live only in a local database at <span class="mono">%LOCALAPPDATA%\MicroWork\MicroWork</span> on Windows or <span class="mono">~/Library/Application Support/MicroWork/MicroWork</span> on macOS. An online account is stored on MicroWork's server, hosted by Supabase: your email and password (as a hash), your name, year of birth and phone number if you add one, and your profile, jobs, applications, messages, reviews and community posts. A copy is cached in the same folder as <span class="mono">online-&lt;id&gt;.db</span>. Only you can read your email, year of birth and phone number; applications and messages are visible only to the people involved; your profile, open jobs, reviews and posts are public (see below). On Windows, uninstalling asks whether to keep or delete the local folder; it doesn't delete your online account.</p></details>
         <details><summary>Why does Windows warn me about the installer?</summary><p>SmartScreen warns about any program that isn't signed with a paid code-signing certificate and hasn't been downloaded many times yet. Choose More info, then Run anyway. If you prefer, use the portable ZIP, which needs no installation.</p></details>
         <details><summary>How do I update?</summary><p>You don't need to. Each time you open MicroWork it checks for a new version, downloads it, verifies its fingerprint and installs it, keeping all your data. If you're offline it just opens. On a Mac this works when MicroWork is in your Applications folder; if it's somewhere it can't update itself, it opens this page instead.</p></details>
         <details><summary>Why does my Mac say it can't check MicroWork for malicious software?</summary><p>Apple shows this for apps that haven't been notarized, which needs a paid Apple Developer account. Control-click MicroWork in Applications and choose Open, or on macOS 15 go to System Settings → Privacy &amp; Security and click Open Anyway. You only need to do this once.</p></details>

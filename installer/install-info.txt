@@ -2,28 +2,45 @@ Welcome to MicroWork
 ====================
 
 MicroWork connects young people in Prague with short-term jobs, tutoring
-and freelance work. Everything runs locally on this PC: no account on a
-server, no internet connection and no payments are needed.
+and freelance work. No payments are made in the app.
+
+Two kinds of account
+--------------------
+Demo accounts work offline. They and everything you do with them stay in
+a database on this PC.
+
+An account you create yourself is an online account. It is stored on
+MicroWork's server (hosted by Supabase) and synced with a copy on this
+PC, so you can work with other people. The server keeps your email,
+password (as a hash), name, year of birth, phone number if you add one,
+profile, jobs, applications, messages, reviews and community posts.
+
+Only you can read your email, year of birth and phone number.
+Applications and messages are visible only to the people involved.
+Your name, profile, open jobs, reviews and posts are public on the web,
+also to people who are not signed in. Workers can turn on Private
+profile in Settings to show only their first name and initial and to
+stay off the MicroWork website.
+
+Employers are not verified. Meet in public and never pay to apply.
 
 Demonstration data
 ------------------
 On first launch MicroWork creates four demonstration accounts and 30
-sample jobs in Prague. All listings, reviews and earnings shown in the
-app are fictional and clearly labelled "Demo".
+sample jobs in Prague. All listings, reviews and earnings shown in them
+are fictional and clearly labelled "Demo".
 
-  Worker    worker1@demo.cz     password: demo1234
-  Worker    worker2@demo.cz     password: demo1234
-  Employer  employer1@demo.cz   password: demo1234
-  Employer  employer2@demo.cz   password: demo1234
-
-Or use the "Worker 1 / Employer 1" buttons on the sign-in screen.
+To try them, choose a name under the sign-in form: Eva Novak or Jakub
+Horak (workers), Prague Language School or Cafe Novak (employers).
 
 Your data
 ---------
-Your local database is stored in:
+The local database, including the cached copy of an online account
+(online-<id>.db), is stored in:
   %LOCALAPPDATA%\MicroWork\MicroWork
 
-Uninstalling keeps this data unless you choose to remove it.
+Uninstalling keeps this data unless you choose to remove it. It does not
+delete your online account.
 
 System requirements
 -------------------

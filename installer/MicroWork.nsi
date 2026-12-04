@@ -95,8 +95,8 @@ Var UpdateMode   ; 1 when started by the launcher as "Setup.exe /S /UPDATE"
 !insertmacro MUI_RESERVEFILE_LANGDLL
 
 ; ---- Strings --------------------------------------------------------------
-LangString WelcomeText ${LANG_ENGLISH} "This will install MicroWork ${VERSION} on your computer.$\r$\n$\r$\nMicroWork connects young people in Prague with tutoring, pet sitting, event work and freelance gigs. Everything runs on this PC, with no account on a server.$\r$\n$\r$\nClick Next to continue."
-LangString WelcomeText ${LANG_CZECH}   "Tento průvodce nainstaluje MicroWork ${VERSION}.$\r$\n$\r$\nMicroWork propojuje mladé lidi v Praze s doučováním, hlídáním zvířat, brigádami na akcích a prací na volné noze. Vše běží v tomto počítači, bez účtu na serveru.$\r$\n$\r$\nPokračujte kliknutím na Další."
+LangString WelcomeText ${LANG_ENGLISH} "This will install MicroWork ${VERSION} on your computer.$\r$\n$\r$\nMicroWork connects young people in Prague with tutoring, pet sitting, event work and freelance gigs. Demo accounts stay on this PC; an account you create is stored online on MicroWork's server.$\r$\n$\r$\nClick Next to continue."
+LangString WelcomeText ${LANG_CZECH}   "Tento průvodce nainstaluje MicroWork ${VERSION}.$\r$\n$\r$\nMicroWork propojuje mladé lidi v Praze s doučováním, hlídáním zvířat, brigádami na akcích a prací na volné noze. Ukázkové účty zůstávají v tomto počítači; účet, který si vytvoříte, je uložen online na serveru MicroWork.$\r$\n$\r$\nPokračujte kliknutím na Další."
 LangString InfoTitle    ${LANG_ENGLISH} "Before you start"
 LangString InfoTitle    ${LANG_CZECH}   "Než začnete"
 LangString InfoSubtitle ${LANG_ENGLISH} "Demo accounts and where your data is kept"
