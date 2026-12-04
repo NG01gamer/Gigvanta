@@ -157,6 +157,32 @@ void smokeCheckFocusRings(QObject* root, const QString& where)
     walk(window->contentItem());
 }
 
+// Regression: on Qt 6.4 a layout could keep the sizes from its first pass
+// (a wrapped text laid out at zero width, many lines tall), leaving a gap
+// and pushing the last section past the end of the page. Every visible item
+// in a layout must lie within that layout.
+void smokeCheckLayouts(QObject* root, const QString& where)
+{
+    auto* window = qobject_cast<QQuickWindow*>(root);
+    if (!window) return;
+    std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+        if (!item->isVisible()) return;
+        if (item->inherits("QQuickLayout")) {
+            for (QQuickItem* child : item->childItems()) {
+                if (!child->isVisible() || child->height() <= 0) continue;
+                if (child->y() + child->height() > item->height() + 1.5) {
+                    smokeFail(qPrintable(QStringLiteral("%1: %2 sticks out of its layout (%3 + %4 > %5)")
+                                             .arg(where, QString::fromLatin1(child->metaObject()->className()))
+                                             .arg(child->y()).arg(child->height()).arg(item->height())));
+                    return;
+                }
+            }
+        }
+        for (QQuickItem* child : item->childItems()) walk(child);
+    };
+    walk(window->contentItem());
+}
+
 // Signs in as each role and visits every page, then exits with 0 only if no
 // Qt/QML warning was raised. Used by CI against the deployed build. Between
 // the page visits it also drives a few flows that once crashed or left a
@@ -173,6 +199,25 @@ void runSmokeTest(QObject* root)
                                         "user:1", "notifications" };
 
     auto steps = std::make_shared<std::vector<std::function<void()>>>();
+    // Regression: a new worker's own Profile (no bio, skills, experience or
+    // reviews) opened with a gap above Reviews and "No reviews yet" out of
+    // reach below the end of the page.
+    steps->push_back([root, auth] {
+        qobject_cast<QQuickWindow*>(root)->resize(1440, 900);   // two columns, as reported
+        auth->registerUser(QStringLiteral("Smoke Worker"), QStringLiteral("smoke.worker@example.com"),
+                           QStringLiteral("smoke-password-1"), QStringLiteral("worker"), 2008);
+    });
+    // It only showed after Home had settled and Profile had finished
+    // opening, so wait as a person would.
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        if (!mw::AppContext::instance()->session()->loggedIn()) smokeFail("Register: the new worker isn't signed in");
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("profile")));
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root] { smokeCheckLayouts(root, QStringLiteral("new worker's profile")); });
+    steps->push_back([auth] { auth->logout(); });
+
     // Regression: Return in the sign-in Email field did nothing; only the
     // Password field submitted.
     steps->push_back([root] {
@@ -191,7 +236,7 @@ void runSmokeTest(QObject* root)
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("worker1")); });
     for (const QString& page : workerPages) {
         steps->push_back([root, page] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, page)); });
-        steps->push_back([root, page] { smokeCheckFocusRings(root, page); });
+        steps->push_back([root, page] { smokeCheckFocusRings(root, page); smokeCheckLayouts(root, page); });
     }
 
     // Regression: dialogs only dimmed the page, so the sidebar and top bar
@@ -476,7 +521,7 @@ void runSmokeTest(QObject* root)
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("employer1")); });
     for (const QString& page : employerPages) {
         steps->push_back([root, page] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, page)); });
-        steps->push_back([root, page] { smokeCheckFocusRings(root, page); });
+        steps->push_back([root, page] { smokeCheckFocusRings(root, page); smokeCheckLayouts(root, page); });
     }
 
     // Regression: Home's payments, upcoming jobs and figures stayed stale

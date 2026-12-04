@@ -24,6 +24,12 @@ Item {
         stats = App.profiles.publicProfile(App.session.currentUserId);
     }
     Component.onCompleted: reload()
+    // Qt 6.4 workaround: the main column, a layout inside the body grid,
+    // could keep the sizes of its first pass, made before the page had its
+    // width. A wrapped text was then many lines tall, leaving a gap above
+    // Reviews and "No reviews yet" past the end of the page. Re-run it once
+    // the page is in place.
+    StackView.onActivated: { mainCol.spacing = 1; mainCol.spacing = 0; }
     Connections {
         target: App.auth
         function onProfileUpdated() { root.reload(); }
@@ -322,6 +328,7 @@ Item {
 
                 // Main column
                 ColumnLayout {
+                    id: mainCol
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignTop
                     spacing: 0
