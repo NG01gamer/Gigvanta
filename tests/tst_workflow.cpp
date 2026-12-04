@@ -1417,6 +1417,36 @@ private slots:
         QVERIFY(!app->messaging()->sendMessage(conv, QString(MessagingService::kMaxMessageLength + 1, 'x')));
         QVERIFY(app->messaging()->sendMessage(conv, "Hello there"));
     }
+
+    // Withdrawing used to be final: the job page said "Already applied" for
+    // good and applying again hit the duplicate guard.
+    void workerCanApplyAgainAfterWithdrawing()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Reapply job", &jobId);
+        QVERIFY(appId > 0);
+        app->applications()->withdraw(appId);
+        QCOMPARE(appStatus(appId), QStringLiteral("withdrawn"));
+        QVERIFY(!app->applications()->hasApplied(jobId));
+
+        QSignalSpy created(app->applications(), &ApplicationsService::applicationCreated);
+        QVERIFY(app->applications()->apply(jobId, "Changed my mind"));
+        QCOMPARE(created.count(), 1);
+        QCOMPARE(created.first().at(0).toInt(), appId);   // the same application, reopened
+        QCOMPARE(appStatus(appId), QStringLiteral("pending"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM applications WHERE job_id=%1").arg(jobId)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM applications WHERE id=%1 AND cover_message='Changed my mind'")
+                            .arg(appId)), 1);
+        QVERIFY(app->applications()->hasApplied(jobId));
+        QVERIFY(!app->applications()->apply(jobId, "Twice"));   // pending again: duplicate
+
+        // The employer hears about it and can accept it as usual.
+        loginAs("employer1");
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND body LIKE '%applied again to Reapply job'")
+                            .arg(app->session()->currentUserId())), 1);
+        app->applications()->acceptApplication(appId);
+        QCOMPARE(appStatus(appId), QStringLiteral("accepted"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

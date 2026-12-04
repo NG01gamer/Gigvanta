@@ -152,7 +152,7 @@ bool ApplicationsService::apply(int jobId, const QString& coverMessage)
         return false;
     }
 
-    // Duplicate guard.
+    // Duplicate guard (a withdrawn application doesn't count: see below).
     if (hasApplied(jobId)) {
         const QString r = QStringLiteral("You have already applied to this job.");
         qWarning("ApplicationsService::apply: duplicate");
@@ -161,6 +161,37 @@ bool ApplicationsService::apply(int jobId, const QString& coverMessage)
     }
 
     const qint64 ts = Database::now();
+    // Applying again after withdrawing reopens the same application (there
+    // is one per job and worker, here and on the server) with the new cover
+    // message, so withdrawing is never final.
+    int reopened = 0;
+    {
+        auto w = Database::prepared(QStringLiteral(
+            "SELECT id FROM applications WHERE job_id = :job_id AND worker_id = :worker_id AND status = 'withdrawn'"));
+        w.bindValue(QStringLiteral(":job_id"), jobId);
+        w.bindValue(QStringLiteral(":worker_id"), workerId);
+        if (w.exec() && w.next()) reopened = w.value(0).toInt();
+    }
+    if (reopened > 0) {
+        auto up = Database::prepared(QStringLiteral(
+            "UPDATE applications SET status = 'pending', cover_message = :cover, updated_at = :ts "
+            "WHERE id = :id AND status = 'withdrawn'"));
+        up.bindValue(QStringLiteral(":cover"), coverMessage.trimmed());
+        up.bindValue(QStringLiteral(":ts"), ts);
+        up.bindValue(QStringLiteral(":id"), reopened);
+        if (!up.exec() || up.numRowsAffected() != 1) {
+            qWarning("ApplicationsService::apply: reopen failed: %s", qUtf8Printable(up.lastError().text()));
+            emit applicationFailed(QStringLiteral("Couldn't send your application. Please try again."));
+            return false;
+        }
+        pushTo(employerId, QStringLiteral("application"), QStringLiteral("New application"),
+               SafetyService::displayNameFor(workerId) + QStringLiteral(" applied again to ") + jobTitle,
+               jobId);
+        emit applicationCreated(reopened);
+        emit applicationsChanged();
+        return true;
+    }
+
     auto ins = Database::prepared(QStringLiteral(
         "INSERT INTO applications(job_id, worker_id, cover_message, status, created_at, updated_at) "
         "VALUES(:job_id, :worker_id, :cover, 'pending', :created_at, :updated_at)"));
@@ -466,7 +497,8 @@ bool ApplicationsService::hasApplied(int jobId) const
 {
     if (!m_session || !m_session->loggedIn() || jobId <= 0) return false;
     auto q = Database::prepared(QStringLiteral(
-        "SELECT 1 FROM applications WHERE job_id = :job_id AND worker_id = :worker_id"));
+        "SELECT 1 FROM applications WHERE job_id = :job_id AND worker_id = :worker_id "
+        "AND status <> 'withdrawn'"));
     q.bindValue(QStringLiteral(":job_id"),    jobId);
     q.bindValue(QStringLiteral(":worker_id"), m_session->currentUserId());
     if (!q.exec()) {

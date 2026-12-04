@@ -938,3 +938,35 @@ def test_legacy_social_media_category_is_renamed_not_refused():
     # an update that leaves the category alone keeps working as before
     assert ok(patch("jobs", {"title": "Posts 2"}, e,
                     params={"id": f"eq.{other['id']}"}))[0]["category"] == "Social media management"
+
+
+# ----------------------------------------------------------------------------
+# 20261204000000_qa_fixes.sql
+# ----------------------------------------------------------------------------
+
+def test_worker_can_apply_again_after_withdrawing():
+    e, w = employer(), worker()
+    job = new_job(e)
+    app = ok(apply(w, job), 201)[0]
+    ok(set_status(w, app["id"], "withdrawn"))
+    # reopening the same row: pending again with a new cover message
+    again = ok(patch("applications", {"status": "pending", "cover_message": "Back again"}, w,
+                     params={"id": f"eq.{app['id']}"}))[0]
+    assert again["status"] == "pending" and again["cover_message"] == "Back again"
+    assert any("applied again" in n["body"] for n in notifications(e))
+    # and it carries on through the workflow as usual
+    assert ok(set_status(e, app["id"], "accepted"))[0]["status"] == "accepted"
+    # only the worker may reopen, and only their own withdrawn application
+    a2 = ok(apply(worker(), job), 201)[0]
+    ok(set_status(e, a2["id"], "rejected"))
+    assert patch("applications", {"status": "pending"}, w, params={"id": f"eq.{a2['id']}"}).json() == []
+    assert set_status(e, a2["id"], "pending").status_code == 403
+
+
+def test_cannot_apply_again_to_a_closed_job():
+    e, w = employer(), worker()
+    job = new_job(e)
+    app = ok(apply(w, job), 201)[0]
+    ok(set_status(w, app["id"], "withdrawn"))
+    ok(patch("jobs", {"status": "closed"}, e, params={"id": f"eq.{job['id']}"}))
+    assert set_status(w, app["id"], "pending").status_code == 403

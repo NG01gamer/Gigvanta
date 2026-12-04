@@ -295,7 +295,7 @@ Item {
                                                 visible: appRow.status === "pending"
                                                 text: "Withdraw"
                                                 muted: true
-                                                onClicked: App.applications.withdraw(appRow.appId)
+                                                onClicked: withdrawDialog.openFor(appRow.appId, appRow.jobTitle)
                                             }
                                             Item { Layout.fillWidth: true }
                                         }
@@ -320,6 +320,24 @@ Item {
                 }
             }
         }
+    }
+
+    MwDialog {
+        id: withdrawDialog
+        objectName: "withdrawDialog"
+        property int appId: 0
+        property string jobTitle: ""
+        function openFor(appId, jobTitle) {
+            withdrawDialog.appId = appId;
+            withdrawDialog.jobTitle = jobTitle || "";
+            open();
+        }
+        title: "Withdraw your application?"
+        body: "The employer is told you withdrew" + (jobTitle ? " from \"" + jobTitle + "\"" : "")
+              + ". You can apply again while the job is open."
+        confirmText: "Withdraw"
+        danger: true
+        onAccepted: App.applications.withdraw(withdrawDialog.appId)
     }
 
     ReviewDialog {

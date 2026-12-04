@@ -33,6 +33,8 @@ public:
     Q_INVOKABLE void rejectApplication(int applicationId);
     Q_INVOKABLE void markInProgress(int applicationId);
     Q_INVOKABLE void markCompleted(int applicationId);
+    // True while the worker has a live application for the job (anything but
+    // withdrawn: a withdrawn application can be sent again with apply()).
     Q_INVOKABLE bool hasApplied(int jobId) const;
 
     // Spec §9 workflow (same rules as the server's applications_guard):
