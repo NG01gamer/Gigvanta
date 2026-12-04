@@ -1774,6 +1774,33 @@ private slots:
                             .arg(fixedApp)), 900);
         QCOMPARE(scalar(QStringLiteral("SELECT hours IS NULL FROM applications WHERE id=%1").arg(fixedApp)), 1);
     }
+
+    // A draft said "Posted ..." and, once published, kept its draft time as
+    // its posting time (and sorted as older than it is).
+    void publishingADraftCountsAsPostingIt()
+    {
+        loginAs("employer1");
+        const int draft = app->jobs()->createJob({
+            { "title", "Draft publish test" }, { "description", "Test job" }, { "category", "Tutoring" },
+            { "location", "Praha 2" }, { "paymentType", "hourly" }, { "payment", 300 },
+            { "duration", "2 h" }, { "remote", false }, { "skills", "" }, { "minAge", 15 }, { "status", "draft" } });
+        QVERIFY(draft > 0);
+        QSqlQuery back(Database::db());
+        QVERIFY(back.exec(QStringLiteral("UPDATE jobs SET created_at = created_at - 86400 WHERE id = %1").arg(draft)));
+        const int before = scalar(QStringLiteral("SELECT created_at FROM jobs WHERE id = %1").arg(draft));
+        QVERIFY(app->jobs()->setJobStatus(draft, QStringLiteral("open")));
+        const int published = scalar(QStringLiteral("SELECT created_at FROM jobs WHERE id = %1").arg(draft));
+        QVERIFY(published >= before + 86400 - 5);
+        // Closing and reopening doesn't move it again.
+        QVERIFY(back.exec(QStringLiteral("UPDATE jobs SET created_at = created_at - 100 WHERE id = %1").arg(draft)));
+        QVERIFY(app->jobs()->setJobStatus(draft, QStringLiteral("closed")));
+        app->jobs()->updateJob(draft, { { "status", "open" } });
+        QCOMPARE(scalar(QStringLiteral("SELECT created_at FROM jobs WHERE id = %1").arg(draft)), published - 100);
+        // Publishing through Edit job does the same.
+        QVERIFY(back.exec(QStringLiteral("UPDATE jobs SET status = 'draft', created_at = 1000 WHERE id = %1").arg(draft)));
+        app->jobs()->updateJob(draft, { { "status", "open" } });
+        QVERIFY(scalar(QStringLiteral("SELECT created_at FROM jobs WHERE id = %1").arg(draft)) > 1000);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

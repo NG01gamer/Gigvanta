@@ -68,6 +68,7 @@ signals:
     void jobFailed(QString reason);
 
 private:
+    static QString publishedAtSql();
     Session* m_session = nullptr;
 };
 

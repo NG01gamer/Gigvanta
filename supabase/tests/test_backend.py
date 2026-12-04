@@ -1043,3 +1043,16 @@ def test_hourly_job_is_paid_for_the_hours_confirmed():
     job2, app2 = complete_application(e, worker(), payment_type="fixed", payment=500)
     tx2 = ok(get("transactions", e, params={"application_id": f"eq.{app2['id']}"}))
     assert float(tx2[0]["amount"]) == 500.0
+
+
+def test_publishing_a_draft_counts_as_posting_it():
+    e = employer()
+    draft = new_job(e, status="draft")
+    time.sleep(1.1)
+    opened = ok(patch("jobs", {"status": "open"}, e, params={"id": f"eq.{draft['id']}"}))[0]
+    when = lambda row: datetime.datetime.fromisoformat(row["created_at"])
+    assert when(opened) > when(draft)
+    # closing and reopening a published job leaves it alone
+    ok(patch("jobs", {"status": "closed"}, e, params={"id": f"eq.{draft['id']}"}))
+    again = ok(patch("jobs", {"status": "open"}, e, params={"id": f"eq.{draft['id']}"}))[0]
+    assert when(again) == when(opened)

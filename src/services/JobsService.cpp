@@ -229,9 +229,10 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
                         skillsToString(fields.value(QStringLiteral("skills"))));
     }
     if (fields.contains(QStringLiteral("status"))) {
-        sets << QStringLiteral("status=:status");
+        sets << QStringLiteral("status=:status") << publishedAtSql();
         bindings.insert(QStringLiteral(":status"),
                         fields.value(QStringLiteral("status")).toString());
+        bindings.insert(QStringLiteral(":now"), Database::now());
     }
 
     if (sets.isEmpty()) {
@@ -324,6 +325,15 @@ void JobsService::deleteJob(int jobId)
     emit jobsChanged();
 }
 
+// A draft published now counts as posted now: "Posted ..." and the
+// marketplace's newest-first order use created_at. (SET expressions see the
+// row before the update, so `status` here is the old status.)
+QString JobsService::publishedAtSql()
+{
+    return QStringLiteral("created_at = CASE WHEN status = 'draft' AND :status = 'open' "
+                          "THEN :now ELSE created_at END");
+}
+
 bool JobsService::setJobStatus(int jobId, const QString& status)
 {
     if (!m_session || !m_session->loggedIn()) {
@@ -346,8 +356,10 @@ bool JobsService::setJobStatus(int jobId, const QString& status)
     }
     if (owner.value(1).toString() == status) return true;   // already there
 
-    QSqlQuery q = Database::prepared(QStringLiteral("UPDATE jobs SET status=:status WHERE id=:id"));
+    QSqlQuery q = Database::prepared(QStringLiteral("UPDATE jobs SET status=:status, %1 WHERE id=:id")
+                                         .arg(publishedAtSql()));
     q.bindValue(QStringLiteral(":status"), status);
+    q.bindValue(QStringLiteral(":now"), Database::now());
     q.bindValue(QStringLiteral(":id"), jobId);
     if (!q.exec()) {
         qWarning("JobsService::setJobStatus: SQL error: %s", qUtf8Printable(q.lastError().text()));

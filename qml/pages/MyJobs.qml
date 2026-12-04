@@ -289,7 +289,7 @@ Item {
                                             parts: [jobRow.category]
                                                 .concat(Labels.placeParts(jobRow.location, jobRow.remote, false))
                                                 .concat([{ icon: "clock", text: Labels.durationLabel(jobRow.durationKind) },
-                                                         "Posted " + jobRow.createdAtDisplay])
+                                                         (jobRow.status === "draft" ? "Draft created " : "Posted ") + jobRow.createdAtDisplay])
                                         }
 
                                         // Applicants toggle on the left, job actions on the right

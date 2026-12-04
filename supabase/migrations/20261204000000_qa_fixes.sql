@@ -252,3 +252,29 @@ notify pgrst, 'reload schema';
 --    the top of this file), and the transaction is rate x hours. Fixed-price
 --    jobs are unchanged. Older completed rows keep their amounts.
 -- -----------------------------------------------------------------------------
+
+-- -----------------------------------------------------------------------------
+-- 6. A draft published later kept the time it was created as its created_at,
+--    so the job said "Posted 3 days ago" and sorted below newer jobs on the
+--    marketplace from the moment it was published. Publishing a draft now
+--    counts as posting it (the app does the same locally).
+-- -----------------------------------------------------------------------------
+
+create or replace function private.jobs_published_at()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if old.status = 'draft' and new.status = 'open' then
+    new.created_at := now();
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function private.jobs_published_at() from public, anon, authenticated;
+
+drop trigger if exists jobs_published_at on public.jobs;
+create trigger jobs_published_at before update of status on public.jobs
+  for each row execute function private.jobs_published_at();
