@@ -44,6 +44,10 @@ Rectangle {
 
         FocusRing { target: menuRow; radius: Theme.radiusSM }
 
+        // Wide enough for its label, so the menu can size itself to fit.
+        implicitWidth: rowLabel.implicitWidth + Theme.spacingSM * 2
+                       + (trailingIcon.length > 0 ? 16 + Theme.spacingSM : 0)
+
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: Theme.spacingSM
@@ -203,7 +207,9 @@ Rectangle {
                 id: menuPopup
                 x: parent.width - width
                 y: parent.height + 6
-                width: 240
+                // As wide as its longest row (a demo account's name and role
+                // used to be cut off), within reason.
+                width: Math.min(360, Math.max(240, contentItem.implicitWidth + leftPadding + rightPadding))
                 padding: Theme.spacingXS
                 modal: false
                 focus: true
