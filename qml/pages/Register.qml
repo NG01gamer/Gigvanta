@@ -163,12 +163,11 @@ Item {
                     }
                     Text {
                         textFormat: Text.PlainText
-                        text: root.role === "worker" ? "JOIN AS A WORKER" : "JOIN AS AN EMPLOYER"
+                        text: root.role === "worker" ? "Join as a worker" : "Join as an employer"
                         color: Theme.textMuted
-                        font.pixelSize: Theme.fontXS
+                        font.pixelSize: Theme.fontSM
                         font.family: Theme.headingFamily
-                        font.weight: Font.Bold
-                        font.letterSpacing: Theme.trackingCaps
+                        font.weight: Font.Medium
                     }
                 }
 

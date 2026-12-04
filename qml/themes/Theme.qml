@@ -107,7 +107,8 @@ QtObject {
     readonly property real lineHeightBody: 1.5
     readonly property real lineHeightHeading: 1.1
 
-    // Small uppercase labels (section markers, stamp): letter spacing in px.
+    // Letter spacing in px for the one uppercase label, the DEMO stamp.
+    // Everything else is sentence case.
     readonly property real trackingCaps: 1.2
 
     // Bundled in assets/fonts and registered by main.cpp; the system font

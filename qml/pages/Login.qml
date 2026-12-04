@@ -140,12 +140,11 @@ Item {
                     }
                     Text {
                         textFormat: Text.PlainText
-                        text: "PRAGUE · SHORT-TERM WORK"
+                        text: "Prague · short-term work"
                         color: Theme.textMuted
-                        font.pixelSize: Theme.fontXS
+                        font.pixelSize: Theme.fontSM
                         font.family: Theme.headingFamily
-                        font.weight: Font.Bold
-                        font.letterSpacing: Theme.trackingCaps
+                        font.weight: Font.Medium
                     }
                 }
 
