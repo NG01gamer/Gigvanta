@@ -237,10 +237,10 @@ Item {
             objectName: "jobUnavailable"
             Layout.fillWidth: true
             icon: "ban"
-            title: root.job && root.job.unavailable ? "This job isn't available" : "This job no longer exists"
+            title: root.job && root.job.unavailable ? "This job isn't available" : "This job is no longer listed"
             body: root.job && root.job.unavailable
                   ? "It may have an age limit, be in a category you hid in Settings, come from someone you blocked, or have been hidden after reports."
-                  : "The employer may have removed it."
+                  : "The employer may have closed or removed it."
             actionText: "Browse jobs"
             actionStyle: "text"
             onActionClicked: root.navigate("find")

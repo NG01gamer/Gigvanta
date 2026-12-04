@@ -646,6 +646,7 @@ Item {
                 Layout.alignment: Qt.AlignTop
                 labelText: "Phone"
                 placeholder: "+420 777 123 456"
+                onTextChanged: editDialog.errorText = ""
                 errorText: /^[+0-9 ()-]{0,20}$/.test(text.trim()) ? ""
                            : "Use digits, spaces, +, - and brackets (up to 20)."
             }

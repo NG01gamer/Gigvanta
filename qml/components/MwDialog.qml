@@ -43,7 +43,9 @@ Popup {
     parent: T.Overlay.overlay
     modal: true
     focus: true
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    // Only Escape or the buttons close a dialog: a stray click outside must not
+    // throw away what was typed.
+    closePolicy: Popup.CloseOnEscape
     padding: Theme.spacingXL
 
     readonly property real _maxHeight: parent ? parent.height - Theme.spacingXL * 2 : 600
