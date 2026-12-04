@@ -312,6 +312,13 @@ QStringList Migrations::schemaV6()
     return s;
 }
 
+// v7: hours worked on an hourly job, entered by the employer when confirming
+// completion; the payment recorded is the rate times these hours (NULL for
+// fixed-price jobs and work completed before v7).
+static const char* kSchemaV7 = R"SQL(
+ALTER TABLE applications ADD COLUMN hours REAL
+)SQL";
+
 bool Migrations::applyStatements(int version, const char* sql)
 {
     return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
@@ -495,6 +502,13 @@ bool Migrations::migrate()
             return false;
         }
         current = 6;
+    }
+
+    if (current < 7) {
+        if (!applyStatements(7, kSchemaV7)) {
+            return false;
+        }
+        current = 7;
     }
 
     if (current != kCurrentVersion) {

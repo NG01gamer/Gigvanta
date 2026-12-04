@@ -1020,3 +1020,26 @@ def test_no_reviews_across_a_block():
     ok(post("blocked_users", {"blocker_id": w.id, "blocked_id": e.id}, w), 201)
     assert post("reviews", {"job_id": job["id"], "reviewer_id": w.id, "target_id": e.id, "rating": 5}, w).status_code in (401, 403)
     assert post("reviews", {"job_id": job["id"], "reviewer_id": e.id, "target_id": w.id, "rating": 5}, e).status_code in (401, 403)
+
+
+def test_hourly_job_is_paid_for_the_hours_confirmed():
+    e, w = employer(), worker()
+    job = new_job(e, payment_type="hourly", payment=280)
+    app = ok(apply(w, job), 201)[0]
+    # nobody sets hours on a new application, and the worker never sets them
+    assert post("applications", {"job_id": new_job(e)["id"], "cover_message": "x", "hours": 3}, w).status_code == 403
+    for st in ("accepted", "in_progress"):
+        ok(set_status(e, app["id"], st))
+    assert denied(patch("applications", {"hours": 9}, w, params={"id": f"eq.{app['id']}"}))
+    # the employer can't set hours without completing either
+    assert patch("applications", {"hours": 9}, e, params={"id": f"eq.{app['id']}"}).status_code == 403
+    done = ok(patch("applications", {"status": "completed", "hours": 3.5}, e, params={"id": f"eq.{app['id']}"}))[0]
+    assert float(done["hours"]) == 3.5
+    tx = ok(get("transactions", e, params={"application_id": f"eq.{app['id']}"}))
+    assert len(tx) == 1 and float(tx[0]["amount"]) == 980.0
+    # and the hours are final
+    assert patch("applications", {"hours": 10}, e, params={"id": f"eq.{app['id']}"}).status_code == 403
+    # a fixed-price job is paid its price, as before
+    job2, app2 = complete_application(e, worker(), payment_type="fixed", payment=500)
+    tx2 = ok(get("transactions", e, params={"application_id": f"eq.{app2['id']}"}))
+    assert float(tx2[0]["amount"]) == 500.0

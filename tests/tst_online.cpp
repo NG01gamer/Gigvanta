@@ -326,11 +326,11 @@ private slots:
         const int workerId = application.value("workerId").toInt();
         QVERIFY(!app->reviews()->canReview(workerId, jobId));
         QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
-        app->applications()->markCompleted(appId);            // accepted -> completed is refused
+        app->applications()->markCompleted(appId, 2);            // accepted -> completed is refused
         QCOMPARE(failed.count(), 1);
         app->applications()->markInProgress(appId);
-        app->applications()->markCompleted(appId);
-        app->applications()->markCompleted(appId);
+        app->applications()->markCompleted(appId, 2);
+        app->applications()->markCompleted(appId, 2);
         QCOMPARE(failed.count(), 1);
         QVERIFY(app->reviews()->canReview(workerId, jobId));
         app->reviews()->addReview(workerId, jobId, 5, "Reliable and friendly");

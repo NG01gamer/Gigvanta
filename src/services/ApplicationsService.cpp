@@ -1,5 +1,7 @@
 #include "services/ApplicationsService.h"
 
+#include <cmath>
+
 #include "core/AppContext.h"
 #include "core/Session.h"
 #include "database/Database.h"
@@ -36,6 +38,7 @@ struct AppRow {
     QString jobTitle;
     QString workerName;
     double  payment     = 0.0;
+    QString paymentType;
     QString status;
 };
 
@@ -43,7 +46,7 @@ bool loadAppRow(int applicationId, AppRow& out, QString& err)
 {
     auto q = Database::prepared(QStringLiteral(
         "SELECT a.id, a.job_id, a.worker_id, "
-        "       j.employer_id, j.title, j.payment, u.full_name, a.status "
+        "       j.employer_id, j.title, j.payment, u.full_name, a.status, j.payment_type "
         "FROM applications a "
         "JOIN jobs j ON j.id = a.job_id "
         "JOIN users u ON u.id = a.worker_id "
@@ -65,6 +68,7 @@ bool loadAppRow(int applicationId, AppRow& out, QString& err)
     out.payment    = q.value(5).toDouble();
     out.workerName = q.value(6).toString();
     out.status     = q.value(7).toString();
+    out.paymentType = q.value(8).toString();
     return true;
 }
 
@@ -223,7 +227,7 @@ bool ApplicationsService::apply(int jobId, const QString& coverMessage)
     return true;
 }
 
-bool ApplicationsService::changeStatus(int applicationId, const QString& to)
+bool ApplicationsService::changeStatus(int applicationId, const QString& to, double hours)
 {
     if (!m_session || !m_session->loggedIn()) {
         emit applicationFailed(QStringLiteral("You must be logged in."));
@@ -267,12 +271,22 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to)
         emit applicationFailed(QString::fromUtf8(rule.notAllowed));
         return false;
     }
+    // An hourly job is paid for the hours worked, which the employer enters
+    // when confirming completion (two decimals, as the server stores them).
+    const bool hourly = to == QLatin1String("completed") && row.paymentType == QLatin1String("hourly");
+    hours = std::round(hours * 100.0) / 100.0;
+    if (hourly && (hours <= 0.0 || hours > kMaxHoursWorked)) {
+        emit applicationFailed(QStringLiteral("Enter the hours worked (up to %1).").arg(kMaxHoursWorked));
+        return false;
+    }
 
     QSqlDatabase db = Database::db();
     const bool inTx = db.transaction();
     const qint64 ts = Database::now();
-    auto up = Database::prepared(QStringLiteral(
-        "UPDATE applications SET status=:to, updated_at=:ts WHERE id=:id AND status=:from"));
+    auto up = Database::prepared(hourly
+        ? QStringLiteral("UPDATE applications SET status=:to, updated_at=:ts, hours=:hours WHERE id=:id AND status=:from")
+        : QStringLiteral("UPDATE applications SET status=:to, updated_at=:ts WHERE id=:id AND status=:from"));
+    if (hourly) up.bindValue(QStringLiteral(":hours"), hours);
     up.bindValue(QStringLiteral(":to"), to);
     up.bindValue(QStringLiteral(":ts"), ts);
     up.bindValue(QStringLiteral(":id"), applicationId);
@@ -289,7 +303,8 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to)
             "SELECT :app_id, :amount, :ts "
             "WHERE NOT EXISTS (SELECT 1 FROM transactions WHERE application_id = :app_id)"));
         tx.bindValue(QStringLiteral(":app_id"), applicationId);
-        tx.bindValue(QStringLiteral(":amount"), row.payment);
+        tx.bindValue(QStringLiteral(":amount"),
+                     hourly ? std::round(row.payment * hours * 100.0) / 100.0 : row.payment);
         tx.bindValue(QStringLiteral(":ts"),     ts);
         if (!tx.exec()) {
             qWarning("ApplicationsService::changeStatus: transaction insert failed: %s",
@@ -350,9 +365,26 @@ void ApplicationsService::markInProgress(int applicationId)
     changeStatus(applicationId, QStringLiteral("in_progress"));
 }
 
-void ApplicationsService::markCompleted(int applicationId)
+void ApplicationsService::markCompleted(int applicationId, double hoursWorked)
 {
-    changeStatus(applicationId, QStringLiteral("completed"));
+    changeStatus(applicationId, QStringLiteral("completed"), hoursWorked);
+}
+
+QVariantMap ApplicationsService::applicationSummary(int applicationId) const
+{
+    AppRow row;
+    QString err;
+    if (!loadAppRow(applicationId, row, err)) return {};
+    return { { QStringLiteral("jobTitle"), row.jobTitle },
+             { QStringLiteral("workerName"), SafetyService::displayNameFor(row.workerId) },
+             { QStringLiteral("paymentType"), row.paymentType },
+             { QStringLiteral("payment"), row.payment },
+             { QStringLiteral("paymentDisplay"), fmt::payment(row.paymentType, row.payment) } };
+}
+
+QString ApplicationsService::formatMoney(double amount) const
+{
+    return fmt::money(amount);
 }
 
 QVariantList ApplicationsService::upcomingJobs() const

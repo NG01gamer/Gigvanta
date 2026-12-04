@@ -356,6 +356,7 @@ void populateIfEmpty(AuthService* /*auth*/)
         int         jobIndex;   // index into kJobs / jobIds
         const char* status;
         const char* cover;
+        double      hours = 0;  // hours worked on a completed hourly job
     };
     const AppSeed apps[] = {
         { worker1Id, 0,  "accepted",
@@ -363,7 +364,7 @@ void populateIfEmpty(AuthService* /*auth*/)
         { worker1Id, 4,  "pending",
           "C1 English speaker, happy to meet for a trial lesson this week." },
         { worker1Id, 13, "completed",
-          "I live nearby and can be reliably at 18:00 every weekday." },
+          "I live nearby and can be reliably at 18:00 every weekday.", 10 },
         { worker1Id, 22, "in_progress",
           "Conservatory piano graduate — would be a pleasure to help." },
         { worker2Id, 2,  "accepted",
@@ -371,19 +372,21 @@ void populateIfEmpty(AuthService* /*auth*/)
         { worker2Id, 7,  "pending",
           "I used pandas and matplotlib for my bachelor thesis last year." },
         { worker2Id, 15, "completed",
-          "Strong and punctual, done several moves for friends." },
+          "Strong and punctual, done several moves for friends.", 4 },
         { worker2Id, 26, "pending",
           "Have a bike and know Prague 6 very well." },
     };
 
     for (const AppSeed& a : apps) {
         QSqlQuery q = Database::prepared(QStringLiteral(
-            "INSERT INTO applications (job_id, worker_id, cover_message, status, created_at, updated_at) "
-            "VALUES (:job, :worker, :cover, :status, :createdAt, :updatedAt)"));
+            "INSERT INTO applications (job_id, worker_id, cover_message, status, hours, created_at, updated_at) "
+            "VALUES (:job, :worker, :cover, :status, :hours, :createdAt, :updatedAt)"));
         q.bindValue(QStringLiteral(":job"),       jobIds.at(a.jobIndex));
         q.bindValue(QStringLiteral(":worker"),    a.workerId);
         q.bindValue(QStringLiteral(":cover"),     QString::fromUtf8(a.cover));
         q.bindValue(QStringLiteral(":status"),    QString::fromUtf8(a.status));
+        const bool paidByHour = a.hours > 0 && qstrcmp(kJobs[a.jobIndex].paymentType, "hourly") == 0;
+        q.bindValue(QStringLiteral(":hours"),     paidByHour ? QVariant(a.hours) : QVariant());
         q.bindValue(QStringLiteral(":createdAt"), now - qint64(a.jobIndex + 1) * 3600);
         q.bindValue(QStringLiteral(":updatedAt"), now - qint64(a.jobIndex) * 1800);
         if (!q.exec()) {
@@ -398,7 +401,8 @@ void populateIfEmpty(AuthService* /*auth*/)
                 "INSERT INTO transactions (application_id, amount, completed_at) "
                 "VALUES (:app, :amount, :at)"));
             tx.bindValue(QStringLiteral(":app"),    q.lastInsertId());
-            tx.bindValue(QStringLiteral(":amount"), kJobs[a.jobIndex].payment);
+            // An hourly job is paid for the hours worked (as the app records it).
+            tx.bindValue(QStringLiteral(":amount"), kJobs[a.jobIndex].payment * (paidByHour ? a.hours : 1.0));
             tx.bindValue(QStringLiteral(":at"),     now - qint64(a.jobIndex) * 1800);
             runInsert(tx, "transactions insert");
         }

@@ -8,6 +8,7 @@ import MicroWork
 // while the job is accepted or under way.
 RowLayout {
     id: root
+    objectName: "applicantActions"
 
     property int applicationId: 0
     property int jobId: 0
@@ -21,6 +22,10 @@ RowLayout {
     // row sits in, so a dialog owned by the row would be destroyed (with its
     // QML context) while its own Submit handler is still running.
     signal reviewRequested(int workerId, int jobId, string workerName)
+    // Declining and confirming completion can't be undone, so the page asks
+    // first (ApplicationStepDialog), for the same reason it owns the review.
+    signal rejectRequested(int applicationId)
+    signal completeRequested(int applicationId)
 
     spacing: Theme.spacingSM
 
@@ -54,7 +59,7 @@ RowLayout {
         visible: root.status === "pending" || root.status === "accepted"
         compact: true
         text: "Reject"
-        onClicked: App.applications.rejectApplication(root.applicationId)
+        onClicked: root.rejectRequested(root.applicationId)
     }
 
     // Accept and Start job share one width so Reject stays put between a
@@ -83,7 +88,7 @@ RowLayout {
         visible: root.status === "in_progress"
         compact: true
         text: "Confirm completion"
-        onClicked: App.applications.markCompleted(root.applicationId)
+        onClicked: root.completeRequested(root.applicationId)
     }
 
     PrimaryButton {

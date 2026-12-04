@@ -206,7 +206,7 @@ private slots:
         loginAs("employer1");
         app->applications()->acceptApplication(appId);
         app->applications()->markInProgress(appId);
-        app->applications()->markCompleted(appId);
+        app->applications()->markCompleted(appId, 2);
         QSqlQuery st = Database::prepared(QStringLiteral("SELECT status FROM applications WHERE id=:id"));
         st.bindValue(QStringLiteral(":id"), appId);
         QVERIFY(st.exec() && st.next());
@@ -499,8 +499,8 @@ private slots:
         QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
         app->applications()->acceptApplication(appId);
         app->applications()->markInProgress(appId);
-        app->applications()->markCompleted(appId);
-        app->applications()->markCompleted(appId);   // double click
+        app->applications()->markCompleted(appId, 2);
+        app->applications()->markCompleted(appId, 2);   // double click
         QCOMPARE(failed.count(), 0);
         QCOMPARE(appStatus(appId), QStringLiteral("completed"));
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM transactions WHERE application_id=%1").arg(appId)), 1);
@@ -514,7 +514,7 @@ private slots:
         QVERIFY(appId > 0);
         loginAs("employer1");
         QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
-        app->applications()->markCompleted(appId);      // pending -> completed
+        app->applications()->markCompleted(appId, 2);      // pending -> completed
         QCOMPARE(failed.count(), 1);
         app->applications()->markInProgress(appId);     // pending -> in_progress
         QCOMPARE(failed.count(), 2);
@@ -523,7 +523,7 @@ private slots:
 
         app->applications()->acceptApplication(appId);
         QCOMPARE(failed.count(), 2);
-        app->applications()->markCompleted(appId);      // accepted -> completed skips "in progress"
+        app->applications()->markCompleted(appId, 2);      // accepted -> completed skips "in progress"
         QCOMPARE(failed.count(), 3);
         QCOMPARE(appStatus(appId), QStringLiteral("accepted"));
 
@@ -565,7 +565,7 @@ private slots:
         QCOMPARE(failed.count(), 1);
 
         app->applications()->markInProgress(appId);
-        app->applications()->markCompleted(appId);
+        app->applications()->markCompleted(appId, 2);
         QVERIFY(app->reviews()->canReview(worker1, jobId));
         app->reviews()->addReview(worker1, jobId, 6, "off the scale");    // bad rating
         QCOMPARE(failed.count(), 2);
@@ -611,7 +611,7 @@ private slots:
         QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
         app->jobs()->deleteJob(jobId);                     // work under way
         QCOMPARE(failed.count(), 1);
-        app->applications()->markCompleted(appId);
+        app->applications()->markCompleted(appId, 2);
         app->reviews()->addReview(userId("worker1@demo.cz"), jobId, 5, "Great");
         app->jobs()->deleteJob(jobId);                     // finished and reviewed
         QCOMPARE(failed.count(), 2);
@@ -1049,6 +1049,7 @@ private slots:
         // Back to what v5 had.
         for (const char* sql : {
                  "DROP INDEX idx_reviews_once",
+                 "ALTER TABLE applications DROP COLUMN hours",
                  "ALTER TABLE jobs DROP COLUMN duration_kind",
                  "ALTER TABLE jobs DROP COLUMN experience_level",
                  "ALTER TABLE profiles DROP COLUMN experience",
@@ -1077,7 +1078,9 @@ private slots:
         }
 
         QVERIFY(Migrations::migrate());
-        QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key='schema_version'")), 6);
+        QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key='schema_version'")),
+                 Migrations::kCurrentVersion);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM pragma_table_info('applications') WHERE name='hours'")), 1);
 
         const auto fieldsOf = [](const QString& title) {
             QSqlQuery q = Database::prepared(QStringLiteral(
@@ -1591,7 +1594,7 @@ private slots:
         loginAs("employer1");
         app->applications()->acceptApplication(appId3);
         app->applications()->markInProgress(appId3);
-        app->applications()->markCompleted(appId3);
+        app->applications()->markCompleted(appId3, 2);
         QVERIFY(app->reviews()->canReview(worker, jobId3));
         loginAs("worker1");
         QVERIFY(app->safety()->block(employer));
@@ -1713,6 +1716,46 @@ private slots:
         QCOMPARE(feed->get(row).value(QStringLiteral("commentCount")).toInt(), withEmployer - 1);
         QCOMPARE(feed->get(row).value(QStringLiteral("commentCount")).toInt(), comments.rowCount());
         QVERIFY(app->safety()->unblock(userId("employer1@demo.cz")));
+    }
+
+    // Completing an hourly job recorded one hour's rate as the whole payment
+    // (280 Kč for an ongoing 280 Kč/h job). The employer now enters the hours
+    // worked, and the payment is rate x hours; a fixed price is paid as is.
+    void hourlyJobIsPaidForTheHoursWorked()
+    {
+        const int appId = applyToNewJob("Hourly pay test");   // 300 Kč/h
+        QVERIFY(appId > 0);
+        loginAs("employer1");
+        app->applications()->acceptApplication(appId);
+        app->applications()->markInProgress(appId);
+        QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->markCompleted(appId);            // no hours
+        app->applications()->markCompleted(appId, -1);
+        app->applications()->markCompleted(appId, ApplicationsService::kMaxHoursWorked + 1);
+        QCOMPARE(failed.count(), 3);
+        QCOMPARE(appStatus(appId), QStringLiteral("in_progress"));
+        app->applications()->markCompleted(appId, 3.5);
+        QCOMPARE(appStatus(appId), QStringLiteral("completed"));
+        QCOMPARE(scalar(QStringLiteral("SELECT CAST(amount AS INTEGER) FROM transactions WHERE application_id=%1")
+                            .arg(appId)), 1050);
+        QCOMPARE(scalar(QStringLiteral("SELECT CAST(hours * 10 AS INTEGER) FROM applications WHERE id=%1").arg(appId)), 35);
+
+        // Fixed price: paid the price, no hours needed.
+        const int fixedJob = app->jobs()->createJob({
+            { "title", "Fixed pay test" }, { "description", "Test job" }, { "category", "Tutoring" },
+            { "location", "Praha 2" }, { "paymentType", "fixed" }, { "payment", 900 },
+            { "duration", "2 h" }, { "remote", false }, { "skills", "" }, { "minAge", 15 } });
+        loginAs("worker1");
+        QVERIFY(app->applications()->apply(fixedJob, "Fixed"));
+        const int fixedApp = scalar(QStringLiteral("SELECT id FROM applications WHERE job_id=%1").arg(fixedJob));
+        loginAs("employer1");
+        app->applications()->acceptApplication(fixedApp);
+        app->applications()->markInProgress(fixedApp);
+        app->applications()->markCompleted(fixedApp);
+        QCOMPARE(appStatus(fixedApp), QStringLiteral("completed"));
+        QCOMPARE(scalar(QStringLiteral("SELECT CAST(amount AS INTEGER) FROM transactions WHERE application_id=%1")
+                            .arg(fixedApp)), 900);
+        QCOMPARE(scalar(QStringLiteral("SELECT hours IS NULL FROM applications WHERE id=%1").arg(fixedApp)), 1);
     }
 };
 

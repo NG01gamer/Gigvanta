@@ -1,0 +1,93 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import MicroWork
+
+// The employer confirms the two steps that can't be undone: declining an
+// application (the worker is told) and confirming completion (a payment is
+// recorded). An hourly job asks for the hours worked, and the payment is the
+// rate times those hours. Declare it in a page and call openReject(appId) or
+// openComplete(appId); ApplicantActions asks the page to (its row is rebuilt
+// when the status changes, so it can't own the dialog).
+MwDialog {
+    id: root
+    objectName: "applicationStepDialog"
+
+    property int applicationId: 0
+    property string step: ""          // "reject" | "complete"
+    property var summary: ({})
+    property bool _waiting: false
+
+    readonly property bool hourly: step === "complete" && summary.paymentType === "hourly"
+    readonly property real hours: {
+        const v = parseFloat(String(hoursField.text).replace(",", ".").trim());
+        return isNaN(v) ? 0 : v;
+    }
+    readonly property bool hoursValid: hours > 0 && hours <= 1000
+
+    title: step === "reject"
+           ? "Decline " + (summary.workerName || "this applicant") + "?"
+           : "Confirm the job is complete?"
+    body: step === "reject"
+          ? (summary.workerName || "They") + " will be told their application for “"
+            + (summary.jobTitle || "this job") + "” was declined. This can't be undone."
+          : hourly
+            ? "Enter the hours " + (summary.workerName || "the worker") + " worked on “"
+              + (summary.jobTitle || "this job") + "”. The payment recorded is "
+              + (summary.paymentDisplay || "the hourly rate") + " × hours."
+            : "This records the payment of " + (summary.paymentDisplay || "the agreed price") + " for “"
+              + (summary.jobTitle || "this job") + "”. It can't be undone."
+    confirmText: step === "reject" ? "Decline" : "Confirm completion"
+    danger: step === "reject"
+    confirmEnabled: !hourly || hoursValid
+    closeOnAccept: false
+
+    function openReject(appId) { _openFor(appId, "reject"); }
+    function openComplete(appId) { _openFor(appId, "complete"); }
+    function _openFor(appId, which) {
+        root.applicationId = appId;
+        root.step = which;
+        root.summary = App.applications.applicationSummary(appId);
+        hoursField.text = "";
+        hoursField.errorText = "";
+        open();
+    }
+
+    onAccepted: {
+        root._waiting = true;
+        root.errorText = "";
+        if (root.step === "reject") App.applications.rejectApplication(root.applicationId);
+        else App.applications.markCompleted(root.applicationId, root.hourly ? root.hours : 0);
+        // Success arrives as applicationsChanged (finish); a refusal as
+        // applicationFailed, which keeps the dialog open with the reason.
+        if (root._waiting) root._waiting = false;
+    }
+
+    Connections {
+        target: App.applications
+        function onApplicationFailed(reason) { if (root._waiting) root.errorText = reason; }
+        function onApplicationsChanged() { if (root._waiting) { root._waiting = false; root.finish(); } }
+    }
+
+    MwTextField {
+        id: hoursField
+        objectName: "hoursField"
+        visible: root.hourly
+        Layout.fillWidth: true
+        labelText: "Hours worked"
+        placeholder: "e.g. 3.5"
+        onTextChanged: errorText = text.length > 0 && !root.hoursValid ? "Enter a number of hours up to 1000" : ""
+        onAccepted: if (root.hoursValid) root.accepted()
+    }
+
+    Text {
+        textFormat: Text.PlainText
+        visible: root.hourly && root.hoursValid
+        Layout.fillWidth: true
+        text: "Payment: " + App.applications.formatMoney(Math.round((root.summary.payment || 0) * root.hours * 100) / 100)
+        color: Theme.text
+        font.pixelSize: Theme.fontMD
+        font.weight: Font.DemiBold
+        font.family: Theme.fontFamily
+    }
+}

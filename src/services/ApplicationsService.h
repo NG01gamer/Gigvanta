@@ -23,6 +23,8 @@ class ApplicationsService : public QObject
 
 public:
     static constexpr int kMaxCoverMessageLength = 2000;
+    // Hours an employer can confirm for one hourly job (the server's limit).
+    static constexpr int kMaxHoursWorked = 1000;
 
     explicit ApplicationsService(Session* session, QObject* parent = nullptr);
 
@@ -32,7 +34,14 @@ public:
     Q_INVOKABLE void acceptApplication(int applicationId);
     Q_INVOKABLE void rejectApplication(int applicationId);
     Q_INVOKABLE void markInProgress(int applicationId);
-    Q_INVOKABLE void markCompleted(int applicationId);
+    // An hourly job needs the hours worked (> 0): its payment is the rate
+    // times the hours. A fixed-price job ignores them.
+    Q_INVOKABLE void markCompleted(int applicationId, double hoursWorked = 0);
+    // What the employer's Reject / Confirm completion dialog shows:
+    // { jobTitle, workerName, paymentType, payment, paymentDisplay }.
+    Q_INVOKABLE QVariantMap applicationSummary(int applicationId) const;
+    // "1 050 Kč" for an amount, as the dialog's running total.
+    Q_INVOKABLE QString formatMoney(double amount) const;
     // True while the worker has a live application for the job (anything but
     // withdrawn: a withdrawn application can be sent again with apply()).
     Q_INVOKABLE bool hasApplied(int jobId) const;
@@ -69,7 +78,7 @@ signals:
 
 private:
     // Applies one workflow step; returns true when the status changed.
-    bool changeStatus(int applicationId, const QString& to);
+    bool changeStatus(int applicationId, const QString& to, double hours = 0);
 
     Session* m_session = nullptr;
 };

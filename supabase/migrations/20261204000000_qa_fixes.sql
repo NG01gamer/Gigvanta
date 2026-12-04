@@ -12,6 +12,10 @@
 --   employer: unchanged (see 20261203010000_spec_fields.sql)
 -- -----------------------------------------------------------------------------
 
+-- Section 5's column (hours worked on an hourly job), used by the functions below.
+alter table public.applications add column if not exists hours numeric(6, 2)
+  check (hours is null or (hours > 0 and hours <= 1000));
+
 create or replace function private.applications_guard()
 returns trigger
 language plpgsql
@@ -27,6 +31,9 @@ begin
   if tg_op = 'INSERT' then
     if new.status <> 'pending' then
       raise exception 'new applications must be pending' using errcode = '42501';
+    end if;
+    if new.hours is not null then
+      raise exception 'hours are set when the job is completed' using errcode = '42501';
     end if;
     return new;
   end if;
@@ -55,6 +62,13 @@ begin
     else
       raise exception 'not allowed' using errcode = '42501';
     end if;
+  end if;
+
+  -- Hours worked (hourly jobs) are set by the employer when confirming
+  -- completion, and never changed afterwards (see section 5).
+  if new.hours is distinct from old.hours
+     and not (v_is_employer and new.status = 'completed' and old.status <> 'completed') then
+    raise exception 'hours can only be set by the employer when confirming completion' using errcode = '42501';
   end if;
 
   if new.cover_message is distinct from old.cover_message
@@ -105,8 +119,12 @@ begin
     end if;
 
     if new.status = 'completed' then
+      -- An hourly job is paid for the hours the employer confirmed (section 5).
       insert into public.transactions (application_id, amount, completed_at)
-      values (new.id, v_job.payment, now())
+      values (new.id,
+              case when v_job.payment_type = 'hourly' and new.hours is not null
+                   then round(v_job.payment * new.hours, 2) else v_job.payment end,
+              now())
       on conflict (application_id) do nothing;
     end if;
   end if;
@@ -226,3 +244,11 @@ create policy reviews_insert_party on public.reviews
               and not public.is_blocked(reviewer_id, target_id));
 
 notify pgrst, 'reload schema';
+
+-- -----------------------------------------------------------------------------
+-- 5. An hourly job was paid one hour's rate: completing "280 Kč/h, ongoing"
+--    recorded 280 Kč in payments and earnings. The employer now enters the
+--    hours worked when confirming completion (applications.hours, added at
+--    the top of this file), and the transaction is rate x hours. Fixed-price
+--    jobs are unchanged. Older completed rows keep their amounts.
+-- -----------------------------------------------------------------------------

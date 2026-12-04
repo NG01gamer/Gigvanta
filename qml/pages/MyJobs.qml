@@ -472,6 +472,8 @@ Item {
                                                     status: appRow.status
                                                     onNavigate: function(page) { root.navigate(page); }
                                                     onReviewRequested: function(workerId, jobId, name) { reviewDialog.openFor(workerId, jobId, name); }
+                                                    onRejectRequested: function(appId) { stepDialog.openReject(appId); }
+                                                    onCompleteRequested: function(appId) { stepDialog.openComplete(appId); }
                                                 }
                                             }
                                         }
@@ -493,6 +495,7 @@ Item {
 
     // ---------- Delete confirmation ----------
     ReviewDialog { id: reviewDialog }
+    ApplicationStepDialog { id: stepDialog }
 
     MwDialog {
         id: deleteDialog

@@ -124,7 +124,7 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
             { "hidden", "hidden", Type::Bool, {}, false, false }, time("created_at") } },
         { "applications", "applications", "worker_id = :me",
           { ref("job_id", "jobs"), ref("worker_id", "users"), text("cover_message", true),
-            text("status", true), time("created_at"), time("updated_at") } },
+            text("status", true), real("hours", true), time("created_at"), time("updated_at") } },
         { "conversations", "conversations", "user_a = :me OR user_b = :me",
           { ref("user_a", "users"), ref("user_b", "users"), ref("job_id", "jobs"),
             time("last_message_at") } },
@@ -422,7 +422,7 @@ bool SyncEngine::buildBody(const RowSpec& spec, const QMap<QString, QVariant>& r
         switch (c.type) {
         case Type::Text: body->insert(c.remote, v.toString()); break;
         case Type::Int:  body->insert(c.remote, v.toLongLong()); break;
-        case Type::Real: body->insert(c.remote, v.toDouble()); break;
+        case Type::Real: body->insert(c.remote, v.isNull() ? QJsonValue() : QJsonValue(v.toDouble())); break;
         case Type::Bool: body->insert(c.remote, v.toInt() != 0); break;
         case Type::Time: break;
         case Type::Ref: {
@@ -786,7 +786,7 @@ bool SyncEngine::applyRow(const RowSpec& spec, const QJsonObject& r)
         switch (c.type) {
         case Type::Text: out = v.toString(); break;
         case Type::Int:  out = v.toInteger(); break;
-        case Type::Real: out = v.toDouble(); break;
+        case Type::Real: out = v.isNull() ? QVariant() : QVariant(v.toDouble()); break;
         case Type::Bool: out = v.toBool() ? 1 : 0; break;
         case Type::Time: out = parseTime(v.toString()); break;
         case Type::Ref: {

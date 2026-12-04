@@ -237,7 +237,7 @@ void runSmokeTest(QObject* root)
             "WHERE e.email = 'employer1@demo.cz' AND a.status = 'accepted' ORDER BY a.id DESC LIMIT 1"));
         auto* apps = mw::AppContext::instance()->applications();
         apps->markInProgress(appId);
-        apps->markCompleted(appId);
+        apps->markCompleted(appId, 2);
     });
     steps->push_back([root] {
         QObject* home = smokeFind(root, "homePage");
@@ -246,6 +246,52 @@ void runSmokeTest(QObject* root)
         const double actual = mw::AppContext::instance()->applications()->earningsSummary()
                                   .value(QStringLiteral("spent")).toDouble();
         if (qAbs(shown - actual) > 0.001) smokeFail("Home: payments did not update after Confirm completion");
+    });
+
+    // Regression: Reject and Confirm completion acted on one click, and an
+    // hourly job was paid one hour's rate. Both now go through a dialog; an
+    // hourly job asks for the hours worked.
+    auto stepApp = std::make_shared<int>(0);
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("myJobs"))); });
+    steps->push_back([root] {
+        for (QObject* row : smokeItems(root, "applicantActions")) {
+            if (row->property("status").toString() != QLatin1String("pending")) continue;
+            const int id = row->property("applicationId").toInt();
+            QMetaObject::invokeMethod(row, "rejectRequested", Q_ARG(int, id));
+            QObject* dialog = smokeFind(root, "applicationStepDialog");
+            if (!dialog || !dialog->property("visible").toBool())
+                smokeFail("My jobs: Reject didn't ask first");
+            if (smokeScalar(QStringLiteral("SELECT status = 'pending' FROM applications WHERE id = %1").arg(id)) != 1)
+                smokeFail("My jobs: Reject acted without confirmation");
+            if (dialog) QMetaObject::invokeMethod(dialog, "close");
+            return;
+        }
+        smokeFail("My jobs: no pending application to reject");
+    });
+    steps->push_back([root, stepApp] {
+        *stepApp = smokeScalar(QStringLiteral(
+            "SELECT a.id FROM applications a JOIN jobs j ON j.id = a.job_id "
+            "JOIN users e ON e.id = j.employer_id "
+            "WHERE e.email = 'employer1@demo.cz' AND a.status = 'pending' AND j.payment_type = 'hourly' "
+            "ORDER BY a.id LIMIT 1"));
+        mw::AppContext::instance()->applications()->acceptApplication(*stepApp);
+        mw::AppContext::instance()->applications()->markInProgress(*stepApp);
+        QObject* dialog = smokeFind(root, "applicationStepDialog");
+        if (!dialog || *stepApp <= 0) { smokeFail("My jobs: no step dialog or hourly application"); return; }
+        QMetaObject::invokeMethod(dialog, "openComplete", Q_ARG(QVariant, *stepApp));
+        if (QObject* hours = dialog->findChild<QObject*>(QStringLiteral("hoursField")))
+            hours->setProperty("text", QStringLiteral("2.5"));
+        QMetaObject::invokeMethod(dialog, "accepted");
+    });
+    steps->push_back([root, stepApp] {
+        QSqlQuery q = mw::Database::prepared(QStringLiteral(
+            "SELECT t.amount, j.payment FROM transactions t JOIN applications a ON a.id = t.application_id "
+            "JOIN jobs j ON j.id = a.job_id WHERE a.id = :id"));
+        q.bindValue(QStringLiteral(":id"), *stepApp);
+        if (!q.exec() || !q.next() || qAbs(q.value(0).toDouble() - q.value(1).toDouble() * 2.5) > 0.01)
+            smokeFail("My jobs: an hourly job wasn't paid for the hours entered");
+        QObject* dialog = smokeFind(root, "applicationStepDialog");
+        if (dialog && dialog->property("visible").toBool()) smokeFail("My jobs: the completion dialog stayed open");
     });
 
     // Regression: submitting "Review worker" from My jobs crashed the app.
@@ -259,7 +305,7 @@ void runSmokeTest(QObject* root)
             "WHERE e.email = 'employer1@demo.cz' AND a.status = 'accepted' ORDER BY a.id LIMIT 1"));
         auto* apps = mw::AppContext::instance()->applications();
         apps->markInProgress(*reviewApp);
-        apps->markCompleted(*reviewApp);
+        apps->markCompleted(*reviewApp, 2);
         QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("myJobs")));
     });
     steps->push_back([root, reviewApp] {
