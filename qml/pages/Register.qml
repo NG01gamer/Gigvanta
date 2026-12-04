@@ -13,40 +13,35 @@ Item {
     readonly property int thisYear: new Date().getFullYear()
     readonly property int minAge: App.settings.minAgeAllowed
 
+    // Each check returns the field's error ("" when fine). A shown error is
+    // re-checked as the field is edited, so it goes away once it's fixed.
+    function nameError() {
+        return nameInput.text.trim().length < 2 ? "Enter your full name" : "";
+    }
+    function emailError() {
+        return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput.text.trim()) ? "" : "Enter a valid email address";
+    }
+    function passwordError() {
+        return passwordInput.text.length < 8 ? "Use at least 8 characters" : "";
+    }
+    function birthError() {
+        if (root.role !== "worker") return "";
+        var year = parseInt(birthInput.text, 10);
+        if (isNaN(year) || year < root.thisYear - 100 || year > root.thisYear)
+            return "Enter the year you were born, e.g. 2008";
+        if (root.thisYear - year - 1 < root.minAge)
+            return "You need to be at least " + root.minAge + " to join as a worker";
+        return "";
+    }
+
     function validate() {
-        var ok = true;
         formError.text = "";
-        if (nameInput.text.trim().length < 2) {
-            nameInput.errorText = "Enter your full name";
-            ok = false;
-        } else {
-            nameInput.errorText = "";
-        }
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput.text.trim())) {
-            emailInput.errorText = "Enter a valid email address";
-            ok = false;
-        } else {
-            emailInput.errorText = "";
-        }
-        if (passwordInput.text.length < 8) {
-            passwordInput.errorText = "Use at least 8 characters";
-            ok = false;
-        } else {
-            passwordInput.errorText = "";
-        }
-        if (root.role === "worker") {
-            var year = parseInt(birthInput.text, 10);
-            if (isNaN(year) || year < root.thisYear - 100 || year > root.thisYear) {
-                birthInput.errorText = "Enter the year you were born, e.g. 2008";
-                ok = false;
-            } else if (root.thisYear - year - 1 < root.minAge) {
-                birthInput.errorText = "You need to be at least " + root.minAge + " to join as a worker";
-                ok = false;
-            } else {
-                birthInput.errorText = "";
-            }
-        }
-        return ok;
+        nameInput.errorText = nameError();
+        emailInput.errorText = emailError();
+        passwordInput.errorText = passwordError();
+        birthInput.errorText = birthError();
+        return nameInput.errorText === "" && emailInput.errorText === ""
+            && passwordInput.errorText === "" && birthInput.errorText === "";
     }
 
     function submit() {
@@ -200,6 +195,8 @@ Item {
 
                     MwTextField {
                         id: nameInput
+                        onTextChanged: if (errorText.length > 0) errorText = root.nameError()
+                        onAccepted: root.submit()
                         Layout.fillWidth: true
                         labelText: root.role === "worker" ? "Full name" : "Name or organisation"
                         placeholder: root.role === "worker" ? "Eva Nováková" : "Café Letná"
@@ -207,6 +204,8 @@ Item {
 
                     MwTextField {
                         id: emailInput
+                        onTextChanged: if (errorText.length > 0) errorText = root.emailError()
+                        onAccepted: root.submit()
                         Layout.fillWidth: true
                         labelText: "Email"
                         placeholder: "email@example.com"
@@ -214,6 +213,8 @@ Item {
 
                     MwTextField {
                         id: passwordInput
+                        onTextChanged: if (errorText.length > 0) errorText = root.passwordError()
+                        onAccepted: root.submit()
                         Layout.fillWidth: true
                         labelText: "Password"
                         placeholder: "At least 8 characters"
@@ -226,6 +227,8 @@ Item {
                         spacing: Theme.spacingXS
                         MwTextField {
                             id: birthInput
+                            onTextChanged: if (errorText.length > 0) errorText = root.birthError()
+                            onAccepted: root.submit()
                             Layout.fillWidth: true
                             labelText: "Year of birth"
                             placeholder: String(root.thisYear - 18)
