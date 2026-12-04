@@ -1234,6 +1234,140 @@ private slots:
         QCOMPARE(blocked.first().toMap().value("avatarColor").toString(), colourOf(employer2));
         QVERIFY(app->safety()->unblock(employer2));
     }
+
+    // --- Find work sort order -------------------------------------------
+
+private:
+    // employer1 posts the "Sortcheck" jobs with fixed ages so every sort has
+    // exactly one right answer.
+    void postSortcheckJobs()
+    {
+        if (jobIdByTitle("Sortcheck H120") > 0) return;
+        loginAs("employer1");
+        struct Spec { const char* title; const char* type; double pay; const char* cat; int ageSec; };
+        const Spec specs[] = {
+            { "Sortcheck H120",      "hourly", 120,  "Tutoring", 600 },
+            { "Sortcheck H450 old",  "hourly", 450,  "Tutoring", 500 },
+            { "Sortcheck H450 new",  "hourly", 450,  "Gardening", 400 },
+            { "Sortcheck F300",      "fixed",  300,  "Tutoring", 300 },
+            { "Sortcheck F2000",     "fixed",  2000, "Gardening", 200 },
+            { "Sortcheck Missing",   "fixed",  500,  "Tutoring", 100 },
+        };
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        for (const Spec& s : specs) {
+            const int id = app->jobs()->createJob({
+                { "title", s.title }, { "description", "Sort test" }, { "category", s.cat },
+                { "location", "Praha 2" }, { "paymentType", s.type }, { "payment", s.pay },
+                { "duration", "2 h" }, { "remote", false }, { "skills", "sorting" } });
+            QVERIFY(id > 0);
+            QSqlQuery q = Database::prepared(QStringLiteral("UPDATE jobs SET created_at=:t WHERE id=:id"));
+            q.bindValue(QStringLiteral(":t"), now + 100000 - s.ageSec);   // newest jobs in the DB
+            q.bindValue(QStringLiteral(":id"), id);
+            QVERIFY(q.exec());
+        }
+        // A job without an amount (older rows / synced data can have none).
+        QSqlQuery q = Database::prepared(QStringLiteral("UPDATE jobs SET payment=0 WHERE title='Sortcheck Missing'"));
+        QVERIFY(q.exec());
+        loginAs("worker1");
+    }
+
+    QStringList sortcheckTitles(JobsListModel* m)
+    {
+        QStringList out;
+        for (const QString& t : visibleTitles(m))
+            if (t.startsWith(QLatin1String("Sortcheck"))) out << t;
+        return out;
+    }
+
+private slots:
+    void sortOrderNewestIsDefault()
+    {
+        postSortcheckJobs();
+        JobsListModel* m = app->allJobs();
+        QCOMPARE(m->sortOrder(), QStringLiteral("newest"));
+        QCOMPARE(sortcheckTitles(m), QStringList({ "Sortcheck Missing", "Sortcheck F2000",
+            "Sortcheck F300", "Sortcheck H450 new", "Sortcheck H450 old", "Sortcheck H120" }));
+        // The whole list is newest first.
+        m->refresh();
+        for (int i = 1; i < m->rowCount(); ++i)
+            QVERIFY(m->get(i - 1).value("createdAt").toLongLong() >= m->get(i).value("createdAt").toLongLong());
+    }
+
+    void sortOrderPayHighAndLow()
+    {
+        postSortcheckJobs();
+        JobsListModel* m = app->allJobs();
+        QSignalSpy changed(m, &JobsListModel::filterChanged);
+        m->setSortOrder(QStringLiteral("payHigh"));
+        QCOMPARE(changed.count(), 1);
+        // Hourly rates first, then fixed prices; equal pay -> newest first;
+        // no amount -> last.
+        QCOMPARE(sortcheckTitles(m), QStringList({ "Sortcheck H450 new", "Sortcheck H450 old",
+            "Sortcheck H120", "Sortcheck F2000", "Sortcheck F300", "Sortcheck Missing" }));
+
+        m->setSortOrder(QStringLiteral("payLow"));
+        QCOMPARE(sortcheckTitles(m), QStringList({ "Sortcheck H120", "Sortcheck H450 new",
+            "Sortcheck H450 old", "Sortcheck F300", "Sortcheck F2000", "Sortcheck Missing" }));
+
+        // The rule holds for the whole list, seeded jobs included.
+        for (const char* order : { "payHigh", "payLow" }) {
+            m->setSortOrder(QString::fromLatin1(order));
+            m->refresh();
+            const bool high = qstrcmp(order, "payHigh") == 0;
+            auto rank = [](const QVariantMap& r) {
+                return (r.value("payment").toDouble() <= 0 ? 2 : 0)
+                     + (r.value("paymentType").toString() == QLatin1String("hourly") ? 0 : 1);
+            };
+            for (int i = 1; i < m->rowCount(); ++i) {
+                const QVariantMap a = m->get(i - 1), b = m->get(i);
+                QVERIFY(rank(a) <= rank(b));
+                if (rank(a) != rank(b)) continue;
+                const double pa = a.value("payment").toDouble(), pb = b.value("payment").toDouble();
+                QVERIFY(high ? pa >= pb : pa <= pb);
+                if (qFuzzyCompare(pa, pb))
+                    QVERIFY(a.value("createdAt").toLongLong() >= b.value("createdAt").toLongLong());
+            }
+        }
+        m->setSortOrder(QStringLiteral("newest"));
+    }
+
+    void sortOrderUnknownFallsBackToNewest()
+    {
+        postSortcheckJobs();
+        JobsListModel* m = app->allJobs();
+        const QStringList newest = visibleTitles(m);
+        for (const QString& bad : { QStringLiteral("j.payment DESC; DROP TABLE jobs"),
+                                    QStringLiteral("PAYHIGH"), QString() }) {
+            m->setSortOrder(bad);
+            QCOMPARE(m->sortOrder(), bad);
+            QCOMPARE(visibleTitles(m), newest);
+        }
+        QVERIFY(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs")) > 0);
+        m->setSortOrder(QStringLiteral("newest"));
+    }
+
+    void sortOrderCombinesWithFilters()
+    {
+        postSortcheckJobs();
+        JobsListModel* m = app->allJobs();
+        m->setSortOrder(QStringLiteral("payHigh"));
+        m->setPaymentType(QStringLiteral("fixed"));
+        QCOMPARE(sortcheckTitles(m), QStringList({ "Sortcheck F2000", "Sortcheck F300", "Sortcheck Missing" }));
+        m->setPaymentType(QStringLiteral("hourly"));
+        m->setMinPayment(200);
+        QCOMPARE(sortcheckTitles(m), QStringList({ "Sortcheck H450 new", "Sortcheck H450 old" }));
+        m->setMinPayment(0);
+        m->setPaymentType(QString());
+
+        m->setCategory(QStringLiteral("Gardening"));
+        m->setSortOrder(QStringLiteral("payLow"));
+        QCOMPARE(sortcheckTitles(m), QStringList({ "Sortcheck H450 new", "Sortcheck F2000" }));
+        m->setSearchTerm(QStringLiteral("Sortcheck"));
+        QCOMPARE(visibleTitles(m), QStringList({ "Sortcheck H450 new", "Sortcheck F2000" }));
+        m->setSearchTerm(QString());
+        m->setCategory(QString());
+        m->setSortOrder(QStringLiteral("newest"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

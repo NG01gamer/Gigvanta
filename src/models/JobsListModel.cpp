@@ -183,6 +183,36 @@ void JobsListModel::setPaymentType(const QString& v)
     emit filterChanged();
 }
 
+void JobsListModel::setSortOrder(const QString& v)
+{
+    if (m_sortOrder == v) return;
+    m_sortOrder = v;
+    refresh();
+    emit filterChanged();
+}
+
+// ORDER BY for the Find work list, picked from a fixed whitelist so the
+// property value never reaches the SQL text.
+//
+// Pay ordering: an hourly rate and a fixed total aren't comparable (a
+// 250 Kč one-off isn't "more" than 200 Kč/h), so pay sorts never interleave
+// them. Hourly rates come first, then fixed prices (the order of the pay-type
+// filter), each group sorted by amount in the chosen direction. With a
+// pay-type filter set there is only one group, so it is a plain amount sort.
+// Jobs without an amount go last; equal amounts show the newest job first.
+static QString sortClause(const QString& order)
+{
+    const bool high = order == QLatin1String("payHigh");
+    const bool low  = order == QLatin1String("payLow");
+    if (!high && !low)
+        return QStringLiteral("ORDER BY j.created_at DESC");
+    return QStringLiteral(
+               "ORDER BY (CASE WHEN j.payment IS NULL OR j.payment <= 0 THEN 1 ELSE 0 END), "
+               "(CASE j.payment_type WHEN 'hourly' THEN 0 ELSE 1 END), ")
+         + (high ? QStringLiteral("j.payment DESC, ") : QStringLiteral("j.payment ASC, "))
+         + QStringLiteral("j.created_at DESC, j.id DESC");
+}
+
 static QStringList splitSkills(const QString& s)
 {
     QStringList out;
@@ -255,10 +285,9 @@ void JobsListModel::refresh()
             "  AND (COALESCE(:dkind,'')='' OR j.duration_kind=:dkind) "
             "  AND (COALESCE(:exp,'')='' OR j.experience_level=:exp) "
             "  AND (:rem=0 OR j.remote=1) "
-            ) + SafetyService::jobVisibilityClause() + QStringLiteral(
-            "ORDER BY j.created_at DESC"));
+            ) + SafetyService::jobVisibilityClause() + sortClause(m_sortOrder));
         q.bindValue(QStringLiteral(":me"),     me);
-        q.bindValue(QStringLiteral(":q"),      term);
+        q.bindValue(QStringLiteral(":q"),     term);
         q.bindValue(QStringLiteral(":qlike"),  qlike);
         q.bindValue(QStringLiteral(":cat"),    m_category);
         q.bindValue(QStringLiteral(":loc"),    m_location);

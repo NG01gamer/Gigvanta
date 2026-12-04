@@ -36,6 +36,10 @@ class JobsListModel : public QAbstractListModel
     // "" = any; otherwise "hourly" | "fixed". minPayment applies only when a
     // pay type is chosen (hourly rates and fixed totals aren't comparable).
     Q_PROPERTY(QString paymentType     READ paymentType     WRITE setPaymentType     NOTIFY filterChanged)
+    // "newest" (default) | "payHigh" | "payLow"; anything else sorts as
+    // "newest". AllOpen / Filtered only. See sortClause() in the .cpp for
+    // how pay ordering treats hourly rates vs fixed prices.
+    Q_PROPERTY(QString sortOrder       READ sortOrder       WRITE setSortOrder       NOTIFY filterChanged)
 
 public:
     enum Mode { AllOpen, MyPosted, Recommended, Filtered };
@@ -82,6 +86,7 @@ public:
     QString durationKind()    const { return m_durationKind; }
     QString experienceLevel() const { return m_experienceLevel; }
     QString paymentType()     const { return m_paymentType; }
+    QString sortOrder()       const { return m_sortOrder; }
 
     void setSearchTerm(const QString& v);
     void setCategory(const QString& v);
@@ -91,6 +96,7 @@ public:
     void setDurationKind(const QString& v);
     void setExperienceLevel(const QString& v);
     void setPaymentType(const QString& v);
+    void setSortOrder(const QString& v);
 
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE void refresh();
@@ -114,6 +120,7 @@ private:
     QString m_durationKind;
     QString m_experienceLevel;
     QString m_paymentType;
+    QString m_sortOrder = QStringLiteral("newest");
 
     QVector<Job> m_rows;
 };

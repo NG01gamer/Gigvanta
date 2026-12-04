@@ -64,7 +64,92 @@ Item {
                 pay += " from " + Math.round(m.minPayment) + (m.paymentType === "fixed" ? " Kč" : " Kč/h")
             parts.push(pay)
         }
-        return parts.length ? parts.join(" · ") : "All open jobs, newest first"
+        // Pay sorts keep hourly rates and fixed prices apart (see
+        // JobsListModel::sortClause); say so while both kinds are listed.
+        if (root._sortKeys.indexOf(m.sortOrder) > 0 && m.paymentType === "")
+            parts.push(root._payGroupHint)
+        return parts.length ? parts.join(" · ") : "All open jobs"
+    }
+
+    // Sort options, in menu order. Unknown values show as the first one,
+    // which is also how the model treats them.
+    readonly property var _sortKeys:   ["newest", "payHigh", "payLow"]
+    readonly property var _sortLabels: ["Newest first", "Highest pay", "Lowest pay"]
+    readonly property string _payGroupHint: "Hourly rates first, then fixed prices"
+    readonly property int _sortIndex: {
+        root.modelTick
+        return Math.max(0, _sortKeys.indexOf(App.allJobs.sortOrder))
+    }
+
+    // One row of the sort menu: the option, a check on the current one and,
+    // for the pay sorts while no pay type is chosen, how the two kinds of
+    // pay are ordered. Up / Down move between rows, Return / Space choose.
+    component SortRow: Rectangle {
+        id: sortRow
+        required property int index
+        required property string modelData
+        property bool current: false
+        property string hint: ""
+        signal chosen()
+
+        width: 260
+        height: hint.length ? 48 : 34
+        radius: Theme.radiusSM
+        color: sortRowHover.hovered || activeFocus ? Theme.surfaceAlt : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+
+        activeFocusOnTab: true
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: modelData
+        Accessible.description: hint
+        Accessible.checkable: true
+        Accessible.checked: current
+        Accessible.onPressAction: sortRow.chosen()
+        Keys.onReturnPressed: sortRow.chosen()
+        Keys.onEnterPressed: sortRow.chosen()
+        Keys.onSpacePressed: sortRow.chosen()
+        Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus()
+        Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus()
+
+        FocusRing { target: sortRow; radius: Theme.radiusSM }
+
+        Column {
+            anchors.verticalCenter: parent.verticalCenter
+            x: Theme.spacingSM
+            width: parent.width - x - Theme.spacingSM - 16 - Theme.spacingSM
+            spacing: 2
+            Text {
+                textFormat: Text.PlainText
+                width: parent.width
+                text: sortRow.modelData
+                color: sortRow.current ? Theme.accentText : Theme.text
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontMD
+                font.weight: sortRow.current ? Font.Medium : Font.Normal
+                elide: Text.ElideRight
+            }
+            Text {
+                textFormat: Text.PlainText
+                width: parent.width
+                visible: sortRow.hint.length > 0
+                text: sortRow.hint
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontXS
+                elide: Text.ElideRight
+            }
+        }
+        Icon {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.spacingSM
+            visible: sortRow.current
+            name: "check"
+            color: Theme.accentText
+            size: 16
+        }
+        HoverHandler { id: sortRowHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: sortRow.chosen() }
     }
 
     RowLayout {
@@ -133,12 +218,81 @@ Item {
                     Text {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         horizontalAlignment: Text.AlignRight
                         text: root._filterSummary()
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontSM
                         font.family: Theme.fontFamily
                         elide: Text.ElideRight
+                    }
+
+                    // Sort: a quiet "Sort  Newest first ⌄" link that opens a
+                    // short menu of options.
+                    RowLayout {
+                        spacing: Theme.spacingSM
+                        Text {
+                            textFormat: Text.PlainText
+                            text: "Sort"
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                            font.family: Theme.fontFamily
+                        }
+                        TextButton {
+                            id: sortButton
+                            text: root._sortLabels[root._sortIndex]
+                            trailingIcon: "chevron-down"
+                            fontSize: Theme.fontSM
+                            Accessible.role: Accessible.ComboBox
+                            Accessible.name: "Sort jobs: " + text
+                            // Return / Space reach onClicked with the button
+                            // focused; a mouse click never focuses it.
+                            property bool _viaKeyboard: false
+                            Keys.onDownPressed: if (!sortMenu.opened) clicked()
+                            onClicked: {
+                                if (sortMenu.opened) { sortMenu.close(); return }
+                                _viaKeyboard = activeFocus
+                                sortMenu.open()
+                            }
+
+                            Popup {
+                                id: sortMenu
+                                y: sortButton.height + 4
+                                x: sortButton.width - width
+                                padding: Theme.spacingXS
+                                focus: true
+                                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                                onOpened: if (sortButton._viaKeyboard) sortRows.itemAt(root._sortIndex).forceActiveFocus()
+                                onClosed: if (sortButton._viaKeyboard) {
+                                    sortButton._viaKeyboard = false
+                                    sortButton.forceActiveFocus()
+                                }
+                                background: Rectangle {
+                                    color: Theme.surface
+                                    radius: Theme.radiusMD
+                                    border.color: Theme.border
+                                    Shadow { radius: Theme.radiusMD }
+                                }
+                                contentItem: Column {
+                                    spacing: 0
+                                    Repeater {
+                                        id: sortRows
+                                        model: root._sortLabels
+                                        delegate: SortRow {
+                                            current: index === root._sortIndex
+                                            hint: {
+                                                root.modelTick
+                                                return index > 0 && App.allJobs.paymentType === "" ? root._payGroupHint : ""
+                                            }
+                                            onChosen: {
+                                                App.allJobs.sortOrder = root._sortKeys[index]
+                                                sortMenu.close()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 Divider { Layout.topMargin: Theme.spacingMD }
