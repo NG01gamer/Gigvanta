@@ -189,6 +189,7 @@ gw_pid() { [ -f "$RUN/gateway.pid" ] && kill -0 "$(cat "$RUN/gateway.pid")" 2>/d
 start_gateway() {
   if gw_pid >/dev/null; then return; fi
   log "starting gateway on 127.0.0.1:$GW_PORT"
+  mkdir -p "$RUN"   # db/auth/rest may already run from an earlier checkout
   AUTH_UPSTREAM="http://127.0.0.1:$AUTH_PORT" REST_UPSTREAM="http://127.0.0.1:$REST_PORT" \
     nohup python3 "$HERE/gateway.py" serve --host 127.0.0.1 --port "$GW_PORT" \
     >"$RUN/gateway.log" 2>&1 &
