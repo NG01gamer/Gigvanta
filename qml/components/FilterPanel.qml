@@ -11,6 +11,7 @@ import MicroWork
 // for the page's primary action).
 Item {
     id: root
+    objectName: "filterPanel"
 
     property var jobsModel: null
 
@@ -34,7 +35,8 @@ Item {
     readonly property int _payMax:  _payType === "fixed" ? 6000 : 600
     readonly property int _payStep: _payType === "fixed" ? 250 : 50
 
-    readonly property bool _anyFilter: !!jobsModel && (jobsModel.searchTerm !== "" || jobsModel.category !== ""
+    // Spaces alone in the search box filter nothing (the model trims the term).
+    readonly property bool _anyFilter: !!jobsModel && (jobsModel.searchTerm.trim() !== "" || jobsModel.category !== ""
         || jobsModel.location !== "" || jobsModel.remoteOnly || jobsModel.durationKind !== ""
         || jobsModel.experienceLevel !== "" || jobsModel.paymentType !== "")
 

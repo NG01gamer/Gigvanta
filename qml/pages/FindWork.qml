@@ -5,6 +5,7 @@ import MicroWork
 
 Item {
     id: root
+    objectName: "findWorkPage"
 
     signal navigate(string page)
 
@@ -28,7 +29,9 @@ Item {
         root.modelTick
         const m = App.allJobs
         var parts = []
-        if (m.searchTerm !== "") parts.push("\u201C" + m.searchTerm + "\u201D")
+        // Spaces alone don't filter anything (the model trims the term).
+        const term = m.searchTerm.trim()
+        if (term !== "") parts.push("\u201C" + term + "\u201D")
         if (m.category !== "") parts.push(m.category)
         if (m.location !== "") parts.push(m.location)
         if (m.remoteOnly) parts.push("Remote only")

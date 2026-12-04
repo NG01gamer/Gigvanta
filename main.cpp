@@ -389,6 +389,20 @@ void runSmokeTest(QObject* root)
         jobs->setProperty("sortOrder", QStringLiteral("newest"));
     });
 
+    // Regression: spaces alone in the search box showed an empty quoted term
+    // and "Reset filters" although nothing was filtered.
+    steps->push_back([] { mw::AppContext::instance()->allJobs()->setProperty("searchTerm", QStringLiteral("     ")); });
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "findWorkPage");
+        QObject* panel = smokeFind(root, "filterPanel");
+        QVariant summary;
+        if (!page || !panel || !QMetaObject::invokeMethod(page, "_filterSummary", Q_RETURN_ARG(QVariant, summary)))
+            smokeFail("Find work: page or filter panel not found");
+        else if (summary.toString() != QLatin1String("No filters") || panel->property("_anyFilter").toBool())
+            smokeFail("Find work: a search of only spaces counts as a filter");
+        mw::AppContext::instance()->allJobs()->setProperty("searchTerm", QString());
+    });
+
     // Regression: a category hidden in Settings was still offered, and
     // choosing it blamed "these filters" for the empty list.
     auto savedHidden = std::make_shared<QStringList>();
