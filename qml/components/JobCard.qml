@@ -108,10 +108,10 @@ Item {
         return false;
     }
 
-    // Entrance: fade and rise.
-    opacity: animateIn ? 0 : 1
-    transform: Translate { id: rise; y: root.animateIn ? Theme.motionOffset : 0 }
-    Component.onCompleted: if (animateIn) enter.start()
+    // Entrance: fade and rise, only while the page has just opened
+    // (Theme.entering()); rows rebuilt by a model refresh simply appear.
+    transform: Translate { id: rise }
+    Component.onCompleted: if (animateIn && Theme.entering()) { opacity = 0; rise.y = Theme.motionOffset; enter.start(); }
     ParallelAnimation {
         id: enter
         NumberAnimation { target: root; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }

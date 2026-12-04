@@ -156,6 +156,19 @@ void runSmokeTest(QObject* root)
         }
         if (!seen) smokeFail("Find work: the applied job's card is gone");
     });
+    // Regression: every model refresh (a search keystroke, a send, a sync)
+    // rebuilt the delegates and replayed their entrance, so whole lists
+    // blinked. Once the page has settled, rebuilt rows must just appear.
+    steps->push_back([root] {
+        mw::AppContext::instance()->allJobs()->refresh();
+        const QList<QObject*> cards = smokeItems(root, "jobCard");
+        if (cards.isEmpty()) smokeFail("Find work: no job cards after a refresh");
+        for (QObject* card : cards)
+            if (card->property("opacity").toReal() < 1.0) {
+                smokeFail("Find work: a refresh replayed the job cards' entrance");
+                break;
+            }
+    });
 
     // Regression: a category hidden in Settings was still offered, and
     // choosing it blamed "these filters" for the empty list.

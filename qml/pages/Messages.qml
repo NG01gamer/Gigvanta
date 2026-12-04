@@ -41,7 +41,12 @@ Item {
     // open conversation is listed even before its first message.
     Component.onCompleted: { App.conversations.searchTerm = ""; App.conversations.openId = root.activeConvId; }
     Component.onDestruction: { App.conversations.searchTerm = ""; App.conversations.openId = 0; }
-    onActiveConvIdChanged: App.conversations.openId = root.activeConvId
+    onActiveConvIdChanged: { Theme.openEntrance(); App.conversations.openId = root.activeConvId; }
+
+    // The newest message id shown in the open conversation (see the thread
+    // delegate's entrance).
+    property int _threadConv: -1
+    property int _threadMaxId: 0
 
     function openConversation(id) {
         root.activeConvId = id;          // the thread's model follows activeConvId
@@ -418,10 +423,24 @@ Item {
 
                         readonly property real maxBubble: Math.min(560, width * 0.72)
 
-                        // Entrance: fade and rise (nothing moves under reduce motion).
-                        opacity: 0
-                        transform: Translate { id: msgRise; y: Theme.motionOffset }
-                        Component.onCompleted: msgEnter.start()
+                        // Entrance: the thread fades in when the conversation
+                        // opens; after that only a message newer than every
+                        // one already shown (just sent or synced) fades in. A
+                        // model refresh rebuilds the delegates without replay.
+                        transform: Translate { id: msgRise }
+                        Component.onCompleted: {
+                            const fresh = root._threadConv === root.activeConvId && model.id > root._threadMaxId;
+                            if (Theme.entering() || fresh) {
+                                opacity = 0;
+                                msgRise.y = Theme.motionOffset;
+                                msgEnter.start();
+                            }
+                            if (root._threadConv !== root.activeConvId) {
+                                root._threadConv = root.activeConvId;
+                                root._threadMaxId = 0;
+                            }
+                            root._threadMaxId = Math.max(root._threadMaxId, model.id);
+                        }
                         ParallelAnimation {
                             id: msgEnter
                             NumberAnimation { target: msgItem; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }

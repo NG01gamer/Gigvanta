@@ -109,6 +109,7 @@ ApplicationWindow {
         currentTarget = String(target);
         contentStack.currentPage = page;
 
+        Theme.openEntrance();   // the new page's rows may fade in
         var item = contentStack.replace(null, src, props);
         if (!item) return;
         if (item.navigate) item.navigate.connect(root.navigate);

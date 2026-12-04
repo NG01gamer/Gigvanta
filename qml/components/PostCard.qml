@@ -40,10 +40,10 @@ Item {
     implicitHeight: col.implicitHeight + Theme.spacingXL + Theme.spacingLG + 1
     implicitWidth: 480
 
-    // Entrance: fade and rise.
-    opacity: 0
-    transform: Translate { id: rise; y: Theme.motionOffset }
-    Component.onCompleted: enter.start()
+    // Entrance: fade and rise, only while the page has just opened
+    // (Theme.entering()); cards rebuilt by a feed refresh simply appear.
+    transform: Translate { id: rise }
+    Component.onCompleted: if (Theme.entering()) { opacity = 0; rise.y = Theme.motionOffset; enter.start(); }
     ParallelAnimation {
         id: enter
         NumberAnimation { target: root; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }

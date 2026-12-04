@@ -8,7 +8,8 @@ import MicroWork
 // Enter / Space to activate. `selected` keeps an accentSoft tint on (the open
 // conversation). `showChevron` adds a forward chevron at the right edge that
 // slides in on hover (leave room for it: rightPadding >= 24).
-// Rows fade and rise into place when created (Theme.motionOffset).
+// Rows fade and rise into place while their page has just opened
+// (Theme.entering()); rows rebuilt later by a model refresh just appear.
 //   ListRow { clickable: true; onClicked: ...; Avatar {} ColumnLayout {} }
 Item {
     id: root
@@ -43,10 +44,10 @@ Item {
     Keys.onEnterPressed: if (root.clickable) root.clicked()
     Keys.onSpacePressed: if (root.clickable) root.clicked()
 
-    // Entrance: fade and rise.
-    opacity: animateIn ? 0 : 1
-    transform: Translate { id: rise; y: root.animateIn ? Theme.motionOffset : 0 }
-    Component.onCompleted: if (animateIn) enter.start()
+    // Entrance: fade and rise, only while the page has just opened
+    // (Theme.entering()); rows rebuilt by a model refresh simply appear.
+    transform: Translate { id: rise }
+    Component.onCompleted: if (animateIn && Theme.entering()) { opacity = 0; rise.y = Theme.motionOffset; enter.start(); }
     ParallelAnimation {
         id: enter
         NumberAnimation { target: root; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }

@@ -126,6 +126,14 @@ QtObject {
     readonly property int easing:     Easing.OutCubic          // entering / settling
     readonly property int easingInOut: Easing.InOutCubic       // moving between two states
     readonly property int motionOffset: reduceMotion ? 0 : 8   // px an entering item travels
+    // List entrances. Rows fade and rise only while a page (or a
+    // conversation) has just opened, not every time a model refreshes and
+    // its delegates are rebuilt (a send, a sync, a filter change, scrolling
+    // back). Main.qml opens the window on each page change.
+    property double _entranceUntil: 0
+    readonly property int entranceWindow: 600   // ms after opening
+    function openEntrance() { _entranceUntil = Date.now() + entranceWindow; }
+    function entering() { return !reduceMotion && Date.now() < _entranceUntil; }
     // The one looping motion: a busy spinner's turn. Stopped (not just
     // zeroed) under reduceMotion by Spinner itself.
     readonly property int spinPeriod: 1000
