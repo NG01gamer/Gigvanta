@@ -389,6 +389,36 @@ void runSmokeTest(QObject* root)
         jobs->setProperty("sortOrder", QStringLiteral("newest"));
     });
 
+    // Regression: at 1024x640 a long schedule ran past the job card's edge,
+    // cut mid-word with no "…".
+    auto findSize = std::make_shared<QSize>();
+    steps->push_back([root, findSize] {
+        auto* window = qobject_cast<QQuickWindow*>(root);
+        *findSize = window->size();
+        window->resize(1024, 640);
+        QSqlQuery q = mw::Database::prepared(QStringLiteral(
+            "UPDATE jobs SET duration = 'Every Saturday morning from eight until noon, sometimes also on Sundays when busy' "
+            "WHERE id = (SELECT MIN(id) FROM jobs WHERE status = 'open')"));
+        q.exec();
+        mw::AppContext::instance()->allJobs()->refresh();
+    });
+    steps->push_back([root, findSize] {
+        const auto metas = smokeItems(root, "jobCardMeta");
+        if (metas.isEmpty()) smokeFail("Find work: no job card meta lines");
+        for (QObject* o : metas) {
+            auto* meta = qobject_cast<QQuickItem*>(o);
+            std::function<bool(QQuickItem*)> fits = [&](QQuickItem* it) {
+                if (it != meta && it->isVisible() && it->inherits("QQuickText")
+                    && it->mapToItem(meta, QPointF(it->width(), 0)).x() > meta->width() + 0.5)
+                    return false;
+                for (QQuickItem* c : it->childItems()) if (!fits(c)) return false;
+                return true;
+            };
+            if (!fits(meta)) { smokeFail("Find work: a job card's details run past the card"); break; }
+        }
+        qobject_cast<QQuickWindow*>(root)->resize(*findSize);
+    });
+
     // Regression: spaces alone in the search box showed an empty quoted term
     // and "Reset filters" although nothing was filtered.
     steps->push_back([] { mw::AppContext::instance()->allJobs()->setProperty("searchTerm", QStringLiteral("     ")); });
