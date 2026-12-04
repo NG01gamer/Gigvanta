@@ -173,6 +173,21 @@ void runSmokeTest(QObject* root)
                                         "user:1", "notifications" };
 
     auto steps = std::make_shared<std::vector<std::function<void()>>>();
+    // Regression: Return in the sign-in Email field did nothing; only the
+    // Password field submitted.
+    steps->push_back([root] {
+        QObject* email = smokeFind(root, "loginEmail");
+        QObject* password = smokeFind(root, "loginPassword");
+        if (!email || !password) { smokeFail("Sign in: no Email or Password field"); return; }
+        email->setProperty("text", QStringLiteral("worker1@demo.cz"));
+        password->setProperty("text", QStringLiteral("demo1234"));
+        if (auto* input = email->property("field").value<QQuickItem*>()) input->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return);
+    });
+    steps->push_back([] {
+        if (!mw::AppContext::instance()->session()->loggedIn())
+            smokeFail("Sign in: Return in the Email field didn't sign in");
+    });
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("worker1")); });
     for (const QString& page : workerPages) {
         steps->push_back([root, page] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, page)); });

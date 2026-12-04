@@ -290,13 +290,22 @@ Item {
 
                         MwTextField {
                             id: emailInput
+                            objectName: "loginEmail"
                             Layout.fillWidth: true
                             labelText: "Email"
                             placeholder: "email@example.com"
+                            // The email is often filled in already (the last
+                            // one used), so Return here signs in too, or moves
+                            // on to an empty password.
+                            onAccepted: {
+                                if (root.isValid()) root.submit();
+                                else if (passwordInput.text.length === 0) passwordInput.field.forceActiveFocus(Qt.TabFocusReason);
+                            }
                         }
 
                         MwTextField {
                             id: passwordInput
+                            objectName: "loginPassword"
                             Layout.fillWidth: true
                             labelText: "Password"
                             placeholder: "Your password"
