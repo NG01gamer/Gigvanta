@@ -232,7 +232,7 @@ QVariantList AuthService::demoAccounts() const
     };
     // Demo accounts live in the offline database; while an online account's
     // copy is open their seeded names stand in.
-    const bool offline = Database::instance().fileName() == QLatin1String("microwork.db");
+    const bool offline = Database::instance().fileName() == QLatin1String(Database::kDemoFile);
     QVariantList out;
     for (const Demo& d : demos) {
         QString name = QString::fromUtf8(d.name);
