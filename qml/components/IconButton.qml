@@ -2,9 +2,11 @@ import QtQuick
 import QtQuick.Controls.Basic
 import MicroWork
 
-// Square icon-only button: 32x32 (`diameter` sets the size), 4px radius, no
-// border, surfaceAlt on hover, 16px icon in textMuted. `active` (saved,
-// liked) tints the icon Theme.accentText. `raised` adds a 1px outline.
+// Square icon-only button: 32x32 (`diameter` sets the size), radiusSM, no
+// border, a faint tint on hover (the icon brightens to Theme.text), 16px
+// icon in textMuted. `active` (saved, liked) tints the icon
+// Theme.accentText. `raised` adds a 1px outline. The counter uses
+// Theme.counterFill / counterText.
 Item {
     id: root
 
@@ -19,7 +21,8 @@ Item {
     // Colour of a 2px ring round the counter, to cut it out of what's behind.
     property color badgeRingColor: "transparent"
     property bool enabled: true
-    property color glyphColor: active ? Theme.accentText : Theme.textMuted
+    property color glyphColor: active ? Theme.accentText
+                             : mouseArea.containsMouse && enabled ? Theme.text : Theme.textMuted
     property string accessibleName: ""
 
     signal clicked()
@@ -35,7 +38,7 @@ Item {
     Keys.onSpacePressed: _activate()
     function _activate() { if (root.enabled) root.clicked() }
 
-    FocusRing { target: root; radius: Theme.radiusSM }
+    FocusRing { target: root; radius: Theme.radiusSM + 4 }
 
     Rectangle {
         id: bg
@@ -43,15 +46,15 @@ Item {
         radius: Theme.radiusSM
         color: {
             if (!root.enabled) return "transparent"
-            if (mouseArea.pressed) return Theme.border
-            if (mouseArea.containsMouse) return Theme.surfaceAlt
-            return root.raised ? Theme.surface : "transparent"
+            if (mouseArea.pressed) return Theme.pressed
+            if (mouseArea.containsMouse) return Theme.hover
+            return "transparent"
         }
         border.width: root.raised ? 1 : 0
-        border.color: Theme.borderStrong
+        border.color: Theme.border
         opacity: root.enabled ? 1.0 : 0.4
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
     }
 
     Icon {
@@ -79,7 +82,7 @@ Item {
         width: Math.max(16, badgeText.implicitWidth + 8)
         height: 16
         radius: height / 2
-        color: Theme.dangerFill
+        color: Theme.counterFill
         border.width: root.badgeRingColor.a > 0 ? 2 : 0
         border.color: root.badgeRingColor
         anchors.right: parent.right
@@ -92,9 +95,9 @@ Item {
             id: badgeText
             anchors.centerIn: parent
             text: root.badgeCount > 9 ? "9+" : String(root.badgeCount)
-            color: Theme.textOnAccent
+            color: Theme.counterText
             font.pixelSize: Theme.fontXS - 1
-            font.weight: Font.DemiBold
+            font.weight: Font.Bold
             font.family: Theme.fontFamily
         }
     }

@@ -3,9 +3,12 @@ import QtQuick.Layouts
 import MicroWork
 
 // A plain list row on the page background: content in a RowLayout, a
-// hairline below, and, when `clickable`, a hover tint a little wider than
-// the text column, keyboard focus with the 2px ring, and Return / Enter /
-// Space to activate. `selected` keeps the tint on (the open conversation).
+// hairline below, and, when `clickable`, a rounded hover tint a little wider
+// than the text column, keyboard focus with the 2px ring, and Return /
+// Enter / Space to activate. `selected` keeps an accentSoft tint on (the open
+// conversation). `showChevron` adds a forward chevron at the right edge that
+// slides in on hover (leave room for it: rightPadding >= 24).
+// Rows fade and rise into place when created (Theme.motionOffset).
 //   ListRow { clickable: true; onClicked: ...; Avatar {} ColumnLayout {} }
 Item {
     id: root
@@ -13,15 +16,19 @@ Item {
     property bool clickable: false
     property bool selected: false
     property bool showDivider: true
-    property int topPadding: 14
-    property int bottomPadding: 14
+    property bool showChevron: false
+    property bool animateIn: true
+    property int topPadding: 16
+    property int bottomPadding: 16
     property int leftPadding: 0
     property int rightPadding: 0
     // How far the hover tint reaches past the content on each side.
-    property int tintOutset: Theme.spacingSM
+    property int tintOutset: Theme.spacingMD
     property string accessibleName: ""
     property alias rowSpacing: rowBody.spacing
     default property alias content: rowBody.data
+
+    readonly property bool hovered: rowHover.hovered && root.clickable
 
     signal clicked()
 
@@ -36,15 +43,27 @@ Item {
     Keys.onEnterPressed: if (root.clickable) root.clicked()
     Keys.onSpacePressed: if (root.clickable) root.clicked()
 
+    // Entrance: fade and rise.
+    opacity: animateIn ? 0 : 1
+    transform: Translate { id: rise; y: root.animateIn ? Theme.motionOffset : 0 }
+    Component.onCompleted: if (animateIn) enter.start()
+    ParallelAnimation {
+        id: enter
+        NumberAnimation { target: root; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+        NumberAnimation { target: rise; property: "y"; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
+    }
+
     Rectangle {
         anchors.fill: parent
         anchors.leftMargin: -root.tintOutset
         anchors.rightMargin: -root.tintOutset
-        anchors.bottomMargin: root.showDivider ? 1 : 0
-        color: Theme.surfaceAlt
-        visible: root.selected || (rowHover.hovered && root.clickable)
+        anchors.topMargin: 2
+        anchors.bottomMargin: root.showDivider ? 3 : 2
+        radius: Theme.radiusSM
+        color: root.selected ? Theme.accentSoft : root.hovered ? Theme.hover : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
     }
-    FocusRing { target: root; radius: Theme.radiusSM }
+    FocusRing { target: root; radius: Theme.radiusSM + 4 }
     HoverHandler { id: rowHover; cursorShape: root.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor }
     TapHandler { enabled: root.clickable; onTapped: root.clicked() }
 
@@ -58,6 +77,20 @@ Item {
         anchors.rightMargin: root.rightPadding
         spacing: Theme.spacingLG
     }
+
+    Icon {
+        visible: root.showChevron
+        name: "chevron-right"
+        size: 16
+        color: Theme.accentText
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        opacity: root.hovered || root.activeFocus ? 1 : 0
+        transform: Translate { x: root.hovered || root.activeFocus ? 0 : -Theme.motionOffset / 2
+            Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } } }
+        Behavior on opacity { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+    }
+
     Divider {
         visible: root.showDivider
         anchors.left: parent.left

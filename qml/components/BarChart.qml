@@ -4,15 +4,16 @@ import QtQuick.Layouts
 import MicroWork
 
 // Plain bar chart: the highlighted bar (the current period, last by default)
-// in `barColor` (Theme.accent), the others in `restColor`; 2px top corners,
-// a hairline baseline, values above the bars and labels below in fontXS.
+// in `barColor` (lime on dark, olive on light: Theme.indicator), the others
+// in `restColor`; 3px top corners, a hairline baseline, values above the
+// bars and labels below in fontXS. Bars grow in from the baseline.
 Item {
     id: root
 
     property var values: []
     property var labels: []
-    property color barColor: Theme.accent
-    property color restColor: Theme.borderStrong
+    property color barColor: Theme.indicator
+    property color restColor: Theme.dark ? "#3E443A" : "#CFD0C6"
     property int highlightIndex: values.length - 1
     property int chartHeight: 140
 
@@ -47,6 +48,8 @@ Item {
                 // Room above the tallest bar for its value.
                 readonly property real _avail: height - Theme.spacingLG - Theme.spacingSM
                 readonly property bool _current: index === root.highlightIndex
+                property bool _grown: false
+                Component.onCompleted: _grown = true
 
                 Text {
                     textFormat: Text.PlainText
@@ -57,8 +60,8 @@ Item {
                     text: Math.round(barItem._value)
                     color: barItem._current ? Theme.text : Theme.textMuted
                     font.pixelSize: Theme.fontXS
-                    font.weight: barItem._current ? Font.DemiBold : Font.Normal
-                    font.family: Theme.fontFamily
+                    font.weight: barItem._current ? Font.Bold : Font.Medium
+                    font.family: Theme.headingFamily
                     visible: barItem._value > 0
                 }
 
@@ -67,7 +70,7 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
                     width: Math.min(parent.width * 0.6, 28)
-                    height: (barItem._value / root._maxValue) * barItem._avail
+                    height: barItem._grown ? (barItem._value / root._maxValue) * barItem._avail : 0
                     radius: Theme.radiusXS
                     color: barItem._current ? root.barColor : root.restColor
                     opacity: hover.hovered ? 0.85 : 1.0

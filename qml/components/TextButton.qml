@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import MicroWork
 
-// Tertiary action: accent-coloured text, underlined on hover, no box.
+// Tertiary action: accentText (lime on dark, olive on light), underlined on
+// hover, no box; a trailing "arrow-right" / "chevron-right" nudges forward.
 // `danger` for Report / Block / Delete links. Optional 16px leading icon
 // (`icon`) or trailing icon (`trailingIcon`, e.g. "chevron-down").
 Item {
@@ -55,7 +56,7 @@ Item {
             text: root.text
             color: root._color
             font.pixelSize: root.fontSize
-            font.weight: Font.Medium
+            font.weight: Font.DemiBold
             font.family: Theme.fontFamily
             font.underline: mouseArea.containsMouse && root.enabled
         }
@@ -64,6 +65,12 @@ Item {
             name: root.trailingIcon
             color: root._color
             size: 16
+            transform: Translate {
+                x: mouseArea.containsMouse && root.enabled
+                   && (root.trailingIcon === "arrow-right" || root.trailingIcon === "chevron-right")
+                   ? Math.round(Theme.motionOffset / 3) : 0
+                Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+            }
         }
     }
 

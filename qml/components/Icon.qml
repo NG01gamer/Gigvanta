@@ -11,6 +11,8 @@ Image {
     property color color: Theme.text
     property int size: 18
     property bool filled: false
+    // Lucide draws at 2 on a 24 grid; Gigvanta runs a touch finer.
+    property real strokeWidth: 1.75
 
     function _hex(v) { return ("0" + Math.round(v * 255).toString(16)).slice(-2); }
     readonly property string _rgb: "#" + _hex(root.color.r) + _hex(root.color.g) + _hex(root.color.b)
@@ -26,6 +28,6 @@ Image {
         '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
         + 'fill="' + (root.filled ? root._rgb : "none") + '" stroke="' + root._rgb + '" '
         + 'stroke-opacity="' + root.color.a + '" fill-opacity="' + root.color.a + '" '
-        + 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+        + 'stroke-width="' + root.strokeWidth + '" stroke-linecap="round" stroke-linejoin="round">'
         + root._shape + '</svg>')
 }

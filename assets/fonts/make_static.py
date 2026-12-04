@@ -5,19 +5,31 @@ Qt before 6.7 cannot pick weights off a variable font's wght axis, so a
 variable file registered with addApplicationFont renders every weight as its
 default instance. The app therefore ships one static file per weight it uses.
 
-usage: python3 make_static.py InstrumentSans[wdth,wght].ttf BricolageGrotesque[opsz,wdth,wght].ttf
+Sources (SIL OFL 1.1, no Reserved Font Name declared, so derived static
+instances may keep the family names):
+  https://github.com/google/fonts/tree/main/ofl/inter         Inter[opsz,wght].ttf
+  https://github.com/google/fonts/tree/main/ofl/spacegrotesk  SpaceGrotesk[wght].ttf
+
+usage: python3 make_static.py "Inter[opsz,wght].ttf" "SpaceGrotesk[wght].ttf"
 needs: pip install fonttools
 """
 import sys
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
-INSTRUMENT = [(400, "Regular"), (500, "Medium"), (600, "SemiBold"), (700, "Bold")]
-BRICOLAGE = [(600, "SemiBold"), (700, "Bold"), (800, "ExtraBold")]
+# Body text: 12-16 px, so Inter's text optical size (14).
+INTER = [(400, "Regular"), (500, "Medium"), (600, "SemiBold"), (700, "Bold")]
+# Headings, numbers, wordmark.
+SPACE_GROTESK = [(500, "Medium"), (600, "SemiBold"), (700, "Bold")]
 
 
 def cut(src, family, file_stem, weight, style, extra):
-    font = instancer.instantiateVariableFont(TTFont(src), {"wght": weight, "wdth": 100, **extra})
+    font = TTFont(src)
+    axes = {a.axisTag for a in font["fvar"].axes}
+    loc = {"wght": weight, **extra}
+    if "wdth" in axes:
+        loc["wdth"] = 100
+    font = instancer.instantiateVariableFont(font, {k: v for k, v in loc.items() if k in axes})
     ribbi = style in ("Regular", "Bold")
     names = font["name"]
     for rec in list(names.names):
@@ -39,12 +51,11 @@ def cut(src, family, file_stem, weight, style, extra):
 
 
 def main():
-    instrument, bricolage = sys.argv[1:3]
-    for weight, style in INSTRUMENT:
-        cut(instrument, "Instrument Sans", "InstrumentSans", weight, style, {})
-    # Headings run 18-40 px, so take the optical size from the middle of that.
-    for weight, style in BRICOLAGE:
-        cut(bricolage, "Bricolage Grotesque", "BricolageGrotesque", weight, style, {"opsz": 32})
+    inter, grotesk = sys.argv[1:3]
+    for weight, style in INTER:
+        cut(inter, "Inter", "Inter", weight, style, {"opsz": 14})
+    for weight, style in SPACE_GROTESK:
+        cut(grotesk, "Space Grotesk", "SpaceGrotesk", weight, style, {})
 
 
 if __name__ == "__main__":

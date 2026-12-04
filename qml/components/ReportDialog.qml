@@ -81,7 +81,7 @@ MwDialog {
             hoverEnabled: true
             background: Rectangle {
                 radius: Theme.radiusSM
-                color: option.hovered ? Theme.surfaceAlt : "transparent"
+                color: option.hovered ? Theme.hover : "transparent"
             }
 
             indicator: Rectangle {
@@ -90,15 +90,15 @@ MwDialog {
                 width: 16; height: 16; radius: 8
                 color: "transparent"
                 border.width: option.checked ? 2 : 1
-                border.color: option.checked ? Theme.accent : Theme.borderStrong
+                border.color: option.checked ? Theme.indicator : Theme.borderStrong
                 Rectangle {
                     anchors.centerIn: parent
                     width: 6; height: 6; radius: 3
-                    color: Theme.accent
+                    color: Theme.indicator
                     visible: option.checked
                 }
             }
-            FocusRing { target: option; show: option.visualFocus; radius: Theme.radiusSM }
+            FocusRing { target: option; show: option.visualFocus; radius: Theme.radiusSM + 4 }
             contentItem: Text {
                 textFormat: Text.PlainText
                 leftPadding: option.indicator.width + Theme.spacingSM

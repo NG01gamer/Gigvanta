@@ -43,7 +43,7 @@ Item {
         color: Theme.text
         font.family: Theme.headingFamily
         font.pixelSize: root.size
-        font.weight: Font.DemiBold
+        font.weight: Font.Bold
         font.letterSpacing: Theme.tracking(root.size)
         x: root.inline ? 0
            : root.alignment === Qt.AlignLeft ? 0 : root.width - width

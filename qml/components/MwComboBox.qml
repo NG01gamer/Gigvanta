@@ -34,6 +34,7 @@ Item {
             font.weight: Font.Medium
             font.family: Theme.fontFamily
             Layout.fillWidth: true
+            Layout.bottomMargin: 2
         }
 
         ComboBox {
@@ -58,11 +59,11 @@ Item {
 
             background: Rectangle {
                 radius: Theme.radiusSM
-                color: hoverHandler.hovered && !cb.activeFocus ? Theme.surfaceAlt : root.fill
+                color: root.fill
                 border.width: cb.activeFocus ? Theme.focusRing : 1
-                border.color: cb.activeFocus ? Theme.accent : Theme.borderStrong
+                border.color: cb.activeFocus ? Theme.focus : hoverHandler.hovered || cb.popup.visible ? Theme.text : Theme.borderStrong
 
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
 
                 HoverHandler { id: hoverHandler }
             }
@@ -71,8 +72,10 @@ Item {
                 x: cb.width - width - Theme.spacingMD
                 y: (cb.height - height) / 2
                 name: "chevron-down"
-                color: Theme.textMuted
+                color: hoverHandler.hovered || cb.popup.visible ? Theme.text : Theme.textMuted
                 size: 16
+                rotation: cb.popup.visible ? 180 : 0
+                Behavior on rotation { NumberAnimation { duration: Theme.animMedium; easing.type: Theme.easing } }
             }
 
             popup: Popup {
@@ -80,6 +83,13 @@ Item {
                 width: cb.width
                 implicitHeight: Math.min(contentItem.implicitHeight + Theme.spacingSM * 2, 280)
                 padding: Theme.spacingXS
+
+                enter: Transition {
+                    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+                }
+                exit: Transition {
+                    NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.animFast; easing.type: Theme.easing }
+                }
 
                 background: Rectangle {
                     radius: Theme.radiusMD
@@ -99,8 +109,8 @@ Item {
             }
 
             delegate: ItemDelegate {
-                width: cb.width
-                height: 32
+                width: cb.width - Theme.spacingXS * 2
+                height: 34
 
                 contentItem: Text {
                     textFormat: Text.PlainText
@@ -117,10 +127,10 @@ Item {
                 }
 
                 background: Rectangle {
-                    radius: Theme.radiusXS
-                    color: cb.highlightedIndex === index || hovered ? Theme.surfaceAlt : "transparent"
+                    radius: Theme.radiusSM - 2
+                    color: cb.highlightedIndex === index || hovered ? Theme.hover : "transparent"
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
                 }
             }
         }

@@ -46,10 +46,10 @@ Popup {
     // Only Escape or the buttons close a dialog: a stray click outside must not
     // throw away what was typed.
     closePolicy: Popup.CloseOnEscape
-    padding: Theme.spacingXL
+    padding: 28
 
     readonly property real _maxHeight: parent ? parent.height - Theme.spacingXL * 2 : 600
-    width: Math.min(440, (parent ? parent.width : 480) - Theme.spacingXL * 2)
+    width: Math.min(460, (parent ? parent.width : 480) - Theme.spacingXL * 2)
     height: Math.min(implicitHeight, _maxHeight)
     x: parent ? Math.round((parent.width - width) / 2) : 0
     y: parent ? Math.round((parent.height - height) / 2) : 0
@@ -57,13 +57,15 @@ Popup {
     T.Overlay.modal: Rectangle { color: Theme.overlay }
     dim: true
 
+    // Fades in while the card settles from 98% scale.
     enter: Transition {
-        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animMedium; easing.type: Easing.OutCubic }
+        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animSlow; easing.type: Theme.easing }
+        NumberAnimation { property: "scale"; from: 0.98; to: 1; duration: Theme.animSlow; easing.type: Theme.easing }
     }
     // While it fades out the dialog still holds the input, so the second
     // click of a double-click on Save can't land on the page behind it.
     exit: Transition {
-        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.animMedium; easing.type: Easing.OutCubic }
+        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
     }
 
     onAboutToShow: {
@@ -92,7 +94,7 @@ Popup {
         color: Theme.surface
         radius: Theme.radiusMD
         border.width: 1
-        border.color: Theme.border
+        border.color: Theme.dark ? Qt.lighter(Theme.surface, 1.25) : Theme.border
         Shadow { radius: Theme.radiusMD; spread: 12 }
     }
 
@@ -122,7 +124,7 @@ Popup {
                 text: root.title
                 color: Theme.text
                 font.pixelSize: Theme.fontXL
-                font.weight: Font.DemiBold
+                font.weight: Font.Bold
                 font.letterSpacing: Theme.tracking(Theme.fontXL)
                 font.family: Theme.headingFamily
                 wrapMode: Text.WordWrap
@@ -162,7 +164,7 @@ Popup {
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: Theme.spacingMD
+                Layout.topMargin: Theme.spacingLG
                 spacing: Theme.spacingLG
 
                 Item { Layout.fillWidth: true }

@@ -88,7 +88,7 @@ target_compile_definitions(microwork PRIVATE
 qt_add_resources(microwork "mw_icons"
     PREFIX "/icons"
     BASE assets/icons
-    FILES assets/icons/microwork.svg assets/icons/microwork.png
+    FILES assets/icons/gigvanta.svg assets/icons/gigvanta.png
 )
 
 # Bundled OFL fonts (":/fonts/..."), registered in main.cpp before QML loads.
@@ -96,11 +96,11 @@ qt_add_resources(microwork "mw_icons"
 qt_add_resources(microwork "mw_fonts"
     PREFIX "/fonts"
     BASE assets/fonts
-    FILES assets/fonts/InstrumentSans-Regular.ttf assets/fonts/InstrumentSans-Medium.ttf
-          assets/fonts/InstrumentSans-SemiBold.ttf assets/fonts/InstrumentSans-Bold.ttf
-          assets/fonts/BricolageGrotesque-SemiBold.ttf assets/fonts/BricolageGrotesque-Bold.ttf
-          assets/fonts/BricolageGrotesque-ExtraBold.ttf
-          assets/fonts/InstrumentSans-OFL.txt assets/fonts/BricolageGrotesque-OFL.txt
+    FILES assets/fonts/Inter-Regular.ttf assets/fonts/Inter-Medium.ttf
+          assets/fonts/Inter-SemiBold.ttf assets/fonts/Inter-Bold.ttf
+          assets/fonts/SpaceGrotesk-Medium.ttf assets/fonts/SpaceGrotesk-SemiBold.ttf
+          assets/fonts/SpaceGrotesk-Bold.ttf
+          assets/fonts/Inter-OFL.txt assets/fonts/SpaceGrotesk-OFL.txt
 )
 
 if(WIN32)
@@ -110,7 +110,7 @@ if(WIN32)
         message(FATAL_ERROR "MW_VERSION must look like 1.2.3 (got '${MW_VERSION}')")
     endif()
     set(MW_RC_VERSION "${CMAKE_MATCH_1},${CMAKE_MATCH_2},${CMAKE_MATCH_3},0")
-    configure_file(assets/icons/microwork.rc.in ${CMAKE_CURRENT_BINARY_DIR}/microwork.rc @ONLY)
+    configure_file(assets/icons/gigvanta.rc.in ${CMAKE_CURRENT_BINARY_DIR}/microwork.rc @ONLY)
     target_sources(microwork PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/microwork.rc)
 endif()
 
@@ -164,7 +164,7 @@ qt_add_resources(microwork-launcher "launcher_ui"
 qt_add_resources(microwork-launcher "launcher_icons"
     PREFIX "/icons"
     BASE assets/icons
-    FILES assets/icons/microwork.svg assets/icons/microwork.png
+    FILES assets/icons/gigvanta.svg assets/icons/gigvanta.png
 )
 target_compile_definitions(microwork-launcher PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:MW_VERSION_STRING="${PROJECT_VERSION}">
@@ -181,9 +181,9 @@ endif()
 # macOS: MicroWork.app
 #   Contents/MacOS/microwork-launcher   bundle entry point (CFBundleExecutable)
 #   Contents/MacOS/MicroWork            the app the launcher starts
-#   Contents/Resources/microwork.icns
+#   Contents/Resources/gigvanta.icns
 if(APPLE)
-    set(MW_ICNS ${CMAKE_SOURCE_DIR}/assets/icons/microwork.icns)
+    set(MW_ICNS ${CMAKE_SOURCE_DIR}/assets/icons/gigvanta.icns)
     set_source_files_properties(${MW_ICNS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     target_sources(microwork PRIVATE ${MW_ICNS})
     set_target_properties(microwork PROPERTIES

@@ -4,9 +4,9 @@ import QtQuick.Layouts
 import MicroWork
 
 // Small metadata word. Plain muted text by default; `outlined` draws a 1px
-// hairline box with a 2px radius (skills on JobDetail). `interactive` tags
-// are outlined and clickable; `selected` gives an accent border and
-// accentText.
+// hairline pill (skills on JobDetail). `interactive` tags
+// are outlined and clickable; `selected` gives an indicator border, the
+// accentSoft fill and accentText.
 Item {
     id: root
 
@@ -20,8 +20,8 @@ Item {
     property real maximumTextWidth: 240
 
     readonly property bool _box: outlined || selected
-    implicitWidth: Math.min(label.implicitWidth, maximumTextWidth) + (_box ? 12 : 0)
-    implicitHeight: label.implicitHeight + (_box ? 4 : 0)
+    implicitWidth: Math.min(label.implicitWidth, maximumTextWidth) + (_box ? 24 : 0)
+    implicitHeight: label.implicitHeight + (_box ? 10 : 0)
 
     activeFocusOnTab: interactive
     Accessible.role: interactive ? Accessible.CheckBox : Accessible.StaticText
@@ -30,15 +30,19 @@ Item {
     Keys.onSpacePressed: if (interactive) clicked()
     Keys.onReturnPressed: if (interactive) clicked()
 
-    FocusRing { target: root; show: root.interactive && root.activeFocus }
+    FocusRing { target: root; show: root.interactive && root.activeFocus; radius: height / 2 }
 
     Rectangle {
         anchors.fill: parent
         visible: root._box
-        radius: Theme.radiusXS
-        color: hover.hovered && root.interactive ? Theme.surfaceAlt : "transparent"
+        radius: height / 2
+        color: root.selected ? Theme.accentSoft : hover.hovered && root.interactive ? Theme.hover : "transparent"
         border.width: 1
-        border.color: root.selected ? Theme.accent : (root.interactive ? Theme.borderStrong : Theme.border)
+        border.color: root.selected ? Theme.indicator
+                    : hover.hovered && root.interactive ? Theme.text
+                    : root.interactive ? Theme.borderStrong : Qt.rgba(Theme.borderStrong.r, Theme.borderStrong.g, Theme.borderStrong.b, 0.6)
+        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
     }
 
     Text {

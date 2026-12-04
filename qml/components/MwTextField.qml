@@ -40,6 +40,7 @@ Item {
             font.weight: Font.Medium
             font.family: Theme.fontFamily
             Layout.fillWidth: true
+            Layout.bottomMargin: 2
         }
 
         Rectangle {
@@ -51,11 +52,13 @@ Item {
             border.width: field.activeFocus ? Theme.focusRing : 1
             border.color: {
                 if (root.errorText.length > 0) return Theme.danger
-                if (field.activeFocus) return Theme.accent
+                if (field.activeFocus) return Theme.focus
+                if (fieldHover.hovered) return Theme.text
                 return Theme.borderStrong
             }
 
-            Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+            Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+            HoverHandler { id: fieldHover; cursorShape: Qt.IBeamCursor }
 
             RowLayout {
                 anchors.fill: parent
@@ -66,7 +69,7 @@ Item {
                 Icon {
                     visible: root.icon.length > 0
                     name: root.icon
-                    color: Theme.textFaint
+                    color: field.activeFocus ? Theme.text : Theme.textFaint
                     size: 16
                 }
 
@@ -92,6 +95,8 @@ Item {
                     font.family: Theme.fontFamily
                     echoMode: root.password ? TextInput.Password : TextInput.Normal
                     selectByMouse: true
+                    selectionColor: Theme.accent
+                    selectedTextColor: Theme.textOnAccent
                     verticalAlignment: TextInput.AlignVCenter
                     // The row's margin is the inset; no extra Basic-style
                     // padding, so text lines up with MwComboBox values.

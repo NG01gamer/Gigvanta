@@ -3,8 +3,9 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-// Left-aligned empty message: a 24px icon in Theme.textFaint, a title, one
-// line of muted copy and an optional action. Not boxed, not centred.
+// Left-aligned empty message: a 20px icon in a 44px outlined square, a
+// title in the heading face, one line of muted copy and an optional action.
+// Not boxed, not centred; fades and rises in.
 // actionStyle: "secondary" (default), "primary" or "text".
 Item {
     id: root
@@ -19,6 +20,15 @@ Item {
     implicitWidth: 320
     implicitHeight: col.implicitHeight + Theme.spacingXL * 2
 
+    opacity: 0
+    transform: Translate { id: rise; y: Theme.motionOffset }
+    Component.onCompleted: enter.start()
+    ParallelAnimation {
+        id: enter
+        NumberAnimation { target: root; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+        NumberAnimation { target: rise; property: "y"; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
+    }
+
     ColumnLayout {
         id: col
         anchors.left: parent.left
@@ -26,12 +36,21 @@ Item {
         width: Math.min(root.width, 520)
         spacing: Theme.spacingSM
 
-        Icon {
+        Rectangle {
             visible: root.icon.length > 0
-            name: root.icon
-            color: Theme.textFaint
-            size: 24
-            Layout.bottomMargin: Theme.spacingXS
+            Layout.preferredWidth: 44
+            Layout.preferredHeight: 44
+            Layout.bottomMargin: Theme.spacingSM
+            radius: Theme.radiusSM
+            color: "transparent"
+            border.width: 1
+            border.color: Theme.border
+            Icon {
+                anchors.centerIn: parent
+                name: root.icon
+                color: Theme.textMuted
+                size: 20
+            }
         }
 
         Text {
@@ -40,10 +59,10 @@ Item {
             visible: root.title.length > 0
             text: root.title
             color: Theme.text
-            font.pixelSize: Theme.fontLG
-            font.weight: Font.DemiBold
-            font.letterSpacing: Theme.tracking(Theme.fontLG)
-            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontLG + 2
+            font.weight: Font.Bold
+            font.letterSpacing: Theme.tracking(Theme.fontLG + 2)
+            font.family: Theme.headingFamily
             wrapMode: Text.WordWrap
         }
 

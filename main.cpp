@@ -422,7 +422,7 @@ void runSmokeTest(QObject* root)
     timer->start();
 }
 
-// Instrument Sans for text and Bricolage Grotesque for headings, the same
+// Inter for text and Space Grotesk for headings, the same
 // open-licence fonts as the website (assets/fonts, OFL). Theme.qml reads them.
 // One static file per weight: Qt before 6.7 can't pick a weight off a variable
 // font's axis, so 500 and 600 would otherwise draw as Regular
@@ -430,20 +430,20 @@ void runSmokeTest(QObject* root)
 void loadBundledFonts(QGuiApplication& app)
 {
     const QStringList files = {
-        QStringLiteral(":/fonts/InstrumentSans-Regular.ttf"),
-        QStringLiteral(":/fonts/InstrumentSans-Medium.ttf"),
-        QStringLiteral(":/fonts/InstrumentSans-SemiBold.ttf"),
-        QStringLiteral(":/fonts/InstrumentSans-Bold.ttf"),
-        QStringLiteral(":/fonts/BricolageGrotesque-SemiBold.ttf"),
-        QStringLiteral(":/fonts/BricolageGrotesque-Bold.ttf"),
-        QStringLiteral(":/fonts/BricolageGrotesque-ExtraBold.ttf"),
+        QStringLiteral(":/fonts/Inter-Regular.ttf"),
+        QStringLiteral(":/fonts/Inter-Medium.ttf"),
+        QStringLiteral(":/fonts/Inter-SemiBold.ttf"),
+        QStringLiteral(":/fonts/Inter-Bold.ttf"),
+        QStringLiteral(":/fonts/SpaceGrotesk-Medium.ttf"),
+        QStringLiteral(":/fonts/SpaceGrotesk-SemiBold.ttf"),
+        QStringLiteral(":/fonts/SpaceGrotesk-Bold.ttf"),
     };
     for (const QString& file : files)
         if (QFontDatabase::addApplicationFont(file) < 0)
-            qWarning("MicroWork: can't load font %s", qUtf8Printable(file));
-    if (QFontDatabase::hasFamily(QStringLiteral("Instrument Sans"))) {
+            qWarning("Gigvanta: can't load font %s", qUtf8Printable(file));
+    if (QFontDatabase::hasFamily(QStringLiteral("Inter"))) {
         QFont font = app.font();
-        font.setFamily(QStringLiteral("Instrument Sans"));
+        font.setFamily(QStringLiteral("Inter"));
         app.setFont(font);
     }
 }
@@ -459,7 +459,7 @@ int main(int argc, char* argv[])
     QGuiApplication::setApplicationVersion(QStringLiteral(MW_VERSION_STRING));
 
     QGuiApplication app(argc, argv);
-    app.setWindowIcon(QIcon(QStringLiteral(":/icons/microwork.png")));
+    app.setWindowIcon(QIcon(QStringLiteral(":/icons/gigvanta.png")));
 
     // Basic Style; the QML theme overrides nearly everything via Theme singleton.
     QQuickStyle::setStyle(QStringLiteral("Basic"));

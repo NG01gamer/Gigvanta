@@ -50,7 +50,7 @@ Item {
             text: root.value
             color: Theme.text
             font.pixelSize: Theme.fontXXL
-            font.weight: Font.Bold
+            font.weight: Font.Medium
             font.family: Theme.headingFamily
             font.letterSpacing: Theme.tracking(Theme.fontXXL)
             elide: Text.ElideRight

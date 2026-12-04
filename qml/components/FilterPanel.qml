@@ -6,8 +6,8 @@ import MicroWork
 // Job filters as a plain column on the page background: no outer card.
 // Sections (search, category, where, job, pay) are separated by hairlines
 // and introduced by small semibold labels. Categories are a vertical list
-// of text options with radio semantics; the current one gets accent text
-// and a 2px accent bar at the left edge, like the sidebar.
+// of text options with radio semantics; the current one gets the
+// accentSoft pill and Theme.text weight 600, like the sidebar.
 Item {
     id: root
 
@@ -73,7 +73,7 @@ Item {
         readonly property bool current: root._category === value
 
         Layout.fillWidth: true
-        implicitHeight: 30
+        implicitHeight: 34
         activeFocusOnTab: true
         Accessible.role: Accessible.RadioButton
         Accessible.name: label
@@ -84,14 +84,9 @@ Item {
 
         Rectangle {
             anchors.fill: parent
-            color: Theme.surfaceAlt
-            visible: optMouse.containsMouse && !opt.current
-        }
-        Rectangle {
-            width: 2
-            height: parent.height
-            color: Theme.accent
-            visible: opt.current
+            radius: Theme.radiusSM
+            color: opt.current ? Theme.accentSoft : optMouse.containsMouse ? Theme.hover : "transparent"
+            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
         }
         Text {
             textFormat: Text.PlainText
@@ -100,13 +95,13 @@ Item {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             text: opt.label
-            color: opt.current ? Theme.accentText : Theme.text
+            color: opt.current || optMouse.containsMouse ? Theme.text : Theme.textMuted
             font.pixelSize: Theme.fontMD
-            font.weight: opt.current ? Font.Medium : Font.Normal
+            font.weight: opt.current ? Font.DemiBold : Font.Medium
             font.family: Theme.fontFamily
             elide: Text.ElideRight
         }
-        FocusRing { target: opt; radius: Theme.radiusSM }
+        FocusRing { target: opt; radius: Theme.radiusSM + 4 }
         MouseArea {
             id: optMouse
             anchors.fill: parent
@@ -186,7 +181,7 @@ Item {
             Layout.fillWidth: true
             Layout.topMargin: Theme.spacingLG
             labelText: "Location"
-            fill: Theme.surface
+            fill: Theme.background
             model: root._locations
             currentIndex: {
                 if (!root.jobsModel || !root.jobsModel.location) return 0;
@@ -229,7 +224,7 @@ Item {
             Layout.fillWidth: true
             Layout.topMargin: Theme.spacingLG
             labelText: "Duration"
-            fill: Theme.surface
+            fill: Theme.background
             model: root._durationNames
             currentIndex: Math.max(0, root._durationKeys.indexOf(root.jobsModel ? root.jobsModel.durationKind : ""))
             onActivated: function(idx) {
@@ -242,7 +237,7 @@ Item {
             Layout.fillWidth: true
             Layout.topMargin: Theme.spacingMD
             labelText: "Experience"
-            fill: Theme.surface
+            fill: Theme.background
             model: root._experienceNames
             currentIndex: Math.max(0, root._experienceKeys.indexOf(root.jobsModel ? root.jobsModel.experienceLevel : ""))
             onActivated: function(idx) {
@@ -257,7 +252,7 @@ Item {
             Layout.fillWidth: true
             Layout.topMargin: Theme.spacingLG
             labelText: "Pay"
-            fill: Theme.surface
+            fill: Theme.background
             model: root._payNames
             currentIndex: Math.max(0, root._payKeys.indexOf(root._payType))
             onActivated: function(idx) {
@@ -320,7 +315,7 @@ Item {
                         width: payment.visualPosition * parent.width
                         height: parent.height
                         radius: 2
-                        color: Theme.accent
+                        color: Theme.indicator
                     }
                 }
                 handle: Rectangle {
@@ -329,9 +324,9 @@ Item {
                     implicitWidth: 16
                     implicitHeight: 16
                     radius: 8
-                    color: "white"
-                    border.width: payment.activeFocus ? Theme.focusRing : 1
-                    border.color: payment.activeFocus ? Theme.accent : Theme.borderStrong
+                    color: Theme.accent
+                    border.width: payment.activeFocus ? Theme.focusRing : 2
+                    border.color: payment.activeFocus ? Theme.focus : Theme.background
                 }
             }
         }

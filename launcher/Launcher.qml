@@ -24,7 +24,7 @@ Window {
 
             Image {
                 anchors.horizontalCenter: parent.horizontalCenter
-                source: "qrc:/icons/microwork.svg"
+                source: "qrc:/icons/gigvanta.svg"
                 sourceSize: Qt.size(128, 128)
                 width: 64
                 height: 64

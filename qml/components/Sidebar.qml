@@ -3,8 +3,10 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-// Flat navigation column: no filled highlight. The current item gets
-// Theme.accentText text and icon plus a 2px accent bar at the left edge.
+// Navigation column on the page background with a hairline at the right.
+// The Gigvanta lockup at the top; each item an inset rounded row. The
+// current item gets the accentSoft fill, Theme.text label in weight 600 and
+// an accentText icon; hover is a faint tint.
 Rectangle {
     id: root
 
@@ -16,10 +18,10 @@ Rectangle {
 
     signal navigate(string page)
 
-    width: collapsed ? 64 : 232
-    color: Theme.surface
+    width: collapsed ? 72 : 240
+    color: Theme.background
 
-    Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    Behavior on width { NumberAnimation { duration: Theme.animSlow; easing.type: Theme.easingInOut } }
 
     // Right hairline
     Rectangle {
@@ -53,46 +55,26 @@ Rectangle {
         return false;
     }
 
+    readonly property int _inset: 12          // row inset from the column edges
+    readonly property int _iconX: 26          // icon x inside the column (lines up with the mark)
+
     ColumnLayout {
         anchors.fill: parent
         anchors.rightMargin: 1
         spacing: 0
 
-        // Logo header (same height as the TopBar so the hairlines line up)
+        // Lockup (same height as the TopBar so the hairlines line up)
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 56
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 18
-                anchors.rightMargin: Theme.spacingLG
-                spacing: Theme.spacingMD
-
-                Logo {
-                    size: 28
-                    Layout.preferredWidth: 28
-                    Layout.preferredHeight: 28
-                }
-                Text {
-                    textFormat: Text.PlainText
-                    text: "MicroWork"
-                    color: Theme.text
-                    font.family: Theme.headingFamily
-                    font.pixelSize: Theme.fontLG + 2
-                    font.weight: Font.Bold
-                    font.letterSpacing: -0.3
-                    opacity: root.collapsed ? 0 : 1
-                    Behavior on opacity { NumberAnimation { duration: 180 } }
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
-                }
-            }
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: 1
-                color: Theme.border
+            Layout.preferredHeight: 64
+            clip: true
+            Wordmark {
+                x: root._iconX - 4
+                anchors.verticalCenter: parent.verticalCenter
+                size: 20
+                markSize: 28
+                wordOpacity: root.collapsed ? 0 : 1
+                Behavior on wordOpacity { NumberAnimation { duration: Theme.animMedium; easing.type: Theme.easing } }
             }
         }
 
@@ -100,7 +82,7 @@ Rectangle {
         ColumnLayout {
             Layout.fillWidth: true
             Layout.topMargin: Theme.spacingLG
-            spacing: 0
+            spacing: 2
 
             Repeater {
                 model: root.items
@@ -108,6 +90,7 @@ Rectangle {
                 delegate: Item {
                     id: row
                     required property var modelData
+                    required property int index
                     Layout.fillWidth: true
                     Layout.preferredHeight: visible ? 40 : 0
 
@@ -125,46 +108,43 @@ Rectangle {
                     Keys.onSpacePressed: root.navigate(modelData.key)
 
                     Rectangle {
+                        id: pill
                         anchors.fill: parent
-                        color: hover.hovered && !row.active ? Theme.surfaceAlt : "transparent"
+                        anchors.leftMargin: root._inset
+                        anchors.rightMargin: root._inset
+                        radius: Theme.radiusSM
+                        color: row.active ? Theme.accentSoft
+                             : hover.hovered ? Theme.hover : "transparent"
                         border.width: row.activeFocus ? Theme.focusRing : 0
-                        border.color: Theme.accent
-                    }
-
-                    // Current-page bar at the left edge
-                    Rectangle {
-                        width: 2
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        color: Theme.accent
-                        visible: row.active
+                        border.color: Theme.focus
+                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
                     }
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 24
-                        anchors.rightMargin: Theme.spacingLG
+                        anchors.leftMargin: root._iconX
+                        anchors.rightMargin: root._inset + Theme.spacingMD
                         spacing: Theme.spacingMD
 
                         Icon {
                             name: row.modelData.icon
-                            color: row.active ? Theme.accentText : Theme.textMuted
-                            size: 16
-                            Layout.preferredWidth: 16
+                            color: row.active ? Theme.accentText : hover.hovered ? Theme.text : Theme.textMuted
+                            size: 18
+                            Layout.preferredWidth: 18
                         }
 
                         Text {
                             textFormat: Text.PlainText
                             text: row.modelData.label
-                            color: row.active ? Theme.accentText : Theme.text
+                            color: row.active || hover.hovered ? Theme.text : Theme.textMuted
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontMD
-                            font.weight: row.active ? Font.DemiBold : Font.Normal
+                            font.weight: row.active ? Font.DemiBold : Font.Medium
                             Layout.fillWidth: true
                             elide: Text.ElideRight
                             opacity: root.collapsed ? 0 : 1
-                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            Behavior on opacity { NumberAnimation { duration: Theme.animMedium; easing.type: Theme.easing } }
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
                         }
 
                         // Unread counter for messages
@@ -181,9 +161,11 @@ Rectangle {
                         width: 8
                         height: 8
                         radius: 4
-                        color: Theme.dangerFill
-                        x: 24 + 16 - 3
-                        y: 10
+                        color: Theme.counterFill
+                        border.width: 2
+                        border.color: Theme.background
+                        x: root._iconX + 18 - 4
+                        y: 8
                     }
 
                     HoverHandler {
@@ -203,11 +185,10 @@ Rectangle {
         // Collapse toggle at the bottom-left
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 52
+            Layout.preferredHeight: 60
 
             IconButton {
-                anchors.left: parent.left
-                anchors.leftMargin: 16
+                x: root._iconX - 7
                 anchors.verticalCenter: parent.verticalCenter
                 icon: root.collapsed ? "chevron-right" : "chevron-left"
                 accessibleName: root.collapsed ? "Expand sidebar" : "Collapse sidebar"

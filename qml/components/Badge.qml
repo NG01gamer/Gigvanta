@@ -6,8 +6,9 @@ import MicroWork
 // (fontXS, weight 500). The word carries the meaning, the dot the colour.
 //
 // kind: "status"  (default) dot + label
-//       "counter" filled Theme.dangerFill pill with a white number, for
-//                 unread counts (set `text` to the number)
+//       "counter" Theme.counterFill pill (lime on dark, ink on light) with
+//                 the number in Theme.counterText, for unread counts
+//                 (set `text` to the number)
 //       "plain"   muted text only, no dot (e.g. "Draft")
 Item {
     id: root
@@ -16,7 +17,7 @@ Item {
     property color color: Theme.textMuted       // dot colour
     property string kind: "status"
     // Label colour. Kept from the old pill API; defaults to Theme.text.
-    property color textColor: kind === "counter" ? Theme.textOnAccent
+    property color textColor: kind === "counter" ? Theme.counterText
                             : kind === "plain" ? Theme.textMuted : Theme.text
 
     // Kept for callers that used the old WCAG helper.
@@ -38,7 +39,7 @@ Item {
         anchors.fill: parent
         visible: root._counter
         radius: height / 2
-        color: Theme.dangerFill
+        color: Theme.counterFill
     }
 
     Rectangle {
@@ -59,7 +60,7 @@ Item {
         text: root.text
         color: root.textColor
         font.pixelSize: Theme.fontXS
-        font.weight: root._counter ? Font.DemiBold : Font.Medium
+        font.weight: root._counter ? Font.Bold : Font.Medium
         font.family: Theme.fontFamily
     }
 }

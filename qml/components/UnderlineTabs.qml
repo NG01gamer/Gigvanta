@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import MicroWork
 
-// Plain text tabs, the current one in accentText weight 600 with a 2px
-// accent underline; an optional faint count after each label. Wraps onto
+// Plain text tabs, the current one in Theme.text weight 600 with a 2px
+// Theme.indicator underline that grows in; an optional faint count after each label. Wraps onto
 // a second line when narrow. Put a Divider under it.
 //   UnderlineTabs { model: [{ label: "All", value: "" }, { label: "Reviews", value: 2, count: 4 }]
 //                   current: root.filter; onSelected: function(value) { root.filter = value } }
@@ -48,8 +48,8 @@ Flow {
                     textFormat: Text.PlainText
                     Layout.alignment: Qt.AlignBaseline
                     text: tab.modelData.label
-                    color: tab.isCurrent ? Theme.accentText
-                         : tabMouse.containsMouse ? Theme.text : Theme.textMuted
+                    color: tab.isCurrent || tabMouse.containsMouse ? Theme.text : Theme.textMuted
+                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
                     font.pixelSize: Theme.fontMD
                     font.weight: tab.isCurrent ? Font.DemiBold : Font.Medium
                     font.family: Theme.fontFamily
@@ -66,11 +66,13 @@ Flow {
             }
             Rectangle {
                 anchors.left: parent.left
-                anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 height: 2
-                color: Theme.accent
-                visible: tab.isCurrent
+                radius: 1
+                width: tab.isCurrent ? parent.width : 0
+                color: Theme.indicator
+                visible: width > 0
+                Behavior on width { NumberAnimation { duration: Theme.animMedium; easing.type: Theme.easing } }
             }
             FocusRing { target: tab; radius: Theme.radiusSM }
             MouseArea {

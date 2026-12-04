@@ -3,14 +3,14 @@ import QtQuick.Controls.Basic
 import MicroWork
 
 // A surface for grouping a form, a composer or a dialog body: Theme.surface,
-// 1px hairline, 6px radius, 24px padding, no shadow. Not for lists (use
+// 1px hairline, radiusMD (12px), 28px padding, no shadow. Not for lists (use
 // rows divided by hairlines) and never nested.
 Item {
     id: root
 
     default property alias content: inner.data
     property bool hoverable: false
-    property int padding: Theme.spacingXL
+    property int padding: 28
     property bool outlined: true
     property color fill: Theme.surface
 
@@ -38,7 +38,7 @@ Item {
         border.color: root.hovered ? Theme.borderStrong : Theme.border
 
         Behavior on border.color {
-            ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+            ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing }
         }
     }
 

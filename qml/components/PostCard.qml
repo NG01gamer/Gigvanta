@@ -138,7 +138,7 @@ Item {
                                 width: 220
                                 height: 34
                                 radius: Theme.radiusSM
-                                color: itemArea.containsMouse || itemArea.activeFocus ? Theme.surfaceAlt : "transparent"
+                                color: itemArea.containsMouse || itemArea.activeFocus ? Theme.hover : "transparent"
                                 Row {
                                     anchors.verticalCenter: parent.verticalCenter
                                     x: Theme.spacingMD

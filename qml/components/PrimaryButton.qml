@@ -3,8 +3,11 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-// Solid accent button for the one main action in a view. `destructive`
-// swaps the fill for Theme.dangerFill; `compact` makes it 32px tall.
+// Solid lime button with ink text for the one main action in a view.
+// `destructive` swaps the fill for Theme.dangerFill (white text);
+// `compact` makes it 32px tall. On hover the fill brightens and a trailing
+// arrow icon (when `icon` is "arrow-right") nudges forward. Disabled, it
+// turns a quiet surfaceAlt with faint text rather than a dimmed lime.
 Item {
     id: root
 
@@ -19,10 +22,14 @@ Item {
     signal clicked()
 
     readonly property color _fill: destructive ? Theme.dangerFill : Theme.accent
-    readonly property color _fillHover: destructive ? Qt.darker(Theme.dangerFill, 1.12) : Theme.accentHover
+    readonly property color _fillHover: destructive ? Qt.lighter(Theme.dangerFill, 1.1) : Theme.accentHover
+    readonly property color _fillPressed: destructive ? Qt.darker(Theme.dangerFill, 1.1) : Theme.accentPressed
+    readonly property color _ink: !enabled ? Theme.textFaint : destructive ? Theme.textOnDanger : Theme.textOnAccent
+    readonly property bool _live: root.enabled && !root.loading
 
     implicitHeight: compact ? Theme.controlHeightCompact : Theme.controlHeight
-    implicitWidth: contentRow.implicitWidth + (compact ? Theme.spacingMD : Theme.spacingLG) * 2
+    implicitWidth: Math.max(contentRow.implicitWidth + (compact ? Theme.spacingLG : Theme.spacingXL) * 2,
+                            compact ? 64 : 88)
 
     activeFocusOnTab: enabled
     Accessible.role: Accessible.Button
@@ -30,23 +37,26 @@ Item {
     Keys.onReturnPressed: _activate()
     Keys.onEnterPressed: _activate()
     Keys.onSpacePressed: _activate()
-    function _activate() { if (root.enabled && !root.loading) root.clicked() }
+    function _activate() { if (root._live) root.clicked() }
 
-    FocusRing { target: root; radius: Theme.radiusSM }
+    FocusRing { target: root; radius: Theme.radiusSM + 4 }
 
     Rectangle {
         id: bg
         anchors.fill: parent
         radius: Theme.radiusSM
         color: {
-            if (!root.enabled || root.loading) return root._fill
-            if (mouseArea.pressed) return Qt.darker(root._fillHover, 1.08)
+            if (!root.enabled) return Theme.surfaceAlt
+            if (!root._live) return root._fill
+            if (mouseArea.pressed) return root._fillPressed
             if (mouseArea.containsMouse) return root._fillHover
             return root._fill
         }
-        opacity: !root.enabled ? 0.4 : root.loading ? 0.7 : 1.0
+        opacity: root.loading ? 0.85 : 1.0
+        border.width: root.destructive || !root.enabled ? 0 : 1
+        border.color: root.destructive || !root.enabled ? "transparent" : Theme.accentBorder
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
         Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
     }
 
@@ -57,28 +67,35 @@ Item {
         anchors.centerIn: parent
         spacing: Theme.spacingSM
 
-        BusyIndicator {
+        Spinner {
             visible: root.loading
-            running: root.loading
-            implicitWidth: 16
-            implicitHeight: 16
-            padding: 0
-            palette.dark: Theme.textOnAccent
+            size: 16
+            color: root._ink
         }
         Icon {
-            visible: root.icon.length > 0 && !root.loading
+            visible: root.icon.length > 0 && root.icon !== "arrow-right" && !root.loading
             name: root.icon
-            color: Theme.textOnAccent
+            color: root._ink
             size: 16
         }
         Text {
             textFormat: Text.PlainText
             id: label
             text: root.text
-            color: Theme.textOnAccent
-            font.pixelSize: Theme.fontMD
-            font.weight: Font.Medium
+            color: root._ink
+            font.pixelSize: root.compact ? Theme.fontSM : Theme.fontMD
+            font.weight: Font.DemiBold
             font.family: Theme.fontFamily
+        }
+        Icon {
+            visible: root.icon === "arrow-right"
+            name: "arrow-right"
+            color: root._ink
+            size: 16
+            transform: Translate {
+                x: mouseArea.containsMouse && root._live ? Math.round(Theme.motionOffset / 3) : 0
+                Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+            }
         }
     }
 

@@ -1,7 +1,7 @@
 // Windows resource: executable icon + version information (Explorer > Properties > Details).
 #include <winver.h>
 
-IDI_ICON1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/assets/icons/microwork.ico"
+IDI_ICON1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/assets/icons/gigvanta.ico"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION     @MW_RC_VERSION@
@@ -16,12 +16,12 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName",      "MicroWork\0"
-            VALUE "FileDescription",  "MicroWork - local jobs for young people\0"
+            VALUE "CompanyName",      "Gigvanta\0"
+            VALUE "FileDescription",  "Gigvanta - Start small. Go further.\0"
             VALUE "FileVersion",      "@PROJECT_VERSION@\0"
-            VALUE "InternalName",     "microwork\0"
-            VALUE "OriginalFilename", "microwork.exe\0"
-            VALUE "ProductName",      "MicroWork\0"
+            VALUE "InternalName",     "gigvanta\0"
+            VALUE "OriginalFilename", "gigvanta.exe\0"
+            VALUE "ProductName",      "Gigvanta\0"
             VALUE "ProductVersion",   "@PROJECT_VERSION@\0"
         END
     END

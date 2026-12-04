@@ -94,7 +94,7 @@ MwDialog {
                     Rectangle {
                         anchors.fill: parent
                         radius: Theme.radiusSM
-                        color: starMouse.containsMouse ? Theme.surfaceAlt : "transparent"
+                        color: starMouse.containsMouse ? Theme.hover : "transparent"
                     }
                     Icon {
                         anchors.centerIn: parent

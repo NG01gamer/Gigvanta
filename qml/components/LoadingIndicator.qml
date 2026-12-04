@@ -3,7 +3,8 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-// Small busy spinner with an optional muted caption beside it.
+// Small busy spinner (Spinner, Theme.indicator) with an optional muted
+// caption beside it.
 Item {
     id: root
 
@@ -17,11 +18,10 @@ Item {
         anchors.centerIn: parent
         spacing: Theme.spacingSM
 
-        BusyIndicator {
+        Spinner {
             id: busy
             running: root.visible
-            implicitWidth: 24
-            implicitHeight: 24
+            size: 20
         }
 
         Text {

@@ -55,8 +55,8 @@ VIAddVersionKey /LANG=0 "LegalCopyright" "${PUBLISHER}"
 
 Var UpdateMode   ; 1 when started by the launcher as "Setup.exe /S /UPDATE"
 
-!define MUI_ICON "..\assets\icons\microwork.ico"
-!define MUI_UNICON "..\assets\icons\microwork.ico"
+!define MUI_ICON "..\assets\icons\gigvanta.ico"
+!define MUI_UNICON "..\assets\icons\gigvanta.ico"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "welcome.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "welcome.bmp"
 !define MUI_HEADERIMAGE

@@ -40,6 +40,7 @@ Item {
             font.weight: Font.Medium
             font.family: Theme.fontFamily
             Layout.fillWidth: true
+            Layout.bottomMargin: 2
         }
 
         Rectangle {
@@ -50,11 +51,13 @@ Item {
             border.width: area.activeFocus ? Theme.focusRing : 1
             border.color: {
                 if (root.errorText.length > 0) return Theme.danger
-                if (area.activeFocus) return Theme.accent
+                if (area.activeFocus) return Theme.focus
+                if (fieldHover.hovered) return Theme.text
                 return Theme.borderStrong
             }
 
-            Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+            Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+            HoverHandler { id: fieldHover; cursorShape: Qt.IBeamCursor }
 
             // Height clamps between minLines and maxLines
             property real lineHeight: area.font.pixelSize * 1.4
@@ -78,6 +81,8 @@ Item {
                     font.family: Theme.fontFamily
                     selectByMouse: true
                     wrapMode: TextEdit.Wrap
+                    selectionColor: Theme.accent
+                    selectedTextColor: Theme.textOnAccent
                     // With the ScrollView margin, text starts spacingMD in,
                     // like MwTextField and MwComboBox.
                     leftPadding: Theme.spacingMD - Theme.spacingSM

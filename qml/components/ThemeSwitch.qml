@@ -2,9 +2,9 @@ import QtQuick
 import QtQuick.Controls.Basic
 import MicroWork
 
-// Light / dark segmented control: two 28x26 segments (sun, moon) in a 4px
-// radius outline; the current theme's segment is filled surfaceAlt with an
-// accentText icon.
+// Light / dark segmented control: two segments (sun, moon) in a hairline
+// pill; the current theme's segment is filled surfaceAlt with a Theme.text
+// icon, the other is muted.
 Item {
     id: root
 
@@ -14,10 +14,10 @@ Item {
 
     readonly property bool dark: App && App.settings ? App.settings.dark : Theme.dark
 
-    implicitWidth: 56
-    implicitHeight: 28
-    width: 56
-    height: 28
+    implicitWidth: 60
+    implicitHeight: 30
+    width: 60
+    height: 30
 
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
@@ -36,12 +36,12 @@ Item {
         root.toggled();
     }
 
-    FocusRing { target: root; radius: Theme.radiusSM }
+    FocusRing { target: root; radius: height / 2 + 4 }
 
     Rectangle {
         id: track
         anchors.fill: parent
-        radius: Theme.radiusSM
+        radius: height / 2
         color: "transparent"
         border.width: 1
         border.color: Theme.border
@@ -49,22 +49,23 @@ Item {
 
     Row {
         anchors.fill: parent
-        anchors.margins: 1
+        anchors.margins: 2
 
         Repeater {
             model: [ { icon: "sun", dark: false }, { icon: "moon", dark: true } ]
             delegate: Rectangle {
                 required property var modelData
                 readonly property bool current: modelData.dark === root.dark
-                width: (root.width - 2) / 2
-                height: root.height - 2
-                radius: Theme.radiusSM - 1
-                color: current ? Theme.surfaceAlt : (segHover.hovered ? Theme.surfaceAlt : "transparent")
+                width: (root.width - 4) / 2
+                height: root.height - 4
+                radius: height / 2
+                color: current ? Theme.surfaceAlt : (segHover.hovered ? Theme.hover : "transparent")
+                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
                 Icon {
                     anchors.centerIn: parent
                     name: modelData.icon
                     size: 14
-                    color: parent.current ? Theme.accentText : Theme.textMuted
+                    color: parent.current ? Theme.text : Theme.textMuted
                 }
                 HoverHandler { id: segHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root._set(modelData.dark) }

@@ -18,11 +18,13 @@ Item {
         id: bg
         anchors.fill: parent
         radius: Theme.radiusSM
-        color: Theme.surfaceAlt
-        border.width: field.activeFocus ? Theme.focusRing : 0
-        border.color: Theme.accent
+        color: field.activeFocus ? Theme.background : bgHover.hovered ? Theme.surfaceAlt : Theme.hover
+        border.width: field.activeFocus ? Theme.focusRing : 1
+        border.color: field.activeFocus ? Theme.focus : Theme.border
 
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+        HoverHandler { id: bgHover; cursorShape: Qt.IBeamCursor }
 
         RowLayout {
             anchors.fill: parent
@@ -32,7 +34,7 @@ Item {
 
             Icon {
                 name: "search"
-                color: Theme.textFaint
+                color: field.activeFocus ? Theme.text : Theme.textFaint
                 size: 16
             }
 

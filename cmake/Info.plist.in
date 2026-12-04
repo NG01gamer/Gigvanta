@@ -8,7 +8,7 @@
     <!-- Finder, Launchpad and the Dock start the launcher, which installs any
          update and then starts Contents/MacOS/MicroWork. -->
     <key>CFBundleExecutable</key>            <string>microwork-launcher</string>
-    <key>CFBundleIconFile</key>              <string>microwork.icns</string>
+    <key>CFBundleIconFile</key>              <string>gigvanta.icns</string>
     <key>CFBundleIdentifier</key>            <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
     <key>CFBundleInfoDictionaryVersion</key> <string>6.0</string>
     <key>CFBundlePackageType</key>           <string>APPL</string>

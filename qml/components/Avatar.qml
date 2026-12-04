@@ -37,7 +37,7 @@ Item {
     // reads best on the stored disc colour (amber and green discs need dark).
     function _channel(c) { return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
     function _luminance(c) { return 0.2126 * _channel(c.r) + 0.7152 * _channel(c.g) + 0.0722 * _channel(c.b); }
-    readonly property color _darkInk: "#1B1A1F"
+    readonly property color _darkInk: "#111310"
     readonly property color _ink: {
         const bg = _luminance(root.color);
         const onWhite = 1.05 / (bg + 0.05);
@@ -57,7 +57,7 @@ Item {
             anchors.centerIn: parent
             text: root._initials(root.name)
             color: root._ink
-            font.family: Theme.fontFamily
+            font.family: Theme.headingFamily
             font.pixelSize: root._compact ? Theme.fontXS
                           : Math.min(Theme.fontXXL, Math.max(Theme.fontXS, Math.round(root.size * 0.38)))
             font.weight: Font.DemiBold
@@ -65,6 +65,6 @@ Item {
     }
 
     Behavior on color {
-        ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
+        ColorAnimation { duration: Theme.animMedium; easing.type: Theme.easing }
     }
 }

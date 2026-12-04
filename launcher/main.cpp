@@ -32,7 +32,7 @@ int main(int argc, char* argv[])
     const bool linkLaunch = Updater::parseLinkLaunch(rawArgs, &link);
     int appArgc = linkLaunch ? 1 : argc;
     QGuiApplication app(appArgc, argv);
-    app.setWindowIcon(QIcon(QStringLiteral(":/icons/microwork.png")));
+    app.setWindowIcon(QIcon(QStringLiteral(":/icons/gigvanta.png")));
 
     QCommandLineParser cli;
     cli.addHelpOption();

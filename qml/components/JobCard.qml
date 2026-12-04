@@ -7,7 +7,8 @@ import MicroWork
 // it was a card). Left: title + DEMO stamp, a muted meta line with icons,
 // an optional one-line description, the required skills and the employer.
 // Right: the pay figure, then Save and Apply / "Applied". The whole row
-// opens the job.
+// opens the job. The title is set in the heading face; rows fade and rise
+// in when created.
 Item {
     id: root
     objectName: "jobCard"
@@ -18,14 +19,15 @@ Item {
     // Hairline under the row; turn off for the last row of a section if wanted.
     property bool showDivider: true
     property bool showEmployer: true
-    property bool compact: false          // 12px vertical padding instead of 16
+    property bool compact: false          // 12px vertical padding instead of 20
+    property bool animateIn: true
 
     signal clicked()
     signal saveToggled()
     signal applyRequested()
     signal employerClicked()
 
-    readonly property int _vpad: compact ? Theme.spacingMD : Theme.spacingLG
+    readonly property int _vpad: compact ? Theme.spacingMD : 20
 
     implicitWidth: 360
     implicitHeight: content.implicitHeight + _vpad * 2 + (showDivider ? 1 : 0)
@@ -106,16 +108,28 @@ Item {
         return false;
     }
 
+    // Entrance: fade and rise.
+    opacity: animateIn ? 0 : 1
+    transform: Translate { id: rise; y: root.animateIn ? Theme.motionOffset : 0 }
+    Component.onCompleted: if (animateIn) enter.start()
+    ParallelAnimation {
+        id: enter
+        NumberAnimation { target: root; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+        NumberAnimation { target: rise; property: "y"; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
+    }
+
     // Row hover tint, a little wider than the text column.
     Rectangle {
         anchors.fill: parent
-        anchors.leftMargin: -Theme.spacingSM
-        anchors.rightMargin: -Theme.spacingSM
-        anchors.bottomMargin: root.showDivider ? 1 : 0
-        color: Theme.surfaceAlt
-        visible: rowHover.hovered
+        anchors.leftMargin: -Theme.spacingMD
+        anchors.rightMargin: -Theme.spacingMD
+        anchors.topMargin: 2
+        anchors.bottomMargin: root.showDivider ? 3 : 2
+        radius: Theme.radiusSM
+        color: rowHover.hovered ? Theme.hover : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
     }
-    FocusRing { target: root; radius: Theme.radiusSM }
+    FocusRing { target: root; radius: Theme.radiusSM + 4 }
 
     HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
     // Background click (buttons swallow their own clicks via MouseArea).
@@ -137,7 +151,7 @@ Item {
             Layout.fillWidth: true
             Layout.preferredWidth: 100
             Layout.alignment: Qt.AlignTop
-            spacing: 6
+            spacing: Theme.spacingSM
 
             // Title row: the title takes what it needs, the stamp follows it
             // directly. In a narrow row the title wraps to a second line
@@ -175,10 +189,10 @@ Item {
                         textFormat: Text.PlainText
                         text: jobData && jobData.title ? jobData.title : ""
                         color: Theme.text
-                        font.pixelSize: Theme.fontLG
+                        font.pixelSize: Theme.fontLG + 2
                         font.weight: Font.DemiBold
-                        font.letterSpacing: Theme.tracking(Theme.fontLG)
-                        font.family: Theme.fontFamily
+                        font.letterSpacing: Theme.tracking(Theme.fontLG + 2)
+                        font.family: Theme.headingFamily
                         wrapMode: Text.WordWrap
                         maximumLineCount: 2
                         elide: Text.ElideRight

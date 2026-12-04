@@ -29,8 +29,8 @@ Rectangle {
         Layout.fillWidth: true
         Layout.preferredHeight: rowHeight
         radius: Theme.radiusSM
-        color: menuRowHover.hovered || activeFocus ? Theme.surfaceAlt : "transparent"
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+        color: menuRowHover.hovered || activeFocus ? Theme.hover : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
 
         activeFocusOnTab: true
         Accessible.role: Accessible.MenuItem
@@ -73,8 +73,8 @@ Rectangle {
         TapHandler { onTapped: menuRow.activated() }
     }
 
-    implicitHeight: 56
-    height: 56
+    implicitHeight: 64
+    height: 64
     color: Theme.background
 
     // Bottom hairline
@@ -98,7 +98,7 @@ Rectangle {
             color: Theme.text
             font.family: Theme.headingFamily
             font.pixelSize: Theme.fontXL
-            font.weight: Font.DemiBold
+            font.weight: Font.Bold
             font.letterSpacing: Theme.tracking(Theme.fontXL)
             elide: Text.ElideRight
             Layout.fillWidth: false
@@ -113,11 +113,13 @@ Rectangle {
             Layout.preferredWidth: root.width < 1100 ? 240 : 320
             Layout.preferredHeight: Theme.controlHeight
             radius: Theme.radiusSM
-            color: Theme.surfaceAlt
-            border.width: searchInput.activeFocus ? Theme.focusRing : 0
-            border.color: Theme.accent
+            color: searchInput.activeFocus ? Theme.background : searchHover.hovered ? Theme.surfaceAlt : Theme.hover
+            border.width: searchInput.activeFocus ? Theme.focusRing : 1
+            border.color: searchInput.activeFocus ? Theme.focus : Theme.border
 
-            Behavior on border.color { ColorAnimation { duration: 150 } }
+            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+            Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+            HoverHandler { id: searchHover; cursorShape: Qt.IBeamCursor }
 
             RowLayout {
                 anchors.fill: parent
@@ -127,7 +129,7 @@ Rectangle {
 
                 Icon {
                     name: "search"
-                    color: Theme.textFaint
+                    color: searchInput.activeFocus ? Theme.text : Theme.textFaint
                     size: 16
                 }
 
@@ -207,14 +209,22 @@ Rectangle {
             Popup {
                 id: menuPopup
                 x: parent.width - width
-                y: parent.height + 6
+                y: parent.height + 8
                 // As wide as its longest row (a demo account's name and role
                 // used to be cut off), within reason.
-                width: Math.min(360, Math.max(240, contentItem.implicitWidth + leftPadding + rightPadding))
-                padding: Theme.spacingXS
+                width: Math.min(360, Math.max(260, contentItem.implicitWidth + leftPadding + rightPadding))
+                padding: Theme.spacingSM
                 modal: false
                 focus: true
                 closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                enter: Transition {
+                    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+                    NumberAnimation { property: "y"; from: avatarButton.height + 8 - Theme.motionOffset / 2; to: avatarButton.height + 8
+                                      duration: Theme.animMedium; easing.type: Theme.easing }
+                }
+                exit: Transition {
+                    NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.animFast; easing.type: Theme.easing }
+                }
                 // Opened from the keyboard: land on the first item (Tab and
                 // the arrow keys move on) and come back to the avatar after.
                 onOpened: if (avatarButton._viaKeyboard) profileItem.forceActiveFocus()
