@@ -45,4 +45,10 @@ foreach(tst_file IN LISTS MW_TEST_SOURCES)
     add_test(NAME ${tst_name} COMMAND ${tst_name})
     # No display on CI servers; the tests don't draw anything.
     set_tests_properties(${tst_name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    # Its first-start check empties the same test data folder the smoke tests
+    # use (organisation and app both "Gigvanta"); run alongside them it
+    # deleted the smoke test's database mid-run ("disk I/O error").
+    if(tst_name STREQUAL "tst_legacy_data")
+        set_tests_properties(${tst_name} PROPERTIES RESOURCE_LOCK smoke_data_dir)
+    endif()
 endforeach()
