@@ -10,6 +10,12 @@ Website: **<https://ng01gamer.github.io/microwork/>**
 
 ## Download
 
+> [!NOTE]
+> Gigvanta 1.1.0 isn't released yet, so the download links below don't work
+> yet. Until then, get MicroWork 1.0.0 from the
+> [Releases page](https://github.com/NG01gamer/microwork/releases/latest). It
+> updates itself to Gigvanta once 1.1.0 is out.
+
 | Your computer | Download |
 |---|---|
 | **Windows** 10 or 11 | [Gigvanta-Setup.exe](https://github.com/NG01gamer/microwork/releases/latest/download/Gigvanta-Setup.exe) |
@@ -17,9 +23,7 @@ Website: **<https://ng01gamer.github.io/microwork/>**
 | **Windows, without installing** (for example a school computer) | [Gigvanta-Portable.zip](https://github.com/NG01gamer/microwork/releases/latest/download/Gigvanta-Portable.zip) |
 
 All files are also on the [Releases page](https://github.com/NG01gamer/microwork/releases/latest),
-with `SHA256SUMS.txt` if you want to check a download. (Gigvanta 1.1.0 isn't
-released yet; until it is, the latest release is MicroWork 1.0.0 and the links
-above won't work.)
+with `SHA256SUMS.txt` if you want to check a download.
 
 ## How to install
 
@@ -28,16 +32,24 @@ paid certificate yet. That's expected; here's how to get past it.
 
 **Windows**
 
-1. Open `Gigvanta-Setup.exe`.
-2. If you see "Windows protected your PC", click **More info**, then **Run anyway**.
-3. Click **Next** until it's done (no administrator password needed). Gigvanta opens.
+1. If your browser says the file isn't commonly downloaded or could harm your
+   device, choose **Keep** (in Edge: **…** → **Keep** → **Show more** → **Keep anyway**).
+2. Open `Gigvanta-Setup.exe` from your **Downloads** folder.
+3. If you see "Windows protected your PC", click **More info**, then **Run anyway**.
+4. Click **Next**, then **Install**, then **Finish** (no administrator password
+   needed). Gigvanta opens.
 
 **Mac**
 
 1. Open `Gigvanta-macOS.dmg` and drag **Gigvanta** into **Applications**.
-2. In Applications, Control-click **Gigvanta** and choose **Open**, then **Open** again.
-   (On macOS 15, if that doesn't offer Open: try to open it once, then go to
-   **System Settings → Privacy & Security** and click **Open Anyway**.)
+2. Open it the first time:
+   * **macOS 15 or newer:** double-click **Gigvanta** in Applications and click
+     **Done**. Then open **System Settings → Privacy & Security**, scroll down and
+     click **Open Anyway** (enter your password if asked).
+   * **macOS 12 to 14:** in Applications, Control-click **Gigvanta**, choose
+     **Open**, then **Open** again.
+
+   Not sure which macOS you have? Apple menu → **About This Mac**.
 3. From then on, open it like any other app.
 
 **Portable ZIP:** unzip it anywhere and open `gigvanta-launcher.exe`. This
@@ -48,10 +60,11 @@ checks for a new version and installs it.
 
 ## Getting started
 
-* **Just looking?** On the sign-in screen, press one of the demo buttons. Demo
+* **Just looking?** On the sign-in screen, under "Try a demo account", pick one
+  of the sample people (each is marked Worker or Employer). Demo
   accounts come with sample jobs (marked *Demo*), stay on your computer and
   work without internet. Nothing you do there is seen by anyone else.
-* **Ready for real?** Choose **Create account**. With an online account other
+* **Ready for real?** Click **Create one** under "No account yet?". With an online account other
   people see your jobs, posts and profile, and your messages reach the people
   you write to.
 
@@ -63,12 +76,13 @@ itself to Gigvanta.** Your accounts, jobs, messages and settings come along.
 * **Windows:** the update replaces MicroWork with Gigvanta, including its
   Start menu and desktop shortcuts. Running `Gigvanta-Setup.exe` yourself does
   the same.
-* **Mac:** the update turns `MicroWork.app` into `Gigvanta.app` for you. If you
-  install Gigvanta from the `.dmg` instead, put it in the same folder as
-  MicroWork (normally Applications) and open Gigvanta: it moves the old MicroWork
-  app to the Bin. If MicroWork ran from the disk image or a folder it can't
-  change, it can't update itself; install Gigvanta from the `.dmg` and delete
-  the old MicroWork app yourself.
+* **Mac:** the update turns MicroWork into Gigvanta for you.
+  * You can also install Gigvanta from the `.dmg` as above. If MicroWork is in
+    Applications, Gigvanta moves the old MicroWork app to the Trash when you
+    open it.
+  * If MicroWork doesn't turn into Gigvanta after you open it (for example
+    because you never moved it out of the disk image), install Gigvanta from
+    the `.dmg` as above and drag MicroWork to the Trash.
 * **Portable ZIP:** download `Gigvanta-Portable.zip`; your data is picked up
   the first time you open it on the same computer.
 
@@ -117,7 +131,7 @@ backend and a static website. It was called MicroWork up to 1.0.0; the
 
 ## Build and run
 
-Needs Qt 6.5 or newer (Qt Quick, Qt Quick Controls, Qt SVG), CMake and Ninja.
+Needs Qt 6.4 or newer (release builds use 6.8; Qt Quick, Qt Quick Controls, Qt SVG), CMake and Ninja.
 
 **Windows** (Qt Online Installer, MSVC 2022 64-bit or MinGW 64-bit; in the Qt command prompt):
 
@@ -162,8 +176,8 @@ cmake --build build
 
 CMake options: `MW_VERSION` (default `1.1.0`), `MW_SUPABASE_URL`,
 `MW_SUPABASE_ANON_KEY`, `MW_WEBSITE_URL`, `MW_UPDATE_URL` (empty = no update
-checks), `MW_BUILD_TESTS` (default `ON`). Without the Supabase values the app
-runs in offline demo mode.
+checks), `MW_BUILD_TESTS` (default `ON`). A local build without the Supabase values
+runs in offline demo mode (CI builds are different; see Going live, step 3).
 
 ### Demo accounts
 
@@ -227,16 +241,25 @@ and setup: [`supabase/README.md`](supabase/README.md).
 3. **Repository variables** (*Settings → Secrets and variables → Actions → Variables*):
    `SUPABASE_URL` (`https://<ref>.supabase.co`), `SUPABASE_ANON_KEY` (the
    public anon/publishable key, never the `service_role` key) and optionally
-   `WEBSITE_URL` (defaults to `https://<owner>.github.io/<repo>/`).
+   `WEBSITE_URL` (defaults to `https://<owner>.github.io/<repo>/`). Without
+   `SUPABASE_URL` and `SUPABASE_ANON_KEY`, the CI builds and the website use
+   this project's built-in default Supabase instance, so a fork with its own
+   backend must set them.
 4. **Pages:** *Settings → Pages → Source: GitHub Actions*, then *Actions →
    Website → Run workflow*. Run it again after changing the variables. It also
    runs on pushes that change `website/` and after each release build.
-5. **Release:** `git tag v1.1.0 && git push origin v1.1.0`.
+5. **Release:** `git tag v1.1.0 && git push origin v1.1.0` (see
+   [Releasing and auto-update](#releasing-and-auto-update) for later versions).
 
 ## Releasing and auto-update
 
-[`.github/workflows/release.yml`](.github/workflows/release.yml) runs on every
-push and pull request; a `v*` tag also publishes a release:
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs on pushes
+to `main`, on pull requests and on manual runs; a `v*` tag also publishes a release.
+
+To release: set `MW_VERSION` in `CMakeLists.txt` to the new version, commit,
+then `git tag vX.Y.Z && git push origin vX.Y.Z`. CI takes the version from the
+tag (it must look like `vMAJOR.MINOR.PATCH`); untagged builds use `MW_VERSION`.
+
 
 ```
 linux:   build → ctest
@@ -250,7 +273,7 @@ publish: (tags only) SHA256SUMS.txt + update.json → GitHub Release
 `update.json` is written by `installer/make_update_manifest.py` (`version`,
 `page`, and `windows` / `macos` with `url`, `sha256`, `size`). Keep its name
 and format: MicroWork 1.0.0 reads it too. The website finds the repository from
-its Pages address (or the `repo` meta tag in `website/index.html`) and links
+its Pages address (or the `gigvanta:repo` meta tag in `website/index.html`) and links
 the latest release's files; while a release lacks the `Gigvanta-*` files it
 falls back to what that release has.
 
@@ -259,7 +282,10 @@ manifest at `MW_UPDATE_URL`. If there's a newer version it downloads it,
 checks size and SHA-256, then on Windows runs the installer silently
 (`/S /UPDATE`) and on macOS unzips the new bundle beside the old one, checks
 its version and swaps them (rolled back on any error). Any problem (offline,
-bad manifest, checksum mismatch) opens the installed version instead. It skips
+bad manifest, checksum mismatch) opens the installed version instead. The user
+can skip a download with **Skip for now**. The Windows installer always reopens
+the launcher, even when it fails, so a failed update falls back to the
+installed version. It skips
 updating while the app is running, only accepts HTTPS, updates on Windows only
 for an installed copy (`uninstall.exe` beside it) and on macOS only when it can
 write to the app's folder; otherwise it shows the download page. Options:
@@ -276,13 +302,21 @@ and `xcrun stapler staple`.
 
 ```sh
 sudo apt install cmake ninja-build mingw-w64 nsis zip python3-venv
-installer/build-from-linux.sh    # → dist/Gigvanta-Setup.exe, dist/Gigvanta-Portable.zip
+installer/build-from-linux.sh [X.Y.Z]   # default version: MW_VERSION in CMakeLists.txt
+# → dist/Gigvanta-Setup.exe, dist/Gigvanta-Portable.zip, dist/SHA256SUMS-windows.txt
 ```
 
-It fetches Qt 6.5.3 for MinGW with `aqtinstall`, cross-compiles with
-`cmake/mingw-w64-cross.cmake`, collects the runtime with
+It fetches Qt 6.5.3 for MinGW with `aqtinstall` (override with `MW_QT_VERSION`;
+work folder `MW_WORK_DIR`, default `build-win-cross/`), cross-compiles with
+`cmake/mingw-w64-cross.cmake` (tests are not built), collects the runtime with
 `installer/deploy_windows.py` and packages with NSIS. Set `MW_UPDATE_URL` to
-the `update.json` URL to enable auto-update in that build.
+the `update.json` URL to enable auto-update in that build. The script doesn't
+pass `MW_SUPABASE_URL` or `MW_SUPABASE_ANON_KEY`, so the result has no online
+accounts (offline demo only) unless you add them to its `cmake` call.
+
+`deploy_windows.py` finds the QML modules with `qmlimportscanner` and the DLLs
+from each PE file's import table; look there when a deployed build is missing
+a DLL.
 
 ## Upgrading from MicroWork 1.0.0 (technical)
 
@@ -299,7 +333,8 @@ the `update.json` URL to enable auto-update in that build.
   new launcher then renames it `Gigvanta.app` (if the folder is writable). If
   both bundles are present, whichever starts first keeps the newer as
   `Gigvanta.app` and moves the other to the Trash (on a tie `MicroWork.app`
-  goes); a bundle that isn't ours, or whose version can't be read, is left alone.
+  goes). The exception: if `Gigvanta.app` starts first and `MicroWork.app` is
+  newer, it leaves both, and `MicroWork.app` sorts it out when it next starts. A bundle that isn't ours, or whose version can't be read, is left alone.
 * **Portable ZIP, Linux, read-only Mac folders.** The 1.0.0 launcher opens the
   download page.
 * **Data** (`src/core/LegacyData.cpp`). On first start Gigvanta copies
