@@ -547,7 +547,7 @@ footer a { color: var(--muted); }
           </ol>
           <div class="note" role="note">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
-            <p><b>Windows may show "Windows protected your PC".</b> The installer isn't code-signed yet, so SmartScreen doesn't recognise it. Click <b>More info</b>, then <b>Run anyway</b>. You can compare the file against the published <a href="#install" data-asset="checksums">SHA-256 checksums</a> first.</p>
+            <p><b>Windows may show "Windows protected your PC".</b> The installer isn't code-signed yet, so SmartScreen doesn't recognise it. Click <b>More info</b>, then <b>Run anyway</b>. You can compare the file against the published <a href="#install" data-asset="checksums">SHA-256 checksums</a> first (the same list covers the Mac downloads).</p>
           </div>
           <div class="mac-steps">
             <h3>On a Mac</h3>
@@ -650,7 +650,7 @@ footer a { color: var(--muted); }
 
   var repo = resolveRepo();
   var isMac = /Mac/i.test(navigator.platform || '') || /Macintosh/i.test(navigator.userAgent || '');
-  var files = { setup: 'MicroWork-Setup.exe', portable: 'MicroWork-Portable.zip', dmg: 'MicroWork-macOS.dmg', checksums: 'SHA256SUMS-windows.txt' };
+  var files = { setup: 'MicroWork-Setup.exe', portable: 'MicroWork-Portable.zip', dmg: 'MicroWork-macOS.dmg', checksums: 'SHA256SUMS.txt' };
 
   if (isMac) {
     document.querySelectorAll('[data-label="primary"]').forEach(function (el) { el.textContent = 'Download for macOS'; });
