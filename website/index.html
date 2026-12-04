@@ -264,13 +264,11 @@ section { scroll-margin-top: 72px; }
 .panel-head { padding: 18px 22px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .panel-head h3 { font-size: var(--step-1); }
 .demo-tag { font: 600 11px var(--font-mono); letter-spacing: .08em; color: var(--bg); background: var(--demo); padding: 3px 8px; border-radius: 999px; }
-.table-scroll { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
-th, td { text-align: left; padding: 12px 22px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
-tr:last-child td { border-bottom: 0; }
-td .mono { user-select: all; }
-.copy { margin-left: 8px; font: 500 12px var(--font-body); color: var(--accent-text); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+.demo-list { list-style: none; margin: 0; padding: 0; }
+.demo-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 12px 22px; border-bottom: 1px solid var(--line); }
+.demo-list li:last-child { border-bottom: 0; }
+.demo-list b { font-weight: 600; }
+.demo-list span { color: var(--muted); font-size: var(--step--1); }
 .panel-foot { padding: 14px 22px; color: var(--muted); font-size: var(--step--1); border-top: 1px solid var(--line); }
 .req { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 40px; }
 .req div { padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); display: grid; gap: 4px; }
@@ -561,18 +559,13 @@ footer a { color: var(--muted); }
         </div>
         <div class="panel">
           <div class="panel-head"><h3>Demo accounts</h3><span class="demo-tag">DEMO</span></div>
-          <div class="table-scroll">
-            <table>
-              <thead><tr><th scope="col">Role</th><th scope="col">Email</th><th scope="col">Password</th></tr></thead>
-              <tbody>
-                <tr><td>Worker</td><td><span class="mono">worker1@demo.cz</span></td><td><span class="mono">demo1234</span><button class="copy" type="button" data-copy="demo1234">Copy</button></td></tr>
-                <tr><td>Worker</td><td><span class="mono">worker2@demo.cz</span></td><td><span class="mono">demo1234</span></td></tr>
-                <tr><td>Employer</td><td><span class="mono">employer1@demo.cz</span></td><td><span class="mono">demo1234</span></td></tr>
-                <tr><td>Employer</td><td><span class="mono">employer2@demo.cz</span></td><td><span class="mono">demo1234</span></td></tr>
-              </tbody>
-            </table>
-          </div>
-          <p class="panel-foot">Or press Worker 1, Worker 2, Employer 1 or Employer 2 on the sign-in screen.</p>
+          <ul class="demo-list">
+            <li><b>Eva Novák</b><span>Worker</span></li>
+            <li><b>Jakub Horák</b><span>Worker</span></li>
+            <li><b>Prague Language School</b><span>Employer</span></li>
+            <li><b>Café Novák</b><span>Employer</span></li>
+          </ul>
+          <p class="panel-foot">Under the sign-in form, choose one of these names to open a demo account. Demo accounts work offline with made-up jobs and people, and are separate from online accounts.</p>
         </div>
       </div>
       <dl class="req">
@@ -993,21 +986,6 @@ footer a { color: var(--muted); }
   route();
   loadLive();
 
-  // ---- Copy buttons -------------------------------------------------------
-  document.querySelectorAll('[data-copy]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var text = btn.getAttribute('data-copy');
-      function done() { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1500); }
-      function fallback() {
-        var span = btn.previousElementSibling;
-        var range = document.createRange(); range.selectNodeContents(span);
-        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
-      }
-      try {
-        navigator.clipboard.writeText(text).then(done, fallback);
-      } catch (e) { fallback(); }
-    });
-  });
 })();
 </script>
 </body>
