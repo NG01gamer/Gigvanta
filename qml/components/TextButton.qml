@@ -36,6 +36,8 @@ Item {
     RowLayout {
         id: contentRow
         anchors.verticalCenter: parent.verticalCenter
+        // Given less than its natural width, the label is cut short with "…".
+        width: Math.min(implicitWidth, root.width)
         spacing: Theme.spacingXS
         opacity: root.enabled ? 1.0 : 0.4
 
@@ -47,6 +49,9 @@ Item {
         }
         Text {
             textFormat: Text.PlainText
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            elide: Text.ElideRight
             text: root.text
             color: root._color
             font.pixelSize: root.fontSize

@@ -120,6 +120,7 @@ Item {
             ColumnLayout {
                 Layout.preferredWidth: 400
                 Layout.maximumWidth: 400
+                Layout.minimumWidth: 360
                 Layout.alignment: Qt.AlignTop
                 spacing: Theme.spacingXL
 
@@ -239,6 +240,12 @@ Item {
                                 Layout.bottomMargin: 2
                                 spacing: Theme.spacingSM
                                 TextButton {
+                                    // A renamed demo account can have a long name:
+                                    // it shares the row with the role instead of
+                                    // widening the column.
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    Layout.maximumWidth: implicitWidth
                                     text: modelData.name
                                     fontSize: Theme.fontSM
                                     onClicked: App.auth.loginAsDemo(modelData.key)
