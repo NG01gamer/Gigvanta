@@ -36,7 +36,7 @@ Item {
         root.toggled();
     }
 
-    FocusRing { target: root; radius: height / 2 + 4 }
+    FocusRing { target: root; targetRadius: root.height / 2 }
 
     Rectangle {
         id: track

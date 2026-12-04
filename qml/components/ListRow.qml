@@ -64,7 +64,7 @@ Item {
         color: root.selected ? Theme.accentSoft : root.hovered ? Theme.hover : "transparent"
         Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
     }
-    FocusRing { target: root; radius: Theme.radiusSM + 4 }
+    FocusRing { target: root; targetRadius: Theme.radiusSM }
     HoverHandler { id: rowHover; cursorShape: root.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor }
     TapHandler { enabled: root.clickable; onTapped: root.clicked() }
 

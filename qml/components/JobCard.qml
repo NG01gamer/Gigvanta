@@ -129,7 +129,7 @@ Item {
         color: rowHover.hovered ? Theme.hover : "transparent"
         Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
     }
-    FocusRing { target: root; radius: Theme.radiusSM + 4 }
+    FocusRing { target: root; targetRadius: Theme.radiusSM }
 
     HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
     // Background click (buttons swallow their own clicks via MouseArea).

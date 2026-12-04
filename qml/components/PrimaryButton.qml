@@ -39,7 +39,7 @@ Item {
     Keys.onSpacePressed: _activate()
     function _activate() { if (root._live) root.clicked() }
 
-    FocusRing { target: root; radius: Theme.radiusSM + 4 }
+    FocusRing { target: root; targetRadius: Theme.radiusSM }
 
     Rectangle {
         id: bg

@@ -42,7 +42,7 @@ Rectangle {
         Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus()
         Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus()
 
-        FocusRing { target: menuRow; radius: Theme.radiusSM }
+        FocusRing { target: menuRow; targetRadius: Theme.radiusSM }
 
         // Wide enough for its label, so the menu can size itself to fit.
         implicitWidth: rowLabel.implicitWidth + Theme.spacingSM * 2
@@ -188,7 +188,7 @@ Rectangle {
             function toggleMenu() { menuPopup.opened ? menuPopup.close() : menuPopup.open() }
             function keyToggle() { _viaKeyboard = true; toggleMenu() }
 
-            FocusRing { target: avatarButton; radius: width / 2 }
+            FocusRing { target: avatarButton; targetRadius: avatarButton.width / 2 }
 
             Avatar {
                 id: avatarCtl

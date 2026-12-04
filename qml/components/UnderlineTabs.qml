@@ -74,7 +74,7 @@ Flow {
                 visible: width > 0
                 Behavior on width { NumberAnimation { duration: Theme.animMedium; easing.type: Theme.easing } }
             }
-            FocusRing { target: tab; radius: Theme.radiusSM }
+            FocusRing { target: tab; targetRadius: Theme.radiusSM }
             MouseArea {
                 id: tabMouse
                 anchors.fill: parent

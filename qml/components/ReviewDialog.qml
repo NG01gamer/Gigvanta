@@ -80,7 +80,7 @@ MwDialog {
             Keys.onLeftPressed: root.rating = Math.max(1, root.rating - 1)
             Keys.onRightPressed: root.rating = Math.min(5, root.rating + 1)
 
-            FocusRing { target: starsBox; radius: Theme.radiusSM + 4 }
+            FocusRing { target: starsBox; targetRadius: Theme.radiusSM }
 
             RowLayout {
                 id: stars

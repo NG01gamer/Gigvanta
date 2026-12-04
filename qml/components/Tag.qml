@@ -30,7 +30,7 @@ Item {
     Keys.onSpacePressed: if (interactive) clicked()
     Keys.onReturnPressed: if (interactive) clicked()
 
-    FocusRing { target: root; show: root.interactive && root.activeFocus; radius: height / 2 }
+    FocusRing { target: root; show: root.interactive && root.activeFocus; targetRadius: root.height / 2 }
 
     Rectangle {
         anchors.fill: parent

@@ -723,7 +723,7 @@ Item {
 
                                 HoverHandler { id: catHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: catRow.activate() }
-                                FocusRing { target: catRow; radius: Theme.radiusSM }
+                                FocusRing { target: catRow; targetRadius: Theme.radiusSM }
 
                                 // Same translucent hover tint as the list rows.
                                 Rectangle {

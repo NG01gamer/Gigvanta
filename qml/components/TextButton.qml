@@ -32,7 +32,7 @@ Item {
     Keys.onSpacePressed: _activate()
     function _activate() { if (root.enabled) root.clicked() }
 
-    FocusRing { target: root; radius: Theme.radiusSM }
+    FocusRing { target: root; targetRadius: Theme.radiusSM }
 
     RowLayout {
         id: contentRow

@@ -103,7 +103,7 @@ MwDialog {
                     Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
                 }
             }
-            FocusRing { target: option; show: option.visualFocus; radius: Theme.radiusSM + 4 }
+            FocusRing { target: option; show: option.visualFocus; targetRadius: Theme.radiusSM }
             contentItem: Text {
                 textFormat: Text.PlainText
                 leftPadding: option.indicator.width + Theme.spacingMD

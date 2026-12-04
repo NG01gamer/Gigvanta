@@ -25,5 +25,5 @@ MouseArea {
     Keys.onSpacePressed: root.activated()
     onClicked: root.activated()
 
-    FocusRing { target: root; radius: root.focusRadius }
+    FocusRing { target: root; targetRadius: root.focusRadius }
 }

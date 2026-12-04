@@ -87,7 +87,7 @@ Item {
         Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus()
         Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus()
 
-        FocusRing { target: sortRow; radius: Theme.radiusSM }
+        FocusRing { target: sortRow; targetRadius: Theme.radiusSM }
 
         Column {
             anchors.verticalCenter: parent.verticalCenter

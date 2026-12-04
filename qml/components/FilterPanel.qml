@@ -114,7 +114,7 @@ Item {
             elide: Text.ElideRight
             Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
         }
-        FocusRing { target: pill; radius: pill.height / 2 + 4 }
+        FocusRing { target: pill; targetRadius: pill.height / 2 }
         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root._setCategory(pill.value) }
     }
