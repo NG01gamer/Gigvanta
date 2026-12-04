@@ -28,6 +28,13 @@ void NotificationsService::push(int userId, const QString& kind,
         return;
     }
 
+    // In an online account's copy the server writes other people's
+    // notifications (private.notify); a local row for them would never sync
+    // and would only pile up here.
+    const bool forSomeoneElse = !m_session || m_session->currentUserId() != userId;
+    if (forSomeoneElse && Database::instance().fileName().startsWith(QLatin1String("online-")))
+        return;
+
     QSqlQuery q = Database::prepared(QStringLiteral(
         "INSERT INTO notifications (user_id, kind, title, body, link_id, read, created_at) "
         "VALUES (:user_id, :kind, :title, :body, :link_id, 0, :created_at)"));

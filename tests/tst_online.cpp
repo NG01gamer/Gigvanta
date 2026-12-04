@@ -237,6 +237,13 @@ private slots:
         QCOMPARE(created.count(), 1);
         QVERIFY(sync());
         QVERIFY(!remoteId("applications", created.first().first().toInt()).isEmpty());
+        // The server tells the employer; the worker's copy used to keep its own
+        // never-synced "New application" row for the employer as well.
+        QSqlQuery others = Database::prepared(
+            "SELECT COUNT(*) FROM notifications WHERE user_id <> :me AND remote_id IS NULL");
+        others.bindValue(":me", app->session()->currentUserId());
+        QVERIFY(others.exec() && others.next());
+        QCOMPARE(others.value(0).toInt(), 0);
 
         QVERIFY(app->auth()->updateProfile({ { "bio", "Student in Praha 2" }, { "skills", "coffee, english" },
                                              { "experience", "Two summers in a café" } }));
