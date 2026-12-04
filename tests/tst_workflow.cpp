@@ -1368,6 +1368,26 @@ private slots:
         m->setCategory(QString());
         m->setSortOrder(QStringLiteral("newest"));
     }
+
+    // ---- QA round fixes ------------------------------------------------------
+
+    // Home's "applications" and "completed" figures came from the model that
+    // My applications filters by tab, so they changed with the tab chosen.
+    void applicationCountsIgnoreTheMyApplicationsTab()
+    {
+        loginAs("worker1");
+        const int me = app->session()->currentUserId();
+        const QVariantMap before = app->applications()->applicationCounts();
+        QCOMPARE(before.value("total").toInt(),
+                 scalar(QStringLiteral("SELECT COUNT(*) FROM applications WHERE worker_id=%1").arg(me)));
+        QCOMPARE(before.value("completed").toInt(),
+                 scalar(QStringLiteral("SELECT COUNT(*) FROM applications WHERE worker_id=%1 AND status='completed'").arg(me)));
+        app->myApplications()->setStatusFilter(QStringLiteral("withdrawn"));
+        QCOMPARE(app->applications()->applicationCounts(), before);
+        app->myApplications()->setStatusFilter(QString());
+        app->auth()->logout();
+        QCOMPARE(app->applications()->applicationCounts().value("total").toInt(), 0);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

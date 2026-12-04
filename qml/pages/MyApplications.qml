@@ -21,6 +21,10 @@ Item {
         { label: "Withdrawn", value: "withdrawn" }
     ]
     property string currentFilter: ""
+    // The model is shared (Home charts it too), so the tab chosen here only
+    // lasts while this page is open, and the page always starts on "All".
+    Component.onCompleted: App.myApplications.statusFilter = ""
+    Component.onDestruction: App.myApplications.statusFilter = ""
 
     readonly property bool isWorker: App.session.currentUserRole === "worker"
     readonly property int gutter: Theme.gutter(root.width)

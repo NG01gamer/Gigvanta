@@ -49,20 +49,13 @@ Item {
         return labels;
     }
 
-    function _completedCount() {
-        var n = App.myApplications.count;
-        var c = 0;
-        for (var i = 0; i < n; ++i) {
-            var r = App.myApplications.get(i);
-            if (r && String(r.status) === "completed") c += 1;
-        }
-        return c;
-    }
-
     // Accepted / in-progress jobs and the payment totals (from transactions).
     readonly property var upcoming: { root._applicationsTick; App.session.currentUserId; return App.applications.upcomingJobs(); }
     readonly property var earnings: { root._applicationsTick; App.session.currentUserId; return App.applications.earningsSummary(); }
     readonly property var monthly: { root._applicationsTick; App.session.currentUserId; return App.applications.earningsByMonth(6); }
+    // Counted by the service, not from App.myApplications, which My
+    // applications filters by the tab chosen there.
+    readonly property var appCounts: (root._applicationsTick, App.session.currentUserId, App.applications.applicationCounts())
     readonly property bool demoMode: !App.online.active
 
     function _pendingReceived() {
@@ -282,14 +275,14 @@ Item {
                     width: implicitWidth + 6   // variable-font metrics round down
                     visible: root.isWorker
                     title: "applications"
-                    value: (root._applicationsTick, String(App.myApplications.count))
+                    value: String(root.appCounts.total || 0)
                 }
                 StatCard {
                     width: implicitWidth + 6   // variable-font metrics round down
                     visible: root.isWorker
                     leadingRule: true
                     title: "completed"
-                    value: (root._applicationsTick, String(root._completedCount()))
+                    value: String(root.appCounts.completed || 0)
                 }
                 StatCard {
                     width: implicitWidth + 6   // variable-font metrics round down

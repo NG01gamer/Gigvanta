@@ -54,6 +54,10 @@ public:
     // The same transactions per calendar month, oldest first, ending with
     // the current month: [{ label ("Jul"), amount }], `months` entries.
     Q_INVOKABLE QVariantList earningsByMonth(int months = 6) const;
+    // The signed-in worker's own applications counted by status, whatever
+    // the My applications tab shows: { total, pending, accepted,
+    // in_progress, completed, rejected, withdrawn }.
+    Q_INVOKABLE QVariantMap applicationCounts() const;
 
 signals:
     void applicationsChanged();

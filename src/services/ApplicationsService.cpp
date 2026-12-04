@@ -438,6 +438,29 @@ QVariantList ApplicationsService::earningsByMonth(int months) const
     return out;
 }
 
+QVariantMap ApplicationsService::applicationCounts() const
+{
+    QVariantMap out;
+    int total = 0;
+    for (const char* status : { "pending", "accepted", "in_progress", "completed", "rejected", "withdrawn" })
+        out.insert(QString::fromLatin1(status), 0);
+    if (m_session && m_session->loggedIn()) {
+        auto q = Database::prepared(QStringLiteral(
+            "SELECT status, COUNT(*) FROM applications WHERE worker_id = :me GROUP BY status"));
+        q.bindValue(QStringLiteral(":me"), m_session->currentUserId());
+        if (q.exec()) {
+            while (q.next()) {
+                out.insert(q.value(0).toString(), q.value(1).toInt());
+                total += q.value(1).toInt();
+            }
+        } else {
+            qWarning("ApplicationsService::applicationCounts: %s", qUtf8Printable(q.lastError().text()));
+        }
+    }
+    out.insert(QStringLiteral("total"), total);
+    return out;
+}
+
 bool ApplicationsService::hasApplied(int jobId) const
 {
     if (!m_session || !m_session->loggedIn() || jobId <= 0) return false;
