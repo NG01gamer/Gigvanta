@@ -23,11 +23,14 @@ Avoid unnecessary dependencies and external services. The application must be fu
 Create a premium interface inspired by Linear, Stripe, Airbnb and modern desktop applications.
 Visual requirements:
 
-* Dark and light modes
-* Midnight navy background
-* Purple accent colour (#7955F5)
-* Modern typography
-* Custom Gigvanta logo
+* Dark and light modes (dark is the default look)
+* Ink background (#111310), surfaces #292D27; light mode background #F5F5EF
+* Lime accent (#C5F653) as a fill and indicator colour, with ink text on it
+* Space Grotesk headings, Inter body text
+* Gigvanta logo: two forward chevrons; wordmark "gigvanta." in lowercase bold
+
+(Updated for the Gigvanta identity; the full brand rules and tokens are in
+`docs/superpowers/specs/2026-12-04-gigvanta-brand-design.md`.)
 * Smooth transitions and animations
 * Rounded job cards
 * Collapsible navigation sidebar

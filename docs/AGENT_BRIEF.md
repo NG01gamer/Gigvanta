@@ -378,26 +378,32 @@ helper `isValid(stored)` returns true for well-formed stored strings.
 
 `qml/themes/Theme.qml` is a `pragma Singleton` QML object exposing color + spacing + font
 properties for the whole UI. Switching theme is `Theme.dark = !Theme.dark` from any component
-(it is backed by Settings so the choice persists). Palette:
+(it is backed by Settings so the choice persists). The tokens below are a summary; the
+source of truth is `qml/themes/Theme.qml` and the brand rules in
+`docs/superpowers/specs/2026-12-04-gigvanta-brand-design.md`. Palette (contrast-checked; lime is a fill, never text on light):
 
 | Role                  | Dark                  | Light                 |
 |-----------------------|-----------------------|-----------------------|
-| background            | `#0B0F1C` midnight navy | `#F7F8FB`            |
-| surface               | `#131A2C`             | `#FFFFFF`             |
-| surfaceAlt            | `#1A2238`             | `#EEF0F7`             |
-| border                | `#283150`             | `#E1E5EE`             |
-| text                  | `#F3F5FA`             | `#0B0F1C`             |
-| textMuted             | `#8892B5`             | `#5A6487`             |
-| accent                | `#7955F5`             | `#7955F5`             |
-| accentSoft            | `#2A2050`             | `#EDE7FF`             |
-| success               | `#2FBF71`             | `#1F9458`             |
-| warning               | `#F5A623`             | `#B77608`             |
-| danger                | `#E5484D`             | `#C9333A`             |
+| background            | `#111310` ink         | `#F5F5EF`             |
+| surface               | `#292D27`             | `#FFFFFF`             |
+| surfaceAlt            | `#32372F`             | `#ECECE4`             |
+| border                | `#2E332C`             | `#E2E2D9`             |
+| text                  | `#F2F3EC`             | `#111310`             |
+| textMuted             | `#ABB1A4`             | `#50564C`             |
+| accent (fill)         | `#C5F653` lime        | `#C5F653` lime        |
+| accentText / indicator| `#C5F653`             | `#4A6400` olive       |
+| textOnAccent          | `#111310`             | `#111310`             |
+| success               | `#6FD9B4`             | `#187552`             |
+| warning               | `#F4BD50`             | `#8C5B00`             |
+| danger                | `#FF8A7A`             | `#C2362B`             |
 
-Spacing scale: `spacingXS=4, spacingSM=8, spacingMD=12, spacingLG=16, spacingXL=24, spacingXXL=32`.
-Radii: `radiusSM=6, radiusMD=10, radiusLG=14, radiusXL=20`. Font sizes:
-`fontXS=11, fontSM=13, fontMD=14, fontLG=16, fontXL=20, fontXXL=28, fontHero=36`. Font
-family: system default — don't hardcode a font family; use `Qt.application.font.family`.
+Spacing scale: `spacingXS=4, spacingSM=8, spacingMD=12, spacingLG=16, spacingXL=24,
+spacingXXL=40, spacing3XL=56, spacing4XL=80`. Radii: `radiusXS=3, radiusSM=8, radiusMD=12,
+radiusXL=16`. Font sizes: `fontXS=12, fontSM=13, fontMD=14, fontLG=16, fontXL=22, fontXXL=32,
+fontHero=44, fontDisplay=60`. Fonts: Space Grotesk for headings (`Theme.headingFamily`) and
+Inter for body text (`Theme.fontFamily`), both bundled OFL fonts registered in `main.cpp`;
+never name another family. Motion: `Theme.animFast/animMedium/animSlow` (140/180/220 ms, 0
+with Reduce motion).
 
 **Consistency rule for every QML file**: never hardcode a color, a padding/margin, or a
 font size — always read from `Theme.*`. Rounded corners use `radius: Theme.radiusMD` (etc).

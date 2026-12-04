@@ -1,6 +1,11 @@
 # Gigvanta UI redesign: "Prague noticeboard"
 
 > Written when the app was called MicroWork; the brand is now Gigvanta.
+> **Superseded for colour, type and the logo** by
+> `2026-12-04-gigvanta-brand-design.md` (ink #111310, lime #C5F653, Space Grotesk and
+> Inter, the chevron mark). The purple #7955F5 / navy palette and the Bricolage
+> Grotesque / Instrument Sans fonts named below are no longer used; the layout,
+> information architecture and hairline-list structure still apply.
 
 Date: 2026-12-03. Status: approved direction, ready for implementation plan.
 

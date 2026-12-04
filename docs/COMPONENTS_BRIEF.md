@@ -22,7 +22,7 @@ only where noted. Every component:
   `property int unreadMessageCount: 0`, `property bool collapsed: false`
 * signal `navigate(string page)`  // "home", "find", "post", "applications", "saved", "messages", "profile", "settings"
 * renders a vertical column (240 wide, 72 when collapsed) with surface background and 1px right border.
-  Logo (circular purple disc with "M" glyph) + "gigvanta." wordmark at top. 8 nav items with icon glyph
+  Wordmark (lime chevron mark + "gigvanta." in Space Grotesk Bold) at top. 8 nav items with icon glyph
   (use ASCII / Unicode symbols: ⌂ ⌕ ✎ ⎘ ★ ✉ ◉ ⚙). Active item has `Theme.accentSoft` background, left 3px
   accent bar. Hover items shift background to `Qt.darker(Theme.surfaceAlt, 0.9)`. Shows notification
   badge on Messages + bell items.
@@ -41,7 +41,7 @@ only where noted. Every component:
 
 ## 4. PrimaryButton.qml  (subclass of Button Basic)
 * public: `property alias text: label.text`, `property string iconText: ""`, `property bool loading: false`
-* 40px tall default; purple background (`Theme.accent`); white text; hover → `Theme.accentHover`;
+* 40px tall default; lime background (`Theme.accent`); ink text (`Theme.textOnAccent`); hover → `Theme.accentHover`;
   pressed → `Qt.darker(Theme.accentHover, 1.1)`; disabled → background with 50% opacity.
 * `loading=true` replaces label with a BusyIndicator. Still catches clicks but doesn't re-emit (guard inside).
 * When `iconText` non-empty show that text/glyph on the left in a 20px label.
@@ -76,7 +76,8 @@ only where noted. Every component:
 
 ## 11. Avatar.qml
 * `property string name`, `property string color: Theme.accent`, `property int size: 36`.
-* Circle filled with `color`, white initials centered. Uses `fmt`-equivalent initials computation
+* Circle filled with a softened brand tone derived from `color` (older stored colours are mapped
+  onto the earth/olive avatar palette), ink or white initials, whichever contrasts more. Uses `fmt`-equivalent initials computation
   inline in QML: take first chars of up to 2 whitespace-split words.
 
 ## 12. Badge.qml
@@ -108,7 +109,7 @@ only where noted. Every component:
     - title (fontLG bold), description (fontSM textMuted, elide: ElideRight, maxLines 2)
     - skills: Row of Tag components mapped from jobData.skills
     - bottom: left = Avatar + employer name + star rating "★ 4.6"; right = payment pill
-      (purple Badge with jobData.paymentDisplay), Save bookmark IconButton (filled vs outline based on
+      (PayFigure with jobData.paymentDisplay), Save bookmark IconButton (filled vs outline based on
       jobData.savedByMe), Apply SecondaryButton.
 * Entire card is hoverable via Card.hoverable, and clicking anywhere (not on the buttons) emits `clicked`.
 
