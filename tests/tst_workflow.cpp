@@ -1895,6 +1895,25 @@ private slots:
                                        "AND reporter_id=%2").arg(target).arg(userId("worker2@demo.cz"))),
                  int(QStringLiteral("Something else: ").size()) + SafetyService::kMaxReportDetails);
     }
+
+    // The sign-in page's demo list kept the seeded name after a demo user
+    // renamed themselves, then signed in as someone else's name.
+    void demoAccountListShowsCurrentNames()
+    {
+        auto nameOf = [this](const QString& key) {
+            for (const QVariant& v : app->auth()->demoAccounts())
+                if (v.toMap().value("key").toString() == key) return v.toMap().value("name").toString();
+            return QString();
+        };
+        QCOMPARE(app->auth()->demoAccounts().size(), 4);
+        loginAs("worker2");
+        const QString before = nameOf("worker2");
+        QVERIFY(!before.isEmpty());
+        QVERIFY(app->auth()->updateProfile({ { "fullName", "Jakub Renamed" } }));
+        QCOMPARE(nameOf("worker2"), QStringLiteral("Jakub Renamed"));
+        QVERIFY(app->auth()->updateProfile({ { "fullName", before } }));
+        QCOMPARE(nameOf("worker2"), before);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

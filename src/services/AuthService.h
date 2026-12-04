@@ -34,6 +34,9 @@ public:
 
     // demoKey: "worker1" | "worker2" | "employer1" | "employer2"
     Q_INVOKABLE void loginAsDemo(const QString& demoKey);
+    // The four demo accounts as [{ key, name, role }], named as they are now
+    // (a demo user can rename themselves), for the sign-in page and the menu.
+    Q_INVOKABLE QVariantList demoAccounts() const;
 
     // The signed-in user's account + profile:
     // { fullName, email, role, bio, skills, location, phone, birthYear,

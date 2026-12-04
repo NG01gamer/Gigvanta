@@ -287,17 +287,14 @@ Rectangle {
                         spacing: 0
 
                         Repeater {
-                            model: [
-                                { key: "worker1",   label: "Eva Novak (worker)" },
-                                { key: "worker2",   label: "Jakub Horak (worker)" },
-                                { key: "employer1", label: "Prague Language School (employer)" },
-                                { key: "employer2", label: "Café Novák (employer)" }
-                            ]
+                            // Current names (a demo user may have renamed themselves);
+                            // re-read when the signed-in name changes.
+                            model: App.session.currentUserName !== undefined ? App.auth.demoAccounts() : []
 
                             delegate: MenuRow {
                                 required property var modelData
                                 rowHeight: 28
-                                text: modelData.label
+                                text: modelData.name + " (" + modelData.role + ")"
                                 textColor: Theme.textMuted
                                 fontSize: Theme.fontSM
                                 onActivated: {

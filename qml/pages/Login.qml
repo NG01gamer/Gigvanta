@@ -19,12 +19,8 @@ Item {
     // demo buttons explore offline demo data; without one it's all local.
     readonly property bool online: App.online.available
 
-    readonly property var demoAccounts: [
-        { key: "worker1",   name: "Eva Novák",              role: "worker" },
-        { key: "worker2",   name: "Jakub Horák",            role: "worker" },
-        { key: "employer1", name: "Prague Language School", role: "employer" },
-        { key: "employer2", name: "Café Novák",             role: "employer" }
-    ]
+    // Named as the accounts are now (a demo user may have renamed themselves).
+    readonly property var demoAccounts: App.auth.demoAccounts()
 
     function isValid() {
         return emailInput.text.indexOf("@") >= 0 && passwordInput.text.length >= 4 && !App.online.working;

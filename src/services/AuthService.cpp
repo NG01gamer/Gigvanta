@@ -221,6 +221,33 @@ void AuthService::loginAsDemo(const QString& demoKey)
     login(email, QStringLiteral("demo1234"));
 }
 
+QVariantList AuthService::demoAccounts() const
+{
+    struct Demo { const char* key; const char* email; const char* name; const char* role; };
+    static const Demo demos[] = {
+        { "worker1",   "worker1@demo.cz",   "Eva Novák",              "worker" },
+        { "worker2",   "worker2@demo.cz",   "Jakub Horák",            "worker" },
+        { "employer1", "employer1@demo.cz", "Prague Language School", "employer" },
+        { "employer2", "employer2@demo.cz", "Café Novák",             "employer" },
+    };
+    // Demo accounts live in the offline database; while an online account's
+    // copy is open their seeded names stand in.
+    const bool offline = Database::instance().fileName() == QLatin1String("microwork.db");
+    QVariantList out;
+    for (const Demo& d : demos) {
+        QString name = QString::fromUtf8(d.name);
+        if (offline) {
+            QSqlQuery q = Database::prepared(QStringLiteral("SELECT full_name FROM users WHERE email = :e"));
+            q.bindValue(QStringLiteral(":e"), QString::fromLatin1(d.email));
+            if (q.exec() && q.next() && !q.value(0).toString().trimmed().isEmpty()) name = q.value(0).toString();
+        }
+        out.append(QVariantMap{ { QStringLiteral("key"), QString::fromLatin1(d.key) },
+                                { QStringLiteral("name"), name },
+                                { QStringLiteral("role"), QString::fromLatin1(d.role) } });
+    }
+    return out;
+}
+
 QVariantMap AuthService::profile() const
 {
     QVariantMap out;
