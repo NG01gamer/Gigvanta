@@ -183,13 +183,21 @@ Item {
                     text: App.settings.minAgeAllowed + ""
                     validator: IntValidator { bottom: 15; top: 21 }
 
-                    onEditingFinished: {
+                    function commit() {
                         var n = parseInt(text, 10);
                         if (!isNaN(n) && n >= 15 && n <= 21) {
                             App.settings.minAgeAllowed = n;
                         } else {
                             text = App.settings.minAgeAllowed + "";
                         }
+                    }
+                    onEditingFinished: commit()
+                    // The validator holds back editingFinished for a value it
+                    // can't accept yet ("2"), so leaving the field must also
+                    // put the saved value back rather than keep showing "2".
+                    Connections {
+                        target: ageField.field
+                        function onActiveFocusChanged() { if (!ageField.field.activeFocus) ageField.commit(); }
                     }
                 }
             }
