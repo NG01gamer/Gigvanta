@@ -4,7 +4,9 @@ import QtQuick.Layouts
 import MicroWork
 
 // One community post as a row on the page: author line, body, then like and
-// comment counts as icon buttons. A hairline closes the post; no box.
+// comment counts as icon buttons (figures in Space Grotesk). A hairline
+// closes the post; no box. Posts fade and rise in, the comment thread fades
+// in under a thin rule; all timings are Theme motion tokens.
 // Bind the role values from FeedListModel.
 Item {
     id: root
@@ -35,16 +37,26 @@ Item {
     readonly property int _measure: Math.min(width, 680)
     readonly property int _indent: 44   // avatar 32 + 12 gap
 
-    implicitHeight: col.implicitHeight + Theme.spacingXL + 1
+    implicitHeight: col.implicitHeight + Theme.spacingXL + Theme.spacingLG + 1
     implicitWidth: 480
+
+    // Entrance: fade and rise.
+    opacity: 0
+    transform: Translate { id: rise; y: Theme.motionOffset }
+    Component.onCompleted: enter.start()
+    ParallelAnimation {
+        id: enter
+        NumberAnimation { target: root; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+        NumberAnimation { target: rise; property: "y"; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
+    }
 
     ColumnLayout {
         id: col
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.topMargin: Theme.spacingLG
-        spacing: Theme.spacingSM
+        anchors.topMargin: Theme.spacingXL
+        spacing: Theme.spacingMD
 
         // Author line
         RowLayout {
@@ -120,6 +132,12 @@ Item {
                     y: parent.height + 4
                     x: parent.width - width
                     padding: Theme.spacingXS
+                    enter: Transition {
+                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+                    }
+                    exit: Transition {
+                        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.animFast; easing.type: Theme.easing }
+                    }
                     background: Rectangle {
                         color: Theme.surface
                         radius: Theme.radiusMD
@@ -134,11 +152,15 @@ Item {
                                 : [{ label: "Report post", action: "report", icon: "flag" },
                                    { label: "Block " + root.authorName, action: "block", icon: "ban" }]
                             delegate: Rectangle {
+                                id: menuItem
                                 required property var modelData
+                                // Reporting is neutral; deleting and blocking are destructive.
+                                readonly property color _ink: modelData.action === "report" ? Theme.text : Theme.danger
                                 width: 220
-                                height: 34
+                                height: 36
                                 radius: Theme.radiusSM
                                 color: itemArea.containsMouse || itemArea.activeFocus ? Theme.hover : "transparent"
+                                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
                                 Row {
                                     anchors.verticalCenter: parent.verticalCenter
                                     x: Theme.spacingMD
@@ -147,7 +169,7 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                         name: modelData.icon
                                         size: 14
-                                        color: Theme.danger
+                                        color: menuItem._ink
                                     }
                                     Text {
                                         textFormat: Text.PlainText
@@ -155,7 +177,7 @@ Item {
                                         width: 220 - Theme.spacingMD * 2 - 22
                                         elide: Text.ElideRight
                                         text: modelData.label
-                                        color: Theme.danger
+                                        color: menuItem._ink
                                         font.family: Theme.fontFamily
                                         font.pixelSize: Theme.fontSM
                                     }
@@ -223,8 +245,10 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.likeCount
                     color: root.likedByMe ? Theme.accentText : Theme.textMuted
-                    font.family: Theme.fontFamily
+                    font.family: Theme.headingFamily
                     font.pixelSize: Theme.fontSM
+                    font.weight: Font.Medium
+                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
                 }
             }
 
@@ -241,8 +265,10 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.commentCount
                     color: root.showComments ? Theme.accentText : Theme.textMuted
-                    font.family: Theme.fontFamily
+                    font.family: Theme.headingFamily
                     font.pixelSize: Theme.fontSM
+                    font.weight: Font.Medium
+                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
                 }
             }
 
@@ -255,15 +281,32 @@ Item {
             }
         }
 
-        // Comments load only when opened. Indented under the post, no box.
+        // Comments load only when opened. Indented under the post, no box:
+        // a thin rule at the left joins the thread to the post.
         Loader {
+            id: commentsLoader
             Layout.fillWidth: true
             Layout.leftMargin: root._indent
             Layout.maximumWidth: 680
+            Layout.topMargin: Theme.spacingXS
             active: root.showComments
             visible: active
+            opacity: 0
+            onLoaded: { opacity = 0; commentsIn.start(); }
+            NumberAnimation {
+                id: commentsIn
+                target: commentsLoader; property: "opacity"; to: 1
+                duration: Theme.animMedium; easing.type: Theme.easing
+            }
+            Rectangle {
+                x: -root._indent + 15   // under the author's avatar
+                width: 2
+                height: commentsLoader.height
+                radius: 1
+                color: Theme.border
+            }
             sourceComponent: ColumnLayout {
-                spacing: Theme.spacingMD
+                spacing: Theme.spacingLG
 
                 CommentsListModel { id: comments; postId: root.postId }
 

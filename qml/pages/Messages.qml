@@ -3,8 +3,11 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-// Messages: a conversation list on the page background (rows divided by
-// hairlines, the open one marked by a 2px accent bar) and the open thread.
+// Messages: an inbox on the page background (hairline rows; the open one
+// tinted accentSoft with a short indicator bar) and the open thread: the
+// other person in Space Grotesk, bubbles (own accentSoft, theirs surfaceAlt,
+// the corner nearest the sender squared off) and a composer on the page
+// background under a hairline. Bubbles fade and rise in via Theme tokens.
 Item {
     id: root
 
@@ -23,6 +26,16 @@ Item {
     readonly property string activeOtherName: activeConv ? activeConv.otherUserName : ""
     readonly property color activeOtherColor: activeConv && activeConv.otherUserAvatarColor
                                               ? activeConv.otherUserAvatarColor : Theme.accent
+
+    // Narrow windows (1024 wide with the sidebar open) get tighter margins
+    // so the thread keeps room for its actions.
+    readonly property bool _roomy: width >= 1000
+    readonly property int _threadMargin: _roomy ? Theme.spacingXXL : Theme.spacingXL
+    readonly property bool _compactActions: width < 900
+
+    function reportOther() {
+        if (root.activeConv) reportDialog.openFor("user", root.activeConv.otherUserId, root.activeOtherName);
+    }
 
     // The conversations model is shared: start each visit unfiltered. The
     // open conversation is listed even before its first message.
@@ -43,23 +56,56 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        // Left pane: conversations list
+        // Left pane: the inbox
         Item {
             // 320 as the design doc says; only very narrow pages give some
             // of it up so the thread keeps its actions.
-            Layout.preferredWidth: root.width < 720 ? 260 : 320
+            Layout.preferredWidth: root.width < 720 ? 260 : root.width < 900 ? 288 : 320
             Layout.fillHeight: true
 
             ColumnLayout {
                 anchors.fill: parent
                 spacing: 0
 
+                // Pane heading: Space Grotesk, the count after it in faint.
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Theme.spacingXL
+                    Layout.rightMargin: Theme.spacingXL
+                    Layout.topMargin: Theme.spacingXL
+                    spacing: Theme.spacingSM
+                    Text {
+                        textFormat: Text.PlainText
+                        text: "Inbox"
+                        color: Theme.text
+                        font.family: Theme.headingFamily
+                        font.pixelSize: Theme.fontXL
+                        font.weight: Font.Bold
+                        font.letterSpacing: Theme.tracking(Theme.fontXL)
+                        Layout.alignment: Qt.AlignBaseline
+                        Accessible.role: Accessible.Heading
+                    }
+                    Text {
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignBaseline
+                        visible: App.conversations.count > 0
+                        text: App.conversations.count
+                        color: Theme.textFaint
+                        font.family: Theme.headingFamily
+                        font.pixelSize: Theme.fontMD
+                        font.weight: Font.Medium
+                    }
+                }
+
                 SearchField {
                     id: convSearch
                     objectName: "conversationSearch"
                     Layout.fillWidth: true
-                    Layout.margins: Theme.spacingLG
-                    Layout.bottomMargin: Theme.spacingMD
+                    Layout.leftMargin: Theme.spacingXL
+                    Layout.rightMargin: Theme.spacingXL
+                    Layout.topMargin: Theme.spacingLG
+                    Layout.bottomMargin: Theme.spacingLG
                     implicitWidth: 0
                     placeholder: "Search conversations"
                     onTextChanged: App.conversations.searchTerm = text
@@ -70,7 +116,7 @@ Item {
                 Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
-                    Layout.margins: Theme.spacingLG
+                    Layout.margins: Theme.spacingXL
                     visible: App.conversations.count === 0
                     text: convSearch.text.trim().length > 0
                           ? "No conversations match “" + convSearch.text.trim() + "”."
@@ -86,6 +132,7 @@ Item {
                     id: convList
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    Layout.topMargin: Theme.spacingXS
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     model: App.conversations
@@ -101,27 +148,33 @@ Item {
                         height: implicitHeight
                         clickable: true
                         selected: current
-                        tintOutset: 0
-                        topPadding: 16
-                        bottomPadding: 15
-                        leftPadding: Theme.spacingLG
-                        rightPadding: Theme.spacingLG
+                        // The tint sits inside the pane, rounded, clear of its edges.
+                        tintOutset: -Theme.spacingSM
+                        showDivider: false
+                        topPadding: Theme.spacingLG
+                        bottomPadding: Theme.spacingLG
+                        leftPadding: Theme.spacingXL
+                        rightPadding: Theme.spacingXL
                         rowSpacing: Theme.spacingMD
                         accessibleName: model.otherUserName + (unread ? ", " + model.unreadCount + " unread" : "")
                         // One call into the page: opening and marking read reset
                         // the list, which destroys this row mid-handler.
                         onClicked: root.openConversation(model.id)
 
-                        // Current conversation: 2px accent bar at the left edge.
+                        // Open conversation: a short indicator bar inside the tint.
                         Rectangle {
                             parent: convRow
+                            x: Theme.spacingSM + 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 3
+                            height: 22
+                            radius: 1.5
                             visible: convRow.current
-                            width: 2
-                            height: parent.height
-                            color: Theme.accent
+                            color: Theme.indicator
                         }
 
                         Avatar {
+                            Layout.alignment: Qt.AlignTop
                             name: model.otherUserName
                             color: model.otherUserAvatarColor || Theme.accent
                             size: 36
@@ -142,7 +195,7 @@ Item {
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Theme.fontMD
                                     font.weight: convRow.unread ? Font.Bold : Font.DemiBold
-                                    color: convRow.current ? Theme.accentText : Theme.text
+                                    color: Theme.text
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
@@ -152,7 +205,7 @@ Item {
                                     text: model.lastMessageDisplay || ""
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Theme.fontXS
-                                    color: Theme.textFaint
+                                    color: convRow.unread ? Theme.accentText : Theme.textFaint
                                     horizontalAlignment: Text.AlignRight
                                 }
                             }
@@ -174,6 +227,7 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
+                                Layout.topMargin: 2
                                 spacing: Theme.spacingSM
 
                                 Text {
@@ -187,11 +241,11 @@ Item {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
                                 }
-                                // Unread: a plain dot; the number lives in the sidebar.
+                                // Unread: an indicator dot; the number lives in the sidebar.
                                 Rectangle {
                                     visible: convRow.unread
                                     width: 8; height: 8; radius: 4
-                                    color: Theme.dangerFill
+                                    color: Theme.indicator
                                 }
                             }
                         }
@@ -223,12 +277,12 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.leftMargin: Theme.spacingXXL
-                anchors.rightMargin: Theme.spacingXXL
-                anchors.topMargin: Theme.spacingXL
+                anchors.leftMargin: root._threadMargin
+                anchors.rightMargin: root._threadMargin
+                anchors.topMargin: Theme.spacing3XL
                 visible: root.activeConvId === 0
                 title: "No conversation open"
-                body: "Pick a conversation from the list to read and reply."
+                body: "Pick a conversation from the inbox to read and reply."
                 icon: "message-square"
             }
 
@@ -240,16 +294,16 @@ Item {
                 // Header
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.leftMargin: Theme.spacingXL
-                    Layout.rightMargin: Theme.spacingXL
-                    Layout.topMargin: Theme.spacingMD
-                    Layout.bottomMargin: Theme.spacingMD
-                    spacing: Theme.spacingMD
+                    Layout.leftMargin: root._threadMargin
+                    Layout.rightMargin: root._threadMargin - Theme.spacingSM
+                    Layout.topMargin: Theme.spacingXL
+                    Layout.bottomMargin: Theme.spacingLG
+                    spacing: Theme.spacingLG
 
                     Avatar {
                         name: root.activeOtherName
                         color: root.activeOtherColor
-                        size: 36
+                        size: 44
                         LinkArea {
                             anchors.fill: parent
                             focusRadius: width / 2
@@ -261,7 +315,7 @@ Item {
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        spacing: 0
+                        spacing: 2
                         Text {
                             textFormat: Text.PlainText
                             Layout.fillWidth: true
@@ -270,7 +324,7 @@ Item {
                             text: root.activeOtherName
                             font.family: Theme.headingFamily
                             font.pixelSize: Theme.fontXL
-                            font.weight: Font.DemiBold
+                            font.weight: Font.Bold
                             font.letterSpacing: Theme.tracking(Theme.fontXL)
                             font.underline: otherNameArea.containsMouse
                             color: Theme.text
@@ -308,16 +362,35 @@ Item {
                         }
                     }
 
+                    // Labelled actions when there is room; icons alone on a
+                    // narrow thread so the name keeps its width.
                     TextButton {
+                        visible: !root._compactActions
                         text: "Report"
                         icon: "flag"
-                        danger: true
-                        onClicked: reportDialog.openFor("user", root.activeConv.otherUserId, root.activeOtherName)
+                        muted: true
+                        onClicked: root.reportOther()
                     }
                     TextButton {
+                        visible: !root._compactActions
                         text: "Block"
                         icon: "ban"
                         danger: true
+                        onClicked: blockDialog.open()
+                    }
+                    IconButton {
+                        visible: root._compactActions
+                        icon: "flag"
+                        diameter: 36
+                        accessibleName: "Report " + root.activeOtherName
+                        onClicked: root.reportOther()
+                    }
+                    IconButton {
+                        visible: root._compactActions
+                        icon: "ban"
+                        diameter: 36
+                        glyphColor: Theme.danger
+                        accessibleName: "Block " + root.activeOtherName
                         onClicked: blockDialog.open()
                     }
                 }
@@ -328,21 +401,32 @@ Item {
                     id: msgView
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.leftMargin: Theme.spacingXL
-                    Layout.rightMargin: Theme.spacingXL
+                    Layout.leftMargin: root._threadMargin
+                    Layout.rightMargin: root._threadMargin
                     clip: true
-                    spacing: Theme.spacingMD
+                    spacing: Theme.spacingLG
                     model: messagesModel
                     verticalLayoutDirection: ListView.TopToBottom
                     boundsBehavior: Flickable.StopAtBounds
-                    header: Item { width: 1; height: Theme.spacingLG }
-                    footer: Item { width: 1; height: Theme.spacingLG }
+                    header: Item { width: 1; height: Theme.spacingXL }
+                    footer: Item { width: 1; height: Theme.spacingXL }
 
                     delegate: Item {
+                        id: msgItem
                         width: ListView.view.width
-                        height: bubble.height + stamp.implicitHeight + 4
+                        height: bubble.height + stamp.implicitHeight + 6
 
                         readonly property real maxBubble: Math.min(560, width * 0.72)
+
+                        // Entrance: fade and rise (nothing moves under reduce motion).
+                        opacity: 0
+                        transform: Translate { id: msgRise; y: Theme.motionOffset }
+                        Component.onCompleted: msgEnter.start()
+                        ParallelAnimation {
+                            id: msgEnter
+                            NumberAnimation { target: msgItem; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+                            NumberAnimation { target: msgRise; property: "y"; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
+                        }
 
                         TextMetrics {
                             id: bodyMetrics
@@ -354,20 +438,33 @@ Item {
                             id: bubble
                             anchors.right: model.mine ? parent.right : undefined
                             anchors.left: model.mine ? undefined : parent.left
-                            width: Math.min(Math.ceil(bodyMetrics.advanceWidth) + Theme.spacingMD * 2 + 2,
+                            width: Math.min(Math.ceil(bodyMetrics.advanceWidth) + Theme.spacingLG * 2 + 2,
                                             parent.maxBubble)
-                            height: bubbleText.implicitHeight + Theme.spacingSM * 2 + 2
+                            height: bubbleText.implicitHeight + Theme.spacingMD * 2
                             radius: Theme.radiusMD
                             color: model.mine ? Theme.accentSoft : Theme.surfaceAlt
+
+                            // The corner nearest the sender is squared off (a
+                            // per-corner radius needs Qt 6.7, so a small square
+                            // covers that corner instead).
+                            Rectangle {
+                                width: Theme.radiusMD
+                                height: Theme.radiusMD
+                                anchors.bottom: parent.bottom
+                                anchors.right: model.mine ? parent.right : undefined
+                                anchors.left: model.mine ? undefined : parent.left
+                                radius: Theme.radiusXS
+                                color: parent.color
+                            }
 
                             Text {
                                 textFormat: Text.PlainText
                                 id: bubbleText
                                 anchors.fill: parent
-                                anchors.leftMargin: Theme.spacingMD
-                                anchors.rightMargin: Theme.spacingMD
-                                anchors.topMargin: Theme.spacingSM + 1
-                                anchors.bottomMargin: Theme.spacingSM + 1
+                                anchors.leftMargin: Theme.spacingLG
+                                anchors.rightMargin: Theme.spacingLG
+                                anchors.topMargin: Theme.spacingMD
+                                anchors.bottomMargin: Theme.spacingMD
                                 text: model.body
                                 wrapMode: Text.Wrap
                                 color: Theme.text
@@ -380,7 +477,7 @@ Item {
                             textFormat: Text.PlainText
                             id: stamp
                             anchors.top: bubble.bottom
-                            anchors.topMargin: 4
+                            anchors.topMargin: 6
                             anchors.right: model.mine ? parent.right : undefined
                             anchors.left: model.mine ? undefined : parent.left
                             text: model.createdAtDisplay || ""
@@ -393,11 +490,10 @@ Item {
                     onCountChanged: positionViewAtEnd()
                 }
 
-                // Composer: the one surface on this page.
-                Rectangle {
+                // Composer: on the page background, under a hairline.
+                Item {
                     Layout.fillWidth: true
-                    implicitHeight: composerRow.implicitHeight + Theme.spacingMD * 2
-                    color: Theme.surface
+                    implicitHeight: composerRow.implicitHeight + Theme.spacingLG * 2
 
                     Divider {
                         anchors.left: parent.left
@@ -410,16 +506,16 @@ Item {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        anchors.leftMargin: Theme.spacingXL
-                        anchors.rightMargin: Theme.spacingXL
-                        spacing: Theme.spacingSM
+                        anchors.leftMargin: root._threadMargin
+                        anchors.rightMargin: root._threadMargin
+                        spacing: Theme.spacingMD
 
                         MwTextField {
                             id: input
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             implicitWidth: 0
-                            fill: Theme.background
+                            fill: Theme.surface
                             placeholder: "Write a message"
                             onAccepted: sendBtn._activate()
                             // Same limit as MessagingService::kMaxMessageLength.
@@ -430,7 +526,9 @@ Item {
 
                         PrimaryButton {
                             id: sendBtn
+                            Layout.alignment: Qt.AlignTop
                             text: "Send"
+                            icon: "arrow-right"
                             enabled: input._length > 0 && input._length <= 4000
                             onClicked: {
                                 if (root.activeConvId === 0) return;

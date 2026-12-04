@@ -67,7 +67,6 @@ Item {
         default: return "bell";
         }
     }
-
     ColumnLayout {
         id: page
         anchors.top: parent.top
@@ -76,28 +75,41 @@ Item {
         width: Math.min(root.width - Theme.gutter(root.width) * 2, 880)
         spacing: 0
 
-        // Intro line: unread count and the bulk action.
+        // Intro: the unread figure as a statement, and the bulk action.
         RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: Theme.spacingXL
-            Layout.bottomMargin: Theme.spacingSM
-            Layout.minimumHeight: Theme.controlHeightCompact
+            Layout.topMargin: Theme.spacingXXL
+            Layout.bottomMargin: Theme.spacingXL
             spacing: Theme.spacingMD
             visible: App.notificationsModel.count > 0
 
             Text {
                 textFormat: Text.PlainText
+                Layout.alignment: Qt.AlignBaseline
+                text: root.unread === 0 ? "All caught up." : root.unread + " unread"
+                color: Theme.text
+                font.family: Theme.headingFamily
+                font.pixelSize: Theme.fontXXL
+                font.weight: Font.Bold
+                font.letterSpacing: Theme.tracking(Theme.fontXXL)
+                Accessible.role: Accessible.Heading
+            }
+            Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
+                Layout.alignment: Qt.AlignBaseline
                 text: root.unread === 0
-                      ? "Nothing unread."
-                      : root.unread + " unread of " + App.notificationsModel.count
-                color: Theme.textMuted
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontMD
+                      ? App.notificationsModel.count + (App.notificationsModel.count === 1 ? " notification" : " notifications")
+                      : "of " + App.notificationsModel.count
+                color: Theme.textFaint
+                font.family: Theme.headingFamily
+                font.pixelSize: Theme.fontLG
+                font.weight: Font.Medium
                 elide: Text.ElideRight
             }
 
             TextButton {
+                Layout.alignment: Qt.AlignVCenter
                 visible: root.unread > 0
                 text: "Mark all read"
                 icon: "check"
@@ -133,36 +145,50 @@ Item {
                 height: implicitHeight
                 clickable: true
                 tintOutset: 0
-                topPadding: Theme.spacingLG
-                bottomPadding: Theme.spacingLG
+                // The forward chevron slides in on hover where the row leads
+                // somewhere; the padding stays so times line up.
+                showChevron: row.linked
+                topPadding: Theme.spacingXL - 4
+                bottomPadding: Theme.spacingXL - 4
                 leftPadding: Theme.spacingXL
-                rightPadding: Theme.spacingSM
-                rowSpacing: Theme.spacingMD
+                rightPadding: Theme.spacingXL + Theme.spacingSM
+                rowSpacing: Theme.spacingLG
                 accessibleName: (row.read ? "" : "Unread: ") + row.title
                 onClicked: root.open(row.notificationId, row.kind, row.linkId)
 
-                // Unread: 6px accent dot in the left margin.
+                // Unread: an indicator dot in the left margin.
                 Rectangle {
                     parent: row
                     visible: !row.read
-                    x: Theme.spacingSM
-                    y: Theme.spacingLG + 7
+                    x: Theme.spacingSM - 1
+                    y: row.topPadding + 18 - 3
                     width: 6; height: 6; radius: 3
-                    color: Theme.accent
+                    color: Theme.indicator
                 }
 
-                Icon {
+                // Kind icon in a small square: outlined when read, a soft
+                // accent tint while unread.
+                Rectangle {
                     Layout.alignment: Qt.AlignTop
-                    Layout.topMargin: 2
-                    name: root.iconFor(row.kind)
-                    size: 16
-                    color: row.read ? Theme.textFaint : Theme.textMuted
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 36
+                    radius: Theme.radiusSM
+                    color: row.read ? "transparent" : Theme.accentSoft
+                    border.width: row.read ? 1 : 0
+                    border.color: Theme.border
+                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+                    Icon {
+                        anchors.centerIn: parent
+                        name: root.iconFor(row.kind)
+                        size: 16
+                        color: row.read ? Theme.textFaint : Theme.accentText
+                    }
                 }
 
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    spacing: 2
+                    spacing: 4
 
                     Text {
                         textFormat: Text.PlainText
@@ -170,8 +196,9 @@ Item {
                         text: row.title
                         color: Theme.text
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontMD
-                        font.weight: row.read ? Font.Normal : Font.DemiBold
+                        font.pixelSize: Theme.fontLG
+                        font.weight: row.read ? Font.Medium : Font.DemiBold
+                        font.letterSpacing: Theme.tracking(Theme.fontLG)
                         elide: Text.ElideRight
                     }
 
@@ -182,7 +209,7 @@ Item {
                         text: row.body
                         color: Theme.textMuted
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSM
+                        font.pixelSize: Theme.fontMD
                         lineHeight: Theme.lineHeightBody
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
@@ -193,33 +220,20 @@ Item {
                 Text {
                     textFormat: Text.PlainText
                     Layout.alignment: Qt.AlignTop
-                    Layout.topMargin: 1
+                    Layout.topMargin: 3
                     text: row.createdAtDisplay
-                    color: Theme.textFaint
+                    color: row.read ? Theme.textFaint : Theme.accentText
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontXS
+                    font.weight: Font.Medium
                     horizontalAlignment: Text.AlignRight
-                }
-
-                // Keeps its space when there is nowhere to go so times line up.
-                Item {
-                    Layout.alignment: Qt.AlignTop
-                    Layout.preferredWidth: 16
-                    Layout.preferredHeight: 18
-                    Icon {
-                        anchors.centerIn: parent
-                        visible: row.linked
-                        name: "chevron-right"
-                        size: 16
-                        color: Theme.textFaint
-                    }
                 }
             }
         }
 
         EmptyState {
             Layout.fillWidth: true
-            Layout.topMargin: Theme.spacingXL
+            Layout.topMargin: Theme.spacingXXL
             visible: App.notificationsModel.count === 0
             icon: "bell"
             title: "No notifications yet"

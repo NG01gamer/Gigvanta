@@ -75,33 +75,38 @@ MwDialog {
             checked: dialog.reasonIndex === index
             onClicked: dialog.reasonIndex = index
             text: modelData
-            padding: 2
-            topPadding: 6
-            bottomPadding: 6
+            leftPadding: Theme.spacingMD
+            rightPadding: Theme.spacingMD
+            topPadding: 9
+            bottomPadding: 9
             hoverEnabled: true
+            // The chosen reason is tinted accentSoft, like a selected row.
             background: Rectangle {
                 radius: Theme.radiusSM
-                color: option.hovered ? Theme.hover : "transparent"
+                color: option.checked ? Theme.accentSoft : option.hovered ? Theme.hover : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
             }
 
             indicator: Rectangle {
                 x: option.leftPadding
                 y: (option.height - height) / 2
-                width: 16; height: 16; radius: 8
+                width: 18; height: 18; radius: 9
                 color: "transparent"
                 border.width: option.checked ? 2 : 1
                 border.color: option.checked ? Theme.indicator : Theme.borderStrong
+                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
                 Rectangle {
                     anchors.centerIn: parent
-                    width: 6; height: 6; radius: 3
+                    width: 8; height: 8; radius: 4
                     color: Theme.indicator
-                    visible: option.checked
+                    scale: option.checked ? 1 : 0
+                    Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
                 }
             }
             FocusRing { target: option; show: option.visualFocus; radius: Theme.radiusSM + 4 }
             contentItem: Text {
                 textFormat: Text.PlainText
-                leftPadding: option.indicator.width + Theme.spacingSM
+                leftPadding: option.indicator.width + Theme.spacingMD
                 text: option.text
                 color: Theme.text
                 font.family: Theme.fontFamily

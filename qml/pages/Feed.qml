@@ -39,12 +39,12 @@ Item {
                 Layout.alignment: Qt.AlignTop
                 spacing: 0
 
-                Item { Layout.preferredHeight: Theme.spacingXL }
+                Item { Layout.preferredHeight: Theme.spacingXXL }
 
                 // Composer: the only box on this page.
                 Card {
                     Layout.fillWidth: true
-                    padding: Theme.spacingLG
+                    padding: Theme.spacingXL
 
                     ColumnLayout {
                         width: parent.width
@@ -55,6 +55,7 @@ Item {
                             spacing: Theme.spacingMD
                             Avatar {
                                 Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 4
                                 name: App.session.currentUserName
                                 color: App.session.currentUserAvatarColor || Theme.accent
                                 size: 32
@@ -83,6 +84,7 @@ Item {
                             }
                             PrimaryButton {
                                 text: "Post"
+                                icon: "arrow-right"
                                 enabled: composer.text.trim().length > 0 && composer.text.length <= 1000
                                 onClicked: if (App.posts.createPost(composer.text) > 0) composer.text = ""
                             }
@@ -90,9 +92,11 @@ Item {
                     }
                 }
 
+                // The page's one chevron section marker.
                 SectionHeader {
-                    Layout.topMargin: Theme.spacingXXL
+                    Layout.topMargin: Theme.spacing3XL
                     title: "Latest posts"
+                    marker: true
                     count: App.feed.count > 0 ? String(App.feed.count) : ""
                 }
 
@@ -150,12 +154,12 @@ Item {
                 Layout.preferredWidth: root.asideWidth
                 Layout.maximumWidth: root.asideWidth
                 Layout.alignment: Qt.AlignTop
-                Layout.topMargin: Theme.spacingXL
-                spacing: Theme.spacingMD
+                Layout.topMargin: Theme.spacingXXL
+                spacing: Theme.spacingLG
 
                 SectionHeader {
-                    title: "About Community"
-                    titleSize: Theme.fontLG
+                    title: "House rules"
+                    titleSize: Theme.fontLG + 2
                 }
 
                 Repeater {
@@ -169,16 +173,17 @@ Item {
                         required property string modelData
                         required property int index
                         Layout.fillWidth: true
-                        spacing: Theme.spacingSM
+                        spacing: Theme.spacingMD
                         Text {
                             textFormat: Text.PlainText
                             Layout.alignment: Qt.AlignTop
-                            Layout.preferredWidth: 16
-                            text: (index + 1)
+                            Layout.preferredWidth: 22
+                            text: "0" + (index + 1)
                             color: Theme.textFaint
                             font.family: Theme.headingFamily
                             font.pixelSize: Theme.fontSM
-                            font.weight: Font.DemiBold
+                            font.weight: Font.Bold
+                            lineHeight: Theme.lineHeightBody
                         }
                         Text {
                             textFormat: Text.PlainText
