@@ -17,6 +17,11 @@ Item {
 
     signal editingFinished()
 
+    function _moveFocus(forward) {
+        const next = area.nextItemInFocusChain(forward);
+        if (next && next !== area) next.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason);
+    }
+
     implicitHeight: col.implicitHeight
     implicitWidth: 320
 
@@ -79,6 +84,11 @@ Item {
                     rightPadding: Theme.spacingMD - Theme.spacingSM
                     background: Item {}
                     onEditingFinished: root.editingFinished()
+                    // Tab moves on to the next control, as in every other
+                    // field, instead of typing a tab character (which would
+                    // trap keyboard users in the box and end up in the text).
+                    Keys.onTabPressed: function(event) { root._moveFocus(true); event.accepted = true; }
+                    Keys.onBacktabPressed: function(event) { root._moveFocus(false); event.accepted = true; }
                 }
             }
         }
