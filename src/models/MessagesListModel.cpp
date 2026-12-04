@@ -30,6 +30,10 @@ MessagesListModel::MessagesListModel(Session* session,
         connect(m_svc, &MessagingService::messagesChanged,
                 this, &MessagesListModel::refresh);
     }
+    // A sync pulls in the other person's messages without messagesChanged
+    // (that would schedule another sync); the open thread must show them.
+    if (auto* app = AppContext::instance())
+        connect(app, &AppContext::dataRefreshed, this, &MessagesListModel::refresh);
 }
 
 QHash<int, QByteArray> MessagesListModel::roleNames() const

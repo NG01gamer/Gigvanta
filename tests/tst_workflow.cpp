@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QSignalSpy>
 #include <QSettings>
+#include <QSqlError>
 #include <QSqlQuery>
 #include <limits>
 #include <QStandardPaths>
@@ -14,6 +15,7 @@
 
 #include "core/AppContext.h"
 #include "models/ApplicationsListModel.h"
+#include "models/MessagesListModel.h"
 #include "models/ReviewsListModel.h"
 #include "database/Database.h"
 #include "database/Migrations.h"
@@ -1464,6 +1466,27 @@ private slots:
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM applications WHERE id=%1").arg(appId)), 0);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND kind='job_removed' "
                                        "AND body LIKE '%Job to delete%'").arg(worker)), 1);
+    }
+
+    // The open chat pane never showed messages that arrived by sync: its
+    // model only listened to local sends.
+    void openThreadFollowsSyncedMessages()
+    {
+        loginAs("worker1");
+        const int conv = app->messaging()->openConversation(userId("employer2@demo.cz"), 0);
+        QVERIFY(conv > 0);
+        MessagesListModel pane;
+        pane.setConversationId(conv);
+        pane.refresh();
+        const int before = pane.rowCount();
+        // What a sync pull does: a row written underneath, then a refresh.
+        QVERIFY(Database::exec(QStringLiteral(
+            "INSERT INTO messages(conversation_id, sender_id, body, read, created_at) "
+            "VALUES(%1, %2, 'Arrived by sync', 0, %3)").arg(conv).arg(userId("employer2@demo.cz")).arg(Database::now()))
+                    .lastError().type() == QSqlError::NoError);
+        QCOMPARE(pane.rowCount(), before);
+        app->refreshAll();
+        QCOMPARE(pane.rowCount(), before + 1);
     }
 };
 
