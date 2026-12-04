@@ -322,12 +322,18 @@ Item {
                     root.modelTick
                     return App.allJobs.count === 0
                 }
-                icon: "search"
-                title: "No jobs match these filters"
-                body: "Remove a filter or search for a shorter word."
-                actionText: "Reset filters"
+                objectName: "findEmptyState"
+                // A category hidden in Settings (chosen before it was hidden)
+                // is why the list is empty, not the filters.
+                readonly property bool hiddenCategory: App.allJobs.category !== ""
+                    && App.settings.prohibitedCategories.indexOf(App.allJobs.category) >= 0
+                icon: hiddenCategory ? "settings" : "search"
+                title: hiddenCategory ? "You've hidden " + App.allJobs.category : "No jobs match these filters"
+                body: hiddenCategory ? "Jobs in this category are hidden in Settings > Hidden categories."
+                                     : "Remove a filter or search for a shorter word."
+                actionText: hiddenCategory ? "Open Settings" : "Reset filters"
                 actionStyle: "text"
-                onActionClicked: filterPanel.clearAll()
+                onActionClicked: hiddenCategory ? root.navigate("settings") : filterPanel.clearAll()
             }
             Item {
                 Layout.fillHeight: true

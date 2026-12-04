@@ -174,6 +174,8 @@ Item {
                 required property var model
                 label: model.name !== undefined ? model.name : ""
                 value: label
+                // Categories hidden in Settings have no jobs to filter by.
+                visible: App.settings.prohibitedCategories.indexOf(label) < 0
             }
         }
 

@@ -22,6 +22,8 @@
 #include "database/Database.h"
 #include "services/ApplicationsService.h"
 #include "services/PostsService.h"
+#include "core/Settings.h"
+#include "models/JobsListModel.h"
 
 #include <QPointer>
 #include <QQuickItem>
@@ -147,6 +149,25 @@ void runSmokeTest(QObject* root)
             if (!card->property("_applied").toBool()) smokeFail("Find work: the card still offers Apply after applying");
         }
         if (!seen) smokeFail("Find work: the applied job's card is gone");
+    });
+
+    // Regression: a category hidden in Settings was still offered, and
+    // choosing it blamed "these filters" for the empty list.
+    auto savedHidden = std::make_shared<QStringList>();
+    steps->push_back([root, savedHidden] {
+        auto* app = mw::AppContext::instance();
+        *savedHidden = app->settings()->prohibitedCategories();
+        app->settings()->setProhibitedCategories({ QStringLiteral("Programming") });
+        app->allJobs()->setProperty("category", QStringLiteral("Programming"));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("find")));
+    });
+    steps->push_back([root, savedHidden] {
+        QObject* empty = smokeFind(root, "findEmptyState");
+        if (!empty || !empty->property("title").toString().contains(QLatin1String("hidden")))
+            smokeFail("Find work: a hidden category's empty list doesn't say it is hidden");
+        auto* app = mw::AppContext::instance();
+        app->allJobs()->setProperty("category", QString());
+        app->settings()->setProhibitedCategories(*savedHidden);
     });
 
     // Regression: keyboard focus moving below the fold didn't scroll the page,

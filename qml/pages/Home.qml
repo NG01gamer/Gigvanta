@@ -643,6 +643,8 @@ Item {
                                 required property string name
                                 required property int index
                                 readonly property int jobs: root.categoryCounts[name] || 0
+                                // A category hidden in Settings has no jobs to show here.
+                                visible: App.settings.prohibitedCategories.indexOf(name) < 0
                                 Layout.fillWidth: true
                                 implicitHeight: 32
                                 activeFocusOnTab: true
@@ -688,6 +690,16 @@ Item {
                                 }
                             }
                         }
+                    }
+                    TextButton {
+                        visible: root.isWorker && App.settings.prohibitedCategories.length > 0
+                        Layout.topMargin: Theme.spacingSM
+                        text: App.settings.prohibitedCategories.length
+                              + (App.settings.prohibitedCategories.length === 1 ? " category" : " categories")
+                              + " hidden in Settings"
+                        fontSize: Theme.fontSM
+                        muted: true
+                        onClicked: root.navigate("settings")
                     }
                     EmptyState {
                         Layout.fillWidth: true
