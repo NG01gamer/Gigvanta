@@ -45,6 +45,10 @@ public:
     // True while the worker has a live application for the job (anything but
     // withdrawn: a withdrawn application can be sent again with apply()).
     Q_INVOKABLE bool hasApplied(int jobId) const;
+    // Status of the signed-in worker's application to this job ("pending",
+    // "accepted", "in_progress", "completed" or "rejected"; withdrawn ones
+    // don't count), or "" when there is none.
+    Q_INVOKABLE QString myApplicationStatus(int jobId) const;
 
     // Spec §9 workflow (same rules as the server's applications_guard):
     //   employer: pending -> accepted | rejected, accepted -> in_progress |

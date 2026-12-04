@@ -1537,6 +1537,31 @@ private slots:
         QCOMPARE(pane.rowCount(), before + 1);
     }
 
+    // After an application was accepted the job page still said "Already
+    // applied", and the notification had the new-application icon, as it
+    // was stored with the kind "application" (online uses
+    // "application_status").
+    void acceptedApplicationShowsItsStatus()
+    {
+        loginAs("employer1");
+        const int jobId = postJob("Status shown on the job page");
+        loginAs("worker1");
+        QVERIFY(app->applications()->apply(jobId, "Hello"));
+        QCOMPARE(app->applications()->myApplicationStatus(jobId), QStringLiteral("pending"));
+        const int appId = scalar(QStringLiteral("SELECT id FROM applications WHERE job_id = %1").arg(jobId));
+        loginAs("employer1");
+        app->applications()->acceptApplication(appId);
+        loginAs("worker1");
+        QCOMPARE(app->applications()->myApplicationStatus(jobId), QStringLiteral("accepted"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id = %1 "
+                                       "AND kind = 'application_status' AND link_id = %2")
+                            .arg(userId("worker1@demo.cz")).arg(jobId)), 1);
+        app->applications()->withdraw(appId);
+        QCOMPARE(app->applications()->myApplicationStatus(jobId), QString());
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE kind = 'application_withdrawn' "
+                                       "AND link_id = %1").arg(jobId)), 1);
+    }
+
     // A message the server refused vanished with its text; it is now kept
     // for its conversation's message box, per account, and handed over once.
     void refusedMessageTextIsKeptForTheMessageBox()

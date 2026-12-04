@@ -150,8 +150,21 @@ Item {
 
                 PrimaryButton {
                     Layout.fillWidth: root._wide
-                    readonly property bool applied: { root.job; return App.applications.hasApplied(root.job.id ? root.job.id : 0); }
-                    text: applied ? "Already applied" : root.isOpen ? "Apply" : "Not taking applications"
+                    objectName: "applyButton"
+                    // Where the worker's application stands, not just that
+                    // there is one (an accepted one said "Already applied").
+                    readonly property string status: { root.job; return App.applications.myApplicationStatus(root.job.id ? root.job.id : 0); }
+                    readonly property bool applied: status !== ""
+                    text: {
+                        switch (status) {
+                        case "pending": return "Already applied";
+                        case "accepted": return "Application accepted";
+                        case "in_progress": return "Job in progress";
+                        case "completed": return "Job completed";
+                        case "rejected": return "Application not accepted";
+                        }
+                        return root.isOpen ? "Apply" : "Not taking applications";
+                    }
                     enabled: visible && !applied && root.isOpen
                     visible: root._canApply
                     onClicked: applyDialog.openFor(root.job.id, root.job.title)

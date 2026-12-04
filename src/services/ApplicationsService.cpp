@@ -320,24 +320,26 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to, dou
         return false;
     }
 
+    // Same kinds as the online server's notifications, so a status change
+    // shows its own icon in the list (it had the new-application one).
     if (to == QLatin1String("withdrawn")) {
-        pushTo(row.employerId, QStringLiteral("application"), QStringLiteral("Application withdrawn"),
+        pushTo(row.employerId, QStringLiteral("application_withdrawn"), QStringLiteral("Application withdrawn"),
                SafetyService::displayNameFor(row.workerId)
                    + QStringLiteral(" withdrew their application to ") + row.jobTitle,
                row.jobId);
     } else if (to == QLatin1String("accepted")) {
-        pushTo(row.workerId, QStringLiteral("application"), QStringLiteral("Accepted"),
+        pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Accepted"),
                QStringLiteral("Your application to ") + row.jobTitle + QStringLiteral(" was accepted."),
                row.jobId);
     } else if (to == QLatin1String("rejected")) {
-        pushTo(row.workerId, QStringLiteral("application"), QStringLiteral("Rejected"),
+        pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Rejected"),
                QStringLiteral("Your application to ") + row.jobTitle + QStringLiteral(" was not accepted."),
                row.jobId);
     } else if (to == QLatin1String("in_progress")) {
-        pushTo(row.workerId, QStringLiteral("application"), QStringLiteral("Job in progress"),
+        pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Job in progress"),
                row.jobTitle + QStringLiteral(" is now in progress."), row.jobId);
     } else if (to == QLatin1String("completed")) {
-        pushTo(row.workerId, QStringLiteral("application"), QStringLiteral("Job completed"),
+        pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Job completed"),
                row.jobTitle + QStringLiteral(" has been marked completed."), row.jobId);
     }
 
@@ -526,6 +528,17 @@ QVariantMap ApplicationsService::applicationCounts() const
     }
     out.insert(QStringLiteral("total"), total);
     return out;
+}
+
+QString ApplicationsService::myApplicationStatus(int jobId) const
+{
+    if (!m_session || !m_session->loggedIn() || jobId <= 0) return {};
+    auto q = Database::prepared(QStringLiteral(
+        "SELECT status FROM applications WHERE job_id = :job_id AND worker_id = :worker_id "
+        "AND status <> 'withdrawn' ORDER BY id DESC LIMIT 1"));
+    q.bindValue(QStringLiteral(":job_id"),    jobId);
+    q.bindValue(QStringLiteral(":worker_id"), m_session->currentUserId());
+    return q.exec() && q.next() ? q.value(0).toString() : QString();
 }
 
 bool ApplicationsService::hasApplied(int jobId) const
