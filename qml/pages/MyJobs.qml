@@ -174,7 +174,7 @@ Item {
             color: Theme.textMuted
             font.pixelSize: Theme.fontSM
             font.family: Theme.fontFamily
-            wrapMode: Text.WordWrap
+            wrapMode: Text.Wrap
         }
         Divider { Layout.fillWidth: true; Layout.topMargin: Theme.spacingLG }
     }
@@ -228,7 +228,7 @@ Item {
                     font.pixelSize: Theme.fontLG
                     font.family: Theme.fontFamily
                     lineHeight: Theme.lineHeightBody
-                    wrapMode: Text.WordWrap
+                    wrapMode: Text.Wrap
                 }
                 Item { Layout.fillWidth: true }
                 PrimaryButton {
@@ -590,7 +590,7 @@ Item {
                                                         font.pixelSize: Theme.fontSM
                                                         font.family: Theme.fontFamily
                                                         lineHeight: Theme.lineHeightBody
-                                                        wrapMode: Text.WordWrap
+                                                        wrapMode: Text.Wrap
                                                         maximumLineCount: 3
                                                         elide: Text.ElideRight
                                                     }

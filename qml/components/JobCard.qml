@@ -193,7 +193,7 @@ Item {
                         font.weight: Font.DemiBold
                         font.letterSpacing: Theme.tracking(Theme.fontLG + 2)
                         font.family: Theme.headingFamily
-                        wrapMode: Text.WordWrap
+                        wrapMode: Text.Wrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
                     }

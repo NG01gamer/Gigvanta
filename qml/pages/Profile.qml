@@ -178,7 +178,7 @@ Item {
                 font.pixelSize: Theme.fontMD
                 font.family: Theme.fontFamily
                 lineHeight: Theme.lineHeightBody
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
             Text {
                 textFormat: Text.PlainText
@@ -203,7 +203,7 @@ Item {
         font.pixelSize: Theme.fontMD
         font.family: Theme.fontFamily
         lineHeight: Theme.lineHeightBody
-        wrapMode: Text.WordWrap
+        wrapMode: Text.Wrap
     }
 
     Flickable {
@@ -534,7 +534,7 @@ Item {
                         color: Theme.textFaint
                         font.pixelSize: Theme.fontXS
                         font.family: Theme.fontFamily
-                        wrapMode: Text.WordWrap
+                        wrapMode: Text.Wrap
                     }
                 }
             }

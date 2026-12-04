@@ -113,7 +113,7 @@ MwDialog {
                 font.pixelSize: Theme.fontMD
                 font.weight: option.checked ? Font.Medium : Font.Normal
                 verticalAlignment: Text.AlignVCenter
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
         }
     }

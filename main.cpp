@@ -176,6 +176,14 @@ void smokeCheckLayouts(QObject* root, const QString& where)
     if (!window) return;
     std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
         if (!item->isVisible()) return;
+        // Regression: a long word (a pasted link) in a bio or a job
+        // description ran out of its column, over the Details column and
+        // off the window, as word wrapping can't break inside a word.
+        if (item->inherits("QQuickText") && item->property("wrapMode").toInt() != 0 && item->width() > 0
+            && item->property("contentWidth").toReal() > item->width() + 1) {
+            smokeFail(qPrintable(QStringLiteral("%1: wrapped text runs out of its box: \"%2\"")
+                                     .arg(where, item->property("text").toString().left(40))));
+        }
         if (item->inherits("QQuickRow") || item->inherits("QQuickRowLayout")) {
             QList<QQuickItem*> cells;
             for (QQuickItem* child : item->childItems())
@@ -294,6 +302,17 @@ void runSmokeTest(QObject* root)
             smokeFail("Sign in: Return in the Email field didn't sign in");
     });
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("worker1")); });
+    // Long unbroken words, for the wrapped-text check on every page.
+    steps->push_back([] {
+        const QString word(300, QLatin1Char('B'));
+        QSqlQuery bio = mw::Database::prepared(QStringLiteral(
+            "UPDATE profiles SET bio = :bio WHERE user_id = (SELECT id FROM users WHERE email = 'worker1@demo.cz')"));
+        bio.bindValue(QStringLiteral(":bio"), word);
+        bio.exec();
+        QSqlQuery job = mw::Database::prepared(QStringLiteral("UPDATE jobs SET description = :d WHERE id = 1"));
+        job.bindValue(QStringLiteral(":d"), QStringLiteral("(Demo) ") + QString(300, QLatin1Char('D')) + QStringLiteral(" and more words"));
+        job.exec();
+    });
     for (const QString& page : workerPages) {
         steps->push_back([root, page] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, page)); });
         steps->push_back([root, page] { smokeCheckFocusRings(root, page); smokeCheckLayouts(root, page); });

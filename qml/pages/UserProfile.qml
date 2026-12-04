@@ -142,7 +142,7 @@ Item {
                 font.pixelSize: Theme.fontMD
                 font.family: Theme.fontFamily
                 lineHeight: Theme.lineHeightBody
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
             Text {
                 textFormat: Text.PlainText
@@ -167,7 +167,7 @@ Item {
         font.pixelSize: Theme.fontMD
         font.family: Theme.fontFamily
         lineHeight: Theme.lineHeightBody
-        wrapMode: Text.WordWrap
+        wrapMode: Text.Wrap
     }
 
     ScrollView {

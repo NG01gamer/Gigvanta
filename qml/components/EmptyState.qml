@@ -63,7 +63,7 @@ Item {
             font.weight: Font.Bold
             font.letterSpacing: Theme.tracking(Theme.fontLG + 2)
             font.family: Theme.headingFamily
-            wrapMode: Text.WordWrap
+            wrapMode: Text.Wrap
         }
 
         Text {
@@ -75,7 +75,7 @@ Item {
             font.pixelSize: Theme.fontMD
             font.family: Theme.fontFamily
             lineHeight: Theme.lineHeightBody
-            wrapMode: Text.WordWrap
+            wrapMode: Text.Wrap
         }
 
         Loader {

@@ -47,7 +47,7 @@ Item {
                 font.pixelSize: Theme.fontMD
                 font.weight: Font.Medium
                 font.family: Theme.fontFamily
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
             Text {
                 textFormat: Text.PlainText
@@ -58,7 +58,7 @@ Item {
                 font.pixelSize: Theme.fontSM
                 font.family: Theme.fontFamily
                 lineHeight: Theme.lineHeightBody
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
         }
         Item {
@@ -140,7 +140,7 @@ Item {
                 font.pixelSize: Theme.fontSM
                 font.family: Theme.fontFamily
                 lineHeight: 1.35
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
         }
         ColumnLayout {
@@ -159,7 +159,7 @@ Item {
         font.pixelSize: Theme.fontMD
         font.family: Theme.fontFamily
         lineHeight: Theme.lineHeightBody
-        wrapMode: Text.WordWrap
+        wrapMode: Text.Wrap
     }
 
     Flickable {
@@ -343,7 +343,7 @@ Item {
                         font.pixelSize: Theme.fontSM
                         font.family: Theme.fontFamily
                         lineHeight: Theme.lineHeightBody
-                        wrapMode: Text.WordWrap
+                        wrapMode: Text.Wrap
                     }
                     Flow {
                         Layout.fillWidth: true

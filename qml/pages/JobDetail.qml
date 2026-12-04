@@ -361,7 +361,7 @@ Item {
                                 font.letterSpacing: Theme.tracking(titleSize)
                                 lineHeightMode: Text.FixedHeight
                                 lineHeight: Math.round(titleSize * Theme.lineHeightHeading)
-                                wrapMode: Text.WordWrap
+                                wrapMode: Text.Wrap
                                 Accessible.role: Accessible.Heading
                             }
                         }
@@ -463,7 +463,7 @@ Item {
                                 font.family: Theme.fontFamily
                                 lineHeightMode: Text.FixedHeight
                                 lineHeight: Math.round(font.pixelSize * (Theme.lineHeightBody + 0.1))
-                                wrapMode: Text.WordWrap
+                                wrapMode: Text.Wrap
                             }
                         }
 
@@ -584,7 +584,7 @@ Item {
                                         font.family: Theme.fontFamily
                                         lineHeightMode: Text.FixedHeight
                                         lineHeight: Math.round(font.pixelSize * Theme.lineHeightBody)
-                                        wrapMode: Text.WordWrap
+                                        wrapMode: Text.Wrap
                                     }
                                 }
                                 Divider { Layout.topMargin: Theme.spacingSM }

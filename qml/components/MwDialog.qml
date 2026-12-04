@@ -188,7 +188,7 @@ Popup {
                     font.weight: Font.Bold
                     font.letterSpacing: Theme.tracking(Theme.fontXL)
                     font.family: Theme.headingFamily
-                    wrapMode: Text.WordWrap
+                    wrapMode: Text.Wrap
                 }
 
                 Text {
@@ -200,7 +200,7 @@ Popup {
                     font.pixelSize: Theme.fontMD
                     font.family: Theme.fontFamily
                     lineHeight: Theme.lineHeightBody
-                    wrapMode: Text.WordWrap
+                    wrapMode: Text.Wrap
                 }
 
                 ColumnLayout {
@@ -227,7 +227,7 @@ Popup {
             color: Theme.danger
             font.pixelSize: Theme.fontSM
             font.family: Theme.fontFamily
-            wrapMode: Text.WordWrap
+            wrapMode: Text.Wrap
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }

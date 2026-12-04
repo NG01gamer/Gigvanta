@@ -187,7 +187,7 @@ Item {
                     // pitch outright so the statement sits tight.
                     lineHeightMode: Text.FixedHeight
                     lineHeight: Math.round(root.statementSize * 1.06)
-                    wrapMode: Text.WordWrap
+                    wrapMode: Text.Wrap
                     Accessible.role: Accessible.Heading
                 }
 
@@ -207,7 +207,7 @@ Item {
                     font.pixelSize: Theme.fontSM
                     font.family: Theme.fontFamily
                     lineHeight: Theme.lineHeightBody
-                    wrapMode: Text.WordWrap
+                    wrapMode: Text.Wrap
                 }
             }
         }
@@ -267,7 +267,7 @@ Item {
                         font.weight: Font.Bold
                         font.letterSpacing: Theme.tracking(Theme.fontXXL)
                         Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
+                        wrapMode: Text.Wrap
                         Accessible.role: Accessible.Heading
                     }
 
@@ -351,7 +351,7 @@ Item {
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontXS
                             font.family: Theme.fontFamily
-                            wrapMode: Text.WordWrap
+                            wrapMode: Text.Wrap
                         }
                     }
 
@@ -363,7 +363,7 @@ Item {
                         color: Theme.danger
                         font.pixelSize: Theme.fontSM
                         font.family: Theme.fontFamily
-                        wrapMode: Text.WordWrap
+                        wrapMode: Text.Wrap
                     }
 
                     // Online profiles are public by default; say so before the account exists.
@@ -377,7 +377,7 @@ Item {
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontXS
                         font.family: Theme.fontFamily
-                        wrapMode: Text.WordWrap
+                        wrapMode: Text.Wrap
                     }
 
                     PrimaryButton {

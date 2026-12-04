@@ -110,7 +110,7 @@ Item {
                         font.pixelSize: Theme.fontMD
                         font.weight: Font.Medium
                         font.family: Theme.fontFamily
-                        wrapMode: Text.WordWrap
+                        wrapMode: Text.Wrap
                     }
                 }
 

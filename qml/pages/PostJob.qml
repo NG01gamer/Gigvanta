@@ -242,7 +242,7 @@ Item {
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontMD
                 font.weight: Font.DemiBold
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
             Text {
                 textFormat: Text.PlainText
@@ -252,7 +252,7 @@ Item {
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSM
                 lineHeight: Theme.lineHeightBody
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
         }
     }
@@ -296,7 +296,7 @@ Item {
                 font.pixelSize: Theme.fontLG
                 font.family: Theme.fontFamily
                 lineHeight: Theme.lineHeightBody
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
 
             Card {

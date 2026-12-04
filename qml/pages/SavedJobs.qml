@@ -65,7 +65,7 @@ Item {
                 color: Theme.textMuted
                 font.pixelSize: Theme.fontSM
                 font.family: Theme.fontFamily
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
             Divider { Layout.topMargin: Theme.spacingLG }
         }

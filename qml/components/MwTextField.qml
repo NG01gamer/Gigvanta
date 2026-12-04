@@ -117,7 +117,7 @@ Item {
             font.pixelSize: Theme.fontXS
             font.family: Theme.fontFamily
             Layout.fillWidth: true
-            wrapMode: Text.WordWrap
+            wrapMode: Text.Wrap
         }
     }
 }
