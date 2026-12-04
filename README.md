@@ -198,9 +198,11 @@ its tests and the local Docker stack are in [`supabase/`](supabase/README.md).
 4. **Pages:** *Settings → Pages → Source: GitHub Actions*, then *Actions → Website →
    Run workflow*. It publishes `website/` with the Supabase address filled in.
    Run it again whenever you change `SUPABASE_URL` or `SUPABASE_ANON_KEY`. It
-   also runs by itself on pushes that change `website/` and on release tags; for
-   tags to deploy, open *Settings → Environments → github-pages* and add a
-   deployment tag rule `v*` (by default only `main` may deploy).
+   also runs by itself on pushes that change `website/`, and after *Build &
+   release* has finished for a release tag (it deploys from `main`, so the
+   default environment rule is enough). Until a release has the
+   `Gigvanta-*` files, the page's download buttons fall back to the files the
+   latest release does have, so they never lead to a missing file.
 5. **Release:** `git tag v1.1.0 && git push --tags`. The release workflow builds the
    Windows installer and the macOS app with the online service built in, and the
    download buttons on the site point at them automatically.

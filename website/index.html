@@ -532,10 +532,13 @@ footer a:hover { color: var(--fg); }
     return null;
   }
 
-  document.querySelectorAll('[data-asset]').forEach(function (a) {
-    var href = hrefFor(a.getAttribute('data-asset'));
-    if (href) a.href = href;
-  });
+  function linkAssets() {
+    document.querySelectorAll('[data-asset]').forEach(function (a) {
+      var href = hrefFor(a.getAttribute('data-asset'));
+      if (href) a.href = href;
+    });
+  }
+  linkAssets();
 
   // ---- Live version and file sizes from the latest release ----------------
   function mb(bytes) { return (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0) + ' MB'; }
@@ -544,6 +547,31 @@ footer a:hover { color: var(--fg); }
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (rel) {
         if (!rel || !rel.tag_name) return;
+        // The site can go live before the release with Gigvanta's files is
+        // published (or if that release fails). Every button must still
+        // download something: use a file the latest release really has, its
+        // MicroWork-* name from 1.0 (which updates itself to Gigvanta), or
+        // else the releases page.
+        var names = (rel.assets || []).map(function (a) { return a.name; });
+        var complete = true;
+        Object.keys(files).forEach(function (kind) {
+          if (names.indexOf(files[kind]) >= 0) return;
+          complete = false;
+          var legacy = files[kind].replace(/^Gigvanta-/, 'MicroWork-');
+          files[kind] = names.indexOf(legacy) >= 0 ? legacy : null;
+        });
+        if (!complete) {
+          var releases = 'https://github.com/' + repo + '/releases';
+          Object.keys(files).forEach(function (kind) { if (!files[kind]) delete files[kind]; });
+          linkAssets();
+          document.querySelectorAll('[data-asset]').forEach(function (a) {
+            var kind = a.getAttribute('data-asset');
+            if (kind === 'primary') kind = isMac ? 'dmg' : 'setup';
+            if (kind === 'other') kind = isMac ? 'setup' : 'dmg';
+            if (['setup', 'portable', 'dmg', 'checksums'].indexOf(kind) >= 0 && !files[kind]) a.href = releases;
+          });
+          return;   // keep "latest version": that release is still MicroWork
+        }
         var v = rel.tag_name.replace(/^v/, '');
         document.querySelectorAll('[data-version]').forEach(function (el) { el.textContent = 'version ' + v; });
         var foot = document.querySelector('[data-version-footer]'); if (foot) foot.textContent = 'Version ' + v + '.';

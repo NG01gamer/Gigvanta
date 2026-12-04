@@ -3,14 +3,18 @@ name: Website
 # Publishes website/ to GitHub Pages.
 # One-time setup: repository Settings -> Pages -> Build and deployment -> Source: "GitHub Actions",
 # then Actions -> Website -> Run workflow. Run it again after changing SUPABASE_URL /
-# SUPABASE_ANON_KEY. Release tags (v*) also republish the site with the current variables
-# once Settings -> Environments -> github-pages allows the tag rule "v*".
+# SUPABASE_ANON_KEY. A release republishes the site once "Build & release" has finished
+# for its tag, so the download buttons never point at files that aren't published yet
+# (between a website change on main and its release, the page itself falls back to the
+# files the latest release has).
 
 on:
   push:
     branches: [main, master]
     paths: ['website/**', '.github/workflows/pages.yml']
-    tags: ['v*']   # path filters don't apply to tag pushes, so every release tag runs this
+  workflow_run:
+    workflows: ['Build & release']
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -24,6 +28,11 @@ concurrency:
 
 jobs:
   deploy:
+    # After "Build & release": only when it succeeded for a release tag.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
