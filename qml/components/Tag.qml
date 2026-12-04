@@ -58,9 +58,11 @@ Item {
         font.family: Theme.fontFamily
     }
 
-    ToolTip.visible: label.truncated && tipHover.hovered
-    ToolTip.text: root.text
-    ToolTip.delay: 500
+    MwToolTip {
+        visible: label.truncated && tipHover.hovered
+        text: root.text
+        delay: 500
+    }
     HoverHandler { id: tipHover }
 
     HoverHandler {

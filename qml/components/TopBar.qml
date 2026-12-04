@@ -161,9 +161,11 @@ Rectangle {
             badgeCount: root.unreadNotifications
             badgeRingColor: Theme.background
             onClicked: root.openNotifications()
-            ToolTip.visible: bellTipHover.hovered
-            ToolTip.delay: 600
-            ToolTip.text: "Notifications"
+            MwToolTip {
+                visible: bellTipHover.hovered
+                delay: 600
+                text: "Notifications"
+            }
             HoverHandler { id: bellTipHover }
         }
 
