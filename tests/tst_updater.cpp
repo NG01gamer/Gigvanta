@@ -10,6 +10,7 @@
 #include <QJsonObject>
 #include <QFile>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -242,18 +243,81 @@ private slots:
         QCOMPARE(Updater::adoptBundleName(renamed), renamed);   // nothing more to do
     }
 
-    void adoptBundleNameLeavesOtherCopiesAlone()
+    // Stand-in for the Trash: moves the bundle into <its folder>/../Trash.
+    static bool fakeTrash(const QString& path)
     {
+        const QFileInfo info(path);
+        const QString trash = QDir(info.absolutePath()).filePath("../Trash");
+        QDir().mkpath(trash);
+        return QDir().rename(info.absoluteFilePath(), QDir(trash).filePath(info.fileName()));
+    }
+    static QStringList apps(const QString& dir)
+    {
+        return QDir(dir).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    }
+
+    void adoptBundleNameKeepsOneCopy()
+    {
+        Updater::setTrashFunction(&fakeTrash);
+        const auto restore = qScopeGuard([] { Updater::setTrashFunction(nullptr); });
+
+        {   // Gigvanta.app dragged in from the disk image; MicroWork.app then
+            // updated itself to the same version: MicroWork.app goes, and the
+            // launcher carries on with Gigvanta.app.
+            QTemporaryDir tmp;
+            const QString dir = tmp.filePath("Applications");
+            makeLegacyBundle(dir + "/MicroWork.app", "1.1.0");
+            QDir(dir + "/MicroWork.app/Contents/MacOS").rename("MicroWork", "Gigvanta");
+            makeBundle(dir + "/Gigvanta.app", "1.1.0");
+            QCOMPARE(Updater::adoptBundleName(dir + "/MicroWork.app"), dir + "/Gigvanta.app");
+            QCOMPARE(apps(dir), QStringList{ "Gigvanta.app" });
+            QVERIFY(QFileInfo::exists(tmp.filePath("Trash/MicroWork.app")));
+        }
+        {   // Gigvanta.app starts beside an untouched MicroWork 1.0.0.
+            QTemporaryDir tmp;
+            const QString dir = tmp.filePath("Applications");
+            makeLegacyBundle(dir + "/MicroWork.app", "1.0.0");
+            makeBundle(dir + "/Gigvanta.app", "1.1.0");
+            QCOMPARE(Updater::adoptBundleName(dir + "/Gigvanta.app"), dir + "/Gigvanta.app");
+            QCOMPARE(apps(dir), QStringList{ "Gigvanta.app" });
+            QCOMPARE(marker(dir + "/Gigvanta.app"), QStringLiteral("1.1.0"));
+        }
+        {   // MicroWork.app holds a newer Gigvanta than Gigvanta.app: the older
+            // Gigvanta.app goes and the newer copy takes the name.
+            QTemporaryDir tmp;
+            const QString dir = tmp.filePath("Applications");
+            makeLegacyBundle(dir + "/MicroWork.app", "1.2.0");
+            makeBundle(dir + "/Gigvanta.app", "1.1.0");
+            // Started as Gigvanta.app: leave it to the newer copy.
+            QCOMPARE(Updater::adoptBundleName(dir + "/Gigvanta.app"), dir + "/Gigvanta.app");
+            QCOMPARE(apps(dir), (QStringList{ "Gigvanta.app", "MicroWork.app" }));
+            QCOMPARE(Updater::adoptBundleName(dir + "/MicroWork.app"), dir + "/Gigvanta.app");
+            QCOMPARE(apps(dir), QStringList{ "Gigvanta.app" });
+            QCOMPARE(marker(dir + "/Gigvanta.app"), QStringLiteral("1.2.0"));
+        }
+        {   // Something else called MicroWork.app, or a bundle without a
+            // readable version, is never touched.
+            QTemporaryDir tmp;
+            const QString dir = tmp.filePath("Applications");
+            QDir().mkpath(dir + "/MicroWork.app/Contents");
+            makeBundle(dir + "/Gigvanta.app", "1.1.0");
+            QCOMPARE(Updater::adoptBundleName(dir + "/Gigvanta.app"), dir + "/Gigvanta.app");
+            QCOMPARE(apps(dir), (QStringList{ "Gigvanta.app", "MicroWork.app" }));
+            makeLegacyBundle(dir + "/MicroWork.app", "");
+            QCOMPARE(Updater::adoptBundleName(dir + "/MicroWork.app"), dir + "/MicroWork.app");
+            QCOMPARE(apps(dir), (QStringList{ "Gigvanta.app", "MicroWork.app" }));
+        }
+        {   // Moving to the Trash fails: both stay, nothing is lost.
+            Updater::setTrashFunction([](const QString&) { return false; });
+            QTemporaryDir tmp;
+            const QString dir = tmp.filePath("Applications");
+            makeLegacyBundle(dir + "/MicroWork.app", "1.1.0");
+            makeBundle(dir + "/Gigvanta.app", "1.1.0");
+            QCOMPARE(Updater::adoptBundleName(dir + "/MicroWork.app"), dir + "/MicroWork.app");
+            QCOMPARE(apps(dir), (QStringList{ "Gigvanta.app", "MicroWork.app" }));
+        }
+        // Only bundles called MicroWork.app or Gigvanta.app are looked at.
         QTemporaryDir tmp;
-        const QString apps = tmp.filePath("Applications");
-        makeLegacyBundle(apps + "/MicroWork.app", "1.1.0");
-        makeBundle(apps + "/Gigvanta.app", "1.1.0");
-        // Gigvanta.app is already there (copied from the disk image): keep both.
-        QCOMPARE(Updater::adoptBundleName(apps + "/MicroWork.app"), apps + "/MicroWork.app");
-        QCOMPARE(QDir(apps).entryList(QDir::Dirs | QDir::NoDotAndDotDot),
-                 (QStringList{ "Gigvanta.app", "MicroWork.app" }));
-        // Only a bundle called MicroWork.app is renamed.
-        QCOMPARE(Updater::adoptBundleName(apps + "/Gigvanta.app"), apps + "/Gigvanta.app");
         QCOMPARE(Updater::adoptBundleName(tmp.filePath("Other.app")), tmp.filePath("Other.app"));
     }
 

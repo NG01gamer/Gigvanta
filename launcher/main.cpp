@@ -68,8 +68,9 @@ int main(int argc, char* argv[])
 
 #if defined(Q_OS_MACOS)
     // Updated from MicroWork 1.0.0: that launcher put this version where
-    // MicroWork.app was. Take the new name before anything else looks at
-    // the bundle's path.
+    // MicroWork.app was. Take the new name, and if Gigvanta.app was also
+    // copied in beside MicroWork.app, keep only the newer copy, before
+    // anything else looks at the bundle's path.
     {
         const QString bundle = Updater::bundlePath(QCoreApplication::applicationDirPath());
         const QString adopted = bundle.isEmpty() ? bundle : Updater::adoptBundleName(bundle);

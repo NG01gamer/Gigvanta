@@ -137,17 +137,66 @@ QString Updater::appExecutable()
 #endif
 }
 
+namespace {
+bool defaultTrash(const QString& path) { return QFile::moveToTrash(path); }
+Updater::TrashFunction g_trash = &defaultTrash;
+
+// A folder that is one of our app bundles (MicroWork 1.0 or Gigvanta),
+// not something else that happens to carry the name.
+bool isOurBundle(const QString& bundle)
+{
+    const QDir dir(bundle);
+    return dir.exists(QStringLiteral("Contents/Info.plist"))
+        && (dir.exists(QStringLiteral("Contents/MacOS/Gigvanta"))
+            || dir.exists(QStringLiteral("Contents/MacOS/MicroWork")));
+}
+} // namespace
+
+void Updater::setTrashFunction(TrashFunction fn)
+{
+    g_trash = fn ? fn : &defaultTrash;
+}
+
 QString Updater::adoptBundleName(const QString& bundle)
 {
     const QFileInfo info(bundle);
-    if (info.fileName().compare(QLatin1String("MicroWork.app"), Qt::CaseInsensitive) != 0 || !info.isDir())
-        return bundle;
-    const QString renamed = QDir(info.absolutePath()).filePath(QStringLiteral("Gigvanta.app"));
-    // A Gigvanta.app already there (e.g. also copied from the disk image) is
-    // left alone; this copy keeps working under its old name.
-    if (QFileInfo::exists(renamed) || !QFileInfo(info.absolutePath()).isWritable()) return bundle;
-    if (!QDir().rename(info.absoluteFilePath(), renamed)) return bundle;
-    return renamed;
+    const bool runningLegacy = info.fileName().compare(QLatin1String("MicroWork.app"), Qt::CaseInsensitive) == 0;
+    const bool runningCurrent = info.fileName().compare(QLatin1String("Gigvanta.app"), Qt::CaseInsensitive) == 0;
+    if ((!runningLegacy && !runningCurrent) || !info.isDir()) return bundle;
+    if (!QFileInfo(info.absolutePath()).isWritable()) return bundle;
+
+    const QDir folder(info.absolutePath());
+    const QString current = folder.filePath(QStringLiteral("Gigvanta.app"));
+    const QString other = folder.filePath(runningLegacy ? QStringLiteral("Gigvanta.app")
+                                                        : QStringLiteral("MicroWork.app"));
+    const QString self = info.absoluteFilePath();
+
+    if (QFileInfo(other).isDir()) {
+        // Two copies side by side: keep the newer one (Gigvanta.app on a tie).
+        if (!isOurBundle(other)) return bundle;
+        const QString mine = bundleVersion(self);
+        const QString theirs = bundleVersion(other);
+        if (mine.isEmpty() || theirs.isEmpty()) return bundle;
+        const QString& legacyVersion = runningLegacy ? mine : theirs;
+        const QString& currentVersion = runningLegacy ? theirs : mine;
+        const bool keepLegacy = isNewer(legacyVersion, currentVersion);
+        if (runningCurrent) {
+            // A newer MicroWork.app settles things itself when it next starts.
+            if (keepLegacy) return bundle;
+            g_trash(other);
+            return bundle;
+        }
+        if (!keepLegacy) {
+            // We are the older (or same) copy: retire and hand over.
+            return g_trash(self) ? current : bundle;
+        }
+        if (!g_trash(other)) return bundle;
+    }
+
+    if (runningCurrent) return bundle;
+    // Gigvanta now lives in MicroWork.app: take the new name.
+    if (!QDir().rename(self, current)) return bundle;
+    return current;
 }
 
 QString Updater::bundlePath(const QString& executableDir)

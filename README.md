@@ -309,8 +309,12 @@ installs of MicroWork 1.0.0 update themselves:
   checks its version and that it contains `Contents/MacOS/microwork-launcher`
   (in Gigvanta.app that is a link to `gigvanta-launcher`), and swaps it in
   where `MicroWork.app` was. On its first start the new launcher renames the
-  bundle to `Gigvanta.app` (when that name is free and the folder writable),
-  so MicroWork.app is replaced rather than left beside it.
+  bundle to `Gigvanta.app` (when the folder is writable), so MicroWork.app is
+  replaced rather than left beside it. If someone also dragged `Gigvanta.app`
+  in from the disk image, whichever of the two copies starts first keeps the
+  newer one as `Gigvanta.app` and moves the other to the Trash (on a tie,
+  `MicroWork.app` goes). Bundles hold no user data, so nothing is lost, and a
+  bundle that isn't ours, or whose version can't be read, is left alone.
 * **Portable ZIP, Linux, or a Mac app that can't update itself** (running from
   the disk image or a read-only folder). As before, the 1.0.0 launcher opens
   the download page and starts the current version; download Gigvanta from

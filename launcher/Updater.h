@@ -92,12 +92,23 @@ public:
     static QString bundlePath(const QString& executableDir);
     // Version recorded in a bundle's Contents/Info.plist (CFBundleShortVersionString).
     static QString bundleVersion(const QString& bundle);
-    // A MicroWork 1.0.0 launcher installs this version over its own bundle,
-    // so the new app first runs as …/MicroWork.app. Renames such a bundle to
-    // Gigvanta.app in the same folder when that name is free and the folder
-    // writable. Returns the bundle's path afterwards (unchanged when nothing
-    // was done).
+    // Leaves one Gigvanta bundle in the running bundle's folder.
+    // - A MicroWork 1.0.0 launcher installs this version over its own bundle,
+    //   so the new app first runs as …/MicroWork.app: it is renamed to
+    //   Gigvanta.app when that name is free.
+    // - When both MicroWork.app and Gigvanta.app are there (e.g. Gigvanta.app
+    //   was dragged in from the disk image beside MicroWork.app), the older of
+    //   the two goes to the Trash (on a tie, MicroWork.app) and the survivor
+    //   is called Gigvanta.app. Bundles hold no user data.
+    // Nothing happens when the folder isn't writable, a version can't be read,
+    // the other folder isn't an app bundle, or moving to the Trash fails.
+    // Returns the bundle the launcher should use afterwards (unchanged when
+    // nothing was done).
     static QString adoptBundleName(const QString& bundle);
+    // How adoptBundleName() moves a bundle to the Trash (QFile::moveToTrash);
+    // tests replace it. Pass nullptr to restore the default.
+    using TrashFunction = bool (*)(const QString& path);
+    static void setTrashFunction(TrashFunction fn);
     // Replaces `bundle` with the .app inside `zipPath`, after checking that it
     // carries `expectedVersion`. Works in a staging folder beside the bundle and
     // restores the original if any step fails.
