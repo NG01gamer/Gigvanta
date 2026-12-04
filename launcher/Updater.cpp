@@ -182,6 +182,11 @@ QString Updater::updatesDir()
 Updater::Install Updater::installKind() const
 {
 #if defined(Q_OS_WIN)
+    // The installer writes uninstall.exe next to the launcher. Without it this
+    // is the portable ZIP: running Setup.exe would install a second copy in
+    // %LOCALAPPDATA% and leave this folder old, so point to the download page.
+    const QDir here(QCoreApplication::applicationDirPath());
+    if (!QFileInfo::exists(here.filePath(QStringLiteral("uninstall.exe")))) return Install::OpenPage;
     return Install::WindowsInstaller;
 #else
     if (!bundlePath(QCoreApplication::applicationDirPath()).isEmpty()) return Install::MacBundle;

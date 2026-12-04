@@ -206,7 +206,9 @@ stop someone from using the app. It skips updating while MicroWork is already
 running, offers "Skip for now" during a download, and only accepts HTTPS URLs.
 On macOS it only updates itself when it can write to the folder the app is in
 (normally /Applications). When it can't, for example when running from the disk
-image, it opens the download page instead. A failed Windows update reopens the
+image, it opens the download page instead. On Windows it runs the installer
+only for an installed copy (uninstall.exe next to the launcher); the portable
+ZIP opens the download page instead. A failed Windows update reopens the
 previous version.
 Options: `--no-update`, `--manifest <url>`, `--dry-run`. A start for a
 `microwork://` link ignores every option (whoever opened the link wrote that
