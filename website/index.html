@@ -375,7 +375,7 @@ footer a:hover { color: var(--fg); }
         <ul class="sample-list">
           <li><b>Mathematics tutoring for high-schoolers</b><span class="where">Praha 1</span><span class="rate">350 <small>Kč/h</small></span></li>
           <li><b>Dog walking in Letná park</b><span class="where">Praha 7</span><span class="rate">200 <small>Kč/h</small></span></li>
-          <li><b>Website development for small school</b><span class="where">Praha 2 · remote possible</span><span class="rate">3&nbsp;500 <small>Kč fixed</small></span></li>
+          <li><b>Website development for small school</b><span class="where">Praha 2 · Remote possible</span><span class="rate">3&nbsp;500 <small>Kč fixed</small></span></li>
           <li><b>Event assistant for weekend tasting</b><span class="where">Praha 3</span><span class="rate">250 <small>Kč/h</small></span></li>
           <li><b>English tutoring — B2 conversation</b><span class="where">Praha 4</span><span class="rate">400 <small>Kč/h</small></span></li>
           <li><b>Birthday party photography</b><span class="where">Praha 8</span><span class="rate">1&nbsp;800 <small>Kč fixed</small></span></li>
@@ -720,6 +720,13 @@ footer a:hover { color: var(--fg); }
     var n = new Intl.NumberFormat('cs-CZ').format(Number(job.payment));
     return n + ' Kč' + (job.payment_type === 'hourly' ? '/h' : '');
   }
+  // Where a job happens, by the app's rule (Labels.placeParts): the district
+  // always shows when there is one, and "remote" only adds that the work can
+  // also be done from home. Without a district: "Remote" or "In person".
+  function place(job, longForm) {
+    if (job.location) return job.remote ? job.location + ' · ' + (longForm ? 'Can be done remotely' : 'Remote possible') : job.location;
+    return job.remote ? 'Remote' : 'In person';
+  }
   function when(iso) {
     var d = new Date(iso), days = Math.floor((Date.now() - d.getTime()) / 86400000);
     if (days < 1) return 'today';
@@ -749,7 +756,7 @@ footer a:hover { color: var(--fg); }
     if (job.min_age > 15) title.appendChild(el('span', 'tag', job.min_age + '+'));
     a.appendChild(title);
     a.appendChild(el('span', 'rate', pay(job)));
-    a.appendChild(el('span', 'meta', [job.employer_name, job.category, job.remote ? 'Remote' : job.location, when(job.created_at)].join(' · ')));
+    a.appendChild(el('span', 'meta', [job.employer_name, job.category, place(job), when(job.created_at)].join(' · ')));
     return a;
   }
 
@@ -886,7 +893,7 @@ footer a:hover { color: var(--fg); }
       facts.appendChild(el('span', null, when(job.created_at)));
       card.appendChild(facts);
       var key = el('div', 'facts-row');
-      [['Pay', pay(job)], ['Where', job.remote ? 'Remote' : job.location], ['Duration', job.duration], ['Age', job.min_age + '+']]
+      [['Pay', pay(job)], ['Where', place(job, true)], ['Duration', job.duration], ['Age', job.min_age + '+']]
         .forEach(function (f) { var s = el('span'); s.appendChild(el('b', null, f[0] + ': ')); s.appendChild(document.createTextNode(f[1])); key.appendChild(s); });
       card.appendChild(key);
       card.appendChild(el('p', 'body', job.description));
