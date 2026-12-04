@@ -165,6 +165,11 @@ void AppContext::resetPreferences()
 
 void AppContext::refreshAll()
 {
+    // A message that arrives (by sync) in the conversation open on screen is
+    // read there and then; it used to stay unread, keeping the inbox dot and
+    // the Messages badge on until the conversation was opened again.
+    if (m_conversations->openId() > 0)
+        m_messaging->markRead(m_conversations->openId());
     m_allJobs->refresh();
     m_myPostedJobs->refresh();
     m_recommended->refresh();

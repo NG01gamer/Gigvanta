@@ -1537,6 +1537,37 @@ private slots:
         QCOMPARE(pane.rowCount(), before + 1);
     }
 
+    // A message synced into the conversation open on screen stayed unread:
+    // the inbox kept its dot and the sidebar its Messages badge.
+    void messageArrivingInTheOpenConversationIsRead()
+    {
+        loginAs("worker1");
+        const int employer = userId("employer2@demo.cz");
+        const int conv = app->messaging()->openConversation(employer, 0);
+        QVERIFY(conv > 0);
+        app->messaging()->markRead(conv);
+        const int unreadBefore = app->messaging()->unreadCount();
+        auto arrive = [&](const char* body) {
+            QVERIFY(Database::exec(QStringLiteral(
+                "INSERT INTO messages(conversation_id, sender_id, body, read, created_at) "
+                "VALUES(%1, %2, '%3', 0, %4)").arg(conv).arg(employer).arg(QLatin1String(body)).arg(Database::now()))
+                        .lastError().type() == QSqlError::NoError);
+        };
+
+        // Not open: the new message counts as unread.
+        app->conversations()->setOpenId(0);
+        arrive("While away");
+        app->refreshAll();
+        QCOMPARE(app->messaging()->unreadCount(), unreadBefore + 1);
+
+        // Open on screen: read as it arrives, the earlier one too.
+        app->conversations()->setOpenId(conv);
+        arrive("While reading");
+        app->refreshAll();
+        QCOMPARE(app->messaging()->unreadCount(), unreadBefore);
+        app->conversations()->setOpenId(0);
+    }
+
     // Applying to a job that was deleted (or, online, closed and so removed
     // by the sync) said "Job not found." and logged a warning.
     void applyingToAJobThatIsGoneSaysSo()
