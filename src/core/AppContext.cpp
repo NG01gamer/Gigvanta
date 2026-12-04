@@ -58,6 +58,7 @@ AppContext::AppContext(QObject* parent)
     }
 
     m_settings = new Settings(this);
+    m_input = new InputModality(this);
     m_session  = new Session(this);
     // Hidden categories belong to the signed-in worker. Connected before any
     // model, so their refresh on a change of account already sees that

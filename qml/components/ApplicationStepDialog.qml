@@ -80,7 +80,6 @@ MwDialog {
         // A binding, not onTextChanged: that handler ran before hoursValid
         // caught up with the new text, so the message was one keystroke behind.
         errorText: text.trim().length > 0 && !root.hoursValid ? "Enter a number of hours up to 1000, like 3.5" : ""
-        onAccepted: if (root.hoursValid) root.accepted()
     }
 
     // The payment that will be recorded, set as a figure.

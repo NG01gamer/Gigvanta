@@ -273,6 +273,7 @@ Item {
                         onClicked: App.auth.logout()
                     }
                     SecondaryButton {
+                        objectName: "editProfileButton"
                         text: "Edit profile"
                         icon: "square-pen"
                         onClicked: editDialog.openWithCurrent()
@@ -629,6 +630,7 @@ Item {
             }
             MwTextField {
                 id: phoneField
+                objectName: "phoneField"
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
                 labelText: "Phone"

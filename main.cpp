@@ -32,6 +32,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QMouseEvent>
+#include <QKeyEvent>
 #include <QSqlQuery>
 #include "utils/LocalOnlyNetwork.h"
 
@@ -102,6 +103,17 @@ void smokeClick(QObject* root, QObject* target)
     QMouseEvent press(QEvent::MouseButtonPress, pos, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
     QCoreApplication::sendEvent(window, &press);
     QMouseEvent release(QEvent::MouseButtonRelease, pos, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &release);
+}
+
+// A key press and release sent to the window, as from the keyboard.
+void smokeKey(QObject* root, int key)
+{
+    auto* window = qobject_cast<QQuickWindow*>(root);
+    if (!window) { smokeFail("smokeKey: no window"); return; }
+    QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &press);
+    QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
     QCoreApplication::sendEvent(window, &release);
 }
 
@@ -375,6 +387,45 @@ void runSmokeTest(QObject* root)
                 smokeFail("Community: a post's paragraphs don't each take their own direction");
         }
         if (!checked) smokeFail("Community: the mixed-direction post isn't shown");
+    });
+
+    // Regression: Edit profile at the smallest window size hid Save and
+    // Cancel below the fold with no scroll bar; Return in a one-line field
+    // didn't save; closing the dialog dropped keyboard focus, so the next
+    // Tab started over at the sidebar.
+    auto savedSize = std::make_shared<QSize>();
+    steps->push_back([root, savedSize] {
+        auto* window = qobject_cast<QQuickWindow*>(root);
+        *savedSize = window->size();
+        window->resize(1024, 640);
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("profile")));
+    });
+    steps->push_back([root] {
+        auto* button = qobject_cast<QQuickItem*>(smokeFind(root, "editProfileButton"));
+        if (!button) { smokeFail("Profile: no Edit profile button"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        button->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Space);
+    });
+    steps->push_back([root] {
+        auto* window = qobject_cast<QQuickWindow*>(root);
+        auto* save = qobject_cast<QQuickItem*>(smokeFind(root, "dialogConfirmButton"));
+        auto* phone = smokeFind(root, "phoneField");
+        if (!save || !phone || !save->isVisible()) { smokeFail("Profile: Edit profile didn't open"); return; }
+        if (save->mapToScene(QPointF(0, save->height())).y() > window->height())
+            smokeFail("Profile: Edit profile's Save button is below the window at 1024x640");
+        phone->setProperty("text", QStringLiteral("+420 777 999 888"));
+        if (auto* input = phone->property("field").value<QQuickItem*>()) input->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return);
+    });
+    steps->push_back([root, savedSize] {
+        if (smokeScalar(QStringLiteral("SELECT COUNT(*) FROM profiles WHERE phone = '+420 777 999 888'")) != 1)
+            smokeFail("Profile: Return in the Phone field didn't save");
+        auto* button = qobject_cast<QQuickItem*>(smokeFind(root, "editProfileButton"));
+        if (!button || !button->hasActiveFocus())
+            smokeFail("Profile: closing Edit profile didn't give focus back to the Edit profile button");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+        qobject_cast<QQuickWindow*>(root)->resize(*savedSize);
     });
 
     // Regression: "New review" opened the job page, which shows the

@@ -115,7 +115,9 @@ Rectangle {
                         radius: Theme.radiusSM
                         color: row.active ? Theme.accentSoft
                              : hover.hovered ? Theme.hover : "transparent"
-                        border.width: row.activeFocus ? Theme.focusRing : 0
+                        // Keyboard focus only (see FocusRing): a row that kept
+                        // focus mustn't stay ringed while the mouse moves on.
+                        border.width: row.activeFocus && App.input.keyboard ? Theme.focusRing : 0
                         border.color: Theme.focus
                         Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
                     }
