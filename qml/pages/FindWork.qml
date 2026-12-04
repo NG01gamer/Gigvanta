@@ -44,7 +44,7 @@ Item {
         // JobsListModel::sortClause); say so while both kinds are listed.
         if (root._sortKeys.indexOf(m.sortOrder) > 0 && m.paymentType === "")
             parts.push(root._payGroupHint)
-        return parts.length ? parts.join(" · ") : "All open jobs"
+        return parts.length ? parts.join(" · ") : "No filters"
     }
 
     // Sort options, in menu order. Unknown values show as the first one,
@@ -71,7 +71,7 @@ Item {
         width: 260
         height: hint.length ? 48 : 34
         radius: Theme.radiusSM
-        color: sortRowHover.hovered || activeFocus ? Theme.surfaceAlt : "transparent"
+        color: sortRowHover.hovered || activeFocus ? Theme.hover : "transparent"
         Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
         activeFocusOnTab: true
@@ -132,7 +132,7 @@ Item {
         anchors.fill: parent
         anchors.leftMargin: root._gutter
         anchors.rightMargin: Math.max(root._gutter - Theme.spacingMD, Theme.spacingSM)
-        anchors.topMargin: Theme.spacingXL
+        anchors.topMargin: Theme.spacingXL + Theme.spacingSM
         spacing: 0
 
         // Scrolls on its own when the window is too short for every filter.
@@ -166,8 +166,9 @@ Item {
             Layout.maximumWidth: Theme.contentMaxWidth - 248
             spacing: 0
 
-            // Results header: the count, with the active filters on the right.
-            // The page title itself lives in the TopBar.
+            // Results header: the count as a figure, the sort link at the
+            // right and the active filters on one muted line under it. The
+            // page title itself lives in the TopBar.
             ColumnLayout {
                 id: summary
                 Layout.fillWidth: true
@@ -176,36 +177,46 @@ Item {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: Theme.spacingLG
+                    spacing: Theme.spacingSM
+
+                    readonly property int _count: {
+                        root.modelTick
+                        return App.allJobs.count
+                    }
 
                     Text {
+                        id: countFigure
                         textFormat: Text.PlainText
-                        text: {
-                            root.modelTick
-                            const n = App.allJobs.count
-                            return n === 0 ? "No jobs" : n === 1 ? "1 job" : (n + " jobs")
-                        }
+                        Layout.alignment: Qt.AlignBaseline
+                        text: String(parent._count)
                         color: Theme.text
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontLG
-                        font.weight: Font.DemiBold
+                        font.family: Theme.headingFamily
+                        font.pixelSize: Theme.fontXXL
+                        font.weight: Font.Bold
+                        font.letterSpacing: Theme.tracking(Theme.fontXXL)
                         Accessible.role: Accessible.Heading
+                        Accessible.name: parent._count === 0 ? "No jobs"
+                                         : parent._count === 1 ? "1 job" : parent._count + " jobs"
                     }
                     Text {
                         textFormat: Text.PlainText
+                        Layout.alignment: Qt.AlignBaseline
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        horizontalAlignment: Text.AlignRight
-                        text: root._filterSummary()
+                        text: parent._count === 1 ? "open job" : "open jobs"
                         color: Theme.textMuted
-                        font.pixelSize: Theme.fontSM
-                        font.family: Theme.fontFamily
+                        font.family: Theme.headingFamily
+                        font.pixelSize: Theme.fontXL
+                        font.weight: Font.Medium
+                        font.letterSpacing: Theme.tracking(Theme.fontXL)
                         elide: Text.ElideRight
+                        Accessible.ignored: true
                     }
 
                     // Sort: a quiet "Sort  Newest first ⌄" link that opens a
                     // short menu of options.
                     RowLayout {
+                        Layout.alignment: Qt.AlignVCenter
                         spacing: Theme.spacingSM
                         Text {
                             textFormat: Text.PlainText
@@ -243,6 +254,15 @@ Item {
                                     sortButton._viaKeyboard = false
                                     sortButton.forceActiveFocus()
                                 }
+                                enter: Transition {
+                                    ParallelAnimation {
+                                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+                                        NumberAnimation { property: "y"; from: sortButton.height + 4 - Theme.motionOffset / 2; to: sortButton.height + 4; duration: Theme.animMedium; easing.type: Theme.easing }
+                                    }
+                                }
+                                exit: Transition {
+                                    NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.animFast; easing.type: Theme.easing }
+                                }
                                 background: Rectangle {
                                     color: Theme.surface
                                     radius: Theme.radiusMD
@@ -271,7 +291,17 @@ Item {
                         }
                     }
                 }
-                Divider { Layout.topMargin: Theme.spacingMD }
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    Layout.topMargin: Theme.spacingXS
+                    text: root._filterSummary()
+                    color: Theme.textMuted
+                    font.pixelSize: Theme.fontSM
+                    font.family: Theme.fontFamily
+                    elide: Text.ElideRight
+                }
+                Divider { Layout.topMargin: Theme.spacingLG }
             }
 
             ScrollView {

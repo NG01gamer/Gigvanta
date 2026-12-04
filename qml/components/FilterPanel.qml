@@ -4,10 +4,11 @@ import QtQuick.Layouts
 import MicroWork
 
 // Job filters as a plain column on the page background: no outer card.
-// Sections (search, category, where, job, pay) are separated by hairlines
-// and introduced by small semibold labels. Categories are a vertical list
-// of text options with radio semantics; the current one gets the
-// accentSoft pill and Theme.text weight 600, like the sidebar.
+// A Space Grotesk "Filters" heading, then sections (search, category,
+// where, job, pay) separated by hairlines and opened by small semibold
+// labels. Categories are pills with radio semantics: the current one takes
+// the accentSoft fill, an indicator outline and accentText (lime fills stay
+// for the page's primary action).
 Item {
     id: root
 
@@ -59,56 +60,63 @@ Item {
     // Small semibold label that opens a filter section.
     component SectionLabel: Text {
         textFormat: Text.PlainText
-        color: Theme.text
+        color: Theme.textMuted
         font.pixelSize: Theme.fontSM
         font.weight: Font.DemiBold
         font.family: Theme.fontFamily
     }
 
-    // One category option: text row, accent bar + accent text when current.
-    component CategoryOption: Item {
-        id: opt
+    // One category as a pill. Radio semantics: Return / Space choose it;
+    // the arrow keys move to the neighbouring pill.
+    component CategoryPill: Item {
+        id: pill
         property string label: ""
         property string value: ""
         readonly property bool current: root._category === value
+        readonly property bool _hovered: pillHover.hovered
 
-        Layout.fillWidth: true
-        implicitHeight: 34
+        implicitWidth: Math.min(pillText.implicitWidth, root.width - 28) + 28
+        implicitHeight: Theme.controlHeightCompact
         activeFocusOnTab: true
         Accessible.role: Accessible.RadioButton
         Accessible.name: label
+        Accessible.checkable: true
         Accessible.checked: current
+        Accessible.onPressAction: root._setCategory(value)
         Keys.onReturnPressed: root._setCategory(value)
         Keys.onEnterPressed: root._setCategory(value)
         Keys.onSpacePressed: root._setCategory(value)
+        Keys.onRightPressed: nextItemInFocusChain(true).forceActiveFocus()
+        Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus()
+        Keys.onLeftPressed: nextItemInFocusChain(false).forceActiveFocus()
+        Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus()
 
         Rectangle {
             anchors.fill: parent
-            radius: Theme.radiusSM
-            color: opt.current ? Theme.accentSoft : optMouse.containsMouse ? Theme.hover : "transparent"
+            radius: height / 2
+            color: pill.current ? Theme.accentSoft : pill._hovered ? Theme.hover : "transparent"
+            border.width: 1
+            border.color: pill.current ? Theme.indicator
+                        : pill._hovered ? Theme.borderStrong : Theme.border
             Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+            Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
         }
         Text {
+            id: pillText
             textFormat: Text.PlainText
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.spacingMD
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            text: opt.label
-            color: opt.current || optMouse.containsMouse ? Theme.text : Theme.textMuted
-            font.pixelSize: Theme.fontMD
-            font.weight: opt.current ? Font.DemiBold : Font.Medium
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, pill.width - 28)
+            text: pill.label
+            color: pill.current ? Theme.accentText : pill._hovered ? Theme.text : Theme.textMuted
+            font.pixelSize: Theme.fontSM
+            font.weight: pill.current ? Font.DemiBold : Font.Medium
             font.family: Theme.fontFamily
             elide: Text.ElideRight
+            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
         }
-        FocusRing { target: opt; radius: Theme.radiusSM + 4 }
-        MouseArea {
-            id: optMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root._setCategory(opt.value)
-        }
+        FocusRing { target: pill; radius: pill.height / 2 + 4 }
+        HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: root._setCategory(pill.value) }
     }
 
     ColumnLayout {
@@ -127,9 +135,10 @@ Item {
                 text: "Filters"
                 color: Theme.text
                 font.family: Theme.headingFamily
-                font.pixelSize: Theme.fontLG
-                font.weight: Font.DemiBold
-                font.letterSpacing: Theme.tracking(Theme.fontLG)
+                font.pixelSize: Theme.fontXL
+                font.weight: Font.Bold
+                font.letterSpacing: Theme.tracking(Theme.fontXL)
+                Accessible.role: Accessible.Heading
             }
             TextButton {
                 text: "Reset filters"
@@ -142,7 +151,7 @@ Item {
         SearchField {
             id: search
             Layout.fillWidth: true
-            Layout.topMargin: Theme.spacingSM
+            Layout.topMargin: Theme.spacingMD
             placeholder: "Search jobs…"
             text: root.jobsModel ? root.jobsModel.searchTerm : ""
             onTextChanged: {
@@ -154,32 +163,39 @@ Item {
             }
         }
 
-        Divider { Layout.topMargin: Theme.spacingLG }
+        Divider { Layout.topMargin: Theme.spacingXL }
 
         SectionLabel {
             text: "Category"
-            Layout.topMargin: Theme.spacingLG
-            Layout.bottomMargin: Theme.spacingXS
+            Layout.topMargin: Theme.spacingXL
+            Layout.bottomMargin: Theme.spacingMD
         }
 
-        CategoryOption { label: "All categories"; value: "" }
-        Repeater {
-            model: App ? App.categories : null
-            delegate: CategoryOption {
-                required property var model
-                label: model.name !== undefined ? model.name : ""
-                value: label
-                // Categories hidden in Settings have no jobs to filter by.
-                visible: App.settings.prohibitedCategories.indexOf(label) < 0
+        Flow {
+            Layout.fillWidth: true
+            spacing: Theme.spacingSM
+            Accessible.role: Accessible.Grouping
+            Accessible.name: "Category"
+
+            CategoryPill { label: "All categories"; value: "" }
+            Repeater {
+                model: App ? App.categories : null
+                delegate: CategoryPill {
+                    required property var model
+                    label: model.name !== undefined ? model.name : ""
+                    value: label
+                    // Categories hidden in Settings have no jobs to filter by.
+                    visible: App.settings.prohibitedCategories.indexOf(label) < 0
+                }
             }
         }
 
-        Divider { Layout.topMargin: Theme.spacingLG }
+        Divider { Layout.topMargin: Theme.spacingXL }
 
         MwComboBox {
             id: locationBox
             Layout.fillWidth: true
-            Layout.topMargin: Theme.spacingLG
+            Layout.topMargin: Theme.spacingXL
             labelText: "Location"
             fill: Theme.background
             model: root._locations
@@ -217,12 +233,12 @@ Item {
             }
         }
 
-        Divider { Layout.topMargin: Theme.spacingLG }
+        Divider { Layout.topMargin: Theme.spacingXL }
 
         MwComboBox {
             id: durationBox
             Layout.fillWidth: true
-            Layout.topMargin: Theme.spacingLG
+            Layout.topMargin: Theme.spacingXL
             labelText: "Duration"
             fill: Theme.background
             model: root._durationNames
@@ -245,12 +261,12 @@ Item {
             }
         }
 
-        Divider { Layout.topMargin: Theme.spacingLG }
+        Divider { Layout.topMargin: Theme.spacingXL }
 
         MwComboBox {
             id: payTypeBox
             Layout.fillWidth: true
-            Layout.topMargin: Theme.spacingLG
+            Layout.topMargin: Theme.spacingXL
             labelText: "Pay"
             fill: Theme.background
             model: root._payNames

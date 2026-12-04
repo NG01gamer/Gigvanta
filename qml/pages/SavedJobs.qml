@@ -15,28 +15,59 @@ Item {
         anchors.fill: parent
         anchors.leftMargin: root._gutter
         anchors.rightMargin: Math.max(root._gutter - Theme.spacingMD, Theme.spacingSM)
-        anchors.topMargin: Theme.spacingXL
+        anchors.topMargin: Theme.spacingXL + Theme.spacingSM
         spacing: 0
 
         ColumnLayout {
             Layout.fillWidth: true
             Layout.maximumWidth: Theme.contentMaxWidth
             Layout.rightMargin: Theme.spacingMD
-            spacing: 2
+            spacing: 0
             visible: App.savedJobs.count > 0
 
-            // One muted intro line; the page title lives in the TopBar.
+            // The count as a figure, then one muted hint; the page title
+            // lives in the TopBar.
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.spacingSM
+
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.alignment: Qt.AlignBaseline
+                    text: String(App.savedJobs.count)
+                    color: Theme.text
+                    font.family: Theme.headingFamily
+                    font.pixelSize: Theme.fontXXL
+                    font.weight: Font.Bold
+                    font.letterSpacing: Theme.tracking(Theme.fontXXL)
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: App.savedJobs.count === 1 ? "1 saved job" : App.savedJobs.count + " saved jobs"
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.alignment: Qt.AlignBaseline
+                    Layout.fillWidth: true
+                    text: App.savedJobs.count === 1 ? "saved job" : "saved jobs"
+                    color: Theme.textMuted
+                    font.family: Theme.headingFamily
+                    font.pixelSize: Theme.fontXL
+                    font.weight: Font.Medium
+                    font.letterSpacing: Theme.tracking(Theme.fontXL)
+                    elide: Text.ElideRight
+                    Accessible.ignored: true
+                }
+            }
             Text {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
-                text: (App.savedJobs.count === 1 ? "1 saved job" : App.savedJobs.count + " saved jobs")
-                      + ". Click a star again to remove a job from this list."
+                Layout.topMargin: Theme.spacingXS
+                text: "Click a star again to remove a job from this list."
                 color: Theme.textMuted
-                font.pixelSize: Theme.fontMD
+                font.pixelSize: Theme.fontSM
                 font.family: Theme.fontFamily
                 wrapMode: Text.WordWrap
             }
-            Divider { Layout.topMargin: Theme.spacingMD }
+            Divider { Layout.topMargin: Theme.spacingLG }
         }
 
         ScrollView {

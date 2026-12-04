@@ -116,12 +116,28 @@ Item {
             id: aside
             spacing: Theme.spacingMD
 
-            PayFigure {
-                display: root.job.paymentDisplay ? root.job.paymentDisplay : ""
-                paymentType: root.job.paymentType ? root.job.paymentType : ""
-                size: Theme.fontXXL
-                inline: true
-                alignment: Qt.AlignLeft
+            // The pay figure with a quiet caption saying what kind of pay it is.
+            ColumnLayout {
+                spacing: 2
+                Layout.bottomMargin: Theme.spacingXS
+                visible: !!root.job.paymentDisplay
+
+                Text {
+                    textFormat: Text.PlainText
+                    text: root.job.paymentType === "fixed" ? "Fixed price" : "Hourly rate"
+                    color: Theme.textMuted
+                    font.pixelSize: Theme.fontSM
+                    font.weight: Font.Medium
+                    font.family: Theme.fontFamily
+                }
+                PayFigure {
+                    id: payFigure
+                    display: root.job.paymentDisplay ? root.job.paymentDisplay : ""
+                    paymentType: root.job.paymentType ? root.job.paymentType : ""
+                    size: Theme.fontXXL
+                    inline: true
+                    alignment: Qt.AlignLeft
+                }
             }
 
             // A full-width stack in the aside; one row under the title.
@@ -183,8 +199,15 @@ Item {
                 }
             }
 
-            // Quieter actions as text links.
+            // Quieter actions as text links, under a hairline in the aside.
+            Divider {
+                Layout.topMargin: Theme.spacingSM
+                Layout.fillWidth: true
+                visible: root._wide && quietLinks.visible
+            }
             RowLayout {
+                id: quietLinks
+                Layout.topMargin: root._wide ? 0 : Theme.spacingXS
                 spacing: Theme.spacingLG
                 visible: copyLink.visible || !root.isOwnJob
 
@@ -270,9 +293,20 @@ Item {
             }
 
             RowLayout {
+                id: detailBody
                 Layout.fillWidth: true
-                Layout.topMargin: Theme.spacingLG
+                Layout.topMargin: Theme.spacingXL
                 spacing: Theme.spacing3XL
+
+                // Entrance: the job fades and rises into place once.
+                opacity: 0
+                transform: Translate { id: detailRise; y: Theme.motionOffset }
+                Component.onCompleted: detailEnter.start()
+                ParallelAnimation {
+                    id: detailEnter
+                    NumberAnimation { target: detailBody; property: "opacity"; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
+                    NumberAnimation { target: detailRise; property: "y"; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
+                }
 
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -326,7 +360,8 @@ Item {
                                 font.pixelSize: titleSize
                                 font.weight: Font.Bold
                                 font.letterSpacing: Theme.tracking(titleSize)
-                                lineHeight: Theme.lineHeightHeading
+                                lineHeightMode: Text.FixedHeight
+                                lineHeight: Math.round(titleSize * Theme.lineHeightHeading)
                                 wrapMode: Text.WordWrap
                                 Accessible.role: Accessible.Heading
                             }
@@ -413,7 +448,7 @@ Item {
                         Layout.topMargin: Theme.spacing3XL
                         spacing: 0
 
-                        SectionHeader { title: "About this job" }
+                        SectionHeader { title: "About this job"; marker: true }
                         Item {
                             Layout.fillWidth: true
                             Layout.topMargin: Theme.spacingMD
@@ -427,7 +462,8 @@ Item {
                                 color: Theme.text
                                 font.pixelSize: Theme.fontLG - 1
                                 font.family: Theme.fontFamily
-                                lineHeight: Theme.lineHeightBody + 0.1
+                                lineHeightMode: Text.FixedHeight
+                                lineHeight: Math.round(font.pixelSize * (Theme.lineHeightBody + 0.1))
                                 wrapMode: Text.WordWrap
                             }
                         }
@@ -547,7 +583,8 @@ Item {
                                         color: Theme.text
                                         font.pixelSize: Theme.fontMD
                                         font.family: Theme.fontFamily
-                                        lineHeight: Theme.lineHeightBody
+                                        lineHeightMode: Text.FixedHeight
+                                        lineHeight: Math.round(font.pixelSize * Theme.lineHeightBody)
                                         wrapMode: Text.WordWrap
                                     }
                                 }
