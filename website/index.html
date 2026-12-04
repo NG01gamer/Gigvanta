@@ -162,23 +162,20 @@ p { margin: 0; }
   .hero { padding-block: 44px 24px; }
 }
 
-/* Listing strip ---------------------------------------------------------- */
-.ticker { border-block: 1px solid var(--line); background: var(--surface); overflow: hidden; margin-top: 56px; }
-.ticker-track { display: flex; gap: 12px; width: max-content; padding-block: 16px; animation: ticker 70s linear infinite; }
-.ticker:hover .ticker-track { animation-play-state: paused; }
-@keyframes ticker { to { transform: translateX(-50%); } }
-@media (prefers-reduced-motion: reduce) {
-  .ticker { overflow-x: auto; }
-  .ticker-track { animation: none; padding-left: var(--gutter-l); }
+/* Sample listings: a static hairline board, labelled as demo data. */
+.samples { margin-top: 56px; }
+.samples-head { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--step--1); margin-bottom: 8px; }
+.sample-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 32px; border-top: 1px solid var(--line); }
+.sample-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: var(--step--1); }
+.sample-list b { font-weight: 600; min-width: 0; }
+.sample-list .where { grid-row: 2; color: var(--muted); }
+.sample-list .rate { grid-row: 1 / span 2; font: 700 var(--step-1)/1.2 var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.sample-list .rate small { font: 500 var(--step--1) var(--font-body); color: var(--muted); }
+@media (max-width: 920px) { .sample-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) {
+  .sample-list { grid-template-columns: minmax(0, 1fr); }
+  .sample-list li:nth-child(n+6) { display: none; }
 }
-.job-chip {
-  display: flex; align-items: baseline; gap: 10px; white-space: nowrap;
-  padding: 8px 14px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line);
-  font-size: var(--step--1);
-}
-.job-chip b { font-weight: 600; }
-.job-chip .where { color: var(--muted); }
-.job-chip .rate { font-family: var(--font-mono); color: var(--accent-text); font-weight: 500; }
 
 /* Sections --------------------------------------------------------------- */
 section { scroll-margin-top: 72px; }
@@ -383,30 +380,19 @@ footer a { color: var(--muted); }
       </div>
     </div>
 
-    <div class="ticker" aria-label="Example listings from the demo data">
-      <div class="ticker-track">
-        <!-- Listed twice so the loop is seamless. -->
-        <span class="job-chip"><b>Mathematics tutoring · maturita</b><span class="where">Praha 1</span><span class="rate">350 Kč/h</span></span>
-        <span class="job-chip"><b>Dog walking in Letná park</b><span class="where">Praha 7</span><span class="rate">200 Kč/h</span></span>
-        <span class="job-chip"><b>Website for a language school</b><span class="where">Remote</span><span class="rate">3 500 Kč</span></span>
-        <span class="job-chip"><b>Event assistant, weekend tasting</b><span class="where">Praha 3</span><span class="rate">250 Kč/h</span></span>
-        <span class="job-chip"><b>English conversation, B2</b><span class="where">Praha 4</span><span class="rate">400 Kč/h</span></span>
-        <span class="job-chip"><b>Seasonal menu design</b><span class="where">Remote</span><span class="rate">1 500 Kč</span></span>
-        <span class="job-chip"><b>Christmas market helper</b><span class="where">Praha 1</span><span class="rate">260 Kč/h</span></span>
-        <span class="job-chip"><b>Piano lessons, classical</b><span class="where">Praha 2</span><span class="rate">500 Kč/h</span></span>
-        <span class="job-chip"><b>Cat sitting, 4 days</b><span class="where">Praha 10</span><span class="rate">150 Kč/h</span></span>
-        <span class="job-chip"><b>Birthday party photos</b><span class="where">Praha 6</span><span class="rate">1 800 Kč</span></span>
-        <span class="job-chip" aria-hidden="true"><b>Mathematics tutoring · maturita</b><span class="where">Praha 1</span><span class="rate">350 Kč/h</span></span>
-        <span class="job-chip" aria-hidden="true"><b>Dog walking in Letná park</b><span class="where">Praha 7</span><span class="rate">200 Kč/h</span></span>
-        <span class="job-chip" aria-hidden="true"><b>Website for a language school</b><span class="where">Remote</span><span class="rate">3 500 Kč</span></span>
-        <span class="job-chip" aria-hidden="true"><b>Event assistant, weekend tasting</b><span class="where">Praha 3</span><span class="rate">250 Kč/h</span></span>
-        <span class="job-chip" aria-hidden="true"><b>English conversation, B2</b><span class="where">Praha 4</span><span class="rate">400 Kč/h</span></span>
-        <span class="job-chip" aria-hidden="true"><b>Seasonal menu design</b><span class="where">Remote</span><span class="rate">1 500 Kč</span></span>
-        <span class="job-chip" aria-hidden="true"><b>Christmas market helper</b><span class="where">Praha 1</span><span class="rate">260 Kč/h</span></span>
-        <span class="job-chip" aria-hidden="true"><b>Piano lessons, classical</b><span class="where">Praha 2</span><span class="rate">500 Kč/h</span></span>
-        <span class="job-chip" aria-hidden="true"><b>Cat sitting, 4 days</b><span class="where">Praha 10</span><span class="rate">150 Kč/h</span></span>
-        <span class="job-chip" aria-hidden="true"><b>Birthday party photos</b><span class="where">Praha 6</span><span class="rate">1 800 Kč</span></span>
-      </div>
+    <div class="wrap samples" role="region" aria-labelledby="samples-title">
+      <p class="samples-head"><span class="demo-tag">DEMO</span><span id="samples-title">Sample listings from the app's demo data</span></p>
+      <ul class="sample-list">
+          <li><b>Mathematics tutoring for high-schoolers</b><span class="where">Praha 1</span><span class="rate">350&nbsp;<small>Kč/h</small></span></li>
+          <li><b>Dog walking in Letná park</b><span class="where">Praha 7</span><span class="rate">200&nbsp;<small>Kč/h</small></span></li>
+          <li><b>Website development for small school</b><span class="where">Praha 2 · remote possible</span><span class="rate">3 500&nbsp;<small>Kč fixed</small></span></li>
+          <li><b>Event assistant for weekend tasting</b><span class="where">Praha 3</span><span class="rate">250&nbsp;<small>Kč/h</small></span></li>
+          <li><b>English tutoring — B2 conversation</b><span class="where">Praha 4</span><span class="rate">400&nbsp;<small>Kč/h</small></span></li>
+          <li><b>Birthday party photography</b><span class="where">Praha 8</span><span class="rate">1 800&nbsp;<small>Kč fixed</small></span></li>
+          <li><b>Music tutoring — classical piano</b><span class="where">Praha 1</span><span class="rate">500&nbsp;<small>Kč/h</small></span></li>
+          <li><b>Cat sitting over long weekend</b><span class="where">Praha 10</span><span class="rate">150&nbsp;<small>Kč/h</small></span></li>
+          <li><b>Christmas-market helper</b><span class="where">Praha 1</span><span class="rate">260&nbsp;<small>Kč/h</small></span></li>
+      </ul>
     </div>
   </section>
 
