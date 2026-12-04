@@ -362,7 +362,7 @@ footer a:hover { color: var(--fg); }
           </a>
           <a class="btn btn-lg" href="#screens">See the screenshots</a>
         </div>
-        <p class="cta-meta"><span class="mono" data-file="primary">MicroWork-Setup.exe</span> · <span data-version>latest version</span> · Windows 10 and 11, 64-bit</p>
+        <p class="cta-meta"><span class="mono" data-file="primary">MicroWork-Setup.exe</span> · <span data-version>latest version</span> · <span data-req="primary">Windows 10 and 11, 64-bit</span></p>
         <p class="alt-downloads">
           <a href="#install" data-asset="dmg">macOS (.dmg)</a>
           <a href="#install" data-asset="portable">Windows portable (.zip)</a>
@@ -646,6 +646,7 @@ footer a:hover { color: var(--fg); }
   if (isMac) {
     document.querySelectorAll('[data-label="primary"]').forEach(function (el) { el.textContent = 'Download for macOS'; });
     var f = document.querySelector('[data-file="primary"]'); if (f) f.textContent = files.dmg;
+    var req = document.querySelector('[data-req="primary"]'); if (req) req.textContent = 'macOS 12 or newer, Apple Silicon or Intel';
   }
 
   function hrefFor(kind) {
