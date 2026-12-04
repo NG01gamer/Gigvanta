@@ -19,6 +19,11 @@ Item {
         toasts.append({ "message": String(message), "kind": String(k) });
     }
 
+    // Drops every toast on screen, e.g. a sign-in error once sign-in worked.
+    function clear() {
+        toasts.clear();
+    }
+
     ListModel {
         id: toasts
     }

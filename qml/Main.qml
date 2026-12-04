@@ -153,10 +153,14 @@ ApplicationWindow {
     Connections {
         target: App.auth
         function onLoginFailed(reason) { toast.show(reason, "danger"); }
+        // A failed attempt's error toast is dropped, so it doesn't sit next
+        // to "Signed in as ..." on Home.
         function onLoginSucceeded(userId) {
+            toast.clear();
             toast.show("Signed in as " + App.session.currentUserName, "success");
         }
         function onRegisterSucceeded(userId) {
+            toast.clear();
             toast.show("Account created. Signed in as " + App.session.currentUserName, "success");
         }
     }
