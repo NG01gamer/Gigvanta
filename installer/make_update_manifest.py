@@ -2,10 +2,16 @@
 """Write the update manifest (update.json) that the launcher checks.
 
   python3 installer/make_update_manifest.py --version 1.2.0 --repo owner/repo \
-      --tag v1.2.0 --windows dist/MicroWork-Setup.exe [--macos dist/MicroWork-macOS.zip]
+      --tag v1.2.0 --windows dist/Gigvanta-Setup.exe [--macos dist/Gigvanta-macOS.zip]
 
 Download URLs are pinned to the release tag (not "latest") so the version,
 size and checksum in the manifest always describe the same file.
+
+The format is unchanged since MicroWork 1.0.0, whose launcher reads the same
+keys from .../releases/latest/download/update.json: "version" (newer than its
+own, MAJOR.MINOR.PATCH), "windows"/"macos" with "url" (https), "sha256" (64
+hex) and "size" (1 byte to 500 MB), and "page" for the download page. Keep the
+file name update.json and these keys so 1.0.0 installs can still update.
 """
 import argparse
 import datetime
@@ -30,7 +36,7 @@ def main():
     ap.add_argument("--repo", required=True, help="owner/repo on GitHub")
     ap.add_argument("--tag", required=True)
     ap.add_argument("--windows", required=True, type=pathlib.Path)
-    ap.add_argument("--macos", type=pathlib.Path, help="zipped MicroWork.app (ditto -c -k --keepParent)")
+    ap.add_argument("--macos", type=pathlib.Path, help="zipped Gigvanta.app (ditto -c -k --keepParent)")
     ap.add_argument("--notes", default="")
     args = ap.parse_args()
 

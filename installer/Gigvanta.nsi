@@ -1,33 +1,45 @@
-; MicroWork installer (NSIS 3, Modern UI 2).
+; Gigvanta installer (NSIS 3, Modern UI 2).
 ;
-;   makensis -DVERSION=1.0.0 -DSOURCE_DIR=<deploy folder> -DOUTFILE=<path>\MicroWork-Setup.exe installer/MicroWork.nsi
+;   makensis -DVERSION=1.1.0 -DSOURCE_DIR=<deploy folder> -DOUTFILE=<path>\Gigvanta-Setup.exe installer/Gigvanta.nsi
 ;
-; SOURCE_DIR is a self-contained app folder (microwork.exe + Qt DLLs, plugins
+; SOURCE_DIR is a self-contained app folder (gigvanta.exe + Qt DLLs, plugins
 ; and QML modules), made by windeployqt on Windows or deploy_windows.py when
 ; cross-compiling. makensis runs on Windows, Linux and macOS.
+;
+; Gigvanta was called MicroWork up to 1.0.0. Installing Gigvanta over a
+; MicroWork install (by hand, or as an update started by MicroWork's launcher
+; with /S /UPDATE) replaces it: MicroWork's program files, shortcuts,
+; microwork:// registration and Installed-apps entry are removed. Its data in
+; %LOCALAPPDATA%\MicroWork is kept; Gigvanta copies it on first start.
 
 Unicode true
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 
 !ifndef VERSION
-  !define VERSION "1.0.0"
+  !define VERSION "1.1.0"
 !endif
 !ifndef SOURCE_DIR
-  !error "Pass -DSOURCE_DIR=<folder with microwork.exe and its runtime>"
+  !error "Pass -DSOURCE_DIR=<folder with gigvanta.exe and its runtime>"
 !endif
 !ifndef OUTFILE
-  !define OUTFILE "MicroWork-Setup.exe"
+  !define OUTFILE "Gigvanta-Setup.exe"
 !endif
 !ifndef APP_URL
   !define APP_URL ""
 !endif
 
-!define APP_NAME   "MicroWork"
-!define APP_EXE    "microwork.exe"
-!define LAUNCHER   "microwork-launcher.exe"
-!define PUBLISHER  "MicroWork"
-!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MicroWork"
+!define APP_NAME   "Gigvanta"
+!define APP_EXE    "gigvanta.exe"
+!define LAUNCHER   "gigvanta-launcher.exe"
+!define PUBLISHER  "Gigvanta"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Gigvanta"
+
+; What MicroWork 1.0.0 installed.
+!define LEGACY_NAME     "MicroWork"
+!define LEGACY_EXE      "microwork.exe"
+!define LEGACY_LAUNCHER "microwork-launcher.exe"
+!define LEGACY_KEY      "Software\Microsoft\Windows\CurrentVersion\Uninstall\MicroWork"
 
 Name "${APP_NAME}"
 OutFile "${OUTFILE}"
@@ -53,7 +65,8 @@ VIAddVersionKey /LANG=0 "LegalCopyright" "${PUBLISHER}"
 !include "x64.nsh"
 !include "Sections.nsh"
 
-Var UpdateMode   ; 1 when started by the launcher as "Setup.exe /S /UPDATE"
+Var UpdateMode   ; 1 when started by a launcher as "Setup.exe /S /UPDATE"
+Var LegacyDir    ; MicroWork's install folder, when MicroWork is installed
 
 !define MUI_ICON "..\assets\icons\gigvanta.ico"
 !define MUI_UNICON "..\assets\icons\gigvanta.ico"
@@ -95,26 +108,28 @@ Var UpdateMode   ; 1 when started by the launcher as "Setup.exe /S /UPDATE"
 !insertmacro MUI_RESERVEFILE_LANGDLL
 
 ; ---- Strings --------------------------------------------------------------
-LangString WelcomeText ${LANG_ENGLISH} "This will install MicroWork ${VERSION} on your computer.$\r$\n$\r$\nMicroWork connects young people in Prague with tutoring, pet sitting, event work and freelance gigs. Demo accounts stay on this PC; an account you create is stored online on MicroWork's server.$\r$\n$\r$\nClick Next to continue."
-LangString WelcomeText ${LANG_CZECH}   "Tento průvodce nainstaluje MicroWork ${VERSION}.$\r$\n$\r$\nMicroWork propojuje mladé lidi v Praze s doučováním, hlídáním zvířat, brigádami na akcích a prací na volné noze. Ukázkové účty zůstávají v tomto počítači; účet, který si vytvoříte, je uložen online na serveru MicroWork.$\r$\n$\r$\nPokračujte kliknutím na Další."
+LangString WelcomeText ${LANG_ENGLISH} "This will install Gigvanta ${VERSION} on your computer.$\r$\n$\r$\nGigvanta connects young people in Prague with tutoring, pet sitting, event work and freelance gigs. Start small. Go further.$\r$\n$\r$\nGigvanta was called MicroWork. If MicroWork is installed, Gigvanta replaces it and keeps your accounts, jobs, messages and settings.$\r$\n$\r$\nClick Next to continue."
+LangString WelcomeText ${LANG_CZECH}   "Tento průvodce nainstaluje Gigvanta ${VERSION}.$\r$\n$\r$\nGigvanta propojuje mladé lidi v Praze s doučováním, hlídáním zvířat, brigádami na akcích a prací na volné noze. Začněte v malém. Dojděte dál.$\r$\n$\r$\nGigvanta se dříve jmenovala MicroWork. Pokud máte MicroWork nainstalovaný, Gigvanta ho nahradí a zachová vaše účty, nabídky, zprávy a nastavení.$\r$\n$\r$\nPokračujte kliknutím na Další."
 LangString InfoTitle    ${LANG_ENGLISH} "Before you start"
 LangString InfoTitle    ${LANG_CZECH}   "Než začnete"
 LangString InfoSubtitle ${LANG_ENGLISH} "Demo accounts and where your data is kept"
 LangString InfoSubtitle ${LANG_CZECH}   "Ukázkové účty a kde jsou uložena vaše data"
 LangString InfoTop      ${LANG_ENGLISH} "Please read the following:"
 LangString InfoTop      ${LANG_CZECH}   "Přečtěte si prosím:"
-LangString SecApp       ${LANG_ENGLISH} "MicroWork (required)"
-LangString SecApp       ${LANG_CZECH}   "MicroWork (povinné)"
+LangString SecApp       ${LANG_ENGLISH} "Gigvanta (required)"
+LangString SecApp       ${LANG_CZECH}   "Gigvanta (povinné)"
 LangString SecDesktop   ${LANG_ENGLISH} "Desktop shortcut"
 LangString SecDesktop   ${LANG_CZECH}   "Zástupce na ploše"
-LangString LaunchApp    ${LANG_ENGLISH} "Launch MicroWork"
-LangString LaunchApp    ${LANG_CZECH}   "Spustit MicroWork"
-LangString AppRunning   ${LANG_ENGLISH} "MicroWork is running. Close it, then click Retry."
-LangString AppRunning   ${LANG_CZECH}   "MicroWork je spuštěný. Zavřete ho a klikněte na Opakovat."
-LangString Needs64Bit   ${LANG_ENGLISH} "MicroWork needs a 64-bit version of Windows 10 or 11."
-LangString Needs64Bit   ${LANG_CZECH}   "MicroWork vyžaduje 64bitovou verzi Windows 10 nebo 11."
-LangString RemoveData   ${LANG_ENGLISH} "Also delete your MicroWork data on this PC (accounts, jobs, messages and settings)?"
-LangString RemoveData   ${LANG_CZECH}   "Smazat také vaše data aplikace MicroWork v tomto počítači (účty, nabídky, zprávy a nastavení)?"
+LangString LaunchApp    ${LANG_ENGLISH} "Launch Gigvanta"
+LangString LaunchApp    ${LANG_CZECH}   "Spustit Gigvanta"
+LangString AppRunning   ${LANG_ENGLISH} "Gigvanta (or MicroWork) is running. Close it, then click Retry."
+LangString AppRunning   ${LANG_CZECH}   "Gigvanta (nebo MicroWork) je spuštěná. Zavřete ji a klikněte na Opakovat."
+LangString Needs64Bit   ${LANG_ENGLISH} "Gigvanta needs a 64-bit version of Windows 10 or 11."
+LangString Needs64Bit   ${LANG_CZECH}   "Gigvanta vyžaduje 64bitovou verzi Windows 10 nebo 11."
+LangString RemoveData   ${LANG_ENGLISH} "Also delete your Gigvanta data on this PC (accounts, jobs, messages and settings), including the copy kept from MicroWork?"
+LangString RemoveData   ${LANG_CZECH}   "Smazat také vaše data aplikace Gigvanta v tomto počítači (účty, nabídky, zprávy a nastavení), včetně kopie ponechané z aplikace MicroWork?"
+LangString LinkName     ${LANG_ENGLISH} "Gigvanta link"
+LangString LinkName     ${LANG_CZECH}   "Odkaz Gigvanta"
 
 ; ---- Helpers --------------------------------------------------------------
 ; Waits until FILE can be replaced (i.e. the program isn't running). Windows
@@ -141,15 +156,20 @@ LangString RemoveData   ${LANG_CZECH}   "Smazat také vaše data aplikace MicroW
   ${EndIf}
 !macroend
 
-; True when $INSTDIR ends in "\MicroWork" (case-insensitive), so a recursive
-; delete can never hit a folder like Documents that the user picked by mistake.
-!macro IsOwnFolder RESULT
-  StrCpy ${RESULT} "$INSTDIR" "" -10
-  ${If} ${RESULT} == "\${APP_NAME}"
+; True when DIR ends in "\NAME" (case-insensitive), so a recursive delete can
+; never hit a folder like Documents that the user picked by mistake.
+!macro EndsWithFolder RESULT DIR NAME
+  StrLen $R7 "\${NAME}"
+  IntOp $R7 0 - $R7
+  StrCpy ${RESULT} "${DIR}" "" $R7
+  ${If} ${RESULT} == "\${NAME}"
     StrCpy ${RESULT} 1
   ${Else}
     StrCpy ${RESULT} 0
   ${EndIf}
+!macroend
+!macro IsOwnFolder RESULT
+  !insertmacro EndsWithFolder ${RESULT} "$INSTDIR" "${APP_NAME}"
 !macroend
 
 !macro WaitForAppToClose
@@ -157,7 +177,55 @@ LangString RemoveData   ${LANG_CZECH}   "Smazat také vaše data aplikace MicroW
   !insertmacro WaitForFile "$INSTDIR\${LAUNCHER}" launcher
 !macroend
 
+; Removes MicroWork 1.0.0's program, never its data (%LOCALAPPDATA%\MicroWork,
+; HKCU\Software\MicroWork). Runs after Gigvanta's files are in place, so a
+; failure here can't leave the person without an app.
+Function RemoveLegacyInstall
+  ${If} $LegacyDir != ""
+  ${AndIf} ${FileExists} "$LegacyDir\*.*"
+    ; Its own uninstaller knows exactly what it installed. Silent, it keeps
+    ; the data (its "delete data?" question defaults to No). Skipped if the
+    ; install folder somehow holds the data folder: that uninstaller deletes
+    ; any folder named MicroWork recursively.
+    ${If} ${FileExists} "$LegacyDir\uninstall.exe"
+    ${AndIfNot} ${FileExists} "$LegacyDir\${LEGACY_NAME}\*.*"
+      ClearErrors
+      ExecWait '"$LegacyDir\uninstall.exe" /S _?=$LegacyDir' $R0
+      DetailPrint "MicroWork uninstaller finished ($R0)"
+    ${EndIf}
+    ; Whatever is left of the program (only files it installs).
+    Delete "$LegacyDir\${LEGACY_EXE}"
+    Delete "$LegacyDir\${LEGACY_LAUNCHER}"
+    Delete "$LegacyDir\uninstall.exe"
+    Delete "$LegacyDir\*.dll"
+    Delete "$LegacyDir\qt.conf"
+    RMDir /r "$LegacyDir\qml"
+    RMDir /r "$LegacyDir\platforms"
+    RMDir /r "$LegacyDir\imageformats"
+    RMDir /r "$LegacyDir\iconengines"
+    RMDir /r "$LegacyDir\sqldrivers"
+    RMDir /r "$LegacyDir\styles"
+    RMDir /r "$LegacyDir\tls"
+    RMDir /r "$LegacyDir\generic"
+    RMDir /r "$LegacyDir\networkinformation"
+    RMDir /r "$LegacyDir\translations"
+    RMDir "$LegacyDir"   ; only if now empty
+  ${EndIf}
+  Delete "$SMPROGRAMS\${LEGACY_NAME}.lnk"
+  Delete "$DESKTOP\${LEGACY_NAME}.lnk"
+  DeleteRegKey HKCU "${LEGACY_KEY}"
+  ; Software\Classes\microwork is written again below, now for Gigvanta.
+FunctionEnd
 
+; Registers SCHEME:// links to open the launcher. --open-link tells it the
+; rest is only a link: it ignores every other option, even ones smuggled in
+; through quotes in a crafted link.
+!macro RegisterScheme SCHEME
+  WriteRegStr HKCU "Software\Classes\${SCHEME}" "" "URL:$(LinkName)"
+  WriteRegStr HKCU "Software\Classes\${SCHEME}" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\${SCHEME}\DefaultIcon" "" '"$INSTDIR\${APP_EXE}",0'
+  WriteRegStr HKCU "Software\Classes\${SCHEME}\shell\open\command" "" '"$INSTDIR\${LAUNCHER}" --open-link "%1"'
+!macroend
 
 Function un.onInit
   SetShellVarContext current
@@ -169,6 +237,12 @@ Section "$(SecApp)" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
   !insertmacro WaitForAppToClose
+  ${If} $LegacyDir != ""
+    ; MicroWork's launcher started this update and is closing; its app may
+    ; still be open.
+    !insertmacro WaitForFile "$LegacyDir\${LEGACY_EXE}" legacyapp
+    !insertmacro WaitForFile "$LegacyDir\${LEGACY_LAUNCHER}" legacylauncher
+  ${EndIf}
 
   ; Unpack the new version beside the old one first, so a failure here (disk
   ; full, antivirus lock) leaves the installed version untouched.
@@ -212,17 +286,18 @@ Section "$(SecApp)" SecMain
   RMDir /r "$INSTDIR\.staging"
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  ; Shortcuts open the launcher, which installs updates before starting MicroWork.
+
+  ; Gigvanta is in place: now MicroWork can go (program only, not data).
+  Call RemoveLegacyInstall
+
+  ; Shortcuts open the launcher, which installs updates before starting Gigvanta.
   CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\${LAUNCHER}" "" "$INSTDIR\${APP_EXE}" 0
   WriteRegDWORD HKCU "${UNINST_KEY}" "DesktopShortcut" 0
 
-  ; microwork:// links ("Open in MicroWork" on the website) open the launcher.
-  ; --open-link tells it the rest is only a link: it ignores every other option,
-  ; even ones smuggled in through quotes in a crafted link.
-  WriteRegStr HKCU "Software\Classes\microwork" "" "URL:MicroWork link"
-  WriteRegStr HKCU "Software\Classes\microwork" "URL Protocol" ""
-  WriteRegStr HKCU "Software\Classes\microwork\DefaultIcon" "" '"$INSTDIR\${APP_EXE}",0'
-  WriteRegStr HKCU "Software\Classes\microwork\shell\open\command" "" '"$INSTDIR\${LAUNCHER}" --open-link "%1"'
+  ; gigvanta:// links ("Open in Gigvanta" on the website), and microwork://
+  ; links shared before the rename, open the launcher.
+  !insertmacro RegisterScheme "gigvanta"
+  !insertmacro RegisterScheme "microwork"
 
   ; Installed apps / Programs and Features entry.
   WriteRegStr   HKCU "${UNINST_KEY}" "DisplayName"          "${APP_NAME}"
@@ -250,13 +325,33 @@ SectionEnd
 Function .onInit
   SetShellVarContext current
   !insertmacro MUI_LANGDLL_DISPLAY
+
+  ; MicroWork 1.0.0 installed? Then Gigvanta goes beside it (…\Programs\Gigvanta
+  ; next to …\Programs\MicroWork) unless Gigvanta was installed before.
+  ReadRegStr $LegacyDir HKCU "${LEGACY_KEY}" "InstallLocation"
+  ${If} $LegacyDir != ""
+    ReadRegStr $R3 HKCU "${UNINST_KEY}" "InstallLocation"
+    ${If} $R3 == ""
+      ${GetParent} "$LegacyDir" $R4
+      ${If} $R4 != ""
+        StrCpy $INSTDIR "$R4\${APP_NAME}"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
   ClearErrors
   ${GetParameters} $R0
   ${GetOptions} $R0 "/UPDATE" $R1
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
-    ; Keep the desktop-shortcut choice made at the first install.
+    ; Keep the desktop-shortcut choice made at the first install (MicroWork's,
+    ; when this update replaces MicroWork).
+    ClearErrors
     ReadRegDWORD $R2 HKCU "${UNINST_KEY}" "DesktopShortcut"
+    ${If} ${Errors}
+      ClearErrors
+      ReadRegDWORD $R2 HKCU "${LEGACY_KEY}" "DesktopShortcut"
+    ${EndIf}
     ${If} $R2 == 0
       !insertmacro UnselectSection ${SecDesktop}
     ${EndIf}
@@ -268,7 +363,7 @@ Function .onInit
 FunctionEnd
 
 Function .onVerifyInstDir
-  ; Always install into a folder of our own (Browse… appends \MicroWork).
+  ; Always install into a folder of our own (Browse… appends \Gigvanta).
   !insertmacro IsOwnFolder $R0
   ${If} $R0 != 1
     Abort
@@ -281,12 +376,16 @@ Function .onInstSuccess
   ${EndIf}
 FunctionEnd
 
-; A silent update was started by the launcher, which has already exited:
-; reopen it so the person still gets their (previous) app.
+; A silent update was started by a launcher, which has already exited:
+; reopen one so the person still gets their (previous) app.
 Function .onInstFailed
   ${If} $UpdateMode == 1
-  ${AndIf} ${FileExists} "$INSTDIR\${LAUNCHER}"
-    Exec '"$INSTDIR\${LAUNCHER}" --just-updated'
+    ${If} ${FileExists} "$INSTDIR\${LAUNCHER}"
+      Exec '"$INSTDIR\${LAUNCHER}" --just-updated'
+    ${ElseIf} $LegacyDir != ""
+    ${AndIf} ${FileExists} "$LegacyDir\${LEGACY_LAUNCHER}"
+      Exec '"$LegacyDir\${LEGACY_LAUNCHER}" --just-updated'
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
@@ -296,7 +395,15 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP_NAME}.lnk"
   Delete "$DESKTOP\${APP_NAME}.lnk"
   DeleteRegKey HKCU "${UNINST_KEY}"
-  DeleteRegKey HKCU "Software\Classes\microwork"
+  DeleteRegKey HKCU "Software\Classes\gigvanta"
+  ; microwork:// is ours since Gigvanta replaced MicroWork; remove it unless a
+  ; MicroWork install registered it again since.
+  ReadRegStr $R1 HKCU "Software\Classes\microwork\shell\open\command" ""
+  StrLen $R2 "$INSTDIR\${LAUNCHER}"
+  StrCpy $R3 $R1 $R2 1
+  ${If} $R3 == "$INSTDIR\${LAUNCHER}"
+    DeleteRegKey HKCU "Software\Classes\microwork"
+  ${EndIf}
   !insertmacro IsOwnFolder $R0
   ${If} $R0 == 1
     RMDir /r "$INSTDIR"
@@ -317,9 +424,12 @@ Section "Uninstall"
   ${EndIf}
 
   ; Data is kept by default so reinstalling doesn't lose anything.
-  ; Qt stores it in %LOCALAPPDATA%\MicroWork\MicroWork and HKCU\Software\MicroWork.
+  ; Qt stores it in %LOCALAPPDATA%\Gigvanta\Gigvanta and HKCU\Software\Gigvanta;
+  ; MicroWork's (copied on Gigvanta's first start) stays in the MicroWork ones.
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(RemoveData)" /SD IDNO IDNO keep_data
-    RMDir /r "$LOCALAPPDATA\MicroWork"
-    DeleteRegKey HKCU "Software\MicroWork"
+    RMDir /r "$LOCALAPPDATA\${APP_NAME}"
+    DeleteRegKey HKCU "Software\${APP_NAME}"
+    RMDir /r "$LOCALAPPDATA\${LEGACY_NAME}"
+    DeleteRegKey HKCU "Software\${LEGACY_NAME}"
   keep_data:
 SectionEnd

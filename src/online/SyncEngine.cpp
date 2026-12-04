@@ -266,8 +266,8 @@ int SyncEngine::ensureUser(const QString& remoteId)
     // A placeholder until the profile arrives; it can't sign in locally.
     QSqlQuery q = Database::prepared(QStringLiteral(
         "INSERT INTO users(email, full_name, password_hash, role, avatar_color, created_at, remote_id) "
-        "VALUES(:email, 'MicroWork user', '!', 'worker', '#7955F5', :now, :r)"));
-    q.bindValue(QStringLiteral(":email"), remoteId + QStringLiteral("@users.microwork.invalid"));
+        "VALUES(:email, 'Gigvanta user', '!', 'worker', '#7955F5', :now, :r)"));
+    q.bindValue(QStringLiteral(":email"), remoteId + QStringLiteral("@users.gigvanta.invalid"));
     q.bindValue(QStringLiteral(":now"), Database::now());
     q.bindValue(QStringLiteral(":r"), remoteId);
     if (!q.exec()) return 0;

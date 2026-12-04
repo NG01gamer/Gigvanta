@@ -102,8 +102,8 @@ private:
 private slots:
     void initTestCase()
     {
-        QCoreApplication::setOrganizationName(QStringLiteral("MicroWorkTest"));
-        QCoreApplication::setApplicationName(QStringLiteral("MicroWorkTest"));
+        QCoreApplication::setOrganizationName(QStringLiteral("GigvantaTest"));
+        QCoreApplication::setApplicationName(QStringLiteral("GigvantaTest"));
         QStandardPaths::setTestModeEnabled(true);
         QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).removeRecursively();
         QVERIFY(Database::instance().open());

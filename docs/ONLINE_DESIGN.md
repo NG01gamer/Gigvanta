@@ -1,6 +1,6 @@
-# MicroWork online: design contract
+# Gigvanta online: design contract
 
-MicroWork works in two modes:
+Gigvanta works in two modes:
 
 * **Offline / demo** (today): one local SQLite file, four demo accounts, 30 demo jobs.
 * **Online**: accounts and data live in a Supabase project, so everyone sees the
@@ -64,7 +64,7 @@ Helper functions (`security definer`, `stable`):
 `anon` (the website) can read: public `profiles`, open non-hidden `jobs`,
 non-deleted non-hidden `posts`/`post_comments`, `post_likes`, `reviews`.
 
-**Private profiles and the website.** MicroWork is used by teenagers, so a
+**Private profiles and the website.** Gigvanta is used by teenagers, so a
 profile with `private_profile = true` is not on the public website at all.
 The rule is simple: `anon` sees nothing that identifies a private person, so
 their profile, their posts and comments, their job ads (private employers)
@@ -125,7 +125,8 @@ Client endpoints (base = project URL, header `apikey: <anon key>`):
 
 * Web links: `<site>/#job-<uuid>` and `<site>/#profile-<uuid>` render the job
   or profile from `public_jobs` / `profiles` with the anon key.
-* App links: `microwork://job/<uuid>`, `microwork://profile/<uuid>`. Registered
-  by the Windows installer (HKCU\Software\Classes\microwork) and in the macOS
+* App links: `gigvanta://job/<uuid>`, `gigvanta://profile/<uuid>`; the same links
+  with `microwork://` (shared before the rename) still open. Both schemes are registered
+  by the Windows installer (HKCU\Software\Classes\gigvanta and \microwork) and in the macOS
   Info.plist (CFBundleURLTypes). The launcher forwards the URL to the app.
 * The app's Share button copies the web link.

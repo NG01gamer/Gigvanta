@@ -1,7 +1,13 @@
 // Tests the launcher's update rules and the macOS in-place bundle swap.
 // The swap is exercised with fake .app folders, so it runs on Linux and macOS.
+// Also: links in both schemes, update.json as make_update_manifest.py writes
+// it for the Gigvanta asset names, and the rename of a bundle that MicroWork
+// 1.0.0's launcher updated in place.
 
 #include <QDir>
+#include <cstring>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QFile>
 #include <QProcess>
 #include <QStandardPaths>
@@ -22,14 +28,29 @@ class TestUpdater : public QObject
         f.write(data);
     }
 
-    // Minimal MicroWork.app: Info.plist with a version, launcher, app, marker.
+    // Minimal Gigvanta.app: Info.plist with a version, launcher, app, marker,
+    // and the microwork-launcher symlink CMakeLists.txt adds for 1.0.0.
     static void makeBundle(const QString& bundle, const QString& version, bool withLauncher = true)
     {
         writeFile(bundle + "/Contents/Info.plist",
                   "<plist><dict><key>CFBundleShortVersionString</key>\n  <string>"
                   + version.toUtf8() + "</string></dict></plist>");
+        writeFile(bundle + "/Contents/MacOS/Gigvanta", "app " + version.toUtf8());
+        if (withLauncher) {
+            writeFile(bundle + "/Contents/MacOS/gigvanta-launcher", "launcher");
+            QFile::link("gigvanta-launcher", bundle + "/Contents/MacOS/microwork-launcher");
+        }
+        writeFile(bundle + "/Contents/Resources/marker.txt", version.toUtf8());
+    }
+
+    // What MicroWork 1.0.0 installed: MicroWork.app with its own launcher.
+    static void makeLegacyBundle(const QString& bundle, const QString& version)
+    {
+        writeFile(bundle + "/Contents/Info.plist",
+                  "<plist><dict><key>CFBundleShortVersionString</key>\n  <string>"
+                  + version.toUtf8() + "</string></dict></plist>");
         writeFile(bundle + "/Contents/MacOS/MicroWork", "app " + version.toUtf8());
-        if (withLauncher) writeFile(bundle + "/Contents/MacOS/microwork-launcher", "launcher");
+        writeFile(bundle + "/Contents/MacOS/microwork-launcher", "launcher");
         writeFile(bundle + "/Contents/Resources/marker.txt", version.toUtf8());
     }
 
@@ -37,7 +58,7 @@ class TestUpdater : public QObject
     {
         QProcess zip;
         zip.setWorkingDirectory(workDir);
-        zip.start("zip", { "-qr", zipName, bundleName });
+        zip.start("zip", { "-qry", zipName, bundleName });   // -y: keep symlinks, like ditto
         if (!zip.waitForFinished(30000) || zip.exitCode() != 0) return {};
         return QDir(workDir).filePath(zipName);
     }
@@ -73,6 +94,12 @@ private slots:
     void validLinksOnly()
     {
         const QString id = QStringLiteral("1d0a0295-8502-4a19-b3a9-b6d897e1dfba");
+        QVERIFY(Updater::isLink("gigvanta://job/" + id));
+        QVERIFY(Updater::isLink("gigvanta://profile/" + id + "/"));
+        QVERIFY(Updater::isLink("Gigvanta://JOB/" + id.toUpper()));
+        QVERIFY(!Updater::isLink("gigvanta://job/x"));
+        QVERIFY(!Updater::isLink("gigvanta://job/" + id + "\" --manifest=https://evil.example/u.json"));
+        // Links shared before the rename.
         QVERIFY(Updater::isLink("microwork://job/" + id));
         QVERIFY(Updater::isLink("microwork://profile/" + id + "/"));
         QVERIFY(Updater::isLink("MicroWork://JOB/" + id.toUpper()));
@@ -87,8 +114,13 @@ private slots:
         QTest::addColumn<QStringList>("args");
         QTest::addColumn<bool>("forLink");
         QTest::addColumn<QString>("link");
-        const QString l = QStringLiteral("microwork://job/1d0a0295-8502-4a19-b3a9-b6d897e1dfba");
+        const QString l = QStringLiteral("gigvanta://job/1d0a0295-8502-4a19-b3a9-b6d897e1dfba");
+        const QString legacy = QStringLiteral("microwork://job/1d0a0295-8502-4a19-b3a9-b6d897e1dfba");
         QTest::newRow("normal start") << QStringList{} << false << QString();
+        QTest::newRow("legacy link") << QStringList{ "--open-link", legacy } << true << legacy;
+        QTest::newRow("legacy, old registration") << QStringList{ legacy } << true << legacy;
+        QTest::newRow("smuggled, gigvanta scheme") << QStringList{ "gigvanta:x", "--manifest=https://evil.example/u" }
+                                                   << true << QString();
         QTest::newRow("options only") << QStringList{ "--manifest", "http://127.0.0.1:1/x", "--dry-run" } << false << QString();
         QTest::newRow("open-link") << QStringList{ "--open-link", l } << true << l;
         QTest::newRow("old registration") << QStringList{ l } << true << l;
@@ -115,10 +147,12 @@ private slots:
 
     void detectsBundles()
     {
+        QCOMPARE(Updater::bundlePath("/Applications/Gigvanta.app/Contents/MacOS"),
+                 QStringLiteral("/Applications/Gigvanta.app"));
         QCOMPARE(Updater::bundlePath("/Applications/MicroWork.app/Contents/MacOS"),
                  QStringLiteral("/Applications/MicroWork.app"));
         QVERIFY(Updater::bundlePath("/usr/local/bin").isEmpty());
-        QVERIFY(Updater::bundlePath("/Applications/MicroWork/Contents/MacOS").isEmpty());
+        QVERIFY(Updater::bundlePath("/Applications/Gigvanta/Contents/MacOS").isEmpty());
     }
 
     void swapsBundleInPlace_data()
@@ -145,12 +179,12 @@ private slots:
 
         QTemporaryDir tmp;
         const QString apps = tmp.filePath("Applications");
-        const QString installed = apps + "/MicroWork.app";
+        const QString installed = apps + "/Gigvanta.app";
         makeBundle(installed, "1.0.0");
 
         const QString build = tmp.filePath("build");
-        makeBundle(build + "/MicroWork.app", zipVersion, withLauncher);
-        QString zip = zipBundle(build, "MicroWork.app", "update.zip");
+        makeBundle(build + "/Gigvanta.app", zipVersion, withLauncher);
+        QString zip = zipBundle(build, "Gigvanta.app", "update.zip");
         QVERIFY(!zip.isEmpty());
         if (corruptZip) writeFile(zip, "not a zip file");
 
@@ -166,7 +200,138 @@ private slots:
         }
         // Nothing but the app is left behind (the staging folder is removed).
         QCOMPARE(QDir(apps).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
-                 QStringList{ "MicroWork.app" });
+                 QStringList{ "Gigvanta.app" });
+    }
+
+    // MicroWork 1.0.0's launcher swaps the downloaded Gigvanta.app in where
+    // MicroWork.app was (its swapBundle is the one above, with
+    // "microwork-launcher" as the file it checks). The new bundle passes that
+    // check through its symlink, keeps the old folder name, and the new
+    // launcher then renames it.
+    void legacyBundleGetsItsNewName()
+    {
+        if (QStandardPaths::findExecutable("zip").isEmpty() || QStandardPaths::findExecutable("unzip").isEmpty())
+            QSKIP("zip/unzip not available");
+        QTemporaryDir tmp;
+        const QString apps = tmp.filePath("Applications");
+        const QString legacy = apps + "/MicroWork.app";
+        makeLegacyBundle(legacy, "1.0.0");
+
+        const QString build = tmp.filePath("build");
+        makeBundle(build + "/Gigvanta.app", "1.1.0");
+        // ditto/zip keep the symlink, so 1.0.0's existence check finds it.
+        const QString zip = zipBundle(build, "Gigvanta.app", "Gigvanta-macOS.zip");
+        QVERIFY(!zip.isEmpty());
+        QProcess unzip;
+        unzip.start("unzip", { "-q", zip, "-d", tmp.filePath("check") });
+        QVERIFY(unzip.waitForFinished(30000) && unzip.exitCode() == 0);
+        QVERIFY(QFileInfo(tmp.filePath("check/Gigvanta.app/Contents/MacOS/microwork-launcher")).isSymLink());
+        QVERIFY(QFileInfo::exists(tmp.filePath("check/Gigvanta.app/Contents/MacOS/microwork-launcher")));
+
+        // The swap itself, by today's code standing in for 1.0.0's (same steps).
+        QString error;
+        QVERIFY2(Updater::swapBundle(zip, legacy, "1.1.0", &error), qPrintable(error));
+        QCOMPARE(marker(legacy), QStringLiteral("1.1.0"));   // Gigvanta now lives in MicroWork.app
+
+        // The new launcher's first start renames it.
+        const QString renamed = Updater::adoptBundleName(legacy);
+        QCOMPARE(renamed, apps + "/Gigvanta.app");
+        QCOMPARE(marker(renamed), QStringLiteral("1.1.0"));
+        QCOMPARE(QDir(apps).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList{ "Gigvanta.app" });
+        QCOMPARE(Updater::adoptBundleName(renamed), renamed);   // nothing more to do
+    }
+
+    void adoptBundleNameLeavesOtherCopiesAlone()
+    {
+        QTemporaryDir tmp;
+        const QString apps = tmp.filePath("Applications");
+        makeLegacyBundle(apps + "/MicroWork.app", "1.1.0");
+        makeBundle(apps + "/Gigvanta.app", "1.1.0");
+        // Gigvanta.app is already there (copied from the disk image): keep both.
+        QCOMPARE(Updater::adoptBundleName(apps + "/MicroWork.app"), apps + "/MicroWork.app");
+        QCOMPARE(QDir(apps).entryList(QDir::Dirs | QDir::NoDotAndDotDot),
+                 (QStringList{ "Gigvanta.app", "MicroWork.app" }));
+        // Only a bundle called MicroWork.app is renamed.
+        QCOMPARE(Updater::adoptBundleName(apps + "/Gigvanta.app"), apps + "/Gigvanta.app");
+        QCOMPARE(Updater::adoptBundleName(tmp.filePath("Other.app")), tmp.filePath("Other.app"));
+    }
+
+    void readsTheManifest()
+    {
+        const QByteArray sha(64, 'a');
+        const QString base = QStringLiteral("https://github.com/NG01gamer/microwork/releases/download/v1.1.0/");
+        const QJsonObject manifest{
+            { "version", "1.1.0" },
+            { "published", "2026-12-04T10:00:00Z" },
+            { "notes", "https://github.com/NG01gamer/microwork/releases/tag/v1.1.0" },
+            { "page", "https://ng01gamer.github.io/microwork/" },
+            { "windows", QJsonObject{ { "url", base + "Gigvanta-Setup.exe" },
+                                      { "sha256", QString::fromLatin1(sha.toUpper()) }, { "size", 52428800 } } },
+            { "macos", QJsonObject{ { "url", base + "Gigvanta-macOS.zip" },
+                                    { "sha256", QString::fromLatin1(sha) }, { "size", 104857600 } } },
+        };
+        const QByteArray json = QJsonDocument(manifest).toJson();
+        const auto win = Updater::parseManifest(json, "windows");
+        QVERIFY(win.ok);
+        QCOMPARE(win.version, QStringLiteral("1.1.0"));
+        QCOMPARE(win.url.fileName(), QStringLiteral("Gigvanta-Setup.exe"));
+        QCOMPARE(win.sha256, QString::fromLatin1(sha));   // lower-cased
+        QCOMPARE(win.size, 52428800);
+        QCOMPARE(win.page, QUrl("https://ng01gamer.github.io/microwork/"));
+        const auto mac = Updater::parseManifest(json, "macos");
+        QVERIFY(mac.ok);
+        QCOMPARE(mac.url.fileName(), QStringLiteral("Gigvanta-macOS.zip"));
+        QVERIFY(Updater::isNewer(mac.version, "1.0.0"));   // what a 1.0.0 launcher decides
+
+        // Linux has no asset: not installable, except as a dry run's fallback.
+        QVERIFY(!Updater::parseManifest(json, "linux").ok);
+        QCOMPARE(Updater::parseManifest(json, "linux", true).url.fileName(), QStringLiteral("Gigvanta-Setup.exe"));
+
+        // Unsafe or incomplete assets are refused.
+        const QString hex(64, QLatin1Char('a'));
+        auto with = [](const QString& url, const QString& sha256, qint64 size) {
+            const QJsonObject m{ { "version", "1.1.0" },
+                                 { "windows", QJsonObject{ { "url", url }, { "sha256", sha256 }, { "size", size } } } };
+            return Updater::parseManifest(QJsonDocument(m).toJson(), "windows").ok;
+        };
+        QVERIFY(with("https://example.com/Gigvanta-Setup.exe", hex, 1));
+        QVERIFY(!with("http://example.com/Gigvanta-Setup.exe", hex, 1));
+        QVERIFY(!with("https://example.com/Gigvanta-Setup.exe", "abc", 1));
+        QVERIFY(!with("https://example.com/Gigvanta-Setup.exe", hex, 0));
+        QVERIFY(!with("https://example.com/Gigvanta-Setup.exe", hex, 600000000));
+        QVERIFY(!Updater::parseManifest("not json", "windows").ok);
+    }
+
+    // installer/make_update_manifest.py, run on files with the release's
+    // names, writes a manifest this launcher (and 1.0.0's, which reads the
+    // same keys) accepts, pointing at those files.
+    void manifestScriptWritesWhatTheLauncherReads()
+    {
+        const QString python = QStandardPaths::findExecutable("python3");
+        if (python.isEmpty()) QSKIP("python3 not available");
+        QTemporaryDir tmp;
+        writeFile(tmp.filePath("Gigvanta-Setup.exe"), "installer bytes");
+        writeFile(tmp.filePath("Gigvanta-macOS.zip"), "zip bytes");
+        QProcess script;
+        script.start(python, { "-I", QStringLiteral(MW_SOURCE_DIR) + "/installer/make_update_manifest.py",
+                               "--version", "1.1.0", "--repo", "NG01gamer/microwork", "--tag", "v1.1.0",
+                               "--windows", tmp.filePath("Gigvanta-Setup.exe"),
+                               "--macos", tmp.filePath("Gigvanta-macOS.zip") });
+        QVERIFY(script.waitForFinished(30000));
+        QCOMPARE(script.exitCode(), 0);
+        const QByteArray json = script.readAllStandardOutput();
+
+        const auto win = Updater::parseManifest(json, "windows");
+        QVERIFY2(win.ok, json.constData());
+        QCOMPARE(win.url, QUrl("https://github.com/NG01gamer/microwork/releases/download/v1.1.0/Gigvanta-Setup.exe"));
+        QCOMPARE(win.size, qint64(strlen("installer bytes")));
+        QCOMPARE(win.sha256, QString::fromLatin1(QCryptographicHash::hash("installer bytes", QCryptographicHash::Sha256).toHex()));
+        const auto mac = Updater::parseManifest(json, "macos");
+        QVERIFY(mac.ok);
+        QCOMPARE(mac.url.fileName(), QStringLiteral("Gigvanta-macOS.zip"));
+        QCOMPARE(mac.version, QStringLiteral("1.1.0"));
+        QVERIFY(Updater::isAllowedUrl(mac.page));
     }
 };
 

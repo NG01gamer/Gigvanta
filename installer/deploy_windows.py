@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble a self-contained Windows folder for a cross-compiled microwork.exe.
+"""Assemble a self-contained Windows folder for a cross-compiled gigvanta.exe.
 
 Does what windeployqt does, without needing Windows:
   * QML modules: whatever qmlimportscanner says the app imports
@@ -8,11 +8,11 @@ Does what windeployqt does, without needing Windows:
 
 Fails if any DLL that isn't part of Windows itself can't be found.
 
-  python3 installer/deploy_windows.py --exe build-win/microwork.exe \
-      --exe build-win/microwork-launcher.exe \
+  python3 installer/deploy_windows.py --exe build-win/gigvanta.exe \
+      --exe build-win/gigvanta-launcher.exe \
       --qt <Qt>/6.5.3/mingw_64 --host-qt <Qt>/6.5.3/gcc_64 \
       --runtime /usr/lib/gcc/x86_64-w64-mingw32/13-posix \
-      --runtime /usr/x86_64-w64-mingw32/lib --out dist/MicroWork
+      --runtime /usr/x86_64-w64-mingw32/lib --out dist/Gigvanta
 """
 import argparse
 import json

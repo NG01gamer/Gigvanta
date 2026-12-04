@@ -72,7 +72,7 @@ void AuthService::registerUser(const QString& fullName, const QString& email,
         }
         const int minAge = AppContext::instance()->settings()->minAgeAllowed();
         if (thisYear - birthYear - 1 < minAge) {   // year only: assume the birthday hasn't passed
-            emit registerFailed(QStringLiteral("You need to be at least %1 to join MicroWork as a worker.").arg(minAge));
+            emit registerFailed(QStringLiteral("You need to be at least %1 to join Gigvanta as a worker.").arg(minAge));
             return;
         }
     } else if (birthYear != 0 && (birthYear < thisYear - 100 || birthYear > thisYear)) {

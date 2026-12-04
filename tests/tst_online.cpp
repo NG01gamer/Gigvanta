@@ -126,8 +126,8 @@ private slots:
     {
         if (qEnvironmentVariableIsEmpty("MW_SUPABASE_URL"))
             QSKIP("Set MW_SUPABASE_URL and MW_SUPABASE_ANON_KEY to run the online tests");
-        QCoreApplication::setOrganizationName("MicroWorkTest");
-        QCoreApplication::setApplicationName("MicroWorkOnlineTest");
+        QCoreApplication::setOrganizationName("GigvantaTest");
+        QCoreApplication::setApplicationName("GigvantaOnlineTest");
         QStandardPaths::setTestModeEnabled(true);
         QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).removeRecursively();
         QVERIFY(Database::instance().open());
@@ -216,7 +216,7 @@ private slots:
     {
         app->online()->signOut();
         QVERIFY(!app->session()->loggedIn());
-        QCOMPARE(Database::instance().fileName(), QStringLiteral("microwork.db"));
+        QCOMPARE(Database::instance().fileName(), QStringLiteral("gigvanta.db"));
 
         app->online()->createAccount("Ema Testová", workerEmail, password, "worker", QDate::currentDate().year() - 17);
         QVERIFY(waitForAccount());
@@ -249,6 +249,23 @@ private slots:
                                              { "experience", "Two summers in a café" } }));
         QVERIFY(app->posts()->createPost("Hello from the online test!") > 0);
         QVERIFY(sync());
+    }
+
+    // "Open in Gigvanta" links, and microwork:// links shared before the
+    // rename, open the job for a signed-in person.
+    void sharedLinksOpenInBothSchemes()
+    {
+        const int id = jobIdByTitle(jobTitle);
+        const QString rid = remoteId("jobs", id);
+        QVERIFY(id > 0 && !rid.isEmpty());
+        for (const QString& scheme : { QStringLiteral("gigvanta"), QStringLiteral("microwork") }) {
+            QSignalSpy navigate(app->online(), &OnlineService::navigateRequested);
+            QSignalSpy rejected(app->online(), &OnlineService::rejected);
+            app->online()->openLink(scheme + "://job/" + rid);
+            QVERIFY2(navigate.count() == 1 || navigate.wait(20000), qPrintable(scheme));
+            QCOMPARE(navigate.first().first().toString(), QStringLiteral("jobDetail:%1").arg(id));
+            QCOMPARE(rejected.count(), 0);
+        }
     }
 
     void employerAcceptsAndMessages()

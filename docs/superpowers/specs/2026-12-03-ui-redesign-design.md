@@ -1,4 +1,6 @@
-# MicroWork UI redesign: "Prague noticeboard"
+# Gigvanta UI redesign: "Prague noticeboard"
+
+> Written when the app was called MicroWork; the brand is now Gigvanta.
 
 Date: 2026-12-03. Status: approved direction, ready for implementation plan.
 
@@ -321,7 +323,7 @@ row: label + help text left, control right. Blocked users as rows with avatar (s
 colour). `resetPreferencesDialog` kept. Language and category preference options as plain
 text (no emoji prefix).
 **Login / Register**: paper/navy page, left column with logo and one plain sentence
-about MicroWork, right a 400px form Card. Demo account hints as a small `textMuted`
+about Gigvanta, right a 400px form Card. Demo account hints as a small `textMuted`
 list with TextButtons. No hero art.
 
 ## 6. Accessibility and resizing

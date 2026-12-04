@@ -1,4 +1,4 @@
--- MicroWork canonical schema (v1).
+-- Gigvanta canonical schema (v1).
 -- Keep this file EXACTLY in sync with the embedded raw string literal
 -- `kSchemaV1` in src/database/Migrations.cpp. This file is the reference copy that
 -- lives in the repository for human eyes; the C++ migrator embeds the same

@@ -1,9 +1,12 @@
-# MicroWork — QML Components contract
+# Gigvanta — QML Components contract
+
+> Gigvanta was called MicroWork up to version 1.0.0; internal names (the `mw` namespace,
+> the `MicroWork` QML module URI, `MW_*` variables, the repository) keep the old name.
 
 Every component file lives at `qml/components/<Name>.qml` and uses `pragma Singleton`
 only where noted. Every component:
 
-* imports `QtQuick`, `QtQuick.Controls.Basic`, `QtQuick.Layouts`, and `MicroWork` (for the
+* imports `QtQuick`, `QtQuick.Controls.Basic`, `QtQuick.Layouts`, and `MicroWork` (the internal QML module, for the
   Theme singleton + `App` singleton as needed) using the import strings:
       import QtQuick
       import QtQuick.Controls.Basic
@@ -19,7 +22,7 @@ only where noted. Every component:
   `property int unreadMessageCount: 0`, `property bool collapsed: false`
 * signal `navigate(string page)`  // "home", "find", "post", "applications", "saved", "messages", "profile", "settings"
 * renders a vertical column (240 wide, 72 when collapsed) with surface background and 1px right border.
-  Logo (circular purple disc with "M" glyph) + "MicroWork" wordmark at top. 8 nav items with icon glyph
+  Logo (circular purple disc with "M" glyph) + "gigvanta." wordmark at top. 8 nav items with icon glyph
   (use ASCII / Unicode symbols: ⌂ ⌕ ✎ ⎘ ★ ✉ ◉ ⚙). Active item has `Theme.accentSoft` background, left 3px
   accent bar. Hover items shift background to `Qt.darker(Theme.surfaceAlt, 0.9)`. Shows notification
   badge on Messages + bell items.

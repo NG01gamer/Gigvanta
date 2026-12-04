@@ -1,0 +1,321 @@
+// Carrying data over from MicroWork (up to 1.0.0) to Gigvanta: the data folder,
+// the settings store and the demo database's file name. Uses fake old and new
+// folders in a temporary directory; never touches the real ones.
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QDirIterator>
+#include <QScopeGuard>
+#include <QFile>
+#include <QLockFile>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QSysInfo>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "core/LegacyData.h"
+
+using namespace mw::legacy;
+
+class TestLegacyData : public QObject
+{
+    Q_OBJECT
+
+    static void writeFile(const QString& path, const QByteArray& data)
+    {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(data);
+    }
+
+    static QByteArray readFile(const QString& path)
+    {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>");
+    }
+
+    // What a MicroWork 1.0.0 data folder looks like after some use.
+    static void makeLegacyDir(const QString& dir)
+    {
+        QByteArray db(64 * 1024, '\0');
+        for (int i = 0; i < db.size(); ++i) db[i] = char(i * 31 + 7);
+        writeFile(dir + "/microwork.db", db);
+        writeFile(dir + "/microwork.db-wal", "wal pages");
+        writeFile(dir + "/microwork.db-shm", "shm");
+        writeFile(dir + "/online-6f1c.db", "online account copy");
+        writeFile(dir + "/online-6f1c.db-wal", "online wal");
+        writeFile(dir + "/notes/kept.txt", "nested file");
+        writeFile(dir + "/updates/MicroWork-1.1.0.exe", "installer download");   // launcher's, not the person's
+        // Lock left by a MicroWork that crashed (its process is gone).
+        writeFile(dir + "/microwork.lock", "999999\nmicrowork\n" + QSysInfo::machineHostName().toUtf8() + "\n");
+    }
+
+    // Every file under dir, relative, with contents. Leaves out MicroWork's
+    // lock file: checking whether MicroWork runs clears a stale one, as
+    // MicroWork itself would on its next start.
+    static QMap<QString, QByteArray> snapshot(const QString& dir)
+    {
+        QMap<QString, QByteArray> out;
+        QDirIterator it(dir, QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString p = it.next();
+            const QString rel = QDir(dir).relativeFilePath(p);
+            if (rel != QLatin1String("microwork.lock")) out.insert(rel, readFile(p));
+        }
+        return out;
+    }
+
+private slots:
+    void copiesTheWholeFolderOnce()
+    {
+        QTemporaryDir tmp;
+        const QString oldDir = tmp.filePath("MicroWork/MicroWork");
+        const QString newDir = tmp.filePath("Gigvanta/Gigvanta");
+        makeLegacyDir(oldDir);
+        const auto before = snapshot(oldDir);
+
+        QString error;
+        QCOMPARE(migrateDataDir(oldDir, newDir, &error), Outcome::Migrated);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+
+        // Same files, same bytes; the launcher's downloads and the lock stay behind.
+        const auto copied = snapshot(newDir);
+        QCOMPARE(copied.value("microwork.db"), before.value("microwork.db"));
+        QCOMPARE(copied.value("microwork.db-wal"), QByteArray("wal pages"));
+        QCOMPARE(copied.value("online-6f1c.db"), QByteArray("online account copy"));
+        QCOMPARE(copied.value("online-6f1c.db-wal"), QByteArray("online wal"));
+        QCOMPARE(copied.value("notes/kept.txt"), QByteArray("nested file"));
+        QVERIFY(!copied.contains("updates/MicroWork-1.1.0.exe"));
+        QVERIFY(!copied.contains("microwork.lock"));
+        QCOMPARE(copied.size(), 6);
+
+        // The old folder is left as it was, plus a note saying where the data went.
+        auto after = snapshot(oldDir);
+        QVERIFY(after.contains(kMarkerFile));
+        QVERIFY(after.value(kMarkerFile).contains("Gigvanta"));
+        after.remove(kMarkerFile);
+        QCOMPARE(after, before);
+
+        // No staging folder left beside the new one.
+        QCOMPARE(QDir(tmp.filePath("Gigvanta")).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList{ "Gigvanta" });
+
+        // Idempotent: nothing more happens on later starts, even if the person
+        // later deletes Gigvanta's data on purpose.
+        QCOMPARE(migrateDataDir(oldDir, newDir), Outcome::NothingToMigrate);
+        QCOMPARE(snapshot(newDir), copied);
+        QVERIFY(QDir(newDir).removeRecursively());
+        QCOMPARE(migrateDataDir(oldDir, newDir), Outcome::NothingToMigrate);
+        QVERIFY(!QFileInfo::exists(newDir));
+    }
+
+    void neverOverwritesGigvantaData()
+    {
+        QTemporaryDir tmp;
+        const QString oldDir = tmp.filePath("old");
+        const QString newDir = tmp.filePath("new");
+        makeLegacyDir(oldDir);
+        writeFile(newDir + "/gigvanta.db", "gigvanta's own");
+        const auto oldBefore = snapshot(oldDir);
+
+        QCOMPARE(migrateDataDir(oldDir, newDir), Outcome::NewHasData);
+        QCOMPARE(snapshot(newDir), (QMap<QString, QByteArray>{ { "gigvanta.db", "gigvanta's own" } }));
+        QCOMPARE(snapshot(oldDir), oldBefore);   // not even the note
+    }
+
+    void nothingToDoWithoutOldData()
+    {
+        QTemporaryDir tmp;
+        QCOMPARE(migrateDataDir(tmp.filePath("missing"), tmp.filePath("new")), Outcome::NothingToMigrate);
+        writeFile(tmp.filePath("empty/readme.txt"), "no database here");
+        QCOMPARE(migrateDataDir(tmp.filePath("empty"), tmp.filePath("new")), Outcome::NothingToMigrate);
+        QVERIFY(!QFileInfo::exists(tmp.filePath("new")));
+    }
+
+    void fillsANewFolderThatHasNoDatabaseYet()
+    {
+        // The launcher may have created the folder (lock file, empty updates/).
+        QTemporaryDir tmp;
+        const QString oldDir = tmp.filePath("old");
+        const QString newDir = tmp.filePath("new");
+        makeLegacyDir(oldDir);
+        writeFile(newDir + "/gigvanta.lock", "");
+        QDir().mkpath(newDir + "/updates");
+
+        QCOMPARE(migrateDataDir(oldDir, newDir), Outcome::Migrated);
+        QVERIFY(QFileInfo::exists(newDir + "/microwork.db"));
+        QVERIFY(QFileInfo::exists(newDir + "/gigvanta.lock"));
+        QCOMPARE(readFile(newDir + "/online-6f1c.db"), QByteArray("online account copy"));
+    }
+
+    void failureLeavesTheOldDataIntact()
+    {
+        QTemporaryDir tmp;
+        const QString oldDir = tmp.filePath("old");
+        makeLegacyDir(oldDir);
+        const auto before = snapshot(oldDir);
+
+        // 1. The new folder can't be created (its parent is a file; this fails
+        //    even for root, unlike a permission problem).
+        writeFile(tmp.filePath("blocked"), "a file, not a folder");
+        QString error;
+        QCOMPARE(migrateDataDir(oldDir, tmp.filePath("blocked/Gigvanta"), &error), Outcome::Failed);
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(snapshot(oldDir), before);
+
+        // 2. A copy that doesn't match its original (disk error, antivirus...).
+        const QString newDir = tmp.filePath("Gigvanta/Gigvanta");
+        Options corrupt;
+        corrupt.afterCopy = [](const QString& copy) {
+            if (copy.endsWith("online-6f1c.db")) {
+                QFile f(copy);
+                if (f.open(QIODevice::Append)) f.write("!");
+            }
+        };
+        error.clear();
+        QCOMPARE(migrateDataDir(oldDir, newDir, &error, corrupt), Outcome::Failed);
+        QVERIFY2(error.contains("online-6f1c.db"), qPrintable(error));
+        QCOMPARE(snapshot(oldDir), before);                 // untouched, no note
+        QVERIFY(!hasData(newDir));                          // nothing half-copied
+        QVERIFY(QFileInfo::exists(newDir + "/" + kPendingFile));
+        QCOMPARE(QDir(tmp.filePath("Gigvanta")).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList{ "Gigvanta" });                // staging folder removed
+
+        // 3. Meanwhile the app started with a fresh database. The next start
+        //    copies after all and sets that database aside instead of deleting it.
+        writeFile(newDir + "/gigvanta.db", "fresh demo data");
+        writeFile(newDir + "/gigvanta.db-wal", "fresh wal");
+        QCOMPARE(migrateDataDir(oldDir, newDir, &error), Outcome::Migrated);
+        QCOMPARE(readFile(newDir + "/microwork.db"), before.value("microwork.db"));
+        QVERIFY(!QFileInfo::exists(newDir + "/" + kPendingFile));
+        const QStringList aside = QDir(newDir).entryList({ "gigvanta.db*.before-microwork-data-*" }, QDir::Files);
+        QCOMPARE(aside.size(), 2);
+        QVERIFY(!QFileInfo::exists(newDir + "/gigvanta.db"));
+        QVERIFY(adoptLegacyDatabaseName(newDir));
+        QCOMPARE(readFile(newDir + "/gigvanta.db"), before.value("microwork.db"));
+    }
+
+    void waitsWhileMicroWorkIsRunning()
+    {
+        QTemporaryDir tmp;
+        const QString oldDir = tmp.filePath("old");
+        const QString newDir = tmp.filePath("new");
+        makeLegacyDir(oldDir);
+        QFile::remove(oldDir + "/microwork.lock");
+        QLockFile running(oldDir + "/microwork.lock");
+        QVERIFY(running.tryLock(0));
+
+        QCOMPARE(migrateDataDir(oldDir, newDir), Outcome::LegacyInUse);
+        QVERIFY(!hasData(newDir));
+        QVERIFY(!QFileInfo::exists(oldDir + "/" + kMarkerFile));
+
+        running.unlock();
+        QCOMPARE(migrateDataDir(oldDir, newDir), Outcome::Migrated);
+    }
+
+    void copiesSettingsIntoAnEmptyStore()
+    {
+        QTemporaryDir tmp;
+        QSettings oldS(tmp.filePath("MicroWork.conf"), QSettings::IniFormat);
+        oldS.setValue("ui/dark", false);
+        oldS.setValue("safety/minAge", 17);
+        oldS.setValue("safety/prohibited", QStringList{ "Pet sitting" });
+        oldS.setValue("online/refreshToken", "token-123");
+        oldS.setValue("session/lastEmail", "worker1@demo.cz");
+        oldS.sync();
+
+        QSettings newS(tmp.filePath("Gigvanta.conf"), QSettings::IniFormat);
+        QCOMPARE(migrateSettings(oldS, newS), 5);
+        QCOMPARE(newS.value("ui/dark").toBool(), false);
+        QCOMPARE(newS.value("safety/minAge").toInt(), 17);
+        QCOMPARE(newS.value("safety/prohibited").toStringList(), QStringList{ "Pet sitting" });
+        QCOMPARE(newS.value("online/refreshToken").toString(), QStringLiteral("token-123"));
+
+        // Idempotent, and never over Gigvanta's own settings.
+        newS.setValue("ui/dark", true);
+        QCOMPARE(migrateSettings(oldS, newS), 0);
+        QCOMPARE(newS.value("ui/dark").toBool(), true);
+        QCOMPARE(oldS.value("ui/dark").toBool(), false);   // old store unchanged
+    }
+
+    void renamesTheDemoDatabase()
+    {
+        QTemporaryDir tmp;
+        const QString dir = tmp.path();
+        writeFile(dir + "/microwork.db", "db");
+        writeFile(dir + "/microwork.db-wal", "wal");
+        writeFile(dir + "/online-1.db", "online");
+        QVERIFY(adoptLegacyDatabaseName(dir));
+        QCOMPARE(readFile(dir + "/gigvanta.db"), QByteArray("db"));
+        QCOMPARE(readFile(dir + "/gigvanta.db-wal"), QByteArray("wal"));
+        QVERIFY(!QFileInfo::exists(dir + "/microwork.db"));
+        QVERIFY(!QFileInfo::exists(dir + "/microwork.db-wal"));
+        QCOMPARE(readFile(dir + "/online-1.db"), QByteArray("online"));   // online copies keep their names
+        QVERIFY(adoptLegacyDatabaseName(dir));                           // idempotent
+
+        // Both names present: the Gigvanta one wins and nothing is touched.
+        writeFile(dir + "/microwork.db", "older");
+        QVERIFY(!adoptLegacyDatabaseName(dir));
+        QCOMPARE(readFile(dir + "/gigvanta.db"), QByteArray("db"));
+        QCOMPARE(readFile(dir + "/microwork.db"), QByteArray("older"));
+    }
+
+    void findsMicroWorksFolder()
+    {
+        QCoreApplication::setOrganizationName("Gigvanta");
+        QCoreApplication::setApplicationName("Gigvanta");
+        const QString legacy = legacyDataDir();
+        QVERIFY2(QDir::fromNativeSeparators(legacy).endsWith("/MicroWork/MicroWork"), qPrintable(legacy));
+        QCOMPARE(QCoreApplication::organizationName(), QStringLiteral("Gigvanta"));   // restored
+        QCOMPARE(QCoreApplication::applicationName(), QStringLiteral("Gigvanta"));
+        QVERIFY(QDir::fromNativeSeparators(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+                    .endsWith("/Gigvanta/Gigvanta"));
+    }
+
+#if defined(Q_OS_LINUX)
+    // The real entry point, with QStandardPaths' test folders and a temporary
+    // settings path standing in for the person's home.
+    void migratesOnFirstStart()
+    {
+        QTemporaryDir tmp;
+        QStandardPaths::setTestModeEnabled(true);
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, tmp.path());
+        QCoreApplication::setOrganizationName("Gigvanta");
+        QCoreApplication::setOrganizationDomain("gigvanta.eu");
+        QCoreApplication::setApplicationName("Gigvanta");
+        const QString newDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        const QString oldDir = legacyDataDir();
+        QDir(newDir).removeRecursively();
+        QDir(oldDir).removeRecursively();
+        auto cleanup = qScopeGuard([&] { QDir(newDir).removeRecursively(); QDir(oldDir).removeRecursively(); });
+
+        makeLegacyDir(oldDir);
+        {
+            QSettings old(QSettings::NativeFormat, QSettings::UserScope, "MicroWork", "MicroWork");
+            old.setValue("ui/dark", false);
+            old.setValue("online/userId", "6f1c");
+        }
+
+        migrateFromMicroWork();
+
+        QVERIFY(QFileInfo::exists(newDir + "/gigvanta.db"));
+        QVERIFY(!QFileInfo::exists(newDir + "/microwork.db"));
+        QVERIFY(QFileInfo::exists(newDir + "/online-6f1c.db"));
+        QVERIFY(QFileInfo::exists(oldDir + "/microwork.db"));   // kept as a backup
+        QSettings now;
+        QCOMPARE(now.value("ui/dark").toBool(), false);
+        QCOMPARE(now.value("online/userId").toString(), QStringLiteral("6f1c"));
+
+        // Second start: nothing changes.
+        const auto first = snapshot(newDir);
+        migrateFromMicroWork();
+        QCOMPARE(snapshot(newDir), first);
+        QStandardPaths::setTestModeEnabled(false);
+    }
+#endif
+};
+
+QTEST_GUILESS_MAIN(TestLegacyData)
+#include "tst_legacy_data.moc"

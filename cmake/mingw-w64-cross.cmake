@@ -1,4 +1,4 @@
-# Cross-compile MicroWork for 64-bit Windows from Linux with MinGW-w64.
+# Cross-compile Gigvanta for 64-bit Windows from Linux with MinGW-w64.
 #
 #   cmake -S . -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release \
 #         -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-cross.cmake \

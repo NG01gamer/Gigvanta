@@ -1,7 +1,9 @@
 
-MicroWork – C++ Application Development
+> The original brief. The app it describes is now called Gigvanta (MicroWork up to 1.0.0).
+
+Gigvanta – C++ Application Development
 1. Objective
-Develop a fully functional application called MicroWork, a platform connecting young people with local short-term jobs, tutoring and freelance opportunities.
+Develop a fully functional application called Gigvanta (originally MicroWork), a platform connecting young people with local short-term jobs, tutoring and freelance opportunities.
 The application should look and function like a professional startup product, combining elements of Fiverr, Upwork and LinkedIn.
 Do not create a basic console application. Build a polished, interactive desktop application with a modern graphical user interface.
 2. Technology stack
@@ -25,7 +27,7 @@ Visual requirements:
 * Midnight navy background
 * Purple accent colour (#7955F5)
 * Modern typography
-* Custom MicroWork logo
+* Custom Gigvanta logo
 * Smooth transitions and animations
 * Rounded job cards
 * Collapsible navigation sidebar

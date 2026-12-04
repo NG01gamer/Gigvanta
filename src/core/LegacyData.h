@@ -1,0 +1,82 @@
+#pragma once
+
+#include <QString>
+
+#include <functional>
+
+class QSettings;
+
+// Carries a person's data over from MicroWork (the app's name up to 1.0.0)
+// to Gigvanta.
+//
+// MicroWork kept its data in QStandardPaths::AppLocalDataLocation for the
+// organisation/application "MicroWork"/"MicroWork":
+//   Windows  %LOCALAPPDATA%\MicroWork\MicroWork
+//   macOS    ~/Library/Application Support/MicroWork/MicroWork
+//   Linux    ~/.local/share/MicroWork/MicroWork
+// (microwork.db, online-<id>.db, their -wal/-shm files) and its preferences
+// and online session in QSettings for the same names (HKCU\Software\MicroWork
+// on Windows, cz.microwork.MicroWork.plist on macOS, ~/.config/MicroWork on
+// Linux). Gigvanta uses the same places under "Gigvanta"/"Gigvanta".
+//
+// On start, before anything opens a database, migrateFromMicroWork():
+//   1. copies the old data folder to the new one when the new one has no
+//      database yet and the old one has; every file is checked (size and
+//      SHA-256) before the copy is put in place, in one rename;
+//   2. copies the old settings when the new store is empty;
+//   3. renames microwork.db to gigvanta.db in the new folder.
+// The old folder and settings are never deleted or changed, except for a
+// note (kMarkerFile) left in the old folder after a successful copy so it is
+// not copied again (and a stale microwork.lock of a crashed MicroWork, which
+// the check for a running MicroWork clears as MicroWork itself would). A failure leaves the old folder as it was and marks the
+// new one (kPendingFile) so the next start tries again; databases Gigvanta
+// created in between are then renamed aside, never deleted.
+namespace mw::legacy {
+
+inline constexpr const char* kLegacyName = "MicroWork";
+inline constexpr const char* kLegacyDomain = "microwork.cz";
+inline constexpr const char* kLegacyDatabase = "microwork.db";
+inline constexpr const char* kMarkerFile = "COPIED-TO-GIGVANTA.txt";
+// Left in the new folder when a copy failed or MicroWork was running, so the
+// next start copies after all (setting aside the databases made meanwhile).
+inline constexpr const char* kPendingFile = ".microwork-data-pending";
+
+enum class Outcome {
+    NothingToMigrate,   // no old data, or it was already copied
+    NewHasData,         // the new folder already has a database: left alone
+    LegacyInUse,        // MicroWork is running; try again next start
+    Migrated,
+    Failed,             // old data untouched; retried next start; see error
+};
+
+struct Options {
+    // Tests only: called after each file is copied into the staging folder
+    // (path of the copy), before it is verified.
+    std::function<void(const QString& copy)> afterCopy;
+};
+
+// True when dir holds a database file (*.db) directly inside it.
+bool hasData(const QString& dir);
+
+// Copies oldDir to newDir as described above. Skips the launcher's update
+// downloads ("updates"), lock files and the marker.
+Outcome migrateDataDir(const QString& oldDir, const QString& newDir,
+                       QString* error = nullptr, const Options& options = {});
+
+// Copies every key from `from` into `to` when `to` has none. Returns the
+// number of keys copied.
+int migrateSettings(QSettings& from, QSettings& to);
+
+// In dir: renames microwork.db (and its -wal, -shm and -journal files) to
+// gigvanta.db when there is no gigvanta.db yet. Returns true when dir then
+// holds no microwork.db that still needs renaming.
+bool adoptLegacyDatabaseName(const QString& dir);
+
+// Where MicroWork kept its data on this computer.
+QString legacyDataDir();
+
+// All of the above for the real locations. Call after the application's
+// names are set and before the data folder is used.
+void migrateFromMicroWork();
+
+} // namespace mw::legacy

@@ -1,4 +1,4 @@
-# MicroWork online backend (Supabase)
+# Gigvanta online backend (Supabase)
 
 Schema, security rules, a local dev stack, integration tests and a demo seeder
 for the online mode described in `docs/ONLINE_DESIGN.md`.
@@ -179,6 +179,7 @@ export MICROWORK_DEMO_PASSWORD='<long random password>'   # not needed for a loc
 python3 supabase/tools/seed_demo.py
 ```
 Creates two demo employers (`demo-employer-{1,2}@microwork-demo.example`, set
-`MICROWORK_DEMO_EMAIL_DOMAIN` to change), 12 Prague jobs whose descriptions start
+`MICROWORK_DEMO_EMAIL_DOMAIN` to change; these names date from before the app
+was renamed Gigvanta and stay so that projects seeded earlier are recognised), 12 Prague jobs whose descriptions start
 with `(Demo) ` and 3 posts. Re-running is a no-op once the first demo employer
 exists. Email confirmations must be off while seeding.

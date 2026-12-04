@@ -86,7 +86,7 @@ public:
     FeedListModel*        feed() const { return m_feed; }
     OnlineService*        online() const { return m_online; }
 
-    // Opens another local database ("microwork.db" for demo data, or an
+    // Opens another local database ("gigvanta.db" for demo data, or an
     // online account's copy) and refreshes every model.
     void switchDatabase(const QString& fileName, bool online);
     void refreshAll();

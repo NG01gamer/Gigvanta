@@ -1,5 +1,7 @@
 #include "Updater.h"
 
+#include "core/AppLinks.h"
+
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
@@ -27,7 +29,11 @@ constexpr int kDownloadStallTimeoutMs = 30000;
 constexpr int kExtractTimeoutMs = 120000;
 constexpr qint64 kMaxDownloadBytes = 500ll * 1024 * 1024;
 
-QString platformKey()
+QString g_appDir;   // see Updater::setAppDir
+
+} // namespace
+
+QString Updater::platformKey()
 {
 #if defined(Q_OS_WIN)
     return QStringLiteral("windows");
@@ -37,8 +43,6 @@ QString platformKey()
     return QStringLiteral("linux");
 #endif
 }
-
-} // namespace
 
 Updater::Updater(Options options, QObject* parent)
     : QObject(parent)
@@ -71,18 +75,35 @@ bool Updater::isAllowedUrl(const QUrl& url)
         && (url.host() == QLatin1String("localhost") || url.host() == QLatin1String("127.0.0.1"));
 }
 
+Updater::ManifestAsset Updater::parseManifest(const QByteArray& json, const QString& platform,
+                                              bool fallbackToWindows)
+{
+    ManifestAsset out;
+    const QJsonObject manifest = QJsonDocument::fromJson(json).object();
+    out.version = manifest.value(QStringLiteral("version")).toString();
+    out.page = QUrl(manifest.value(QStringLiteral("page")).toString());
+
+    QJsonObject asset = manifest.value(platform).toObject();
+    if (asset.isEmpty() && fallbackToWindows) asset = manifest.value(QStringLiteral("windows")).toObject();
+    out.url = QUrl(asset.value(QStringLiteral("url")).toString());
+    out.sha256 = asset.value(QStringLiteral("sha256")).toString().toLower();
+    out.size = asset.value(QStringLiteral("size")).toVariant().toLongLong();
+    static const QRegularExpression hex64(QStringLiteral("^[0-9a-f]{64}$"));
+    out.ok = isAllowedUrl(out.url) && hex64.match(out.sha256).hasMatch() && out.size > 0
+             && out.size <= kMaxDownloadBytes;
+    return out;
+}
+
 bool Updater::isLink(const QString& text)
 {
-    static const QRegularExpression rx(QStringLiteral("^microwork://(job|profile)/[0-9a-fA-F-]{36}/?$"),
-                                       QRegularExpression::CaseInsensitiveOption);
-    return rx.match(text).hasMatch();
+    return mw::links::isValid(text);
 }
 
 bool Updater::parseLinkLaunch(const QStringList& args, QString* link)
 {
     const QString openLink = QStringLiteral("--open-link");
     const bool forLink = std::any_of(args.cbegin(), args.cend(), [&](const QString& a) {
-        return a == openLink || a.startsWith(QLatin1String("microwork:"), Qt::CaseInsensitive);
+        return a == openLink || mw::links::startsWithAppScheme(a);
     });
     if (!forLink) return false;
     QStringList rest;
@@ -92,18 +113,41 @@ bool Updater::parseLinkLaunch(const QStringList& args, QString* link)
     return true;
 }
 
+QString Updater::appDir()
+{
+    return g_appDir.isEmpty() ? QCoreApplication::applicationDirPath() : g_appDir;
+}
+
+void Updater::setAppDir(const QString& dir)
+{
+    g_appDir = dir;
+}
+
 QString Updater::appExecutable()
 {
-    const QDir dir(QCoreApplication::applicationDirPath());
+    const QDir dir(appDir());
 #if defined(Q_OS_WIN)
-    return dir.filePath(QStringLiteral("microwork.exe"));
+    return dir.filePath(QStringLiteral("gigvanta.exe"));
 #else
-    // Inside MicroWork.app the app binary is Contents/MacOS/MicroWork, beside
-    // this launcher (the bundle's CFBundleExecutable). Elsewhere it's "microwork".
+    // Inside Gigvanta.app the app binary is Contents/MacOS/Gigvanta, beside
+    // this launcher (the bundle's CFBundleExecutable). Elsewhere it's "gigvanta".
     if (!bundlePath(dir.absolutePath()).isEmpty())
-        return dir.filePath(QStringLiteral("MicroWork"));
-    return dir.filePath(QStringLiteral("microwork"));
+        return dir.filePath(QStringLiteral("Gigvanta"));
+    return dir.filePath(QStringLiteral("gigvanta"));
 #endif
+}
+
+QString Updater::adoptBundleName(const QString& bundle)
+{
+    const QFileInfo info(bundle);
+    if (info.fileName().compare(QLatin1String("MicroWork.app"), Qt::CaseInsensitive) != 0 || !info.isDir())
+        return bundle;
+    const QString renamed = QDir(info.absolutePath()).filePath(QStringLiteral("Gigvanta.app"));
+    // A Gigvanta.app already there (e.g. also copied from the disk image) is
+    // left alone; this copy keeps working under its old name.
+    if (QFileInfo::exists(renamed) || !QFileInfo(info.absolutePath()).isWritable()) return bundle;
+    if (!QDir().rename(info.absoluteFilePath(), renamed)) return bundle;
+    return renamed;
 }
 
 QString Updater::bundlePath(const QString& executableDir)
@@ -137,7 +181,7 @@ bool Updater::swapBundle(const QString& zipPath, const QString& bundle,
         return fail(QStringLiteral("no write access to %1").arg(parent.absolutePath()));
 
     // Stage beside the bundle so the final moves are renames on one volume.
-    const QString stageName = QStringLiteral(".MicroWork-update-%1")
+    const QString stageName = QStringLiteral(".Gigvanta-update-%1")
                                   .arg(QRandomGenerator::system()->generate(), 8, 16, QLatin1Char('0'));
     const QString stage = parent.filePath(stageName);
     if (!QDir().mkpath(stage)) return fail(QStringLiteral("cannot create %1").arg(stage));
@@ -160,7 +204,7 @@ bool Updater::swapBundle(const QString& zipPath, const QString& bundle,
     const QString fresh = QDir(stage).filePath(apps.first());
     if (bundleVersion(fresh) != expectedVersion)
         return fail(QStringLiteral("the update's version (%1) isn't %2").arg(bundleVersion(fresh), expectedVersion));
-    if (!QFileInfo::exists(QDir(fresh).filePath(QStringLiteral("Contents/MacOS/microwork-launcher"))))
+    if (!QFileInfo::exists(QDir(fresh).filePath(QStringLiteral("Contents/MacOS/gigvanta-launcher"))))
         return fail(QStringLiteral("the update is missing its launcher"));
 
     const QString previous = QDir(stage).filePath(QStringLiteral("previous.app"));
@@ -179,17 +223,32 @@ QString Updater::updatesDir()
         .filePath(QStringLiteral("updates"));
 }
 
+QString Updater::legacyUpdatesDir()
+{
+    // MicroWork 1.0.0 downloaded the update to Gigvanta into its own data
+    // folder (…/MicroWork/MicroWork/updates). QStandardPaths builds the path
+    // from the application's names, so ask it with MicroWork's for a moment.
+    const QString org = QCoreApplication::organizationName();
+    const QString app = QCoreApplication::applicationName();
+    QCoreApplication::setOrganizationName(QStringLiteral("MicroWork"));
+    QCoreApplication::setApplicationName(QStringLiteral("MicroWork"));
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    QCoreApplication::setOrganizationName(org);
+    QCoreApplication::setApplicationName(app);
+    return dir.isEmpty() ? QString() : QDir(dir).filePath(QStringLiteral("updates"));
+}
+
 Updater::Install Updater::installKind() const
 {
 #if defined(Q_OS_WIN)
     // The installer writes uninstall.exe next to the launcher. Without it this
     // is the portable ZIP: running Setup.exe would install a second copy in
     // %LOCALAPPDATA% and leave this folder old, so point to the download page.
-    const QDir here(QCoreApplication::applicationDirPath());
+    const QDir here(appDir());
     if (!QFileInfo::exists(here.filePath(QStringLiteral("uninstall.exe")))) return Install::OpenPage;
     return Install::WindowsInstaller;
 #else
-    if (!bundlePath(QCoreApplication::applicationDirPath()).isEmpty()) return Install::MacBundle;
+    if (!bundlePath(appDir()).isEmpty()) return Install::MacBundle;
     return Install::OpenPage;
 #endif
 }
@@ -205,9 +264,9 @@ void Updater::setState(const QString& status, const QString& detail, double prog
 
 bool Updater::appIsRunning() const
 {
-    // microwork holds this lock while it runs; files in use can't be replaced.
+    // gigvanta holds this lock while it runs; files in use can't be replaced.
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    QLockFile lock(QDir(dir).filePath(QStringLiteral("microwork.lock")));
+    QLockFile lock(QDir(dir).filePath(QStringLiteral("gigvanta.lock")));
     if (!lock.tryLock(0)) return lock.error() == QLockFile::LockFailedError;
     lock.unlock();
     return false;
@@ -235,8 +294,11 @@ void Updater::start()
 {
     if (m_started) return;
     m_started = true;
-    // Leftovers from an earlier update (the installer can't delete itself).
+    // Leftovers from an earlier update (the installer can't delete itself),
+    // including the installer MicroWork 1.0.0 downloaded to update to Gigvanta.
     QDir(updatesDir()).removeRecursively();
+    if (const QString legacy = legacyUpdatesDir(); !legacy.isEmpty() && legacy != updatesDir())
+        QDir(legacy).removeRecursively();
 
     // Opened from a link: get the person to it quickly; updates wait for the next normal start.
     if (!m_options.checkForUpdates || !m_options.links.isEmpty() || !isAllowedUrl(m_options.manifestUrl) || appIsRunning()) {
@@ -248,7 +310,7 @@ void Updater::start()
     QNetworkRequest req(m_options.manifestUrl);
     req.setTransferTimeout(kManifestTimeoutMs);
     req.setHeader(QNetworkRequest::UserAgentHeader,
-                  QStringLiteral("MicroWork-Launcher/%1").arg(currentVersion()));
+                  QStringLiteral("Gigvanta-Launcher/%1").arg(currentVersion()));
     req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
     QNetworkReply* reply = m_net->get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply] { onManifest(reply); });
@@ -263,40 +325,32 @@ void Updater::onManifest(QNetworkReply* reply)
         launchApp();
         return;
     }
-    const QJsonObject manifest = QJsonDocument::fromJson(reply->read(64 * 1024)).object();
-    const QString version = manifest.value(QStringLiteral("version")).toString();
+    // Dry runs exercise download + verification on any OS, using whichever
+    // asset the manifest has for this platform (falling back to Windows).
+    const ManifestAsset asset = parseManifest(reply->read(64 * 1024), platformKey(), m_options.dryRun);
+    const QString version = asset.version;
     if (!isNewer(version, currentVersion())) {
         launchApp();
         return;
     }
-
-    // Dry runs exercise download + verification on any OS, using whichever
-    // asset the manifest has for this platform (falling back to Windows).
-    QJsonObject asset = manifest.value(platformKey()).toObject();
-    if (asset.isEmpty() && m_options.dryRun) asset = manifest.value(QStringLiteral("windows")).toObject();
-    const QUrl url(asset.value(QStringLiteral("url")).toString());
-    const QString sha = asset.value(QStringLiteral("sha256")).toString().toLower();
-    const qint64 size = asset.value(QStringLiteral("size")).toVariant().toLongLong();
-    static const QRegularExpression hex64(QStringLiteral("^[0-9a-f]{64}$"));
-    const bool assetOk = isAllowedUrl(url) && hex64.match(sha).hasMatch() && size > 0 && size <= kMaxDownloadBytes;
+    const bool assetOk = asset.ok;
 
     Install kind = installKind();
     if (kind == Install::MacBundle) {
-        const QString bundle = bundlePath(QCoreApplication::applicationDirPath());
+        const QString bundle = bundlePath(appDir());
         // Running from a read-only place (the disk image, a protected folder,
         // or macOS's translocated copy): we can't replace it ourselves.
         if (!QFileInfo(QFileInfo(bundle).absolutePath()).isWritable()) kind = Install::OpenPage;
     }
 
     if (assetOk && (kind != Install::OpenPage || m_options.dryRun)) {
-        download(url, sha, size, version);
+        download(asset.url, asset.sha256, asset.size, version);
         return;
     }
     if (!assetOk && kind != Install::OpenPage) qWarning("Launcher: ignoring malformed update manifest");
 
-    const QUrl page(manifest.value(QStringLiteral("page")).toString());
-    if (!m_options.dryRun && isAllowedUrl(page)) QDesktopServices::openUrl(page);
-    launchApp(tr("Version %1 is available. Download it from the MicroWork website.").arg(version));
+    if (!m_options.dryRun && isAllowedUrl(asset.page)) QDesktopServices::openUrl(asset.page);
+    launchApp(tr("Version %1 is available. Download it from the Gigvanta website.").arg(version));
 }
 
 void Updater::download(const QUrl& url, const QString& sha256, qint64 size, const QString& version)
@@ -309,14 +363,14 @@ void Updater::download(const QUrl& url, const QString& sha256, qint64 size, cons
     const QString suffix = url.fileName().section(QLatin1Char('.'), -1);
     QDir().mkpath(updatesDir());
     m_file.setFileName(QDir(updatesDir()).filePath(
-        QStringLiteral("MicroWork-%1.%2").arg(version, suffix.isEmpty() ? QStringLiteral("bin") : suffix)));
+        QStringLiteral("Gigvanta-%1.%2").arg(version, suffix.isEmpty() ? QStringLiteral("bin") : suffix)));
     if (!m_file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         qWarning("Launcher: cannot write %s", qUtf8Printable(m_file.fileName()));
         launchApp();
         return;
     }
 
-    setState(tr("Downloading MicroWork %1").arg(version), {}, 0, true);
+    setState(tr("Downloading Gigvanta %1").arg(version), {}, 0, true);
     QNetworkRequest req(url);
     req.setTransferTimeout(kDownloadStallTimeoutMs);
     m_download = m_net->get(req);
@@ -365,7 +419,7 @@ void Updater::onDownloadFinished()
 
 void Updater::install()
 {
-    setState(tr("Installing MicroWork %1…").arg(m_newVersion), {}, -1, false);
+    setState(tr("Installing Gigvanta %1…").arg(m_newVersion), {}, -1, false);
 
     if (installKind() == Install::WindowsInstaller) {
         // /S: silent. /UPDATE: the installer waits for us to exit, installs, and
@@ -380,7 +434,7 @@ void Updater::install()
     }
 
     // macOS: swap the bundle in place, then start the new copy.
-    const QString bundle = bundlePath(QCoreApplication::applicationDirPath());
+    const QString bundle = bundlePath(appDir());
     QString error;
     const bool swapped = swapBundle(m_file.fileName(), bundle, m_newVersion, &error);
     m_file.remove();
@@ -391,7 +445,7 @@ void Updater::install()
     }
     const QString open = QStandardPaths::findExecutable(QStringLiteral("open"));
     const bool started = open.isEmpty()
-        ? QProcess::startDetached(QDir(bundle).filePath(QStringLiteral("Contents/MacOS/microwork-launcher")),
+        ? QProcess::startDetached(QDir(bundle).filePath(QStringLiteral("Contents/MacOS/gigvanta-launcher")),
                                   QStringList{ QStringLiteral("--just-updated") } + m_options.links)
         : QProcess::startDetached(open, QStringList{ QStringLiteral("-n"), bundle, QStringLiteral("--args"),
                                                      QStringLiteral("--just-updated") } + m_options.links);
@@ -418,14 +472,14 @@ void Updater::launchApp(const QString& reason)
 {
     if (m_done) return;
     m_done = true;
-    setState(tr("Starting MicroWork…"), reason, -1, false);
+    setState(tr("Starting Gigvanta…"), reason, -1, false);
     if (m_options.dryRun) {
         QTimer::singleShot(0, this, [this] { emit finished(0); });
         return;
     }
     if (!QProcess::startDetached(appExecutable(), m_options.links)) {
-        setState(tr("MicroWork couldn't be started"),
-                 tr("Reinstall MicroWork from the download page."), -1, false);
+        setState(tr("Gigvanta couldn't be started"),
+                 tr("Reinstall Gigvanta from the download page."), -1, false);
         QTimer::singleShot(6000, this, [this] { emit finished(1); });
         return;
     }

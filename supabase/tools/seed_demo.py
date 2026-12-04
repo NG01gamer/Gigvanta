@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seed a MicroWork Supabase project with clearly-marked demo content.
+"""Seed a Gigvanta Supabase project with clearly-marked demo content.
 
 Creates two demo employer accounts, ~12 Prague jobs (descriptions start with
 "(Demo) ") and a few community posts, all through the public API (exactly
@@ -66,7 +66,7 @@ JOBS = [
 POSTS = [
     ("cafe", "(Demo) Ahoj! Tohle je ukázkový příspěvek. Hledáme lidi na víkendy na Letné ☕"),
     ("garden", "(Demo) Tip: na podzim je v zahradnictvích hodně krátkých brigád – sledujte nabídky!"),
-    ("garden", "(Demo) Vítejte v komunitě MicroWork. Ptejte se, sdílejte zkušenosti z brigád."),
+    ("garden", "(Demo) Vítejte v komunitě Gigvanta. Ptejte se, sdílejte zkušenosti z brigád."),
 ]
 
 

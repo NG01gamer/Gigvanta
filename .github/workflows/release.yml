@@ -3,16 +3,20 @@ name: Build & release
 # Every push / PR: build and test on Linux, Windows and macOS.
 #
 # Pushing a tag like v1.2.0 publishes a GitHub Release with
-#   MicroWork-Setup.exe     Windows installer (the launcher it installs auto-updates)
-#   MicroWork-Portable.zip  Windows, no install needed
-#   MicroWork-macOS.dmg     macOS disk image (first install: drag to Applications)
-#   MicroWork-macOS.zip     macOS app archive the launcher installs updates from
-#   update.json             manifest the launcher checks on every start (Windows + macOS)
-#   SHA256SUMS.txt          checksums
+#   Gigvanta-Setup.exe     Windows installer (the launcher it installs auto-updates)
+#   Gigvanta-Portable.zip  Windows, no install needed
+#   Gigvanta-macOS.dmg     macOS disk image (first install: drag to Applications)
+#   Gigvanta-macOS.zip     macOS app archive the launcher installs updates from
+#   update.json            manifest the launcher checks on every start (Windows + macOS)
+#   SHA256SUMS.txt         checksums
 #
 # Stable names let the website and the launcher always use the latest release:
-#   https://github.com/<owner>/<repo>/releases/latest/download/MicroWork-Setup.exe
+#   https://github.com/<owner>/<repo>/releases/latest/download/Gigvanta-Setup.exe
 #   https://github.com/<owner>/<repo>/releases/latest/download/update.json
+#
+# Keep the name and format of update.json: MicroWork 1.0.0 (the app's name
+# before 1.1.0) reads it from that URL and updates itself to Gigvanta from it.
+# See README, "Upgrading from MicroWork 1.0.0".
 
 on:
   push:
@@ -133,8 +137,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force build/deploy | Out-Null
-          Copy-Item build/Release/microwork.exe, build/Release/microwork-launcher.exe build/deploy/
-          foreach ($exe in 'microwork.exe', 'microwork-launcher.exe') {
+          Copy-Item build/Release/gigvanta.exe, build/Release/gigvanta-launcher.exe build/deploy/
+          foreach ($exe in 'gigvanta.exe', 'gigvanta-launcher.exe') {
             windeployqt --release --qmldir qml --no-translations --no-compiler-runtime `
                         --no-system-d3d-compiler --no-opengl-sw "build/deploy/$exe"
             if ($LASTEXITCODE -ne 0) { throw "windeployqt failed for $exe" }
@@ -150,10 +154,10 @@ jobs:
         shell: pwsh
         run: |
           $env:QT_QUICK_BACKEND = 'software'
-          $p = Start-Process build/deploy/microwork.exe -ArgumentList '--smoke-test' -PassThru -Wait -RedirectStandardError smoke.log
+          $p = Start-Process build/deploy/gigvanta.exe -ArgumentList '--smoke-test' -PassThru -Wait -RedirectStandardError smoke.log
           Get-Content smoke.log -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "App smoke test failed with exit code $($p.ExitCode)" }
-          $l = Start-Process build/deploy/microwork-launcher.exe -ArgumentList '--dry-run','--no-update' -PassThru -Wait -RedirectStandardError launcher.log
+          $l = Start-Process build/deploy/gigvanta-launcher.exe -ArgumentList '--dry-run','--no-update' -PassThru -Wait -RedirectStandardError launcher.log
           Get-Content launcher.log -ErrorAction SilentlyContinue
           if ($l.ExitCode -ne 0) { throw "Launcher smoke test failed with exit code $($l.ExitCode)" }
 
@@ -165,10 +169,10 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Push-Location installer
           & $nsis /V2 "/DVERSION=$env:VERSION" "/DSOURCE_DIR=..\build\deploy" `
-                  "/DOUTFILE=..\dist\MicroWork-Setup.exe" "/DAPP_URL=https://github.com/${{ github.repository }}" MicroWork.nsi
+                  "/DOUTFILE=..\dist\Gigvanta-Setup.exe" "/DAPP_URL=https://github.com/${{ github.repository }}" Gigvanta.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
           Pop-Location
-          Compress-Archive -Path build\deploy\* -DestinationPath dist\MicroWork-Portable.zip
+          Compress-Archive -Path build\deploy\* -DestinationPath dist\Gigvanta-Portable.zip
 
       - uses: actions/upload-artifact@v4
         with:
@@ -181,7 +185,7 @@ jobs:
     runs-on: macos-15
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      APP: build/MicroWork.app
+      APP: build/Gigvanta.app
     steps:
       - uses: actions/checkout@v4
 
@@ -203,10 +207,13 @@ jobs:
       - name: Bundle Qt and sign
         run: |
           macdeployqt "$APP" -qmldir=qml -always-overwrite \
-            -executable="$APP/Contents/MacOS/MicroWork" \
-            -executable="$APP/Contents/MacOS/microwork-launcher"
+            -executable="$APP/Contents/MacOS/Gigvanta" \
+            -executable="$APP/Contents/MacOS/gigvanta-launcher"
+          # MicroWork 1.0.0's launcher only installs an update whose bundle has
+          # Contents/MacOS/microwork-launcher; CMake links it to the new launcher.
+          test "$(readlink "$APP/Contents/MacOS/microwork-launcher")" = gigvanta-launcher
           # Runs natively on Apple Silicon and Intel.
-          for bin in MicroWork microwork-launcher; do
+          for bin in Gigvanta gigvanta-launcher; do
             echo "$bin: $(lipo -archs "$APP/Contents/MacOS/$bin")"
             lipo -archs "$APP/Contents/MacOS/$bin" | grep -q arm64
             lipo -archs "$APP/Contents/MacOS/$bin" | grep -q x86_64
@@ -220,18 +227,21 @@ jobs:
 
       - name: Smoke-test the packaged app
         run: |
-          QT_QUICK_BACKEND=software "$APP/Contents/MacOS/MicroWork" --smoke-test
-          "$APP/Contents/MacOS/microwork-launcher" --dry-run --no-update
+          QT_QUICK_BACKEND=software "$APP/Contents/MacOS/Gigvanta" --smoke-test
+          "$APP/Contents/MacOS/gigvanta-launcher" --dry-run --no-update
 
       - name: Disk image and update archive
         run: |
           mkdir -p dist dmg
           cp -R "$APP" dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname MicroWork -srcfolder dmg -ov -format UDZO dist/MicroWork-macOS.dmg
+          hdiutil create -volname Gigvanta -srcfolder dmg -ov -format UDZO dist/Gigvanta-macOS.dmg
           # The launcher installs updates from this zip (ditto keeps symlinks
           # inside the Qt frameworks and the code signature intact).
-          ditto -c -k --keepParent "$APP" dist/MicroWork-macOS.zip
+          ditto -c -k --keepParent "$APP" dist/Gigvanta-macOS.zip
+          # The symlink 1.0.0 looks for must survive the archive.
+          mkdir -p check && ditto -x -k dist/Gigvanta-macOS.zip check
+          test -L check/Gigvanta.app/Contents/MacOS/microwork-launcher
 
       - uses: actions/upload-artifact@v4
         with:
@@ -258,20 +268,20 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           cd dist
-          sha256sum MicroWork-Setup.exe MicroWork-Portable.zip MicroWork-macOS.dmg MicroWork-macOS.zip > SHA256SUMS.txt
+          sha256sum Gigvanta-Setup.exe Gigvanta-Portable.zip Gigvanta-macOS.dmg Gigvanta-macOS.zip > SHA256SUMS.txt
           python3 ../installer/make_update_manifest.py \
             --version "$VERSION" --repo "$REPO" --tag "$TAG" \
-            --windows MicroWork-Setup.exe --macos MicroWork-macOS.zip > update.json
+            --windows Gigvanta-Setup.exe --macos Gigvanta-macOS.zip > update.json
           cat update.json
 
       - uses: softprops/action-gh-release@v2
         with:
-          name: MicroWork ${{ env.VERSION }}
+          name: Gigvanta ${{ env.VERSION }}
           generate_release_notes: true
           files: |
-            dist/MicroWork-Setup.exe
-            dist/MicroWork-Portable.zip
-            dist/MicroWork-macOS.dmg
-            dist/MicroWork-macOS.zip
+            dist/Gigvanta-Setup.exe
+            dist/Gigvanta-Portable.zip
+            dist/Gigvanta-macOS.dmg
+            dist/Gigvanta-macOS.zip
             dist/SHA256SUMS.txt
             dist/update.json

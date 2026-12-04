@@ -55,7 +55,8 @@ public:
     Q_INVOKABLE bool copyShareLink(const QString& kind, int localId);
     Q_INVOKABLE QString shareLink(const QString& kind, int localId) const;
 
-    // Handles microwork://job/<uuid> and microwork://profile/<uuid>. Without an
+    // Handles gigvanta://job/<uuid> and gigvanta://profile/<uuid> (and the same
+    // links with microwork://, shared before the rename). Without an
     // open online account the link waits until the person signs in.
     Q_INVOKABLE void openLink(const QString& url);
 

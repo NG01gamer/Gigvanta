@@ -10,8 +10,8 @@ namespace mw {
 
 class OnlineService;
 
-// microwork:// links.
-// A link clicked while MicroWork is already open goes to that window instead
+// gigvanta:// links (and microwork:// ones shared before the rename).
+// A link clicked while Gigvanta is already open goes to that window instead
 // of opening a second one: the new process hands it over and quits. macOS
 // delivers links (and "open" requests) as events rather than arguments, so
 // this object also filters QFileOpenEvent on the application.
@@ -23,8 +23,8 @@ public:
     explicit LinkController(const QString& dataDir, QObject* parent = nullptr);
     ~LinkController() override;
 
-    // Keeps the microwork:// links found in args. Returns true when another
-    // MicroWork window took them: the caller should then exit.
+    // Keeps the app links found in args. Returns true when another
+    // Gigvanta window took them: the caller should then exit.
     // Also starts collecting links that arrive as events before listen().
     bool handOff(const QStringList& args);
 

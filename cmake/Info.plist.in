@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>     <string>en</string>
-    <key>CFBundleDisplayName</key>           <string>MicroWork</string>
-    <key>CFBundleName</key>                  <string>MicroWork</string>
+    <key>CFBundleDisplayName</key>           <string>Gigvanta</string>
+    <key>CFBundleName</key>                  <string>Gigvanta</string>
     <!-- Finder, Launchpad and the Dock start the launcher, which installs any
-         update and then starts Contents/MacOS/MicroWork. -->
-    <key>CFBundleExecutable</key>            <string>microwork-launcher</string>
+         update and then starts Contents/MacOS/Gigvanta. -->
+    <key>CFBundleExecutable</key>            <string>gigvanta-launcher</string>
     <key>CFBundleIconFile</key>              <string>gigvanta.icns</string>
     <key>CFBundleIdentifier</key>            <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
     <key>CFBundleInfoDictionaryVersion</key> <string>6.0</string>
@@ -16,17 +16,18 @@
     <key>CFBundleVersion</key>               <string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
     <key>LSMinimumSystemVersion</key>        <string>12.0</string>
     <key>LSApplicationCategoryType</key>     <string>public.app-category.business</string>
-    <!-- "Open in MicroWork" links on the website: microwork://job/<id>, microwork://profile/<id> -->
+    <!-- "Open in Gigvanta" links on the website: gigvanta://job/<id>, gigvanta://profile/<id>.
+         microwork:// is the scheme of links shared before the rename; it still opens. -->
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
             <key>CFBundleURLName</key>       <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
-            <key>CFBundleURLSchemes</key>    <array><string>microwork</string></array>
+            <key>CFBundleURLSchemes</key>    <array><string>gigvanta</string><string>microwork</string></array>
         </dict>
     </array>
     <key>NSHighResolutionCapable</key>       <true/>
     <key>NSPrincipalClass</key>              <string>NSApplication</string>
     <key>NSSupportsAutomaticGraphicsSwitching</key> <true/>
-    <key>NSHumanReadableCopyright</key>      <string>MicroWork. Listings, reviews and earnings in the app are demonstration data.</string>
+    <key>NSHumanReadableCopyright</key>      <string>Gigvanta. Start small. Go further. Listings, reviews and earnings in the app are demonstration data.</string>
 </dict>
 </plist>

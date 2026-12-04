@@ -20,6 +20,7 @@
 
 #include "controllers/LinkController.h"
 #include "core/AppContext.h"
+#include "core/LegacyData.h"
 #include "database/Database.h"
 #include "services/ApplicationsService.h"
 #include "services/PostsService.h"
@@ -452,10 +453,12 @@ void loadBundledFonts(QGuiApplication& app)
 
 int main(int argc, char* argv[])
 {
-    QGuiApplication::setOrganizationName(QStringLiteral("MicroWork"));
-    QGuiApplication::setOrganizationDomain(QStringLiteral("microwork.cz"));
-    QGuiApplication::setApplicationName(QStringLiteral("MicroWork"));
-    QGuiApplication::setApplicationDisplayName(QStringLiteral("MicroWork"));
+    // These names also pick the data folder and settings store
+    // (%LOCALAPPDATA%\Gigvanta\Gigvanta, ~/.local/share/Gigvanta/Gigvanta, ...).
+    QGuiApplication::setOrganizationName(QStringLiteral("Gigvanta"));
+    QGuiApplication::setOrganizationDomain(QStringLiteral("gigvanta.eu"));
+    QGuiApplication::setApplicationName(QStringLiteral("Gigvanta"));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("Gigvanta"));
     QGuiApplication::setApplicationVersion(QStringLiteral(MW_VERSION_STRING));
 
     QGuiApplication app(argc, argv);
@@ -473,6 +476,10 @@ int main(int argc, char* argv[])
         // database and exercises first-run migration + seeding every time.
         QStandardPaths::setTestModeEnabled(true);
         QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).removeRecursively();
+    } else {
+        // First start after the rename: bring the person's MicroWork data,
+        // settings and online session along (copied; the original is kept).
+        mw::legacy::migrateFromMicroWork();
     }
 
     // Make sure the per-user data directory exists; Database uses it.
@@ -481,11 +488,12 @@ int main(int argc, char* argv[])
 
     // Held while running so the launcher won't try to install an update over
     // files that are in use. Several windows may run; only the first holds it.
-    QLockFile runningLock(QDir(dataDir).filePath(QStringLiteral("microwork.lock")));
+    QLockFile runningLock(QDir(dataDir).filePath(QStringLiteral("gigvanta.lock")));
     runningLock.setStaleLockTime(0);
     runningLock.tryLock(0);
 
-    // A microwork:// link opened while MicroWork already runs goes to that window.
+    // A gigvanta:// (or legacy microwork://) link opened while Gigvanta already
+    // runs goes to that window.
     mw::LinkController links(dataDir);
     if (links.handOff(smokeTest ? QStringList() : app.arguments()))
         return 0;   // the open window shows it
@@ -495,7 +503,7 @@ int main(int argc, char* argv[])
     // Open database and run migrations BEFORE constructing services. Services
     // read from it eagerly for initial model population.
     if (!mw::Database::instance().open()) {
-        qCritical("MicroWork: failed to open local database");
+        qCritical("Gigvanta: failed to open local database");
         return 1;
     }
 
@@ -531,7 +539,7 @@ int main(int argc, char* argv[])
 #endif
 
     if (engine.rootObjects().isEmpty()) {
-        qCritical("MicroWork: no root QML object loaded");
+        qCritical("Gigvanta: no root QML object loaded");
         return 2;
     }
 
@@ -541,7 +549,7 @@ int main(int argc, char* argv[])
     }
 
     // Reopen the last online account (works offline from its local copy) and
-    // handle a microwork://job/<id> or microwork://profile/<id> link, which the
+    // handle a gigvanta://job/<id> or gigvanta://profile/<id> link, which the
     // launcher passes on when the app is opened from a shared link.
     auto* online = mw::AppContext::instance()->online();
     if (qEnvironmentVariableIsSet("MW_ONLINE_EMAIL"))   // developer hook, like MW_AUTOLOGIN
@@ -556,7 +564,7 @@ int main(int argc, char* argv[])
     if (!autoLogin.isEmpty()) {
         auto* auth = mw::AppContext::instance()->auth();
         QObject::connect(auth, &mw::AuthService::loginFailed, &app, [](const QString& reason) {
-            qWarning("MicroWork: auto-login failed: %s", qUtf8Printable(reason));
+            qWarning("Gigvanta: auto-login failed: %s", qUtf8Printable(reason));
         });
         auth->loginAsDemo(QString::fromUtf8(autoLogin));
     }

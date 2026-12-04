@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Close the 44 confirmed gaps between MicroWork and its original spec (complete job workflow in the UI, notification centre, working search/theme switch, job management, spec filters and dashboard sections, layout at minimum size, safety gaps, project structure).
+**Goal:** Close the 44 confirmed gaps between Gigvanta (then MicroWork) and its original spec (complete job workflow in the UI, notification centre, working search/theme switch, job management, spec filters and dashboard sections, layout at minimum size, safety gaps, project structure).
 
 **Architecture:** One backend task adds the data and service rules (schema v6 + matching Supabase migration + sync), then four UI tasks run in parallel on disjoint QML files, then a structure task renames directories last. Every rule is enforced in the C++ service (offline) and in RLS (online).
 
@@ -117,7 +117,7 @@
 ### Task 6: Project structure (finding 11) — runs after Tasks 1–5
 
 - `git mv src/db src/database`; `git mv qml/theme qml/themes` (update CMake globs/singleton path, includes, docs).
-- Create `src/controllers/LinkController.{h,cpp}`: move the microwork:// hand-off out of `main.cpp` (`linkServerName`, `handOverToRunningCopy`, `bringToFront`, `LinkEventFilter`, the QLocalServer setup) behind `class LinkController : QObject { bool handOff(const QStringList& args); void listen(QQmlApplicationEngine&, OnlineService*); }`.
+- Create `src/controllers/LinkController.{h,cpp}`: move the app-link (then microwork://) hand-off out of `main.cpp` (`linkServerName`, `handOverToRunningCopy`, `bringToFront`, `LinkEventFilter`, the QLocalServer setup) behind `class LinkController : QObject { bool handOff(const QStringList& args); void listen(QQmlApplicationEngine&, OnlineService*); }`.
 - Create `assets/fonts/` with the website's OFL fonts (Instrument Sans for UI, Bricolage Grotesque for headings, from the google/fonts GitHub repo, plus their OFL.txt), loaded via `QFontDatabase::addApplicationFont` from `qrc:/fonts/`, `Theme.fontFamily`/`Theme.headingFamily` use them.
 - Copy SPEC.md to `docs/SPEC.md`; README "Project layout" updated.
 - [ ] Build, full ctest (incl. `smoke_ui_relocated`), tst_online, Windows cross-build import check (`installer/build-from-linux.sh`). **Commit** "Project structure per spec; bundled fonts".

@@ -1,8 +1,11 @@
-# MicroWork — Agent implementation contract
+# Gigvanta — Agent implementation contract
+
+> Gigvanta was called MicroWork up to version 1.0.0; internal names (the `mw` namespace,
+> the `MicroWork` QML module URI, `MW_*` variables, the repository) keep the old name.
 
 **This document is the single source of truth. Every agent reads this before writing code.**
 
-MicroWork is a Qt 6.5+ / QML desktop application written in C++20 that connects young people
+Gigvanta is a Qt 6.5+ / QML desktop application written in C++20 that connects young people
 with local short-term jobs (Fiverr-meets-local-tutoring). The user will compile and run it on
 **Windows** using Qt 6.5 or newer, CMake 3.24+, and MSVC 2022 (or MinGW). The app has to compile
 cleanly, run offline against a local SQLite database, and look like a serious startup product
@@ -90,11 +93,11 @@ assumes the contract below and writes code against that contract.
 
 ## 3. Namespaces & QML registration
 
-* All C++ code lives in namespace `mw` (short for microwork).
-* QML module URI is `MicroWork`, major version `1`.
+* All C++ code lives in namespace `mw` (short for MicroWork, the app's former name).
+* QML module URI is `MicroWork` (internal; never shown), major version `1`.
 * Every C++ class exposed to QML uses `QML_ELEMENT` or `QML_SINGLETON` + `QML_NAMED_ELEMENT`.
   Pair that with `QML_MODULE_MICROWORK` boilerplate: the CMakeLists registers them via
-  `qt_add_qml_module(microwork URI MicroWork VERSION 1.0 ...)`.
+  `qt_add_qml_module(gigvanta URI MicroWork VERSION 1.0 ...)`.
 * `AppContext` is registered as a `QML_SINGLETON` named `App`, so QML writes
   `import MicroWork` and then `App.auth.login(...)`.
 
@@ -355,7 +358,7 @@ The NotificationsService instance is reachable via `AppContext::instance()->noti
 ## 7. Database contract
 
 `mw::Database::instance()` returns a singleton owning a single QSqlDatabase connection
-opened at `QStandardPaths::AppLocalDataLocation + "/microwork.db"` (directory created if
+opened at `QStandardPaths::AppLocalDataLocation + "/gigvanta.db"` (directory created if
 missing). It always sets `PRAGMA foreign_keys = ON;` after opening. All queries use
 `QSqlQuery` with `prepare()` + `bindValue()`. `Migrations::migrate()` reads
 `meta.schema_version` and applies versioned upgrades; initial version is 1 (full schema

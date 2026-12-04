@@ -16,10 +16,13 @@ public:
     static Database& instance();
 
     // Opens (or creates) fileName in AppLocalDataLocation and sets the
-    // required PRAGMAs. "microwork.db" is the offline/demo database; online
-    // accounts each get "online-<user id>.db". Opening a different file closes
-    // the current one first. Returns true on success.
-    bool open(const QString& fileName = QStringLiteral("microwork.db"));
+    // required PRAGMAs. kDemoFile ("gigvanta.db") is the offline/demo
+    // database; online accounts each get "online-<user id>.db". Opening a
+    // different file closes the current one first. Returns true on success.
+    // (Before the rename the demo database was "microwork.db";
+    // LegacyData::adoptLegacyDatabaseName renames it at startup.)
+    static constexpr const char* kDemoFile = "gigvanta.db";
+    bool open(const QString& fileName = QString::fromLatin1(kDemoFile));
 
     // File name of the open database ("" when closed).
     QString fileName() const { return m_open ? m_fileName : QString(); }
@@ -46,7 +49,7 @@ public:
     static qint64 now();
 
     // Connection name used across the app.
-    static constexpr const char* kConnectionName = "microwork";
+    static constexpr const char* kConnectionName = "gigvanta";
 
 private:
     Database() = default;

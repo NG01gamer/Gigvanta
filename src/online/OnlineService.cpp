@@ -1,5 +1,6 @@
 #include "online/OnlineService.h"
 
+#include "core/AppLinks.h"
 #include "core/Session.h"
 #include "database/Database.h"
 #include "online/SupabaseClient.h"
@@ -95,7 +96,7 @@ void OnlineService::setWorking(bool on)
 
 QString OnlineService::friendlyAuthError(int status, const QString& error) const
 {
-    if (status == 0) return tr("Can't reach MicroWork. Check your internet connection.");
+    if (status == 0) return tr("Can't reach Gigvanta. Check your internet connection.");
     if (error.contains(QLatin1String("Invalid login"), Qt::CaseInsensitive))
         return tr("That email and password don't match an account.");
     if (error.contains(QLatin1String("already registered"), Qt::CaseInsensitive))
@@ -104,7 +105,7 @@ QString OnlineService::friendlyAuthError(int status, const QString& error) const
         return tr("Confirm your email address first: open the link we sent you.");
     if (error.contains(QLatin1String("Password should be"), Qt::CaseInsensitive))
         return tr("Choose a longer password (at least 8 characters).");
-    if (status >= 500) return tr("MicroWork couldn't create the account. Check your details and try again.");
+    if (status >= 500) return tr("Gigvanta couldn't create the account. Check your details and try again.");
     return error;
 }
 
@@ -134,7 +135,7 @@ void OnlineService::createAccount(const QString& fullName, const QString& email,
     if (fullName.trimmed().size() < 2) { emit accountCreationFailed(tr("Enter your full name.")); return; }
     if (password.size() < 8) { emit accountCreationFailed(tr("Use at least 8 characters for your password.")); return; }
     if (role == QLatin1String("worker") && (birthYear <= 0 || thisYear - birthYear - 1 < 15)) {
-        emit accountCreationFailed(tr("You need to be at least 15 to join MicroWork as a worker."));
+        emit accountCreationFailed(tr("You need to be at least 15 to join Gigvanta as a worker."));
         return;
     }
     setWorking(true);
@@ -303,7 +304,7 @@ void OnlineService::signOut()
     s.remove("online/userId");
     if (wasActive) {
         m_session->clear();
-        m_switchDatabase(QStringLiteral("microwork.db"), false);
+        m_switchDatabase(QString::fromLatin1(Database::kDemoFile), false);
     }
     emit changed();
 }
@@ -311,9 +312,9 @@ void OnlineService::signOut()
 void OnlineService::leaveOnlineMode()
 {
     m_pendingLink.clear();   // a link from before must not open after a later sign-in
-    if (m_active || Database::instance().fileName() != QLatin1String("microwork.db")) {
+    if (m_active || Database::instance().fileName() != QLatin1String(Database::kDemoFile)) {
         if (m_active) signOut();
-        else m_switchDatabase(QStringLiteral("microwork.db"), false);
+        else m_switchDatabase(QString::fromLatin1(Database::kDemoFile), false);
     }
 }
 
@@ -370,11 +371,10 @@ void OnlineService::stopWaitingForLink()
 
 void OnlineService::openLink(const QString& url)
 {
-    static const QRegularExpression rx(QStringLiteral(
-        "^microwork://(job|profile)/([0-9a-fA-F-]{36})/?$"), QRegularExpression::CaseInsensitiveOption);
-    const auto m = rx.match(url.trimmed());
+    // gigvanta://, or microwork:// for links shared before the rename.
+    const auto m = links::match(url.trimmed());
     if (!m.hasMatch()) { emit rejected(tr("That link isn't valid.")); return; }
-    if (!available()) { emit rejected(tr("This copy of MicroWork can't open shared links.")); return; }
+    if (!available()) { emit rejected(tr("This copy of Gigvanta can't open shared links.")); return; }
     if (!m_active) {
         m_pendingLink = url.trimmed();   // opens after sign-in
         if (!m_working) askToSignInForLink();   // otherwise a sign-in is already on its way
@@ -412,7 +412,7 @@ void OnlineService::openLink(const QString& url)
     m_linkFailed = connect(m_engine, &SyncEngine::failed, this, [this, skip] {
         if ((*skip)-- > 0) return;
         stopWaitingForLink();
-        emit rejected(tr("Couldn't reach MicroWork to open this link. Check your internet connection."));
+        emit rejected(tr("Couldn't reach Gigvanta to open this link. Check your internet connection."));
     });
     m_engine->sync();
 }

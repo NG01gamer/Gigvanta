@@ -1,5 +1,6 @@
 #include "controllers/LinkController.h"
 
+#include "core/AppLinks.h"
 #include "online/OnlineService.h"
 
 #include <QCoreApplication>
@@ -16,9 +17,12 @@
 namespace mw {
 
 namespace {
+// gigvanta:// or (shared before the rename) microwork://. OnlineService::openLink
+// checks the rest and explains a bad link.
 bool isLink(const QString& text)
 {
-    return text.startsWith(QLatin1String("microwork://"), Qt::CaseInsensitive);
+    return text.startsWith(links::kScheme + QStringLiteral("://"), Qt::CaseInsensitive)
+        || text.startsWith(links::kLegacyScheme + QStringLiteral("://"), Qt::CaseInsensitive);
 }
 } // namespace
 
@@ -35,7 +39,7 @@ LinkController::~LinkController()
 
 QString LinkController::serverName(const QString& dataDir)
 {
-    return QStringLiteral("MicroWork-") + QString::fromLatin1(
+    return QStringLiteral("Gigvanta-") + QString::fromLatin1(
         QCryptographicHash::hash(dataDir.toUtf8(), QCryptographicHash::Sha256).toHex().left(16));
 }
 
@@ -84,7 +88,7 @@ bool LinkController::eventFilter(QObject* watched, QEvent* event)
 {
     if (event->type() == QEvent::FileOpen) {
         const QUrl url = static_cast<QFileOpenEvent*>(event)->url();
-        if (url.scheme().compare(QLatin1String("microwork"), Qt::CaseInsensitive) == 0) {
+        if (links::isAppScheme(url.scheme())) {
             receive(url.toString());
             if (m_engine) bringToFront(*m_engine);
             return true;
@@ -102,7 +106,7 @@ void LinkController::listen(QQmlApplicationEngine& engine, OnlineService* online
 
     m_server = new QLocalServer(this);
     m_server->setSocketOptions(QLocalServer::UserAccessOption);
-    // Another MicroWork window may already receive links: leave its name
+    // Another Gigvanta window may already receive links: leave its name
     // alone (listening anyway would take it over). Only a name nobody
     // answers on is a leftover from a crash and safe to replace.
     QLocalSocket probe;
@@ -112,7 +116,7 @@ void LinkController::listen(QQmlApplicationEngine& engine, OnlineService* online
     } else {
         QLocalServer::removeServer(m_serverName);
         if (!m_server->listen(m_serverName))
-            qWarning("MicroWork: can't receive links (%s)", qUtf8Printable(m_server->errorString()));
+            qWarning("Gigvanta: can't receive links (%s)", qUtf8Printable(m_server->errorString()));
     }
     connect(m_server, &QLocalServer::newConnection, this, [this] {
         while (QLocalSocket* socket = m_server->nextPendingConnection()) {
