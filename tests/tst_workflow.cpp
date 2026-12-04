@@ -1555,6 +1555,52 @@ private slots:
         QVERIFY(count(masked) >= 1);
         app->safety()->setPrivateProfile(false);
     }
+
+    // Blocking an employer left the worker's application "Pending" forever
+    // (the employer no longer saw it) and still offered a review.
+    void blockingClosesOpenApplicationsAndReviews()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Block closes this", &jobId);   // worker1 -> employer1
+        QVERIFY(appId > 0);
+        int jobId2 = 0;
+        const int appId2 = applyToNewJob("Block declines this", &jobId2);
+        QVERIFY(appId2 > 0);
+        const int employer = userId("employer1@demo.cz");
+        const int worker = userId("worker1@demo.cz");
+
+        // The worker blocks: their own pending application is withdrawn.
+        loginAs("worker1");
+        QVERIFY(app->safety()->block(employer));
+        QCOMPARE(appStatus(appId), QStringLiteral("withdrawn"));
+        QCOMPARE(appStatus(appId2), QStringLiteral("withdrawn"));
+        QVERIFY(app->safety()->unblock(employer));
+        QVERIFY(app->applications()->apply(jobId2, "Back"));
+
+        // The employer blocks: the worker's application is declined.
+        loginAs("employer1");
+        QVERIFY(app->safety()->block(worker));
+        QCOMPARE(appStatus(appId2), QStringLiteral("rejected"));
+        QVERIFY(app->safety()->unblock(worker));
+
+        // No reviews across a block, either way.
+        int jobId3 = 0;
+        const int appId3 = applyToNewJob("Review across a block", &jobId3);
+        loginAs("employer1");
+        app->applications()->acceptApplication(appId3);
+        app->applications()->markInProgress(appId3);
+        app->applications()->markCompleted(appId3);
+        QVERIFY(app->reviews()->canReview(worker, jobId3));
+        loginAs("worker1");
+        QVERIFY(app->safety()->block(employer));
+        QVERIFY(!app->reviews()->canReview(employer, jobId3));
+        QVERIFY(!app->reviews()->hasReviewed(employer, jobId3));   // so the row doesn't say "Reviewed"
+        QCOMPARE(appStatus(appId3), QStringLiteral("completed"));   // finished work stays
+        loginAs("employer1");
+        QVERIFY(!app->reviews()->canReview(worker, jobId3));
+        loginAs("worker1");
+        QVERIFY(app->safety()->unblock(employer));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

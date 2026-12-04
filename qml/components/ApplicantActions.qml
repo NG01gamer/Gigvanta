@@ -94,7 +94,8 @@ RowLayout {
     }
 
     RowLayout {
-        visible: root.status === "completed" && !root._canReview
+        visible: root.status === "completed" && !root._canReview && root._reviewTick >= 0
+                 && App.reviews.hasReviewed(root.workerId, root.jobId)
         spacing: Theme.spacingXS
         Icon { name: "check"; size: 14; color: Theme.textFaint }
         Text {

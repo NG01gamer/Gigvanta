@@ -1012,3 +1012,11 @@ def test_private_profile_masks_name_in_notifications_already_sent():
     bodies = [n["body"] for n in notifications(e)]
     assert not any("Eva Novakova" in b for b in bodies)
     assert any("Eva N." in b for b in bodies)
+
+
+def test_no_reviews_across_a_block():
+    e, w = employer(), worker()
+    job, app = complete_application(e, w)
+    ok(post("blocked_users", {"blocker_id": w.id, "blocked_id": e.id}, w), 201)
+    assert post("reviews", {"job_id": job["id"], "reviewer_id": w.id, "target_id": e.id, "rating": 5}, w).status_code in (401, 403)
+    assert post("reviews", {"job_id": job["id"], "reviewer_id": e.id, "target_id": w.id, "rating": 5}, e).status_code in (401, 403)

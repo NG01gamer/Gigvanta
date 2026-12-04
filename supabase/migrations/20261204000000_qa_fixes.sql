@@ -210,4 +210,19 @@ drop trigger if exists profiles_mask_notifications on public.profiles;
 create trigger profiles_mask_notifications after update of private_profile on public.profiles
   for each row execute function private.profiles_mask_notifications();
 
+-- -----------------------------------------------------------------------------
+-- 4. No reviews across a block (either way), like messages and applications.
+--    (When someone blocks, the app also closes the open applications
+--    between the two: the worker withdraws, the employer declines.)
+-- -----------------------------------------------------------------------------
+
+drop policy if exists reviews_insert_party on public.reviews;
+create policy reviews_insert_party on public.reviews
+  for insert to authenticated
+  with check (reviewer_id = (select auth.uid())
+              and reviewer_id <> target_id
+              and rating between 1 and 5
+              and private.can_review(job_id, target_id)
+              and not public.is_blocked(reviewer_id, target_id));
+
 notify pgrst, 'reload schema';

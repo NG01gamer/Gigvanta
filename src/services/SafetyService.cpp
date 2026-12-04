@@ -4,6 +4,7 @@
 #include "core/Session.h"
 #include "core/Settings.h"
 #include "database/Database.h"
+#include "services/ApplicationsService.h"
 
 #include <QDate>
 #include <QSqlError>
@@ -44,6 +45,30 @@ bool SafetyService::block(int userId)
         qWarning("SafetyService::block: %s", qUtf8Printable(q.lastError().text()));
         emit failed(QStringLiteral("Couldn't block this user. Please try again."));
         return false;
+    }
+    // Applications between the two that haven't started can't go anywhere
+    // now: the employer no longer sees the worker. Close them on both sides,
+    // as each party may (the worker withdraws, the employer declines), so
+    // neither is left waiting on the other. Work under way is left alone.
+    QSqlQuery w = Database::prepared(QStringLiteral(
+        "UPDATE applications SET status='withdrawn', updated_at=:now "
+        "WHERE worker_id=:me AND status IN ('pending','accepted') "
+        "  AND job_id IN (SELECT id FROM jobs WHERE employer_id=:them)"));
+    QSqlQuery r = Database::prepared(QStringLiteral(
+        "UPDATE applications SET status='rejected', updated_at=:now "
+        "WHERE worker_id=:them AND status IN ('pending','accepted') "
+        "  AND job_id IN (SELECT id FROM jobs WHERE employer_id=:me)"));
+    bool closed = false;
+    for (QSqlQuery* u : { &w, &r }) {
+        u->bindValue(QStringLiteral(":me"), me());
+        u->bindValue(QStringLiteral(":them"), userId);
+        u->bindValue(QStringLiteral(":now"), Database::now());
+        if (!u->exec()) qWarning("SafetyService::block: applications: %s", qUtf8Printable(u->lastError().text()));
+        else closed = closed || u->numRowsAffected() > 0;
+    }
+    if (closed) {
+        if (auto* app = AppContext::instance())
+            if (app->applications()) emit app->applications()->applicationsChanged();
     }
     emit blocked(userId);
     emit changed();

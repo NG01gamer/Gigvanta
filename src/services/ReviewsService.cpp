@@ -23,6 +23,17 @@ bool ReviewsService::canReview(int targetUserId, int jobId) const
     return reviewBlocker(targetUserId, jobId).isEmpty();
 }
 
+bool ReviewsService::hasReviewed(int targetUserId, int jobId) const
+{
+    if (!m_session || !m_session->loggedIn()) return false;
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT 1 FROM reviews WHERE job_id = :job AND reviewer_id = :me AND target_id = :target"));
+    q.bindValue(QStringLiteral(":job"), jobId);
+    q.bindValue(QStringLiteral(":me"), m_session->currentUserId());
+    q.bindValue(QStringLiteral(":target"), targetUserId);
+    return q.exec() && q.next();
+}
+
 QString ReviewsService::reviewBlocker(int targetUserId, int jobId) const
 {
     if (!m_session || !m_session->loggedIn())
@@ -32,6 +43,8 @@ QString ReviewsService::reviewBlocker(int targetUserId, int jobId) const
         return tr("Invalid review target.");
     if (targetUserId == me)
         return tr("You cannot review yourself.");
+    if (SafetyService::blockedEitherWay(me, targetUserId))
+        return tr("You can't review someone you've blocked or who has blocked you.");
 
     // Only the two sides of a completed application for this job (the server
     // applies the same rule, private.can_review).

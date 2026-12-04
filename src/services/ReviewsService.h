@@ -26,6 +26,8 @@ public:
     // of them are the worker and the employer of a completed application for
     // that job, and the current user hasn't reviewed them for it yet.
     Q_INVOKABLE bool   canReview(int targetUserId, int jobId) const;
+    // True once the signed-in user has reviewed targetUserId for jobId.
+    Q_INVOKABLE bool   hasReviewed(int targetUserId, int jobId) const;
     // Enforces canReview, rating 1..5 and a comment of at most
     // kMaxCommentLength characters; emits reviewFailed(reason) otherwise.
     Q_INVOKABLE void   addReview(int targetUserId, int jobId, int rating,
