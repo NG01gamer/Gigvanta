@@ -195,13 +195,16 @@ QVariantList SafetyService::blockedUsers() const
 {
     QVariantList out;
     QSqlQuery q = Database::prepared(QStringLiteral(
-        "SELECT u.id, u.full_name, COALESCE(u.avatar_color, '') FROM blocked_users b JOIN users u ON u.id=b.blocked_id "
+        "SELECT u.id, u.full_name, COALESCE(u.avatar_color, ''), COALESCE(p.private_profile, 0) "
+        "FROM blocked_users b JOIN users u ON u.id=b.blocked_id LEFT JOIN profiles p ON p.user_id = u.id "
         "WHERE b.blocker_id=:me ORDER BY b.created_at DESC"));
     q.bindValue(QStringLiteral(":me"), me());
     if (!q.exec()) return out;
     while (q.next()) {
         out.append(QVariantMap{ { QStringLiteral("id"), q.value(0).toInt() },
-                                { QStringLiteral("name"), q.value(1).toString() },
+                                // A private profile shows as "First L." here too.
+                                { QStringLiteral("name"), q.value(3).toInt() != 0 ? maskedName(q.value(1).toString())
+                                                                                  : q.value(1).toString() },
                                 { QStringLiteral("avatarColor"), q.value(2).toString() } });
     }
     return out;

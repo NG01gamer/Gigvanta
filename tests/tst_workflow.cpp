@@ -1836,6 +1836,47 @@ private slots:
         fields.insert("description", "Valid");
         QVERIFY(app->jobs()->fieldErrors(fields).isEmpty());
     }
+
+    // Settings > Blocked users showed a private user's full name, and a
+    // profile's rating and review count included reviews from people blocked
+    // either way, which its review list leaves out ("1 review" over "No
+    // reviews yet").
+    void blockedListMasksAndProfileStatsMatchReviews()
+    {
+        const int worker1 = userId("worker1@demo.cz");
+        const int worker2 = userId("worker2@demo.cz");
+        const int employer2 = userId("employer2@demo.cz");
+        loginAs("worker1");
+        app->safety()->setPrivateProfile(true);
+        loginAs("worker2");
+        QVERIFY(app->safety()->block(worker1));
+        bool seen = false;
+        for (const QVariant& v : app->safety()->blockedUsers()) {
+            const QVariantMap m = v.toMap();
+            if (m.value("id").toInt() != worker1) continue;
+            seen = true;
+            QCOMPARE(m.value("name").toString(), QStringLiteral("Eva N."));
+        }
+        QVERIFY(seen);
+        QVERIFY(app->safety()->unblock(worker1));
+        loginAs("worker1");
+        app->safety()->setPrivateProfile(false);
+
+        // worker2's only demo review is from employer2.
+        loginAs("worker2");
+        ReviewsListModel reviews;
+        reviews.setTargetUserId(worker2);
+        reviews.refresh();
+        QVariantMap stats = app->profiles()->publicProfile(worker2);
+        QCOMPARE(stats.value("reviewCount").toInt(), reviews.rowCount());
+        QVERIFY(stats.value("reviewCount").toInt() >= 1);
+        QVERIFY(app->safety()->block(employer2));
+        reviews.refresh();
+        stats = app->profiles()->publicProfile(worker2);
+        QCOMPARE(stats.value("reviewCount").toInt(), reviews.rowCount());
+        if (reviews.rowCount() == 0) QCOMPARE(stats.value("rating").toDouble(), 0.0);
+        QVERIFY(app->safety()->unblock(employer2));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

@@ -192,7 +192,7 @@ Item {
                 visible: !root.shown
                 icon: "ban"
                 title: root.profile.id ? "This profile isn't available" : "Profile not found"
-                body: root.profile.blockedByMe ? "You've blocked " + root.profile.name + "."
+                body: root.profile.blockedByMe ? "You've blocked " + root.profile.name + (/\.$/.test(root.profile.name || "") ? "" : ".")
                                                : "You can't view this person's profile."
                 actionText: root.profile.blockedByMe ? "Unblock" : ""
                 onActionClicked: App.safety.unblock(root.userId)

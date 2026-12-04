@@ -54,15 +54,22 @@ QVariantMap ProfilesService::publicProfile(int userId) const
     out.insert(QStringLiteral("location"), q.value(6).toString());
     out.insert(QStringLiteral("experience"), q.value(8).toString());
 
-    auto scalar = [userId](const char* sql) {
+    auto scalar = [userId, me](const char* sql) {
         QSqlQuery s = Database::prepared(QString::fromLatin1(sql));
         s.bindValue(QStringLiteral(":id"), userId);
+        if (QString::fromLatin1(sql).contains(QLatin1String(":me"))) s.bindValue(QStringLiteral(":me"), me);
         return (s.exec() && s.next()) ? s.value(0) : QVariant();
     };
+    // Rating and count over the reviews the viewer is shown (the list leaves
+    // out reviewers blocked either way), so the figures match the list.
     out.insert(QStringLiteral("rating"),
-               scalar("SELECT COALESCE(AVG(rating), 0) FROM reviews WHERE target_id = :id").toDouble());
+               scalar("SELECT COALESCE(AVG(rating), 0) FROM reviews WHERE target_id = :id "
+                      "AND reviewer_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id = :me) "
+                      "AND reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id = :me)").toDouble());
     out.insert(QStringLiteral("reviewCount"),
-               scalar("SELECT COUNT(*) FROM reviews WHERE target_id = :id").toInt());
+               scalar("SELECT COUNT(*) FROM reviews WHERE target_id = :id "
+                      "AND reviewer_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id = :me) "
+                      "AND reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id = :me)").toInt());
     out.insert(QStringLiteral("openJobs"), openJobsBy(userId).size());
     out.insert(QStringLiteral("completedJobs"), scalar(
         "SELECT COUNT(*) FROM applications a JOIN jobs j ON j.id = a.job_id "
