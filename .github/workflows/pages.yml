@@ -59,6 +59,9 @@ jobs:
               s = s.replace(old, '<meta name="gigvanta:%s" content="%s">' % (name, html.escape(value.strip(), quote=True)))
           # Link previews need absolute URLs; crawlers don't resolve relative ones.
           site = os.environ['SITE_URL'].strip().rstrip('/') + '/'
+          # Pages serves over HTTPS; the reported base_url can still say http://.
+          if site.startswith('http://'):
+              site = 'https://' + site[len('http://'):]
           old = '<meta property="og:image" content="img/find.webp">'
           assert old in s, old
           s = s.replace(old, '<meta property="og:image" content="%s">\n<meta property="og:url" content="%s">'
