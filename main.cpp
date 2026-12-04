@@ -181,6 +181,15 @@ void runSmokeTest(QObject* root)
             smokeFail("Home: the page did not scroll to the focused control");
     });
 
+    // Regression: clicking a conversation row logged a ReferenceError (the
+    // row was destroyed by markRead while its handler still ran).
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("messages"))); });
+    steps->push_back([root] {
+        const auto rows = smokeItems(root, "conversationRow");
+        if (rows.isEmpty()) { smokeFail("Messages: no conversation rows"); return; }
+        QMetaObject::invokeMethod(rows.constFirst(), "clicked");
+    });
+
     // Regression: "New review" opened the job page, which shows the
     // employer's reputation, not the review the worker received.
     steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("notifications"))); });

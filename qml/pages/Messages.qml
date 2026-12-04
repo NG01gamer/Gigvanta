@@ -30,6 +30,11 @@ Item {
     Component.onDestruction: { App.conversations.searchTerm = ""; App.conversations.openId = 0; }
     onActiveConvIdChanged: App.conversations.openId = root.activeConvId
 
+    function openConversation(id) {
+        root.activeConvId = id;          // the thread's model follows activeConvId
+        App.messaging.markRead(id);
+    }
+
     function openOtherProfile() {
         if (root.activeConv) root.navigate("user:" + root.activeConv.otherUserId);
     }
@@ -88,6 +93,7 @@ Item {
 
                     delegate: ListRow {
                         id: convRow
+                        objectName: "conversationRow"
                         readonly property bool current: model.id === root.activeConvId
                         readonly property bool unread: model.unreadCount > 0
 
@@ -102,11 +108,9 @@ Item {
                         rightPadding: Theme.spacingLG
                         rowSpacing: Theme.spacingMD
                         accessibleName: model.otherUserName + (unread ? ", " + model.unreadCount + " unread" : "")
-                        onClicked: {
-                            root.activeConvId = model.id
-                            App.messaging.markRead(model.id)
-                            messagesModel.conversationId = model.id
-                        }
+                        // One call into the page: opening and marking read reset
+                        // the list, which destroys this row mid-handler.
+                        onClicked: root.openConversation(model.id)
 
                         // Current conversation: 2px accent bar at the left edge.
                         Rectangle {
