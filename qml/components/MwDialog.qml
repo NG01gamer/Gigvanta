@@ -92,8 +92,12 @@ Popup {
         // Back to the control that opened the dialog, so Space or Return
         // opens it again and Tab carries on from there (focus used to drop
         // to nowhere and the next Tab started over at the sidebar).
-        const back = root._returnFocus;
+        // If the dialog disabled it (Apply turns into a disabled "Already
+        // applied"), on to the next control instead: focus used to stay on
+        // the disabled button and the next Tab jumped to the sidebar.
+        let back = root._returnFocus;
         root._returnFocus = null;
+        if (back && back.visible && !back.enabled) back = back.nextItemInFocusChain(true);
         if (back && back.visible && back.enabled && !root.visible) back.forceActiveFocus(Qt.OtherFocusReason);
     }
 

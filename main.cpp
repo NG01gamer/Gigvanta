@@ -422,6 +422,36 @@ void runSmokeTest(QObject* root)
         QMetaObject::invokeMethod(dialog, "close");
     });
 
+    // Regression: sending an application from the keyboard left focus on the
+    // Apply button, now a disabled "Already applied", and the next Tab
+    // jumped to the sidebar. Focus moves on to the next control, Save.
+    steps->push_back([root] {
+        const int job = smokeScalar(QStringLiteral(
+            "SELECT j.id FROM jobs j WHERE j.status = 'open' AND NOT EXISTS (SELECT 1 FROM applications a "
+            "WHERE a.job_id = j.id AND a.worker_id = (SELECT id FROM users WHERE email = 'worker1@demo.cz')) "
+            "AND j.employer_id <> (SELECT id FROM users WHERE email = 'worker1@demo.cz') ORDER BY j.id LIMIT 1"));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("jobDetail:%1").arg(job)));
+    });
+    steps->push_back([root] {
+        auto* button = qobject_cast<QQuickItem*>(smokeFind(root, "applyButton"));
+        if (!button || !button->isEnabled()) { smokeFail("Job detail: no Apply button to apply with"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        button->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Space, button);
+    });
+    steps->push_back([root] {
+        QObject* dialog = smokeFind(root, "applyDialog");
+        if (!dialog || !dialog->property("opened").toBool()) { smokeFail("Job detail: Space on Apply didn't open the dialog"); return; }
+        QMetaObject::invokeMethod(dialog, "accepted");
+    });
+    steps->push_back([root] {
+        QQuickItem* focused = qobject_cast<QQuickWindow*>(root)->activeFocusItem();
+        auto* save = smokeFind(root, "saveJobButton");
+        if (!focused || focused != save || !focused->isEnabled())
+            smokeFail("Job detail: after sending an application, focus didn't move on to Save");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+    });
+
     // Regression: a job card kept its Apply button after applying from the
     // list, because its binding never re-ran on applicationsChanged.
     auto appliedJob = std::make_shared<int>(0);

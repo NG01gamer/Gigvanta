@@ -172,6 +172,7 @@ Item {
 
                 // Saving is for workers; employers have no Saved Jobs page.
                 SecondaryButton {
+                    objectName: "saveJobButton"
                     Layout.fillWidth: root._wide
                     visible: root.loaded && App.session.currentUserRole !== "employer"
                     text: root.saved ? "Saved" : "Save"
