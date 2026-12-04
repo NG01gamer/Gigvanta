@@ -16,6 +16,9 @@ Flow {
     property bool closed: false
     property color color: Theme.textMuted
     property int fontSize: Theme.fontSM
+    // Set where the line has a fixed width: a part longer than that is cut
+    // short with "…" instead of running past the edge (a part can't wrap).
+    property real maximumPartWidth: 0
 
     spacing: 4
 
@@ -69,6 +72,8 @@ Flow {
             Text {
                 id: t
                 textFormat: Text.PlainText
+                width: root.maximumPartWidth > 0 ? Math.min(implicitWidth, root.maximumPartWidth) : implicitWidth
+                elide: Text.ElideRight
                 text: part.modelData.text
                 color: root.color
                 font.pixelSize: root.fontSize

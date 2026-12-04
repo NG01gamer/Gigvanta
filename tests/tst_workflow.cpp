@@ -1621,6 +1621,20 @@ private slots:
         QCOMPARE(failed.count(), 1);
         app->settings()->setMinAgeAllowed(before);
     }
+
+    // A 280-character skill or a very long location was saved and then ran
+    // off the profile page over the other columns.
+    void profileLimitsSkillAndLocationLength()
+    {
+        loginAs("worker2");
+        QSignalSpy failed(app->auth(), &AuthService::profileFailed);
+        QVERIFY(!app->auth()->updateProfile({ { "skills", "ok, " + QString(AuthService::kMaxSkillLength + 1, 'x') } }));
+        QVERIFY(!app->auth()->updateProfile({ { "location", QString(AuthService::kMaxLocationLength + 1, 'x') } }));
+        QCOMPARE(failed.count(), 2);
+        QVERIFY(app->auth()->updateProfile({ { "skills", QString(AuthService::kMaxSkillLength, 'x') },
+                                             { "location", QString(AuthService::kMaxLocationLength, 'y') } }));
+        QVERIFY(app->auth()->updateProfile({ { "skills", "" }, { "location", "Praha" } }));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

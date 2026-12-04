@@ -287,6 +287,16 @@ bool AuthService::updateProfile(const QVariantMap& fields)
         emit profileFailed(QStringLiteral("List at most 15 skills."));
         return false;
     }
+    for (const QString& skill : std::as_const(skillList)) {
+        if (skill.size() > kMaxSkillLength) {
+            emit profileFailed(QStringLiteral("Keep each skill to %1 characters or fewer.").arg(kMaxSkillLength));
+            return false;
+        }
+    }
+    if (location.size() > kMaxLocationLength) {
+        emit profileFailed(QStringLiteral("Keep your location to %1 characters or fewer.").arg(kMaxLocationLength));
+        return false;
+    }
     static const QRegularExpression phoneRx(QStringLiteral("^[+0-9 ()-]{0,20}$"));
     if (!phoneRx.match(phone).hasMatch()) {
         emit profileFailed(QStringLiteral("Phone numbers can contain only digits, spaces, +, - and brackets."));

@@ -229,7 +229,9 @@ Item {
                         Accessible.role: Accessible.Heading
                     }
                     MetaLine {
+                        id: headerMeta
                         Layout.fillWidth: true
+                        maximumPartWidth: Math.max(60, headerMeta.width - 24)
                         parts: [
                             { icon: root.isEmployer ? "briefcase" : "user", text: root.isEmployer ? "Employer" : "Worker" },
                             { icon: "map-pin", text: root.profile.location || "" },

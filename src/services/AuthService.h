@@ -20,6 +20,8 @@ class AuthService : public QObject
 public:
     static constexpr int kMaxBioLength = 1000;
     static constexpr int kMaxExperienceLength = 2000;
+    static constexpr int kMaxSkillLength = 40;      // one skill
+    static constexpr int kMaxLocationLength = 80;
 
     explicit AuthService(Session* session, QObject* parent = nullptr);
 

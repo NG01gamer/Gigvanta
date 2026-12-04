@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
@@ -15,8 +16,11 @@ Item {
     property bool outlined: interactive || selected
     signal clicked()
 
+    // Longer text is cut short with "…" (the full text is the tooltip).
+    property real maximumTextWidth: 240
+
     readonly property bool _box: outlined || selected
-    implicitWidth: label.implicitWidth + (_box ? 12 : 0)
+    implicitWidth: Math.min(label.implicitWidth, maximumTextWidth) + (_box ? 12 : 0)
     implicitHeight: label.implicitHeight + (_box ? 4 : 0)
 
     activeFocusOnTab: interactive
@@ -41,12 +45,19 @@ Item {
         id: label
         textFormat: Text.PlainText
         anchors.centerIn: parent
+        width: Math.min(implicitWidth, root.maximumTextWidth)
+        elide: Text.ElideRight
         text: root.text
         color: root.selected ? Theme.accentText : (root._box ? Theme.text : Theme.textMuted)
         font.weight: root.selected ? Font.Medium : Font.Normal
         font.pixelSize: Theme.fontSM
         font.family: Theme.fontFamily
     }
+
+    ToolTip.visible: label.truncated && tipHover.hovered
+    ToolTip.text: root.text
+    ToolTip.delay: 500
+    HoverHandler { id: tipHover }
 
     HoverHandler {
         id: hover

@@ -244,7 +244,9 @@ Item {
                     }
 
                     MetaLine {
+                        id: headerMeta
                         Layout.fillWidth: true
+                        maximumPartWidth: Math.max(60, headerMeta.width - 24)
                         parts: [
                             { icon: root.isEmployer ? "briefcase" : "user", text: root.isEmployer ? "Employer" : "Worker" },
                             { icon: "map-pin", text: root.location },
@@ -602,6 +604,14 @@ Item {
             Layout.fillWidth: true
             labelText: "Skills (comma-separated)"
             placeholder: "maths, english, dog walking"
+            // Same limits as AuthService (kMaxSkillLength, 15 skills).
+            errorText: {
+                var parts = text.split(",").map(function (s) { return s.trim(); })
+                                .filter(function (s) { return s.length > 0; });
+                if (parts.some(function (s) { return s.length > 40; })) return "Keep each skill to 40 characters or fewer.";
+                if (parts.length > 15) return "List at most 15 skills.";
+                return "";
+            }
         }
         MwTextArea {
             id: experienceField
@@ -624,6 +634,8 @@ Item {
                 Layout.alignment: Qt.AlignTop
                 labelText: "Location"
                 placeholder: "Praha 2"
+                // Same limit as AuthService::kMaxLocationLength.
+                errorText: text.trim().length > 80 ? "Keep it to 80 characters or fewer." : ""
             }
             MwTextField {
                 id: phoneField
