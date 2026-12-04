@@ -37,7 +37,7 @@
   --accent-ink: #FFFFFF;
   --accent-soft: #241C47;
   --accent-text: #A893FF; /* purple that stays legible on navy */
-  --demo: #F5A623;
+  --demo: #D9A441;        /* DEMO stamp, as in the app */
   --ok: #2FBF71;
 
   --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
@@ -60,7 +60,7 @@
   :root:not([data-theme="dark"]) {
     --bg: #F7F8FB; --surface: #FFFFFF; --surface-2: #EEF0F7; --line: #E1E5EE;
     --fg: #0B0F1C; --muted: #5A6487; --accent: #7955F5; --accent-ink: #FFFFFF;
-    --accent-soft: #EDE7FF; --accent-text: #5B3BD9; --demo: #B77608; --ok: #1F9458;
+    --accent-soft: #EDE7FF; --accent-text: #5B3BD9; --demo: #8A5A0B; --ok: #1F9458;
     color-scheme: light;
   }
   :root:not([data-theme="dark"]) .only-dark { display: none; }
@@ -69,7 +69,7 @@
 :root[data-theme="light"] {
   --bg: #F7F8FB; --surface: #FFFFFF; --surface-2: #EEF0F7; --line: #E1E5EE;
   --fg: #0B0F1C; --muted: #5A6487; --accent: #7955F5; --accent-ink: #FFFFFF;
-  --accent-soft: #EDE7FF; --accent-text: #5B3BD9; --demo: #B77608; --ok: #1F9458;
+  --accent-soft: #EDE7FF; --accent-text: #5B3BD9; --demo: #8A5A0B; --ok: #1F9458;
   color-scheme: light;
 }
 :root[data-theme="light"] .only-dark { display: none; }
@@ -141,7 +141,7 @@ p { margin: 0; }
 .hero { padding-block: 72px 40px; }
 .hero-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 56px; align-items: center; }
 .hero h1 { font-size: var(--step-4); font-weight: 800; margin-block: 14px 20px; }
-.hero h1 em { font-style: normal; color: var(--accent-text); }
+.hero h1 em { font-style: normal; }
 .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; align-items: center; }
 .cta-meta { margin-top: 12px; color: var(--muted); font-size: var(--step--1); }
 .cta-meta .mono { color: var(--fg); }
@@ -260,7 +260,8 @@ section { scroll-margin-top: 72px; }
 .panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
 .panel-head { padding: 18px 22px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .panel-head h3 { font-size: var(--step-1); }
-.demo-tag { font: 600 11px var(--font-mono); letter-spacing: .08em; color: var(--bg); background: var(--demo); padding: 3px 8px; border-radius: 999px; }
+/* DEMO is an outlined stamp, never a filled pill (the only uppercase text). */
+.demo-tag { font: 600 11px/1.3 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--demo); background: transparent; border: 1px solid currentColor; padding: 1px 6px; border-radius: 2px; }
 .demo-list { list-style: none; margin: 0; padding: 0; }
 .demo-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 12px 22px; border-bottom: 1px solid var(--line); }
 .demo-list li:last-child { border-bottom: 0; }
@@ -303,11 +304,11 @@ footer a { color: var(--muted); }
 }
 .job-row:hover { border-color: var(--accent); }
 .job-row b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.job-row .rate { font-family: var(--font-mono); color: var(--accent-text); white-space: nowrap; }
+.job-row .rate { font: 700 var(--step-1)/1.2 var(--font-display); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; }
 .job-row .meta { grid-column: 1 / -1; color: var(--muted); font-size: var(--step--1); }
 .tag { display: inline-block; font: 600 11px var(--font-mono); letter-spacing: .06em; padding: 2px 7px;
-  border-radius: 999px; background: var(--surface-2); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
-.tag.tag-demo { background: var(--demo); color: var(--bg); }
+  border-radius: 4px; background: var(--surface-2); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
+.tag.tag-demo { background: transparent; color: var(--demo); border: 1px solid currentColor; border-radius: 2px; padding: 1px 6px; text-transform: uppercase; }
 .post-head span.tag { font-size: 11px; }
 .post { padding: 16px 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); display: grid; gap: 8px; }
 .post-head { display: flex; gap: 10px; align-items: center; }
