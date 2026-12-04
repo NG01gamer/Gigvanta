@@ -4,6 +4,7 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QDir>
+#include <QFile>
 #include <QStandardPaths>
 #include <QLockFile>
 #include <QLoggingCategory>
@@ -462,6 +463,9 @@ int main(int argc, char* argv[])
 
     const bool smokeTest = app.arguments().contains(QStringLiteral("--smoke-test"));
     if (smokeTest) {
+        // Count warnings from the start, so a failed load of Main.qml (which
+        // happens before the steps run) fails the smoke test too.
+        qInstallMessageHandler(smokeMessageHandler);
         // Isolated, always-fresh data dir: never touches the user's real
         // database and exercises first-run migration + seeding every time.
         QStandardPaths::setTestModeEnabled(true);
@@ -508,14 +512,18 @@ int main(int argc, char* argv[])
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     engine.loadFromModule(QStringLiteral("MicroWork"), QStringLiteral("Main"));
 #else
-    // Qt 6.4 lays the module out under qrc:/MicroWork/, Qt 6.5+ under qrc:/qt/qml/MicroWork/.
+    // Qt 6.4 lays the module out under qrc:/MicroWork/ (some builds under
+    // qrc:/qt/qml/MicroWork/). Load the one that exists: a load of a missing
+    // file logs "failed to load component" on every start, which buried real
+    // QML warnings in the log.
     const QStringList candidates = {
-        QStringLiteral("qrc:/qt/qml/MicroWork/qml/Main.qml"),
-        QStringLiteral("qrc:/MicroWork/qml/Main.qml"),
+        QStringLiteral(":/MicroWork/qml/Main.qml"),
+        QStringLiteral(":/qt/qml/MicroWork/qml/Main.qml"),
     };
     for (const QString& candidate : candidates) {
-        engine.load(QUrl(candidate));
-        if (!engine.rootObjects().isEmpty()) break;
+        if (!QFile::exists(candidate)) continue;
+        engine.load(QUrl(QStringLiteral("qrc") + candidate));
+        break;
     }
 #endif
 
