@@ -350,7 +350,7 @@ footer a:hover { color: var(--fg); }
       <a href="#install">Install</a>
       <a href="#faq">FAQ</a>
     </nav>
-    <a class="btn btn-primary" href="#install" data-asset="primary">Download</a>
+    <a class="btn btn-primary" href="#install" data-asset="primary" data-header-cta>Download</a>
   </div>
 </header>
 
@@ -648,7 +648,17 @@ footer a:hover { color: var(--fg); }
   var isMac = /Mac/i.test(navigator.platform || '') || /Macintosh/i.test(navigator.userAgent || '');
   var files = { setup: 'MicroWork-Setup.exe', portable: 'MicroWork-Portable.zip', dmg: 'MicroWork-macOS.dmg', checksums: 'SHA256SUMS.txt' };
 
-  if (isMac) {
+  // Phones and tablets can't run the desktop app: the main buttons explain
+  // that and lead to the install section instead of downloading the .exe.
+  var isHandheld = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+    || (/Mac/i.test(navigator.platform || '') && navigator.maxTouchPoints > 1);
+  if (isHandheld) {
+    document.querySelectorAll('[data-label="primary"]').forEach(function (el) { el.textContent = 'Get it for your computer'; });
+    var hf = document.querySelector('[data-file="primary"]'); if (hf) hf.textContent = 'Desktop app';
+    var hr = document.querySelector('[data-req="primary"]'); if (hr) hr.textContent = 'Windows or macOS: open this page on your computer to download';
+    var hc = document.querySelector('[data-header-cta]'); if (hc) hc.textContent = 'Install';
+    document.querySelectorAll('[data-asset="primary"]').forEach(function (a) { a.removeAttribute('data-asset'); a.href = '#install'; });
+  } else if (isMac) {
     document.querySelectorAll('[data-label="primary"]').forEach(function (el) { el.textContent = 'Download for macOS'; });
     var f = document.querySelector('[data-file="primary"]'); if (f) f.textContent = files.dmg;
     var req = document.querySelector('[data-req="primary"]'); if (req) req.textContent = 'macOS 12 or newer, Apple Silicon or Intel';
