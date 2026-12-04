@@ -24,6 +24,9 @@ Item {
     property color glyphColor: active ? Theme.accentText
                              : mouseArea.containsMouse && enabled ? Theme.text : Theme.textMuted
     property string accessibleName: ""
+    // Shown on hover after a moment, for a button with no label of its own.
+    property string toolTip: ""
+    property alias toolTipItem: tip
 
     signal clicked()
 
@@ -108,5 +111,12 @@ Item {
         hoverEnabled: true
         cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: root._activate()
+    }
+
+    MwToolTip {
+        id: tip
+        visible: root.toolTip.length > 0 && mouseArea.containsMouse
+        delay: 600
+        text: root.toolTip
     }
 }

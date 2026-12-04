@@ -178,6 +178,17 @@ Rectangle {
                         cursorShape: Qt.PointingHandCursor
                     }
 
+                    // Collapsed, the rows are icons only: name them on hover,
+                    // beside the pill.
+                    MwToolTip {
+                        objectName: "sidebarTip_" + row.modelData.key
+                        visible: root.collapsed && hover.hovered
+                        delay: 400
+                        text: row.modelData.label + (row.badgeValue > 0 ? " (" + row.badgeValue + " unread)" : "")
+                        x: row.width - root._inset + Theme.spacingSM
+                        y: Math.round((row.height - height) / 2)
+                    }
+
                     TapHandler {
                         onTapped: root.navigate(row.modelData.key)
                     }
@@ -197,6 +208,9 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 icon: root.collapsed ? "chevron-right" : "chevron-left"
                 accessibleName: root.collapsed ? "Expand sidebar" : "Collapse sidebar"
+                toolTip: accessibleName
+                toolTipItem.x: width + Theme.spacingSM
+                toolTipItem.y: Math.round((height - toolTipItem.height) / 2)
                 onClicked: root.collapsed = !root.collapsed
             }
         }

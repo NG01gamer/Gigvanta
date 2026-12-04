@@ -68,6 +68,11 @@ Item {
                     color: parent.current ? Theme.text : Theme.textMuted
                 }
                 HoverHandler { id: segHover; cursorShape: Qt.PointingHandCursor }
+                MwToolTip {
+                    visible: segHover.hovered
+                    delay: 600
+                    text: modelData.dark ? "Dark theme" : "Light theme"
+                }
                 TapHandler { onTapped: root._set(modelData.dark) }
             }
         }

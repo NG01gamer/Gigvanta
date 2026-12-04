@@ -286,6 +286,15 @@ void runSmokeTest(QObject* root)
             smokeFail("Account menu: the sign-out item doesn't say \"Sign out\"");
     });
 
+    // Regression: the collapsed sidebar showed icons only, with no tooltip
+    // to say which page each one opens.
+    steps->push_back([root] {
+        const auto rows = smokeItems(root, "sidebarRow_find");
+        QObject* tip = rows.isEmpty() ? nullptr : rows.first()->findChild<QObject*>(QStringLiteral("sidebarTip_find"));
+        if (!tip || tip->property("text").toString() != QLatin1String("Find work"))
+            smokeFail("Sidebar: the Find work icon has no tooltip for the collapsed sidebar");
+    });
+
     // Regression: Return in the sign-in Email field did nothing; only the
     // Password field submitted.
     steps->push_back([root] {
