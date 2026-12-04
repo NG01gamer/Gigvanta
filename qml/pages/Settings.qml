@@ -175,17 +175,17 @@ Item {
             }
             SettingRow {
                 label: "Minimum age to join as a worker"
-                help: "New worker accounts younger than this can't be created. Workers only see jobs they are old enough for. Between 13 and 21."
+                help: "New worker accounts younger than this can't be created. Workers only see jobs they are old enough for. Between 15 (the youngest age any job is open to) and 21."
                 MwTextField {
                     id: ageField
                     width: 88
                     fill: Theme.surface
                     text: App.settings.minAgeAllowed + ""
-                    validator: IntValidator { bottom: 13; top: 21 }
+                    validator: IntValidator { bottom: 15; top: 21 }
 
                     onEditingFinished: {
                         var n = parseInt(text, 10);
-                        if (!isNaN(n) && n >= 13 && n <= 21) {
+                        if (!isNaN(n) && n >= 15 && n <= 21) {
                             App.settings.minAgeAllowed = n;
                         } else {
                             text = App.settings.minAgeAllowed + "";

@@ -24,6 +24,12 @@ class Settings : public QObject
     Q_PROPERTY(QString lastEmail         READ lastEmail         WRITE setLastEmail         NOTIFY lastEmailChanged)
 
 public:
+    // The minimum age to join as a worker can be set between these. Every job
+    // is open from 15 at the youngest (JobsService), so a lower setting would
+    // only let in workers who can never see a single job.
+    static constexpr int kMinWorkerAgeLowest = 15;
+    static constexpr int kMinWorkerAgeHighest = 21;
+
     explicit Settings(QObject* parent = nullptr);
 
     bool dark() const;

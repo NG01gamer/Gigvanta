@@ -22,13 +22,12 @@ void Settings::setDark(bool v)
 
 int Settings::minAgeAllowed() const
 {
-    return m_s.value(QStringLiteral("safety/minAge"), 15).toInt();
+    return qBound(kMinWorkerAgeLowest, m_s.value(QStringLiteral("safety/minAge"), 15).toInt(), kMinWorkerAgeHighest);
 }
 
 void Settings::setMinAgeAllowed(int v)
 {
-    if (v < 0) v = 0;
-    if (v > 99) v = 99;
+    v = qBound(kMinWorkerAgeLowest, v, kMinWorkerAgeHighest);
     if (minAgeAllowed() == v) return;
     m_s.setValue(QStringLiteral("safety/minAge"), v);
     emit minAgeAllowedChanged();

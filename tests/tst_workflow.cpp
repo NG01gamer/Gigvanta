@@ -1601,6 +1601,26 @@ private slots:
         loginAs("worker1");
         QVERIFY(app->safety()->unblock(employer));
     }
+
+    // The minimum age could be set to 13 or 14, but every job is open from
+    // 15 at the youngest, so such workers got an empty marketplace.
+    void minimumAgeSettingMatchesTheYoungestJobs()
+    {
+        const int before = app->settings()->minAgeAllowed();
+        app->settings()->setMinAgeAllowed(13);
+        QCOMPARE(app->settings()->minAgeAllowed(), 15);
+        app->settings()->setMinAgeAllowed(30);
+        QCOMPARE(app->settings()->minAgeAllowed(), 21);
+        QSettings raw;
+        raw.setValue(QStringLiteral("safety/minAge"), 13);   // saved by an older version
+        QCOMPARE(app->settings()->minAgeAllowed(), 15);
+        app->auth()->logout();
+        QSignalSpy failed(app->auth(), &AuthService::registerFailed);
+        app->auth()->registerUser("Young Kid", "young.kid@test.cz", "longenough", "worker",
+                                  QDate::currentDate().year() - 14);
+        QCOMPARE(failed.count(), 1);
+        app->settings()->setMinAgeAllowed(before);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)
