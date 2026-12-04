@@ -260,21 +260,25 @@ notify pgrst, 'reload schema';
 --    counts as posting it (the app does the same locally).
 -- -----------------------------------------------------------------------------
 
-create or replace function private.jobs_published_at()
+-- created_at never changes on update (private.touch_updated_at, which runs
+-- last), so the exception for a published draft is made there.
+create or replace function private.touch_updated_at()
 returns trigger
 language plpgsql
 set search_path = public, pg_temp
 as $$
 begin
-  if old.status = 'draft' and new.status = 'open' then
-    new.created_at := now();
+  if tg_op = 'INSERT' then
+    new.created_at := coalesce(new.created_at, now());
+    if new.created_at > now() + interval '5 minutes' then new.created_at := now(); end if;
+  else
+    new.created_at := old.created_at;
+    -- Only jobs have a status (a record field must exist to be read).
+    if tg_table_name = 'jobs' then
+      if old.status = 'draft' and new.status = 'open' then new.created_at := now(); end if;
+    end if;
   end if;
+  new.updated_at := clock_timestamp();
   return new;
 end;
 $$;
-
-revoke all on function private.jobs_published_at() from public, anon, authenticated;
-
-drop trigger if exists jobs_published_at on public.jobs;
-create trigger jobs_published_at before update of status on public.jobs
-  for each row execute function private.jobs_published_at();
