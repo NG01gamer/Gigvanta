@@ -108,14 +108,18 @@ void smokeClick(QObject* root, QObject* target)
 }
 
 // A key press and release sent to the window, as from the keyboard.
-void smokeKey(QObject* root, int key)
+// Sends a key to the window, or straight to `target` when given. Windows and
+// macOS test machines may never activate the window, and an inactive window
+// drops keys before they reach the focused field.
+void smokeKey(QObject* root, int key, QQuickItem* target = nullptr)
 {
     auto* window = qobject_cast<QQuickWindow*>(root);
     if (!window) { smokeFail("smokeKey: no window"); return; }
+    QObject* receiver = target ? static_cast<QObject*>(target) : window;
     QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
-    QCoreApplication::sendEvent(window, &press);
+    QCoreApplication::sendEvent(receiver, &press);
     QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
-    QCoreApplication::sendEvent(window, &release);
+    QCoreApplication::sendEvent(receiver, &release);
 }
 
 // Regression: focus rings hugged bare-text buttons and links, and ran over
@@ -344,8 +348,10 @@ void runSmokeTest(QObject* root)
         if (!email || !password) { smokeFail("Sign in: no Email or Password field"); return; }
         email->setProperty("text", QStringLiteral("worker1@demo.cz"));
         password->setProperty("text", QStringLiteral("demo1234"));
-        if (auto* input = email->property("field").value<QQuickItem*>()) input->forceActiveFocus(Qt::TabFocusReason);
-        smokeKey(root, Qt::Key_Return);
+        auto* input = email->property("field").value<QQuickItem*>();
+        if (!input) { smokeFail("Sign in: the Email field has no input"); return; }
+        input->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, input);
     });
     steps->push_back([] {
         if (!mw::AppContext::instance()->session()->loggedIn())
