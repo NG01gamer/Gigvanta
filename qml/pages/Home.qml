@@ -335,8 +335,9 @@ Item {
                         visible: root.isEmployer
                         title: "Latest applications"
                         count: App.receivedApps.count > 0 ? String(App.receivedApps.count) : ""
-                        actionText: "Open inbox"
-                        onActionClicked: root.navigate("messages")
+                        // Applications are handled in My jobs (Messages has none).
+                        actionText: "Manage in My jobs"
+                        onActionClicked: root.navigate("myJobs")
                     }
                     Repeater {
                         model: root.isEmployer ? App.receivedApps : null
@@ -457,7 +458,7 @@ Item {
                         title: "No applications yet"
                         body: "When workers apply to your jobs, they show up here."
                         icon: "inbox"
-                        actionText: "Post another job"
+                        actionText: App.myPostedJobs.count > 0 ? "Post another job" : "Post a job"
                         actionStyle: "text"
                         onActionClicked: root.navigate("post")
                     }
