@@ -151,7 +151,9 @@ Item {
             SettingRow {
                 visible: root.isWorker
                 label: "Private profile"
-                help: "Employers see only your first name and initial, for example Eva N."
+                help: App.online.active
+                      ? "Off: anyone on the web can see your full name, profile, reviews and posts. On: everyone sees only your first name and initial, for example Eva N., and you're left off the MicroWork website."
+                      : "Other people see only your first name and initial, for example Eva N."
                 MwSwitch {
                     id: privateSwitch
                     // Flush with the right edge like the other controls.

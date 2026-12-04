@@ -253,6 +253,20 @@ Item {
                         wrapMode: Text.WordWrap
                     }
 
+                    // Online profiles are public by default; say so before the account exists.
+                    Text {
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        visible: App.online.available
+                        text: root.role === "worker"
+                              ? "Your account is stored online. Your name, profile, reviews and posts are public on the web, also to people who aren't signed in. To show only your first name and initial and stay off the website, turn on Private profile in Settings."
+                              : "Your account is stored online. Your name, profile, open jobs, reviews and posts are public on the web, also to people who aren't signed in."
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontXS
+                        font.family: Theme.fontFamily
+                        wrapMode: Text.WordWrap
+                    }
+
                     PrimaryButton {
                         Layout.fillWidth: true
                         text: App.online.working ? "Creating your account…" : "Create account"
