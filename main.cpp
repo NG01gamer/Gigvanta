@@ -21,6 +21,7 @@
 #include "core/AppContext.h"
 #include "database/Database.h"
 #include "services/ApplicationsService.h"
+#include "services/PostsService.h"
 
 #include <QPointer>
 #include <QQuickItem>
@@ -188,6 +189,25 @@ void runSmokeTest(QObject* root)
         const auto rows = smokeItems(root, "conversationRow");
         if (rows.isEmpty()) { smokeFail("Messages: no conversation rows"); return; }
         QMetaObject::invokeMethod(rows.constFirst(), "clicked");
+    });
+
+    // Regression: deleting your own comment had no confirmation.
+    auto smokeComment = std::make_shared<int>(0);
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed"))); });
+    steps->push_back([root, smokeComment] {
+        const auto cards = smokeItems(root, "postCard");
+        if (cards.isEmpty()) { smokeFail("Community: no posts"); return; }
+        *smokeComment = mw::AppContext::instance()->posts()->addComment(
+            cards.constFirst()->property("postId").toInt(), QStringLiteral("Smoke comment"));
+        QMetaObject::invokeMethod(cards.constFirst(), "deleteCommentRequested", Q_ARG(int, *smokeComment));
+    });
+    steps->push_back([root, smokeComment] {
+        QObject* dialog = smokeFind(root, "deleteCommentDialog");
+        if (!dialog || !dialog->property("visible").toBool())
+            smokeFail("Community: deleting a comment didn't ask first");
+        if (smokeScalar(QStringLiteral("SELECT deleted FROM post_comments WHERE id = %1").arg(*smokeComment)) != 0)
+            smokeFail("Community: the comment was deleted without confirmation");
+        if (dialog) QMetaObject::invokeMethod(dialog, "close");
     });
 
     // Regression: "New review" opened the job page, which shows the

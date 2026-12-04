@@ -8,6 +8,7 @@ import MicroWork
 // Bind the role values from FeedListModel.
 Item {
     id: root
+    objectName: "postCard"
 
     property int postId: 0
     property int authorId: 0
@@ -25,6 +26,8 @@ Item {
     signal reportRequested(string kind, int targetId, string label)
     signal blockRequested(int userId, string name)
     signal deleteRequested(int postId)
+    // Your own comment's Delete; the page asks for confirmation first.
+    signal deleteCommentRequested(int commentId)
 
     property bool showComments: false
 
@@ -319,7 +322,7 @@ Item {
                             danger: model.mine
                             fontSize: Theme.fontXS
                             implicitHeight: 20
-                            onClicked: model.mine ? App.posts.deleteComment(model.id)
+                            onClicked: model.mine ? root.deleteCommentRequested(model.id)
                                                   : root.reportRequested("comment", model.id, "this comment")
                         }
                     }

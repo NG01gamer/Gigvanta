@@ -445,6 +445,10 @@ Item {
                     commentCount: model.commentCount
                     mine: model.mine
                     onReportRequested: function(kind, targetId, label) { reportDialog.openFor(kind, targetId, label) }
+                    onDeleteCommentRequested: function(commentId) {
+                        root.pendingCommentId = commentId;
+                        deleteCommentDialog.open();
+                    }
                     onBlockRequested: blockDialog.open()
                 }
             }
@@ -469,5 +473,17 @@ Item {
         confirmText: "Block"
         danger: true
         onAccepted: App.safety.block(root.userId)
+    }
+
+    // A comment is deleted only after this confirmation (like a post).
+    property int pendingCommentId: 0
+    MwDialog {
+        id: deleteCommentDialog
+        objectName: "deleteCommentDialog"
+        title: "Delete this comment?"
+        body: "It will be removed from the post."
+        confirmText: "Delete"
+        danger: true
+        onAccepted: App.posts.deleteComment(root.pendingCommentId)
     }
 }

@@ -121,6 +121,10 @@ Item {
                             root.pendingBlockName = name;
                             blockDialog.open();
                         }
+                        onDeleteCommentRequested: function(commentId) {
+                            root.pendingCommentId = commentId;
+                            deleteCommentDialog.open();
+                        }
                         onDeleteRequested: function(postId) {
                             root.pendingDeleteId = postId;
                             deleteDialog.open();
@@ -210,5 +214,17 @@ Item {
         confirmText: "Delete"
         danger: true
         onAccepted: App.posts.deletePost(root.pendingDeleteId)
+    }
+
+    // A comment is deleted only after this confirmation (like a post).
+    property int pendingCommentId: 0
+    MwDialog {
+        id: deleteCommentDialog
+        objectName: "deleteCommentDialog"
+        title: "Delete this comment?"
+        body: "It will be removed from the post."
+        confirmText: "Delete"
+        danger: true
+        onAccepted: App.posts.deleteComment(root.pendingCommentId)
     }
 }
