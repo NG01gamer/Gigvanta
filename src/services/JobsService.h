@@ -42,6 +42,9 @@ public:
     // application is in progress or completed and no review exists (reviews
     // would go with it); otherwise emits jobFailed and the job stays.
     Q_INVOKABLE void deleteJob(int jobId);
+    // Each problem with a new job's fields by key ("title", "duration", ...),
+    // so the form can mark every field that needs fixing; empty when valid.
+    Q_INVOKABLE QVariantMap fieldErrors(const QVariantMap& fields) const;
 
     // Owner only: "open" | "closed" | "draft". Returns false (and emits
     // jobFailed) otherwise.

@@ -5,6 +5,7 @@ import MicroWork
 
 Item {
     id: root
+    objectName: "postJobPage"
 
     signal navigate(string page)
 
@@ -86,10 +87,32 @@ Item {
         }
     }
 
+    // Marks every field that needs fixing (the service's own rules) and
+    // moves focus to the first one. Returns true when there is nothing to fix.
+    function _markErrors(fields) {
+        var errors = App.jobs.fieldErrors(fields)
+        var marked = [[titleField, "title"], [descField, "description"], [paymentField, "payment"],
+                      [durationField, "duration"]]
+        var first = null
+        for (var i = 0; i < marked.length; ++i) {
+            var message = errors[marked[i][1]] || ""
+            marked[i][0].errorText = message
+            if (message.length > 0 && !first) first = marked[i][0]
+        }
+        if (first) {
+            (first.field || first.area).forceActiveFocus()
+            if (typeof toast !== "undefined" && toast !== null)
+                toast.show("Fix the marked fields to continue.", "danger")
+            return false
+        }
+        return true
+    }
+
     function _doSubmit(statusValue) {
         root._lastStatus = statusValue
         var fields = root._fields()
         fields.status = statusValue
+        if (!root._markErrors(fields)) return
         App.jobs.createJob(fields)
     }
 
@@ -97,6 +120,7 @@ Item {
     function _saveEdit(statusValue) {
         var fields = root._fields()
         if (statusValue.length > 0) fields.status = statusValue
+        if (!root._markErrors(fields)) return
         root._failed = false
         root._saving = true
         App.jobs.updateJob(root.editJobId, fields)   // jobFailed fires synchronously
@@ -233,6 +257,8 @@ Item {
                         Layout.columnSpan: root.wide ? 2 : 1
                         labelText: "Title"
                         placeholder: "e.g. Math tutoring for high-school students"
+                        onTextChanged: errorText = text.length > 120 ? "Keep the title to 120 characters or fewer ("
+                                                                       + text.length + " now)." : ""
                     }
 
                     MwTextArea {
@@ -241,6 +267,8 @@ Item {
                         Layout.columnSpan: root.wide ? 2 : 1
                         labelText: "Description"
                         placeholder: "What needs doing, when, and anything a worker should bring"
+                        onTextChanged: errorText = text.length > 5000 ? "Keep the description to 5000 characters or fewer ("
+                                                                        + text.length + " now)." : ""
                     }
 
                     MwComboBox {
@@ -262,7 +290,8 @@ Item {
                         id: skillsField
                         Layout.fillWidth: true
                         Layout.columnSpan: root.wide ? 2 : 1
-                        labelText: "Skills (comma-separated)"
+                        // The only optional field; the others are required.
+                        labelText: "Skills (optional, comma-separated)"
                         placeholder: "e.g. math, patience, czech"
                     }
 
@@ -311,6 +340,7 @@ Item {
                         labelText: root.paymentType === "Hourly" ? "Pay per hour (Kč)" : "Pay for the whole job (Kč)"
                         placeholder: "e.g. 350"
                         validator: IntValidator { bottom: 1; top: 999999 }
+                        onTextChanged: errorText = ""
                     }
 
                     MwComboBox {
@@ -322,9 +352,11 @@ Item {
 
                     MwTextField {
                         id: durationField
+                        objectName: "scheduleField"
                         Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
                         labelText: "Schedule details"
                         placeholder: "e.g. 2 h / week, Saturday morning"
+                        onTextChanged: errorText = ""
                     }
 
                     // ----- Who can apply -----

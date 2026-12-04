@@ -1801,6 +1801,41 @@ private slots:
         app->jobs()->updateJob(draft, { { "status", "open" } });
         QVERIFY(scalar(QStringLiteral("SELECT created_at FROM jobs WHERE id = %1").arg(draft)) > 1000);
     }
+
+    // Post a job said only "Please fill in every required field." without
+    // naming the field, and reported over-long fields one per click with
+    // "under 120" although 120 was accepted.
+    void jobFieldErrorsNameEachField()
+    {
+        loginAs("employer1");
+        QVariantMap fields{ { "title", "" }, { "description", "" }, { "category", "Tutoring" },
+                            { "location", "Praha 2" }, { "paymentType", "hourly" }, { "payment", 0 },
+                            { "duration", "" } };
+        QVariantMap errors = app->jobs()->fieldErrors(fields);
+        QCOMPARE(QSet<QString>(errors.keyBegin(), errors.keyEnd()),
+                 QSet<QString>({ "title", "description", "payment", "duration" }));
+        QVERIFY(errors.value("duration").toString().contains("schedule", Qt::CaseInsensitive));
+        // Only Schedule details missing: that one is named.
+        fields = { { "title", QString(JobsService::kMaxTitleLength, 'x') }, { "description", "Fine" },
+                   { "category", "Tutoring" }, { "location", "Praha 2" }, { "paymentType", "hourly" },
+                   { "payment", 300 }, { "duration", "" } };
+        errors = app->jobs()->fieldErrors(fields);
+        QCOMPARE(errors.keys(), QStringList({ "duration" }));   // exactly 120 characters is fine
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        QCOMPARE(app->jobs()->createJob(fields), -1);
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.first().at(0).toString(), errors.value("duration").toString());
+        // Both too long at once: both reported, with the right wording.
+        fields.insert("duration", "2 h");
+        fields.insert("title", QString(JobsService::kMaxTitleLength + 1, 'x'));
+        fields.insert("description", QString(JobsService::kMaxDescriptionLength + 1, 'x'));
+        errors = app->jobs()->fieldErrors(fields);
+        QCOMPARE(errors.size(), 2);
+        QVERIFY(errors.value("title").toString().contains("or fewer"));
+        fields.insert("title", "Valid title");
+        fields.insert("description", "Valid");
+        QVERIFY(app->jobs()->fieldErrors(fields).isEmpty());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

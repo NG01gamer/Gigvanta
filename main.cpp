@@ -248,6 +248,21 @@ void runSmokeTest(QObject* root)
         if (qAbs(shown - actual) > 0.001) smokeFail("Home: payments did not update after Confirm completion");
     });
 
+    // Regression: an incomplete job only got a generic "fill in every
+    // required field" toast; the missing field is now marked.
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("post"))); });
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "postJobPage");
+        if (!page) { smokeFail("Post a job: page not found"); return; }
+        const int before = smokeScalar(QStringLiteral("SELECT COUNT(*) FROM jobs"));
+        QMetaObject::invokeMethod(page, "_doSubmit", Q_ARG(QVariant, QStringLiteral("open")));
+        QObject* schedule = page->findChild<QObject*>(QStringLiteral("scheduleField"));
+        if (!schedule || schedule->property("errorText").toString().isEmpty())
+            smokeFail("Post a job: the empty Schedule details field isn't marked");
+        if (smokeScalar(QStringLiteral("SELECT COUNT(*) FROM jobs")) != before)
+            smokeFail("Post a job: an incomplete job was saved");
+    });
+
     // Regression: Reject and Confirm completion acted on one click, and an
     // hourly job was paid one hour's rate. Both now go through a dialog; an
     // hourly job asks for the hours worked.

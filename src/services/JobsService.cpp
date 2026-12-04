@@ -52,39 +52,57 @@ const QStringList& jobStatuses()
 
 // The rules a job's fields must meet, shared by createJob and updateJob.
 // With partial (an edit), only the keys present are checked; otherwise
-// missing optional keys take createJob's defaults. Returns the message to
-// show, or an empty string when everything is valid. Status is checked by
-// the callers, since a new job can't start closed.
-QString validateJobFields(const QVariantMap& f, bool partial)
+// missing optional keys take createJob's defaults. Returns every problem, in
+// the order the form shows the fields, as (field key, message); Post a job
+// marks each field from this at once.
+QList<QPair<QString, QString>> jobFieldErrors(const QVariantMap& f, bool partial)
 {
+    QList<QPair<QString, QString>> out;
     auto has = [&](const char* key) { return !partial || f.contains(QString::fromLatin1(key)); };
     auto text = [&](const char* key, const char* fallback = "") {
         return f.value(QString::fromLatin1(key), QString::fromLatin1(fallback)).toString().trimmed();
     };
+    auto add = [&](const char* key, const QString& message) {
+        for (const auto& e : std::as_const(out))
+            if (e.first == QLatin1String(key)) return;   // first problem per field
+        out.append({ QString::fromLatin1(key), message });
+    };
 
-    for (const char* key : { "title", "description", "category", "location", "duration" }) {
-        if (has(key) && text(key).isEmpty())
-            return JobsService::tr("Please fill in every required field.");
-    }
+    if (has("title") && text("title").isEmpty()) add("title", JobsService::tr("Enter a title."));
+    if (has("title") && text("title").size() > JobsService::kMaxTitleLength)
+        add("title", JobsService::tr("Keep the title to %1 characters or fewer.").arg(JobsService::kMaxTitleLength));
+    if (has("description") && text("description").isEmpty())
+        add("description", JobsService::tr("Describe the job."));
+    if (has("description") && text("description").size() > JobsService::kMaxDescriptionLength)
+        add("description", JobsService::tr("Keep the description to %1 characters or fewer.")
+                               .arg(JobsService::kMaxDescriptionLength));
+    if (has("category") && text("category").isEmpty()) add("category", JobsService::tr("Choose a category."));
+    if (has("location") && text("location").isEmpty()) add("location", JobsService::tr("Choose a location."));
     if (has("paymentType") && text("paymentType") != QLatin1String("hourly")
         && text("paymentType") != QLatin1String("fixed"))
-        return JobsService::tr("Payment type must be 'hourly' or 'fixed'.");
-    if (has("title") && text("title").size() > JobsService::kMaxTitleLength)
-        return JobsService::tr("Keep the title under %1 characters.").arg(JobsService::kMaxTitleLength);
-    if (has("description") && text("description").size() > JobsService::kMaxDescriptionLength)
-        return JobsService::tr("Keep the description under %1 characters.").arg(JobsService::kMaxDescriptionLength);
+        add("paymentType", JobsService::tr("Payment type must be 'hourly' or 'fixed'."));
     if (has("payment") && !validPayment(f.value(QStringLiteral("payment")).toDouble()))
-        return JobsService::tr("Please enter a payment greater than zero.");
+        add("payment", JobsService::tr("Enter a payment greater than zero."));
     if (has("durationKind") && !durationKinds().contains(text("durationKind", "hours")))
-        return JobsService::tr("Please choose how long the job takes.");
+        add("durationKind", JobsService::tr("Choose how long the job takes."));
+    if (has("duration") && text("duration").isEmpty())
+        add("duration", JobsService::tr("Enter the schedule, e.g. 2 h / week, Saturday morning."));
     if (has("experienceLevel") && !experienceLevels().contains(text("experienceLevel", "none")))
-        return JobsService::tr("Please choose the experience level.");
+        add("experienceLevel", JobsService::tr("Choose the experience level."));
     if (has("minAge")) {
         const int minAge = f.value(QStringLiteral("minAge"), 15).toInt();
         if (minAge < 15 || minAge > 21)
-            return JobsService::tr("Minimum age must be between 15 and 21.");
+            add("minAge", JobsService::tr("Minimum age must be between 15 and 21."));
     }
-    return QString();
+    return out;
+}
+
+// The first problem's message, or an empty string when everything is valid.
+// Status is checked by the callers, since a new job can't start closed.
+QString validateJobFields(const QVariantMap& f, bool partial)
+{
+    const auto errors = jobFieldErrors(f, partial);
+    return errors.isEmpty() ? QString() : errors.first().second;
 }
 
 } // namespace
@@ -332,6 +350,13 @@ QString JobsService::publishedAtSql()
 {
     return QStringLiteral("created_at = CASE WHEN status = 'draft' AND :status = 'open' "
                           "THEN :now ELSE created_at END");
+}
+
+QVariantMap JobsService::fieldErrors(const QVariantMap& fields) const
+{
+    QVariantMap out;
+    for (const auto& e : jobFieldErrors(fields, false)) out.insert(e.first, e.second);
+    return out;
 }
 
 bool JobsService::setJobStatus(int jobId, const QString& status)
