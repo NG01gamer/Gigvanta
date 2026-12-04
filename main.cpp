@@ -415,8 +415,20 @@ void runSmokeTest(QObject* root)
         QObject* dialog = smokeFind(root, "applicationStepDialog");
         if (!dialog || *stepApp <= 0) { smokeFail("My jobs: no step dialog or hourly application"); return; }
         QMetaObject::invokeMethod(dialog, "openComplete", Q_ARG(QVariant, *stepApp));
-        if (QObject* hours = dialog->findChild<QObject*>(QStringLiteral("hoursField")))
-            hours->setProperty("text", QStringLiteral("2.5"));
+        QObject* hours = dialog->findChild<QObject*>(QStringLiteral("hoursField"));
+        if (!hours) { smokeFail("My jobs: no Hours worked field"); return; }
+        // Regression: the hours message was one keystroke behind (an error
+        // on "3", none on "3000"), and "2abc" counted as 2 hours.
+        const struct { const char* text; bool valid; } cases[] = {
+            { "3", true }, { "300", true }, { "3000", false }, { "2abc", false }, { "0", false }, { "1,25", true },
+        };
+        for (const auto& c : cases) {
+            hours->setProperty("text", QString::fromLatin1(c.text));
+            const bool shownValid = hours->property("errorText").toString().isEmpty();
+            if (shownValid != c.valid || dialog->property("hoursValid").toBool() != c.valid)
+                smokeFail(qPrintable(QStringLiteral("My jobs: hours \"%1\" judged wrongly").arg(QLatin1String(c.text))));
+        }
+        hours->setProperty("text", QStringLiteral("2.5"));
         QMetaObject::invokeMethod(dialog, "accepted");
     });
     steps->push_back([root, stepApp] {

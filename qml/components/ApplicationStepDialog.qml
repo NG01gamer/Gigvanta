@@ -19,9 +19,11 @@ MwDialog {
     property bool _waiting: false
 
     readonly property bool hourly: step === "complete" && summary.paymentType === "hourly"
+    // A plain number with at most two decimals (the payment is worked out to
+    // the hundredth of an hour); anything else, like "2abc", is no hours.
     readonly property real hours: {
-        const v = parseFloat(String(hoursField.text).replace(",", ".").trim());
-        return isNaN(v) ? 0 : v;
+        const t = String(hoursField.text).trim().replace(",", ".");
+        return /^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(t) ? Number(t) : 0;
     }
     readonly property bool hoursValid: hours > 0 && hours <= 1000
 
@@ -49,7 +51,6 @@ MwDialog {
         root.step = which;
         root.summary = App.applications.applicationSummary(appId);
         hoursField.text = "";
-        hoursField.errorText = "";
         open();
     }
 
@@ -76,7 +77,9 @@ MwDialog {
         Layout.fillWidth: true
         labelText: "Hours worked"
         placeholder: "e.g. 3.5"
-        onTextChanged: errorText = text.length > 0 && !root.hoursValid ? "Enter a number of hours up to 1000" : ""
+        // A binding, not onTextChanged: that handler ran before hoursValid
+        // caught up with the new text, so the message was one keystroke behind.
+        errorText: text.trim().length > 0 && !root.hoursValid ? "Enter a number of hours up to 1000, like 3.5" : ""
         onAccepted: if (root.hoursValid) root.accepted()
     }
 
