@@ -12,6 +12,9 @@ Item {
     id: root
 
     signal navigate(string page)
+    // A section to scroll to when the page opens ("blocked"), so a link
+    // from elsewhere lands on what it names.
+    property string focusSection: ""
 
     readonly property bool isWorker: App.session.currentUserRole === "worker"
     readonly property int gutter: Theme.gutter(width)
@@ -162,8 +165,15 @@ Item {
         wrapMode: Text.Wrap
     }
 
+    StackView.onActivated: {
+        if (root.focusSection === "blocked")
+            flick.contentY = Math.max(0, Math.min(col.y + blockedSection.y - Theme.spacingMD,
+                                                  flick.contentHeight - flick.height));
+    }
+
     Flickable {
         id: flick
+        objectName: "settingsFlick"
         anchors.fill: parent
         contentWidth: width
         contentHeight: col.implicitHeight + Theme.spacingXXL + Theme.spacing3XL
@@ -372,6 +382,8 @@ Item {
 
             // ----- BLOCKED USERS -----
             Section {
+                id: blockedSection
+                objectName: "blockedSection"
                 title: "Blocked users"
                 count: blockedRepeater.count > 0 ? String(blockedRepeater.count) : ""
                 summary: "People you've chosen not to hear from."

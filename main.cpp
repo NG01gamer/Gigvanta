@@ -52,6 +52,9 @@ void smokeMessageHandler(QtMsgType type, const QMessageLogContext&, const QStrin
     // The offscreen platform on Windows looks for Qt's own font folder, which
     // Qt no longer ships; the app bundles and loads its fonts itself.
     if (msg.contains(QLatin1String("QFontDatabase: Cannot find font directory"))) return;
+    // The deployed-app check runs on a real Windows desktop whose screen can be
+    // smaller than a size a step asks for; Windows then fits the window to it.
+    if (msg.contains(QLatin1String("QWindowsWindow::setGeometry: Unable to set geometry"))) return;
     if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) {
         ++g_smokeWarnings;
         fprintf(stderr, "SMOKE WARNING: %s\n", qPrintable(msg));
@@ -707,6 +710,20 @@ void runSmokeTest(QObject* root)
     // Cancel below the fold with no scroll bar; Return in a one-line field
     // didn't save; closing the dialog dropped keyboard focus, so the next
     // Tab started over at the sidebar.
+    // Regression: "Blocked users in Settings" (an inbox emptied by a block)
+    // opened Settings at the top, with Blocked users far out of view.
+    steps->push_back([root] {
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("settings:blocked")));
+    });
+    steps->push_back([root] {
+        auto* flick = qobject_cast<QQuickItem*>(smokeFind(root, "settingsFlick"));
+        auto* section = qobject_cast<QQuickItem*>(smokeFind(root, "blockedSection"));
+        if (!flick || !section) { smokeFail("Settings: no Blocked users section"); return; }
+        const qreal top = section->mapToItem(flick, QPointF(0, 0)).y();
+        if (top < 0 || top > flick->height() / 2)
+            smokeFail("Settings: the Blocked users link didn't scroll to Blocked users");
+    });
+
     auto savedSize = std::make_shared<QSize>();
     steps->push_back([root, savedSize] {
         auto* window = qobject_cast<QQuickWindow*>(root);
@@ -853,7 +870,8 @@ void runSmokeTest(QObject* root)
         QMetaObject::invokeMethod(smokeFind(root, "postJobPage"), "_doSubmit", Q_ARG(QVariant, QStringLiteral("open")));
         if (title->mapToItem(flick, QPointF(0, 0)).y() < 0)
             smokeFail("Post a job: the first marked field's label is scrolled out of view");
-        if (qAbs(kind->y() - schedule->y()) > 0.5)
+        // Only side by side: a narrow window stacks the two fields.
+        if (qAbs(kind->x() - schedule->x()) > 1 && qAbs(kind->y() - schedule->y()) > 0.5)
             smokeFail("Post a job: \"How long is the job?\" isn't level with \"Schedule details\"");
     });
 

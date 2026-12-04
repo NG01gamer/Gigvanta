@@ -107,6 +107,7 @@ ApplicationWindow {
         if (page === "user") props.userId = arg;
         if (page === "editJob") props.editJobId = arg;
         if (page === "messages" && arg > 0) props.activeConvId = arg;
+        if (page === "settings" && parts.length > 1) props.focusSection = parts[1];
         if (page === "find" && pendingSearch !== "") props.initialSearch = pendingSearch;
         pendingSearch = "";
 

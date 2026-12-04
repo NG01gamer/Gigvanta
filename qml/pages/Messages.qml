@@ -181,7 +181,7 @@ Item {
                     text: "Blocked users in Settings"
                     trailingIcon: "arrow-right"
                     fontSize: Theme.fontSM
-                    onClicked: root.navigate("settings")
+                    onClicked: root.navigate("settings:blocked")
                 }
 
                 ListView {
