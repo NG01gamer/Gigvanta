@@ -521,7 +521,7 @@ footer a { color: var(--muted); }
         <div class="fact"><h3>Blocked categories</h3><p>Hide whole categories of work you don't want to see.</p></div>
         <div class="fact"><h3>Public by default</h3><p>With an online account, your name, profile, reviews, open jobs and posts can be seen by anyone on the web, also without signing in.</p></div>
         <div class="fact"><h3>Private profile</h3><p>Off unless you turn it on. Workers can switch it on in Settings to show everyone only their first name and initial and to stay off this website.</p></div>
-        <div class="fact"><h3>Secure passwords</h3><p>Passwords are stored only as salted PBKDF2-SHA256 hashes.</p></div>
+        <div class="fact"><h3>Secure passwords</h3><p>Demo and offline accounts keep passwords as salted PBKDF2-SHA256 hashes on your computer. Online accounts use Supabase Auth, which stores only a salted bcrypt hash on the server. Passwords are never stored in plain text.</p></div>
         <div class="fact"><h3>No payments in the app</h3><p>MicroWork never asks for card details. Agree payment with the employer directly.</p></div>
         <div class="fact"><h3>Clearly labelled demo data</h3><p>Sample jobs, reviews and earnings carry a Demo badge. Employers are not verified.</p></div>
         <div class="fact"><h3>Block and report</h3><p>Block anyone from a job or a chat. A job reported by three people is hidden until it's reviewed.</p></div>
