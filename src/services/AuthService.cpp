@@ -242,6 +242,7 @@ QVariantList AuthService::demoAccounts() const
             if (q.exec() && q.next() && !q.value(0).toString().trimmed().isEmpty()) name = q.value(0).toString();
         }
         out.append(QVariantMap{ { QStringLiteral("key"), QString::fromLatin1(d.key) },
+                                { QStringLiteral("email"), QString::fromLatin1(d.email) },
                                 { QStringLiteral("name"), name },
                                 { QStringLiteral("role"), QString::fromLatin1(d.role) } });
     }

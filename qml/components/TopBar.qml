@@ -219,11 +219,22 @@ Rectangle {
 
             Popup {
                 id: menuPopup
+                objectName: "accountMenu"
                 x: parent.width - width
                 y: parent.height + 8
                 // As wide as its longest row (a demo account's name and role
-                // used to be cut off), within reason.
-                width: Math.min(360, Math.max(260, contentItem.implicitWidth + leftPadding + rightPadding))
+                // used to be cut off), within reason. The demo accounts count
+                // while folded away too, so opening them doesn't widen the
+                // menu and shift every row sideways.
+                width: Math.min(360, Math.max(260, contentItem.implicitWidth, _demoRowsWidth) + leftPadding + rightPadding)
+                readonly property real _demoRowsWidth: {
+                    let w = 0;
+                    for (const a of demoRepeater.model)
+                        w = Math.max(w, demoMetrics.advanceWidth(a.name + " (" + a.role + ")"));
+                    // Row: indent, side padding, the check of the current one.
+                    return Math.ceil(w) + Theme.spacingMD + Theme.spacingSM * 2 + 16 + Theme.spacingSM;
+                }
+                FontMetrics { id: demoMetrics; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSM }
                 padding: Theme.spacingSM
                 modal: false
                 focus: true
@@ -303,6 +314,7 @@ Rectangle {
                     // Switch demo account expander
                     MenuRow {
                         id: demoHeader
+                        objectName: "switchDemoHeader"
                         property bool expanded: false
                         text: "Switch demo account"
                         trailingIcon: expanded ? "chevron-down" : "chevron-right"
@@ -316,19 +328,26 @@ Rectangle {
                         spacing: 0
 
                         Repeater {
+                            id: demoRepeater
                             // Current names (a demo user may have renamed themselves);
                             // re-read when the signed-in name changes.
                             model: App.session.currentUserName !== undefined ? App.auth.demoAccounts() : []
 
                             delegate: MenuRow {
                                 required property var modelData
+                                // The account you're signed in as, checked.
+                                readonly property bool current: App.session.currentUserEmail === modelData.email
+                                objectName: "demoAccountRow"
                                 rowHeight: 28
                                 text: modelData.name + " (" + modelData.role + ")"
-                                textColor: Theme.textMuted
+                                textColor: current ? Theme.accentText : Theme.textMuted
+                                trailingIcon: current ? "check" : ""
                                 fontSize: Theme.fontSM
+                                Accessible.checkable: true
+                                Accessible.checked: current
                                 onActivated: {
                                     menuPopup.close();
-                                    if (App && App.auth) App.auth.loginAsDemo(modelData.key);
+                                    if (!current && App && App.auth) App.auth.loginAsDemo(modelData.key);
                                 }
                             }
                         }

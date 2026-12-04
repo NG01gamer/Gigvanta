@@ -447,6 +447,29 @@ void runSmokeTest(QObject* root)
         qobject_cast<QQuickWindow*>(root)->resize(*findSize);
     });
 
+    // Regression: opening "Switch demo account" widened the account menu, so
+    // every row jumped sideways, and the signed-in account wasn't marked.
+    auto menuWidth = std::make_shared<qreal>(0);
+    steps->push_back([root, menuWidth] {
+        QObject* menu = smokeFind(root, "accountMenu");
+        if (!menu) { smokeFail("Account menu: not found"); return; }
+        QMetaObject::invokeMethod(menu, "open");
+        *menuWidth = menu->property("width").toReal();
+        if (QObject* header = smokeFind(root, "switchDemoHeader")) header->setProperty("expanded", true);
+    });
+    steps->push_back([root, menuWidth] {
+        QObject* menu = smokeFind(root, "accountMenu");
+        if (!menu) return;
+        if (qAbs(menu->property("width").toReal() - *menuWidth) > 0.5)
+            smokeFail("Account menu: opening the demo accounts changed its width");
+        int current = 0;
+        for (QObject* row : smokeItems(root, "demoAccountRow"))
+            if (row->property("current").toBool()) ++current;
+        if (current != 1) smokeFail("Account menu: the signed-in demo account isn't marked");
+        if (QObject* header = smokeFind(root, "switchDemoHeader")) header->setProperty("expanded", false);
+        QMetaObject::invokeMethod(menu, "close");
+    });
+
     // Regression: spaces alone in the search box showed an empty quoted term
     // and "Reset filters" although nothing was filtered.
     steps->push_back([] { mw::AppContext::instance()->allJobs()->setProperty("searchTerm", QStringLiteral("     ")); });
