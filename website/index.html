@@ -744,9 +744,25 @@ footer a:hover { color: var(--fg); }
   function initials(name) {
     return String(name || '?').trim().split(/\s+/).slice(0, 2).map(function (p) { return p.charAt(0).toUpperCase(); }).join('');
   }
+  // Initials in white or ink, whichever contrasts more with the disc, as the
+  // app's Avatar does. A mid-tone disc that reaches 4.5:1 with neither is
+  // darkened a little until white initials do.
+  function discColors(hex) {
+    var rgb = [1, 3, 5].map(function (i) { return parseInt(hex.substr(i, 2), 16); });
+    function lum(c) {
+      return c.map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); })
+        .reduce(function (sum, v, i) { return sum + v * [0.2126, 0.7152, 0.0722][i]; }, 0);
+    }
+    var inkLum = lum([0x1B, 0x1A, 0x1F]), bg = lum(rgb);
+    if ((bg + 0.05) / (inkLum + 0.05) >= Math.max(4.5, 1.05 / (bg + 0.05))) return { fill: hex, ink: '#1B1A1F' };
+    while (1.05 / (lum(rgb) + 0.05) < 4.5) rgb = rgb.map(function (v) { return Math.floor(v * 0.96); });
+    return { fill: 'rgb(' + rgb.join(',') + ')', ink: '#FFFFFF' };
+  }
   function avatar(name, color) {
     var d = el('span', 'dot', initials(name));
-    d.style.background = /^#[0-9a-f]{6}$/i.test(color || '') ? color : 'var(--accent)';
+    var c = /^#[0-9a-f]{6}$/i.test(color || '') ? discColors(color) : { fill: 'var(--accent)', ink: '#FFFFFF' };
+    d.style.background = c.fill;
+    d.style.color = c.ink;
     d.setAttribute('aria-hidden', 'true');
     return d;
   }
