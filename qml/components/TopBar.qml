@@ -53,6 +53,7 @@ Rectangle {
             anchors.leftMargin: Theme.spacingSM
             anchors.rightMargin: Theme.spacingSM
             Text {
+                id: rowLabel
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: menuRow.text
@@ -241,7 +242,8 @@ Rectangle {
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSM
                         font.weight: Font.DemiBold
-                        elide: Text.ElideRight
+                        // A long name (up to 80 characters) wraps instead of being cut off.
+                        wrapMode: Text.Wrap
                     }
                     Text {
                         textFormat: Text.PlainText

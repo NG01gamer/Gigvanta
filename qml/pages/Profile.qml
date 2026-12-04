@@ -234,6 +234,9 @@ Item {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: App.session.currentUserName || "Guest"
+                        // Names are up to 80 characters: wrap rather than cut them off.
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
                         color: Theme.text
                         font.pixelSize: Theme.fontXXL
                         font.weight: Font.Bold
