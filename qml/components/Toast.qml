@@ -21,7 +21,7 @@ Item {
         while (toasts.count >= 4) {
             toasts.remove(0);
         }
-        toasts.append({ "message": String(message), "kind": String(k) });
+        toasts.append({ "message": String(message), "kind": String(k), "uid": ++root._lastUid });
     }
 
     // Drops every toast on screen, e.g. a sign-in error once sign-in worked.
@@ -31,6 +31,12 @@ Item {
 
     ListModel {
         id: toasts
+    }
+    property int _lastUid: 0
+
+    function _removeUid(uid) {
+        for (let i = 0; i < toasts.count; ++i)
+            if (toasts.get(i).uid === uid) { toasts.remove(i); return; }
     }
 
     readonly property color fill: Theme.dark ? Theme.surface : Theme.inverseSurface
@@ -57,6 +63,11 @@ Item {
 
         Repeater {
             model: toasts
+            // A toast taken away early (clear(), or a fifth one pushing the
+            // oldest out) stops its timer and animations at once: its fade
+            // out used to finish on a removed delegate and log "Attempted to
+            // evaluate an expression in an invalid context".
+            onItemRemoved: function (index, item) { item.retire(); }
 
             delegate: Rectangle {
                 id: toastRow
@@ -68,7 +79,7 @@ Item {
                 border.color: Theme.border
                 opacity: 0
 
-                property int rowIndex: index
+                property int rowUid: uid
                 property string rowKind: kind
                 property string rowMessage: message
 
@@ -114,21 +125,24 @@ Item {
                     }
                 }
 
+                property bool _retired: false
+                function retire() { _retired = true; dismissTimer.stop(); enter.stop(); leave.stop(); }
+                function dismiss() { if (!_retired) leave.start(); }
+
                 Timer {
+                    id: dismissTimer
                     interval: 4000
                     running: true
                     repeat: false
-                    onTriggered: leave.start()
+                    onTriggered: toastRow.dismiss()
                 }
                 SequentialAnimation {
                     id: leave
                     NumberAnimation { target: toastRow; property: "opacity"; to: 0; duration: Theme.animFast; easing.type: Theme.easing }
                     ScriptAction {
-                        script: {
-                            if (toastRow.rowIndex < toasts.count) {
-                                toasts.remove(toastRow.rowIndex);
-                            }
-                        }
+                        // By id: earlier toasts may have gone meanwhile, so
+                        // the row's index then pointed at another toast.
+                        script: root._removeUid(toastRow.rowUid)
                     }
                 }
             }
