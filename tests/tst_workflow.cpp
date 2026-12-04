@@ -1914,6 +1914,27 @@ private slots:
         QVERIFY(app->auth()->updateProfile({ { "fullName", before } }));
         QCOMPARE(nameOf("worker2"), before);
     }
+
+    // Job search used SQLite LIKE: "_" and "%" were wildcards ("_" listed
+    // every job) and only ASCII letters matched case-insensitively ("CAFÉ"
+    // didn't find "Café").
+    void jobSearchIsLiteralAndUnicodeCaseInsensitive()
+    {
+        loginAs("worker2");
+        JobsListModel* jobs = app->allJobs();
+        jobs->setSearchTerm(QStringLiteral("_"));
+        QCOMPARE(visibleTitles(jobs).size(), 0);
+        jobs->setSearchTerm(QStringLiteral("%"));
+        QCOMPARE(visibleTitles(jobs).size(), 0);
+        jobs->setSearchTerm(QString::fromUtf8("CAFÉ BARISTA"));
+        const QStringList cafe = visibleTitles(jobs);
+        QVERIFY(!cafe.isEmpty());
+        QVERIFY(cafe.first().startsWith(QString::fromUtf8("Café barista")));
+        jobs->setSearchTerm(QString::fromUtf8("café"));
+        QVERIFY(visibleTitles(jobs).contains(cafe.first()));
+        jobs->setSearchTerm(QString());
+        QVERIFY(visibleTitles(jobs).size() > cafe.size());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

@@ -233,6 +233,7 @@ void JobsListModel::refresh()
 
     const QString role = m_session ? m_session->currentUserRole() : QString();
 
+    QString searchTerm;   // AllOpen / Filtered only
     QSqlQuery q;
 
     if (m_mode == MyPosted) {
@@ -267,8 +268,10 @@ void JobsListModel::refresh()
         // AllOpen / Filtered — both use the same query, driven by the stored
         // filter fields (which are empty/zero/false by default so AllOpen
         // returns every open job).
-        const QString term = m_searchTerm.trimmed();
-        const QString qlike = QStringLiteral("%") + term + QStringLiteral("%");
+        // The search term is matched below, in C++: SQLite's LIKE treats %
+        // and _ as wildcards ("_" matched every job) and folds case for
+        // ASCII only ("CAFÉ" didn't find "Café").
+        searchTerm = m_searchTerm.trimmed();
         q = Database::prepared(QStringLiteral(
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
@@ -278,7 +281,6 @@ void JobsListModel::refresh()
             "                         WHERE sj.user_id=:me AND sj.job_id=j.id) THEN 1 ELSE 0 END) AS saved "
             "FROM jobs j JOIN users u ON u.id=j.employer_id "
             "WHERE j.status='open' "
-            "  AND (COALESCE(:q,'')='' OR j.title LIKE :qlike OR j.description LIKE :qlike OR j.skills LIKE :qlike) "
             "  AND (COALESCE(:cat,'')='' OR j.category=:cat) "
             "  AND (COALESCE(:loc,'')='' OR j.location=:loc) "
             "  AND (COALESCE(:ptype,'')='' OR (j.payment_type=:ptype AND j.payment >= :minpay)) "
@@ -287,8 +289,6 @@ void JobsListModel::refresh()
             "  AND (:rem=0 OR j.remote=1) "
             ) + SafetyService::jobVisibilityClause() + sortClause(m_sortOrder));
         q.bindValue(QStringLiteral(":me"),     me);
-        q.bindValue(QStringLiteral(":q"),     term);
-        q.bindValue(QStringLiteral(":qlike"),  qlike);
         q.bindValue(QStringLiteral(":cat"),    m_category);
         q.bindValue(QStringLiteral(":loc"),    m_location);
         q.bindValue(QStringLiteral(":minpay"), m_minPayment);
@@ -328,6 +328,11 @@ void JobsListModel::refresh()
         r.minAge         = q.value(QStringLiteral("min_age")).toInt();
         r.durationKind   = q.value(QStringLiteral("duration_kind")).toString();
         r.experienceLevel = q.value(QStringLiteral("experience_level")).toString();
+        if (!searchTerm.isEmpty()
+            && !r.title.contains(searchTerm, Qt::CaseInsensitive)
+            && !r.description.contains(searchTerm, Qt::CaseInsensitive)
+            && !q.value(QStringLiteral("skills")).toString().contains(searchTerm, Qt::CaseInsensitive))
+            continue;
         m_rows.push_back(r);
         if (m_mode == Recommended && m_rows.size() >= 6) break;
     }
