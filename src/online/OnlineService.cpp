@@ -245,8 +245,13 @@ void OnlineService::resumeOnStartup()
         if (u.exec() && u.next()) {
             m_active = true;
             m_offline = true;
+            m_engine->setLocalUserId(u.value(0).toInt());
             m_session->setCurrentUser(u.value(0).toInt(), u.value(1).toString(),
                                       QSettings().value("online/email").toString(), u.value(3).toString());
+            // Keep trying: the periodic sync (and Sync now) resume the session
+            // once the server can be reached, then push what was done offline.
+            m_resumeToken = QSettings().value("online/refreshToken").toString();
+            m_periodic.start();
         }
         setWorking(false);
         emit changed();
@@ -257,9 +262,36 @@ void OnlineService::resumeOnStartup()
     });
 }
 
+void OnlineService::retryResume()
+{
+    if (m_resuming || m_resumeToken.isEmpty()) return;
+    m_resuming = true;
+    m_client->resume(m_resumeToken, [this](const SupabaseClient::Reply& r) {
+        m_resuming = false;
+        if (!m_active) return;   // signed out meanwhile
+        if (r.ok()) {
+            m_resumeToken.clear();
+            QSettings().setValue("online/refreshToken", m_client->refreshToken());
+            m_engine->sync();
+            return;
+        }
+        if (r.status >= 400 && r.status < 500) {
+            // The session ended while we were offline: sign in again.
+            m_resumeToken.clear();
+            emit rejected(tr("Your online session has ended. Sign in again to sync your changes."));
+            signOut();
+            return;
+        }
+        // Still offline; the next periodic sync tries again.
+        m_lastError = r.error;
+        emit changed();
+    });
+}
+
 void OnlineService::signOut()
 {
     stopWaitingForLink();
+    m_resumeToken.clear();
     m_pendingLink.clear();
     m_periodic.stop();
     m_debounce.stop();
@@ -287,7 +319,9 @@ void OnlineService::leaveOnlineMode()
 
 void OnlineService::syncNow()
 {
-    if (m_active) m_engine->sync();
+    if (!m_active) return;
+    if (!m_client->signedIn() && !m_resumeToken.isEmpty()) { retryResume(); return; }
+    m_engine->sync();
 }
 
 void OnlineService::scheduleSync()

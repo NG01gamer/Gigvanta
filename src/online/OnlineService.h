@@ -98,6 +98,10 @@ private:
     bool m_active = false;
     bool m_working = false;
     bool m_offline = false;
+    // Started offline: the saved session to resume once the server answers.
+    QString m_resumeToken;
+    bool m_resuming = false;
+    void retryResume();
 };
 
 } // namespace mw

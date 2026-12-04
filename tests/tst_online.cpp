@@ -9,6 +9,8 @@
 #include <QSignalSpy>
 #include <QSqlQuery>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QtTest>
 
 #include "core/AppContext.h"
@@ -16,6 +18,36 @@
 #include "database/Database.h"
 
 using namespace mw;
+
+// A TCP relay to the real server that can be switched off and on, to play a
+// network that goes away and comes back.
+class Relay : public QTcpServer
+{
+public:
+    QUrl target;
+    QList<QTcpSocket*> sockets;
+    void stop()
+    {
+        close();
+        for (QTcpSocket* s : std::as_const(sockets)) s->abort();
+        qDeleteAll(sockets);
+        sockets.clear();
+    }
+
+protected:
+    void incomingConnection(qintptr fd) override
+    {
+        auto* in = new QTcpSocket;
+        auto* out = new QTcpSocket;
+        in->setSocketDescriptor(fd);
+        out->connectToHost(target.host(), target.port());
+        sockets << in << out;
+        connect(in, &QTcpSocket::readyRead, out, [in, out] { out->write(in->readAll()); });
+        connect(out, &QTcpSocket::readyRead, in, [in, out] { in->write(out->readAll()); });
+        connect(in, &QTcpSocket::disconnected, out, &QTcpSocket::disconnectFromHost);
+        connect(out, &QTcpSocket::disconnected, in, &QTcpSocket::disconnectFromHost);
+    }
+};
 
 class TestOnline : public QObject
 {
@@ -445,6 +477,57 @@ private slots:
         for (int i = 0; i < app->notificationsModel()->rowCount(); ++i)
             told = told || app->notificationsModel()->get(i).value("kind").toString() == QLatin1String("job_removed");
         QVERIFY(told);
+    }
+
+    // Started while the server was unreachable, the app opened the cached copy
+    // but never resumed the session: it stayed "Offline" and changes made
+    // meanwhile were only pushed after a restart.
+    void startedOfflineResyncsWhenTheNetworkIsBack()
+    {
+        app->online()->signOut();
+        Relay relay;
+        relay.target = QUrl(qEnvironmentVariable("MW_SUPABASE_URL"));
+        QVERIFY(relay.listen(QHostAddress::LocalHost));
+        const quint16 port = relay.serverPort();
+        const QByteArray realUrl = qgetenv("MW_SUPABASE_URL");
+        qputenv("MW_SUPABASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(port).toUtf8());
+        auto make = [this] {
+            return new OnlineService(app->session(), [this](const QString& file, bool online) {
+                app->switchDatabase(file, online);
+            });
+        };
+
+        // Sign in through the relay, as on a normal day ...
+        std::unique_ptr<OnlineService> first(make());
+        first->signIn(workerEmail, password);
+        QVERIFY(waitUntil([&] { return !first->working() && first->active(); }));
+        first.reset();   // ... and quit (the session stays saved).
+
+        // Next start: the network is down.
+        relay.stop();
+        std::unique_ptr<OnlineService> offline(make());
+        qputenv("MW_SUPABASE_URL", realUrl);
+        offline->resumeOnStartup();
+        QVERIFY(waitUntil([&] { return !offline->working(); }));
+        QVERIFY(offline->active());
+        QVERIFY(app->session()->loggedIn());
+        QVERIFY(offline->status().startsWith("Offline"));
+        const int postId = app->posts()->createPost("Written offline " + runTag);
+        QVERIFY(postId > 0);
+        offline->syncNow();                       // still down: nothing to do yet
+        QTest::qWait(500);
+        QVERIFY(remoteId("posts", postId).isEmpty());
+
+        // The network comes back: Sync now (or the periodic sync) resumes the
+        // session and pushes the post.
+        QVERIFY(relay.listen(QHostAddress::LocalHost, port));
+        QSignalSpy synced(offline->engine(), &SyncEngine::synced);
+        offline->syncNow();
+        QVERIFY(synced.wait(20000));
+        QVERIFY(!remoteId("posts", postId).isEmpty());
+        QVERIFY(!offline->status().startsWith("Offline"));
+        offline->signOut();
+        relay.stop();
     }
 };
 
