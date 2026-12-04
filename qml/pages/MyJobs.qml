@@ -46,8 +46,8 @@ Item {
     // One pass over the posted jobs, split by status. The groups below show
     // these arrays directly instead of filtering every job in every group.
     readonly property var jobsByStatus: {
-        root._jobsTick; App.myPostedJobs.count;
         var out = { open: [], draft: [], closed: [] };
+        if (root._jobsTick < 0) return out;   // a bare read would be compiled away
         for (var i = 0; i < App.myPostedJobs.count; ++i) {
             var j = App.myPostedJobs.get(i);
             if (out[j.status]) out[j.status].push(j);
@@ -66,8 +66,8 @@ Item {
     // counts its card needs. reviewPending is true when a finished job still
     // waits for the employer's review.
     readonly property var appsByJob: {
-        root._appsTick; root._reviewTick; App.receivedApps.count;
         var out = {};
+        if (root._appsTick < 0 || root._reviewTick < 0) return out;   // a bare read would be compiled away
         for (var i = 0; i < App.receivedApps.count; ++i) {
             var a = App.receivedApps.get(i);
             var s = out[a.jobId];

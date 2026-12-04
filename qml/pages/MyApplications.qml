@@ -46,7 +46,7 @@ Item {
         function onDataRefreshed() { root._reviewTick++; root._appsTick++; }
     }
     function canReview(targetUserId, jobId) {
-        root._reviewTick;
+        if (root._reviewTick < 0) return false;   // a bare read would be compiled away
         return App.reviews.canReview(targetUserId, jobId);
     }
 
@@ -54,8 +54,8 @@ Item {
     // moving and work that has ended.
     readonly property var activeStatuses: ["pending", "accepted", "in_progress"]
     readonly property var grouped: {
-        root._appsTick; App.myApplications.count;
         var out = { active: [], finished: [] };
+        if (root._appsTick < 0) return out;   // a bare read would be compiled away
         for (var i = 0; i < App.myApplications.count; ++i) {
             var a = App.myApplications.get(i);
             (activeStatuses.indexOf(a.status) >= 0 ? out.active : out.finished).push(a);

@@ -9,6 +9,7 @@ import MicroWork
 // then Save and Apply / "Applied". The whole row opens the job.
 Item {
     id: root
+    objectName: "jobCard"
 
     property var jobData: ({})
     // One-line description under the meta line; hidden on narrow rows.
@@ -47,12 +48,14 @@ Item {
         function onApplicationsChanged() { root._appliedTick += 1 }
     }
     readonly property int _jobId: jobData && jobData.id ? jobData.id : 0
+    // The ticks are tested, not just read: a bare `root._savedTick;` statement
+    // is dropped by the QML compiler, so the binding never re-ran.
     readonly property bool _saved: {
-        root._savedTick;
+        if (root._savedTick < 0) return false;
         return root._jobId > 0 && App && App.saved ? App.saved.isSaved(root._jobId) : !!(jobData && jobData.savedByMe);
     }
     readonly property bool _applied: {
-        root._appliedTick;
+        if (root._appliedTick < 0) return false;
         return root._jobId > 0 && App && App.applications ? App.applications.hasApplied(root._jobId) : false;
     }
     readonly property bool _open: !(jobData && jobData.status) || jobData.status === "open"

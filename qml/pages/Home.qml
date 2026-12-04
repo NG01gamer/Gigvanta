@@ -7,6 +7,7 @@ import MicroWork
 // (rows divided by hairlines) that fold into one column on narrow windows.
 Item {
     id: root
+    objectName: "homePage"
 
     signal navigate(string page)
 
@@ -50,12 +51,21 @@ Item {
     }
 
     // Accepted / in-progress jobs and the payment totals (from transactions).
-    readonly property var upcoming: { root._applicationsTick; App.session.currentUserId; return App.applications.upcomingJobs(); }
-    readonly property var earnings: { root._applicationsTick; App.session.currentUserId; return App.applications.earningsSummary(); }
-    readonly property var monthly: { root._applicationsTick; App.session.currentUserId; return App.applications.earningsByMonth(6); }
+    // The tick (and the user) must be tested, not just read: a bare
+    // `root._applicationsTick;` statement is dropped by the QML compiler, so
+    // these never re-ran after Accept, Start job or Confirm completion.
+    // (Each binding tests the tick itself: a property derived from it would
+    // keep the same value and so not trigger anything.)
+    readonly property var upcoming: root._applicationsTick >= 0 && App.session.currentUserId >= 0
+                                    ? App.applications.upcomingJobs() : []
+    readonly property var earnings: root._applicationsTick >= 0 && App.session.currentUserId >= 0
+                                    ? App.applications.earningsSummary() : ({})
+    readonly property var monthly: root._applicationsTick >= 0 && App.session.currentUserId >= 0
+                                   ? App.applications.earningsByMonth(6) : []
     // Counted by the service, not from App.myApplications, which My
     // applications filters by the tab chosen there.
-    readonly property var appCounts: (root._applicationsTick, App.session.currentUserId, App.applications.applicationCounts())
+    readonly property var appCounts: root._applicationsTick >= 0 && App.session.currentUserId >= 0
+                                     ? App.applications.applicationCounts() : ({})
     readonly property bool demoMode: !App.online.active
 
     function _pendingReceived() {
@@ -85,8 +95,8 @@ Item {
 
     // Open jobs per category name, counted from the unfiltered open-jobs list.
     readonly property var categoryCounts: {
-        root._jobsTick;
         var counts = {};
+        if (root._jobsTick < 0) return counts;   // a bare read would be compiled away
         var n = App.recentJobs.count;
         for (var i = 0; i < n; ++i) {
             var r = App.recentJobs.get(i);
@@ -296,14 +306,14 @@ Item {
                     width: implicitWidth + 6   // variable-font metrics round down
                     visible: root.isEmployer
                     title: "active jobs"
-                    value: (root._jobsTick, String(root._activeJobs()))
+                    value: root._jobsTick >= 0 ? String(root._activeJobs()) : ""
                 }
                 StatCard {
                     width: implicitWidth + 6   // variable-font metrics round down
                     visible: root.isEmployer
                     leadingRule: true
                     title: "new applicants"
-                    value: (root._applicationsTick, String(root._pendingReceived()))
+                    value: root._applicationsTick >= 0 ? String(root._pendingReceived()) : ""
                 }
                 StatCard {
                     width: implicitWidth + 6   // variable-font metrics round down
@@ -311,12 +321,12 @@ Item {
                     leadingRule: true
                     title: "average rating"
                     value: {
-                        root._reviewsTick;
+                        if (root._reviewsTick < 0) return "—";
                         var avg = App.reviews.averageRating(App.session.currentUserId);
                         return avg > 0 ? avg.toFixed(1) : "—";
                     }
                     sub: {
-                        root._reviewsTick;
+                        if (root._reviewsTick < 0) return "";
                         return App.reviews.averageRating(App.session.currentUserId) > 0 ? "from workers" : "no ratings yet";
                     }
                 }
@@ -773,7 +783,7 @@ Item {
                         Layout.topMargin: Theme.spacingLG
                         chartHeight: 80
                         values: {
-                            root._applicationsTick;
+                            if (root._applicationsTick < 0) return [];
                             return root.isWorker
                                    ? root._bucketModel(App.myApplications)
                                    : root._bucketModel(App.receivedApps);

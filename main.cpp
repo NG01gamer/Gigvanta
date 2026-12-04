@@ -22,6 +22,8 @@
 #include "database/Database.h"
 #include "services/ApplicationsService.h"
 
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QSqlQuery>
 #include "utils/LocalOnlyNetwork.h"
 
@@ -56,6 +58,21 @@ QObject* smokeFind(QObject* root, const char* name)
 {
     const auto all = root->findChildren<QObject*>(QString::fromLatin1(name));
     return all.isEmpty() ? nullptr : all.constLast();
+}
+
+// Visual items with this objectName, including list delegates (which aren't
+// QObject children of the window).
+QList<QObject*> smokeItems(QObject* root, const char* name)
+{
+    QList<QObject*> out;
+    auto* window = qobject_cast<QQuickWindow*>(root);
+    if (!window) return out;
+    std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+        if (item->objectName() == QLatin1String(name)) out << item;
+        for (QQuickItem* child : item->childItems()) walk(child);
+    };
+    walk(window->contentItem());
+    return out;
 }
 
 // Signs in as each role and visits every page, then exits with 0 only if no
@@ -98,10 +115,58 @@ void runSmokeTest(QObject* root)
             smokeFail("Job detail: the apply dialog did not open");
         QMetaObject::invokeMethod(dialog, "close");
     });
+
+    // Regression: a job card kept its Apply button after applying from the
+    // list, because its binding never re-ran on applicationsChanged.
+    auto appliedJob = std::make_shared<int>(0);
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("find"))); });
+    steps->push_back([root, appliedJob] {
+        for (QObject* card : smokeItems(root, "jobCard")) {
+            const int id = card->property("_jobId").toInt();
+            if (id > 0 && !card->property("_applied").toBool()
+                && !mw::AppContext::instance()->applications()->hasApplied(id)) {
+                *appliedJob = id;
+                break;
+            }
+        }
+        if (*appliedJob <= 0) { smokeFail("Find work: no job card to apply to"); return; }
+        mw::AppContext::instance()->applications()->apply(*appliedJob, QStringLiteral("Smoke test"));
+    });
+    steps->push_back([root, appliedJob] {
+        bool seen = false;
+        for (QObject* card : smokeItems(root, "jobCard")) {
+            if (card->property("_jobId").toInt() != *appliedJob) continue;
+            seen = true;
+            if (!card->property("_applied").toBool()) smokeFail("Find work: the card still offers Apply after applying");
+        }
+        if (!seen) smokeFail("Find work: the applied job's card is gone");
+    });
+
     steps->push_back([auth] { auth->logout(); });
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("employer1")); });
     for (const QString& page : employerPages)
         steps->push_back([root, page] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, page)); });
+
+    // Regression: Home's payments, upcoming jobs and figures stayed stale
+    // after Accept / Start job / Confirm completion until the page reloaded.
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home"))); });
+    steps->push_back([] {
+        const int appId = smokeScalar(QStringLiteral(
+            "SELECT a.id FROM applications a JOIN jobs j ON j.id = a.job_id "
+            "JOIN users e ON e.id = j.employer_id "
+            "WHERE e.email = 'employer1@demo.cz' AND a.status = 'accepted' ORDER BY a.id DESC LIMIT 1"));
+        auto* apps = mw::AppContext::instance()->applications();
+        apps->markInProgress(appId);
+        apps->markCompleted(appId);
+    });
+    steps->push_back([root] {
+        QObject* home = smokeFind(root, "homePage");
+        if (!home) { smokeFail("Home: page not found"); return; }
+        const double shown = home->property("earnings").toMap().value(QStringLiteral("spent")).toDouble();
+        const double actual = mw::AppContext::instance()->applications()->earningsSummary()
+                                  .value(QStringLiteral("spent")).toDouble();
+        if (qAbs(shown - actual) > 0.001) smokeFail("Home: payments did not update after Confirm completion");
+    });
 
     // Regression: submitting "Review worker" from My jobs crashed the app.
     // Saving the review rebuilds the applicant row, and the dialog used to be
