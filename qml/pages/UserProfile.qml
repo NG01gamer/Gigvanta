@@ -248,7 +248,7 @@ Item {
                         Layout.alignment: Qt.AlignRight
                         spacing: Theme.spacingSM
                         SecondaryButton {
-                            readonly property string link: { root.profile; App.online.syncing; return App.online.shareLink("user", root.userId); }
+                            readonly property string link: root.profile !== undefined && App.online.syncing !== undefined ? App.online.shareLink("user", root.userId) : ""
                             visible: link.length > 0
                             text: "Copy link"
                             icon: "link"

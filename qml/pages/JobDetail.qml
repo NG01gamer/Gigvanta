@@ -185,7 +185,7 @@ Item {
 
                 TextButton {
                     id: copyLink
-                    readonly property string link: { root.job; App.online.syncing; return root.job && root.job.id ? App.online.shareLink("job", root.job.id) : ""; }
+                    readonly property string link: root.job && root.job.id && App.online.syncing !== undefined ? App.online.shareLink("job", root.job.id) : ""
                     visible: link.length > 0
                     text: "Copy link"
                     icon: "link"
