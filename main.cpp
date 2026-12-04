@@ -355,6 +355,33 @@ void runSmokeTest(QObject* root)
             smokeFail("Sidebar: the Find work icon has no tooltip for the collapsed sidebar");
     });
 
+    // Regression: at 1024x640, with the form scrolled down, the theme switch
+    // in the corner sat on the top-right corner of the Sign in card.
+    auto loginSize = std::make_shared<QSize>();
+    steps->push_back([root, loginSize] {
+        auto* window = qobject_cast<QQuickWindow*>(root);
+        *loginSize = window->size();
+        window->resize(1024, 640);
+    });
+    steps->push_back([root, loginSize] {
+        auto* flick = qobject_cast<QQuickItem*>(smokeFind(root, "loginFlick"));
+        auto* card = qobject_cast<QQuickItem*>(smokeFind(root, "loginCard"));
+        auto* toggle = qobject_cast<QQuickItem*>(smokeFind(root, "loginThemeSwitch"));
+        if (!flick || !card || !toggle) { smokeFail("Sign in: no form, card or theme switch"); return; }
+        const qreal maxY = qMax<qreal>(0, flick->property("contentHeight").toReal() - flick->height());
+        for (qreal y : { qreal(0), maxY / 2, maxY }) {
+            flick->setProperty("contentY", y);
+            const QRectF shown = card->mapRectToScene(QRectF(0, 0, card->width(), card->height()))
+                                     .intersected(flick->mapRectToScene(QRectF(0, 0, flick->width(), flick->height())));
+            if (toggle->isVisible() && toggle->mapRectToScene(QRectF(0, 0, toggle->width(), toggle->height())).intersects(shown)) {
+                smokeFail("Sign in: the theme switch covers the Sign in card at 1024x640");
+                break;
+            }
+        }
+        flick->setProperty("contentY", 0);
+        qobject_cast<QQuickWindow*>(root)->resize(*loginSize);
+    });
+
     // Regression: Return in the sign-in Email field did nothing; only the
     // Password field submitted.
     steps->push_back([root] {

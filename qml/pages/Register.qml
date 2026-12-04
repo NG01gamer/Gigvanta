@@ -408,12 +408,12 @@ Item {
                 }
             }
         }
-    }
 
-    ThemeSwitch {
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.margins: Theme.spacingXL
-        z: 1
+        // Scrolls with the form, as on Sign in: pinned over it, it sat on
+        // the card's corner once a short window scrolled the form up.
+        ThemeSwitch {
+            x: flick.width - width - Theme.spacingXL
+            y: Theme.spacingXL
+        }
     }
 }

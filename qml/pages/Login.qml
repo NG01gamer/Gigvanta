@@ -223,6 +223,7 @@ Item {
     // ===== Right: the form =====
     Flickable {
         id: flick
+        objectName: "loginFlick"
         anchors.left: brand.right
         anchors.leftMargin: Theme.hairline
         anchors.right: parent.right
@@ -253,6 +254,7 @@ Item {
 
                 Card {
                     id: card
+                    objectName: "loginCard"
                     Layout.fillWidth: true
                     padding: root.compact ? 28 : Theme.spacingXXL - 8
 
@@ -416,13 +418,14 @@ Item {
                 }
             }
         }
-    }
 
-    // Theme switch in the corner, so the choice can be made before signing in.
-    ThemeSwitch {
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.margins: Theme.spacingXL
-        z: 1
+        // Theme switch in the corner, so the choice can be made before
+        // signing in. It scrolls with the form: pinned over it, it sat on
+        // the card's corner once a short window scrolled the form up.
+        ThemeSwitch {
+            objectName: "loginThemeSwitch"
+            x: flick.width - width - Theme.spacingXL
+            y: Theme.spacingXL
+        }
     }
 }
