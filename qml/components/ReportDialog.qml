@@ -6,11 +6,17 @@ import MicroWork
 // Report a job, user or message. Call openFor("job", id, "this job").
 MwDialog {
     id: dialog
+    objectName: "reportDialog"
 
     property string targetKind: "job"
     property int targetId: 0
     property string subject: "this job"
     property int reasonIndex: -1
+    // Something already reported can't be reported again: say so up front
+    // instead of letting them fill in the form and refusing it on Send.
+    property bool alreadyReported: false
+    property bool _waiting: false
+    readonly property int maxDetails: 1000
 
     readonly property var reasons: [
         "Scam, or asks me to pay money",
@@ -26,23 +32,40 @@ MwDialog {
         subject = what;
         reasonIndex = -1;
         details.text = "";
+        alreadyReported = App.safety.hasReported(kind, id);
         open();
     }
 
-    title: "Report " + subject
-    body: targetKind === "job"
+    title: alreadyReported ? "You've already reported " + subject : "Report " + subject
+    body: alreadyReported
+          ? "Thanks, your report is stored with your account. Each person can report something once."
+          : targetKind === "job"
           ? "Reports are stored with your account. A job reported by three different people is hidden until it has been reviewed."
           : "Reports are stored with your account."
-    confirmText: "Send report"
-    danger: true
-    confirmEnabled: reasonIndex >= 0
+    confirmText: alreadyReported ? "OK" : "Send report"
+    cancelText: alreadyReported ? "" : "Cancel"
+    danger: !alreadyReported
+    confirmEnabled: alreadyReported || (reasonIndex >= 0 && details.text.trim().length <= maxDetails)
+    // A refused report keeps the dialog open with what they wrote.
+    closeOnAccept: false
 
-    onAccepted: App.safety.report(targetKind, targetId, reasons[reasonIndex], details.text)
+    onAccepted: {
+        if (alreadyReported) { finish(); return; }
+        _waiting = true;
+        errorText = "";
+        if (App.safety.report(targetKind, targetId, reasons[reasonIndex], details.text)) finish();
+        _waiting = false;
+    }
+
+    Connections {
+        target: App.safety
+        function onFailed(reason) { if (dialog._waiting) dialog.errorText = reason; }
+    }
 
     ButtonGroup { id: reasonGroup }
 
     Repeater {
-        model: dialog.reasons
+        model: dialog.alreadyReported ? [] : dialog.reasons
         delegate: RadioButton {
             id: option
             required property string modelData
@@ -92,8 +115,12 @@ MwDialog {
 
     MwTextArea {
         id: details
+        visible: !dialog.alreadyReported
         Layout.fillWidth: true
         labelText: "Details (optional)"
         placeholder: "What happened?"
+        errorText: text.trim().length > dialog.maxDetails
+                   ? "Keep the details to " + dialog.maxDetails + " characters or fewer (" + text.trim().length + " now)."
+                   : ""
     }
 }

@@ -119,7 +119,11 @@ bool SafetyService::report(const QString& targetKind, int targetId,
         emit failed(QStringLiteral("You've already reported this."));
         return false;
     }
-    const QString extra = details.trimmed().left(1000);
+    const QString extra = details.trimmed();
+    if (extra.size() > kMaxReportDetails) {
+        emit failed(QStringLiteral("Keep the details to %1 characters or fewer.").arg(kMaxReportDetails));
+        return false;
+    }
     QSqlQuery q = Database::prepared(QStringLiteral(
         "INSERT INTO reports(reporter_id, target_kind, target_id, reason, created_at) "
         "VALUES(:me, :kind, :id, :reason, :now)"));

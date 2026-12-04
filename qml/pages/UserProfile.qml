@@ -267,7 +267,8 @@ Item {
                         Layout.alignment: Qt.AlignRight
                         spacing: Theme.spacingLG
                         TextButton {
-                            text: "Report"
+                            // Says so once reported (the dialog then explains it).
+                            text: root._reportTick >= 0 && App.safety.hasReported("user", root.userId) ? "Reported" : "Report"
                             icon: "flag"
                             muted: true
                             onClicked: reportDialog.openFor("user", root.userId, root.profile.name)
@@ -465,6 +466,11 @@ Item {
     }
 
     ReportDialog { id: reportDialog }
+    property int _reportTick: 0
+    Connections {
+        target: App.safety
+        function onReported(kind, id) { root._reportTick++; }
+    }
 
     MwDialog {
         id: blockDialog

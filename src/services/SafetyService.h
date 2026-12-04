@@ -37,6 +37,8 @@ public:
     Q_INVOKABLE bool report(const QString& targetKind, int targetId,
                             const QString& reason, const QString& details);
     Q_INVOKABLE bool hasReported(const QString& targetKind, int targetId) const;
+    // A report's optional details; longer ones are refused, not cut short.
+    static constexpr int kMaxReportDetails = 1000;
 
     bool privateProfile() const;
     void setPrivateProfile(bool on);

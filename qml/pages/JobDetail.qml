@@ -22,6 +22,11 @@ Item {
 
 
     ReportDialog { id: reportDialog; objectName: "reportDialog" }
+    property int _reportTick: 0
+    Connections {
+        target: App.safety
+        function onReported(kind, id) { root._reportTick++; }
+    }
 
     MwDialog {
         id: blockDialog
@@ -194,7 +199,8 @@ Item {
                 }
                 TextButton {
                     visible: !!(root.job && root.job.id) && !root.isOwnJob
-                    text: "Report job"
+                    text: root._reportTick >= 0 && !!(root.job && root.job.id) && App.safety.hasReported("job", root.job.id)
+                          ? "Reported" : "Report job"
                     icon: "flag"
                     danger: true
                     fontSize: Theme.fontSM

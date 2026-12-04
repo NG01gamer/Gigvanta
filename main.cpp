@@ -22,6 +22,7 @@
 #include "database/Database.h"
 #include "services/ApplicationsService.h"
 #include "services/PostsService.h"
+#include "services/SafetyService.h"
 #include "core/Settings.h"
 #include "models/JobsListModel.h"
 
@@ -168,6 +169,24 @@ void runSmokeTest(QObject* root)
         auto* app = mw::AppContext::instance();
         app->allJobs()->setProperty("category", QString());
         app->settings()->setProhibitedCategories(*savedHidden);
+    });
+
+    // Regression: reporting something already reported opened the full form
+    // and only refused it on Send, throwing away what was typed.
+    steps->push_back([root] {
+        auto* safety = mw::AppContext::instance()->safety();
+        if (!safety->hasReported(QStringLiteral("job"), 3))
+            safety->report(QStringLiteral("job"), 3, QStringLiteral("Something else"), QString());
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("jobDetail:3")));
+    });
+    steps->push_back([root] {
+        QObject* dialog = smokeFind(root, "reportDialog");
+        if (!dialog) { smokeFail("Job detail: no report dialog"); return; }
+        QMetaObject::invokeMethod(dialog, "openFor", Q_ARG(QVariant, QStringLiteral("job")), Q_ARG(QVariant, 3),
+                                  Q_ARG(QVariant, QStringLiteral("this job")));
+        if (!dialog->property("alreadyReported").toBool())
+            smokeFail("Job detail: the report dialog doesn't say the job was already reported");
+        QMetaObject::invokeMethod(dialog, "close");
     });
 
     // Regression: keyboard focus moving below the fold didn't scroll the page,

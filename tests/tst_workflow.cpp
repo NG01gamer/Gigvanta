@@ -1877,6 +1877,24 @@ private slots:
         if (reviews.rowCount() == 0) QCOMPARE(stats.value("rating").toDouble(), 0.0);
         QVERIFY(app->safety()->unblock(employer2));
     }
+
+    // Report details over 1000 characters were cut short without a word.
+    void reportDetailsOverTheLimitAreRefused()
+    {
+        loginAs("worker2");
+        const int target = userId("employer1@demo.cz");
+        QSignalSpy failed(app->safety(), &SafetyService::failed);
+        QVERIFY(!app->safety()->report("user", target, "Something else",
+                                       QString(SafetyService::kMaxReportDetails + 1, 'x')));
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(!app->safety()->hasReported("user", target));
+        QVERIFY(app->safety()->report("user", target, "Something else",
+                                      QString(SafetyService::kMaxReportDetails, 'x')));
+        QVERIFY(app->safety()->hasReported("user", target));
+        QCOMPARE(scalar(QStringLiteral("SELECT length(reason) FROM reports WHERE target_kind='user' AND target_id=%1 "
+                                       "AND reporter_id=%2").arg(target).arg(userId("worker2@demo.cz"))),
+                 int(QStringLiteral("Something else: ").size()) + SafetyService::kMaxReportDetails);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)
