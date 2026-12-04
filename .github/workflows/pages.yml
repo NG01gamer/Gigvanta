@@ -31,11 +31,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+        id: pages
       # Live jobs, posts and shared links: the same repository variables the app
       # builds use (empty = the site works as a plain download page).
-      - name: Point the site at the online service
+      - name: Point the site at the online service and its own address
         env:
           SB_URL: ${{ vars.SUPABASE_URL || 'https://sdgsjpczhbdfxgtkvayw.supabase.co' }}
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
           SB_KEY: ${{ vars.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNkZ3NqcGN6aGJkZnhndGt2YXl3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzMDEyOTIsImV4cCI6MjExMTg3NzI5Mn0.95PLEi3x6g15vVA1HQvc32IP4zia-ag_36WcR21hbNo' }}
         run: |
           python3 - <<'PY'
@@ -46,6 +48,12 @@ jobs:
               old = '<meta name="microwork:%s" content="">' % name
               assert old in s, old
               s = s.replace(old, '<meta name="microwork:%s" content="%s">' % (name, html.escape(value.strip(), quote=True)))
+          # Link previews need absolute URLs; crawlers don't resolve relative ones.
+          site = os.environ['SITE_URL'].strip().rstrip('/') + '/'
+          old = '<meta property="og:image" content="img/find.webp">'
+          assert old in s, old
+          s = s.replace(old, '<meta property="og:image" content="%s">\n<meta property="og:url" content="%s">'
+                        % (html.escape(site + 'img/find.webp', quote=True), html.escape(site, quote=True)))
           open(p, 'w', encoding='utf-8').write(s)
           PY
       - uses: actions/upload-pages-artifact@v3
