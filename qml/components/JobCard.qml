@@ -129,13 +129,16 @@ Item {
                 Layout.fillWidth: true
                 spacing: Theme.spacingSM
 
-                // Measured from the stamps' own widths and the room the pay
-                // column leaves (nothing that moves with the stamps), so
-                // moving them can't flip the decision back.
+                // Measured from implicit sizes and the row's own width only
+                // (nothing a layout pass assigns), so moving the stamps can't
+                // flip the decision back, and the decision never changes in
+                // the middle of a layout pass. Qt 6.4 drops the re-layout
+                // asked for from inside a pass, which left rows overlapping.
                 readonly property real _stampsWidth: (root._isDemo() ? demoStamp.implicitWidth + spacing : 0)
                                                     + (!root._open ? closedBadge.implicitWidth + spacing : 0)
                 readonly property bool stampsBelow: _stampsWidth > 0
-                                                    && Math.ceil(titleText.implicitWidth) + 4 + _stampsWidth > content.width - payColumn.width - content.spacing
+                                                    && Math.ceil(titleText.implicitWidth) + 4 + _stampsWidth
+                                                       > root.width - Math.max(payColumn.Layout.minimumWidth, payColumn.implicitWidth) - content.spacing
 
                 // The Item follows the wrapped text's real height; a wrapping
                 // Text placed straight in a layout keeps a stale height on 6.4.
