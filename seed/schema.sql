@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
   full_name TEXT NOT NULL,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK(role IN ('worker','employer')),
-  avatar_color TEXT DEFAULT '#7955F5',
+  avatar_color TEXT DEFAULT '#7A8B2E',
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS profiles (

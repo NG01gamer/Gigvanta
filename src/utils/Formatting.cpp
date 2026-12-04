@@ -62,13 +62,26 @@ QString initials(const QString& fullName)
     return out;
 }
 
+const QStringList& avatarPalette()
+{
+    // Olive, moss, sage, teal stone, slate, sand, ochre, clay, umber. Avatar.qml
+    // softens them further (lower saturation, fixed lightness) for the disc.
+    static const QStringList palette = {
+        QStringLiteral("#7A8B2E"), QStringLiteral("#5B7A3C"), QStringLiteral("#6E8C78"),
+        QStringLiteral("#4F7F7A"), QStringLiteral("#5F7480"), QStringLiteral("#B0925A"),
+        QStringLiteral("#B8862E"), QStringLiteral("#B06F4F"), QStringLiteral("#8A6A55")
+    };
+    return palette;
+}
+
+QString defaultAvatarColor()
+{
+    return avatarPalette().first();
+}
+
 QString stableColor(const QString& seed)
 {
-    static const QStringList palette = {
-        QStringLiteral("#7955F5"), QStringLiteral("#4F7CF5"), QStringLiteral("#2FBF71"),
-        QStringLiteral("#F5A623"), QStringLiteral("#E5484D"), QStringLiteral("#B967FF"),
-        QStringLiteral("#20B4E8"), QStringLiteral("#E17AA0"), QStringLiteral("#58C7A3")
-    };
+    const QStringList& palette = avatarPalette();
     const QByteArray h = QCryptographicHash::hash(seed.toUtf8(), QCryptographicHash::Md5);
     const quint8 idx = static_cast<quint8>(h.at(0)) % palette.size();
     return palette.at(idx);

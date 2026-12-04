@@ -242,19 +242,19 @@ void populateIfEmpty(AuthService* /*auth*/)
     const qint64 worker1Id   = insertUser(QStringLiteral("worker1@demo.cz"),
                                           QString::fromUtf8("Eva Novák"),
                                           QStringLiteral("worker"),
-                                          QStringLiteral("#7955F5"));
+                                          QStringLiteral("#7A8B2E"));
     const qint64 worker2Id   = insertUser(QStringLiteral("worker2@demo.cz"),
                                           QString::fromUtf8("Jakub Horák"),
                                           QStringLiteral("worker"),
-                                          QStringLiteral("#2FBF71"));
+                                          QStringLiteral("#6E8C78"));
     const qint64 employer1Id = insertUser(QStringLiteral("employer1@demo.cz"),
                                           QStringLiteral("Prague Language School"),
                                           QStringLiteral("employer"),
-                                          QStringLiteral("#F5A623"));
+                                          QStringLiteral("#B8862E"));
     const qint64 employer2Id = insertUser(QStringLiteral("employer2@demo.cz"),
                                           QString::fromUtf8("Café Novák"),
                                           QStringLiteral("employer"),
-                                          QStringLiteral("#E5484D"));
+                                          QStringLiteral("#B06F4F"));
 
     if (!worker1Id || !worker2Id || !employer1Id || !employer2Id) {
         conn.rollback();

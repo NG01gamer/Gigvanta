@@ -2,6 +2,7 @@
 
 #include "database/Database.h"
 #include "online/SupabaseClient.h"
+#include "utils/Formatting.h"
 
 #include <QJsonArray>
 #include <QRegularExpression>
@@ -266,7 +267,8 @@ int SyncEngine::ensureUser(const QString& remoteId)
     // A placeholder until the profile arrives; it can't sign in locally.
     QSqlQuery q = Database::prepared(QStringLiteral(
         "INSERT INTO users(email, full_name, password_hash, role, avatar_color, created_at, remote_id) "
-        "VALUES(:email, 'Gigvanta user', '!', 'worker', '#7955F5', :now, :r)"));
+        "VALUES(:email, 'Gigvanta user', '!', 'worker', :color, :now, :r)"));
+    q.bindValue(QStringLiteral(":color"), fmt::stableColor(remoteId));
     q.bindValue(QStringLiteral(":email"), remoteId + QStringLiteral("@users.gigvanta.invalid"));
     q.bindValue(QStringLiteral(":now"), Database::now());
     q.bindValue(QStringLiteral(":r"), remoteId);
@@ -723,7 +725,7 @@ bool SyncEngine::applyProfile(const QJsonObject& r)
         "UPDATE users SET role = :role, avatar_color = :color, created_at = :created %1 WHERE id = :id")
             .arg(id == m_me ? QString() : QStringLiteral(", full_name = :name")));
     u.bindValue(QStringLiteral(":role"), r.value("role").toString());
-    u.bindValue(QStringLiteral(":color"), r.value("avatar_color").toString(QStringLiteral("#7955F5")));
+    u.bindValue(QStringLiteral(":color"), r.value("avatar_color").toString(fmt::stableColor(r.value("id").toString())));
     u.bindValue(QStringLiteral(":created"), parseTime(r.value("created_at").toString()));
     if (id != m_me) u.bindValue(QStringLiteral(":name"), r.value("display_name").toString());
     u.bindValue(QStringLiteral(":id"), id);

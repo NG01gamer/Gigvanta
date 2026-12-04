@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 namespace mw::fmt {
 
@@ -20,8 +21,15 @@ QString absoluteTime(qint64 unixSecs);
 // "Eva Novak" → "EN"; "Prague Language School" → "PS"; "x" → "X".
 QString initials(const QString& fullName);
 
-// A stable color derived from the string, used for generated avatars. Returns
-// an #RRGGBB string.
+// The Gigvanta avatar palette: muted earth and olive tones that sit beside
+// ink and lime. Every colour the app hands out for a new avatar comes from it.
+const QStringList& avatarPalette();
+
+// The colour for an avatar when nothing better is known (olive).
+QString defaultAvatarColor();
+
+// A stable color from avatarPalette() derived from the string, used for
+// generated avatars. Returns an #RRGGBB string.
 QString stableColor(const QString& seed);
 
 } // namespace mw::fmt

@@ -23,6 +23,7 @@
 #include "database/Migrations.h"
 #include "services/SafetyService.h"
 #include "services/SeedData.h"
+#include "utils/Formatting.h"
 
 using namespace mw;
 
@@ -1174,6 +1175,27 @@ private slots:
                  app->applications()->earningsSummary().value("thisMonth").toDouble());
         QVERIFY(sum > 0);
         QCOMPARE(app->applications()->earningsByMonth(0).size(), 1);
+    }
+
+    void avatarColoursComeFromTheBrandPalette()
+    {
+        // New and seeded avatars use Gigvanta's earth and olive tones; none of
+        // the MicroWork 1.0 hues (violet, blue, pink) is handed out any more.
+        const QStringList& palette = fmt::avatarPalette();
+        QVERIFY(palette.contains(fmt::defaultAvatarColor()));
+        for (const QString& old : {QStringLiteral("#7955F5"), QStringLiteral("#4F7CF5"),
+                                   QStringLiteral("#B967FF"), QStringLiteral("#E17AA0")})
+            QVERIFY(!palette.contains(old, Qt::CaseInsensitive));
+        for (const QString& seed : {QStringLiteral("Eva"), QStringLiteral("x"), QStringLiteral("uuid-1")})
+            QVERIFY(palette.contains(fmt::stableColor(seed)));
+        QSqlQuery q(QStringLiteral("SELECT email, avatar_color FROM users"), Database::db());
+        int n = 0;
+        while (q.next()) {
+            ++n;
+            QVERIFY2(palette.contains(q.value(1).toString(), Qt::CaseInsensitive),
+                     qPrintable(q.value(0).toString() + " " + q.value(1).toString()));
+        }
+        QVERIFY(n >= 4);
     }
 
     void categoriesHaveNoEmojiIcons()
