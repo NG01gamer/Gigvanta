@@ -24,8 +24,14 @@
 --    through alongside an accept or a start, and a worker accepted while the
 --    age was raised kept their place. Locks are always taken job first, then
 --    its applications (an update of the job holds the job's row; the edit
---    then locks the job's applications), and an application step never
---    locks the job, so the two can't deadlock.
+--    then locks the job's applications in id order), and an application step
+--    never locks the job. The app changes applications one row at a time, so
+--    it never deadlocks here. A single request that changes several of a
+--    job's applications at once, sent while the same job is being edited, can
+--    lock them in another order: Postgres then aborts one of the two with
+--    40P01 and rolls it back whole, so nothing is half-saved and the caller
+--    can retry. That is the price of never letting a pay cut or an age raise
+--    slip past an accept or start saved at the same moment.
 
 -- -----------------------------------------------------------------------------
 -- Helper for 3: a job edit locks the job's applications
