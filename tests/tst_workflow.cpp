@@ -2147,6 +2147,52 @@ private slots:
         QVERIFY(app->posts()->deletePost(first));
         QVERIFY(app->posts()->deletePost(second));
     }
+
+    // Switching account with a conversation open on screen marked it read
+    // for the account switched to: its messages and "New message"
+    // notifications were read before that person saw them.
+    void switchingAccountLeavesTheOpenConversationUnread()
+    {
+        const int worker1 = userId("worker1@demo.cz");
+        const int employer1 = userId("employer1@demo.cz");
+        loginAs("employer1");
+        const int conv = app->messaging()->openConversation(worker1, 0);
+        QVERIFY(conv > 0);
+        app->conversations()->setOpenId(conv);
+        QVERIFY(Database::exec(QStringLiteral(
+            "INSERT INTO messages(conversation_id, sender_id, body, read, created_at) "
+            "VALUES(%1, %2, 'Are you free tomorrow?', 0, %3)").arg(conv).arg(employer1).arg(Database::now()))
+                    .lastError().type() == QSqlError::NoError);
+        QVERIFY(Database::exec(QStringLiteral(
+            "INSERT INTO notifications(user_id, kind, title, body, link_id, read, created_at) "
+            "VALUES(%1, 'message', 'New message', 'Are you free tomorrow?', %2, 0, %3)")
+                    .arg(worker1).arg(conv).arg(Database::now()))
+                    .lastError().type() == QSqlError::NoError);
+        auto unreadFromEmployer = [&] {
+            return scalar(QStringLiteral("SELECT COUNT(*) FROM messages WHERE conversation_id=%1 "
+                                         "AND sender_id=%2 AND read=0").arg(conv).arg(employer1));
+        };
+        auto unreadNotifications = [&] {
+            return scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 "
+                                         "AND kind='message' AND link_id=%2 AND read=0").arg(worker1).arg(conv));
+        };
+        QCOMPARE(unreadFromEmployer(), 1);
+
+        loginAs("worker1");
+        QCOMPARE(app->conversations()->openId(), 0);
+        QCOMPARE(unreadFromEmployer(), 1);
+        QCOMPARE(unreadNotifications(), 1);
+
+        // Someone outside the conversation can't mark it read either.
+        loginAs("worker2");
+        app->messaging()->markRead(conv);
+        QCOMPARE(unreadFromEmployer(), 1);
+
+        loginAs("worker1");
+        app->messaging()->markRead(conv);
+        QCOMPARE(unreadFromEmployer(), 0);
+        QCOMPARE(unreadNotifications(), 0);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

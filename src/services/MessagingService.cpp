@@ -185,6 +185,14 @@ void MessagingService::markRead(int conversationId)
     const int me = m_session ? m_session->currentUserId() : 0;
     if (me <= 0 || conversationId <= 0) return;
 
+    // Only a participant reads a conversation: "sender_id <> me" alone let
+    // anyone else mark both sides' messages read.
+    auto member = Database::prepared(QStringLiteral(
+        "SELECT 1 FROM conversations WHERE id = :conv AND (user_a = :me OR user_b = :me)"));
+    member.bindValue(QStringLiteral(":conv"), conversationId);
+    member.bindValue(QStringLiteral(":me"),   me);
+    if (!member.exec() || !member.next()) return;
+
     auto q = Database::prepared(QStringLiteral(
         "UPDATE messages SET read = 1 "
         "WHERE conversation_id = :conv "

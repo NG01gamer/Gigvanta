@@ -19,8 +19,13 @@ ConversationsListModel::ConversationsListModel(Session* session,
     : QAbstractListModel(parent), m_session(session), m_svc(svc)
 {
     if (m_session) {
-        connect(m_session, &Session::changed,
-                this, &ConversationsListModel::refresh);
+        // The conversation open on screen was the previous account's:
+        // forget it before anything (AppContext::refreshAll marks the open
+        // one read) acts on it for the account switched to.
+        connect(m_session, &Session::changed, this, [this] {
+            setOpenId(0);
+            refresh();
+        });
     }
     if (m_svc) {
         connect(m_svc, &MessagingService::messagesChanged,
