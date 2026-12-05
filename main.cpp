@@ -929,6 +929,35 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->input()->setKeyboard(false);
     });
 
+    // Regression: the focus ring on a notification row was cut off by the
+    // list: no sides on any row, no top edge on the first.
+    steps->push_back([root] {
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("notifications")));
+    });
+    steps->push_back([root] {
+        auto* list = qobject_cast<QQuickItem*>(smokeFind(root, "notificationsList"));
+        const auto rows = smokeItems(root, "notificationRow");
+        if (!list || rows.isEmpty()) { smokeFail("Notifications: no notification rows"); return; }
+        int checked = 0;
+        for (QObject* o : rows) {
+            auto* row = qobject_cast<QQuickItem*>(o);
+            QQuickItem* ring = nullptr;
+            for (QQuickItem* c : row->childItems())
+                if (QByteArray(c->metaObject()->className()).startsWith("FocusRing")) ring = c;
+            if (!ring) { smokeFail("Notifications: a row has no focus ring"); return; }
+            const QRectF r = ring->mapRectToItem(list, QRectF(0, 0, ring->width(), ring->height()));
+            if (r.bottom() > list->height()) continue;   // below the fold
+            ++checked;
+            if (r.left() < -0.5 || r.right() > list->width() + 0.5 || r.top() < -0.5) {
+                smokeFail("Notifications: the list cuts off a row's focus ring");
+                break;
+            }
+        }
+        if (checked == 0) smokeFail("Notifications: no row in view to check");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+    });
+
     // Regression: Edit profile at the smallest window size hid Save and
     // Cancel below the fold with no scroll bar; Return in a one-line field
     // didn't save; closing the dialog dropped keyboard focus, so the next

@@ -122,8 +122,21 @@ Item {
 
         ListView {
             id: list
+            objectName: "notificationsList"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            // A row's focus ring sits 4px outside it, which the clip cut off
+            // (no sides, and no top on the first row). The list reaches that
+            // far past the column on each side and above, and its margins
+            // keep the rows where they were, so the ring has room.
+            readonly property int ringRoom: Theme.focusRing * 2
+            Layout.leftMargin: -ringRoom
+            Layout.rightMargin: -ringRoom
+            Layout.topMargin: -ringRoom
+            leftMargin: ringRoom
+            rightMargin: ringRoom
+            topMargin: ringRoom
+            bottomMargin: ringRoom
             visible: count > 0
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -132,6 +145,7 @@ Item {
 
             delegate: ListRow {
                 id: row
+                objectName: "notificationRow"
                 readonly property int notificationId: model.id
                 readonly property string kind: model.kind
                 readonly property string title: model.title
@@ -142,7 +156,7 @@ Item {
 
                 readonly property bool linked: root.targetFor(kind, linkId) !== ""
 
-                width: ListView.view.width
+                width: ListView.view.width - ListView.view.ringRoom * 2
                 height: implicitHeight
                 clickable: true
                 tintOutset: 0
