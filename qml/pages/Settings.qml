@@ -193,8 +193,16 @@ Item {
                 id: accountSection
                 first: true
                 visible: App.online.available
-                title: App.online.active ? "Online account" : "Demo mode"
-                summary: App.online.active ? "Your Gigvanta account on this computer." : "Sample data, on this computer only."
+                objectName: "accountSection"
+                // Online, a demo account (sample data), or an account kept
+                // only on this computer (made without a server, as in
+                // MicroWork 1.0), which is real and not a demo.
+                readonly property string kind: App.online.active ? "online"
+                                               : App.session.demoAccount ? "demo" : "local"
+                title: kind === "online" ? "Online account" : kind === "demo" ? "Demo mode" : "Local account"
+                summary: kind === "online" ? "Your Gigvanta account on this computer."
+                       : kind === "demo" ? "Sample data, on this computer only."
+                       : "Kept only on this computer."
 
                 // Re-evaluates the "Synced 2 min ago" text once a minute.
                 property int tick: 0
@@ -214,9 +222,14 @@ Item {
                         width: parent.width
                         text: {
                             accountSection.tick;
-                            return App.online.active
-                                ? "Signed in as " + App.online.email + ". " + App.online.status
-                                : "You're using sample data that stays on this computer. Sign out and create an account to see real jobs and people.";
+                            if (accountSection.kind === "online")
+                                return "Signed in as " + App.online.email + ". " + App.online.status;
+                            if (accountSection.kind === "local")
+                                return "Signed in as " + App.session.currentUserEmail + ". This account was made without "
+                                       + "an online account, as in MicroWork, so its jobs, messages and profile stay on "
+                                       + "this computer and no one else sees them. To meet real people, sign out and "
+                                       + "create an online account.";
+                            return "You're using sample data that stays on this computer. Sign out and create an account to see real jobs and people.";
                         }
                     }
                     Item { width: 1; height: Theme.spacingLG }
@@ -229,7 +242,8 @@ Item {
                             onClicked: App.online.syncNow()
                         }
                         SecondaryButton {
-                            text: App.online.active ? "Sign out" : "Sign out of demo"
+                            objectName: "accountSignOut"
+                            text: accountSection.kind === "demo" ? "Sign out of demo" : "Sign out"
                             icon: "log-out"
                             onClicked: root.navigate("signOut")
                         }

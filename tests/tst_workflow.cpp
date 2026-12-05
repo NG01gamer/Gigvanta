@@ -2909,6 +2909,35 @@ private slots:
         Database::exec(QStringLiteral("DELETE FROM jobs WHERE title LIKE 'Paging test job %'"));
         jobs->refresh();
     }
+
+    // Settings and Home called every account that wasn't online "Demo mode"
+    // with demo figures, including a real one kept only on this computer
+    // (made without a server, as in MicroWork 1.0). Only the seeded demo
+    // accounts are the demo.
+    void demoAndLocalAccountsAreToldApart()
+    {
+        loginAs("employer2");
+        QVERIFY(app->session()->demoAccount());
+        app->auth()->logout();
+        QVERIFY(!app->session()->demoAccount());
+
+        QSignalSpy registered(app->auth(), &AuthService::registerSucceeded);
+        app->auth()->registerUser("Lena Local", "lena.local@test.cz", "correct horse", "worker",
+                                  QDate::currentDate().year() - 17);
+        QCOMPARE(registered.count(), 1);
+        QVERIFY(app->session()->loggedIn());
+        QVERIFY(!app->session()->demoAccount());
+        app->auth()->logout();
+
+        // The local sign-in leaves the demo accounts to their own buttons.
+        QVERIFY(!app->auth()->loginLocalAccount("worker1@demo.cz", "demo1234"));
+        QVERIFY(!app->session()->loggedIn());
+        QVERIFY(app->auth()->loginLocalAccount("lena.local@test.cz", "correct horse"));
+        QVERIFY(!app->session()->demoAccount());
+        app->auth()->logout();
+        QVERIFY(Session::isDemoEmail(" Employer1@Demo.cz "));
+        QVERIFY(!Session::isDemoEmail("someone@demo.cz"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

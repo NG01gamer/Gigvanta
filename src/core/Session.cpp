@@ -3,6 +3,7 @@
 #include "database/Database.h"
 
 #include <QSqlQuery>
+#include <QStringList>
 
 namespace mw {
 
@@ -35,6 +36,15 @@ QString Session::currentUserAvatarColor() const
     QSqlQuery q = Database::prepared(QStringLiteral("SELECT avatar_color FROM users WHERE id = :id"));
     q.bindValue(QStringLiteral(":id"), m_id);
     return q.exec() && q.next() ? q.value(0).toString() : QString();
+}
+
+bool Session::isDemoEmail(const QString& email)
+{
+    static const QStringList demos = {
+        QStringLiteral("worker1@demo.cz"), QStringLiteral("worker2@demo.cz"),
+        QStringLiteral("employer1@demo.cz"), QStringLiteral("employer2@demo.cz"),
+    };
+    return demos.contains(email.trimmed().toLower());
 }
 
 } // namespace mw

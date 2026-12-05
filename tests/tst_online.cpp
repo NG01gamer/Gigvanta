@@ -1623,6 +1623,30 @@ private slots:
         QCOMPARE(Database::instance().fileName(), QString::fromLatin1(Database::kDemoFile));
         QVERIFY(!app->online()->active());
         QVERIFY(!app->online()->working());
+        // It is a real account, not the demo: Settings and Home say so.
+        QVERIFY(!app->session()->demoAccount());
+        app->auth()->logout();
+    }
+
+    // A demo account typed into the sign-in form opened through the same
+    // fallback and was announced as "kept only on this computer, as it was
+    // in MicroWork". It isn't: it has its own button, which the form points to.
+    void demoAccountTypedIntoTheFormPointsToItsButton()
+    {
+        app->online()->signOut();
+        QSignalSpy failed(app->online(), &OnlineService::signInFailed);
+        QSignalSpy local(app->online(), &OnlineService::signedInLocally);
+        app->online()->signIn(" Worker1@demo.cz", "demo1234");
+        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 20000);
+        QCOMPARE(local.count(), 0);
+        QVERIFY(!app->session()->loggedIn());
+        QVERIFY(failed.first().at(0).toString().contains("demo account"));
+        QVERIFY(failed.first().at(0).toString().contains("worker1@demo.cz"));
+        QVERIFY(!app->online()->working());
+        // The demo button still opens it.
+        app->auth()->loginAsDemo("worker1");
+        QVERIFY(app->session()->loggedIn());
+        QVERIFY(app->session()->demoAccount());
         app->auth()->logout();
     }
 

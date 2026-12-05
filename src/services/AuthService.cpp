@@ -193,6 +193,8 @@ bool AuthService::loginLocalAccount(const QString& email, const QString& passwor
 {
     const QString trimmedEmail = email.trimmed().toLower();
     if (!isPlausibleEmail(trimmedEmail) || password.isEmpty()) return false;
+    // The demo accounts are opened with loginAsDemo, from their own buttons.
+    if (Session::isDemoEmail(trimmedEmail)) return false;
     // Such accounts live in the offline database, never in an online copy.
     if (Database::instance().fileName() != QLatin1String(Database::kDemoFile))
         AppContext::instance()->online()->leaveOnlineMode();

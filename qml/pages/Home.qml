@@ -90,7 +90,9 @@ Item {
     // applications filters by the tab chosen there.
     readonly property var appCounts: root._applicationsTick >= 0 && App.session.currentUserId >= 0
                                      ? App.applications.applicationCounts() : ({})
-    readonly property bool demoMode: !App.online.active
+    // Seeded demo accounts show sample figures; an account kept only on this
+    // computer (made without a server, as in MicroWork) is real.
+    readonly property bool demoMode: App.session.demoAccount
 
     function _pendingReceived() {
         var n = App.receivedApps.count;
