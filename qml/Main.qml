@@ -122,6 +122,10 @@ ApplicationWindow {
         const backPlace = root._goingBack && root._backPlace && root._backPlace.target === target
                           ? root._backPlace : null;
         root._goingBack = false;
+        // A stored place is used once, and only for the page opened right
+        // after it was stored: kept, Back after a page opened with the mouse
+        // returned focus and scroll to an older opener.
+        root._backPlace = null;
         const oldPage = contentStack.currentItem;
         const focused = root.activeFocusItem;
         const intoPage = root._openIntoPage;

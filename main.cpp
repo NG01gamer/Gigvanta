@@ -1235,6 +1235,57 @@ void runSmokeTest(QObject* root)
             smokeFail("Find work: after Back, focus isn't on the job's card");
         mw::AppContext::instance()->input()->setKeyboard(false);
     });
+    // Regression: where the opener was stayed stored after Back used it, and
+    // wasn't replaced when a page was opened with the mouse. Open a job from
+    // the keyboard, click Back, click another job, then go Back from the
+    // keyboard: focus (and the scroll) returned to the first job's card, not
+    // the one opened last. With no stored place, Back starts at the top.
+    steps->push_back([root, openedJob] {
+        QQuickItem* card = nullptr;
+        for (QObject* c : smokePageItems(root, "jobCard"))
+            if (c->property("_jobId").toInt() == *openedJob) card = qobject_cast<QQuickItem*>(c);
+        if (!card) { smokeFail("Find work: the job card is gone after Back"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        card->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, card);
+    });
+    steps->push_back([root] {
+        if (!root->property("currentTarget").toString().startsWith(QLatin1String("jobDetail")))
+            { smokeFail("Find work: Return on a job card didn't open the job"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(false);
+        QMetaObject::invokeMethod(root, "goBack");   // Back clicked with the mouse
+    });
+    steps->push_back([root, openedJob] {
+        int other = 0;
+        for (QObject* c : smokeItems(root, "jobCard"))
+            if (const int id = c->property("_jobId").toInt(); id > 0 && id != *openedJob) { other = id; break; }
+        if (!other) { smokeFail("Find work: no second job card to open"); return; }
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("jobDetail:%1").arg(other)));
+    });
+    steps->push_back([root] {
+        if (!root->property("currentTarget").toString().startsWith(QLatin1String("jobDetail")))
+            { smokeFail("Find work: a mouse click didn't open the job"); return; }
+        auto* stack = qobject_cast<QQuickItem*>(smokeFind(root, "contentStack"));
+        auto* page = stack ? stack->property("currentItem").value<QQuickItem*>() : nullptr;
+        QQuickItem* back = nullptr;
+        for (QObject* o : smokeItems(root, nullptr))
+            if (auto* item = qobject_cast<QQuickItem*>(o); item && page && page->isAncestorOf(item)
+                && item->isVisible() && item->activeFocusOnTab() && item->property("text").toString() == QLatin1String("Back"))
+                { back = item; break; }
+        if (!back) { smokeFail("Job detail: no Back link"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        back->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, back);
+    });
+    steps->push_back([root, openedJob] {
+        if (root->property("currentTarget").toString() != QLatin1String("find"))
+            { smokeFail("Job detail: Return on Back didn't go Back"); return; }
+        QQuickItem* focused = smokeFocusedInPage(root);
+        if (!focused) smokeFail("Find work: after Back from a mouse-opened job, no control on the page has focus");
+        else if (focused->objectName() == QLatin1String("jobCard") && focused->property("_jobId").toInt() == *openedJob)
+            smokeFail("Find work: after Back from a mouse-opened job, focus went to the card opened earlier");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+    });
 
     // Regression: an action that removes the focused control (unsaving a job
     // in Saved jobs, unblocking someone in Settings) dropped focus to
