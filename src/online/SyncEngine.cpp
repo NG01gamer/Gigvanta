@@ -208,14 +208,8 @@ void SyncEngine::sync()
     // keeping anything the account owns or still references. Applications
     // go when their job was deleted (the server cascades), before the jobs
     // they would otherwise keep.
-    steps << [this](Next n) { reconcile("applications", "applications", "0", n); };
-    steps << [this](Next n) {
-        reconcile("jobs", "jobs",
-                  "employer_id = :me OR id IN (SELECT job_id FROM applications) "
-                  "OR id IN (SELECT job_id FROM reviews)", n);
-    };
-    steps << [this](Next n) { reconcile("posts", "posts", "author_id = :me", n); };
-    steps << [this](Next n) { reconcile("post_comments", "post_comments", "author_id = :me", n); };
+    for (const char* table : { "applications", "jobs", "posts", "post_comments" })
+        steps << [this, table](Next n) { reconcile(QString::fromLatin1(table), n); };
     run(steps, 0);
 }
 
@@ -885,40 +879,80 @@ bool SyncEngine::applyPair(const PairSpec& spec, const QJsonObject& r)
     return q.exec();
 }
 
-void SyncEngine::reconcile(const QString& remote, const QString& local, const QString& keepSql, Next next)
+QString SyncEngine::keepSqlFor(const QString& local)
+{
+    // A job stays while anything here still points at it: the account's
+    // applications and reviews, and its conversations about the job (a
+    // worker can message about a job without applying, and the chat must
+    // outlive the job leaving their view: it may be needed for a report).
+    // job_id is never NULL in these tables except conversations, where a
+    // NULL in the IN list would keep every job.
+    if (local == QLatin1String("jobs"))
+        return QStringLiteral("employer_id = :me OR id IN (SELECT job_id FROM applications) "
+                              "OR id IN (SELECT job_id FROM reviews) "
+                              "OR id IN (SELECT job_id FROM conversations WHERE job_id IS NOT NULL)");
+    if (local == QLatin1String("posts") || local == QLatin1String("post_comments"))
+        return QStringLiteral("author_id = :me");
+    return QStringLiteral("0");
+}
+
+void SyncEngine::reconcile(const QString& table, Next next)
 {
     auto ids = std::make_shared<QSet<QString>>();
     auto page = std::make_shared<std::function<void(int)>>();
     *page = [=, this](int offset) {
-        m_client->request("GET", remote, "select=id&order=id&limit=1000&offset=" + QString::number(offset), {}, {},
+        m_client->request("GET", table, "select=id&order=id&limit=1000&offset=" + QString::number(offset), {}, {},
                           [=, this](const SupabaseClient::Reply& r) {
             if (!r.ok()) { m_lastError = r.error; next(false); return; }
             const QJsonArray rows = r.json.array();
             for (const QJsonValue& v : rows) ids->insert(v.toObject().value("id").toString());
             if (rows.size() == 1000) { (*page)(offset + 1000); return; }
-
-            QSqlQuery q = Database::prepared(QStringLiteral(
-                "SELECT id, remote_id FROM %1 WHERE remote_id IS NOT NULL AND dirty = 0 AND NOT (%2)")
-                    .arg(local, keepSql));
-            q.bindValue(QStringLiteral(":me"), m_me);
-            QList<int> gone;
-            if (q.exec()) {
-                while (q.next()) if (!ids->contains(q.value(1).toString())) gone << q.value(0).toInt();
-            }
-            if (!gone.isEmpty()) {
-                setGuard(true);
-                for (int id : gone) {
-                    QSqlQuery d = Database::prepared(QStringLiteral("DELETE FROM %1 WHERE id = :id").arg(local));
-                    d.bindValue(QStringLiteral(":id"), id);
-                    d.exec();
-                }
-                setGuard(false);
-                m_pulledSomething = true;
-            }
+            if (reconcileLocal(table, *ids)) m_pulledSomething = true;
             next(true);
         });
     };
     (*page)(0);
+}
+
+bool SyncEngine::reconcileLocal(const QString& local, const QSet<QString>& serverIds)
+{
+    const QString keepSql = keepSqlFor(local);
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT id, remote_id FROM %1 WHERE remote_id IS NOT NULL AND dirty = 0 AND NOT (%2)")
+            .arg(local, keepSql));
+    q.bindValue(QStringLiteral(":me"), m_me);
+    QList<int> gone;
+    if (q.exec()) {
+        while (q.next()) if (!serverIds.contains(q.value(1).toString())) gone << q.value(0).toInt();
+    }
+    // Someone else's job kept for those references is still out of this
+    // account's view on the server (closed, hidden after reports, over
+    // their age): hide it here too, so Find work and the job's page don't
+    // offer it.
+    QList<int> hide;
+    if (local == QLatin1String("jobs")) {
+        QSqlQuery k = Database::prepared(QStringLiteral(
+            "SELECT id, remote_id FROM jobs WHERE remote_id IS NOT NULL AND dirty = 0 AND hidden = 0 "
+            "AND employer_id <> :me AND (%1)").arg(keepSql));
+        k.bindValue(QStringLiteral(":me"), m_me);
+        if (k.exec()) {
+            while (k.next()) if (!serverIds.contains(k.value(1).toString())) hide << k.value(0).toInt();
+        }
+    }
+    if (gone.isEmpty() && hide.isEmpty()) return false;
+    setGuard(true);
+    for (int id : gone) {
+        QSqlQuery d = Database::prepared(QStringLiteral("DELETE FROM %1 WHERE id = :id").arg(local));
+        d.bindValue(QStringLiteral(":id"), id);
+        d.exec();
+    }
+    for (int id : hide) {
+        QSqlQuery h = Database::prepared(QStringLiteral("UPDATE jobs SET hidden = 1 WHERE id = :id"));
+        h.bindValue(QStringLiteral(":id"), id);
+        h.exec();
+    }
+    setGuard(false);
+    return true;
 }
 
 } // namespace mw

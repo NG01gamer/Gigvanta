@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <functional>
 
@@ -38,6 +39,12 @@ public:
 
     // Server → local helpers, public for tests.
     static qint64 parseTime(const QString& iso);
+
+    // The local half of a reconcile: drops rows of `local` the server no
+    // longer returns (not in serverIds), keeping what this account owns or
+    // still references, and hides someone else's job kept that way.
+    // Returns whether anything changed. Public for tests.
+    bool reconcileLocal(const QString& local, const QSet<QString>& serverIds);
 
 signals:
     void busyChanged();
@@ -92,7 +99,8 @@ private:
     bool applyRow(const RowSpec& spec, const QJsonObject& r);
     bool applyPair(const PairSpec& spec, const QJsonObject& r);
     void pullMyDetails(Next next);
-    void reconcile(const QString& remote, const QString& local, const QString& keepSql, Next next);
+    void reconcile(const QString& table, Next next);
+    static QString keepSqlFor(const QString& local);
 
     // Mapping
     QString remoteIdOf(const QString& table, int localId) const;

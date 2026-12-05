@@ -21,6 +21,8 @@
 #include "models/ReviewsListModel.h"
 #include "database/Database.h"
 #include "database/Migrations.h"
+#include "online/SupabaseClient.h"
+#include "online/SyncEngine.h"
 #include "services/SafetyService.h"
 #include "services/SeedData.h"
 #include "utils/Formatting.h"
@@ -2357,6 +2359,50 @@ private slots:
         // As on the server, the job's conversation goes with it.
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(jobConv)), 0);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(generalConv)), 1);
+    }
+
+    // Online, a worker who messaged about a job without applying stops seeing
+    // it on the server once it closes, is hidden after reports or goes above
+    // their age. The sync's reconcile then deleted the job here, and the
+    // job's chat went with it (the server still has it, and it isn't pulled
+    // again). The chat stays, and so does the job, hidden from Find work.
+    void reconcilingAwayAMessagedJobKeepsTheChat()
+    {
+        const int employer1 = userId("employer1@demo.cz");
+        loginAs("employer1");
+        const int messaged = postJob("Reconcile messaged job");
+        const int untouched = postJob("Reconcile untouched job");
+        loginAs("worker1");
+        const int conv = app->messaging()->openConversation(employer1, messaged);
+        QVERIFY(conv > 0);
+        QVERIFY(app->messaging()->sendMessage(conv, "Is this still on?"));
+        QVERIFY(!Database::exec(QStringLiteral("UPDATE jobs SET remote_id = 'test-' || id WHERE id IN (%1, %2)")
+                                   .arg(messaged).arg(untouched)).lastError().isValid());
+        QVERIFY(visibleTitles(app->allJobs()).contains(QStringLiteral("Reconcile messaged job")));
+
+        SupabaseClient client(QUrl(QStringLiteral("http://127.0.0.1:9")), QStringLiteral("anon"));
+        SyncEngine engine(&client);
+        engine.setLocalUserId(app->session()->currentUserId());
+        QVERIFY(engine.reconcileLocal(QStringLiteral("jobs"), {}));   // the server returns neither job
+
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(untouched)), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(messaged)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(conv)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM messages WHERE conversation_id=%1").arg(conv)), 1);
+        // Out of the worker's view on the server, so out of it here too.
+        QVERIFY(!visibleTitles(app->allJobs()).contains(QStringLiteral("Reconcile messaged job")));
+        QVERIFY(app->jobs()->jobById(messaged).value("unavailable").toBool());
+        // A second reconcile changes nothing more.
+        QVERIFY(!engine.reconcileLocal(QStringLiteral("jobs"), {}));
+
+        // The employer's own job is never hidden or dropped by this.
+        loginAs("employer1");
+        SyncEngine own(&client);
+        own.setLocalUserId(app->session()->currentUserId());
+        QVERIFY(!Database::exec(QStringLiteral("UPDATE jobs SET hidden = 0 WHERE id=%1").arg(messaged)).lastError().isValid());
+        QVERIFY(!own.reconcileLocal(QStringLiteral("jobs"), {}));
+        QCOMPARE(scalar(QStringLiteral("SELECT hidden FROM jobs WHERE id=%1").arg(messaged)), 0);
+        app->jobs()->deleteJob(messaged);
     }
 };
 
