@@ -2198,6 +2198,94 @@ private slots:
         QCOMPARE(unreadFromEmployer(), 0);
         QCOMPARE(unreadNotifications(), 0);
     }
+
+    // Raising a job's minimum age left younger applicants waiting, and the
+    // employer could still accept them (apply() refuses them).
+    void raisingTheAgeLimitClosesYoungerApplications()
+    {
+        const int worker2 = userId("worker2@demo.cz");
+        // Under 18 whatever the year (ages count from the birth year alone).
+        QVERIFY(Database::exec(QStringLiteral("UPDATE profiles SET birth_year=%1 WHERE user_id=%2")
+                                   .arg(QDate::currentDate().year() - 17).arg(worker2))
+                    .lastError().type() == QSqlError::NoError);
+        QVERIFY(SafetyService::ageOf(worker2) < 18);
+        QVERIFY(SafetyService::ageOf(userId("worker1@demo.cz")) >= 18);
+        int jobId = 0;
+        const int olderApp = applyToNewJob("Age limit raised later", &jobId);
+        QVERIFY(olderApp > 0);
+        loginAs("worker2");
+        QVERIFY(app->applications()->apply(jobId, "Me too"));
+        const int youngerApp = scalar(QStringLiteral("SELECT id FROM applications WHERE job_id=%1 AND worker_id=%2")
+                                          .arg(jobId).arg(worker2));
+
+        loginAs("employer1");
+        QCOMPARE(app->jobs()->editWarnings(jobId, { { "minAge", 18 } }).value("underAge").toInt(), 1);
+        QCOMPARE(app->jobs()->editWarnings(jobId, { { "minAge", 15 } }).value("underAge").toInt(), 0);
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        app->jobs()->updateJob(jobId, { { "minAge", 18 } });
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT min_age FROM jobs WHERE id=%1").arg(jobId)), 18);
+        QCOMPARE(appStatus(youngerApp), QStringLiteral("rejected"));
+        QCOMPARE(appStatus(olderApp), QStringLiteral("pending"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2 "
+                                       "AND body LIKE '%18 or over%'").arg(worker2).arg(jobId)), 1);
+
+        // Accepting someone under the limit is refused, however the row got there.
+        QVERIFY(Database::exec(QStringLiteral("UPDATE applications SET status='pending' WHERE id=%1").arg(youngerApp))
+                    .lastError().type() == QSqlError::NoError);
+        QSignalSpy appFailed(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->acceptApplication(youngerApp);
+        QCOMPARE(appFailed.count(), 1);
+        QVERIFY(appFailed.first().at(0).toString().contains(QStringLiteral("18")));
+        QCOMPARE(appStatus(youngerApp), QStringLiteral("pending"));
+        app->applications()->acceptApplication(olderApp);
+        QCOMPARE(appStatus(olderApp), QStringLiteral("accepted"));
+    }
+
+    // Editing the pay after accepting someone changed what completion
+    // recorded, and nobody was told.
+    void payCanOnlyRiseOnceSomeoneIsAccepted()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Pay locked after accepting", &jobId);   // 300 Kč/h
+        QVERIFY(appId > 0);
+        const int worker = app->session()->currentUserId();
+        loginAs("employer1");
+        // A pending applicant is told about any pay change.
+        app->jobs()->updateJob(jobId, { { "payment", 250 } });
+        QCOMPARE(scalar(QStringLiteral("SELECT CAST(payment AS INTEGER) FROM jobs WHERE id=%1").arg(jobId)), 250);
+        auto payNotes = [&] {
+            return scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2 "
+                                         "AND title='Pay changed'").arg(worker).arg(jobId));
+        };
+        QCOMPARE(payNotes(), 1);
+
+        app->applications()->acceptApplication(appId);
+        QVERIFY(app->jobs()->editWarnings(jobId, {}).value("payLocked").toBool());
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        app->jobs()->updateJob(jobId, { { "payment", 1 } });
+        app->jobs()->updateJob(jobId, { { "paymentType", "fixed" }, { "payment", 250 } });
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(scalar(QStringLiteral("SELECT CAST(payment AS INTEGER) FROM jobs WHERE id=%1").arg(jobId)), 250);
+        QCOMPARE(scalar(QStringLiteral("SELECT payment_type='hourly' FROM jobs WHERE id=%1").arg(jobId)), 1);
+        // Saving the form unchanged, or other fields, still works.
+        app->jobs()->updateJob(jobId, { { "payment", 250 }, { "paymentType", "hourly" }, { "title", "Pay locked (edited)" } });
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(payNotes(), 1);
+        // A raise goes through, and the worker hears about it.
+        app->jobs()->updateJob(jobId, { { "payment", 320 } });
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(payNotes(), 2);
+        app->applications()->markInProgress(appId);
+        app->jobs()->updateJob(jobId, { { "payment", 2 } });
+        QCOMPARE(failed.count(), 3);
+        app->applications()->markCompleted(appId, 2);
+        QCOMPARE(scalar(QStringLiteral("SELECT CAST(amount AS INTEGER) FROM transactions WHERE application_id=%1")
+                            .arg(appId)), 640);
+    }
+
+
+
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

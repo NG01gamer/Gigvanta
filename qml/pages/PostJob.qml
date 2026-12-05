@@ -33,6 +33,15 @@ Item {
     }
     readonly property var minAges: [15, 16, 18]
 
+    // What saving would do to the people who applied (editing only): how many
+    // applications the chosen minimum age would close, and whether the pay is
+    // locked because someone is accepted or working.
+    readonly property var editWarnings: editing && !cannotEdit && job.id
+        ? App.jobs.editWarnings(editJobId, { "minAge": minAges[Math.max(0, ageBox.currentIndex)] })
+        : ({})
+    readonly property int underAgeApplicants: editWarnings.underAge || 0
+    readonly property bool payLocked: !!editWarnings.payLocked
+
     Component.onCompleted: {
         if (!editing) return;
         job = App.jobs.jobById(editJobId);
@@ -57,6 +66,13 @@ Item {
         remoteSwitch.checked = !!job.remote;
     }
 
+    // The field shows whole crowns; an untouched field keeps the job's exact
+    // pay, so saving other changes never counts as a pay cut.
+    function _payment() {
+        var typed = parseFloat(paymentField.text)
+        return root.editing && root.job.payment && typed === Math.round(root.job.payment) ? root.job.payment : typed
+    }
+
     function _fields() {
         var categoryKey = ""
         if (categoryBox.currentIndex >= 0 && App.categories && App.categories.count > 0) {
@@ -79,7 +95,7 @@ Item {
             "category": categoryKey,
             "location": locationBox.currentText,
             "paymentType": root.paymentType.toLowerCase(),
-            "payment": parseFloat(paymentField.text),
+            "payment": root._payment(),
             "duration": durationField.text,
             "durationKind": Labels.durationKinds[Math.max(0, durationKindBox.currentIndex)],
             "experienceLevel": Labels.experienceLevels[Math.max(0, experienceBox.currentIndex)],
@@ -397,6 +413,8 @@ Item {
                             SecondaryButton {
                                 Layout.preferredWidth: 112
                                 text: "Hourly"
+                                objectName: "hourlyButton"
+                                enabled: !root.payLocked || root.paymentType === "Hourly"
                                 selected: root.paymentType === "Hourly"
                                 onClicked: root.paymentType = "Hourly"
                             }
@@ -404,6 +422,8 @@ Item {
                             SecondaryButton {
                                 Layout.preferredWidth: 112
                                 text: "Fixed"
+                                objectName: "fixedButton"
+                                enabled: !root.payLocked || root.paymentType === "Fixed"
                                 selected: root.paymentType === "Fixed"
                                 onClicked: root.paymentType = "Fixed"
                             }
@@ -418,6 +438,20 @@ Item {
                         placeholder: "e.g. 350"
                         validator: IntValidator { bottom: 1; top: 999999 }
                         onTextChanged: errorText = ""
+                    }
+
+                    Text {
+                        objectName: "payLockedNote"
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        Layout.columnSpan: root.wide ? 2 : 1
+                        visible: root.payLocked
+                        text: "You've accepted someone for this job, so the pay they agreed to can only go up. "
+                              + "They'll be told about a raise."
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSM
+                        font.family: Theme.fontFamily
+                        wrapMode: Text.Wrap
                     }
 
                     MwComboBox {
@@ -456,10 +490,26 @@ Item {
 
                     MwComboBox {
                         id: ageBox
+                        objectName: "ageBox"
                         Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
                         Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: "Minimum age"
                         model: ["15+ (anyone)", "16+", "18+ (alcohol, late evenings)"]
+                    }
+
+                    Text {
+                        objectName: "underAgeNote"
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        Layout.columnSpan: root.wide ? 2 : 1
+                        visible: root.underAgeApplicants > 0
+                        text: (root.underAgeApplicants === 1 ? "1 person who applied is"
+                                                             : root.underAgeApplicants + " people who applied are")
+                              + " younger than this. Saving closes their applications and tells them why."
+                        color: Theme.danger
+                        font.pixelSize: Theme.fontSM
+                        font.family: Theme.fontFamily
+                        wrapMode: Text.Wrap
                     }
 
                     MwSwitch {

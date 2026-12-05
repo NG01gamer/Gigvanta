@@ -40,13 +40,14 @@ struct AppRow {
     double  payment     = 0.0;
     QString paymentType;
     QString status;
+    int     minAge      = 15;
 };
 
 bool loadAppRow(int applicationId, AppRow& out, QString& err)
 {
     auto q = Database::prepared(QStringLiteral(
         "SELECT a.id, a.job_id, a.worker_id, "
-        "       j.employer_id, j.title, j.payment, u.full_name, a.status, j.payment_type "
+        "       j.employer_id, j.title, j.payment, u.full_name, a.status, j.payment_type, j.min_age "
         "FROM applications a "
         "JOIN jobs j ON j.id = a.job_id "
         "JOIN users u ON u.id = a.worker_id "
@@ -69,6 +70,7 @@ bool loadAppRow(int applicationId, AppRow& out, QString& err)
     out.workerName = q.value(6).toString();
     out.status     = q.value(7).toString();
     out.paymentType = q.value(8).toString();
+    out.minAge      = q.value(9).toInt();
     return true;
 }
 
@@ -269,6 +271,14 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to, dou
     if (row.status == to) return false;   // repeated click: nothing to do
     if (!rule.from.contains(row.status)) {
         emit applicationFailed(QString::fromUtf8(rule.notAllowed));
+        return false;
+    }
+    // The job's age limit holds for hiring as it does for applying (the
+    // limit may have been raised since this worker applied).
+    if ((to == QLatin1String("accepted") || to == QLatin1String("in_progress"))
+        && SafetyService::maxJobAgeFor(row.workerId, QStringLiteral("worker")) < row.minAge) {
+        emit applicationFailed(QStringLiteral("This job is only open to people aged %1 or over, and %2 is younger.")
+                                   .arg(row.minAge).arg(SafetyService::displayNameFor(row.workerId)));
         return false;
     }
     // An hourly job is paid for the hours worked, which the employer enters
