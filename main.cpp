@@ -1225,19 +1225,31 @@ void runSmokeTest(QObject* root)
             if (!saved->isSaved(id)) saved->toggle(id);
         QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("saved")));
     });
-    steps->push_back([root] {
+    // Regression: after unsaving, focus landed on the next job's star, so a
+    // second Space removed another job with no way to undo it. Focus moves
+    // to the card that took the removed job's place, which only opens it.
+    auto unsavedJob = std::make_shared<int>(0);
+    steps->push_back([root, unsavedJob] {
         const auto stars = smokePageItems(root, "jobCardSaveButton");
         auto* star = stars.isEmpty() ? nullptr : qobject_cast<QQuickItem*>(stars.constFirst());
         if (!star) { smokeFail("Saved jobs: no star to unsave with"); return; }
+        for (QQuickItem* p = star->parentItem(); p; p = p->parentItem())
+            if (p->objectName() == QLatin1String("jobCard")) { *unsavedJob = p->property("_jobId").toInt(); break; }
         mw::AppContext::instance()->input()->setKeyboard(true);
         star->forceActiveFocus(Qt::TabFocusReason);
         smokeKey(root, Qt::Key_Space, star);
     });
-    steps->push_back([root] {
+    steps->push_back([root, unsavedJob] {
         QQuickItem* focused = smokeFocusedInPage(root);
+        const auto* saved = mw::AppContext::instance()->saved();
         if (!focused) smokeFail("Saved jobs: unsaving a job from the keyboard dropped focus off the page");
-        else if (focused->objectName() != QLatin1String("jobCardSaveButton"))
-            smokeFail("Saved jobs: after unsaving, focus isn't on the next job's star");
+        else if (focused->objectName() == QLatin1String("jobCardSaveButton"))
+            smokeFail("Saved jobs: after unsaving, focus is on another job's star");
+        else if (focused->objectName() != QLatin1String("jobCard")
+                 || !saved->isSaved(focused->property("_jobId").toInt()))
+            smokeFail("Saved jobs: after unsaving, focus isn't on the next saved job's card");
+        if (*unsavedJob <= 0 || saved->isSaved(*unsavedJob))
+            smokeFail("Saved jobs: Space on the star didn't unsave the job");
     });
     auto unblockId = std::make_shared<int>(0);
     steps->push_back([root, unblockId] {

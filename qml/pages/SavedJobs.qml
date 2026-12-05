@@ -11,6 +11,21 @@ Item {
 
     readonly property int _gutter: Theme.gutter(root.width)
 
+    // Unsaving removes the row, and from the keyboard focus would fall on
+    // the control now in its place: the next job's star, which a second
+    // Space would unsave without asking. Focus goes to the card that took
+    // the row's place instead (the last one if the row was last), where
+    // Space does nothing and Enter only opens the job.
+    function unsave(jobId, index) {
+        App.saved.toggle(jobId);
+        if (App.input.keyboard && App.savedJobs.count > 0)
+            Qt.callLater(root._focusCard, index);
+    }
+    function _focusCard(index) {
+        const card = savedRepeater.itemAt(Math.min(index, savedRepeater.count - 1));
+        if (card && card.visible) card.forceActiveFocus(Qt.TabFocusReason);
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: root._gutter
@@ -89,6 +104,7 @@ Item {
                 spacing: 0
 
                 Repeater {
+                    id: savedRepeater
                     model: App.savedJobs
                     delegate: JobCard {
                         Layout.fillWidth: true
@@ -96,9 +112,7 @@ Item {
                         jobData: App.savedJobs.get(index)
                         onClicked: root.navigate("jobDetail:" + jobData.id)
                         onEmployerClicked: root.navigate("user:" + jobData.employerId)
-                        onSaveToggled: {
-                            App.saved.toggle(jobData.id)
-                        }
+                        onSaveToggled: root.unsave(jobData.id, index)
                         onApplyRequested: {
                             applyDialog.openFor(jobData.id, jobData.title)
                         }
