@@ -29,7 +29,11 @@ public:
     explicit SyncEngine(SupabaseClient* client, QObject* parent = nullptr);
 
     // Local users.id of the signed-in account.
-    void setLocalUserId(int id) { m_me = id; }
+    void setLocalUserId(int id) { m_me = id; m_heardDetails = false; }
+    // Whether this run of the app has read the account's private details
+    // from the server, so the local copy of them is the server's (not just
+    // what this computer had when it last synced).
+    bool heardDetails() const { return m_heardDetails; }
 
     // Push, then pull. Calls made while a sync runs are coalesced into one
     // more run afterwards.
@@ -137,6 +141,7 @@ private:
     bool m_busy = false;
     bool m_again = false;
     bool m_pulledSomething = false;
+    bool m_heardDetails = false;
     QDateTime m_lastSynced;
     QString m_lastError;
 };

@@ -1135,6 +1135,7 @@ void SyncEngine::pullMyDetails(Next next)
                 m_pulledSomething = true;
             }
             setBase(QStringLiteral("private_details"), m_client->userId(), server);
+            m_heardDetails = true;
 
             // A block between this account and someone was lifted (here, on
             // another device, or by the other person): what it hid comes

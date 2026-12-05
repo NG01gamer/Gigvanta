@@ -111,6 +111,9 @@ AppContext::AppContext(QObject* parent)
         switchDatabase(file, online);
     }, this);
     QObject::connect(m_online->engine(), &SyncEngine::changed, this, [this] { loadHiddenCategories(); });
+    // A sync that changed nothing here still tells whether the account has a
+    // list yet (see loadHiddenCategories).
+    QObject::connect(m_online->engine(), &SyncEngine::synced, this, [this] { loadHiddenCategories(); });
     QObject::connect(m_online->engine(), &SyncEngine::changed, this, &AppContext::refreshAll);
     QObject::connect(m_online->engine(), &SyncEngine::messageRefused, m_messaging, &MessagingService::keepUnsent);
     auto push = [this] { m_online->scheduleSync(); };
@@ -180,7 +183,12 @@ void AppContext::loadHiddenCategories()
     if (!q.exec() || !q.next()) return;
     if (q.value(0).isNull()) {
         // Never chosen for the account yet: this computer's list (from before
-        // lists were kept with the account) becomes the account's.
+        // lists were kept with the account) becomes the account's. Only once
+        // this run has heard from the server: a copy opened offline may be
+        // out of date (another device may have chosen a list since), and
+        // until its first sync it has no record of the server's profile, so
+        // the change would send the whole profile over the other device's.
+        if (!m_online || !m_online->engine()->heardDetails()) return;
         if (!m_settings->prohibitedCategories().isEmpty()) storeHiddenCategories();
         return;
     }

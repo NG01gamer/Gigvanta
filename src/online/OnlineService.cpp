@@ -303,6 +303,7 @@ void OnlineService::signOut()
     m_debounce.stop();
     const bool wasActive = m_active;
     m_active = false;
+    m_engine->setLocalUserId(0);   // nothing heard from the server for whoever is next
     if (m_client->signedIn()) m_client->signOut();
     QSettings s;
     s.remove("online/refreshToken");

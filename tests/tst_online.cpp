@@ -833,6 +833,71 @@ private slots:
         QCOMPARE(app->settings()->prohibitedCategories(), QStringList({ "Gardening", "Pet sitting" }));
     }
 
+    // A computer upgraded to account-wide hidden lists that started offline
+    // took its own list into the account before it had heard from the
+    // server. That made the profile look edited here, and with no record yet
+    // of the server's values the first sync sent the whole profile, undoing
+    // the other device's bio and replacing the account's list.
+    void upgradedCopyStartedOfflineKeepsOtherDeviceEdits()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the account's other device");
+        QVERIFY(!wandaEmail.isEmpty());
+        app->online()->signOut();
+        Relay relay;
+        relay.target = QUrl(qEnvironmentVariable("MW_SUPABASE_URL"));
+        QVERIFY(relay.listen(QHostAddress::LocalHost));
+        const quint16 port = relay.serverPort();
+        const QByteArray realUrl = qgetenv("MW_SUPABASE_URL");
+        qputenv("MW_SUPABASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(port).toUtf8());
+        auto make = [this] {
+            return new OnlineService(app->session(), [this](const QString& file, bool online) {
+                app->switchDatabase(file, online);
+            });
+        };
+        std::unique_ptr<OnlineService> first(make());
+        first->signIn(wandaEmail, password);
+        QVERIFY(waitUntil([&] { return !first->working() && first->active(); }));
+        const QString me = myRemoteId();
+        const int meLocal = app->session()->currentUserId();
+        first.reset();
+        app->session()->clear();
+        // This computer's own list, from before lists went with the account.
+        QSettings().setValue("safety/prohibited/" + QString::fromLatin1(wandaEmail.toLower().toUtf8().toHex()),
+                             QStringList({ "Gardening", "Pet sitting" }));
+
+        // The copy as the upgrade left it ...
+        Database::exec("UPDATE sync_guard SET active = 1");
+        Database::exec(QStringLiteral("UPDATE profiles SET hidden_categories = NULL, dirty = 0 WHERE user_id = %1").arg(meLocal));
+        Database::exec(QStringLiteral("UPDATE users SET dirty = 0 WHERE id = %1").arg(meLocal));
+        Database::exec("DELETE FROM sync_base");
+        Database::exec("INSERT OR REPLACE INTO meta(key, value) VALUES('sync_seed_base', '1')");
+        Database::exec("UPDATE sync_guard SET active = 0");
+        // ... while the other device changed the bio and the hidden list.
+        server("PATCH", "profiles", "id=eq." + me, { { "bio", "Bio from the other device" } });
+        server("PATCH", "private_details", "user_id=eq." + me,
+               { { "hidden_categories", QJsonArray({ "Tutoring" }) } });
+
+        // Next start: the network is down, then comes back.
+        relay.stop();
+        std::unique_ptr<OnlineService> offline(make());
+        qputenv("MW_SUPABASE_URL", realUrl);
+        offline->resumeOnStartup();
+        QVERIFY(waitUntil([&] { return !offline->working(); }));
+        QVERIFY(offline->active());
+        QVERIFY(app->session()->loggedIn());
+        QVERIFY(relay.listen(QHostAddress::LocalHost, port));
+        QSignalSpy synced(offline->engine(), &SyncEngine::synced);
+        offline->syncNow();
+        QVERIFY(synced.wait(20000));
+
+        QCOMPARE(server("GET", "profiles", "id=eq." + me).first().toObject().value("bio").toString(),
+                 QStringLiteral("Bio from the other device"));
+        QCOMPARE(server("GET", "private_details", "user_id=eq." + me).first().toObject().value("hidden_categories").toArray(),
+                 QJsonArray({ "Tutoring" }));
+        offline->signOut();
+        relay.stop();
+    }
+
     // After unblocking someone their posts never came back: the pull only
     // asks for rows changed since last time, and theirs hadn't changed.
     void unblockingBringsTheirPostsBack()
