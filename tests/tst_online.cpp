@@ -1837,6 +1837,37 @@ private slots:
         relay.stop();
     }
 
+    // When the session ended elsewhere (password changed, signed out
+    // everywhere), the app dropped to the Sign in page without a word.
+    void sessionEndedElsewhereSaysSo()
+    {
+        app->online()->signOut();
+        Relay relay;
+        // Tokens that need refreshing almost at once.
+        relay.rewriteReplies = { { "\"expires_in\":3600", "\"expires_in\":  61" } };
+        auto svc = serviceThrough(relay);
+        QVERIFY(svc);
+        svc->signIn(workerEmail, password);
+        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+        QVERIFY(app->posts()->createPost("Written before the session ended " + runTag) > 0);
+
+        // Another device signs out of every session.
+        const QJsonObject other = auth("token?grant_type=password", { { "email", workerEmail }, { "password", password } });
+        int status = 0;
+        auth("logout?scope=global", {}, other.value("access_token").toString().toUtf8(), &status);
+        QCOMPARE(status, 204);
+
+        QSignalSpy rejected(svc.get(), &OnlineService::rejected);
+        QTest::qWait(1200);
+        svc->syncNow();
+        QVERIFY(waitUntil([&] { return !svc->active(); }));
+        QCOMPARE(rejected.count(), 1);
+        const QString message = rejected.first().at(0).toString();
+        QVERIFY2(message.contains("session ended"), qPrintable(message));
+        QVERIFY2(message.contains("not synced"), qPrintable(message));
+        relay.stop();
+    }
 };
 
 QTEST_MAIN(TestOnline)

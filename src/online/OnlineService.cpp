@@ -73,7 +73,15 @@ OnlineService::OnlineService(Session* session, SwitchDatabase switchDatabase, QO
     });
     connect(m_client, &SupabaseClient::sessionChanged, this, [this] {
         // The server revoked the session (e.g. password changed elsewhere).
-        if (m_active && !m_client->signedIn()) signOut();
+        if (m_active && !m_client->signedIn()) {
+            QString why = tr("Your session ended: you signed out everywhere on another device, or your "
+                             "password was changed. Sign in again.");
+            if (m_engine->pendingChanges() > 0)
+                why += QLatin1Char(' ') + tr("Changes not synced yet are kept on this computer and are sent "
+                                             "the next time you sign in to this account here.");
+            signOut();
+            emit rejected(why);
+        }
         else if (m_client->signedIn()) {
             QSettings s;
             s.setValue("online/refreshToken", m_client->refreshToken());
