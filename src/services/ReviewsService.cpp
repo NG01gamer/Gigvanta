@@ -124,9 +124,12 @@ double ReviewsService::averageRating(int targetUserId) const
 {
     if (targetUserId <= 0) return 0.0;
 
-    QSqlQuery q = Database::prepared(QStringLiteral(
-        "SELECT AVG(rating) AS avg_rating FROM reviews WHERE target_id=:target_id"));
+    // Over the reviews the viewer is shown (reviewers blocked either way are
+    // left out), like the profile and the job lists.
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT ")
+                                     + SafetyService::visibleRatingExpr(QStringLiteral(":target_id")));
     q.bindValue(QStringLiteral(":target_id"), targetUserId);
+    q.bindValue(QStringLiteral(":me"), m_session ? m_session->currentUserId() : 0);
 
     if (!q.exec()) {
         qWarning("ReviewsService::averageRating: SQL error: %s",
@@ -134,9 +137,7 @@ double ReviewsService::averageRating(int targetUserId) const
         return 0.0;
     }
     if (!q.next()) return 0.0;
-    const QVariant v = q.value(0);
-    if (v.isNull()) return 0.0;
-    return v.toDouble();
+    return q.value(0).toDouble();
 }
 
 } // namespace mw

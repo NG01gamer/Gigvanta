@@ -32,6 +32,8 @@ public:
     // kMaxCommentLength characters; emits reviewFailed(reason) otherwise.
     Q_INVOKABLE void   addReview(int targetUserId, int jobId, int rating,
                                  const QString& comment);
+    // Average over the reviews the signed-in user is shown: reviewers blocked
+    // either way are left out (0 when none are left).
     Q_INVOKABLE double averageRating(int targetUserId) const;
 
 signals:

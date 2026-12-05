@@ -2100,6 +2100,8 @@ private slots:
 
         QCOMPARE(app->jobs()->jobById(jobId).value("employerRating").toDouble(), expected);
         QCOMPARE(app->jobs()->employerRating(employer1), expected);
+        // Job detail's Employer reputation reads it from the reviews service.
+        QCOMPARE(app->reviews()->averageRating(employer1), expected);
         auto ratingIn = [&](auto* model) {
             model->refresh();
             for (int i = 0; i < model->rowCount(); ++i)
@@ -2119,6 +2121,7 @@ private slots:
         loginAs("employer1");
         const double ownUnfiltered = app->profiles()->publicProfile(employer1).value("rating").toDouble();
         QCOMPARE(ratingIn(app->myPostedJobs()), ownUnfiltered);
+        QCOMPARE(app->reviews()->averageRating(employer1), ownUnfiltered);
 
         loginAs("worker2");
         QVERIFY(app->safety()->unblock(worker1));
