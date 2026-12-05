@@ -112,6 +112,27 @@ ApplicationWindow {
         if (page === "find" && pendingSearch !== "") props.initialSearch = pendingSearch;
         pendingSearch = "";
 
+        // Opened from the page itself (a job card, a link, Back) with the
+        // keyboard, the control that had focus goes away with the old page.
+        // Focus then moves to the start of the new page (see pageFocus), so
+        // the next Tab doesn't start over at the sidebar.
+        const backPlace = root._goingBack && root._backPlace && root._backPlace.target === target
+                          ? root._backPlace : null;
+        root._goingBack = false;
+        const oldPage = contentStack.currentItem;
+        const focused = root.activeFocusItem;
+        const fromPage = App.input.keyboard && !!oldPage
+                         && (!focused || !focused.activeFocusOnTab || _inside(focused, oldPage));
+        if (fromPage && focused && focused.activeFocusOnTab && _inside(focused, oldPage)) {
+            // Where the opener was, so Back can return focus to it.
+            const place = _placeOf(focused, oldPage);
+            const controls = _pageControls(oldPage);
+            root._backPlace = { target: currentTarget, x: place.x, y: place.y, w: place.w, h: place.h,
+                                index: controls.indexOf(focused), count: controls.length,
+                                flickIndex: place.flick ? _flickables(oldPage).indexOf(place.flick) : -1,
+                                contentY: place.flick ? place.flick.contentY : 0 };
+        }
+
         if (target !== currentTarget) previousTarget = currentTarget;
         currentTarget = String(target);
         contentStack.currentPage = page;
@@ -120,8 +141,124 @@ ApplicationWindow {
         var item = contentStack.replace(null, src, props);
         if (!item) return;
         if (item.navigate) item.navigate.connect(root.navigate);
-        if (item.back) item.back.connect(function() { root.navigate(root.previousTarget); });
+        if (item.back) item.back.connect(root.goBack);
         if (page === "messages" && arg > 0) App.messaging.markRead(arg);
+        if (fromPage) {
+            pageFocus.page = item;
+            pageFocus.back = backPlace;
+            pageFocus.restart();
+        }
+    }
+
+    function goBack() {
+        root._goingBack = true;
+        navigate(root.previousTarget);
+    }
+
+    // ---------- Keyboard focus on the page ----------
+    property bool _goingBack: false
+    property var _backPlace: null
+
+    function _inside(item, ancestor) {
+        for (let p = item; p; p = p.parent)
+            if (p === ancestor) return true;
+        return false;
+    }
+    function _isFlickable(p) {
+        return p.contentY !== undefined && p.contentItem !== undefined && p.flickableDirection !== undefined;
+    }
+    function _flickables(page) {
+        const out = [];
+        const visit = function(item) {
+            if (_isFlickable(item)) out.push(item);
+            const kids = item.children;
+            for (let i = 0; i < kids.length; ++i) visit(kids[i]);
+        };
+        visit(page);
+        return out;
+    }
+    // Where a control sits: in the content of the Flickable that scrolls it,
+    // so scrolling doesn't change it, else in page coordinates.
+    function _placeOf(item, page) {
+        let flick = null;
+        for (let p = item.parent; p && p !== page; p = p.parent)
+            if (_isFlickable(p)) { flick = p; break; }
+        const r = item.mapToItem(flick ? flick.contentItem : page, 0, 0, item.width, item.height);
+        return { flick: flick, x: r.x, y: r.y, w: r.width, h: r.height };
+    }
+    // The controls Tab reaches on the page, in Tab order.
+    function _pageControls(page) {
+        const out = [];
+        let item = page.nextItemInFocusChain(true);
+        for (let n = 0; item && n < 5000 && _inside(item, page) && out.indexOf(item) < 0; ++n) {
+            if (item.visible && item.enabled) out.push(item);
+            item = item.nextItemInFocusChain(true);
+        }
+        return out;
+    }
+    // The control nearest to where another one was (place, from _placeOf):
+    // one on the same row, nearest across; else the first one below it;
+    // else the last one on the page.
+    function _nearestControl(page, place) {
+        const ref = place.flick ? place.flick.contentItem : page;
+        const centre = place.x + place.w / 2;
+        let row = null, rowDist = 0, below = null, belowRect = null, last = null;
+        const controls = _pageControls(page);
+        for (let i = 0; i < controls.length; ++i) {
+            const c = controls[i];
+            const r = c.mapToItem(ref, 0, 0, c.width, c.height);
+            last = c;
+            if (r.y < place.y + place.h && r.y + r.height > place.y) {
+                const d = Math.abs(r.x + r.width / 2 - centre);
+                if (!row || d < rowDist) { row = c; rowDist = d; }
+            } else if (r.y >= place.y && (!below || r.y < belowRect.y - 0.5
+                                          || (Math.abs(r.y - belowRect.y) <= 0.5 && r.x < belowRect.x))) {
+                below = c;
+                belowRect = r;
+            }
+        }
+        return row || below || last;
+    }
+
+    // Focus for a page opened from the previous page's content: its first
+    // control, or after Back the control that opened the page left, scrolled
+    // back to where it was. Once the new page has laid out its rows; a page
+    // that focuses a control itself (the message box) keeps it.
+    Timer {
+        id: pageFocus
+        objectName: "pageFocus"
+        property Item page: null
+        property var back: null
+        interval: 50
+        onTriggered: {
+            const page = pageFocus.page, back = pageFocus.back;
+            pageFocus.page = null;
+            pageFocus.back = null;
+            if (!page || page !== contentStack.currentItem || !App.input.keyboard) return;
+            const f = root.activeFocusItem;
+            if (f && f.activeFocusOnTab && f.visible
+                && (root._inside(f, page) || !root._inside(f, contentStack))) return;
+            let target = null;
+            if (back) {
+                const flick = back.flickIndex >= 0 ? root._flickables(page)[back.flickIndex] : null;
+                if (flick) {
+                    const maxY = Math.max(0, flick.contentHeight - flick.height);
+                    flick.contentY = Math.max(0, Math.min(maxY, back.contentY));
+                }
+                // The same page rebuilt has the same controls in the same
+                // order; its rows may not have their final heights yet.
+                const controls = root._pageControls(page);
+                if (back.index >= 0 && controls.length === back.count)
+                    target = controls[back.index];
+                else
+                    target = root._nearestControl(page, { flick: flick || null, x: back.x, y: back.y, w: back.w, h: back.h });
+            } else {
+                const controls = root._pageControls(page);
+                target = controls.length ? controls[0] : null;
+            }
+            if (target) target.forceActiveFocus(Qt.TabFocusReason);
+            else page.forceActiveFocus(Qt.TabFocusReason);
+        }
     }
 
     Component.onCompleted: {
@@ -288,6 +425,7 @@ ApplicationWindow {
 
             StackView {
                 id: contentStack
+                objectName: "contentStack"
                 property string currentPage: "home"
                 Layout.fillWidth: true
                 Layout.fillHeight: true

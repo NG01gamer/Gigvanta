@@ -127,6 +127,20 @@ void smokeKey(QObject* root, int key, QQuickItem* target = nullptr)
     QCoreApplication::sendEvent(receiver, &release);
 }
 
+// The control with keyboard focus when it is on the current page and can
+// take Tab focus; null when focus dropped to nowhere or left the page.
+QQuickItem* smokeFocusedInPage(QObject* root)
+{
+    auto* window = qobject_cast<QQuickWindow*>(root);
+    QQuickItem* focused = window ? window->activeFocusItem() : nullptr;
+    auto* stack = qobject_cast<QQuickItem*>(smokeFind(root, "contentStack"));
+    auto* page = stack ? stack->property("currentItem").value<QQuickItem*>() : nullptr;
+    if (!focused || !page || focused == page || !page->isAncestorOf(focused)
+        || !focused->activeFocusOnTab() || !focused->isVisible() || !focused->isEnabled())
+        return nullptr;
+    return focused;
+}
+
 // Regression: focus rings hugged bare-text buttons and links, and ran over
 // the like count next to a post's heart. A ring must not reach into a text
 // beside its control in the same row.
@@ -1038,6 +1052,40 @@ void runSmokeTest(QObject* root)
                                                 Q_ARG(QVariant, QStringLiteral("review")), Q_ARG(QVariant, 1))
             || target.toString() != QLatin1String("profile"))
             smokeFail("Notifications: a review notification doesn't open the profile");
+    });
+
+    // Regression: opening a job from Find work with the keyboard left no
+    // control focused, so the next Tab started over at the sidebar; Back did
+    // the same. Focus goes to the start of the new page, and Back returns it
+    // to the job's card.
+    auto openedJob = std::make_shared<int>(0);
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("find"))); });
+    steps->push_back([root, openedJob] {
+        const auto cards = smokeItems(root, "jobCard");
+        QQuickItem* card = nullptr;   // the last one, below the fold
+        for (QObject* c : cards)
+            if (c->property("_jobId").toInt() > 0) card = qobject_cast<QQuickItem*>(c);
+        if (!card) { smokeFail("Find work: no job card to open"); return; }
+        *openedJob = card->property("_jobId").toInt();
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        card->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, card);
+    });
+    steps->push_back([root] {
+        if (!root->property("currentTarget").toString().startsWith(QLatin1String("jobDetail")))
+            { smokeFail("Find work: Return on a job card didn't open the job"); return; }
+        QQuickItem* focused = smokeFocusedInPage(root);
+        if (!focused) { smokeFail("Job detail: opened from the keyboard, no control on the page has focus"); return; }
+        smokeKey(root, Qt::Key_Return, focused);   // the page starts with Back
+    });
+    steps->push_back([root, openedJob] {
+        if (root->property("currentTarget").toString() != QLatin1String("find"))
+            { smokeFail("Job detail: Return on the first control didn't go Back"); return; }
+        QQuickItem* focused = smokeFocusedInPage(root);
+        if (!focused) smokeFail("Find work: after Back from the keyboard, no control on the page has focus");
+        else if (focused->objectName() != QLatin1String("jobCard") || focused->property("_jobId").toInt() != *openedJob)
+            smokeFail("Find work: after Back, focus isn't on the job's card");
+        mw::AppContext::instance()->input()->setKeyboard(false);
     });
 
     steps->push_back([auth] { auth->logout(); });
