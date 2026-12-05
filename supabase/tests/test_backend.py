@@ -1521,7 +1521,8 @@ def test_declining_an_accepted_worker_says_their_place_was_cancelled():
 
 EMPLOYER_RULE_FUNCTIONS = ["private.worker_max_age(uuid)", "private.format_pay(text, numeric)",
                            "private.jobs_pay_guard()", "private.jobs_after_update()",
-                           "private.applications_age_guard()", "private.applications_after()"]
+                           "private.applications_age_guard()", "private.applications_after()",
+                           "private.lock_job_applications(uuid)"]
 
 
 @pytest.mark.parametrize("role", ["anon", "authenticated"])
@@ -1559,3 +1560,167 @@ def test_clients_cannot_write_the_notifications_or_skip_the_rules():
     # A worker can't make themselves older to dodge the limit.
     r = patch("private_details", {"birth_year": YEAR - 40}, young, params={"user_id": f"eq.{young.id}"})
     assert r.status_code >= 400
+
+
+# ----------------------------------------------------------------------------
+# An employer's job edit and an application step at the same moment
+# (two devices, or two tabs). The pay lock and the age limit are decided on
+# what is really there once the other has finished, not on what was there
+# when the edit started.
+# ----------------------------------------------------------------------------
+
+class _Tx:
+    """One open transaction as a signed-in user, in its own database session
+    (as PostgREST runs a request), so two can overlap."""
+
+    def __init__(self, user):
+        import json, queue, threading
+        self._out = queue.Queue()
+        self._p = subprocess.Popen(
+            ["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db", "psql", "-X", "-qtA",
+             "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        threading.Thread(target=self._read, daemon=True).start()
+        claims = json.dumps({"sub": user.id, "role": "authenticated"})
+        self.pid = self._ask("select 'pid ' || pg_backend_pid();").split()[1]
+        self._send(f"begin; set local role authenticated; "
+                   f"select set_config('request.jwt.claims', '{claims}', true) is null;")
+        self.lines = []
+
+    def _read(self):
+        for line in self._p.stdout:
+            self._out.put(line.rstrip("\n"))
+
+    def _send(self, sql):
+        self._p.stdin.write(sql + "\n")
+        self._p.stdin.flush()
+
+    def _ask(self, sql, timeout=10):
+        self._send(sql)
+        return self._out.get(timeout=timeout)
+
+    def run(self, sql):
+        """Sends one statement and returns without waiting for it."""
+        self._send(sql)
+        self._send("select 'done';")
+
+    def finished(self):
+        while not self._out.empty():
+            self.lines.append(self._out.get())
+        return "done" in self.lines
+
+    def waiting(self):
+        return _db_scalar(f"select count(*) from pg_locks where pid = {self.pid} and not granted") != "0"
+
+    def wait_until_blocked_or_finished(self, timeout=10):
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.finished() or self.waiting():
+                return
+            time.sleep(0.05)
+        raise AssertionError("statement neither finished nor waited")
+
+    def commit(self, timeout=15):
+        """Commits (a failed transaction rolls back) and returns what the session printed."""
+        self._send("commit;")
+        self._p.stdin.close()
+        self._p.wait(timeout=timeout)
+        while not self._out.empty():
+            self.lines.append(self._out.get())
+        time.sleep(0.05)
+        while not self._out.empty():
+            self.lines.append(self._out.get())
+        return "\n".join(self.lines)
+
+
+def _overlap(first_user, first_sql, second_user, second_sql):
+    """`first_sql` runs and stays uncommitted while `second_sql` starts; then
+    the first commits, then the second. Returns what each printed."""
+    first = _Tx(first_user)
+    first.run(first_sql)
+    end = time.time() + 10
+    while not first.finished():
+        assert time.time() < end, first.lines
+        time.sleep(0.05)
+    second = _Tx(second_user)
+    second.run(second_sql)
+    second.wait_until_blocked_or_finished()
+    return first.commit(), second.commit()
+
+
+def _job_row(e, job):
+    got = ok(get("jobs", e, params={"id": f"eq.{job['id']}"}))[0]
+    return got["min_age"], got["payment_type"], float(got["payment"])
+
+
+def _app_status(e, app):
+    return ok(get("applications", e, params={"id": f"eq.{app['id']}"}))[0]["status"]
+
+
+def test_accepting_while_the_pay_is_cut_keeps_the_pay():
+    e, w = employer(), worker(20)
+    job = new_job(e, title="Soubeh", payment=200)
+    a = ok(apply(w, job), 201)[0]
+    out_accept, out_cut = _overlap(
+        e, f"update public.applications set status = 'accepted' where id = '{a['id']}';",
+        e, f"update public.jobs set payment = 50 where id = '{job['id']}';")
+    assert "ERROR" not in out_accept, out_accept
+    assert "pay can't go down" in out_cut, out_cut
+    assert _app_status(e, a) == "accepted"
+    assert _job_row(e, job) == (15, "hourly", 200)
+    assert all(n[1] != "Pay changed" for n in _job_notes(w, job["id"]))
+
+
+def test_starting_work_while_the_age_is_raised_and_pay_cut_keeps_the_pay():
+    # The raised age would cancel an accepted young worker's place and free
+    # the pay; work that has started is left to finish and keeps it.
+    e, young = employer(), worker(16)
+    job = new_job(e, title="Soubeh 2", payment=200)
+    a = ok(apply(young, job), 201)[0]
+    ok(set_status(e, a["id"], "accepted"))
+    out_start, out_cut = _overlap(
+        e, f"update public.applications set status = 'in_progress' where id = '{a['id']}';",
+        e, f"update public.jobs set min_age = 18, payment = 50 where id = '{job['id']}';")
+    assert "ERROR" not in out_start, out_start
+    assert "pay can't go down" in out_cut, out_cut
+    assert _app_status(e, a) == "in_progress"
+    assert _job_row(e, job) == (15, "hourly", 200)
+    assert [n[1] for n in _job_notes(young, job["id"])] == ["Application accepted", "Job started"]
+
+
+def test_accepting_a_young_worker_while_the_age_is_raised_cancels_the_place():
+    e, young = employer(), worker(16)
+    job = new_job(e, title="Soubeh 3")
+    a = ok(apply(young, job), 201)[0]
+    out_accept, out_age = _overlap(
+        e, f"update public.applications set status = 'accepted' where id = '{a['id']}';",
+        e, f"update public.jobs set min_age = 18 where id = '{job['id']}';")
+    assert "ERROR" not in out_accept and "ERROR" not in out_age, (out_accept, out_age)
+    assert _app_status(e, a) == "rejected"
+    assert _job_row(e, job)[0] == 18
+    assert [n[1] for n in _job_notes(young, job["id"])] == ["Application accepted", "Place cancelled"]
+
+
+def test_accepting_a_young_worker_after_the_age_is_raised_is_refused():
+    e, young = employer(), worker(16)
+    job = new_job(e, title="Soubeh 4")
+    a = ok(apply(young, job), 201)[0]
+    out_age, out_accept = _overlap(
+        e, f"update public.jobs set min_age = 18 where id = '{job['id']}';",
+        e, f"update public.applications set status = 'accepted' where id = '{a['id']}';")
+    assert "ERROR" not in out_age, out_age
+    assert "ERROR" in out_accept, out_accept
+    assert _app_status(e, a) == "rejected"
+    assert [n[1] for n in _job_notes(young, job["id"])] == ["Application closed"]
+
+
+def test_cutting_the_pay_before_an_accept_lets_the_accept_follow():
+    e, w = employer(), worker(20)
+    job = new_job(e, title="Soubeh 5", payment=200)
+    a = ok(apply(w, job), 201)[0]
+    out_cut, out_accept = _overlap(
+        e, f"update public.jobs set payment = 50 where id = '{job['id']}';",
+        e, f"update public.applications set status = 'accepted' where id = '{a['id']}';")
+    assert "ERROR" not in out_cut and "ERROR" not in out_accept, (out_cut, out_accept)
+    assert _app_status(e, a) == "accepted"
+    assert _job_row(e, job) == (15, "hourly", 50)
