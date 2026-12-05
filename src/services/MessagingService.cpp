@@ -1,6 +1,7 @@
 #include "services/MessagingService.h"
 
 #include "core/AppContext.h"
+#include "utils/Formatting.h"
 #include "core/Session.h"
 #include "database/Database.h"
 #include "services/SafetyService.h"
@@ -160,11 +161,10 @@ bool MessagingService::sendMessage(int conversationId, const QString& body)
     // Notify the other participant.
     if (auto* ctx = AppContext::instance()) {
         if (auto* notif = ctx->notifications()) {
-            QString preview = trimmed;
+            // Cut between whole characters: half an emoji next to the "…"
+            // was stored as a different emoji.
             constexpr int kMaxPreview = 120;
-            if (preview.size() > kMaxPreview) {
-                preview = preview.left(kMaxPreview - 1) + QChar(0x2026); // …
-            }
+            const QString preview = fmt::elide(trimmed, kMaxPreview);
             const QString myName = SafetyService::displayNameFor(me);
             notif->push(otherUserId,
                         QStringLiteral("message"),

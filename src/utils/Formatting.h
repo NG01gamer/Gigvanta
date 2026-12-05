@@ -28,6 +28,11 @@ QString initials(const QString& fullName, int max = 2);
 // "👍🏽" stays whole. Empty for empty text.
 QString firstCharacter(const QString& text);
 
+// `text` cut to at most `maxLength` UTF-16 units, ending in "…" when it was
+// shortened. Cuts only between whole characters, so an emoji or an accented
+// letter is never split (a split emoji was stored as a different one).
+QString elide(const QString& text, int maxLength);
+
 // `text` folded for searching: case folded and accents removed, so "Café",
 // "CAFE" and "cafe" (or "Letná" and "letna") compare equal. Compare folded
 // text with folded text.

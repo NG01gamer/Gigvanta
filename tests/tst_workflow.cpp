@@ -2258,6 +2258,46 @@ private slots:
         QVERIFY(SafetyService::maskedName(QString::fromUtf8("Eva 😀Nováková")).isValidUtf16());
     }
 
+    // A notification preview cut inside an emoji turned the emoji and the
+    // "…" into a different emoji (a bird) once stored.
+    void notificationPreviewsCutWholeCharacters()
+    {
+        const int employer1 = userId("employer1@demo.cz");
+        const int worker1 = userId("worker1@demo.cz");
+        auto lastBody = [](int user, const QString& kind) {
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "SELECT body FROM notifications WHERE user_id=:u AND kind=:k ORDER BY id DESC LIMIT 1"));
+            q.bindValue(QStringLiteral(":u"), user);
+            q.bindValue(QStringLiteral(":k"), kind);
+            return q.exec() && q.next() ? q.value(0).toString() : QString();
+        };
+        loginAs("worker1");
+        const int conv = app->messaging()->openConversation(employer1);
+        QVERIFY(conv > 0);
+        const QString text = QString(118, QLatin1Char('a')) + QString::fromUtf8("😀 end");
+        QVERIFY(app->messaging()->sendMessage(conv, text));
+        const QString body = lastBody(employer1, QStringLiteral("message"));
+        QVERIFY(body.isValidUtf16());
+        QVERIFY(body.size() <= 120);
+        QVERIFY(body.endsWith(QChar(0x2026)));
+        QVERIFY(body.startsWith(QString(118, QLatin1Char('a'))));
+        QVERIFY(!body.contains(QString::fromUtf8("🐦")));
+        // A short message is kept as it is.
+        QVERIFY(app->messaging()->sendMessage(conv, QString::fromUtf8("Hi 😀")));
+        QCOMPARE(lastBody(employer1, QStringLiteral("message")), QString::fromUtf8("Hi 😀"));
+
+        // Comments on a post: the same cut, with the same "…".
+        const int post = app->posts()->createPost(QStringLiteral("A post to comment on"));
+        QVERIFY(post > 0);
+        loginAs("worker2");
+        const QString comment = QString(79, QLatin1Char('b')) + QString::fromUtf8("👍 nice");
+        QVERIFY(app->posts()->addComment(post, comment) > 0);
+        const QString cbody = lastBody(worker1, QStringLiteral("comment"));
+        QVERIFY(cbody.isValidUtf16());
+        QVERIFY(cbody.endsWith(QChar(0x2026)));
+        QVERIFY(cbody.contains(QString(79, QLatin1Char('b'))));
+    }
+
     void switchingAccountLeavesTheOpenConversationUnread()
     {
         const int worker1 = userId("worker1@demo.cz");

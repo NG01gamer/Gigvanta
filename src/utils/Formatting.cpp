@@ -82,6 +82,21 @@ QString initials(const QString& fullName, int max)
     return out.isEmpty() ? firstCharacter(trimmed) : out;
 }
 
+QString elide(const QString& text, int maxLength)
+{
+    if (text.size() <= maxLength) return text;
+    // Room for the "…"; then back off to the last whole character.
+    const qsizetype limit = qMax(0, maxLength - 1);
+    QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, text);
+    finder.setPosition(limit);
+    qsizetype cut = limit;
+    if (!finder.isAtBoundary()) {
+        cut = finder.toPreviousBoundary();
+        if (cut < 0) cut = 0;
+    }
+    return text.left(cut) + QChar(0x2026);
+}
+
 QString foldForSearch(const QString& text)
 {
     // Decompose ("á" → "a" + combining acute), drop the combining marks, then
