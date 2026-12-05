@@ -32,7 +32,9 @@ foreach(tst_file IN LISTS MW_TEST_SOURCES)
         target_include_directories(${tst_name} PRIVATE ${CMAKE_SOURCE_DIR}/launcher)
         # make_update_manifest.py is run by the manifest test.
         target_compile_definitions(${tst_name} PRIVATE MW_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-        target_link_libraries(${tst_name} PRIVATE Qt6::Gui)
+        # It also loads the launcher's splash (launcher/Launcher.qml).
+        find_package(Qt6 REQUIRED COMPONENTS Quick)
+        target_link_libraries(${tst_name} PRIVATE Qt6::Gui Qt6::Quick)
     elseif(tst_name STREQUAL "tst_legacy_data")
         target_sources(${tst_name} PRIVATE ${CMAKE_SOURCE_DIR}/src/core/LegacyData.cpp)
     elseif(tst_name STREQUAL "tst_workflow" OR tst_name STREQUAL "tst_online" OR tst_name STREQUAL "tst_links")

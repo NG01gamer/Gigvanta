@@ -152,21 +152,30 @@ Window {
 
             Item {
                 width: parent.width
-                height: 20
+                height: Math.max(20, detailText.height)
+                // Wraps: an update or failure message must be read in full.
                 Text {
+                    id: detailText
+                    objectName: "detailText"
                     anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.top: parent.top
+                    anchors.topMargin: lineCount > 1 ? 0 : (20 - height) / 2
                     text: updater.detail || ("Version " + updater.currentVersion)
                     color: win.cFaint
                     font.family: win.body
                     font.pixelSize: 12
+                    lineHeight: 1.15
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 4
                     elide: Text.ElideRight
-                    width: parent.width - (skipLink.visible ? skipLink.width + 12 : 0)
+                    width: parent.width - (skipButton.visible ? skipButton.width + 12 : 0)
                 }
                 Text {
-                    id: skipLink
+                    id: skipButton
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.top: parent.top
+                    height: 20
+                    verticalAlignment: Text.AlignVCenter
                     visible: updater.canSkip
                     text: "Skip for now"
                     color: win.cAccent

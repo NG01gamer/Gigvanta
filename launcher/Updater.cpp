@@ -28,6 +28,9 @@ constexpr int kManifestTimeoutMs = 6000;
 constexpr int kDownloadStallTimeoutMs = 30000;
 constexpr int kExtractTimeoutMs = 120000;
 constexpr qint64 kMaxDownloadBytes = 500ll * 1024 * 1024;
+// How long a message (an update is out, or one failed) shows on the splash
+// before the app starts and its window covers it.
+constexpr int kMessageMs = 4000;
 
 QString g_appDir;   // see Updater::setAppDir
 
@@ -526,6 +529,18 @@ void Updater::launchApp(const QString& reason)
         QTimer::singleShot(0, this, [this] { emit finished(0); });
         return;
     }
+    if (reason.isEmpty()) {
+        startApp();
+        return;
+    }
+    // This message is the only place the person hears that an update is out
+    // or failed: show it on its own first, as the app's window would cover
+    // the splash at once. Links that arrive meanwhile go along.
+    QTimer::singleShot(kMessageMs, this, &Updater::startApp);
+}
+
+void Updater::startApp()
+{
     if (!QProcess::startDetached(appExecutable(), m_options.links)) {
         setState(tr("Gigvanta couldn't be started"),
                  tr("Reinstall Gigvanta from the download page."), -1, false);
@@ -533,6 +548,5 @@ void Updater::launchApp(const QString& reason)
         return;
     }
     m_launched = true;
-    // Give a message time to be read; otherwise close quickly.
-    QTimer::singleShot(reason.isEmpty() ? 400 : 3000, this, [this] { emit finished(0); });
+    QTimer::singleShot(400, this, [this] { emit finished(0); });
 }

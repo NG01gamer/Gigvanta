@@ -128,7 +128,9 @@ private:
     void download(const QUrl& url, const QString& sha256, qint64 size, const QString& version);
     void onDownloadFinished();
     void install();
+    // Starts the app; with a reason, shows it for a few seconds first.
     void launchApp(const QString& reason = {});
+    void startApp();
     bool appIsRunning() const;
     static QString updatesDir();
     static QString legacyUpdatesDir();
