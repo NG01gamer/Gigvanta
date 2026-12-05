@@ -2123,6 +2123,30 @@ private slots:
         QVERIFY(Database::exec(QStringLiteral("DELETE FROM reviews WHERE job_id=%1").arg(jobId))
                     .lastError().type() == QSqlError::NoError);
     }
+
+    // The Posts count on a profile counted posts the viewer reported (hidden
+    // from them in the list), so it said 3 over a list of 2.
+    void profilePostCountMatchesTheVisiblePosts()
+    {
+        const int worker1 = userId("worker1@demo.cz");
+        loginAs("worker1");
+        const int first = app->posts()->createPost("Visible to everyone");
+        const int second = app->posts()->createPost("Going to be reported");
+        QVERIFY(first > 0 && second > 0);
+
+        loginAs("employer2");
+        FeedListModel list;
+        list.setAuthorFilter(worker1);
+        list.refresh();
+        QCOMPARE(app->profiles()->publicProfile(worker1).value("postCount").toInt(), list.rowCount());
+        QVERIFY(app->safety()->report("post", second, "Something else", {}));
+        list.refresh();
+        QCOMPARE(app->profiles()->publicProfile(worker1).value("postCount").toInt(), list.rowCount());
+
+        loginAs("worker1");
+        QVERIFY(app->posts()->deletePost(first));
+        QVERIFY(app->posts()->deletePost(second));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

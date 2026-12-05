@@ -74,8 +74,13 @@ QVariantMap ProfilesService::publicProfile(int userId) const
     out.insert(QStringLiteral("completedJobs"), scalar(
         "SELECT COUNT(*) FROM applications a JOIN jobs j ON j.id = a.job_id "
         "WHERE a.status = 'completed' AND (a.worker_id = :id OR j.employer_id = :id)").toInt());
-    out.insert(QStringLiteral("postCount"),
-               scalar("SELECT COUNT(*) FROM posts WHERE author_id = :id AND deleted = 0").toInt());
+    // Like the profile's Posts list: only the posts the viewer is shown.
+    QSqlQuery posts = Database::prepared(QStringLiteral("SELECT COUNT(*) FROM posts p WHERE p.author_id = :id ")
+                                         + SafetyService::contentVisibilityClause(QStringLiteral("p"),
+                                                                                  QStringLiteral("post")));
+    posts.bindValue(QStringLiteral(":id"), userId);
+    SafetyService::bindContentVisibility(posts, me);
+    out.insert(QStringLiteral("postCount"), (posts.exec() && posts.next()) ? posts.value(0).toInt() : 0);
     return out;
 }
 
