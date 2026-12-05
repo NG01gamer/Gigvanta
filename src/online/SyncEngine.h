@@ -102,7 +102,7 @@ private:
     void adoptExisting(const RowSpec& spec, int localId, const QJsonObject& body, std::function<void()> then);
     bool buildBody(const RowSpec& spec, const QMap<QString, QVariant>& row, bool forInsert, QJsonObject* body);
     QString updateRefusalMessage(const RowSpec& spec, const QMap<QString, QVariant>& row,
-                                 const QJsonObject& current) const;
+                                 const QJsonObject& current, const QString& serverError) const;
     QString goneMessage(const RowSpec& spec, const QMap<QString, QVariant>& row) const;
     QString userName(int localId) const;
 

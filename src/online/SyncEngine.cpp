@@ -803,7 +803,7 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                 const QJsonObject current = now.json.array().first().toObject();
                 // The message is worded before the row is replaced or removed.
                 const QString message = current.isEmpty() ? goneMessage(spec, it.row)
-                                                          : updateRefusalMessage(spec, it.row, current);
+                                                          : updateRefusalMessage(spec, it.row, current, r.error);
                 QSqlDatabase db = Database::db();
                 db.transaction();
                 setGuard(true);
@@ -850,7 +850,7 @@ QString SyncEngine::userName(int localId) const
 // it). Not the messages for a new row (refusalMessage): an employer's
 // decision was told "Your application couldn't be sent".
 QString SyncEngine::updateRefusalMessage(const RowSpec& spec, const QMap<QString, QVariant>& row,
-                                         const QJsonObject& current) const
+                                         const QJsonObject& current, const QString& serverError) const
 {
     const QString table = spec.local;
     if (table == QLatin1String("applications")) {
@@ -858,13 +858,32 @@ QString SyncEngine::updateRefusalMessage(const RowSpec& spec, const QMap<QString
         if (worker == m_me)
             return tr("Your application changed on Gigvanta before your change reached it, so it wasn't saved.");
         const QString name = userName(worker);
+        // Accepting or starting work with someone under the job's age limit
+        // (20261206010000_employer_rules.sql): only the server knows their
+        // age, and it names the limit.
+        static const QRegularExpression underAge(QStringLiteral("minimum age of (\\d+)"));
+        const QRegularExpressionMatch age = underAge.match(serverError);
+        if (age.hasMatch()) {
+            QSqlQuery job = Database::prepared(QStringLiteral("SELECT title FROM jobs WHERE id = :id"));
+            job.bindValue(QStringLiteral(":id"), row.value("job_id").toInt());
+            const QString title = (job.exec() && job.next()) ? job.value(0).toString() : QString();
+            return tr("\"%1\" is only open to people aged %2 or over, and %3 is younger, so your decision wasn't saved.")
+                .arg(title, age.captured(1), name);
+        }
         if (current.value("status").toString() == QLatin1String("withdrawn"))
             return tr("%1 withdrew their application before your decision reached Gigvanta, so it wasn't saved.")
                 .arg(name);
         return tr("%1's application changed before your decision reached Gigvanta, so it wasn't saved.").arg(name);
     }
-    if (table == QLatin1String("jobs"))
+    if (table == QLatin1String("jobs")) {
+        // Lowering the pay, or switching it between hourly and fixed, after
+        // someone was accepted (maybe on another device).
+        if (serverError.contains(QLatin1String("pay can't go down")))
+            return tr("Your changes to \"%1\" weren't saved: you've accepted someone for this job, so its pay "
+                      "can't go down or change between hourly and fixed. You can still raise it.")
+                .arg(current.value("title").toString());
         return tr("Your changes to \"%1\" couldn't be saved.").arg(current.value("title").toString());
+    }
     if (table == QLatin1String("posts")) return tr("Your changes to your post couldn't be saved.");
     if (table == QLatin1String("post_comments")) return tr("Your changes to your comment couldn't be saved.");
     // Read marks on messages and notifications: nothing to tell.
