@@ -154,37 +154,32 @@ void AuthService::registerUser(const QString& fullName, const QString& email,
     emit registerSucceeded(newId);
 }
 
-void AuthService::login(const QString& email, const QString& password)
+bool AuthService::checkPassword(const QString& email, const QString& password, int* id, QString* fullName,
+                                QString* role) const
 {
-    const QString trimmedEmail = email.trimmed().toLower();
-
-    if (!isPlausibleEmail(trimmedEmail) || password.isEmpty()) {
-        emit loginFailed(QStringLiteral("Invalid email or password"));
-        return;
-    }
-
-    QSqlDatabase db = Database::db();
-    QSqlQuery q(db);
+    QSqlQuery q(Database::db());
     q.prepare(QStringLiteral(
         "SELECT id, full_name, password_hash, role FROM users WHERE email = ? LIMIT 1"));
-    q.bindValue(0, trimmedEmail);
+    q.bindValue(0, email);
     if (!q.exec()) {
         qWarning("AuthService: login query failed: %s",
                  qUtf8Printable(q.lastError().text()));
-        emit loginFailed(QStringLiteral("Invalid email or password"));
-        return;
+        return false;
     }
-    if (!q.next()) {
-        emit loginFailed(QStringLiteral("Invalid email or password"));
-        return;
-    }
+    if (!q.next() || !PasswordHasher::verify(password, q.value(2).toString())) return false;
+    *id = q.value(0).toInt();
+    *fullName = q.value(1).toString();
+    *role = q.value(3).toString();
+    return true;
+}
 
-    const int     id       = q.value(0).toInt();
-    const QString fullName = q.value(1).toString();
-    const QString stored   = q.value(2).toString();
-    const QString role     = q.value(3).toString();
-
-    if (!PasswordHasher::verify(password, stored)) {
+void AuthService::login(const QString& email, const QString& password)
+{
+    const QString trimmedEmail = email.trimmed().toLower();
+    int id = 0;
+    QString fullName, role;
+    if (!isPlausibleEmail(trimmedEmail) || password.isEmpty()
+        || !checkPassword(trimmedEmail, password, &id, &fullName, &role)) {
         emit loginFailed(QStringLiteral("Invalid email or password"));
         return;
     }
@@ -192,6 +187,22 @@ void AuthService::login(const QString& email, const QString& password)
     if (m_session)
         m_session->setCurrentUser(id, fullName, trimmedEmail, role);
     emit loginSucceeded(id);
+}
+
+bool AuthService::loginLocalAccount(const QString& email, const QString& password)
+{
+    const QString trimmedEmail = email.trimmed().toLower();
+    if (!isPlausibleEmail(trimmedEmail) || password.isEmpty()) return false;
+    // Such accounts live in the offline database, never in an online copy.
+    if (Database::instance().fileName() != QLatin1String(Database::kDemoFile))
+        AppContext::instance()->online()->leaveOnlineMode();
+    int id = 0;
+    QString fullName, role;
+    if (!checkPassword(trimmedEmail, password, &id, &fullName, &role)) return false;
+    if (m_session)
+        m_session->setCurrentUser(id, fullName, trimmedEmail, role);
+    emit loginSucceeded(id);
+    return true;
 }
 
 void AuthService::logout()

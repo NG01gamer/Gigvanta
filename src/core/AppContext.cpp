@@ -111,6 +111,9 @@ AppContext::AppContext(QObject* parent)
     m_online = new OnlineService(m_session, [this](const QString& file, bool online) {
         switchDatabase(file, online);
     }, this);
+    m_online->setLocalSignIn([this](const QString& email, const QString& password) {
+        return m_auth->loginLocalAccount(email, password);
+    });
     QObject::connect(m_online->engine(), &SyncEngine::changed, this, [this] { loadHiddenCategories(); });
     // A sync that changed nothing here still tells whether the account has a
     // list yet (see loadHiddenCategories).

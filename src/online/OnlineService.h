@@ -74,6 +74,14 @@ public:
 
     SyncEngine* engine() const { return m_engine; }
 
+    // Accounts kept only on this computer (made without a server, as in
+    // MicroWork 1.0.0, and carried over) aren't on the server. When the
+    // server doesn't know the email and password, or can't be reached,
+    // signIn tries them here: localSignIn(email, password) signs in to such
+    // an account and returns true, or returns false and changes nothing.
+    using LocalSignIn = std::function<bool(const QString& email, const QString& password)>;
+    void setLocalSignIn(LocalSignIn localSignIn) { m_localSignIn = std::move(localSignIn); }
+
 signals:
     void changed();
     void signInFailed(QString reason);
@@ -84,6 +92,8 @@ signals:
     // Sign-in or sign-up (newAccount) finished and the account is open. Not
     // emitted when a saved session is resumed at startup.
     void signedIn(bool newAccount);
+    // signIn opened an account kept only on this computer (see setLocalSignIn).
+    void signedInLocally();
 
 private:
     void enterAccount(bool firstTime, bool announce = true);
@@ -96,6 +106,7 @@ private:
 
     Session* m_session = nullptr;
     SwitchDatabase m_switchDatabase;
+    LocalSignIn m_localSignIn;
     SupabaseClient* m_client = nullptr;
     SyncEngine* m_engine = nullptr;
     QTimer m_periodic;

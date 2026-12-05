@@ -118,9 +118,15 @@ void OnlineService::signIn(const QString& email, const QString& password)
 {
     if (!available() || m_working) return;
     setWorking(true);
-    m_client->signIn(email, password, [this](const SupabaseClient::Reply& r) {
+    m_client->signIn(email, password, [this, email, password](const SupabaseClient::Reply& r) {
         if (!r.ok()) {
             setWorking(false);
+            const bool unknownHere = r.status == 0
+                                     || r.error.contains(QLatin1String("Invalid login"), Qt::CaseInsensitive);
+            if (unknownHere && m_localSignIn && m_localSignIn(email, password)) {
+                emit signedInLocally();
+                return;
+            }
             emit signInFailed(friendlyAuthError(r.status, r.error));
             return;
         }

@@ -31,6 +31,10 @@ public:
                                   int birthYear = 0);
     Q_INVOKABLE void login(const QString& email, const QString& password);
     Q_INVOKABLE void logout();
+    // Signs in to an account kept in this computer's offline database (one
+    // made without a server, e.g. in MicroWork 1.0.0). Returns false, and
+    // says nothing, when the email and password don't match one.
+    bool loginLocalAccount(const QString& email, const QString& password);
 
     // demoKey: "worker1" | "worker2" | "employer1" | "employer2"
     Q_INVOKABLE void loginAsDemo(const QString& demoKey);
@@ -58,6 +62,9 @@ signals:
     void profileFailed(QString reason);
 
 private:
+    bool checkPassword(const QString& email, const QString& password, int* id, QString* fullName,
+                       QString* role) const;
+
     Session* m_session = nullptr;
 };
 
