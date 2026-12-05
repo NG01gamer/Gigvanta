@@ -18,8 +18,15 @@ QString relativeTime(qint64 unixSecs);
 // e.g. "25 Nov 2026, 09:14".
 QString absoluteTime(qint64 unixSecs);
 
-// "Eva Novak" → "EN"; "Prague Language School" → "PS"; "x" → "X".
-QString initials(const QString& fullName);
+// "Eva Novak" → "EN"; "Prague Language School" → "PL"; "x" → "X". The
+// first letter or digit of each word, up to `max`; words without one (an
+// emoji) are skipped. A name with no letters at all gives its first whole
+// character, never half of an emoji.
+QString initials(const QString& fullName, int max = 2);
+
+// The first user-perceived character (grapheme) of `text`: "😀x" → "😀",
+// "👍🏽" stays whole. Empty for empty text.
+QString firstCharacter(const QString& text);
 
 // `text` folded for searching: case folded and accents removed, so "Café",
 // "CAFE" and "cafe" (or "Letná" and "letna") compare equal. Compare folded

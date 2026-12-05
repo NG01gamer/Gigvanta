@@ -4,6 +4,7 @@
 #include "core/Session.h"
 #include "core/Settings.h"
 #include "database/Database.h"
+#include "utils/Formatting.h"
 #include "services/ApplicationsService.h"
 
 #include <QDate>
@@ -319,7 +320,7 @@ QString SafetyService::maskedName(const QString& fullName)
 {
     const QStringList parts = fullName.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     if (parts.size() < 2) return fullName;
-    return parts.first() + QLatin1Char(' ') + parts.last().left(1) + QLatin1Char('.');
+    return parts.first() + QLatin1Char(' ') + fmt::firstCharacter(parts.last()) + QLatin1Char('.');
 }
 
 QString SafetyService::displayNameFor(int userId)

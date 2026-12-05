@@ -2,6 +2,7 @@
 #include <QStyleHints>
 #include <QIcon>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QtQml/qqml.h>
 #include <QQuickStyle>
@@ -334,6 +335,22 @@ void runSmokeTest(QObject* root)
             || jobs->property("category").toString() != rows.constFirst()->property("name").toString())
             smokeFail("Home: a category opened Find work with an old search still applied");
         jobs->setProperty("category", QString());
+    });
+    // Regression: a name starting with an emoji showed half of it as the
+    // first initial on every avatar.
+    steps->push_back([root] {
+        QQmlComponent component(qmlEngine(root));
+        component.setData(QByteArrayLiteral("import MicroWork\nAvatar { name: \"\xF0\x9F\x98\x80 Eva Nov\xC3\xA1kov\xC3\xA1\" }"),
+                          QUrl());
+        std::unique_ptr<QObject> avatar(component.create());
+        QObject* initials = avatar ? avatar->findChild<QObject*>(QStringLiteral("avatarInitials")) : nullptr;
+        if (!initials) { smokeFail("Avatar: couldn't make one"); return; }
+        if (initials->property("text").toString() != QLatin1String("EN"))
+            smokeFail(qPrintable(QStringLiteral("Avatar: initials for an emoji name are \"%1\"")
+                                     .arg(initials->property("text").toString())));
+        avatar->setProperty("size", 24);
+        if (initials->property("text").toString() != QLatin1String("E"))
+            smokeFail("Avatar: a small avatar doesn't show one whole initial");
     });
     // It only showed after Home had settled and Profile had finished
     // opening, so wait as a person would.

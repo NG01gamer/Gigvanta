@@ -30,13 +30,9 @@ Item {
     // Small discs (24px and under) carry one initial so it can stay at fontXS.
     readonly property bool _compact: size <= 24
 
+    // Whole letters only (fmt::initials): charAt(0) took half of an emoji.
     function _initials(fullName) {
-        if (!fullName) return "?";
-        var parts = fullName.trim().split(/\s+/);
-        if (parts.length === 0 || parts[0].length === 0) return "?";
-        var a = parts[0].charAt(0);
-        var b = parts.length > 1 && parts[1].length > 0 ? parts[1].charAt(0) : "";
-        return (root._compact ? a : a + b).toUpperCase();
+        return App.initials(fullName || "", root._compact ? 1 : 2);
     }
 
     // WCAG relative luminance and contrast, to pick the initials colour that
@@ -83,6 +79,7 @@ Item {
         antialiasing: true
 
         Text {
+            objectName: "avatarInitials"
             textFormat: Text.PlainText
             anchors.centerIn: parent
             text: root._initials(root.name)

@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QLocale>
 #include <QCryptographicHash>
+#include <QTextBoundaryFinder>
 
 namespace mw::fmt {
 
@@ -47,19 +48,38 @@ QString absoluteTime(qint64 unixSecs)
     return dt.toString(QStringLiteral("d MMM yyyy, HH:mm"));
 }
 
-QString initials(const QString& fullName)
+QString firstCharacter(const QString& text)
 {
-    const QString trimmed = fullName.trimmed();
+    if (text.isEmpty()) return QString();
+    QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, text);
+    const qsizetype end = finder.toNextBoundary();
+    return end > 0 ? text.left(end) : text;
+}
+
+QString initials(const QString& fullName, int max)
+{
+    const QString trimmed = fullName.simplified();
     if (trimmed.isEmpty()) return QStringLiteral("?");
-    const auto parts = QStringView(trimmed).split(QChar(' '), Qt::SkipEmptyParts);
     QString out;
-    for (const auto& p : parts) {
-        if (p.isEmpty()) continue;
-        out.append(p.at(0).toUpper());
-        if (out.size() == 2) break;
+    int count = 0;
+    for (const QString& word : trimmed.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        if (count >= max) break;
+        // The first letter or digit in the word, as a whole code point
+        // (QChar::isLetterOrNumber on a lone surrogate would say no).
+        for (qsizetype i = 0; i < word.size();) {
+            const char32_t cp = word.at(i).isHighSurrogate() && i + 1 < word.size()
+                                    ? QChar::surrogateToUcs4(word.at(i), word.at(i + 1))
+                                    : char32_t(word.at(i).unicode());
+            const qsizetype len = QChar::requiresSurrogates(cp) ? 2 : 1;
+            if (QChar::isLetterOrNumber(cp)) {
+                out += QString::fromUcs4(&cp, 1).toUpper();
+                ++count;
+                break;
+            }
+            i += len;
+        }
     }
-    if (out.isEmpty()) out = trimmed.left(1).toUpper();
-    return out;
+    return out.isEmpty() ? firstCharacter(trimmed) : out;
 }
 
 QString foldForSearch(const QString& text)

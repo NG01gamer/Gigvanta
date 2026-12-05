@@ -1,4 +1,5 @@
 #include "core/AppContext.h"
+#include "utils/Formatting.h"
 
 #include "core/Session.h"
 #include "core/Settings.h"
@@ -162,6 +163,11 @@ void AppContext::resetPreferences()
     m_settings->resetToDefaults();
     if (m_session->currentUserRole() == QLatin1String("worker"))
         m_safety->setPrivateProfile(false);
+}
+
+QString AppContext::initials(const QString& fullName, int max) const
+{
+    return fmt::initials(fullName, max);
 }
 
 void AppContext::refreshAll()

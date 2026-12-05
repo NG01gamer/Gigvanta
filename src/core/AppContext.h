@@ -98,6 +98,9 @@ public:
     // and for a worker the private-profile flag stored on their profile.
     Q_INVOKABLE void resetPreferences();
 
+    // Avatar initials for a name (fmt::initials): whole letters, at most `max`.
+    Q_INVOKABLE QString initials(const QString& fullName, int max = 2) const;
+
     JobsListModel*            allJobs() const { return m_allJobs; }
     JobsListModel*            myPostedJobs() const { return m_myPostedJobs; }
     JobsListModel*            recommended() const { return m_recommended; }

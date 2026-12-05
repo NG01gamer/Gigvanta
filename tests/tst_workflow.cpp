@@ -2240,6 +2240,24 @@ private slots:
         convs->setSearchTerm(QString());
     }
 
+    // Initials take whole letters: a name starting with an emoji showed half
+    // of it ("�") on every avatar.
+    void initialsUseWholeLetters()
+    {
+        QCOMPARE(fmt::initials(QString::fromUtf8("😀 Eva Nováková")), QStringLiteral("EN"));
+        QCOMPARE(fmt::initials(QString::fromUtf8("😀 Eva Nováková"), 1), QStringLiteral("E"));
+        QCOMPARE(fmt::initials(QString::fromUtf8("žofie čermáková")), QString::fromUtf8("ŽČ"));
+        QCOMPARE(fmt::initials(QStringLiteral("Prague Language School")), QStringLiteral("PL"));
+        QCOMPARE(fmt::initials(QString::fromUtf8("Eva😀 Nov")), QStringLiteral("EN"));
+        // Nothing but symbols: the first whole one.
+        QCOMPARE(fmt::initials(QString::fromUtf8("😀😀")), QString::fromUtf8("😀"));
+        QCOMPARE(fmt::initials(QString::fromUtf8("👍🏽")), QString::fromUtf8("👍🏽"));
+        QCOMPARE(fmt::initials(QStringLiteral("  ")), QStringLiteral("?"));
+        // A private name shortened to its first letter keeps it whole.
+        QCOMPARE(SafetyService::maskedName(QString::fromUtf8("Eva 😀Nováková")), QString::fromUtf8("Eva 😀."));
+        QVERIFY(SafetyService::maskedName(QString::fromUtf8("Eva 😀Nováková")).isValidUtf16());
+    }
+
     void switchingAccountLeavesTheOpenConversationUnread()
     {
         const int worker1 = userId("worker1@demo.cz");
