@@ -105,6 +105,11 @@ AppContext::AppContext(QObject* parent)
 
     // When session changes, refresh everything that depends on current user.
     QObject::connect(m_session, &Session::changed, this, &AppContext::refreshAll);
+    // Refused message text kept for its message box belongs to the account
+    // that wrote it: a shared computer's next user must never find it.
+    QObject::connect(m_session, &Session::changed, this, [this] {
+        if (!m_session->loggedIn()) m_messaging->forgetUnsent();
+    });
 
     // Online accounts. Sync pulls change data underneath the UI, so refresh
     // everything; local changes are pushed shortly after they happen.
@@ -297,6 +302,7 @@ void AppContext::switchDatabase(const QString& fileName, bool online)
         qWarning("AppContext: could not open %s", qUtf8Printable(fileName));
         return;
     }
+    m_messaging->forgetUnsent();   // another account's copy (see MessagingService::unsentKey)
     if (online) {
         // Turns on the sync triggers for this database (see Migrations::schemaV4).
         Database::exec(QStringLiteral(

@@ -48,8 +48,11 @@ public:
     // The text of a sent message the server refused, kept for the message
     // box of its conversation: keepUnsent stores it (after any kept before),
     // takeUnsent hands it over once and forgets it.
+    // Kept for the account and copy it was written in only, and forgotten
+    // when that account signs out or another copy opens (forgetUnsent).
     void keepUnsent(int conversationId, const QString& body);
     Q_INVOKABLE QString takeUnsent(int conversationId);
+    void forgetUnsent() { m_unsent.clear(); }
 
 signals:
     void unsentKept(int conversationId);
@@ -60,7 +63,8 @@ signals:
 
 private:
     Session* m_session = nullptr;
-    // By "<signed-in user>:<conversation>", as each account has its own copy.
+    // By "<database file>:<signed-in user>:<conversation>": local ids repeat
+    // in every account's copy (each online account is user 1 in its own).
     QHash<QString, QString> m_unsent;
     QString unsentKey(int conversationId) const;
 };

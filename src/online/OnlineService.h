@@ -115,6 +115,12 @@ private:
     QString m_pendingLink;               // opens after the next sign-in
     QMetaObject::Connection m_linkSynced; // a link waiting for a sync to bring its row
     QMetaObject::Connection m_linkFailed;
+    QMetaObject::Connection m_firstSynced;   // a sign-in waiting for its first sync
+    QMetaObject::Connection m_firstFailed;
+    void stopWaitingForFirstSync();
+    bool copyHasAccount();
+    // After a sync: the account's own name and role from its copy.
+    void refreshSessionFromCopy();
     QString m_lastError;
     // Refusals from a sign-in's first sync, shown once the account is open
     // (they used to show over the Sign in form).

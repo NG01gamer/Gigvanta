@@ -309,7 +309,8 @@ void SyncEngine::run(QList<Step> steps, int index)
 {
     if (index >= steps.size()) { finish(true, {}); return; }
     Step step = steps.at(index);
-    step([this, steps, index](bool ok) {
+    step([this, steps, index, gen = m_run](bool ok) {
+        if (gen != m_run) return;   // abandoned: another account (or none) is open now
         if (!ok) { finish(false, m_lastError); return; }
         run(steps, index + 1);
     });
@@ -487,6 +488,14 @@ QVariant SyncEngine::fromJson(const Col& c, const QJsonValue& v)
 // without unsent edits matches the server, so it is the record.
 void SyncEngine::setLocalUserId(int id)
 {
+    if (id != m_me && m_busy) {
+        // The run belongs to the account that was open; its replies must not
+        // reach the next one's copy (SupabaseClient::signOut drops them too).
+        ++m_run;
+        m_busy = false;
+        m_again = false;
+        emit busyChanged();
+    }
     m_me = id;
     m_heardDetails = false;
     if (id > 0) seedBases();

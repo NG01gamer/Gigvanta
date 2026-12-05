@@ -56,7 +56,12 @@ OnlineService::OnlineService(Session* session, SwitchDatabase switchDatabase, QO
     connect(&m_debounce, &QTimer::timeout, this, &OnlineService::syncNow);
 
     connect(m_engine, &SyncEngine::busyChanged, this, &OnlineService::changed);
-    connect(m_engine, &SyncEngine::synced, this, [this] { m_offline = false; m_lastError.clear(); emit changed(); });
+    connect(m_engine, &SyncEngine::synced, this, [this] {
+        m_offline = false;
+        m_lastError.clear();
+        refreshSessionFromCopy();
+        emit changed();
+    });
     connect(m_engine, &SyncEngine::failed, this, [this](const QString& reason) {
         m_offline = true;
         m_lastError = reason;
@@ -68,7 +73,15 @@ OnlineService::OnlineService(Session* session, SwitchDatabase switchDatabase, QO
     });
     connect(m_client, &SupabaseClient::sessionChanged, this, [this] {
         // The server revoked the session (e.g. password changed elsewhere).
-        if (m_active && !m_client->signedIn()) signOut();
+        if (m_active && !m_client->signedIn()) {
+            QString why = tr("Your session ended: you signed out everywhere on another device, or your "
+                             "password was changed. Sign in again.");
+            if (m_engine->pendingChanges() > 0)
+                why += QLatin1Char(' ') + tr("Changes not synced yet are kept on this computer and are sent "
+                                             "the next time you sign in to this account here.");
+            signOut();
+            emit rejected(why);
+        }
         else if (m_client->signedIn()) {
             QSettings s;
             s.setValue("online/refreshToken", m_client->refreshToken());
@@ -193,9 +206,43 @@ int OnlineService::ensureLocalUser()
     return id;
 }
 
+void OnlineService::refreshSessionFromCopy()
+{
+    if (!m_active) return;
+    // This copy has had the account's own profile from the server.
+    Database::exec(QStringLiteral("INSERT OR IGNORE INTO meta(key, value) VALUES('account_loaded', '1')"));
+    // A first sync that failed opened the account from what the copy had; a
+    // later one may bring a changed name (from another device).
+    const int me = m_session->currentUserId();
+    if (me <= 0) return;
+    QSqlQuery u = Database::prepared(QStringLiteral("SELECT full_name, role FROM users WHERE id = :id"));
+    u.bindValue(QStringLiteral(":id"), me);
+    if (!u.exec() || !u.next()) return;
+    const QString name = u.value(0).toString();
+    const QString role = u.value(1).toString();
+    if (name != m_session->currentUserName() || role != m_session->currentUserRole())
+        m_session->setCurrentUser(me, name, m_session->currentUserEmail(), role);
+}
+
+bool OnlineService::copyHasAccount()
+{
+    // Whether the open copy has ever had the account's profile from the
+    // server (copies from before 'account_loaded' have synced something).
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT EXISTS(SELECT 1 FROM meta WHERE key = 'account_loaded') OR EXISTS(SELECT 1 FROM sync_state)"));
+    return q.exec() && q.next() && q.value(0).toBool();
+}
+
+void OnlineService::stopWaitingForFirstSync()
+{
+    disconnect(m_firstSynced);
+    disconnect(m_firstFailed);
+}
+
 void OnlineService::enterAccount(bool firstTime, bool announce)
 {
     stopWaitingForLink();   // never resolve a link against another account's copy
+    stopWaitingForFirstSync();
     const QString uid = m_client->userId();
     QSettings s;
     s.setValue("online/userId", uid);
@@ -203,6 +250,7 @@ void OnlineService::enterAccount(bool firstTime, bool announce)
     s.setValue("online/refreshToken", m_client->refreshToken());
 
     m_switchDatabase(QStringLiteral("online-%1.db").arg(uid), true);
+    const bool loaded = copyHasAccount();
     const int me = ensureLocalUser();
     m_engine->setLocalUserId(me);
     m_active = true;
@@ -220,13 +268,21 @@ void OnlineService::enterAccount(bool firstTime, bool announce)
         for (const QString& reason : std::exchange(m_heldRejections, {})) emit rejected(reason);
         if (!m_pendingLink.isEmpty()) openLink(std::exchange(m_pendingLink, {}));
     };
-    auto once = std::make_shared<QMetaObject::Connection>();
-    auto failOnce = std::make_shared<QMetaObject::Connection>();
-    *once = connect(m_engine, &SyncEngine::synced, this, [=] {
-        disconnect(*once); disconnect(*failOnce); openUi();
+    m_firstSynced = connect(m_engine, &SyncEngine::synced, this, [=, this] {
+        stopWaitingForFirstSync();
+        openUi();
     });
-    *failOnce = connect(m_engine, &SyncEngine::failed, this, [=] {
-        disconnect(*once); disconnect(*failOnce); openUi();   // work offline from the cached copy
+    m_firstFailed = connect(m_engine, &SyncEngine::failed, this, [=, this] {
+        stopWaitingForFirstSync();
+        if (loaded) { openUi(); return; }   // work offline from the cached copy
+        // Nothing of the account here yet, only a placeholder (no name, and
+        // no role: it would open an employer as a worker). Don't open it.
+        signOut();
+        if (firstTime)
+            emit accountCreationFailed(tr("Your account was created, but Gigvanta couldn't load it. "
+                                          "Check your internet connection and sign in."));
+        else
+            emit signInFailed(tr("Couldn't load your account. Check your internet connection and try again."));
     });
     m_engine->sync();
 }
@@ -250,6 +306,19 @@ void OnlineService::resumeOnStartup()
         }
         // Offline: open the cached copy and sync once the network is back.
         m_switchDatabase(QStringLiteral("online-%1.db").arg(uid), true);
+        if (!copyHasAccount()) {
+            // The app was closed before the first sign-in loaded the account:
+            // the copy has only a placeholder (no name, and no role: it would
+            // open an employer as a worker). Don't open it; ask to sign in.
+            m_switchDatabase(QString::fromLatin1(Database::kDemoFile), false);
+            const QString link = m_pendingLink;
+            signOut();
+            m_pendingLink = link;   // still opens after the sign-in
+            emit signInFailed(tr("Gigvanta couldn't load your account without an internet connection. "
+                                 "Connect to the internet and sign in."));
+            if (!m_pendingLink.isEmpty()) askToSignInForLink();
+            return;
+        }
         QSqlQuery u = Database::prepared(QStringLiteral(
             "SELECT id, full_name, email, role FROM users WHERE remote_id = :r"));
         u.bindValue(QStringLiteral(":r"), uid);
@@ -302,7 +371,9 @@ void OnlineService::retryResume()
 void OnlineService::signOut()
 {
     stopWaitingForLink();
+    stopWaitingForFirstSync();
     m_resumeToken.clear();
+    m_resuming = false;   // its reply is dropped with the session (SupabaseClient::signOut)
     m_pendingLink.clear();
     m_heldRejections.clear();
     m_periodic.stop();
@@ -310,7 +381,9 @@ void OnlineService::signOut()
     const bool wasActive = m_active;
     m_active = false;
     m_engine->setLocalUserId(0);   // nothing heard from the server for whoever is next
-    if (m_client->signedIn()) m_client->signOut();
+    // Also when not signed in yet: drops a sign-in still on its way, and
+    // every reply of this account's sync, so none reaches the next copy.
+    m_client->signOut();
     QSettings s;
     s.remove("online/refreshToken");
     s.remove("online/userId");
@@ -318,12 +391,14 @@ void OnlineService::signOut()
         m_session->clear();
         m_switchDatabase(QString::fromLatin1(Database::kDemoFile), false);
     }
+    setWorking(false);
     emit changed();
 }
 
 void OnlineService::leaveOnlineMode()
 {
     m_pendingLink.clear();   // a link from before must not open after a later sign-in
+    if (m_working && !m_active) signOut();   // a sign-in still on its way must not open afterwards
     if (m_active || Database::instance().fileName() != QLatin1String(Database::kDemoFile)) {
         if (m_active) signOut();
         else m_switchDatabase(QString::fromLatin1(Database::kDemoFile), false);

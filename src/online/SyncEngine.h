@@ -33,6 +33,8 @@ public:
     // Local users.id of the signed-in account, once its copy is open. A copy
     // upgraded to keep the server's values (sync_base) gets them now, from
     // what it last synced, before anything can be changed in it.
+    // Another account (or none) abandons a run still on its way: it never
+    // goes on, and never reports synced() or failed().
     void setLocalUserId(int id);
     // Whether this run of the app has read the account's private details
     // from the server, so the local copy of them is the server's (not just
@@ -170,6 +172,7 @@ private:
     QHash<QString, QHash<QString, QString>> m_seen;
     // Jobs too long for the server whose owner has been told so (local ids).
     QSet<int> m_toldTooLong;
+    quint64 m_run = 0;   // bumped to abandon the run under way (setLocalUserId)
     QDateTime m_lastSynced;
     QString m_lastError;
 };

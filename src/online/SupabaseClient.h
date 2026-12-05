@@ -42,6 +42,9 @@ public:
     void signIn(const QString& email, const QString& password, Callback done);
     // Restores a session from a stored refresh token.
     void resume(const QString& refreshToken, Callback done);
+    // Ends this computer's session only (other devices stay signed in) and
+    // drops every call still on its way: their callbacks never run, so a
+    // late reply can't reach whatever account or copy is open next.
     void signOut();
 
     // PostgREST call, e.g. request("GET", "jobs", "select=id&status=eq.open", {}, {}, cb).
@@ -74,6 +77,8 @@ private:
     QString m_email;
     qint64 m_expiresAt = 0;   // seconds since epoch
     bool m_refreshing = false;
+    // Bumped by signOut(); replies to calls made before it are dropped.
+    quint64 m_generation = 0;
     QList<std::function<void(bool)>> m_waitingForRefresh;
 };
 
