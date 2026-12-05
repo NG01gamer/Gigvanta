@@ -218,6 +218,15 @@ void OnlineService::refreshSessionFromCopy()
         m_session->setCurrentUser(me, name, m_session->currentUserEmail(), role);
 }
 
+bool OnlineService::copyHasAccount()
+{
+    // Whether the open copy has ever had the account's profile from the
+    // server (copies from before 'account_loaded' have synced something).
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT EXISTS(SELECT 1 FROM meta WHERE key = 'account_loaded') OR EXISTS(SELECT 1 FROM sync_state)"));
+    return q.exec() && q.next() && q.value(0).toBool();
+}
+
 void OnlineService::stopWaitingForFirstSync()
 {
     disconnect(m_firstSynced);
@@ -235,11 +244,7 @@ void OnlineService::enterAccount(bool firstTime, bool announce)
     s.setValue("online/refreshToken", m_client->refreshToken());
 
     m_switchDatabase(QStringLiteral("online-%1.db").arg(uid), true);
-    // Whether this copy has ever had the account's profile from the server
-    // (copies from before 'account_loaded' have synced something).
-    QSqlQuery loadedQ = Database::prepared(QStringLiteral(
-        "SELECT EXISTS(SELECT 1 FROM meta WHERE key = 'account_loaded') OR EXISTS(SELECT 1 FROM sync_state)"));
-    const bool loaded = loadedQ.exec() && loadedQ.next() && loadedQ.value(0).toBool();
+    const bool loaded = copyHasAccount();
     const int me = ensureLocalUser();
     m_engine->setLocalUserId(me);
     m_active = true;
@@ -295,6 +300,19 @@ void OnlineService::resumeOnStartup()
         }
         // Offline: open the cached copy and sync once the network is back.
         m_switchDatabase(QStringLiteral("online-%1.db").arg(uid), true);
+        if (!copyHasAccount()) {
+            // The app was closed before the first sign-in loaded the account:
+            // the copy has only a placeholder (no name, and no role: it would
+            // open an employer as a worker). Don't open it; ask to sign in.
+            m_switchDatabase(QString::fromLatin1(Database::kDemoFile), false);
+            const QString link = m_pendingLink;
+            signOut();
+            m_pendingLink = link;   // still opens after the sign-in
+            emit signInFailed(tr("Gigvanta couldn't load your account without an internet connection. "
+                                 "Connect to the internet and sign in."));
+            if (!m_pendingLink.isEmpty()) askToSignInForLink();
+            return;
+        }
         QSqlQuery u = Database::prepared(QStringLiteral(
             "SELECT id, full_name, email, role FROM users WHERE remote_id = :r"));
         u.bindValue(QStringLiteral(":r"), uid);

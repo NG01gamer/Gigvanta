@@ -106,6 +106,7 @@ private:
     QMetaObject::Connection m_firstSynced;   // a sign-in waiting for its first sync
     QMetaObject::Connection m_firstFailed;
     void stopWaitingForFirstSync();
+    bool copyHasAccount();
     // After a sync: the account's own name and role from its copy.
     void refreshSessionFromCopy();
     QString m_lastError;

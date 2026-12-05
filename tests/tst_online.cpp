@@ -1837,6 +1837,54 @@ private slots:
         relay.stop();
     }
 
+    // Quit (or killed) while the first sign-in was still loading the
+    // account, then started offline: the copy held only the placeholder made
+    // for the sign-in, and the account opened as a "worker" named after the
+    // email address, even for an employer.
+    void neverLoadedCopyDoesNotOpenOffline()
+    {
+        app->online()->signOut();
+        const QString email = "m_unloaded." + runTag + "@example.com";
+        int status = 0;
+        auth("signup", { { "email", email }, { "password", password },
+                         { "data", QJsonObject{ { "full_name", "M Unloaded Employer" }, { "role", "employer" } } } },
+             {}, &status);
+        QCOMPARE(status, 200);
+
+        Relay relay;
+        auto svc = serviceThrough(relay);
+        QVERIFY(svc);
+        const quint16 port = relay.serverPort();
+        relay.delayMatching = { "GET /rest/v1/profiles?select=*" };
+        relay.delayMs = 30000;
+        svc->signIn(email, password);
+        QVERIFY(waitUntil([&] { return relay.delayed > 0; }, 30000));
+        QVERIFY(svc->working());
+        QVERIFY(!app->session()->loggedIn());
+        svc.reset();   // the app is closed while it still says "Signing in..."
+        relay.stop();
+
+        // Next start: the network is down.
+        const QByteArray realUrl = qgetenv("MW_SUPABASE_URL");
+        qputenv("MW_SUPABASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(port).toUtf8());
+        std::unique_ptr<OnlineService> offline(new OnlineService(app->session(), [this](const QString& file, bool online) {
+            app->switchDatabase(file, online);
+        }));
+        qputenv("MW_SUPABASE_URL", realUrl);
+        QSignalSpy failed(offline.get(), &OnlineService::signInFailed);
+        offline->resumeOnStartup();
+        QVERIFY(waitUntil([&] { return !offline->working(); }));
+        QVERIFY(!offline->active());
+        QVERIFY(!app->session()->loggedIn());
+        QCOMPARE(Database::instance().fileName(), QString::fromLatin1(Database::kDemoFile));
+        QCOMPARE(failed.count(), 1);
+        const QString message = failed.first().at(0).toString();
+        QVERIFY2(message.contains("internet"), qPrintable(message));
+        // Nothing is left to open the placeholder on a later start either.
+        QVERIFY(QSettings().value("online/refreshToken").toString().isEmpty());
+        QVERIFY(QSettings().value("online/userId").toString().isEmpty());
+    }
+
     // Sign out here ended the session on every computer: the logout had no
     // scope, which the server takes as all of the person's sessions.
     void signingOutHereKeepsOtherDevicesSignedIn()
