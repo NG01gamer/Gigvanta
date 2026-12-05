@@ -838,8 +838,11 @@ Item {
                         Layout.fillWidth: true
                         Layout.maximumWidth: 420
                         Layout.topMargin: Theme.spacingLG
+                        objectName: "paymentsChart"
                         chartHeight: 96
-                        values: root.monthly.map(function (m) { return Math.round(m.amount); })
+                        values: root.monthly.map(function (m) { return m.amount; })
+                        // The card's own money format, as in the headline figure.
+                        formatValue: function (v) { return App.applications.formatMoney(v); }
                         labels: root.monthly.map(function (m) { return m.label; })
                         Accessible.name: (root.isWorker ? "Earnings" : "Payments") + " per month, last six months"
                     }

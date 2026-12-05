@@ -16,6 +16,9 @@ Item {
     property color restColor: Theme.dark ? "#3E443A" : "#CFD0C6"
     property int highlightIndex: values.length - 1
     property int chartHeight: 140
+    // How a bar's value is written above it: whole numbers by default; a
+    // money chart passes its own format (e.g. "2 000 Kč").
+    property var formatValue: function(v) { return String(Math.round(v)); }
 
     implicitHeight: chartHeight + Theme.spacingXL
     implicitWidth: Math.max(120, values.length * 32)
@@ -57,7 +60,8 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: bar.top
                     anchors.bottomMargin: Theme.spacingXS
-                    text: Math.round(barItem._value)
+                    objectName: "barValueLabel"
+                    text: root.formatValue(barItem._value)
                     color: barItem._current ? Theme.text : Theme.textMuted
                     font.pixelSize: Theme.fontXS
                     font.weight: barItem._current ? Font.Bold : Font.Medium
