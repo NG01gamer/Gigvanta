@@ -111,8 +111,8 @@ Item {
     // moves focus to the first one. Returns true when there is nothing to fix.
     function _markErrors(fields) {
         var errors = App.jobs.fieldErrors(fields)
-        var marked = [[titleField, "title"], [descField, "description"], [paymentField, "payment"],
-                      [durationField, "duration"]]
+        var marked = [[titleField, "title"], [descField, "description"], [skillsField, "skills"],
+                      [paymentField, "payment"], [durationField, "duration"]]
         var first = null
         for (var i = 0; i < marked.length; ++i) {
             var message = errors[marked[i][1]] || ""
@@ -389,6 +389,9 @@ Item {
                         // The only optional field; the others are required.
                         labelText: "Skills (optional, comma-separated)"
                         placeholder: "e.g. math, patience, czech"
+                        // The server keeps at most 1000 characters (as saved: "a, b").
+                        onTextChanged: errorText = text.length > 1000 ? "Keep the skills to 1000 characters or fewer in all ("
+                                                                        + text.length + " now)." : ""
                     }
 
                     // ----- Pay and time -----
@@ -478,7 +481,8 @@ Item {
                         Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: "Schedule details"
                         placeholder: "e.g. 2 h / week, Saturday morning"
-                        onTextChanged: errorText = ""
+                        onTextChanged: errorText = text.length > 100 ? "Keep the schedule details to 100 characters or fewer ("
+                                                                       + text.length + " now)." : ""
                     }
 
                     // ----- Who can apply -----

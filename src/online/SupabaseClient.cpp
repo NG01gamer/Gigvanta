@@ -28,6 +28,11 @@ SupabaseClient::Reply SupabaseClient::parse(QNetworkReply* reply)
     r.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QByteArray data = reply->readAll();
     r.json = QJsonDocument::fromJson(data);
+    // RFC 1123, e.g. "Sat, 05 Dec 2026 18:26:54 GMT"; a gateway may add a
+    // second one after a comma, so only the first is read.
+    const QByteArray date = reply->rawHeader("Date").left(29);
+    if (date.endsWith(" GMT"))
+        r.date = QDateTime::fromString(QString::fromLatin1(date.chopped(4) + " +0000"), Qt::RFC2822Date);
     if (r.ok()) return r;
 
     // GoTrue: {msg | error_description | message}; PostgREST: {message, details, hint}.

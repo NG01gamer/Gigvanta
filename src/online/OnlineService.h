@@ -73,6 +73,7 @@ public:
     void scheduleSync();
 
     SyncEngine* engine() const { return m_engine; }
+    SupabaseClient* client() const { return m_client; }
 
     // Accounts kept only on this computer (made without a server, as in
     // MicroWork 1.0.0, and carried over) aren't on the server. When the

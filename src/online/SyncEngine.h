@@ -106,6 +106,7 @@ private:
     void pushRows(const RowSpec& spec, Next next);
     void pushPairs(const PairSpec& spec, Next next);
     void pushTombstones(Next next);
+    QString insertIdFor(const RowSpec& spec, int localId);
     void adoptExisting(const RowSpec& spec, int localId, const QJsonObject& body, std::function<void()> then);
     bool buildBody(const RowSpec& spec, const QMap<QString, QVariant>& row, bool forInsert, QJsonObject* body);
     QString updateRefusalMessage(const RowSpec& spec, const QMap<QString, QVariant>& row,
@@ -135,7 +136,9 @@ private:
     void writeMyProfile(const QVariantMap& fields);
 
     // Pull
-    void pullTable(const QString& remote, std::function<bool(const QJsonObject&)> apply, Next next);
+    // Pages through `remote` by (updated_at, keys) from the stored cursor.
+    void pullTable(const QString& remote, const QStringList& keys,
+                   std::function<bool(const QJsonObject&)> apply, Next next);
     bool applyProfile(const QJsonObject& r);
     bool applyRow(const RowSpec& spec, const QJsonObject& r);
     bool applyPair(const PairSpec& spec, const QJsonObject& r);
@@ -149,6 +152,8 @@ private:
     int ensureUser(const QString& remoteId);
     QString cursor(const QString& table) const;
     void setCursor(const QString& table, const QString& value);
+    QString settled(const QString& table) const;
+    void setSettled(const QString& table, const QString& value);
     void setGuard(bool on);
     bool isNetworkError(int status) const { return status == 0 || status >= 500; }
 
@@ -160,6 +165,11 @@ private:
     bool m_again = false;
     bool m_pulledSomething = false;
     bool m_heardDetails = false;
+    // Per table, the rows the last complete pull read (key -> updated_at):
+    // read again unchanged, they are no change.
+    QHash<QString, QHash<QString, QString>> m_seen;
+    // Jobs too long for the server whose owner has been told so (local ids).
+    QSet<int> m_toldTooLong;
     QDateTime m_lastSynced;
     QString m_lastError;
 };

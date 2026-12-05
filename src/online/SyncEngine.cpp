@@ -2,6 +2,7 @@
 
 #include "database/Database.h"
 #include "online/SupabaseClient.h"
+#include "services/JobsService.h"
 #include "services/SafetyService.h"
 #include "utils/Formatting.h"
 
@@ -12,6 +13,7 @@
 #include <QSqlQuery>
 #include <QSqlRecord>
 #include <QTimer>
+#include <QUuid>
 
 namespace mw {
 
@@ -19,6 +21,15 @@ namespace {
 
 constexpr int kPageSize = 500;
 constexpr int kPushBatch = 200;
+// A pull counts the server's rows complete up to its clock at the first
+// page less this. A row's updated_at is when it was written, not when its
+// transaction committed: a long server transaction (a migration, a
+// moderation job going through many rows) commits rows stamped earlier, and
+// a pull that read past them before the commit never reads them again
+// (until a full pull). Two minutes covers such transactions, with room for
+// a difference between the gateway's clock and the database's; an idle
+// copy then stops re-reading recent rows two minutes after the last change.
+constexpr int kSettleSecs = 120;
 const QString kEpoch = QStringLiteral("1970-01-01T00:00:00+00:00");
 // At most this often (seconds), being unblocked by someone makes this copy
 // pull everything again (see pullMyDetails).
@@ -112,6 +123,32 @@ QString overlapped(const QString& cursor)
     QDateTime t = QDateTime::fromSecsSinceEpoch(SyncEngine::parseTime(cursor)).toUTC();
     if (cursor == kEpoch) return cursor;
     return t.addSecs(-5).toString(Qt::ISODate);
+}
+
+// A job over the server's limits (jobs_duration_check, jobs_skills_check,
+// jobs_location_check) would be refused, and a new one deleted with it. The
+// form keeps new jobs within them, but a job saved by an earlier version may
+// not be: it is kept here, unsent, and this says what to shorten (empty
+// when it is within them).
+QString jobTooLongMessage(const QMap<QString, QVariant>& row, bool published)
+{
+    struct Limit { const char* column; int max; const char* what; };
+    static const Limit limits[] = {
+        { "duration", JobsService::kMaxDurationLength, QT_TRANSLATE_NOOP("SyncEngine", "schedule details") },
+        { "skills", JobsService::kMaxSkillsLength, QT_TRANSLATE_NOOP("SyncEngine", "skills") },
+        { "location", JobsService::kMaxLocationLength, QT_TRANSLATE_NOOP("SyncEngine", "location") },
+    };
+    for (const Limit& l : limits) {
+        if (row.value(QString::fromLatin1(l.column)).toString().size() <= l.max) continue;
+        const QString title = row.value(QStringLiteral("title")).toString();
+        const QString what = SyncEngine::tr(l.what);
+        return published
+            ? SyncEngine::tr("Your changes to \"%1\" weren't sent: its %2 field is over %3 characters. "
+                             "Shorten them in My jobs to send them.").arg(title, what).arg(l.max)
+            : SyncEngine::tr("Your job \"%1\" isn't published yet: its %2 field is over %3 characters. "
+                             "Shorten them in My jobs to publish it.").arg(title, what).arg(l.max);
+    }
+    return {};
 }
 
 // What to tell the person when the server refuses something they did.
@@ -241,13 +278,20 @@ void SyncEngine::sync()
     }
     steps << [this](Next n) { pushTombstones(n); };
 
-    steps << [this](Next n) { pullTable("profiles", [this](const QJsonObject& r) { return applyProfile(r); }, n); };
+    const QStringList byId{ QStringLiteral("id") };
+    steps << [this, byId](Next n) {
+        pullTable("profiles", byId, [this](const QJsonObject& r) { return applyProfile(r); }, n);
+    };
     steps << [this](Next n) { pullMyDetails(n); };
     for (const RowSpec& s : m_rows) {
-        steps << [this, s](Next n) { pullTable(s.remote, [this, s](const QJsonObject& r) { return applyRow(s, r); }, n); };
+        steps << [this, s, byId](Next n) {
+            pullTable(s.remote, byId, [this, s](const QJsonObject& r) { return applyRow(s, r); }, n);
+        };
     }
     for (const PairSpec& p : m_pairs) {
-        steps << [this, p](Next n) { pullTable(p.remote, [this, p](const QJsonObject& r) { return applyPair(p, r); }, n); };
+        steps << [this, p](Next n) {
+            pullTable(p.remote, { p.a.remote, p.b.remote }, [this, p](const QJsonObject& r) { return applyPair(p, r); }, n);
+        };
     }
     // Drop what RLS no longer lets this account see (hidden, blocked, closed),
     // keeping anything the account owns or still references. Applications
@@ -335,11 +379,36 @@ QString SyncEngine::cursor(const QString& table) const
 
 void SyncEngine::setCursor(const QString& table, const QString& value)
 {
-    QSqlQuery q = Database::prepared(QStringLiteral(
-        "INSERT INTO sync_state(table_name, cursor) VALUES(:t, :c) "
-        "ON CONFLICT(table_name) DO UPDATE SET cursor = excluded.cursor"));
+    // Back to the epoch means everything again: how far back the rows were
+    // known to be complete (settled) no longer holds, or the pull would
+    // still start from there.
+    QSqlQuery q = Database::prepared(value == kEpoch
+        ? QStringLiteral("INSERT INTO sync_state(table_name, cursor) VALUES(:t, :c) "
+                         "ON CONFLICT(table_name) DO UPDATE SET cursor = excluded.cursor, settled = NULL")
+        : QStringLiteral("INSERT INTO sync_state(table_name, cursor) VALUES(:t, :c) "
+                         "ON CONFLICT(table_name) DO UPDATE SET cursor = excluded.cursor"));
     q.bindValue(QStringLiteral(":t"), table);
     q.bindValue(QStringLiteral(":c"), value);
+    q.exec();
+}
+
+QString SyncEngine::settled(const QString& table) const
+{
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT settled FROM sync_state WHERE table_name = :t"));
+    q.bindValue(QStringLiteral(":t"), table);
+    return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+}
+
+void SyncEngine::setSettled(const QString& table, const QString& value)
+{
+    // Only ever forward (ISO times in UTC compare as text).
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "INSERT INTO sync_state(table_name, cursor, settled) VALUES(:t, :epoch, :s) "
+        "ON CONFLICT(table_name) DO UPDATE SET settled = excluded.settled "
+        "WHERE sync_state.settled IS NULL OR sync_state.settled < excluded.settled"));
+    q.bindValue(QStringLiteral(":t"), table);
+    q.bindValue(QStringLiteral(":epoch"), kEpoch);
+    q.bindValue(QStringLiteral(":s"), value);
     q.exec();
 }
 
@@ -489,6 +558,24 @@ int SyncEngine::pendingChanges() const
 }
 
 // ---- Push ---------------------------------------------------------------------
+
+// The server id a new row is sent with: chosen once, before it is first
+// sent, and kept with the row, so sending it again (after a timeout, a
+// crash, or from a second window on this copy) can only find the row the
+// server already has. Whoever stores it first wins; both then send that one.
+QString SyncEngine::insertIdFor(const RowSpec& spec, int localId)
+{
+    setGuard(true);
+    QSqlQuery u = Database::prepared(QStringLiteral(
+        "UPDATE %1 SET insert_id = :u WHERE id = :id AND insert_id IS NULL").arg(spec.local));
+    u.bindValue(QStringLiteral(":u"), QUuid::createUuid().toString(QUuid::WithoutBraces));
+    u.bindValue(QStringLiteral(":id"), localId);
+    u.exec();
+    setGuard(false);
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT insert_id FROM %1 WHERE id = :id").arg(spec.local));
+    q.bindValue(QStringLiteral(":id"), localId);
+    return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+}
 
 // Schema v6 added jobs.duration_kind/experience_level and profiles.experience
 // with local defaults, and the previous version had pulled rows without them.
@@ -748,6 +835,20 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
         const Item it = items->at(i);
         auto continueWith = [step, i] { (*step)(i + 1); };
 
+        if (spec.local == QLatin1String("jobs")) {
+            const QString tooLong = jobTooLongMessage(it.row, !it.remoteId.isEmpty());
+            if (!tooLong.isEmpty()) {
+                // Stays unsent (and unchanged) until it is shortened; said once.
+                if (!m_toldTooLong.contains(it.id)) {
+                    m_toldTooLong.insert(it.id);
+                    emit rejected(tooLong);
+                }
+                continueWith();
+                return;
+            }
+            m_toldTooLong.remove(it.id);
+        }
+
         if (it.remoteId.isEmpty()) {
             // A new row: only rows this account may create are sent.
             bool owner = false;
@@ -761,49 +862,71 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
             QJsonObject body;
             if (!owner) { clearDirtyIfUnchanged(it); continueWith(); return; }
             if (!buildBody(spec, it.row, true, &body)) { continueWith(); return; }   // retry later
+            const QString insertId = insertIdFor(spec, it.id);
+            if (insertId.isEmpty()) { continueWith(); return; }   // gone meanwhile
+            body.insert("id", insertId);
             const SupabaseClient::Headers ago = writtenAgo(spec, it.row);
+            // Refused (permissions, limits): undo it locally. A message's
+            // text is handed back first, so it can go back into the message
+            // box instead of vanishing.
+            auto refuse = [=, this](const SupabaseClient::Reply& r) {
+                const bool message = spec.local == QLatin1String("messages");
+                int conversationId = 0;
+                QString text;
+                if (message) {
+                    QSqlQuery m = Database::prepared(QStringLiteral(
+                        "SELECT conversation_id, body FROM messages WHERE id = :id"));
+                    m.bindValue(QStringLiteral(":id"), it.id);
+                    if (m.exec() && m.next()) { conversationId = m.value(0).toInt(); text = m.value(1).toString(); }
+                }
+                setGuard(true);
+                QSqlQuery d = Database::prepared(QStringLiteral("DELETE FROM %1 WHERE id = :id").arg(spec.local));
+                d.bindValue(QStringLiteral(":id"), it.id);
+                d.exec();
+                setGuard(false);
+                m_pulledSomething = true;
+                qInfo("SyncEngine: server refused %s insert: %s", qUtf8Printable(spec.remote), qUtf8Printable(r.error));
+                if (conversationId > 0) emit messageRefused(conversationId, text);
+                emit rejected(refusalMessage(spec.remote));
+                // Show it gone now, with the message saying so, rather
+                // than as "sent" until the end of the run.
+                if (message) emit changed();
+            };
+            // The server's row, now this one's.
+            auto adopt = [=, this](const QJsonObject& row) {
+                setGuard(true);
+                QSqlQuery u = Database::prepared(QStringLiteral("UPDATE %1 SET remote_id = :r WHERE id = :id")
+                                                     .arg(spec.local));
+                u.bindValue(QStringLiteral(":r"), row.value("id").toString());
+                u.bindValue(QStringLiteral(":id"), it.id);
+                u.exec();
+                setGuard(false);
+                rememberServer(spec, row);
+                clearDirtyIfUnchanged(it);
+            };
             m_client->request("POST", spec.remote, {}, QJsonDocument(body), "return=representation",
                               [=, this](const SupabaseClient::Reply& r) {
                 if (isNetworkError(r.status)) { m_lastError = r.error; next(false); return; }
                 if (r.ok()) {
-                    const QString rid = r.json.array().first().toObject().value("id").toString();
-                    setGuard(true);
-                    QSqlQuery u = Database::prepared(QStringLiteral("UPDATE %1 SET remote_id = :r WHERE id = :id")
-                                                         .arg(spec.local));
-                    u.bindValue(QStringLiteral(":r"), rid);
-                    u.bindValue(QStringLiteral(":id"), it.id);
-                    u.exec();
-                    setGuard(false);
-                    rememberServer(spec, r.json.array().first().toObject());
-                    clearDirtyIfUnchanged(it);
+                    adopt(r.json.array().first().toObject());
                 } else if (r.status == 409 && !uniqueKey(spec.remote).isEmpty()) {
                     adoptExisting(spec, it.id, body, continueWith);
                     return;
+                } else if (r.status == 409) {
+                    // Most likely sent before, by a run that never heard
+                    // back, or by another window: then it is there under
+                    // this id. Anything else is refused as before.
+                    m_client->request("GET", spec.remote, "select=*&id=eq." + SupabaseClient::enc(insertId), {}, {},
+                                      [=, this](const SupabaseClient::Reply& now) {
+                        if (!now.ok()) { m_lastError = now.error; next(false); return; }
+                        const QJsonObject row = now.json.array().first().toObject();
+                        if (!row.isEmpty()) adopt(row);
+                        else refuse(r);
+                        continueWith();
+                    });
+                    return;
                 } else {
-                    // Refused (permissions, limits): undo it locally. A
-                    // message's text is handed back first, so it can go back
-                    // into the message box instead of vanishing.
-                    const bool message = spec.local == QLatin1String("messages");
-                    int conversationId = 0;
-                    QString text;
-                    if (message) {
-                        QSqlQuery m = Database::prepared(QStringLiteral(
-                            "SELECT conversation_id, body FROM messages WHERE id = :id"));
-                        m.bindValue(QStringLiteral(":id"), it.id);
-                        if (m.exec() && m.next()) { conversationId = m.value(0).toInt(); text = m.value(1).toString(); }
-                    }
-                    setGuard(true);
-                    QSqlQuery d = Database::prepared(QStringLiteral("DELETE FROM %1 WHERE id = :id").arg(spec.local));
-                    d.bindValue(QStringLiteral(":id"), it.id);
-                    d.exec();
-                    setGuard(false);
-                    m_pulledSomething = true;
-                    qInfo("SyncEngine: server refused %s insert: %s", qUtf8Printable(spec.remote), qUtf8Printable(r.error));
-                    if (conversationId > 0) emit messageRefused(conversationId, text);
-                    emit rejected(refusalMessage(spec.remote));
-                    // Show it gone now, with the message saying so, rather
-                    // than as "sent" until the end of the run.
-                    if (message) emit changed();
+                    refuse(r);
                 }
                 continueWith();
             }, ago);
@@ -1032,9 +1155,14 @@ void SyncEngine::adoptExisting(const RowSpec& spec, int localId, const QJsonObje
         filters << (v.isNull() ? k + "=is.null" : k + "=eq." + SupabaseClient::enc(v.toVariant().toString()));
     }
     m_client->request("GET", spec.remote, filters.join('&'), {}, {}, [=, this](const SupabaseClient::Reply& r) {
+        // Not answered: it stays to be sent again (and found) next time.
+        if (!r.ok()) { then(); return; }
         const QString rid = r.json.array().first().toObject().value("id").toString();
+        // Already this row's when a pull (here or in another window) took
+        // the server's row for it meanwhile.
+        const int already = localIdOf(spec.local, rid);
         setGuard(true);
-        if (r.ok() && !rid.isEmpty() && !localIdOf(spec.local, rid)) {
+        if (!rid.isEmpty() && (!already || already == localId)) {
             QSqlQuery u = Database::prepared(QStringLiteral("UPDATE %1 SET remote_id = :r, dirty = 0 WHERE id = :id")
                                                  .arg(spec.local));
             u.bindValue(QStringLiteral(":r"), rid);
@@ -1173,27 +1301,89 @@ void SyncEngine::pushTombstones(Next next)
 
 // ---- Pull ---------------------------------------------------------------------
 
-void SyncEngine::pullTable(const QString& remote, std::function<bool(const QJsonObject&)> apply, Next next)
+void SyncEngine::pullTable(const QString& remote, const QStringList& keys,
+                           std::function<bool(const QJsonObject&)> apply, Next next)
 {
-    const QString from = overlapped(cursor(remote));
-    const QString query = "select=*&updated_at=gt." + SupabaseClient::enc(from)
-                          + "&order=updated_at.asc&limit=" + QString::number(kPageSize);
-    m_client->request("GET", remote, query, {}, {}, [=, this](const SupabaseClient::Reply& r) {
-        if (!r.ok()) { m_lastError = r.error; next(false); return; }
-        const QJsonArray rows = r.json.array();
-        if (!rows.isEmpty()) {
-            QSqlDatabase db = Database::db();
-            db.transaction();
-            setGuard(true);
-            for (const QJsonValue& v : rows) apply(v.toObject());
-            setGuard(false);
-            db.commit();
-            setCursor(remote, rows.last().toObject().value("updated_at").toString());
-            m_pulledSomething = true;
+    const QString stored = cursor(remote);
+    if (stored == kEpoch) m_seen.remove(remote);   // everything again: it all counts
+    // From the cursor less the overlap, unless a later sync has already
+    // read past that (settled): then from there.
+    QString from = overlapped(stored);
+    const QString settledAt = settled(remote);
+    if (!settledAt.isEmpty() && (from == kEpoch || parseTime(settledAt) > parseTime(from))) from = settledAt;
+
+    const QString order = [&] {
+        QString o = QStringLiteral("updated_at.asc");
+        for (const QString& k : keys) o += QLatin1Char(',') + k + QStringLiteral(".asc");
+        return o;
+    }();
+    auto seen = std::make_shared<QHash<QString, QString>>();   // key -> updated_at read in this run
+    auto firstAnswer = std::make_shared<QDateTime>();
+    auto page = std::make_shared<std::function<void(const QJsonObject&)>>();
+    *page = [=, this](const QJsonObject& after) {
+        // The first page starts at `from`; each next one right after the
+        // last row read, by (updated_at, keys), so pages always move on,
+        // however many rows share one updated_at (one statement stamps all
+        // the rows it writes with the same time).
+        QString filter;
+        if (after.isEmpty()) {
+            filter = "updated_at=gt." + SupabaseClient::enc(from);
+        } else {
+            auto quoted = [](const QJsonValue& v) {
+                return QLatin1Char('"') + v.toVariant().toString() + QLatin1Char('"');
+            };
+            const QString t = quoted(after.value("updated_at"));
+            QStringList any{ "updated_at.gt." + t };
+            QStringList same{ "updated_at.eq." + t };
+            for (const QString& k : keys) {
+                any << QStringLiteral("and(%1,%2.gt.%3)").arg(same.join(','), k, quoted(after.value(k)));
+                same << k + ".eq." + quoted(after.value(k));
+            }
+            filter = "or=" + SupabaseClient::enc(QLatin1Char('(') + any.join(',') + QLatin1Char(')'));
         }
-        if (rows.size() == kPageSize) pullTable(remote, apply, next);   // more pages
-        else next(true);
-    });
+        const QString query = "select=*&" + filter + "&order=" + order + "&limit=" + QString::number(kPageSize);
+        m_client->request("GET", remote, query, {}, {}, [=, this](const SupabaseClient::Reply& r) {
+            if (!r.ok()) { *page = nullptr; m_lastError = r.error; next(false); return; }
+            if (after.isEmpty()) *firstAnswer = r.date;
+            const QJsonArray rows = r.json.array();
+            if (!rows.isEmpty()) {
+                // Rows read again unchanged (the overlap re-reads the last
+                // few seconds) are applied again but change nothing.
+                const QHash<QString, QString> before = m_seen.value(remote);
+                bool changed = false;
+                QSqlDatabase db = Database::db();
+                db.transaction();
+                setGuard(true);
+                for (const QJsonValue& v : rows) {
+                    const QJsonObject o = v.toObject();
+                    QStringList parts;
+                    for (const QString& k : keys) parts << o.value(k).toVariant().toString();
+                    const QString key = parts.join(QLatin1Char('/'));
+                    const QString at = o.value("updated_at").toString();
+                    // Only a row stored here counts as seen: one that
+                    // couldn't be (its parent not here yet) counts as a
+                    // change when a later pull stores it.
+                    if (!apply(o)) continue;
+                    if (before.value(key) != at) changed = true;
+                    seen->insert(key, at);
+                }
+                setGuard(false);
+                db.commit();
+                setCursor(remote, rows.last().toObject().value("updated_at").toString());
+                if (changed) m_pulledSomething = true;
+            }
+            if (rows.size() == kPageSize) { (*page)(rows.last().toObject()); return; }   // more pages
+            *page = nullptr;
+            m_seen.insert(remote, *seen);
+            // Everything written before the server's clock at the first
+            // page, less the time a write may take to commit and a clock
+            // difference between the gateway and the database, is now here.
+            if (firstAnswer->isValid())
+                setSettled(remote, firstAnswer->toUTC().addSecs(-kSettleSecs).toString(Qt::ISODate));
+            next(true);
+        });
+    };
+    (*page)({});
 }
 
 bool SyncEngine::applyProfile(const QJsonObject& r)
@@ -1314,9 +1504,16 @@ bool SyncEngine::applyRow(const RowSpec& spec, const QJsonObject& r)
     QStringList updatable;
     for (const Col& c : spec.cols)
         if (c.update) updatable << c.local;
-    QSqlQuery existing = Database::prepared(QStringLiteral("SELECT id, dirty%1 FROM %2 WHERE remote_id = :r")
+    // A row this copy created matches by the id it was sent with
+    // (insert_id), until the answer to its insert gives it the server id:
+    // it may come back in a pull first (sent by another window, or by a
+    // run that never heard back).
+    QSqlQuery existing = Database::prepared(QStringLiteral("SELECT id, dirty%1 FROM %2 WHERE remote_id = :r%3")
                                                 .arg(updatable.isEmpty() ? QString() : ", " + updatable.join(", "),
-                                                     spec.local));
+                                                     spec.local,
+                                                     spec.ownerSql.isEmpty()
+                                                         ? QString()
+                                                         : QStringLiteral(" OR (remote_id IS NULL AND insert_id = :r)")));
     existing.bindValue(QStringLiteral(":r"), rid);
     int localId = 0;
     bool dirty = false;

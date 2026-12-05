@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QObject>
 #include <QUrl>
@@ -21,6 +22,7 @@ public:
         int status = 0;             // HTTP status, 0 = network error
         QJsonDocument json;
         QString error;              // readable message when !ok()
+        QDateTime date;             // the server's clock when it answered (Date header), if sent
         bool ok() const { return status >= 200 && status < 300; }
     };
     using Callback = std::function<void(const Reply&)>;

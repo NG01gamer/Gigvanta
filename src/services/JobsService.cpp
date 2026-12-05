@@ -51,6 +51,14 @@ const QStringList& jobStatuses()
     return v;
 }
 
+QString skillsToString(const QVariant& v)
+{
+    if (v.canConvert<QStringList>()) {
+        return v.toStringList().join(QStringLiteral(", "));
+    }
+    return v.toString();
+}
+
 // The rules a job's fields must meet, shared by createJob and updateJob.
 // With partial (an edit), only the keys present are checked; otherwise
 // missing optional keys take createJob's defaults. Returns every problem, in
@@ -79,6 +87,9 @@ QList<QPair<QString, QString>> jobFieldErrors(const QVariantMap& f, bool partial
                                .arg(JobsService::kMaxDescriptionLength));
     if (has("category") && text("category").isEmpty()) add("category", JobsService::tr("Choose a category."));
     if (has("location") && text("location").isEmpty()) add("location", JobsService::tr("Choose a location."));
+    if (has("location") && text("location").size() > JobsService::kMaxLocationLength)
+        add("location", JobsService::tr("Keep the location to %1 characters or fewer.")
+                            .arg(JobsService::kMaxLocationLength));
     if (has("paymentType") && text("paymentType") != QLatin1String("hourly")
         && text("paymentType") != QLatin1String("fixed"))
         add("paymentType", JobsService::tr("Payment type must be 'hourly' or 'fixed'."));
@@ -88,6 +99,12 @@ QList<QPair<QString, QString>> jobFieldErrors(const QVariantMap& f, bool partial
         add("durationKind", JobsService::tr("Choose how long the job takes."));
     if (has("duration") && text("duration").isEmpty())
         add("duration", JobsService::tr("Enter the schedule, e.g. 2 h / week, Saturday morning."));
+    if (has("duration") && text("duration").size() > JobsService::kMaxDurationLength)
+        add("duration", JobsService::tr("Keep the schedule details to %1 characters or fewer.")
+                            .arg(JobsService::kMaxDurationLength));
+    if (has("skills") && skillsToString(f.value(QStringLiteral("skills"))).size() > JobsService::kMaxSkillsLength)
+        add("skills", JobsService::tr("Keep the skills to %1 characters or fewer in all.")
+                          .arg(JobsService::kMaxSkillsLength));
     if (has("experienceLevel") && !experienceLevels().contains(text("experienceLevel", "none")))
         add("experienceLevel", JobsService::tr("Choose the experience level."));
     if (has("minAge")) {
@@ -193,14 +210,6 @@ void notifyWorker(int workerId, const QString& kind, const QString& title, const
 }
 
 } // namespace
-
-static QString skillsToString(const QVariant& v)
-{
-    if (v.canConvert<QStringList>()) {
-        return v.toStringList().join(QStringLiteral(", "));
-    }
-    return v.toString();
-}
 
 int JobsService::createJob(const QVariantMap& fields)
 {
