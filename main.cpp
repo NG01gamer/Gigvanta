@@ -1271,7 +1271,7 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->input()->setKeyboard(true);
         qobject_cast<QQuickItem*>(rows.constFirst())->forceActiveFocus(Qt::TabFocusReason);
     });
-    steps->push_back([] {});
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});   // the tooltip's delay, on slow runners too
     steps->push_back([root] {
         const auto rows = smokeItems(root, "sidebarRow_find");
         QObject* tip = rows.isEmpty() ? nullptr : rows.first()->findChild<QObject*>(QStringLiteral("sidebarTip_find"));
@@ -1289,7 +1289,8 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->input()->setKeyboard(true);
         toggle->forceActiveFocus(Qt::TabFocusReason);
     });
-    steps->push_back([] {});   // the tooltip's delay
+    // The tooltip's 600 ms delay, with room for a slow runner.
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
     steps->push_back([root] {
         auto* toggle = smokeFind(root, "sidebarCollapseButton");
         QObject* tip = toggle ? toggle->property("toolTipItem").value<QObject*>() : nullptr;
