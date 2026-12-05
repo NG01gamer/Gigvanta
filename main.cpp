@@ -1278,6 +1278,33 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->input()->setKeyboard(false);
     });
 
+    // Regression: an icon-only button named itself in a tooltip on mouse
+    // hover only, so tabbing to it gave no hint what it does.
+    steps->push_back([root] {
+        auto* toggle = qobject_cast<QQuickItem*>(smokeFind(root, "sidebarCollapseButton"));
+        if (!toggle) { smokeFail("Sidebar: no collapse button"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        toggle->forceActiveFocus(Qt::TabFocusReason);
+    });
+    steps->push_back([] {});   // the tooltip's delay
+    steps->push_back([root] {
+        auto* toggle = smokeFind(root, "sidebarCollapseButton");
+        QObject* tip = toggle ? toggle->property("toolTipItem").value<QObject*>() : nullptr;
+        if (!tip || !tip->property("opened").toBool())
+            smokeFail("Sidebar: the collapse button focused from the keyboard shows no tooltip");
+        auto* bell = qobject_cast<QQuickItem*>(smokeFind(root, "notificationsBell"));
+        if (!bell) { smokeFail("Top bar: no notifications bell"); return; }
+        bell->forceActiveFocus(Qt::TabFocusReason);
+    });
+    steps->push_back([] {});
+    steps->push_back([root] {
+        auto* bell = smokeFind(root, "notificationsBell");
+        QObject* tip = bell ? bell->property("toolTipItem").value<QObject*>() : nullptr;
+        if (!tip || !tip->property("opened").toBool())
+            smokeFail("Top bar: the bell focused from the keyboard shows no tooltip");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+    });
+
     // Regression: Return on the top bar's bell opened Notifications but left
     // focus on the bell, so reaching the notifications took a Tab through
     // the rest of the top bar and the sidebar. The bell has one page, so

@@ -24,7 +24,8 @@ Item {
     property color glyphColor: active ? Theme.accentText
                              : mouseArea.containsMouse && enabled ? Theme.text : Theme.textMuted
     property string accessibleName: ""
-    // Shown on hover after a moment, for a button with no label of its own.
+    // Shown on hover or keyboard focus after a moment, for a button with no
+    // label of its own.
     property string toolTip: ""
     property alias toolTipItem: tip
 
@@ -115,7 +116,8 @@ Item {
 
     MwToolTip {
         id: tip
-        visible: root.toolTip.length > 0 && mouseArea.containsMouse
+        visible: root.toolTip.length > 0
+                 && (mouseArea.containsMouse || (root.activeFocus && App.input.keyboard))
         delay: 600
         text: root.toolTip
     }

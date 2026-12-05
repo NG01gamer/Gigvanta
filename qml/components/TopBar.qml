@@ -170,13 +170,8 @@ Rectangle {
                             ? "Notifications, " + root.unreadNotifications + " unread" : "Notifications"
             badgeCount: root.unreadNotifications
             badgeRingColor: Theme.background
+            toolTip: "Notifications"
             onClicked: root.openNotifications()
-            MwToolTip {
-                visible: bellTipHover.hovered
-                delay: 600
-                text: "Notifications"
-            }
-            HoverHandler { id: bellTipHover }
         }
 
         // Theme switch

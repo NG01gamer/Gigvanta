@@ -204,6 +204,7 @@ Rectangle {
             Layout.preferredHeight: 60
 
             IconButton {
+                objectName: "sidebarCollapseButton"
                 x: root._iconX - 7
                 anchors.verticalCenter: parent.verticalCenter
                 icon: root.collapsed ? "chevron-right" : "chevron-left"
