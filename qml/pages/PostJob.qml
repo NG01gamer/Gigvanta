@@ -511,11 +511,21 @@ Item {
                         Layout.fillWidth: true
                         Layout.columnSpan: root.wide ? 2 : 1
                         visible: root.underAgeApplicants > 0
-                        text: (root.underAgeApplicants === 1 ? "1 person who applied is"
-                                                             : root.underAgeApplicants + " people who applied are")
-                              + " younger than this. Saving closes their applications"
-                              + (root.underAgeAccepted > 0 ? ", cancels the place of anyone you accepted," : "")
-                              + " and tells them why."
+                        // Pending applications are closed, accepted places cancelled.
+                        readonly property int closing: root.underAgeApplicants - root.underAgeAccepted
+                        readonly property int cancelling: root.underAgeAccepted
+                        text: closing > 0 && cancelling > 0
+                              ? root.underAgeApplicants + " people who applied are younger than this. Saving closes "
+                                + (closing === 1 ? "1 application" : closing + " applications") + ", cancels "
+                                + (cancelling === 1 ? "the place of 1 person" : "the places of " + cancelling + " people")
+                                + " you accepted and tells them why."
+                              : cancelling > 0
+                              ? (cancelling === 1 ? "1 person you accepted is" : cancelling + " people you accepted are")
+                                + " younger than this. Saving cancels " + (cancelling === 1 ? "their place" : "their places")
+                                + " and tells them why."
+                              : (closing === 1 ? "1 person who applied is" : closing + " people who applied are")
+                                + " younger than this. Saving closes " + (closing === 1 ? "their application" : "their applications")
+                                + " and tells them why."
                         color: Theme.danger
                         font.pixelSize: Theme.fontSM
                         font.family: Theme.fontFamily

@@ -1850,6 +1850,10 @@ void runSmokeTest(QObject* root)
         box->setProperty("currentIndex", 2);
         if (!note->property("visible").toBool())
             smokeFail("Edit job: raising the age to 18+ doesn't warn about the younger applicant");
+        if (note->property("text").toString()
+            != QLatin1String("1 person who applied is younger than this. Saving closes their application "
+                             "and tells them why."))
+            smokeFail("Edit job: the age warning for a pending applicant is worded wrong");
         box->setProperty("currentIndex", 0);
         QObject* pay = smokeFind(root, "payLockedNote");
         if (!pay || !pay->property("visible").toBool())
@@ -1877,8 +1881,31 @@ void runSmokeTest(QObject* root)
         box->setProperty("currentIndex", 2);
         if (pay->property("visible").toBool() || !fixed->property("enabled").toBool())
             smokeFail("Edit job: 18+ cancels the only accepted worker, yet the pay still shows as locked");
-        if (!note->property("text").toString().contains(QLatin1String("cancels the place")))
-            smokeFail("Edit job: the age warning doesn't say an accepted worker's place is cancelled");
+        // Only the accepted worker is too young: nobody's application is
+        // closed, their place is cancelled.
+        if (note->property("text").toString()
+            != QLatin1String("1 person you accepted is younger than this. Saving cancels their place "
+                             "and tells them why."))
+            smokeFail("Edit job: the age warning doesn't say just the accepted worker's place is cancelled");
+        // With the pending applicant too young as well, it says what happens to each.
+        const int year1 = smokeScalar(QStringLiteral(
+            "SELECT birth_year FROM profiles WHERE user_id = (SELECT id FROM users WHERE email = 'worker1@demo.cz')"));
+        const QString worker1Year = year1 > 0 ? QString::number(year1) : QStringLiteral("NULL");
+        auto setWorker1Year = [](const QString& year) {
+            mw::Database::exec(QStringLiteral("UPDATE profiles SET birth_year = %1 WHERE user_id = "
+                                              "(SELECT id FROM users WHERE email = 'worker1@demo.cz')").arg(year));
+        };
+        setWorker1Year(QString::number(QDate::currentDate().year() - 17));
+        box->setProperty("currentIndex", 0);
+        box->setProperty("currentIndex", 2);
+        if (note->property("text").toString()
+            != QLatin1String("2 people who applied are younger than this. Saving closes 1 application, cancels "
+                             "the place of 1 person you accepted and tells them why."))
+            smokeFail(qPrintable(QStringLiteral("Edit job: the age warning for a pending and an accepted applicant "
+                                                "reads \"%1\"").arg(note->property("text").toString())));
+        setWorker1Year(worker1Year);
+        box->setProperty("currentIndex", 0);
+        box->setProperty("currentIndex", 2);
         // Switched to fixed, then back to 15+: hourly (the saved type) can still be chosen again.
         QMetaObject::invokeMethod(fixed, "_activate");
         if (!fixed->property("selected").toBool()) smokeFail("Edit job: fixed pay couldn't be chosen at 18+");
