@@ -42,7 +42,7 @@ SupabaseClient::Reply SupabaseClient::parse(QNetworkReply* reply)
 }
 
 void SupabaseClient::send(const QByteArray& method, const QUrl& url, const QJsonDocument& body,
-                          const QString& prefer, bool authed, Callback done)
+                          const QString& prefer, bool authed, Callback done, const Headers& headers)
 {
     QNetworkRequest req(url);
     req.setTransferTimeout(kTimeoutMs);
@@ -51,6 +51,7 @@ void SupabaseClient::send(const QByteArray& method, const QUrl& url, const QJson
                      "Bearer " + (authed && !m_accessToken.isEmpty() ? m_accessToken : m_anonKey).toUtf8());
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     if (!prefer.isEmpty()) req.setRawHeader("Prefer", prefer.toUtf8());
+    for (const auto& [name, value] : headers) req.setRawHeader(name, value);
 
     const QByteArray payload = body.isNull() ? QByteArray() : body.toJson(QJsonDocument::Compact);
     QNetworkReply* reply = m_net->sendCustomRequest(req, method, payload);
@@ -144,7 +145,8 @@ QString SupabaseClient::enc(const QString& value)
 }
 
 void SupabaseClient::request(const QByteArray& method, const QString& table, const QString& query,
-                             const QJsonDocument& body, const QString& prefer, Callback done)
+                             const QJsonDocument& body, const QString& prefer, Callback done,
+                             const Headers& headers)
 {
     withFreshToken([=, this](bool ok) {
         if (!ok) {
@@ -156,7 +158,7 @@ void SupabaseClient::request(const QByteArray& method, const QString& table, con
         QUrl url = m_base;
         url.setPath(m_base.path() + QStringLiteral("/rest/v1/") + table);
         url.setQuery(query, QUrl::StrictMode);
-        send(method, url, body, prefer, true, done);
+        send(method, url, body, prefer, true, done, headers);
     });
 }
 

@@ -24,6 +24,7 @@ public:
         bool ok() const { return status >= 200 && status < 300; }
     };
     using Callback = std::function<void(const Reply&)>;
+    using Headers = QList<QPair<QByteArray, QByteArray>>;
 
     SupabaseClient(QUrl baseUrl, QString anonKey, QObject* parent = nullptr);
 
@@ -44,9 +45,10 @@ public:
     // PostgREST call, e.g. request("GET", "jobs", "select=id&status=eq.open", {}, {}, cb).
     // `query` must already be percent-encoded (use enc() for values: PostgREST
     // filters contain characters such as '+' that must not reach it raw).
-    // `body` may be an object or an array; `prefer` sets the Prefer header.
+    // `body` may be an object or an array; `prefer` sets the Prefer header,
+    // `headers` any others.
     void request(const QByteArray& method, const QString& table, const QString& query,
-                 const QJsonDocument& body, const QString& prefer, Callback done);
+                 const QJsonDocument& body, const QString& prefer, Callback done, const Headers& headers = {});
     static QString enc(const QString& value);
 
 signals:
@@ -58,7 +60,7 @@ private:
     void storeSession(const QJsonObject& session);
     void withFreshToken(std::function<void(bool)> then);
     void send(const QByteArray& method, const QUrl& url, const QJsonDocument& body,
-              const QString& prefer, bool authed, Callback done);
+              const QString& prefer, bool authed, Callback done, const Headers& headers = {});
     static Reply parse(QNetworkReply* reply);
 
     QNetworkAccessManager* m_net = nullptr;

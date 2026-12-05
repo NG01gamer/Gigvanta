@@ -73,6 +73,10 @@ public:
         QString ref;          // local table a Ref points to
         bool insert = true;   // sent when creating the row on the server
         bool update = false;  // sent when pushing a local edit
+        // created_at of something written here (a message, post, comment):
+        // sent as how long ago it was written, by this computer's clock, so
+        // the server dates it by its own clock (see SyncEngine.cpp, writtenAt()).
+        bool written = false;
     };
     struct RowSpec {
         QString local, remote;

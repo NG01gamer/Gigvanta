@@ -903,18 +903,27 @@ private slots:
         const int jobId = app->myApplications()->get(0).value("jobId").toInt();
         QSqlQuery e("SELECT employer_id FROM jobs WHERE id = " + QString::number(jobId), Database::db());
         QVERIFY(e.next());
+        // A message can't be older than its conversation (the server
+        // refuses to date one before what was already said), so the
+        // conversation exists first.
         const int conv = app->messaging()->openConversation(e.value(0).toInt(), jobId);
         QVERIFY(conv > 0);
+        QVERIFY(sync());
+        QVERIFY(!remoteId("conversations", conv).isEmpty());
+        const qint64 began = SyncEngine::parseTime(
+            server("GET", "conversations", "id=eq." + remoteId("conversations", conv)).first().toObject()
+                .value("created_at").toString());
+        QTest::qWait(3000);
         QVERIFY(app->messaging()->sendMessage(conv, "Sent from the bus"));
         QSqlQuery m("SELECT MAX(id) FROM messages", Database::db());
         QVERIFY(m.next());
         const int message = m.value(0).toInt();
-        backdate("messages", message, written + 20);
+        backdate("messages", message, began + 1);
 
         QVERIFY(sync());
         QVERIFY(sync());
         const QList<std::tuple<const char*, int, qint64>> items = {
-            { "posts", post, written }, { "post_comments", comment, written + 10 }, { "messages", message, written + 20 } };
+            { "posts", post, written }, { "post_comments", comment, written + 10 }, { "messages", message, began + 1 } };
         for (const auto& [table, id, at] : items) {
             const QString rid = remoteId(table, id);
             QVERIFY2(!rid.isEmpty(), table);
@@ -925,6 +934,37 @@ private slots:
             QVERIFY(l.next());
             QVERIFY2(qAbs(l.value(0).toLongLong() - at) <= 1, table);
         }
+    }
+
+    // A computer whose clock ran slow dated everything it sent by that
+    // clock, even what it sent right away: a message went hours back in the
+    // other person's history, and didn't move the chat up their list.
+    void slowClockDoesNotDateWhatIsSentNow()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        QVERIFY(!wandaEmail.isEmpty());
+        signIn(wandaEmail);
+        QSqlQuery c("SELECT conversation_id FROM messages WHERE body = 'Sent from the bus'", Database::db());
+        QVERIFY(c.next());
+        const int conv = c.value(0).toInt();
+        Database::setClockSkewForTests(-3 * 3600);
+        const bool sent = app->messaging()->sendMessage(conv, "I'm on my way " + runTag);
+        const int post = app->posts()->createPost("Slow clock " + runTag);
+        const bool synced = sync();
+        Database::setClockSkewForTests(0);
+        QVERIFY(sent && post > 0 && synced);
+        QSqlQuery m("SELECT MAX(id) FROM messages", Database::db());
+        QVERIFY(m.next());
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        const QJsonObject message = server("GET", "messages", "id=eq." + remoteId("messages", m.value(0).toInt()))
+                                        .first().toObject();
+        QVERIFY2(qAbs(SyncEngine::parseTime(message.value("created_at").toString()) - now) < 30,
+                 qPrintable(message.value("created_at").toString()));
+        const QJsonObject chat = server("GET", "conversations", "id=eq." + remoteId("conversations", conv)).first().toObject();
+        QCOMPARE(chat.value("last_message_at").toString(), message.value("created_at").toString());
+        const QJsonObject p = server("GET", "posts", "id=eq." + remoteId("posts", post)).first().toObject();
+        QVERIFY2(qAbs(SyncEngine::parseTime(p.value("created_at").toString()) - now) < 30,
+                 qPrintable(p.value("created_at").toString()));
     }
 
     // The hidden categories are the worker's own choice, kept with their

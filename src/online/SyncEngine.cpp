@@ -28,9 +28,30 @@ Col integer(const char* name, bool update = false) { return { name, name, Type::
 Col real(const char* name, bool update = false) { return { name, name, Type::Real, {}, true, update }; }
 Col boolean(const char* name, bool update = false) { return { name, name, Type::Bool, {}, true, update }; }
 Col time(const char* name) { return { name, name, Type::Time, {}, false, false }; }
-// Sent when the row is created: written offline, it keeps the time it was
-// written (the server keeps it within a week back).
-Col writtenAt() { return { "created_at", "created_at", Type::Time, {}, true, false }; }
+// When the row was written here. This computer's clock may be off, so the
+// time itself is never sent: the insert says how long ago it was written
+// (X-Written-Ago, in seconds by the same clock), and the server counts that
+// back from its own time (at most a week). Written offline, it keeps the
+// time it was written; sent right away, it gets the server's now.
+Col writtenAt()
+{
+    Col c{ "created_at", "created_at", Type::Time, {}, false, false };
+    c.written = true;
+    return c;
+}
+
+// The X-Written-Ago header for a new row, if it has a written time.
+SupabaseClient::Headers writtenAgo(const SyncEngine::RowSpec& spec, const QMap<QString, QVariant>& row)
+{
+    for (const Col& c : spec.cols) {
+        if (!c.written) continue;
+        const qint64 at = row.value(c.local).toLongLong();
+        if (at <= 0) return {};
+        const qint64 agoMs = qMax<qint64>(0, Database::nowMSecs() - at * 1000);
+        return { { QByteArrayLiteral("X-Written-Ago"), QByteArray::number(agoMs / 1000.0, 'f', 3) } };
+    }
+    return {};
+}
 Col ref(const char* name, const char* table) { return { name, name, Type::Ref, table, true, false }; }
 
 // Report targets live in different tables depending on their kind.
@@ -726,6 +747,7 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
             QJsonObject body;
             if (!owner) { clearDirtyIfUnchanged(it); continueWith(); return; }
             if (!buildBody(spec, it.row, true, &body)) { continueWith(); return; }   // retry later
+            const SupabaseClient::Headers ago = writtenAgo(spec, it.row);
             m_client->request("POST", spec.remote, {}, QJsonDocument(body), "return=representation",
                               [=, this](const SupabaseClient::Reply& r) {
                 if (isNetworkError(r.status)) { m_lastError = r.error; next(false); return; }
@@ -770,7 +792,7 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                     if (message) emit changed();
                 }
                 continueWith();
-            });
+            }, ago);
             return;
         }
 

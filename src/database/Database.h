@@ -47,6 +47,10 @@ public:
     // Current wall-clock seconds since epoch — the canonical timestamp unit for
     // every created_at / updated_at / saved_at column in the schema.
     static qint64 now();
+    // The same clock in milliseconds.
+    static qint64 nowMSecs();
+    // Tests only: makes this computer's clock run `seconds` off.
+    static void setClockSkewForTests(qint64 seconds);
 
     // Connection name used across the app.
     static constexpr const char* kConnectionName = "gigvanta";

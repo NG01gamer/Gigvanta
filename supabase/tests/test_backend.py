@@ -1190,27 +1190,78 @@ def _ago(**kw):
     return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(**kw)).isoformat()
 
 
+def _written(seconds):
+    """What the app sends with an item written offline: how long ago, by its own clock."""
+    return {"X-Written-Ago": str(seconds)}
+
+
 def test_offline_written_items_keep_their_time_within_bounds():
     a, b = worker(name="Lucie Mala"), worker(name="Ondrej Velky")
     now = datetime.datetime.now(datetime.timezone.utc)
     # A post written offline three minutes ago keeps that time.
-    p = ok(post("posts", {"body": "Napsano v autobuse", "created_at": _ago(minutes=3)}, a), 201)[0]
+    p = ok(post("posts", {"body": "Napsano v autobuse"}, a, extra=_written(180)), 201)[0]
     assert abs((now - _ts(p["created_at"])).total_seconds() - 180) < 30
     # Nothing can be dated more than a week back ...
-    old = ok(post("posts", {"body": "Stary", "created_at": _ago(days=30)}, a), 201)[0]
-    assert (now - _ts(old["created_at"])).total_seconds() < 7 * 86400 + 60
+    old = ok(post("posts", {"body": "Stary"}, a, extra=_written(30 * 86400)), 201)[0]
+    assert 7 * 86400 - 60 < (now - _ts(old["created_at"])).total_seconds() < 7 * 86400 + 60
     # ... nor a comment before its post.
-    c = ok(post("post_comments", {"post_id": p["id"], "body": "Driv?", "created_at": _ago(minutes=10)}, b), 201)[0]
+    c = ok(post("post_comments", {"post_id": p["id"], "body": "Driv?"}, b, extra=_written(600)), 201)[0]
     assert _ts(c["created_at"]) >= _ts(p["created_at"])
-    # Messages: a week at most.
+    # Messages: a week at most, and (below) not before their conversation.
     conv = ok(post("conversations", {"user_a": min(a.id, b.id), "user_b": max(a.id, b.id)}, a), 201)[0]
-    m = ok(post("messages", {"conversation_id": conv["id"], "body": "Ahoj", "created_at": _ago(minutes=2)}, a), 201)[0]
-    assert abs((now - _ts(m["created_at"])).total_seconds() - 120) < 30
-    m = ok(post("messages", {"conversation_id": conv["id"], "body": "Davno", "created_at": _ago(days=40)}, a), 201)[0]
-    assert (now - _ts(m["created_at"])).total_seconds() < 7 * 86400 + 60
+    m = ok(post("messages", {"conversation_id": conv["id"], "body": "Ahoj"}, a, extra=_written(40 * 86400)), 201)[0]
+    assert _ts(m["created_at"]) >= _ts(conv["created_at"])
     # The conversation's last_message_at never goes back.
-    conv = ok(get("conversations", a, params={"id": f"eq.{conv['id']}"}))[0]
-    assert abs((now - _ts(conv["last_message_at"])).total_seconds() - 120) < 30
+    after = ok(get("conversations", a, params={"id": f"eq.{conv['id']}"}))[0]
+    assert _ts(after["last_message_at"]) >= _ts(m["created_at"])
+
+
+def test_the_computers_clock_does_not_date_what_it_sends():
+    # A computer whose clock runs three hours slow sends its own time with a
+    # message written just now: the server takes its own time instead.
+    a, b = worker(name="Lucie Mala"), worker(name="Ondrej Velky")
+    conv = ok(post("conversations", {"user_a": min(a.id, b.id), "user_b": max(a.id, b.id)}, a), 201)[0]
+    ok(post("messages", {"conversation_id": conv["id"], "body": "Reply"}, b), 201)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    slow = (now - datetime.timedelta(hours=3)).isoformat()
+    m = ok(post("messages", {"conversation_id": conv["id"], "body": "I'm on my way", "created_at": slow}, a), 201)[0]
+    assert abs((now - _ts(m["created_at"])).total_seconds()) < 30
+    p = ok(post("posts", {"body": "Slow clock", "created_at": slow}, a), 201)[0]
+    assert abs((now - _ts(p["created_at"])).total_seconds()) < 30
+    # Even with how long ago it was written, only that span counts.
+    m2 = ok(post("messages", {"conversation_id": conv["id"], "body": "Also now", "created_at": slow}, a,
+                 extra=_written(1)), 201)[0]
+    assert abs((now - _ts(m2["created_at"])).total_seconds()) < 30
+    after = ok(get("conversations", b, params={"id": f"eq.{conv['id']}"}))[0]
+    assert _ts(after["last_message_at"]) == _ts(m2["created_at"])
+    # Nonsense is ignored rather than refused.
+    for bad in ("soon", "NaN", "-5", "1e400"):
+        r = ok(post("messages", {"conversation_id": conv["id"], "body": f"Bad {bad}"}, a,
+                    extra={"X-Written-Ago": bad}), 201)[0]
+        assert abs((now - _ts(r["created_at"])).total_seconds()) < 30
+
+
+def test_a_message_cannot_be_dated_before_what_was_already_said():
+    a, b = worker(name="Lucie Mala"), worker(name="Ondrej Velky")
+    conv = ok(post("conversations", {"user_a": min(a.id, b.id), "user_b": max(a.id, b.id)}, a), 201)[0]
+    first = ok(post("messages", {"conversation_id": conv["id"], "body": "Monday then"}, a), 201)[0]
+    ok(post("messages", {"conversation_id": conv["id"], "body": "OK"}, b), 201)
+    # Claimed six days back: not before the conversation began, nor before
+    # (or level with) what the sender already said.
+    forged = ok(post("messages", {"conversation_id": conv["id"], "body": "As agreed I will not come",
+                                  "created_at": _ago(days=6)}, a, extra=_written(6 * 86400)), 201)[0]
+    assert _ts(forged["created_at"]) >= _ts(conv["created_at"])
+    assert _ts(forged["created_at"]) > _ts(first["created_at"])
+    history = ok(get("messages", a, params={"conversation_id": f"eq.{conv['id']}", "order": "created_at.asc,id.asc"}))
+    assert history[0]["id"] == first["id"]
+    # Messages written offline one after another keep their order, even when
+    # all of them are older than the conversation.
+    c, d = worker(name="Jana Nova"), worker(name="Karel Stary")
+    c2 = _conversation(c, d)
+    times = [ok(post("messages", {"conversation_id": c2["id"], "body": f"Offline {i}"}, c,
+                     extra=_written(600 - i)), 201)[0]["created_at"] for i in range(3)]
+    assert [_ts(t) for t in times] == sorted(_ts(t) for t in times)
+    assert len(set(times)) == 3
 
 
 # ----------------------------------------------------------------------------

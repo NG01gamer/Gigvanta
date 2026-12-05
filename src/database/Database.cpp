@@ -124,9 +124,21 @@ QSqlQuery Database::exec(const QString& sql)
     return q;
 }
 
+static qint64 s_skewMSecs = 0;
+
 qint64 Database::now()
 {
-    return QDateTime::currentSecsSinceEpoch();
+    return nowMSecs() / 1000;
+}
+
+qint64 Database::nowMSecs()
+{
+    return QDateTime::currentMSecsSinceEpoch() + s_skewMSecs;
+}
+
+void Database::setClockSkewForTests(qint64 seconds)
+{
+    s_skewMSecs = seconds * 1000;
 }
 
 } // namespace mw
