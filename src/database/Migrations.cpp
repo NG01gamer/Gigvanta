@@ -348,6 +348,24 @@ ALTER TABLE profiles ADD COLUMN hidden_categories TEXT;
 INSERT OR REPLACE INTO meta(key, value) VALUES('sync_seed_base', '1')
 )SQL";
 
+// v10: a deleted job's conversations do what the server does with them
+// (private.jobs_before_delete): one about the job between two people who
+// have no general conversation becomes their general one, messages and all;
+// the rest go with the job. v8 deleted them all, so an online copy lost chat
+// history the server still had.
+static const char* kSchemaV10 = R"SQL(
+DROP TRIGGER IF EXISTS jobs_delete_conversations;
+CREATE TRIGGER IF NOT EXISTS jobs_delete_conversations BEFORE DELETE ON jobs BEGIN
+  DELETE FROM conversations
+   WHERE job_id = OLD.id
+     AND EXISTS (SELECT 1 FROM conversations g
+                  WHERE g.job_id IS NULL
+                    AND ((g.user_a = conversations.user_a AND g.user_b = conversations.user_b)
+                      OR (g.user_a = conversations.user_b AND g.user_b = conversations.user_a)));
+  UPDATE conversations SET job_id = NULL WHERE job_id = OLD.id;
+END
+)SQL";
+
 bool Migrations::applyStatements(int version, const char* sql)
 {
     return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
@@ -553,6 +571,16 @@ bool Migrations::migrate()
             return false;
         }
         current = 9;
+    }
+
+    if (current < 10) {
+        // The trigger has semicolons inside: not for splitStatements().
+        const QString sql = QString::fromUtf8(kSchemaV10).trimmed();
+        const int split = sql.indexOf(QLatin1Char(';'));
+        if (!applyStatements(10, QStringList{ sql.left(split), sql.mid(split + 1).trimmed() })) {
+            return false;
+        }
+        current = 10;
     }
 
     if (current != kCurrentVersion) {

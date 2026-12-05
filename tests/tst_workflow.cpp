@@ -2592,6 +2592,41 @@ private slots:
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(generalConv)), 1);
     }
 
+    // Deleting a job deleted every conversation about it, with its messages.
+    // The server keeps such a chat (it just no longer refers to the job)
+    // unless the two people already have a general chat, so an online copy
+    // lost history the server still had.
+    void deletedJobKeepsItsChatUnlessThereIsAGeneralOne()
+    {
+        const int employer1 = userId("employer1@demo.cz");
+        loginAs("employer1");
+        const int job1 = postJob("Job whose chat stays");
+        const int job2 = postJob("Second job, same worker");
+        loginAs("worker1");
+        const int conv1 = app->messaging()->openConversation(employer1, job1);
+        const int conv2 = app->messaging()->openConversation(employer1, job2);
+        QVERIFY(conv1 > 0 && conv2 > 0 && conv1 != conv2);
+        QVERIFY(app->messaging()->sendMessage(conv1, "About the first job"));
+        QVERIFY(app->messaging()->sendMessage(conv2, "About the second job"));
+        // Make sure worker1 has no general chat with employer1 yet.
+        Database::exec(QStringLiteral("DELETE FROM conversations WHERE job_id IS NULL AND "
+                                      "((user_a=%1 AND user_b=%2) OR (user_a=%2 AND user_b=%1))")
+                           .arg(employer1).arg(app->session()->currentUserId()));
+        loginAs("employer1");
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        app->jobs()->deleteJob(job1);
+        QCOMPARE(failed.count(), 0);
+        // No general chat between them: the job's chat stays, as a general one.
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1 AND job_id IS NULL").arg(conv1)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM messages WHERE conversation_id=%1").arg(conv1)), 1);
+        // Now there is one: the second job's chat goes with its job.
+        app->jobs()->deleteJob(job2);
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(job2)), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(conv2)), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(conv1)), 1);
+    }
+
     // The Home payments chart wrote each bar in full ("999 991 000,01 Kč"),
     // far wider than its bar, so neighbouring amounts ran into each other.
     // Bars use a short form that keeps to a few characters.

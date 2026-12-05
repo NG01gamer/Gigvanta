@@ -967,6 +967,54 @@ private slots:
                  qPrintable(p.value("created_at").toString()));
     }
 
+    // Deleting a job deleted its chats here, but the server keeps a job's
+    // chat (no longer about the job) unless the two people already have a
+    // general one: the employer's copy lost messages the server still had.
+    void deletedJobKeepsItsChatAsOnTheServer()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        const QString title = "Chat stays " + runTag;
+        const QString w = "chatter." + runTag + "@example.com";
+        const QString body = "Employer evidence " + runTag;
+        signIn(employerEmail);
+        QVERIFY(app->jobs()->createJob({ { "title", title }, { "description", "Short job" },
+                                         { "category", "Retail assistance" }, { "location", "Praha 2" },
+                                         { "paymentType", "fixed" }, { "payment", 300 }, { "duration", "1 day" } }) > 0);
+        QVERIFY(sync());
+        app->online()->signOut();
+        app->online()->createAccount("Chat Worker", w, password, "worker", QDate::currentDate().year() - 18);
+        QVERIFY(waitForAccount());
+        const QString workerRid = myRemoteId();
+        QVERIFY(app->applications()->apply(jobIdByTitle(title), "Hi"));
+        QVERIFY(sync());
+
+        signIn(employerEmail);
+        const int job = jobIdByTitle(title);
+        const int conv = app->messaging()->openConversation(userIdByRemote(workerRid), job);
+        QVERIFY(conv > 0);
+        QVERIFY(app->messaging()->sendMessage(conv, body));
+        QVERIFY(sync());
+        const QString convRid = remoteId("conversations", conv);
+        QVERIFY(!convRid.isEmpty());
+        auto here = [&] {
+            QSqlQuery q = Database::prepared("SELECT COUNT(*) FROM messages WHERE body = :b AND conversation_id = :c");
+            q.bindValue(":b", body);
+            q.bindValue(":c", conv);
+            return (q.exec() && q.next()) ? q.value(0).toInt() : -1;
+        };
+        app->jobs()->deleteJob(job);
+        QCOMPARE(jobIdByTitle(title), 0);
+        QCOMPARE(here(), 1);
+        QVERIFY(sync());
+        QVERIFY(sync());
+        const QJsonArray onServer = server("GET", "conversations", "id=eq." + convRid);
+        QCOMPARE(onServer.size(), 1);
+        QVERIFY(onServer.first().toObject().value("job_id").isNull());
+        QCOMPARE(server("GET", "messages", "conversation_id=eq." + convRid).size(), 1);
+        QCOMPARE(localIdByRemote("conversations", convRid), conv);
+        QCOMPARE(here(), 1);
+    }
+
     // The hidden categories are the worker's own choice, kept with their
     // account: they used to stay on the computer they were chosen on.
     void hiddenCategoriesFollowTheAccount()

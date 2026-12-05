@@ -1342,7 +1342,8 @@ QString SyncEngine::keepSqlFor(const QString& local)
     // must outlive the job leaving their view: it may be needed for a
     // report). The account's own job is not kept for its chats: the owner
     // always sees it, so gone means deleted (on another device or the
-    // website), and the server deleted its chats with it.
+    // website). Deleting it here does to its chats what the server did
+    // (Migrations v10): kept as general chats, or gone with the job.
     // job_id is never NULL in these tables except conversations, where a
     // NULL in the IN list would keep every job.
     if (local == QLatin1String("jobs"))

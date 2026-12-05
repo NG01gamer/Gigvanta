@@ -695,11 +695,14 @@ Item {
         }
 
         title: "Delete “" + jobTitle + "”?"
-        // Its conversations go with it, here as on the server.
+        // Its conversations stay as general ones, except with someone there
+        // already is a general one with: those go (here as on the server).
+        readonly property string conversationsNote: "Conversations about it are kept, except with anyone you "
+                                                    + "already have a conversation with that isn't about a job."
         body: applicants > 0
               ? "This also removes its " + (applicants === 1 ? "application" : applicants + " applications")
-                + " and any messages about this job. This can't be undone. If you only want to stop new applications, close the job instead."
-              : "Any messages about this job are deleted with it. This can't be undone."
+                + ". " + conversationsNote + " This can't be undone. If you only want to stop new applications, close the job instead."
+              : conversationsNote + " This can't be undone."
         confirmText: "Delete job"
         danger: true
 
