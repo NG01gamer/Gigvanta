@@ -1074,6 +1074,8 @@ private slots:
                  "ALTER TABLE jobs DROP COLUMN duration_kind",
                  "ALTER TABLE jobs DROP COLUMN experience_level",
                  "ALTER TABLE profiles DROP COLUMN experience",
+                 "ALTER TABLE profiles DROP COLUMN hidden_categories",
+                 "DROP TABLE sync_base",
                  "UPDATE jobs SET category = 'Social media' WHERE category = 'Social media management'",
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('jobs', '2026-12-01T00:00:00+00:00'), ('profiles', '2026-12-01T00:00:00+00:00'), "
@@ -1102,6 +1104,9 @@ private slots:
         QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key='schema_version'")),
                  Migrations::kCurrentVersion);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM pragma_table_info('applications') WHERE name='hours'")), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM pragma_table_info('profiles') WHERE name='hidden_categories'")), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sqlite_master WHERE name='sync_base'")), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key='sync_seed_base'")), 1);
 
         const auto fieldsOf = [](const QString& title) {
             QSqlQuery q = Database::prepared(QStringLiteral(

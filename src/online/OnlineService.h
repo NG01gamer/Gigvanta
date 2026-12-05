@@ -27,6 +27,8 @@ class OnlineService : public QObject
     Q_PROPERTY(bool active READ active NOTIFY changed)
     Q_PROPERTY(bool working READ working NOTIFY changed)
     Q_PROPERTY(bool syncing READ syncing NOTIFY changed)
+    // Signed in from the cached copy, but the server can't be reached.
+    Q_PROPERTY(bool offline READ offline NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString email READ email NOTIFY changed)
     Q_PROPERTY(QString websiteUrl READ websiteUrl CONSTANT)
@@ -40,6 +42,7 @@ public:
     bool active() const { return m_active; }
     bool working() const { return m_working; }
     bool syncing() const;
+    bool offline() const { return m_active && m_offline; }
     QString status() const;
     QString email() const;
     QString websiteUrl() const;
@@ -49,6 +52,8 @@ public:
                                    const QString& role, int birthYear);
     Q_INVOKABLE void signOut();
     Q_INVOKABLE void syncNow();
+    // Local changes of the open account that haven't reached the server yet.
+    Q_INVOKABLE int unsyncedChanges() const;
 
     // Copies a web link to a job ("job") or person ("user") to the clipboard.
     // Returns false when there's nothing shareable yet (offline/demo data, not synced).
@@ -99,6 +104,9 @@ private:
     QMetaObject::Connection m_linkSynced; // a link waiting for a sync to bring its row
     QMetaObject::Connection m_linkFailed;
     QString m_lastError;
+    // Refusals from a sign-in's first sync, shown once the account is open
+    // (they used to show over the Sign in form).
+    QStringList m_heldRejections;
     bool m_active = false;
     bool m_working = false;
     bool m_offline = false;

@@ -119,6 +119,14 @@ private:
     // Private so QML must use create() and share the single instance with C++.
     explicit AppContext(QObject* parent = nullptr);
 
+    // An online worker's hidden categories travel with the account: the
+    // local copy's profiles.hidden_categories (synced) is the account's list,
+    // Settings the one in use.
+    bool onlineWorker() const;
+    void loadHiddenCategories();    // account → Settings
+    void storeHiddenCategories();   // Settings → account
+    bool m_loadingHidden = false;
+
     Session*              m_session   = nullptr;
     Settings*             m_settings  = nullptr;
     AuthService*          m_auth      = nullptr;

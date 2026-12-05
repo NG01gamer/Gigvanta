@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QJsonObject>
+#include <QVariantMap>
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -38,6 +39,10 @@ public:
 
     // Server → local helpers, public for tests.
     static qint64 parseTime(const QString& iso);
+
+    // Local changes that a sync would send: new rows, edits, deletions and
+    // profile changes of the signed-in account (its local users.id is set).
+    int pendingChanges() const;
 
 signals:
     void busyChanged();
@@ -85,6 +90,28 @@ private:
     void pushTombstones(Next next);
     void adoptExisting(const RowSpec& spec, int localId, const QJsonObject& body, std::function<void()> then);
     bool buildBody(const RowSpec& spec, const QMap<QString, QVariant>& row, bool forInsert, QJsonObject* body);
+    QString updateRefusalMessage(const RowSpec& spec, const QMap<QString, QVariant>& row,
+                                 const QJsonObject& current) const;
+    QString goneMessage(const RowSpec& spec, const QMap<QString, QVariant>& row) const;
+    QString userName(int localId) const;
+
+    // The server's values this copy last saw (see SyncEngine.cpp, base()).
+    QVariantMap base(const QString& table, const QString& remoteId) const;
+    void setBase(const QString& table, const QString& remoteId, const QVariantMap& values);
+    void dropBase(const QString& table, const QString& remoteId);
+    void rememberServer(const RowSpec& spec, const QJsonObject& row);
+    void seedBases();
+    // The server fields to take into a local row: all of them without
+    // unsent edits, otherwise those not changed here since `base`.
+    QVariantMap takeFromServer(const QString& table, const QString& remoteId, bool dirty,
+                               const QVariantMap& local, const QVariantMap& server) const;
+    static QVariant fromJson(const Col& c, const QJsonValue& v);
+
+    // The signed-in person's profile by server field name; *dirty when it
+    // has unsent edits.
+    QVariantMap myProfile(bool* dirty) const;
+    static QVariantMap profilePart(const QVariantMap& all, bool details);
+    void writeMyProfile(const QVariantMap& fields);
 
     // Pull
     void pullTable(const QString& remote, std::function<bool(const QJsonObject&)> apply, Next next);

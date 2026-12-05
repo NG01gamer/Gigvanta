@@ -22,6 +22,9 @@
 #include "models/NotificationsListModel.h"
 
 #include <QDebug>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSqlQuery>
 
 namespace mw {
 
@@ -64,9 +67,13 @@ AppContext::AppContext(QObject* parent)
     // model, so their refresh on a change of account already sees that
     // account's choice.
     QObject::connect(m_session, &Session::changed, m_settings, [this] {
+        m_loadingHidden = true;   // this computer's list for the account, not a choice made now
         m_settings->setAccount(m_session->loggedIn() ? m_session->currentUserEmail() : QString(),
                                m_session->currentUserRole());
+        m_loadingHidden = false;
+        loadHiddenCategories();
     });
+    QObject::connect(m_settings, &Settings::prohibitedCategoriesChanged, this, [this] { storeHiddenCategories(); });
 
     m_auth          = new AuthService(m_session, this);
     m_jobs          = new JobsService(m_session, this);
@@ -103,6 +110,7 @@ AppContext::AppContext(QObject* parent)
     m_online = new OnlineService(m_session, [this](const QString& file, bool online) {
         switchDatabase(file, online);
     }, this);
+    QObject::connect(m_online->engine(), &SyncEngine::changed, this, [this] { loadHiddenCategories(); });
     QObject::connect(m_online->engine(), &SyncEngine::changed, this, &AppContext::refreshAll);
     QObject::connect(m_online->engine(), &SyncEngine::messageRefused, m_messaging, &MessagingService::keepUnsent);
     auto push = [this] { m_online->scheduleSync(); };
@@ -155,6 +163,45 @@ AppContext::AppContext(QObject* parent)
     QObject::connect(m_notifications, &NotificationsService::changed, this, [this] {
         m_notifications_model->refresh();
     });
+}
+
+bool AppContext::onlineWorker() const
+{
+    if (!m_session->loggedIn() || m_session->currentUserRole() != QLatin1String("worker")) return false;
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = 'online'"));
+    return q.exec() && q.next() && q.value(0).toString() == QLatin1String("1");
+}
+
+void AppContext::loadHiddenCategories()
+{
+    if (!onlineWorker()) return;
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT hidden_categories FROM profiles WHERE user_id = :me"));
+    q.bindValue(QStringLiteral(":me"), m_session->currentUserId());
+    if (!q.exec() || !q.next()) return;
+    if (q.value(0).isNull()) {
+        // Never chosen for the account yet: this computer's list (from before
+        // lists were kept with the account) becomes the account's.
+        if (!m_settings->prohibitedCategories().isEmpty()) storeHiddenCategories();
+        return;
+    }
+    QStringList list;
+    for (const QJsonValue& v : QJsonDocument::fromJson(q.value(0).toString().toUtf8()).array()) list << v.toString();
+    if (list == m_settings->prohibitedCategories()) return;
+    m_loadingHidden = true;
+    m_settings->setProhibitedCategories(list);
+    m_loadingHidden = false;
+}
+
+void AppContext::storeHiddenCategories()
+{
+    if (m_loadingHidden || !onlineWorker()) return;
+    const QString value = QString::fromUtf8(
+        QJsonDocument(QJsonArray::fromStringList(m_settings->prohibitedCategories())).toJson(QJsonDocument::Compact));
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "UPDATE profiles SET hidden_categories = :v WHERE user_id = :me AND hidden_categories IS NOT :v"));
+    q.bindValue(QStringLiteral(":v"), value);
+    q.bindValue(QStringLiteral(":me"), m_session->currentUserId());
+    if (q.exec() && q.numRowsAffected() > 0 && m_online) m_online->scheduleSync();
 }
 
 void AppContext::resetPreferences()

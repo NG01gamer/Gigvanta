@@ -62,7 +62,10 @@ OnlineService::OnlineService(Session* session, SwitchDatabase switchDatabase, QO
         m_lastError = reason;
         emit changed();
     });
-    connect(m_engine, &SyncEngine::rejected, this, &OnlineService::rejected);
+    connect(m_engine, &SyncEngine::rejected, this, [this](const QString& reason) {
+        if (m_working) m_heldRejections << reason;   // the Sign in form is still showing
+        else emit rejected(reason);
+    });
     connect(m_client, &SupabaseClient::sessionChanged, this, [this] {
         // The server revoked the session (e.g. password changed elsewhere).
         if (m_active && !m_client->signedIn()) signOut();
@@ -208,6 +211,7 @@ void OnlineService::enterAccount(bool firstTime, bool announce)
         setWorking(false);
         m_periodic.start();
         if (announce) emit signedIn(firstTime);
+        for (const QString& reason : std::exchange(m_heldRejections, {})) emit rejected(reason);
         if (!m_pendingLink.isEmpty()) openLink(std::exchange(m_pendingLink, {}));
     };
     auto once = std::make_shared<QMetaObject::Connection>();
@@ -294,6 +298,7 @@ void OnlineService::signOut()
     stopWaitingForLink();
     m_resumeToken.clear();
     m_pendingLink.clear();
+    m_heldRejections.clear();
     m_periodic.stop();
     m_debounce.stop();
     const bool wasActive = m_active;
@@ -323,6 +328,11 @@ void OnlineService::syncNow()
     if (!m_active) return;
     if (!m_client->signedIn() && !m_resumeToken.isEmpty()) { retryResume(); return; }
     m_engine->sync();
+}
+
+int OnlineService::unsyncedChanges() const
+{
+    return m_active ? m_engine->pendingChanges() : 0;
 }
 
 void OnlineService::scheduleSync()

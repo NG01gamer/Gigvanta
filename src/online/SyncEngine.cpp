@@ -28,6 +28,9 @@ Col integer(const char* name, bool update = false) { return { name, name, Type::
 Col real(const char* name, bool update = false) { return { name, name, Type::Real, {}, true, update }; }
 Col boolean(const char* name, bool update = false) { return { name, name, Type::Bool, {}, true, update }; }
 Col time(const char* name) { return { name, name, Type::Time, {}, false, false }; }
+// Sent when the row is created: written offline, it keeps the time it was
+// written (the server keeps it within a week back).
+Col writtenAt() { return { "created_at", "created_at", Type::Time, {}, true, false }; }
 Col ref(const char* name, const char* table) { return { name, name, Type::Ref, table, true, false }; }
 
 // Report targets live in different tables depending on their kind.
@@ -101,6 +104,22 @@ QString refusalMessage(const QString& table)
     return SyncEngine::tr(text.value(table, QT_TRANSLATE_NOOP("SyncEngine", "A change couldn't be saved online and was undone.")));
 }
 
+// A value as text, so a number read back from SQLite or JSON (250, 250.0)
+// compares equal however it was stored.
+QString comparable(const QVariant& v)
+{
+    if (!v.isValid() || v.isNull()) return {};
+    switch (v.typeId()) {
+    case QMetaType::Double: case QMetaType::Float: case QMetaType::Int: case QMetaType::LongLong:
+    case QMetaType::UInt: case QMetaType::ULongLong: case QMetaType::Bool:
+        return QString::number(v.toDouble(), 'g', 15);
+    default:
+        return v.toString();
+    }
+}
+
+bool sameValue(const QVariant& a, const QVariant& b) { return comparable(a) == comparable(b); }
+
 } // namespace
 
 qint64 SyncEngine::parseTime(const QString& iso)
@@ -134,7 +153,7 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
             time("last_message_at") } },
         { "messages", "messages", "sender_id = :me",
           { ref("conversation_id", "conversations"), ref("sender_id", "users"), text("body"),
-            boolean("read", true), time("created_at") } },
+            boolean("read", true), writtenAt() } },
         { "reviews", "reviews", "reviewer_id = :me",
           { ref("job_id", "jobs"), ref("reviewer_id", "users"), ref("target_id", "users"),
             integer("rating"), text("comment"), time("created_at") } },
@@ -146,11 +165,11 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
             text("reason"), time("created_at") } },
         { "posts", "posts", "author_id = :me",
           { ref("author_id", "users"), text("body", true), boolean("deleted", true),
-            { "hidden", "hidden", Type::Bool, {}, false, false }, time("created_at") } },
+            { "hidden", "hidden", Type::Bool, {}, false, false }, writtenAt() } },
         { "post_comments", "post_comments", "author_id = :me",
           { ref("post_id", "posts"), ref("author_id", "users"), text("body", true),
             boolean("deleted", true), { "hidden", "hidden", Type::Bool, {}, false, false },
-            time("created_at") } },
+            writtenAt() } },
         { "notifications", "notifications", {},
           { ref("user_id", "users"), text("kind"), text("title"), text("body"),
             boolean("read", true), time("created_at"),
@@ -179,6 +198,7 @@ void SyncEngine::sync()
 
     QList<Step> steps;
     steps << [this](Next n) { backfillV6(n); };
+    steps << [this](Next n) { seedBases(); n(true); };
     steps << [this](Next n) { pushProfile(n); };
     for (const RowSpec& s : m_rows) {
         if (s.local == QLatin1String("reports") || s.local == QLatin1String("posts")
@@ -208,11 +228,13 @@ void SyncEngine::sync()
     // keeping anything the account owns or still references. Applications
     // go when their job was deleted (the server cascades), before the jobs
     // they would otherwise keep.
+    // The account's own jobs go too when they are gone from the server
+    // (deleted on another device or on the website); the owner always sees
+    // their jobs otherwise.
     steps << [this](Next n) { reconcile("applications", "applications", "0", n); };
     steps << [this](Next n) {
         reconcile("jobs", "jobs",
-                  "employer_id = :me OR id IN (SELECT job_id FROM applications) "
-                  "OR id IN (SELECT job_id FROM reviews)", n);
+                  "id IN (SELECT job_id FROM applications) OR id IN (SELECT job_id FROM reviews)", n);
     };
     steps << [this](Next n) { reconcile("posts", "posts", "author_id = :me", n); };
     steps << [this](Next n) { reconcile("post_comments", "post_comments", "author_id = :me", n); };
@@ -306,6 +328,136 @@ void SyncEngine::setGuard(bool on)
     Database::exec(QStringLiteral("UPDATE sync_guard SET active = %1").arg(on ? 1 : 0));
 }
 
+// ---- What the server had ------------------------------------------------------
+
+// The server's values of a row's editable fields when this copy last saw
+// them. A push sends only the fields that differ from these (the ones
+// changed here), and a pull fills in a field changed elsewhere unless it was
+// changed here too, so two devices editing different fields of one job or
+// profile no longer undo each other. Empty when unknown (then a push sends
+// every field, as before).
+QVariantMap SyncEngine::base(const QString& table, const QString& remoteId) const
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT data FROM sync_base WHERE table_name = :t AND remote_id = :r"));
+    q.bindValue(QStringLiteral(":t"), table);
+    q.bindValue(QStringLiteral(":r"), remoteId);
+    if (!q.exec() || !q.next()) return {};
+    return QJsonDocument::fromJson(q.value(0).toString().toUtf8()).object().toVariantMap();
+}
+
+void SyncEngine::setBase(const QString& table, const QString& remoteId, const QVariantMap& values)
+{
+    if (remoteId.isEmpty()) return;
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "INSERT INTO sync_base(table_name, remote_id, data) VALUES(:t, :r, :d) "
+        "ON CONFLICT(table_name, remote_id) DO UPDATE SET data = excluded.data"));
+    q.bindValue(QStringLiteral(":t"), table);
+    q.bindValue(QStringLiteral(":r"), remoteId);
+    q.bindValue(QStringLiteral(":d"), QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(values))
+                                                            .toJson(QJsonDocument::Compact)));
+    q.exec();
+}
+
+void SyncEngine::dropBase(const QString& table, const QString& remoteId)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral("DELETE FROM sync_base WHERE table_name = :t AND remote_id = :r"));
+    q.bindValue(QStringLiteral(":t"), table);
+    q.bindValue(QStringLiteral(":r"), remoteId);
+    q.exec();
+}
+
+QVariantMap SyncEngine::takeFromServer(const QString& table, const QString& remoteId, bool dirty,
+                                       const QVariantMap& local, const QVariantMap& server) const
+{
+    if (!dirty) return server;
+    const QVariantMap known = base(table, remoteId);
+    QVariantMap out;
+    for (auto it = server.cbegin(); it != server.cend(); ++it) {
+        // Unchanged here since the server's last version: take the new one.
+        if (known.contains(it.key()) && sameValue(local.value(it.key()), known.value(it.key())))
+            out.insert(it.key(), it.value());
+    }
+    return out;
+}
+
+QVariant SyncEngine::fromJson(const Col& c, const QJsonValue& v)
+{
+    switch (c.type) {
+    case Type::Text: return v.toString();
+    case Type::Int:  return v.toInteger();
+    case Type::Real: return v.isNull() ? QVariant() : QVariant(v.toDouble());
+    case Type::Bool: return v.toBool() ? 1 : 0;
+    case Type::Time: return parseTime(v.toString());
+    case Type::Ref:  break;
+    }
+    return {};
+}
+
+// Rows synced before schema v8 have no record of the server's values: a row
+// without unsent edits matches the server, so it is the record.
+void SyncEngine::seedBases()
+{
+    QSqlQuery flag = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = 'sync_seed_base'"));
+    if (!flag.exec() || !flag.next()) return;
+    QSqlDatabase db = Database::db();
+    db.transaction();
+    for (const RowSpec& spec : std::as_const(m_rows)) {
+        QStringList cols;
+        for (const Col& c : spec.cols)
+            if (c.update) cols << c.local;
+        if (cols.isEmpty()) continue;
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "SELECT remote_id, %1 FROM %2 WHERE remote_id IS NOT NULL AND dirty = 0 "
+            "AND NOT EXISTS (SELECT 1 FROM sync_base b WHERE b.table_name = '%2' AND b.remote_id = %2.remote_id)")
+                .arg(cols.join(", "), spec.local));
+        if (!q.exec()) continue;
+        while (q.next()) {
+            QVariantMap values;
+            for (int i = 0; i < cols.size(); ++i) values.insert(cols.at(i), q.value(1 + i));
+            setBase(spec.local, q.value(0).toString(), values);
+        }
+    }
+    bool dirty = true;
+    const QVariantMap mine = myProfile(&dirty);
+    if (!dirty && !m_client->userId().isEmpty()) {
+        setBase(QStringLiteral("profiles"), m_client->userId(), profilePart(mine, false));
+        setBase(QStringLiteral("private_details"), m_client->userId(), profilePart(mine, true));
+    }
+    Database::exec(QStringLiteral("DELETE FROM meta WHERE key = 'sync_seed_base'"));
+    db.commit();
+}
+
+int SyncEngine::pendingChanges() const
+{
+    auto count = [this](const QString& sql) {
+        QSqlQuery q = Database::prepared(sql);
+        q.bindValue(QStringLiteral(":me"), m_me);
+        return (q.exec() && q.next()) ? q.value(0).toInt() : 0;
+    };
+    int n = 0;
+    for (const RowSpec& spec : m_rows) {
+        // New rows this account may create, and its edits of synced rows.
+        bool editable = false;
+        for (const Col& c : spec.cols) editable = editable || c.update;
+        QStringList which;
+        if (!spec.ownerSql.isEmpty()) which << QStringLiteral("(remote_id IS NULL AND (%1))").arg(spec.ownerSql);
+        if (editable) which << QStringLiteral("remote_id IS NOT NULL");
+        if (which.isEmpty()) continue;
+        n += count(QStringLiteral("SELECT COUNT(*) FROM %1 WHERE dirty = 1 AND (%2)").arg(spec.local, which.join(" OR ")));
+    }
+    QStringList pairTables;
+    for (const PairSpec& p : m_pairs) {
+        n += count(QStringLiteral("SELECT COUNT(*) FROM %1 WHERE dirty = 1 AND %2 = :me").arg(p.local, p.owner));
+        pairTables << QLatin1Char('\'') + p.local + QLatin1Char('\'');
+    }
+    n += count(QStringLiteral("SELECT COUNT(*) FROM users u LEFT JOIN profiles p ON p.user_id = u.id "
+                              "WHERE u.id = :me AND (u.dirty = 1 OR COALESCE(p.dirty, 0) = 1)"));
+    n += count(QStringLiteral("SELECT COUNT(*) FROM sync_tombstones WHERE (table_name = 'jobs' AND remote_id IS NOT NULL) "
+                              "OR table_name IN (%1)").arg(pairTables.join(", ")));
+    return n;
+}
+
 // ---- Push ---------------------------------------------------------------------
 
 // Schema v6 added jobs.duration_kind/experience_level and profiles.experience
@@ -383,39 +535,107 @@ void SyncEngine::backfillV6(Next next)
     (*step)(0);
 }
 
-void SyncEngine::pushProfile(Next next)
+// The signed-in person's own profile, by server field name: the public
+// part (profiles) and the private part (private_details).
+QVariantMap SyncEngine::myProfile(bool* dirty) const
 {
     QSqlQuery q = Database::prepared(QStringLiteral(
-        "SELECT u.full_name, u.dirty, p.dirty, COALESCE(p.bio,''), COALESCE(p.skills,''), "
+        "SELECT u.full_name, u.dirty, COALESCE(p.dirty, 0), COALESCE(p.bio,''), COALESCE(p.skills,''), "
         "       COALESCE(p.location,''), COALESCE(p.private_profile,0), COALESCE(p.phone,''), "
-        "       COALESCE(p.birth_year,0), COALESCE(p.experience,'') "
+        "       COALESCE(p.birth_year,0), COALESCE(p.experience,''), p.hidden_categories "
         "FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = :me"));
     q.bindValue(QStringLiteral(":me"), m_me);
-    if (!q.exec() || !q.next() || (q.value(1).toInt() == 0 && q.value(2).toInt() == 0)) { next(true); return; }
+    if (!q.exec() || !q.next()) { *dirty = false; return {}; }
+    *dirty = q.value(1).toInt() != 0 || q.value(2).toInt() != 0;
+    const int birthYear = q.value(8).toInt();
+    return { { "full_name", q.value(0).toString() }, { "bio", q.value(3).toString() },
+             { "skills", q.value(4).toString() }, { "location", q.value(5).toString() },
+             { "private_profile", q.value(6).toInt() != 0 ? 1 : 0 }, { "phone", q.value(7).toString() },
+             { "birth_year", birthYear > 0 ? QVariant(birthYear) : QVariant() },
+             { "experience", q.value(9).toString() }, { "hidden_categories", q.value(10) } };
+}
+
+QVariantMap SyncEngine::profilePart(const QVariantMap& all, bool details)
+{
+    static const QStringList privateFields = { "full_name", "phone", "birth_year", "hidden_categories" };
+    QVariantMap out;
+    for (auto it = all.cbegin(); it != all.cend(); ++it)
+        if (privateFields.contains(it.key()) == details) out.insert(it.key(), it.value());
+    return out;
+}
+
+void SyncEngine::writeMyProfile(const QVariantMap& fields)
+{
+    QStringList users, profiles;
+    for (auto it = fields.cbegin(); it != fields.cend(); ++it)
+        (it.key() == QLatin1String("full_name") ? users : profiles) << it.key() + " = :" + it.key();
+    auto write = [this, &fields](const QString& sql) {
+        QSqlQuery q = Database::prepared(sql);
+        for (auto it = fields.cbegin(); it != fields.cend(); ++it)
+            if (sql.contains(":" + it.key())) q.bindValue(":" + it.key(), it.value());
+        q.bindValue(QStringLiteral(":me"), m_me);
+        q.exec();
+    };
+    if (!users.isEmpty()) write(QStringLiteral("UPDATE users SET %1 WHERE id = :me").arg(users.join(", ")));
+    if (!profiles.isEmpty())
+        write(QStringLiteral("UPDATE profiles SET %1 WHERE user_id = :me").arg(profiles.join(", ")));
+}
+
+void SyncEngine::pushProfile(Next next)
+{
+    bool dirty = false;
+    const QVariantMap mine = myProfile(&dirty);
+    if (!dirty) { next(true); return; }
 
     const QString uid = m_client->userId();
-    const QJsonObject profile{ { "bio", q.value(3).toString() }, { "skills", q.value(4).toString() },
-                               { "location", q.value(5).toString() },
-                               { "experience", q.value(9).toString() },
-                               { "private_profile", q.value(6).toInt() != 0 } };
-    const int birthYear = q.value(8).toInt();
-    const QJsonObject details{ { "full_name", q.value(0).toString() }, { "phone", q.value(7).toString() },
-                               { "birth_year", birthYear > 0 ? QJsonValue(birthYear) : QJsonValue() } };
+    // Only the fields changed here: another device may have changed others.
+    auto changed = [this, &mine, &uid](bool details) {
+        const QVariantMap part = profilePart(mine, details);
+        const QVariantMap known = base(details ? QStringLiteral("private_details") : QStringLiteral("profiles"), uid);
+        QJsonObject body;
+        for (auto it = part.cbegin(); it != part.cend(); ++it) {
+            const QString& k = it.key();
+            const QVariant& v = it.value();
+            if (!known.isEmpty() && sameValue(v, known.value(k))) continue;
+            if (k == QLatin1String("hidden_categories")) {
+                if (!v.isNull()) body.insert(k, QJsonDocument::fromJson(v.toString().toUtf8()).array());
+            } else if (k == QLatin1String("private_profile")) {
+                body.insert(k, v.toInt() != 0);
+            } else if (k == QLatin1String("birth_year")) {
+                body.insert(k, v.isNull() ? QJsonValue() : QJsonValue(v.toInt()));
+            } else {
+                body.insert(k, v.toString());
+            }
+        }
+        return body;
+    };
+    const QJsonObject profile = changed(false);
+    const QJsonObject details = changed(true);
 
-    auto done = [this, next](const SupabaseClient::Reply& r) {
+    auto done = [this, next, mine, uid](const SupabaseClient::Reply& r) {
         if (isNetworkError(r.status)) { m_lastError = r.error; next(false); return; }
         setGuard(true);
         Database::exec(QStringLiteral("UPDATE users SET dirty = 0 WHERE id = %1").arg(m_me));
         Database::exec(QStringLiteral("UPDATE profiles SET dirty = 0 WHERE user_id = %1").arg(m_me));
         setGuard(false);
-        if (!r.ok()) emit rejected(tr("Your profile couldn't be saved: %1").arg(r.error));
+        if (r.ok()) {
+            setBase(QStringLiteral("profiles"), uid, profilePart(mine, false));
+            setBase(QStringLiteral("private_details"), uid, profilePart(mine, true));
+        } else {
+            emit rejected(tr("Your profile couldn't be saved: %1").arg(r.error));
+        }
         next(true);
     };
-    m_client->request("PATCH", "profiles", "id=eq." + SupabaseClient::enc(uid), QJsonDocument(profile),
-                      "return=minimal", [this, uid, details, done](const SupabaseClient::Reply& r) {
-        if (!r.ok()) { done(r); return; }
+    auto sendDetails = [this, uid, details, done] {
+        if (details.isEmpty()) { done(SupabaseClient::Reply{ 200, {}, {} }); return; }
         m_client->request("PATCH", "private_details", "user_id=eq." + SupabaseClient::enc(uid),
                           QJsonDocument(details), "return=minimal", done);
+    };
+    if (profile.isEmpty()) { sendDetails(); return; }
+    m_client->request("PATCH", "profiles", "id=eq." + SupabaseClient::enc(uid), QJsonDocument(profile),
+                      "return=minimal", [done, sendDetails](const SupabaseClient::Reply& r) {
+        if (!r.ok()) { done(r); return; }
+        sendDetails();
     });
 }
 
@@ -430,7 +650,10 @@ bool SyncEngine::buildBody(const RowSpec& spec, const QMap<QString, QVariant>& r
         case Type::Int:  body->insert(c.remote, v.toLongLong()); break;
         case Type::Real: body->insert(c.remote, v.isNull() ? QJsonValue() : QJsonValue(v.toDouble())); break;
         case Type::Bool: body->insert(c.remote, v.toInt() != 0); break;
-        case Type::Time: break;
+        case Type::Time:
+            if (v.toLongLong() > 0)
+                body->insert(c.remote, QDateTime::fromSecsSinceEpoch(v.toLongLong()).toUTC().toString(Qt::ISODate));
+            break;
         case Type::Ref: {
             const QString table = refTable(c.ref, row.value("target_kind").toString(),
                                            row.value("kind").toString());
@@ -520,6 +743,7 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                     u.bindValue(QStringLiteral(":id"), it.id);
                     u.exec();
                     setGuard(false);
+                    rememberServer(spec, r.json.array().first().toObject());
                     clearDirtyIfUnchanged(it);
                 } else if (r.status == 409 && !uniqueKey(spec.remote).isEmpty()) {
                     adoptExisting(spec, it.id, body, continueWith);
@@ -555,30 +779,118 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
             return;
         }
 
+        // Only the fields changed here (see base()): sending the others
+        // would put back what another device has changed since.
         QJsonObject body;
         buildBody(spec, it.row, false, &body);
+        const QVariantMap known = base(spec.local, it.remoteId);
+        if (!known.isEmpty()) {
+            for (const Col& c : spec.cols)
+                if (c.update && sameValue(it.row.value(c.local), known.value(c.local))) body.remove(c.remote);
+        }
         if (body.isEmpty()) { clearDirtyIfUnchanged(it); continueWith(); return; }
         m_client->request("PATCH", spec.remote, "id=eq." + SupabaseClient::enc(it.remoteId), QJsonDocument(body),
                           "return=representation", [=, this](const SupabaseClient::Reply& r) {
             if (isNetworkError(r.status)) { m_lastError = r.error; next(false); return; }
             const QJsonArray rows = r.json.array();
             if (r.ok() && !rows.isEmpty()) {
+                rememberServer(spec, rows.first().toObject());
                 clearDirtyIfUnchanged(it);
-            } else {
-                // Refused or not visible any more: take the server's version (if any).
-                setGuard(true);
-                QSqlQuery u = Database::prepared(QStringLiteral("UPDATE %1 SET dirty = 0 WHERE id = :id").arg(spec.local));
-                u.bindValue(QStringLiteral(":id"), it.id);
-                u.exec();
-                setGuard(false);
-                setCursor(spec.remote, kEpoch);   // re-pull to restore the server's state
-                qInfo("SyncEngine: server refused %s update: %s", qUtf8Printable(spec.remote), qUtf8Printable(r.error));
-                emit rejected(refusalMessage(spec.remote));
+                continueWith();
+                return;
             }
-            continueWith();
+            // Refused, or the row is gone: see which, and take the server's
+            // version (if any) now.
+            qInfo("SyncEngine: server refused %s update: %s", qUtf8Printable(spec.remote), qUtf8Printable(r.error));
+            m_client->request("GET", spec.remote, "select=*&id=eq." + SupabaseClient::enc(it.remoteId), {}, {},
+                              [=, this](const SupabaseClient::Reply& now) {
+                if (isNetworkError(now.status)) { m_lastError = now.error; next(false); return; }
+                const QJsonObject current = now.json.array().first().toObject();
+                // The message is worded before the row is replaced or removed.
+                const QString message = current.isEmpty() ? goneMessage(spec, it.row)
+                                                          : updateRefusalMessage(spec, it.row, current);
+                QSqlDatabase db = Database::db();
+                db.transaction();
+                setGuard(true);
+                if (current.isEmpty()) {
+                    // Deleted on another device (or no longer this account's
+                    // to see): it goes here too.
+                    QSqlQuery d = Database::prepared(QStringLiteral("DELETE FROM %1 WHERE id = :id").arg(spec.local));
+                    d.bindValue(QStringLiteral(":id"), it.id);
+                    d.exec();
+                    dropBase(spec.local, it.remoteId);
+                } else {
+                    QSqlQuery u = Database::prepared(QStringLiteral("UPDATE %1 SET dirty = 0 WHERE id = :id").arg(spec.local));
+                    u.bindValue(QStringLiteral(":id"), it.id);
+                    u.exec();
+                    applyRow(spec, current);
+                }
+                setGuard(false);
+                db.commit();
+                m_pulledSomething = true;
+                if (!message.isEmpty()) emit rejected(message);
+                continueWith();
+            });
         });
     };
     (*step)(0);
+}
+
+void SyncEngine::rememberServer(const RowSpec& spec, const QJsonObject& row)
+{
+    QVariantMap values;
+    for (const Col& c : spec.cols)
+        if (c.update) values.insert(c.local, fromJson(c, row.value(c.remote)));
+    if (!values.isEmpty()) setBase(spec.local, row.value("id").toString(), values);
+}
+
+QString SyncEngine::userName(int localId) const
+{
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT full_name FROM users WHERE id = :id"));
+    q.bindValue(QStringLiteral(":id"), localId);
+    return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+}
+
+// An edit the server refused (the row changed in a way that no longer allows
+// it). Not the messages for a new row (refusalMessage): an employer's
+// decision was told "Your application couldn't be sent".
+QString SyncEngine::updateRefusalMessage(const RowSpec& spec, const QMap<QString, QVariant>& row,
+                                         const QJsonObject& current) const
+{
+    const QString table = spec.local;
+    if (table == QLatin1String("applications")) {
+        const int worker = row.value("worker_id").toInt();
+        if (worker == m_me)
+            return tr("Your application changed on Gigvanta before your change reached it, so it wasn't saved.");
+        const QString name = userName(worker);
+        if (current.value("status").toString() == QLatin1String("withdrawn"))
+            return tr("%1 withdrew their application before your decision reached Gigvanta, so it wasn't saved.")
+                .arg(name);
+        return tr("%1's application changed before your decision reached Gigvanta, so it wasn't saved.").arg(name);
+    }
+    if (table == QLatin1String("jobs"))
+        return tr("Your changes to \"%1\" couldn't be saved.").arg(current.value("title").toString());
+    if (table == QLatin1String("posts")) return tr("Your changes to your post couldn't be saved.");
+    if (table == QLatin1String("post_comments")) return tr("Your changes to your comment couldn't be saved.");
+    // Read marks on messages and notifications: nothing to tell.
+    if (table == QLatin1String("messages") || table == QLatin1String("notifications")) return {};
+    return tr("A change couldn't be saved online and was undone.");
+}
+
+// An edit of a row that is gone from the server.
+QString SyncEngine::goneMessage(const RowSpec& spec, const QMap<QString, QVariant>& row) const
+{
+    const QString table = spec.local;
+    if (table == QLatin1String("jobs"))
+        return tr("\"%1\" was deleted on another device, so your changes to it weren't saved.")
+            .arg(row.value("title").toString());
+    if (table == QLatin1String("applications"))
+        return tr("That job was removed, so your change to the application wasn't saved.");
+    if (table == QLatin1String("posts")) return tr("That post was deleted, so your changes to it weren't saved.");
+    if (table == QLatin1String("post_comments"))
+        return tr("That comment was deleted, so your changes to it weren't saved.");
+    if (table == QLatin1String("messages") || table == QLatin1String("notifications")) return {};
+    return tr("That was removed on Gigvanta, so your change to it wasn't saved.");
 }
 
 void SyncEngine::adoptExisting(const RowSpec& spec, int localId, const QJsonObject& body,
@@ -683,12 +995,29 @@ void SyncEngine::pushTombstones(Next next)
             m_client->request("DELETE", "jobs", "id=eq." + SupabaseClient::enc(t.remote), {},
                               "return=representation", [=, this](const SupabaseClient::Reply& r) {
                 if (isNetworkError(r.status)) { m_lastError = r.error; next(false); return; }
-                if (!r.ok() || r.json.array().isEmpty()) {
-                    setCursor("jobs", kEpoch);
-                    emit rejected(tr("Your job couldn't be deleted online, so it is back in My jobs."));
+                if (r.ok() && !r.json.array().isEmpty()) {
+                    dropBase(QStringLiteral("jobs"), t.remote);
+                    drop(t.id);
+                    (*step)(i + 1);
+                    return;
                 }
-                drop(t.id);
-                (*step)(i + 1);
+                // Nothing deleted: already gone (deleted on another device),
+                // or refused because work on it has started.
+                m_client->request("GET", "jobs", "select=id&id=eq." + SupabaseClient::enc(t.remote), {}, {},
+                                  [=, this](const SupabaseClient::Reply& now) {
+                    if (isNetworkError(now.status)) { m_lastError = now.error; next(false); return; }
+                    if (!now.json.array().isEmpty()) {
+                        // It comes back with the next pull of jobs (and its
+                        // applications, which went with it here).
+                        setCursor("jobs", kEpoch);
+                        setCursor("applications", kEpoch);
+                        emit rejected(tr("Your job couldn't be deleted online, so it is back in My jobs."));
+                    } else {
+                        dropBase(QStringLiteral("jobs"), t.remote);
+                    }
+                    drop(t.id);
+                    (*step)(i + 1);
+                });
             });
             return;
         }
@@ -749,40 +1078,77 @@ bool SyncEngine::applyProfile(const QJsonObject& r)
     if (id != m_me) u.bindValue(QStringLiteral(":name"), r.value("display_name").toString());
     u.bindValue(QStringLiteral(":id"), id);
     u.exec();
+    const QVariantMap server{ { "bio", r.value("bio").toString() }, { "skills", r.value("skills").toString() },
+                              { "location", r.value("location").toString() },
+                              { "private_profile", r.value("private_profile").toBool() ? 1 : 0 },
+                              { "experience", r.value("experience").toString() } };
+    if (id == m_me) {
+        // Edits made here and not yet sent stay; the rest is the server's.
+        bool dirty = false;
+        const QVariantMap mine = myProfile(&dirty);
+        writeMyProfile(takeFromServer(QStringLiteral("profiles"), r.value("id").toString(), dirty,
+                                      profilePart(mine, false), server));
+        setBase(QStringLiteral("profiles"), r.value("id").toString(), server);
+        return true;
+    }
     QSqlQuery p = Database::prepared(QStringLiteral(
-        "UPDATE profiles SET bio = :bio, skills = :skills, location = :loc, private_profile = :priv, "
-        "experience = :exp WHERE user_id = :id AND dirty = 0"));
-    p.bindValue(QStringLiteral(":bio"), r.value("bio").toString());
-    p.bindValue(QStringLiteral(":skills"), r.value("skills").toString());
-    p.bindValue(QStringLiteral(":loc"), r.value("location").toString());
-    p.bindValue(QStringLiteral(":priv"), r.value("private_profile").toBool() ? 1 : 0);
-    p.bindValue(QStringLiteral(":exp"), r.value("experience").toString());
+        "UPDATE profiles SET bio = :bio, skills = :skills, location = :location, private_profile = :private_profile, "
+        "experience = :experience WHERE user_id = :id AND dirty = 0"));
+    for (auto it = server.cbegin(); it != server.cend(); ++it) p.bindValue(":" + it.key(), it.value());
     p.bindValue(QStringLiteral(":id"), id);
     return p.exec();
 }
 
 void SyncEngine::pullMyDetails(Next next)
 {
-    m_client->request("GET", "private_details",
-                      "select=full_name,phone,birth_year&user_id=eq." + SupabaseClient::enc(m_client->userId()),
+    // select=* so a server without the newer columns still answers.
+    m_client->request("GET", "private_details", "select=*&user_id=eq." + SupabaseClient::enc(m_client->userId()),
                       {}, {}, [this, next](const SupabaseClient::Reply& r) {
         if (!r.ok()) { m_lastError = r.error; next(false); return; }
         const QJsonObject d = r.json.array().first().toObject();
         if (!d.isEmpty()) {
-            setGuard(true);
-            QSqlQuery u = Database::prepared(QStringLiteral(
-                "UPDATE users SET full_name = :name WHERE id = :me AND dirty = 0"));
-            u.bindValue(QStringLiteral(":name"), d.value("full_name").toString());
-            u.bindValue(QStringLiteral(":me"), m_me);
-            u.exec();
-            QSqlQuery p = Database::prepared(QStringLiteral(
-                "UPDATE profiles SET phone = :phone, birth_year = :year WHERE user_id = :me AND dirty = 0"));
-            p.bindValue(QStringLiteral(":phone"), d.value("phone").toString());
             const QJsonValue year = d.value("birth_year");
-            p.bindValue(QStringLiteral(":year"), year.isDouble() ? QVariant(year.toInt()) : QVariant());
-            p.bindValue(QStringLiteral(":me"), m_me);
-            p.exec();
-            setGuard(false);
+            QVariantMap server{ { "full_name", d.value("full_name").toString() },
+                                { "phone", d.value("phone").toString() },
+                                { "birth_year", year.isDouble() ? QVariant(year.toInt()) : QVariant() } };
+            if (d.contains("hidden_categories")) {
+                const QJsonValue hidden = d.value("hidden_categories");
+                server.insert("hidden_categories",
+                              hidden.isArray() ? QVariant(QString::fromUtf8(QJsonDocument(hidden.toArray())
+                                                                                .toJson(QJsonDocument::Compact)))
+                                               : QVariant());
+            }
+            bool dirty = false;
+            const QVariantMap mine = myProfile(&dirty);
+            QVariantMap take = takeFromServer(QStringLiteral("private_details"), m_client->userId(), dirty,
+                                              profilePart(mine, true), server);
+            for (auto it = take.begin(); it != take.end();) {
+                if (sameValue(it.value(), mine.value(it.key())) && it.value().isNull() == mine.value(it.key()).isNull())
+                    it = take.erase(it);
+                else
+                    ++it;
+            }
+            if (!take.isEmpty()) {
+                setGuard(true);
+                writeMyProfile(take);
+                setGuard(false);
+                m_pulledSomething = true;
+            }
+            setBase(QStringLiteral("private_details"), m_client->userId(), server);
+
+            // A block between this account and someone was lifted (here, on
+            // another device, or by the other person): what it hid comes
+            // back only with a full pull, as nothing in it has changed.
+            const QString blocks = d.value("blocks_changed_at").toString();
+            QSqlQuery seen = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = 'blocks_changed_at'"));
+            const QString before = (seen.exec() && seen.next()) ? seen.value(0).toString() : QString();
+            if (!blocks.isEmpty() && blocks != before) {
+                Database::exec(QStringLiteral("DELETE FROM sync_state"));
+                QSqlQuery w = Database::prepared(QStringLiteral(
+                    "INSERT OR REPLACE INTO meta(key, value) VALUES('blocks_changed_at', :v)"));
+                w.bindValue(QStringLiteral(":v"), blocks);
+                w.exec();
+            }
         }
         next(true);
     });
@@ -791,25 +1157,33 @@ void SyncEngine::pullMyDetails(Next next)
 bool SyncEngine::applyRow(const RowSpec& spec, const QJsonObject& r)
 {
     const QString rid = r.value("id").toString();
-    QSqlQuery existing = Database::prepared(QStringLiteral("SELECT id, dirty FROM %1 WHERE remote_id = :r").arg(spec.local));
+    QStringList updatable;
+    for (const Col& c : spec.cols)
+        if (c.update) updatable << c.local;
+    QSqlQuery existing = Database::prepared(QStringLiteral("SELECT id, dirty%1 FROM %2 WHERE remote_id = :r")
+                                                .arg(updatable.isEmpty() ? QString() : ", " + updatable.join(", "),
+                                                     spec.local));
     existing.bindValue(QStringLiteral(":r"), rid);
     int localId = 0;
+    bool dirty = false;
+    QVariantMap mine;   // this copy's editable fields, when it has unsent edits
     if (existing.exec() && existing.next()) {
-        if (existing.value(1).toInt()) return true;   // local edit wins until pushed
         localId = existing.value(0).toInt();
+        dirty = existing.value(1).toInt() != 0;
+        for (int i = 0; i < updatable.size(); ++i) mine.insert(updatable.at(i), existing.value(2 + i));
     }
 
     QStringList cols;
     QVariantList values;
+    QVariantMap server;   // the server's editable fields
     for (const Col& c : spec.cols) {
         const QJsonValue v = r.value(c.remote);
         QVariant out;
         switch (c.type) {
-        case Type::Text: out = v.toString(); break;
-        case Type::Int:  out = v.toInteger(); break;
-        case Type::Real: out = v.isNull() ? QVariant() : QVariant(v.toDouble()); break;
-        case Type::Bool: out = v.toBool() ? 1 : 0; break;
-        case Type::Time: out = parseTime(v.toString()); break;
+        case Type::Text: case Type::Int: case Type::Real: case Type::Bool: case Type::Time:
+            out = fromJson(c, v);
+            if (c.update) server.insert(c.local, out);
+            break;
         case Type::Ref: {
             if (v.isNull() || v.toString().isEmpty()) {
                 if (!nullableRef(spec.local, c.local)) return false;
@@ -830,6 +1204,17 @@ bool SyncEngine::applyRow(const RowSpec& spec, const QJsonObject& r)
         }
         cols << c.local;
         values << out;
+    }
+    if (dirty) {
+        // Unsent edits here win for the fields they changed; the fields
+        // changed on another device since are taken.
+        const QVariantMap take = takeFromServer(spec.local, rid, true, mine, server);
+        for (const QString& c : updatable) {
+            if (take.contains(c)) continue;
+            const qsizetype i = cols.indexOf(c);
+            cols.removeAt(i);
+            values.removeAt(i);
+        }
     }
 
     // A transaction recorded locally before the server's arrived: adopt it.
@@ -860,6 +1245,7 @@ bool SyncEngine::applyRow(const RowSpec& spec, const QJsonObject& r)
                  qUtf8Printable(q.lastError().text()));
         return false;
     }
+    if (!updatable.isEmpty()) setBase(spec.local, rid, server);
     return true;
 }
 
@@ -901,16 +1287,18 @@ void SyncEngine::reconcile(const QString& remote, const QString& local, const QS
                 "SELECT id, remote_id FROM %1 WHERE remote_id IS NOT NULL AND dirty = 0 AND NOT (%2)")
                     .arg(local, keepSql));
             q.bindValue(QStringLiteral(":me"), m_me);
-            QList<int> gone;
+            QList<QPair<int, QString>> gone;
             if (q.exec()) {
-                while (q.next()) if (!ids->contains(q.value(1).toString())) gone << q.value(0).toInt();
+                while (q.next())
+                    if (!ids->contains(q.value(1).toString())) gone.append({ q.value(0).toInt(), q.value(1).toString() });
             }
             if (!gone.isEmpty()) {
                 setGuard(true);
-                for (int id : gone) {
+                for (const auto& [id, rid] : gone) {
                     QSqlQuery d = Database::prepared(QStringLiteral("DELETE FROM %1 WHERE id = :id").arg(local));
                     d.bindValue(QStringLiteral(":id"), id);
                     d.exec();
+                    dropBase(local, rid);
                 }
                 setGuard(false);
                 m_pulledSomething = true;
