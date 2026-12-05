@@ -2906,6 +2906,29 @@ private slots:
 
         jobs->setProperty("searchTerm", QString());
         QVERIFY(jobs->countByCategory().value(QStringLiteral("Gardening")).toInt() >= 50);
+
+        // Ages ("5 min ago") are worked out when a row is read. A list whose
+        // rows stay the same (Home's Recently published) still tells its
+        // views once a minute, and on each refresh, that every age moved on,
+        // without building the rows again.
+        auto* ages = jobs->findChild<QTimer*>(QStringLiteral("ageTimer"));
+        QVERIFY(ages);
+        QVERIFY(ages->isActive());
+        QVERIFY(ages->interval() <= 60 * 1000);
+        QSignalSpy changed(&shown, &QAbstractItemModel::dataChanged);
+        const int resets = reset.count();
+        jobs->refresh();
+        QCOMPARE(reset.count(), resets);
+        QVERIFY(!changed.isEmpty());
+        QCOMPARE(changed.last().at(2).value<QList<int>>(), QList<int>{ JobsListModel::CreatedAtDisplayRole });
+        QCOMPARE(changed.last().at(0).toModelIndex().row(), 0);
+        QCOMPARE(changed.last().at(1).toModelIndex().row(), shown.rowCount() - 1);
+        changed.clear();
+        ages->start(10);   // a minute, sooner
+        QTRY_VERIFY(changed.count() >= 1);
+        ages->start(60 * 1000);
+        QCOMPARE(changed.first().at(2).value<QList<int>>(), QList<int>{ JobsListModel::CreatedAtDisplayRole });
+        QCOMPARE(reset.count(), resets);
         Database::exec(QStringLiteral("DELETE FROM jobs WHERE title LIKE 'Paging test job %'"));
         jobs->refresh();
     }
