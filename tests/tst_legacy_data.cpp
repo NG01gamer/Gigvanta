@@ -9,6 +9,9 @@
 #include <QFile>
 #include <QLockFile>
 #include <QSettings>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QTemporaryDir>
@@ -191,11 +194,14 @@ private slots:
         QCOMPARE(migrateDataDir(oldDir, newDir, &error, {}, &setAside), Outcome::Migrated);
         QCOMPARE(readFile(newDir + "/microwork.db"), before.value("microwork.db"));
         QVERIFY(!QFileInfo::exists(newDir + "/" + kPendingFile));
-        const QStringList aside = QDir(newDir).entryList({ "gigvanta.db*.before-microwork-data-*" }, QDir::Files);
+        const QStringList aside = QDir(newDir).entryList({ "gigvanta.before-microwork-data-*" }, QDir::Files);
         QCOMPARE(aside.size(), 2);
+        // Still a pair SQLite opens as one: <name>.db and <name>.db-wal.
+        QVERIFY(aside.at(0).endsWith(".db"));
+        QCOMPARE(aside.at(1), aside.at(0) + "-wal");
         // The database set aside is reported (not its -wal), for the notice.
         QCOMPARE(setAside.size(), 1);
-        QVERIFY(setAside.first().startsWith(newDir + "/gigvanta.db.before-microwork-data-"));
+        QVERIFY(setAside.first().startsWith(newDir + "/gigvanta.before-microwork-data-"));
         QCOMPARE(readFile(setAside.first()), QByteArray("fresh demo data"));
         QVERIFY(!QFileInfo::exists(newDir + "/gigvanta.db"));
         QVERIFY(adoptLegacyDatabaseName(newDir));
@@ -225,7 +231,7 @@ private slots:
         QVERIFY(n.body.contains("kept aside, not deleted"));
 
         report.outcome = Outcome::Migrated;
-        report.setAside = { report.newDir + "/gigvanta.db.before-microwork-data-20261204-171224" };
+        report.setAside = { report.newDir + "/gigvanta.before-microwork-data-20261204-171224.db" };
         n = noticeFor(report);
         QCOMPARE(n.title, QStringLiteral("Your MicroWork data is here"));
         QVERIFY(n.body.contains(QDir::toNativeSeparators(report.setAside.first())));
@@ -255,6 +261,84 @@ private slots:
 
         running.unlock();
         QCOMPARE(migrateDataDir(oldDir, newDir), Outcome::Migrated);
+    }
+
+    // What Gigvanta did while it waited for MicroWork's data was set aside
+    // as gigvanta.db.before-… and gigvanta.db-wal.before-…: SQLite looks for
+    // a database's log at <file>-wal, so the file the notice named opened
+    // empty whenever the last changes were still in the log (a crash, or a
+    // window still open).
+    void setAsideDatabaseOpensWithItsData()
+    {
+        QTemporaryDir tmp;
+        const QString oldDir = tmp.filePath("old");
+        const QString newDir = tmp.filePath("new");
+        makeLegacyDir(oldDir);
+        QDir().mkpath(newDir);
+        writeFile(newDir + "/" + kPendingFile, "waiting");
+        {
+            // A database whose rows are only in its log, as a crashed copy leaves it.
+            const QString live = tmp.filePath("live.db");
+            QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "live");
+            db.setDatabaseName(live);
+            QVERIFY(db.open());
+            QSqlQuery q(db);
+            QVERIFY(q.exec("PRAGMA journal_mode=WAL"));
+            QVERIFY(q.exec("PRAGMA wal_autocheckpoint=0"));
+            QVERIFY(q.exec("CREATE TABLE users(email TEXT)"));
+            QVERIFY(q.exec("INSERT INTO users VALUES('eva@example.com')"));
+            QVERIFY(QFileInfo(live + "-wal").size() > 0);
+            for (const QString s : { "", "-wal", "-shm" }) QVERIFY(QFile::copy(live + s, newDir + "/gigvanta.db" + s));
+            q.finish();
+            db.close();
+        }
+        QSqlDatabase::removeDatabase("live");
+
+        QStringList setAside;
+        QCOMPARE(migrateDataDir(oldDir, newDir, nullptr, {}, &setAside), Outcome::Migrated);
+        QCOMPARE(setAside.size(), 1);
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "aside");
+            db.setDatabaseName(setAside.first());
+            QVERIFY(db.open());
+            QSqlQuery q(db);
+            QVERIFY2(q.exec("SELECT email FROM users"), qPrintable(q.lastError().text()));
+            QVERIFY(q.next());
+            QCOMPARE(q.value(0).toString(), QStringLiteral("eva@example.com"));
+            q.finish();
+            db.close();
+        }
+        QSqlDatabase::removeDatabase("aside");
+    }
+
+    // A second Gigvanta window started once MicroWork had closed copied the
+    // data over and moved the databases of the window still open out from
+    // under it: what was done there afterwards went into the set-aside files.
+    void waitsWhileGigvantaIsRunning()
+    {
+        QTemporaryDir tmp;
+        const QString oldDir = tmp.filePath("old");
+        const QString newDir = tmp.filePath("new");
+        makeLegacyDir(oldDir);
+        writeFile(newDir + "/" + kPendingFile, "waiting");
+        writeFile(newDir + "/gigvanta.db", "in use");
+        QLockFile running(newDir + "/gigvanta.lock");
+        QVERIFY(running.tryLock(0));
+
+        QCOMPARE(migrateDataDir(oldDir, newDir), Outcome::GigvantaInUse);
+        QCOMPARE(readFile(newDir + "/gigvanta.db"), QByteArray("in use"));
+        QVERIFY(QFileInfo::exists(newDir + "/" + kPendingFile));
+        QVERIFY(!QFileInfo::exists(oldDir + "/" + kMarkerFile));
+
+        Report report;
+        report.outcome = Outcome::GigvantaInUse;
+        const Notice n = noticeFor(report);
+        QVERIFY(!n.title.isEmpty());
+        QVERIFY(n.body.contains("close every Gigvanta window"));
+
+        running.unlock();
+        QCOMPARE(migrateDataDir(oldDir, newDir), Outcome::Migrated);
+        QVERIFY(QFileInfo::exists(newDir + "/microwork.db"));
     }
 
     void copiesSettingsIntoAnEmptyStore()

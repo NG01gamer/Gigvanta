@@ -1476,6 +1476,66 @@ private slots:
         QCOMPARE(server("GET", "profiles", "id=eq." + me).first().toObject().value("bio").toString(), bio);
     }
 
+    // The one list a computer kept before 1.0.1 (MicroWork 1.0.0's) never
+    // reached the account: it was lost on the worker's first sign-in, and
+    // the account was marked as merged with nothing hidden.
+    void hiddenCategoriesFromBeforeAccountsReachTheAccount()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the account on the server");
+        app->online()->signOut();
+        const QString email = "hana." + runTag + "@example.com";
+        app->online()->createAccount("Hana Hidden", email, password, "worker", QDate::currentDate().year() - 16);
+        QVERIFY(waitForAccount());
+        QVERIFY(sync());
+        const QString me = myRemoteId();
+        app->online()->signOut();
+        QSettings().remove("safety/prohibited/" + QString::fromLatin1(email.toLower().toUtf8().toHex()));
+        QSettings().setValue("safety/prohibited", QStringList({ "Gardening", "Pet sitting" }));
+        QFile::remove(QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+                          .filePath("online-" + me + ".db"));   // a computer new to the account
+
+        signIn(email);
+        QTRY_COMPARE(app->settings()->prohibitedCategories(), QStringList({ "Gardening", "Pet sitting" }));
+        QVERIFY(!QSettings().contains("safety/prohibited"));
+        QVERIFY(sync());
+        QCOMPARE(server("GET", "private_details", "user_id=eq." + me).first().toObject().value("hidden_categories").toArray(),
+                 QJsonArray({ "Gardening", "Pet sitting" }));
+    }
+
+    // An account made in MicroWork 1.0.0 without a server (kept on the
+    // computer, carried over to Gigvanta) could not sign in once Gigvanta
+    // had a server: the form only asked the server, which has never heard
+    // of it, so the account and its work were out of reach.
+    void localAccountFromMicroWorkStillSignsIn()
+    {
+        app->online()->signOut();
+        app->online()->leaveOnlineMode();
+        const QString email = "upg.local." + runTag + "@example.com";
+        QSignalSpy registered(app->auth(), &AuthService::registerSucceeded);
+        app->auth()->registerUser("Lena Local", email, password, "worker", QDate::currentDate().year() - 17);
+        QCOMPARE(registered.count(), 1);
+        const int localId = app->session()->currentUserId();
+        app->auth()->logout();
+        QVERIFY(!app->session()->loggedIn());
+
+        // A wrong password is still refused, with the server's words.
+        QSignalSpy failed(app->online(), &OnlineService::signInFailed);
+        app->online()->signIn(email, "not the password");
+        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 20000);
+        QVERIFY(!app->session()->loggedIn());
+
+        QSignalSpy local(app->online(), &OnlineService::signedInLocally);
+        app->online()->signIn(email, password);
+        QTRY_COMPARE_WITH_TIMEOUT(local.count(), 1, 20000);
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(app->session()->loggedIn());
+        QCOMPARE(app->session()->currentUserId(), localId);
+        QCOMPARE(Database::instance().fileName(), QString::fromLatin1(Database::kDemoFile));
+        QVERIFY(!app->online()->active());
+        QVERIFY(!app->online()->working());
+        app->auth()->logout();
+    }
+
     // After unblocking someone their posts never came back: the pull only
     // asks for rows changed since last time, and theirs hadn't changed.
     void unblockingBringsTheirPostsBack()

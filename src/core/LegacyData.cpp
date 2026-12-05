@@ -109,6 +109,14 @@ Outcome migrateDataDir(const QString& oldDir, const QString& newDir, QString* er
         return Outcome::LegacyInUse;
     }
     running.unlock();
+    // The databases made while the copy waited are set aside below; a
+    // Gigvanta window still open has them open and would go on writing to
+    // the set-aside files. Its lock is the one main() holds while it runs.
+    if (pending) {
+        QLockFile open(QDir(newPath).filePath(QStringLiteral("gigvanta.lock")));
+        open.setStaleLockTime(0);   // a long-running window's lock is not stale
+        if (!open.tryLock(0) && open.error() == QLockFile::LockFailedError) return Outcome::GigvantaInUse;
+    }
     auto failed = qScopeGuard(rememberFailure);
 
     // Copy into a staging folder beside the new one, so the new folder only
@@ -139,11 +147,17 @@ Outcome migrateDataDir(const QString& oldDir, const QString& newDir, QString* er
             { QStringLiteral("*.db"), QStringLiteral("*.db-wal"), QStringLiteral("*.db-shm"), QStringLiteral("*.db-journal") },
             QDir::Files | QDir::Hidden);
         for (const QString& f : dbFiles) {
-            if (!QFile::rename(QDir(newPath).filePath(f), QDir(newPath).filePath(f + suffix))) {
+            if (f.contains(QLatin1String(".before-microwork-data-"))) continue;   // set aside before
+            // The mark goes before ".db", so a database and its -wal, -shm
+            // and -journal files stay a set SQLite opens together
+            // (gigvanta.before-….db, gigvanta.before-….db-wal).
+            const qsizetype ext = f.lastIndexOf(QLatin1String(".db"));
+            const QString aside = f.left(ext) + suffix + f.mid(ext);
+            if (!QFile::rename(QDir(newPath).filePath(f), QDir(newPath).filePath(aside))) {
                 *error = QStringLiteral("cannot set %1 aside").arg(f);
                 return Outcome::Failed;
             }
-            if (setAside && f.endsWith(QLatin1String(".db"))) *setAside << QDir(newPath).filePath(f + suffix);
+            if (setAside && aside.endsWith(QLatin1String(".db"))) *setAside << QDir(newPath).filePath(aside);
         }
     }
 
@@ -280,6 +294,9 @@ Report migrateFromMicroWork()
     case Outcome::LegacyInUse:
         qInfo("Gigvanta: MicroWork is running; its data will be copied on a later start");
         break;
+    case Outcome::GigvantaInUse:
+        qInfo("Gigvanta: another Gigvanta window is open; MicroWork's data will be copied on a later start");
+        break;
     case Outcome::NothingToMigrate:
     case Outcome::NewHasData:
         break;
@@ -288,7 +305,7 @@ Report migrateFromMicroWork()
     // Preferences and the online session wait with the data: copied now
     // they would share a live session with a running MicroWork and point at
     // an online database that isn't here yet.
-    if (outcome != Outcome::LegacyInUse && outcome != Outcome::Failed) {
+    if (outcome != Outcome::LegacyInUse && outcome != Outcome::GigvantaInUse && outcome != Outcome::Failed) {
         // macOS names the store after the organisation's domain, other
         // systems after the organisation.
 #if defined(Q_OS_DARWIN)
@@ -321,6 +338,11 @@ Notice noticeFor(const Report& report)
                                 "you start Gigvanta with MicroWork closed: quit both, then open Gigvanta again. "
                                 "Until then Gigvanta starts fresh, and anything you do in it now is kept aside, "
                                 "not deleted, when your MicroWork data comes over.") };
+    case Outcome::GigvantaInUse:
+        return { QStringLiteral("Gigvanta is already open"),
+                 QStringLiteral("MicroWork is closed now, so your MicroWork data can come over, but Gigvanta is "
+                                "open in another window. To bring it over, close every Gigvanta window, then open "
+                                "Gigvanta again. Until then nothing changes, and nothing is deleted.") };
     case Outcome::Failed:
         return { QStringLiteral("Your MicroWork data wasn't copied"),
                  QStringLiteral("Gigvanta couldn't bring over your MicroWork data this time (%1). It is safe in %2, "
