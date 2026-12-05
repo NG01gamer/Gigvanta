@@ -255,13 +255,15 @@ if(MW_BUILD_TESTS)
 
     # The same, run from an empty folder (on macOS the bundle already is one).
     # Catches QML that only loads because build/ happens to sit next to the exe.
+    # It runs at 200% display scaling, where some sizing bugs only show (an
+    # icon in a layout drawn twice its size).
     if(NOT APPLE)
         add_test(NAME smoke_ui_relocated
                  COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:gigvanta>
                          -DDIR=${CMAKE_CURRENT_BINARY_DIR}/relocated-smoke
                          -P ${CMAKE_SOURCE_DIR}/cmake/RunRelocated.cmake)
         set_tests_properties(smoke_ui_relocated PROPERTIES
-            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_SCALE_FACTOR=2"
             RESOURCE_LOCK smoke_data_dir
             TIMEOUT 120)
     endif()

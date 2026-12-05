@@ -237,6 +237,22 @@ void smokeCheckLayouts(QObject* root, const QString& where)
             smokeFail(qPrintable(QStringLiteral("%1: wrapped text runs out of its box: \"%2\"")
                                      .arg(where, item->property("text").toString().left(40))));
         }
+        // Regression: with display scaling (QT_SCALE_FACTOR=2), an Icon in a
+        // RowLayout or ColumnLayout took its size from its high-resolution
+        // image and was drawn twice as big as the same icon elsewhere. An
+        // Icon is `size` px square at every scale.
+        if (item->inherits("QQuickImage") && item->property("strokeWidth").isValid()
+            && item->property("size").isValid()) {
+            const qreal size = item->property("size").toReal();
+            if (qAbs(item->width() - size) > 0.5 || qAbs(item->height() - size) > 0.5) {
+                QString file;
+                if (QQmlContext* ctx = qmlContext(item->parentItem() ? item->parentItem() : item))
+                    file = ctx->baseUrl().fileName();
+                smokeFail(qPrintable(QStringLiteral("%1: the icon \"%2\" in %3 is %4x%5 instead of %6 px")
+                                         .arg(where, item->property("name").toString(), file)
+                                         .arg(item->width()).arg(item->height()).arg(size)));
+            }
+        }
         if (item->inherits("QQuickRow") || item->inherits("QQuickRowLayout")) {
             QList<QQuickItem*> cells;
             for (QQuickItem* child : item->childItems())
@@ -420,6 +436,7 @@ void runSmokeTest(QObject* root)
         auto* card = qobject_cast<QQuickItem*>(smokeFind(root, "loginCard"));
         auto* toggle = qobject_cast<QQuickItem*>(smokeFind(root, "loginThemeSwitch"));
         if (!flick || !card || !toggle) { smokeFail("Sign in: no form, card or theme switch"); return; }
+        smokeCheckLayouts(root, QStringLiteral("Sign in"));
         const qreal maxY = qMax<qreal>(0, flick->property("contentHeight").toReal() - flick->height());
         for (qreal y : { qreal(0), maxY / 2, maxY }) {
             flick->setProperty("contentY", y);
