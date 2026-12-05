@@ -107,9 +107,29 @@ Item {
     }
 
     function setStatus(jobId, status, message) {
-        if (App.jobs.setJobStatus(jobId, status)
-                && typeof toast !== "undefined" && toast !== null)
-            toast.show(message, "success");
+        if (!App.jobs.setJobStatus(jobId, status)) return;
+        if (typeof toast !== "undefined" && toast !== null) toast.show(message, "success");
+        // The job moves to another group, and from the keyboard focus would
+        // fall on the control now in its place: the next job's Close, which
+        // a second Enter would use without asking. Focus follows the job
+        // instead: a closed job to its Reopen, a published or reopened one
+        // to its title.
+        if (App.input.keyboard)
+            Qt.callLater(root._focusJob, jobId, status === "closed" ? "reopenJobButton" : "jobTitleLink");
+    }
+    function _focusJob(jobId, name) {
+        const find = function(item) {
+            if (!item.visible) return null;
+            if (item.objectName === name && item.jobId === jobId) return item;
+            const kids = item.children;
+            for (let i = 0; i < kids.length; ++i) {
+                const found = find(kids[i]);
+                if (found) return found;
+            }
+            return null;
+        };
+        const target = find(root);
+        if (target) target.forceActiveFocus(Qt.TabFocusReason);
     }
 
 
@@ -390,6 +410,8 @@ Item {
                                                 elide: Text.ElideRight
                                                 LinkArea {
                                                     id: titleMouse
+                                                    objectName: "jobTitleLink"
+                                                    readonly property int jobId: jobRow.jobId
                                                     anchors.fill: parent
                                                     accessibleName: parent.text + (jobRow.isDemo ? ", demo listing" : "")
                                                     onActivated: root.navigate("jobDetail:" + jobRow.jobId)
@@ -452,12 +474,15 @@ Item {
                                             }
                                             TextButton {
                                                 objectName: "closeJobButton"
+                                                readonly property int jobId: jobRow.jobId
                                                 visible: jobRow.status === "open"
                                                 text: "Close"
                                                 onClicked: root.setStatus(jobRow.jobId, "closed",
                                                                           "Job closed. It no longer takes applications.")
                                             }
                                             TextButton {
+                                                objectName: "reopenJobButton"
+                                                readonly property int jobId: jobRow.jobId
                                                 visible: jobRow.status === "closed"
                                                 text: "Reopen"
                                                 onClicked: root.setStatus(jobRow.jobId, "open", "Job reopened")

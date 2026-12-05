@@ -1573,8 +1573,18 @@ void runSmokeTest(QObject* root)
         close->forceActiveFocus(Qt::TabFocusReason);
         smokeKey(root, Qt::Key_Space, close);
     });
+    // Regression: after Close, focus landed on the next job's Close, so a
+    // second Enter closed another job without asking. Focus follows the
+    // closed job to its Reopen.
     steps->push_back([root] {
-        if (!smokeFocusedInPage(root)) smokeFail("My jobs: closing a job from the keyboard dropped focus off the page");
+        QQuickItem* focused = smokeFocusedInPage(root);
+        if (!focused) smokeFail("My jobs: closing a job from the keyboard dropped focus off the page");
+        else if (focused->objectName() == QLatin1String("closeJobButton"))
+            smokeFail("My jobs: after Close, focus is on another job's Close button");
+        else if (focused->objectName() != QLatin1String("reopenJobButton")
+                 || smokeScalar(QStringLiteral("SELECT status = 'closed' FROM jobs WHERE id = %1")
+                                    .arg(focused->property("jobId").toInt())) != 1)
+            smokeFail("My jobs: after Close, focus isn't on the closed job's Reopen");
         mw::AppContext::instance()->input()->setKeyboard(false);
     });
     steps->push_back([] {
