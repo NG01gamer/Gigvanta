@@ -221,7 +221,10 @@ void MessagingService::markRead(int conversationId)
 
 QString MessagingService::unsentKey(int conversationId) const
 {
-    return QStringLiteral("%1:%2").arg(m_session ? m_session->currentUserId() : 0).arg(conversationId);
+    return QStringLiteral("%1:%2:%3")
+        .arg(Database::instance().fileName())
+        .arg(m_session ? m_session->currentUserId() : 0)
+        .arg(conversationId);
 }
 
 void MessagingService::keepUnsent(int conversationId, const QString& body)

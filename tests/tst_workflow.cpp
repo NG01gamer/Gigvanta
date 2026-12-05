@@ -1641,6 +1641,7 @@ private slots:
 
     // A message the server refused vanished with its text; it is now kept
     // for its conversation's message box, per account, and handed over once.
+    // Signing out forgets it, so the next person on the computer never sees it.
     void refusedMessageTextIsKeptForTheMessageBox()
     {
         loginAs("worker1");
@@ -1649,11 +1650,13 @@ private slots:
         app->messaging()->keepUnsent(7, QStringLiteral("Second"));
         app->messaging()->keepUnsent(7, QStringLiteral("   "));
         QCOMPARE(kept.count(), 2);
+        QCOMPARE(app->messaging()->takeUnsent(7), QStringLiteral("First\nSecond"));
+        QCOMPARE(app->messaging()->takeUnsent(7), QString());
+        app->messaging()->keepUnsent(7, QStringLiteral("Third"));
         loginAs("worker2");
         QCOMPARE(app->messaging()->takeUnsent(7), QString());   // another account's
         loginAs("worker1");
-        QCOMPARE(app->messaging()->takeUnsent(7), QStringLiteral("First\nSecond"));
-        QCOMPARE(app->messaging()->takeUnsent(7), QString());
+        QCOMPARE(app->messaging()->takeUnsent(7), QString());   // forgotten at sign-out
     }
 
     // A message synced into the conversation open on screen stayed unread:
@@ -2754,6 +2757,34 @@ private slots:
         QVERIFY(own.reconcileLocal(QStringLiteral("jobs"), {}));
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(messaged)), 0);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(conv)), 0);
+    }
+
+    // The text of a message the server refused was kept in memory by
+    // "<local user id>:<conversation id>". Local ids repeat in every copy
+    // (each online account is user 1 in its own copy, as demo Eva is in
+    // the demo data), so another account opening its conversation 1 found
+    // the first account's text in its message box, ready to send.
+    void refusedMessageTextStaysWithItsAccount()
+    {
+        loginAs("worker1");
+        const int me = app->session()->currentUserId();
+        const QString name = app->session()->currentUserName();
+        const QString email = app->session()->currentUserEmail();
+
+        // Another account's copy opens, with the same local ids.
+        app->messaging()->keepUnsent(1, QStringLiteral("my home address is Vinohradska 12"));
+        app->switchDatabase(QStringLiteral("tst-other-account.db"), false);
+        app->session()->setCurrentUser(me, name, email, QStringLiteral("worker"));
+        QCOMPARE(app->messaging()->takeUnsent(1), QString());
+
+        // Back in the demo copy: signing out forgets it too (a shared computer).
+        app->switchDatabase(QString::fromLatin1(Database::kDemoFile), false);
+        loginAs("worker1");
+        app->messaging()->keepUnsent(1, QStringLiteral("kept until sign-out"));
+        QCOMPARE(app->messaging()->takeUnsent(1), QStringLiteral("kept until sign-out"));
+        app->messaging()->keepUnsent(1, QStringLiteral("kept until sign-out"));
+        loginAs("worker1");   // signs out first
+        QCOMPARE(app->messaging()->takeUnsent(1), QString());
     }
 };
 
