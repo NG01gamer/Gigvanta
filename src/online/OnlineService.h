@@ -73,6 +73,7 @@ public:
     void scheduleSync();
 
     SyncEngine* engine() const { return m_engine; }
+    SupabaseClient* client() const { return m_client; }
 
 signals:
     void changed();

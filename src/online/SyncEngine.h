@@ -106,6 +106,7 @@ private:
     void pushRows(const RowSpec& spec, Next next);
     void pushPairs(const PairSpec& spec, Next next);
     void pushTombstones(Next next);
+    QString insertIdFor(const RowSpec& spec, int localId);
     void adoptExisting(const RowSpec& spec, int localId, const QJsonObject& body, std::function<void()> then);
     bool buildBody(const RowSpec& spec, const QMap<QString, QVariant>& row, bool forInsert, QJsonObject* body);
     QString updateRefusalMessage(const RowSpec& spec, const QMap<QString, QVariant>& row,

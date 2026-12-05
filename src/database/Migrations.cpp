@@ -374,6 +374,22 @@ static const char* kSchemaV11 = R"SQL(
 ALTER TABLE sync_state ADD COLUMN settled TEXT
 )SQL";
 
+// v12: insert_id, the server id a new row is sent with, chosen here before
+// it is first sent. Sending it again (after a timeout, a crash, or from a
+// second window on the same copy) finds the row the server already has
+// instead of storing it twice (SyncEngine::pushRows).
+static QStringList schemaV12()
+{
+    QStringList s;
+    for (const char* t : { "jobs", "applications", "conversations", "messages", "reviews", "reports",
+                           "posts", "post_comments" }) {
+        s << QStringLiteral("ALTER TABLE %1 ADD COLUMN insert_id TEXT").arg(QLatin1String(t))
+          << QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS idx_%1_insert ON %1(insert_id) "
+                            "WHERE insert_id IS NOT NULL").arg(QLatin1String(t));
+    }
+    return s;
+}
+
 bool Migrations::applyStatements(int version, const char* sql)
 {
     return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
@@ -596,6 +612,13 @@ bool Migrations::migrate()
             return false;
         }
         current = 11;
+    }
+
+    if (current < 12) {
+        if (!applyStatements(12, schemaV12())) {
+            return false;
+        }
+        current = 12;
     }
 
     if (current != kCurrentVersion) {

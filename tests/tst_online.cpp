@@ -32,7 +32,9 @@ using namespace mw;
 class Relay : public QTcpServer
 {
 public:
-    enum class Failure { DropConnection, BadRequest };
+    // DropReply passes the request on but drops the connection once the
+    // server has answered: the server has done it, the app never hears.
+    enum class Failure { DropConnection, BadRequest, DropReply };
     QUrl target;
     QList<QTcpSocket*> sockets;
     QList<QByteArray> failMatching;
@@ -60,13 +62,23 @@ protected:
             for (const QByteArray& m : std::as_const(failMatching)) fail = fail && data.contains(m);
             if (!fail) { out->write(data); return; }
             ++failed;
+            if (failure == Failure::DropReply) {
+                in->setProperty("dropReply", true);
+                out->write(data);
+                return;
+            }
             out->abort();
             if (failure == Failure::DropConnection) { in->abort(); return; }
             in->write("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: 39\r\n"
                       "Connection: close\r\n\r\n{\"message\":\"failed by the test relay\"}");
             in->disconnectFromHost();
         });
-        connect(out, &QTcpSocket::readyRead, in, [in, out] { in->write(out->readAll()); });
+        connect(out, &QTcpSocket::readyRead, in, [in, out] {
+            const QByteArray data = out->readAll();
+            if (!in->property("dropReply").toBool()) { in->write(data); return; }
+            in->abort();
+            out->abort();
+        });
         connect(in, &QTcpSocket::disconnected, out, &QTcpSocket::disconnectFromHost);
         connect(out, &QTcpSocket::disconnected, in, &QTcpSocket::disconnectFromHost);
     }
@@ -1659,6 +1671,31 @@ private slots:
         QVERIFY(qAbs(SyncEngine::parseTime(settled.value(0).toString()) - QDateTime::currentSecsSinceEpoch()) < 60);
     }
 
+    // Two windows on one profile both sent the same new post (or job) and
+    // the server stored it twice.
+    void twoWindowsSendANewRowOnce()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        signIn(workerEmail);
+        QVERIFY(sync());
+        SyncEngine other(app->online()->client());   // the second window
+        other.setLocalUserId(app->session()->currentUserId());
+        const QString body = "Two windows " + runTag;
+        const int post = app->posts()->createPost(body);
+        QVERIFY(post > 0);
+        QSignalSpy firstDone(app->online()->engine(), &SyncEngine::synced);
+        QSignalSpy otherDone(&other, &SyncEngine::synced);
+        QVERIFY(waitUntil([this] { return !app->online()->engine()->busy(); }));
+        app->online()->engine()->sync();
+        other.sync();
+        QVERIFY(firstDone.count() > 0 || firstDone.wait(20000));
+        QVERIFY(otherDone.count() > 0 || otherDone.wait(20000));
+        QCOMPARE(server("GET", "posts", "select=id&body=eq." + QUrl::toPercentEncoding(body)).size(), 1);
+        QCOMPARE(localCount("SELECT COUNT(*) FROM posts WHERE body = '" + body + "'"), 1);
+        QVERIFY(!remoteId("posts", post).isEmpty());
+        QCOMPARE(app->online()->unsyncedChanges(), 0);
+    }
+
     // Signing out drops nothing, but changes that haven't reached the server
     // only go once this account signs in here again, online: the app counts
     // them so Sign out can warn first.
@@ -1721,6 +1758,50 @@ private slots:
         QVERIFY(!remoteId("posts", postId).isEmpty());
         QVERIFY(!offline->status().startsWith("Offline"));
         offline->signOut();
+        relay.stop();
+    }
+    // The server saved a new message (or post) but the answer never came
+    // back (a timeout, the app killed): the next sync sent it again and it
+    // was stored, and shown, two or three times.
+    void unansweredSendIsNotStoredTwice()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        app->online()->signOut();
+        Relay relay;
+        relay.target = QUrl(qEnvironmentVariable("MW_SUPABASE_URL"));
+        QVERIFY(relay.listen(QHostAddress::LocalHost));
+        const QByteArray realUrl = qgetenv("MW_SUPABASE_URL");
+        qputenv("MW_SUPABASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(relay.serverPort()).toUtf8());
+        std::unique_ptr<OnlineService> svc(new OnlineService(app->session(), [this](const QString& file, bool online) {
+            app->switchDatabase(file, online);
+        }));
+        qputenv("MW_SUPABASE_URL", realUrl);
+        svc->signIn(workerEmail, password);
+        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+
+        const QString body = "Answer lost " + runTag;
+        relay.failure = Relay::Failure::DropReply;
+        relay.failMatching = { "POST /rest/v1/posts" };
+        const int post = app->posts()->createPost(body);
+        QVERIFY(post > 0);
+        QSignalSpy failed(svc->engine(), &SyncEngine::failed);
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+        svc->syncNow();
+        QVERIFY(failed.count() > 0 || failed.wait(30000));
+        QVERIFY(relay.failed > 0);
+        QCOMPARE(server("GET", "posts", "select=id&body=eq." + QUrl::toPercentEncoding(body)).size(), 1);
+        QVERIFY(remoteId("posts", post).isEmpty());   // it never heard back
+
+        relay.failMatching.clear();
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+        QSignalSpy synced(svc->engine(), &SyncEngine::synced);
+        svc->syncNow();
+        QVERIFY(synced.wait(20000));
+        QCOMPARE(server("GET", "posts", "select=id&body=eq." + QUrl::toPercentEncoding(body)).size(), 1);
+        QCOMPARE(localCount("SELECT COUNT(*) FROM posts WHERE body = '" + body + "'"), 1);
+        QVERIFY(!remoteId("posts", post).isEmpty());
+        svc->signOut();
         relay.stop();
     }
 };

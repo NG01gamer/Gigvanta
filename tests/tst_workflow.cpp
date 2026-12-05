@@ -1148,6 +1148,14 @@ private slots:
                  "ALTER TABLE profiles DROP COLUMN hidden_categories",
                  "DROP TABLE sync_base",
                  "ALTER TABLE sync_state DROP COLUMN settled",
+                 "DROP INDEX idx_jobs_insert", "ALTER TABLE jobs DROP COLUMN insert_id",
+                 "DROP INDEX idx_applications_insert", "ALTER TABLE applications DROP COLUMN insert_id",
+                 "DROP INDEX idx_conversations_insert", "ALTER TABLE conversations DROP COLUMN insert_id",
+                 "DROP INDEX idx_messages_insert", "ALTER TABLE messages DROP COLUMN insert_id",
+                 "DROP INDEX idx_reviews_insert", "ALTER TABLE reviews DROP COLUMN insert_id",
+                 "DROP INDEX idx_reports_insert", "ALTER TABLE reports DROP COLUMN insert_id",
+                 "DROP INDEX idx_posts_insert", "ALTER TABLE posts DROP COLUMN insert_id",
+                 "DROP INDEX idx_post_comments_insert", "ALTER TABLE post_comments DROP COLUMN insert_id",
                  "UPDATE jobs SET category = 'Social media' WHERE category = 'Social media management'",
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('jobs', '2026-12-01T00:00:00+00:00'), ('profiles', '2026-12-01T00:00:00+00:00'), "
