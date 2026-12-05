@@ -678,7 +678,11 @@ void SyncEngine::pushTombstones(Next next)
                               "return=representation", [=, this](const SupabaseClient::Reply& r) {
                 if (isNetworkError(r.status)) { m_lastError = r.error; next(false); return; }
                 if (!r.ok() || r.json.array().isEmpty()) {
-                    setCursor("jobs", kEpoch);
+                    // The job's conversations and messages went with it
+                    // here (they do on the server too, once a delete goes
+                    // through): pull them again along with the job.
+                    for (const char* table : { "jobs", "conversations", "messages" })
+                        setCursor(QString::fromLatin1(table), kEpoch);
                     emit rejected(tr("Your job couldn't be deleted online, so it is back in My jobs."));
                 }
                 drop(t.id);
