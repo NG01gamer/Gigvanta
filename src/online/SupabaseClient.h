@@ -40,7 +40,8 @@ public:
     void signIn(const QString& email, const QString& password, Callback done);
     // Restores a session from a stored refresh token.
     void resume(const QString& refreshToken, Callback done);
-    // Ends the session and drops every call still on its way: their callbacks never run, so a
+    // Ends this computer's session only (other devices stay signed in) and
+    // drops every call still on its way: their callbacks never run, so a
     // late reply can't reach whatever account or copy is open next.
     void signOut();
 

@@ -1837,6 +1837,21 @@ private slots:
         relay.stop();
     }
 
+    // Sign out here ended the session on every computer: the logout had no
+    // scope, which the server takes as all of the person's sessions.
+    void signingOutHereKeepsOtherDevicesSignedIn()
+    {
+        const QJsonObject other = auth("token?grant_type=password", { { "email", workerEmail }, { "password", password } });
+        const QString otherRefresh = other.value("refresh_token").toString();
+        QVERIFY(!otherRefresh.isEmpty());
+        signIn(workerEmail);
+        app->online()->signOut();
+        QTest::qWait(500);   // the logout reaches the server
+        int status = 0;
+        auth("token?grant_type=refresh_token", { { "refresh_token", otherRefresh } }, {}, &status);
+        QCOMPARE(status, 200);
+    }
+
     // When the session ended elsewhere (password changed, signed out
     // everywhere), the app dropped to the Sign in page without a word.
     void sessionEndedElsewhereSaysSo()

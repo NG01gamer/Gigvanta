@@ -112,8 +112,11 @@ void SupabaseClient::signOut()
     m_refreshing = false;
     m_waitingForRefresh.clear();
     if (!m_accessToken.isEmpty()) {
+        // scope=local: without it the server ends every session of the
+        // person, signing them out on their other computers too.
         QUrl url = m_base;
         url.setPath(m_base.path() + QStringLiteral("/auth/v1/logout"));
+        url.setQuery(QStringLiteral("scope=local"));
         send("POST", url, {}, {}, true, [](const Reply&) {});
     }
     m_accessToken.clear();
