@@ -118,6 +118,8 @@ Window {
                     }
                 }
                 Text {
+                    id: statusText
+                    objectName: "statusText"
                     width: parent.width - (ring.visible ? ring.width + parent.spacing : 0)
                     text: updater.status
                     color: win.cText
@@ -125,6 +127,14 @@ Window {
                     font.pixelSize: 14
                     elide: Text.ElideRight
                     anchors.verticalCenter: parent.verticalCenter
+                    // What a screen reader reads for the splash: the status
+                    // and the message under it, announced as they change
+                    // where Qt can (6.8 and later).
+                    readonly property string spoken: updater.detail ? updater.status + " " + updater.detail
+                                                                    : updater.status
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: spoken
+                    onSpokenChanged: if (typeof Accessible.announce === "function") Accessible.announce(spoken)
                 }
             }
 
@@ -170,23 +180,55 @@ Window {
                     elide: Text.ElideRight
                     width: parent.width - (skipButton.visible ? skipButton.width + 12 : 0)
                 }
-                Text {
+                // A real button: Tab reaches it, Return, Enter or Space press
+                // it, and Escape anywhere on the splash skips too.
+                Item {
                     id: skipButton
+                    objectName: "skipButton"
                     anchors.right: parent.right
                     anchors.top: parent.top
+                    width: skipLabel.implicitWidth
                     height: 20
-                    verticalAlignment: Text.AlignVCenter
                     visible: updater.canSkip
-                    text: "Skip for now"
-                    color: win.cAccent
-                    font.family: win.body
-                    font.pixelSize: 12
-                    font.weight: Font.Medium
-                    font.underline: skipHover.hovered
+                    activeFocusOnTab: true
+                    onVisibleChanged: if (visible) forceActiveFocus()
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Skip update"
+                    Accessible.description: "Open Gigvanta now and update next time"
+                    Accessible.onPressAction: updater.skip()
+                    Keys.onReturnPressed: updater.skip()
+                    Keys.onEnterPressed: updater.skip()
+                    Keys.onSpacePressed: updater.skip()
+                    Text {
+                        id: skipLabel
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Skip for now"
+                        color: win.cAccent
+                        font.family: win.body
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        font.underline: skipHover.hovered || skipButton.activeFocus
+                    }
+                    // Focus ring (the app's: 2px, offset outside the label).
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: -4
+                        radius: 4
+                        color: "transparent"
+                        border.width: 2
+                        border.color: win.cAccent
+                        visible: skipButton.activeFocus
+                    }
                     HoverHandler { id: skipHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: updater.skip() }
                 }
             }
+        }
+
+        Shortcut {
+            sequence: "Esc"
+            enabled: updater.canSkip
+            onActivated: updater.skip()
         }
 
         // Frameless window: let people drag it.

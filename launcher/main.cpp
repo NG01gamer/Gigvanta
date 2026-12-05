@@ -129,6 +129,8 @@ int main(int argc, char* argv[])
             const QRect area = screen->availableGeometry();
             window->setPosition(area.center() - QPoint(window->width() / 2, window->height() / 2));
         }
+        // Take the keyboard, so Escape and the Skip button work without a click.
+        window->requestActivate();
     }
 
     // Start once the event loop runs: on macOS the link that opened us arrives

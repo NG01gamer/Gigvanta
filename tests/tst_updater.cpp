@@ -3,9 +3,10 @@
 // Also: links in both schemes, update.json as make_update_manifest.py writes
 // it for the Gigvanta asset names, and the rename of a bundle that MicroWork
 // 1.0.0's launcher updated in place. And the splash (launcher/Launcher.qml)
-// with a real Updater against a local manifest server: its messages and
-// when the app starts.
+// with a real Updater against a local manifest server: its messages, its
+// Skip button and when the app starts.
 
+#include <QAccessible>
 #include <QDir>
 #include <cstring>
 #include <memory>
@@ -471,6 +472,52 @@ private slots:
         QVERIFY(detail->property("lineCount").toInt() >= 2);
         const QRectF box = detail->mapRectToScene(QRectF(0, 0, detail->width(), detail->height()));
         QVERIFY2(box.bottom() <= window->height() && box.top() >= 0, "the message runs out of the splash");
+        QAccessibleInterface* status = QAccessible::queryAccessibleInterface(window->findChild<QQuickItem*>("statusText"));
+        QVERIFY(status);
+        QVERIFY2(status->text(QAccessible::Name).contains(updater.detail()), "a screen reader isn't told the message");
+    }
+
+    // Regression: "Skip for now" (shown while an update downloads) only
+    // worked with a mouse and had no role or name for a screen reader.
+    void skipWorksFromTheKeyboard_data()
+    {
+        QTest::addColumn<int>("key");
+        QTest::newRow("Return") << int(Qt::Key_Return);
+        QTest::newRow("Enter") << int(Qt::Key_Enter);
+        QTest::newRow("Space") << int(Qt::Key_Space);
+        QTest::newRow("Escape") << int(Qt::Key_Escape);
+    }
+    void skipWorksFromTheKeyboard()
+    {
+        QFETCH(int, key);
+        ManifestServer server;
+        server.offer(server.url("/slow").toString());
+        Updater::Options options;
+        options.manifestUrl = server.url("/update.json");
+        options.dryRun = true;
+        Updater updater(options);
+        auto engine = loadSplash(&updater);
+        QCOMPARE(engine->rootObjects().size(), 1);
+        auto* window = qobject_cast<QQuickWindow*>(engine->rootObjects().constFirst());
+        QSignalSpy finished(&updater, &Updater::finished);
+        updater.start();
+        QTRY_VERIFY_WITH_TIMEOUT(updater.canSkip(), 10000);
+
+        auto* skip = window->findChild<QQuickItem*>("skipButton");
+        QVERIFY(skip);
+        QTRY_VERIFY(skip->isVisible());
+        QVERIFY(skip->activeFocusOnTab());
+        QAccessibleInterface* a11y = QAccessible::queryAccessibleInterface(skip);
+        QVERIFY(a11y);
+        QCOMPARE(a11y->role(), QAccessible::Button);
+        QCOMPARE(a11y->text(QAccessible::Name), QStringLiteral("Skip update"));
+        QTRY_COMPARE(window->activeFocusItem(), skip);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+
+        QTest::keyClick(window, Qt::Key(key));
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(updater.status(), QStringLiteral("Starting Gigvanta…"));
     }
 
     // Regression: the app was started at the same moment as the message
