@@ -16,6 +16,17 @@ Item {
     // scrolled into view with its comments shown.
     property int focusPostId: 0
 
+    // Opened on a post from the keyboard, focus starts on that post (see
+    // Main.qml _focusNewPage), not on the post box at the top.
+    function keyboardStart() {
+        if (root.focusPostId <= 0) return null;
+        for (let i = 0; i < posts.count; ++i) {
+            const card = posts.itemAt(i);
+            if (card && card.postId === root.focusPostId) return card;
+        }
+        return null;
+    }
+
     function openProfile(userId) {
         root.navigate(userId === App.session.currentUserId ? "profile" : "user:" + userId);
     }

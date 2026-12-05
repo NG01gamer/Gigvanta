@@ -278,7 +278,9 @@ ApplicationWindow {
     // Focus for a page opened from the previous page's content: its first
     // control, or after Back the control that opened the page left, scrolled
     // back to where it was. A page that focuses a control itself (the
-    // message box) keeps it.
+    // message box) keeps it. A page opened on one part of it (Community on
+    // a post) names that part with keyboardStart(): focus goes to its first
+    // control instead of the top of the page.
     property Item _pageFocusPage: null
     property var _pageFocusBack: null
     function _focusNewPage() {
@@ -303,7 +305,11 @@ ApplicationWindow {
             else
                 target = _nearestControl(page, { flick: flick || null, x: back.x, y: back.y, w: back.w, h: back.h });
         } else {
-            target = controls.length ? controls[0] : null;
+            const start = typeof page.keyboardStart === "function" ? page.keyboardStart() : null;
+            if (start)
+                for (let i = 0; i < controls.length && !target; ++i)
+                    if (_inside(controls[i], start)) target = controls[i];
+            if (!target) target = controls.length ? controls[0] : null;
         }
         if (target) target.forceActiveFocus(Qt.TabFocusReason);
         else page.forceActiveFocus(Qt.TabFocusReason);

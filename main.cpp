@@ -967,6 +967,34 @@ void runSmokeTest(QObject* root)
         if (top < 0 || (top > scroll->height() / 2 && top + card->height() > scroll->height()))
             smokeFail("Community: opening a comment notification didn't scroll to the post");
     });
+    // Regression: opened from the keyboard, Community scrolled to the post
+    // but focus went to the post box at the top of the page, out of sight,
+    // so the next Tab lost the place. Focus goes to the post itself.
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("notifications"))); });
+    steps->push_back([root, commentedPost] {
+        const auto rows = smokePageItems(root, "notificationRow");
+        if (rows.isEmpty()) { smokeFail("Notifications: no notification rows"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        qobject_cast<QQuickItem*>(rows.constFirst())->forceActiveFocus(Qt::TabFocusReason);
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed:post:%1").arg(*commentedPost)));
+    });
+    steps->push_back([] {});   // the post's thread and the posts above it settle
+    steps->push_back([root, commentedPost] {
+        auto* scroll = qobject_cast<QQuickItem*>(smokeFind(root, "feedScroll"));
+        QQuickItem* card = nullptr;
+        for (QObject* c : smokeItems(root, "postCard"))
+            if (c->property("postId").toInt() == *commentedPost) card = qobject_cast<QQuickItem*>(c);
+        QQuickItem* focused = qobject_cast<QQuickWindow*>(root)->activeFocusItem();
+        if (!scroll || !card || !focused) { smokeFail("Community: no post or no focus after a keyboard open"); }
+        else if (!card->isAncestorOf(focused)) {
+            smokeFail("Community: opening a comment notification from the keyboard didn't focus the post");
+        } else {
+            const qreal top = focused->mapToItem(scroll, QPointF(0, 0)).y();
+            if (top < 0 || top + focused->height() > scroll->height())
+                smokeFail("Community: the post focused from a comment notification is out of sight");
+        }
+        mw::AppContext::instance()->input()->setKeyboard(false);
+    });
 
     // Regression: a post's "More actions" menu couldn't be used from the
     // keyboard: its items never took focus, Escape didn't close it, and it
