@@ -4,8 +4,11 @@ They talk ONLY through the gateway, exactly like the desktop app:
   * auth:  POST /auth/v1/signup, /auth/v1/token?grant_type=password
   * data:  /rest/v1/<table> with `apikey: <anon key>` + `Authorization: Bearer <access token>`
 
-Start the stack first (`supabase/dev/stack.sh up`). SUPABASE_URL and
-SUPABASE_ANON_KEY are read from the environment, or from `stack.sh env`.
+Start the stack first (`supabase/dev/stack.sh up`). SUPABASE_URL,
+SUPABASE_ANON_KEY and SUPABASE_SERVICE_KEY are read from the environment, or
+from `stack.sh env`. The service key (which bypasses row-level security) is
+used only to reach server-side guards that RLS already stands in front of,
+and the dev database container only to read function privileges.
 """
 import datetime
 import os
@@ -20,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def _load_env():
-    env = {k: os.environ.get(k) for k in ("SUPABASE_URL", "SUPABASE_ANON_KEY")}
+    env = {k: os.environ.get(k) for k in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_KEY")}
     if not all(env.values()):
         out = subprocess.run([os.path.join(HERE, "..", "dev", "stack.sh"), "env"],
                              capture_output=True, text=True, check=True).stdout
@@ -28,10 +31,10 @@ def _load_env():
             k, _, v = line.partition("=")
             if k in env and not env[k]:
                 env[k] = v.strip()
-    return env["SUPABASE_URL"].rstrip("/"), env["SUPABASE_ANON_KEY"]
+    return env["SUPABASE_URL"].rstrip("/"), env["SUPABASE_ANON_KEY"], env["SUPABASE_SERVICE_KEY"]
 
 
-URL, ANON = _load_env()
+URL, ANON, SERVICE = _load_env()
 YEAR = datetime.datetime.now(datetime.timezone.utc).year
 PASSWORD = "Test-password-123"
 S = requests.Session()
@@ -1069,3 +1072,65 @@ def test_comment_notifies_the_post_author_but_not_a_self_comment():
     assert mine[0]["title"] == "New comment on your post"
     assert mine[0]["body"].startswith("Ondrej Velky: Muzu ja")
     assert [n for n in notifications(b) if n["kind"] == "comment"] == []
+
+
+# The comment-notification trigger's own guards. Row-level security already
+# refuses a comment across a block or on a deleted post, so to reach the
+# trigger the comment is written with the service key, which bypasses RLS
+# (as a server-side job or a later policy change could). A comment written
+# the same way on a visible post does notify, so a missing notification
+# below is the guard's doing.
+def service_comment(post_id, author):
+    h = {"apikey": SERVICE, "Authorization": f"Bearer {SERVICE}", "Content-Type": "application/json",
+         "Prefer": "return=representation"}
+    r = S.post(f"{URL}/rest/v1/post_comments", headers=h,
+               json={"post_id": post_id, "author_id": author.id, "body": "Napisu ti"})
+    return ok(r, 201)[0]
+
+
+def comment_notes(user):
+    return [n for n in notifications(user) if n["kind"] == "comment"]
+
+
+@pytest.mark.parametrize("author_blocks", [True, False], ids=["author_blocks", "commenter_blocks"])
+def test_no_comment_notification_across_a_block(author_blocks):
+    a, b = worker(name="Lucie Mala"), worker(name="Ondrej Velky")
+    p = ok(post("posts", {"body": "Hledam parta na sobotu"}, a), 201)[0]
+    service_comment(p["id"], b)
+    assert len(comment_notes(a)) == 1          # the service path does notify
+    blocker, blocked = (a, b) if author_blocks else (b, a)
+    ok(post("blocked_users", {"blocked_id": blocked.id}, blocker), 201)
+    assert post("post_comments", {"post_id": p["id"], "body": "hi"}, b).status_code == 403
+    service_comment(p["id"], b)
+    assert len(comment_notes(a)) == 1, comment_notes(a)
+    assert comment_notes(b) == []
+
+
+def test_no_comment_notification_on_a_deleted_post():
+    a, b = worker(name="Lucie Mala"), worker(name="Ondrej Velky")
+    p = ok(post("posts", {"body": "Kdo jde na brigadu?"}, a), 201)[0]
+    service_comment(p["id"], b)
+    assert len(comment_notes(a)) == 1
+    ok(patch("posts", {"deleted": True}, a, params={"id": f"eq.{p['id']}"}))
+    assert post("post_comments", {"post_id": p["id"], "body": "late"}, b).status_code == 403
+    service_comment(p["id"], b)
+    assert len(comment_notes(a)) == 1, comment_notes(a)
+
+
+def _db_scalar(sql):
+    """One value from the dev database, as the postgres role (stack.sh's container)."""
+    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db",
+                          "psql", "-X", "-qtA", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
+                          "-U", "postgres", "-d", "postgres", "-c", sql],
+                         capture_output=True, text=True, check=True).stdout
+    return out.strip()
+
+
+@pytest.mark.parametrize("role", ["anon", "authenticated"])
+def test_comment_trigger_function_is_not_callable_by_clients(role):
+    fn = "private.post_comments_after_insert()"
+    assert _db_scalar(f"select has_function_privilege('{role}', '{fn}', 'execute')") == "f"
+    # Nor reachable through the API under any name.
+    u = None if role == "anon" else worker()
+    r = post("rpc/post_comments_after_insert", {}, u)
+    assert r.status_code in (401, 403, 404), r.text
