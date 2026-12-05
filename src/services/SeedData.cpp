@@ -374,8 +374,9 @@ void populateIfEmpty(AuthService* /*auth*/)
     };
     // The times line up with the messages and notifications below: Eva
     // applied for the maths tutoring before the school wrote to her and was
-    // accepted an hour ago; completed jobs were finished before their
-    // reviews (two days ago).
+    // accepted an hour ago; completed jobs were finished a few hours ago,
+    // before their reviews. Their earnings are dated then too, so Home's
+    // "earned this month" shows them except in the first hours of a month.
     const AppSeed apps[] = {
         { worker1Id, 0,  "accepted",
           "I have been tutoring maturita students for two years and would love to help.",
@@ -385,7 +386,7 @@ void populateIfEmpty(AuthService* /*auth*/)
           0, 30, 30 },
         { worker1Id, 13, "completed",
           "I live nearby and can be reliably at 18:00 every weekday.",
-          10, 80 * 60, 50 * 60 },
+          10, 80 * 60, 7 * 60 },
         { worker1Id, 22, "in_progress",
           "Conservatory piano graduate — would be a pleasure to help.",
           0, 130 * 60, 100 * 60 },
@@ -397,7 +398,7 @@ void populateIfEmpty(AuthService* /*auth*/)
           0, 40 * 60, 40 * 60 },
         { worker2Id, 15, "completed",
           "Strong and punctual, done several moves for friends.",
-          4, 90 * 60, 60 * 60 },
+          4, 90 * 60, 8 * 60 },
         { worker2Id, 26, "pending",
           "Have a bike and know Prague 6 very well.",
           0, 150 * 60, 150 * 60 },
@@ -486,6 +487,7 @@ void populateIfEmpty(AuthService* /*auth*/)
     // worker1 <-> employer2 (around Café Novák's dog walking job, kJobs[1]).
     // Its id is what employer2's "New message" notification opens.
     qint64 dogWalkConversationId = 0;
+    qint64 dogWalkLastFromEvaAt = 0;   // when Café Novák's "New message" arrived
     {
         const qint64 base = now - 90 * 60;
         const qint64 convId = insertConversation(worker1Id, employer2Id, jobIds.at(1), base + 6 * 60);
@@ -500,6 +502,7 @@ void populateIfEmpty(AuthService* /*auth*/)
             insertMessage(convId, worker1Id,
                           QStringLiteral("Yes, 16:00 on those days would be ideal for me."),
                           base + 4 * 60, true);
+            dogWalkLastFromEvaAt = base + 4 * 60;
             insertMessage(convId, employer2Id,
                           QStringLiteral("Perfect, let's meet at the Letná park entrance on Monday."),
                           base + 6 * 60, false);
@@ -534,8 +537,8 @@ void populateIfEmpty(AuthService* /*auth*/)
         q.bindValue(QStringLiteral(":target"),    r.targetId);
         q.bindValue(QStringLiteral(":rating"),    r.rating);
         q.bindValue(QStringLiteral(":comment"),   QStringLiteral("(Demo) ") + QString::fromUtf8(r.comment));
-        // Both completed jobs were finished before this (50 and 60 h ago).
-        q.bindValue(QStringLiteral(":createdAt"), now - 2 * kDay);
+        // Both completed jobs were finished before this (7 and 8 h ago).
+        q.bindValue(QStringLiteral(":createdAt"), now - 6 * kHour);
         if (!q.exec()) {
             qWarning("SeedData: review insert failed: %s",
                      qPrintable(q.lastError().text()));
@@ -550,7 +553,7 @@ void populateIfEmpty(AuthService* /*auth*/)
         const char* body;
         qint64      linkJobIndex;  // -1 for none; ignored for "message"
         bool        read;
-        qint64      offsetSecs;
+        qint64      offsetSecs;    // ignored for "message": sent with the message
     };
     const NotifSeed notifs[] = {
         { worker1Id, "welcome",
@@ -572,7 +575,7 @@ void populateIfEmpty(AuthService* /*auth*/)
         { employer2Id, "message",
           "New message",
           "Eva Novák sent you a message about dog walking.",
-          1, false, 1500 },
+          1, false, 0 },
     };
 
     for (const NotifSeed& n : notifs) {
@@ -588,7 +591,11 @@ void populateIfEmpty(AuthService* /*auth*/)
         if (qstrcmp(n.kind, "message") == 0) linkId = dogWalkConversationId > 0 ? dogWalkConversationId : 0;
         q.bindValue(QStringLiteral(":linkId"),    linkId);
         q.bindValue(QStringLiteral(":read"),      n.read ? 1 : 0);
-        q.bindValue(QStringLiteral(":createdAt"), now - n.offsetSecs);
+        // A "New message" notice comes with Eva's last message, before
+        // Café Novák replied to it.
+        const qint64 createdAt = qstrcmp(n.kind, "message") == 0 && dogWalkLastFromEvaAt > 0
+                                     ? dogWalkLastFromEvaAt : now - n.offsetSecs;
+        q.bindValue(QStringLiteral(":createdAt"), createdAt);
         if (!q.exec()) {
             qWarning("SeedData: notification insert failed: %s",
                      qPrintable(q.lastError().text()));
@@ -629,7 +636,7 @@ void populateIfEmpty(AuthService* /*auth*/)
                        "We read every message and will reply by Friday.", 20 },
         { worker2Id,   "(Demo) Anyone know a good place in Prague to practise for a barista job? "
                        "I've got my first café shift on Saturday.", 30 },
-        // Her evening dog walks (kJobs[13]), finished 50 h ago.
+        // One of her evening dog walks (kJobs[13]), finished 7 h ago.
         { worker1Id,   "(Demo) Walked a very happy puppy after school today. "
                        "Best job I've had this month.", 52 },
     };

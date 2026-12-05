@@ -217,6 +217,22 @@ private slots:
         zero("new-application notice before applying", QStringLiteral(
             "SELECT COUNT(*) FROM notifications n JOIN applications a ON a.job_id=n.link_id "
             "WHERE n.kind='new_application' AND n.created_at < a.created_at"));
+        // A "New message" notice arrives with the other person's message it
+        // is about, not after the notified person has already replied.
+        zero("message notice apart from its message", QStringLiteral(
+            "SELECT COUNT(*) FROM notifications n WHERE n.kind='message' AND NOT EXISTS ("
+            " SELECT 1 FROM messages m WHERE m.conversation_id=n.link_id AND m.sender_id<>n.user_id"
+            " AND m.created_at <= n.created_at AND n.created_at <= m.created_at + 60)"));
+        zero("message notice after own reply", QStringLiteral(
+            "SELECT COUNT(*) FROM notifications n JOIN messages m ON m.conversation_id=n.link_id "
+            "WHERE n.kind='message' AND m.sender_id=n.user_id AND m.created_at < n.created_at "
+            "AND m.created_at > (SELECT MAX(o.created_at) FROM messages o WHERE o.conversation_id=n.link_id "
+            " AND o.sender_id<>n.user_id AND o.created_at <= n.created_at)"));
+        // Home's "earned this month" only counts from midnight on the 1st, so
+        // seeded earnings are from the last few hours: the demo shows 0 Kc
+        // this month only in the first hours of a month.
+        zero("earnings older than 12 hours", QStringLiteral(
+            "SELECT COUNT(*) FROM transactions WHERE completed_at < %1").arg(now - 12 * 3600));
         QVERIFY2(outOfOrder.isEmpty(), qPrintable(outOfOrder.join(QStringLiteral(", "))));
     }
 
@@ -1223,7 +1239,8 @@ private slots:
             QVERIFY(!v.toMap().value("label").toString().isEmpty());
             sum += v.toMap().value("amount").toDouble();
         }
-        // Seeded transactions are all recent, so the last month holds this month's total.
+        // The last month holds this month's total (seeded earnings are under
+        // 12 hours old; see demoTimelineIsInOrder).
         QCOMPARE(months.last().toMap().value("amount").toDouble(),
                  app->applications()->earningsSummary().value("thisMonth").toDouble());
         QVERIFY(sum > 0);
