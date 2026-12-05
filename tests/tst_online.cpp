@@ -2048,6 +2048,52 @@ private slots:
         relay.stop();
     }
 
+    // Signing out while a new post was on its way: the server stored it, but
+    // its reply was dropped with the session (it must not reach the next
+    // copy), so the post still looks unsent here. Sent again at the next
+    // sign-in, it must find the row the server already has, not store a
+    // second one.
+    void signingOutDuringASendDoesNotStoreItTwice()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        app->online()->signOut();
+        Relay relay;
+        auto svc = serviceThrough(relay);
+        QVERIFY(svc);
+        svc->signIn(workerEmail, password);
+        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+
+        const QString body = "Sent while signing out " + runTag;
+        const auto onServer = [&] {
+            return server("GET", "posts", "select=id&body=eq." + QUrl::toPercentEncoding(body)).size();
+        };
+        relay.delayMatching = { "POST /rest/v1/posts" };
+        relay.delayMs = 2000;
+        const int post = app->posts()->createPost(body);
+        QVERIFY(post > 0);
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+        svc->syncNow();
+        QVERIFY(waitUntil([&] { return relay.delayed > 0; }));
+        svc->signOut();
+        QCOMPARE(Database::instance().fileName(), QString::fromLatin1(Database::kDemoFile));
+        QVERIFY(waitUntil([&] { return onServer() == 1; }));   // stored, unheard
+        QCOMPARE(localCount("SELECT COUNT(*) FROM posts WHERE body = '" + body + "'"), 0);   // not in the demo data
+
+        relay.delayMatching.clear();
+        svc->signIn(workerEmail, password);
+        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+        QSignalSpy synced(svc->engine(), &SyncEngine::synced);
+        svc->syncNow();
+        QVERIFY(synced.wait(20000));
+        QCOMPARE(onServer(), 1);
+        QCOMPARE(localCount("SELECT COUNT(*) FROM posts WHERE body = '" + body + "'"), 1);
+        QVERIFY(!remoteId("posts", post).isEmpty());
+        svc->signOut();
+        relay.stop();
+    }
+
     // A sync still on its way when the account signed out wrote that
     // account's server rows (and its sync cursors) into whichever copy was
     // open when the replies came: the demo data, or the next account's copy.

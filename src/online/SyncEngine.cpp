@@ -496,6 +496,13 @@ void SyncEngine::setLocalUserId(int id)
         m_again = false;
         emit busyChanged();
     }
+    if (id != m_me) {
+        // What the last account's pulls read, and which of its jobs it was
+        // told are too long, say nothing about the next copy (local ids and
+        // server rows repeat across copies).
+        m_seen.clear();
+        m_toldTooLong.clear();
+    }
     m_me = id;
     m_heardDetails = false;
     if (id > 0) seedBases();
