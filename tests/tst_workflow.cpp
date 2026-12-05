@@ -2206,9 +2206,6 @@ private slots:
         QVERIFY(app->posts()->deletePost(second));
     }
 
-    // Switching account with a conversation open on screen marked it read
-    // for the account switched to: its messages and "New message"
-    // notifications were read before that person saw them.
     // Find work's filters lived on one model shared by every account, so
     // the next person to sign in on the computer saw the last one's search
     // ("piano"), category and sort. A new account starts with none; editing
@@ -2365,6 +2362,9 @@ private slots:
         QCOMPARE(app->auth()->profile().value(QStringLiteral("skills")).toString().split(QLatin1Char(',')).size(), 15);
     }
 
+    // Switching account with a conversation open on screen marked it read
+    // for the account switched to: its messages and "New message"
+    // notifications were read before that person saw them.
     void switchingAccountLeavesTheOpenConversationUnread()
     {
         const int worker1 = userId("worker1@demo.cz");
