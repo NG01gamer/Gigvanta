@@ -26,12 +26,18 @@
 using namespace mw;
 
 // A TCP relay to the real server that can be switched off and on, to play a
-// network that goes away and comes back.
+// network that goes away and comes back. It can also fail the requests
+// whose first line and headers contain all of `failMatching`: by dropping
+// the connection (a network error) or answering 400 itself.
 class Relay : public QTcpServer
 {
 public:
+    enum class Failure { DropConnection, BadRequest };
     QUrl target;
     QList<QTcpSocket*> sockets;
+    QList<QByteArray> failMatching;
+    Failure failure = Failure::DropConnection;
+    int failed = 0;
     void stop()
     {
         close();
@@ -48,7 +54,18 @@ protected:
         in->setSocketDescriptor(fd);
         out->connectToHost(target.host(), target.port());
         sockets << in << out;
-        connect(in, &QTcpSocket::readyRead, out, [in, out] { out->write(in->readAll()); });
+        connect(in, &QTcpSocket::readyRead, out, [this, in, out] {
+            const QByteArray data = in->readAll();
+            bool fail = !failMatching.isEmpty();
+            for (const QByteArray& m : std::as_const(failMatching)) fail = fail && data.contains(m);
+            if (!fail) { out->write(data); return; }
+            ++failed;
+            out->abort();
+            if (failure == Failure::DropConnection) { in->abort(); return; }
+            in->write("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: 39\r\n"
+                      "Connection: close\r\n\r\n{\"message\":\"failed by the test relay\"}");
+            in->disconnectFromHost();
+        });
         connect(out, &QTcpSocket::readyRead, in, [in, out] { in->write(out->readAll()); });
         connect(in, &QTcpSocket::disconnected, out, &QTcpSocket::disconnectFromHost);
         connect(out, &QTcpSocket::disconnected, in, &QTcpSocket::disconnectFromHost);
@@ -1006,6 +1023,131 @@ private slots:
         QCOMPARE(notesOn(title),
                  (QStringList{ QStringLiteral("Application accepted|\"%1\": accepted").arg(title),
                                QStringLiteral("Pay changed|The pay for \"%1\" is now 150 Kč.").arg(title) }));
+    }
+
+    // The same refused save, when fetching the applications it closed here
+    // fails (the network drops, or the server answers with an error). The job
+    // used to be put back first: the next run no longer saw an edit to send,
+    // and pushed Wanda's place, still closed here, as a plain decline.
+    // Nothing is undone now until those applications are in hand.
+    void refusedAgeRaiseSurvivesAFailedFetchOfItsApplications()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the employer's other device");
+        QVERIFY(!wandaEmail.isEmpty());   // 17 by the server's count
+        signIn(employerEmail);
+        const QString title = "Attic tidy " + runTag;
+        QVERIFY(app->jobs()->createJob({ { "title", title }, { "description", "Boxes" },
+                                         { "category", "Retail assistance" }, { "location", "Praha 3" },
+                                         { "paymentType", "hourly" }, { "payment", 200 },
+                                         { "duration", "1 day" } }) > 0);
+        QVERIFY(sync());
+        signIn(wandaEmail);
+        QVERIFY(app->applications()->apply(jobIdByTitle(title), "I'm tidy"));
+        QVERIFY(sync());
+        app->online()->signOut();
+        const QString beaEmail = "bea." + runTag + "@example.com";
+        app->online()->createAccount("Bea Adult", beaEmail, password, "worker", QDate::currentDate().year() - 30);
+        QVERIFY(waitForAccount());
+        QVERIFY(app->applications()->apply(jobIdByTitle(title), "Strong back"));
+        QVERIFY(sync());
+        app->online()->signOut();
+
+        // The employer, through a relay that can fail one request.
+        Relay relay;
+        relay.target = QUrl(qEnvironmentVariable("MW_SUPABASE_URL"));
+        QVERIFY(relay.listen(QHostAddress::LocalHost));
+        const QByteArray realUrl = qgetenv("MW_SUPABASE_URL");
+        qputenv("MW_SUPABASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(relay.serverPort()).toUtf8());
+        std::unique_ptr<OnlineService> svc(new OnlineService(app->session(), [this](const QString& file, bool online) {
+            app->switchDatabase(file, online);
+        }));
+        qputenv("MW_SUPABASE_URL", realUrl);
+        svc->signIn(employerEmail, password);
+        QVERIFY(waitUntil([&] { return !svc->working() && svc->active() && app->session()->loggedIn(); }));
+        auto syncVia = [&] {
+            if (!waitUntil([&] { return !svc->engine()->busy(); })) return -1;
+            QSignalSpy done(svc->engine(), &SyncEngine::synced);
+            QSignalSpy failed(svc->engine(), &SyncEngine::failed);
+            svc->syncNow();
+            if (!waitUntil([&] { return done.count() + failed.count() > 0; })) return -1;
+            return done.count() > 0 ? 1 : 0;
+        };
+        QCOMPARE(syncVia(), 1);
+
+        const int jobId = jobIdByTitle(title);
+        int wandaApp = 0, beaApp = 0, wandaUser = 0;
+        {
+            QSqlQuery q = Database::prepared("SELECT a.id, a.worker_id, u.full_name FROM applications a "
+                                             "JOIN users u ON u.id = a.worker_id WHERE a.job_id = :j");
+            q.bindValue(":j", jobId);
+            QVERIFY(q.exec());
+            while (q.next()) {
+                if (q.value(2).toString() == QLatin1String("Wanda Worker")) {
+                    wandaApp = q.value(0).toInt();
+                    wandaUser = q.value(1).toInt();
+                } else {
+                    beaApp = q.value(0).toInt();
+                }
+            }
+        }
+        QVERIFY(wandaApp > 0 && beaApp > 0);
+        auto status = [](int appId) {
+            QSqlQuery q = Database::prepared("SELECT status FROM applications WHERE id = :id");
+            q.bindValue(":id", appId);
+            return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+        };
+        auto serverStatus = [this](int appId) {
+            return server("GET", "applications", "select=status&id=eq." + remoteId("applications", appId))
+                .first().toObject().value("status").toString();
+        };
+        auto serverJob = [this, jobId] {
+            const QJsonObject j = server("GET", "jobs", "select=*&id=eq." + remoteId("jobs", jobId)).first().toObject();
+            return QStringLiteral("%1 %2 %3").arg(j.value("min_age").toInt()).arg(j.value("payment_type").toString())
+                .arg(j.value("payment").toDouble());
+        };
+        app->applications()->acceptApplication(wandaApp);
+        QCOMPARE(syncVia(), 1);
+        QCOMPARE(serverStatus(wandaApp), QStringLiteral("accepted"));
+        Database::exec("UPDATE sync_guard SET active = 1");
+        Database::exec(QStringLiteral("UPDATE profiles SET birth_year = %1 WHERE user_id = %2")
+                           .arg(QDate::currentDate().year() - 18).arg(wandaUser));
+        Database::exec("UPDATE sync_guard SET active = 0");
+
+        // Bea is accepted on another device, so the save will be refused.
+        server("PATCH", "applications", "id=eq." + remoteId("applications", beaApp), { { "status", "accepted" } });
+        QSignalSpy rejected(svc->engine(), &SyncEngine::rejected);
+        app->jobs()->updateJob(jobId, { { "minAge", 18 }, { "paymentType", "fixed" }, { "payment", 150 } });
+        QCOMPARE(status(wandaApp), QStringLiteral("rejected"));
+
+        // Fetching the job's applications fails: first the network drops,
+        // then the server answers with an error. Each time the run stops,
+        // nothing is undone or sent, and Wanda keeps her place.
+        relay.failMatching = { "GET /rest/v1/applications?", "job_id=eq." + remoteId("jobs", jobId).toUtf8() };
+        for (const Relay::Failure f : { Relay::Failure::DropConnection, Relay::Failure::BadRequest }) {
+            relay.failure = f;
+            const int before = relay.failed;
+            QCOMPARE(syncVia(), 0);
+            QVERIFY(relay.failed > before);
+            QCOMPARE(rejected.count(), 0);
+            QCOMPARE(serverStatus(wandaApp), QStringLiteral("accepted"));
+            QCOMPARE(serverJob(), QStringLiteral("15 hourly 200"));
+            QCOMPARE(app->jobs()->jobById(jobId).value("minAge").toInt(), 18);
+            QVERIFY(svc->unsyncedChanges() > 0);
+        }
+
+        // The fetch works again: the job and Wanda's place both go back.
+        relay.failMatching.clear();
+        QCOMPARE(syncVia(), 1);
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(serverStatus(wandaApp), QStringLiteral("accepted"));
+        QCOMPARE(serverJob(), QStringLiteral("15 hourly 200"));
+        QCOMPARE(status(wandaApp), QStringLiteral("accepted"));
+        QCOMPARE(app->jobs()->jobById(jobId).value("minAge").toInt(), 15);
+        QCOMPARE(svc->unsyncedChanges(), 0);
+        QCOMPARE(syncVia(), 1);
+        QCOMPARE(serverStatus(wandaApp), QStringLiteral("accepted"));
+        svc->signOut();
+        relay.stop();
     }
 
     // Messages, posts and comments written offline got the upload time, so

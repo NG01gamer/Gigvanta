@@ -836,41 +836,62 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
             m_client->request("GET", spec.remote, "select=*&id=eq." + SupabaseClient::enc(it.remoteId), {}, {},
                               [=, this](const SupabaseClient::Reply& now) {
                 if (isNetworkError(now.status)) { m_lastError = now.error; next(false); return; }
+                // Any other failure says nothing about the row: it isn't
+                // taken as gone. The edit stays to try again next time.
+                if (!now.ok()) { m_lastError = now.error; next(false); return; }
                 const QJsonObject current = now.json.array().first().toObject();
                 // The message is worded before the row is replaced or removed.
                 const QString message = current.isEmpty() ? goneMessage(spec, it.row)
                                                           : updateRefusalMessage(spec, it.row, current, r.error);
-                QSqlDatabase db = Database::db();
-                db.transaction();
-                setGuard(true);
-                if (current.isEmpty()) {
-                    // Deleted on another device (or no longer this account's
-                    // to see): it goes here too.
-                    QSqlQuery d = Database::prepared(QStringLiteral("DELETE FROM %1 WHERE id = :id").arg(spec.local));
-                    d.bindValue(QStringLiteral(":id"), it.id);
-                    d.exec();
-                    dropBase(spec.local, it.remoteId);
-                } else {
-                    QSqlQuery u = Database::prepared(QStringLiteral("UPDATE %1 SET dirty = 0 WHERE id = :id").arg(spec.local));
-                    u.bindValue(QStringLiteral(":id"), it.id);
-                    u.exec();
-                    applyRow(spec, current);
-                }
-                setGuard(false);
-                db.commit();
-                m_pulledSomething = true;
-                if (!message.isEmpty()) emit rejected(message);
+                // Takes the server's version (or removes the row), together
+                // with the server's version of the applications `closed`
+                // (local id -> server row), in one go.
+                auto settle = [=, this](const QHash<int, QJsonObject>& closed) {
+                    QSqlDatabase db = Database::db();
+                    db.transaction();
+                    setGuard(true);
+                    if (current.isEmpty()) {
+                        // Deleted on another device (or no longer this account's
+                        // to see): it goes here too.
+                        QSqlQuery d = Database::prepared(QStringLiteral("DELETE FROM %1 WHERE id = :id").arg(spec.local));
+                        d.bindValue(QStringLiteral(":id"), it.id);
+                        d.exec();
+                        dropBase(spec.local, it.remoteId);
+                    } else {
+                        QSqlQuery u = Database::prepared(QStringLiteral("UPDATE %1 SET dirty = 0 WHERE id = :id").arg(spec.local));
+                        u.bindValue(QStringLiteral(":id"), it.id);
+                        u.exec();
+                        applyRow(spec, current);
+                    }
+                    if (!closed.isEmpty()) {
+                        const RowSpec* apps = rowSpec(QStringLiteral("applications"));
+                        for (auto c = closed.cbegin(); c != closed.cend(); ++c) {
+                            QSqlQuery u = Database::prepared(QStringLiteral("UPDATE applications SET dirty = 0 WHERE id = :id"));
+                            u.bindValue(QStringLiteral(":id"), c.key());
+                            u.exec();
+                            applyRow(*apps, c.value());
+                        }
+                    }
+                    setGuard(false);
+                    db.commit();
+                    m_pulledSomething = true;
+                    if (!message.isEmpty()) emit rejected(message);
+                    continueWith();
+                };
                 // A refused job edit that raised the age limit: the
                 // applications that edit closed here go back too, before
                 // they are pushed (applications come after jobs) as the
-                // employer's own decline.
+                // employer's own decline. Nothing is undone until the
+                // server's version of them is in hand: should that fail, the
+                // job stays as edited, and so do they, and this run stops
+                // before the applications; the next run tries the job again.
                 const int refusedAge = it.row.value(QStringLiteral("min_age")).toInt();
                 if (spec.local == QLatin1String("jobs") && !current.isEmpty()
                     && refusedAge > current.value("min_age").toInt()) {
-                    revertAgeClosures(it.id, it.remoteId, refusedAge, continueWith, next);
+                    fetchAgeClosures(it.id, it.remoteId, refusedAge, settle, next);
                     return;
                 }
-                continueWith();
+                settle({});
             });
         });
     };
@@ -880,11 +901,14 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
 // The applications of a job that its refused edit closed for the raised age
 // limit (JobsService::updateJob): rejected here, unsent, from a worker this
 // copy knows to be under that limit, and still pending or accepted on the
-// server. They take the server's version again, as the job did. (A decline of
-// such a worker made here before the same sync goes back with them; the
-// application is still there to decline again.)
-void SyncEngine::revertAgeClosures(int jobId, const QString& jobRemoteId, int refusedAge,
-                                   std::function<void()> then, Next next)
+// server. They take the server's version again, as the job does: `then` gets
+// them (local id -> server row) to apply with it. (A decline of such a
+// worker made here before the same sync goes back with them; the application
+// is still there to decline again.) When the server's version can't be had,
+// the run stops (`next(false)`) and `then` isn't called, so nothing is undone
+// and the applications aren't pushed this run.
+void SyncEngine::fetchAgeClosures(int jobId, const QString& jobRemoteId, int refusedAge,
+                                  std::function<void(const QHash<int, QJsonObject>&)> then, Next next)
 {
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT id, worker_id, remote_id FROM applications "
@@ -896,31 +920,31 @@ void SyncEngine::revertAgeClosures(int jobId, const QString& jobRemoteId, int re
             if (SafetyService::maxJobAgeFor(q.value(1).toInt(), QStringLiteral("worker")) < refusedAge)
                 closed.insert(q.value(2).toString(), q.value(0).toInt());
     }
-    if (closed.isEmpty()) { then(); return; }
+    if (closed.isEmpty() || !rowSpec(QStringLiteral("applications"))) { then({}); return; }
     m_client->request("GET", "applications", "select=*&job_id=eq." + SupabaseClient::enc(jobRemoteId), {}, {},
                       [=, this](const SupabaseClient::Reply& r) {
-        if (isNetworkError(r.status)) { m_lastError = r.error; next(false); return; }
-        const RowSpec* apps = nullptr;
-        for (const RowSpec& s : std::as_const(m_rows))
-            if (s.local == QLatin1String("applications")) apps = &s;
-        QSqlDatabase db = Database::db();
-        db.transaction();
-        setGuard(true);
+        if (!r.ok() || !r.json.isArray()) {
+            m_lastError = r.error.isEmpty() ? tr("Gigvanta didn't answer as expected.") : r.error;
+            next(false);
+            return;
+        }
+        QHash<int, QJsonObject> back;
         for (const QJsonValue& v : r.json.array()) {
             const QJsonObject row = v.toObject();
             const int localId = closed.value(row.value("id").toString());
             const QString status = row.value("status").toString();
-            if (!localId || !apps || (status != QLatin1String("pending") && status != QLatin1String("accepted")))
-                continue;
-            QSqlQuery u = Database::prepared(QStringLiteral("UPDATE applications SET dirty = 0 WHERE id = :id"));
-            u.bindValue(QStringLiteral(":id"), localId);
-            u.exec();
-            applyRow(*apps, row);
+            if (localId && (status == QLatin1String("pending") || status == QLatin1String("accepted")))
+                back.insert(localId, row);
         }
-        setGuard(false);
-        db.commit();
-        then();
+        then(back);
     });
+}
+
+const SyncEngine::RowSpec* SyncEngine::rowSpec(const QString& local) const
+{
+    for (const RowSpec& s : m_rows)
+        if (s.local == local) return &s;
+    return nullptr;
 }
 
 void SyncEngine::rememberServer(const RowSpec& spec, const QJsonObject& row)

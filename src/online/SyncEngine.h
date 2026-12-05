@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QHash>
 #include <QJsonObject>
 #include <QVariantMap>
 #include <QList>
@@ -109,8 +110,9 @@ private:
     bool buildBody(const RowSpec& spec, const QMap<QString, QVariant>& row, bool forInsert, QJsonObject* body);
     QString updateRefusalMessage(const RowSpec& spec, const QMap<QString, QVariant>& row,
                                  const QJsonObject& current, const QString& serverError) const;
-    void revertAgeClosures(int jobId, const QString& jobRemoteId, int refusedAge,
-                           std::function<void()> then, Next next);
+    void fetchAgeClosures(int jobId, const QString& jobRemoteId, int refusedAge,
+                          std::function<void(const QHash<int, QJsonObject>&)> then, Next next);
+    const RowSpec* rowSpec(const QString& local) const;
     QString goneMessage(const RowSpec& spec, const QMap<QString, QVariant>& row) const;
     QString userName(int localId) const;
 
