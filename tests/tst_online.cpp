@@ -1885,6 +1885,39 @@ private slots:
         QVERIFY(QSettings().value("online/userId").toString().isEmpty());
     }
 
+    // Choosing a demo account while the saved online session is still being
+    // resumed at startup signs that account out on this computer, as choosing
+    // a demo account does once it is open: it doesn't open afterwards, or on
+    // the next start.
+    void demoAccountCancelsAResumeOnItsWay()
+    {
+        app->online()->signOut();
+        Relay relay;
+        auto first = serviceThrough(relay);
+        QVERIFY(first);
+        first->signIn(workerEmail, password);
+        QVERIFY(waitUntil([&] { return !first->working() && first->active(); }));
+        QVERIFY(waitUntil([&] { return !first->engine()->busy(); }));
+        first.reset();   // quit; the session stays saved
+        QVERIFY(!QSettings().value("online/refreshToken").toString().isEmpty());
+
+        auto svc = serviceThrough(relay);
+        QVERIFY(svc);
+        relay.delayMatching = { "grant_type=refresh_token" };
+        relay.delayMs = 1500;
+        svc->resumeOnStartup();
+        QVERIFY(waitUntil([&] { return relay.delayed > 0; }));
+        QVERIFY(svc->working());
+        svc->leaveOnlineMode();   // what choosing a demo account does
+        QVERIFY(!svc->working());
+        QTest::qWait(relay.delayMs + 1500);
+        QVERIFY(!svc->active());
+        QCOMPARE(Database::instance().fileName(), QString::fromLatin1(Database::kDemoFile));
+        QVERIFY(QSettings().value("online/refreshToken").toString().isEmpty());
+        QVERIFY(QSettings().value("online/userId").toString().isEmpty());
+        relay.stop();
+    }
+
     // Sign out here ended the session on every computer: the logout had no
     // scope, which the server takes as all of the person's sessions.
     void signingOutHereKeepsOtherDevicesSignedIn()
