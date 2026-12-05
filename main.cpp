@@ -1562,6 +1562,8 @@ void runSmokeTest(QObject* root)
             QObject* dialog = smokeFind(root, "applicationStepDialog");
             if (!dialog || !dialog->property("visible").toBool())
                 smokeFail("My jobs: Reject didn't ask first");
+            else if (!dialog->property("body").toString().contains(QLatin1String("was declined")))
+                smokeFail("My jobs: declining a pending application doesn't say it will be declined");
             if (smokeScalar(QStringLiteral("SELECT status = 'pending' FROM applications WHERE id = %1").arg(id)) != 1)
                 smokeFail("My jobs: Reject acted without confirmation");
             if (dialog) QMetaObject::invokeMethod(dialog, "close");
@@ -1576,9 +1578,16 @@ void runSmokeTest(QObject* root)
             "WHERE e.email = 'employer1@demo.cz' AND a.status = 'pending' AND j.payment_type = 'hourly' "
             "ORDER BY a.id LIMIT 1"));
         mw::AppContext::instance()->applications()->acceptApplication(*stepApp);
-        mw::AppContext::instance()->applications()->markInProgress(*stepApp);
         QObject* dialog = smokeFind(root, "applicationStepDialog");
         if (!dialog || *stepApp <= 0) { smokeFail("My jobs: no step dialog or hourly application"); return; }
+        // Regression: declining an accepted worker said they'd be told their
+        // application was declined; they are told their place was cancelled.
+        QMetaObject::invokeMethod(dialog, "openReject", Q_ARG(QVariant, *stepApp));
+        const QString body = dialog->property("body").toString();
+        if (!body.contains(QLatin1String("cancelled their place")) || body.contains(QLatin1String("was declined")))
+            smokeFail("My jobs: declining an accepted worker doesn't say their place will be cancelled");
+        QMetaObject::invokeMethod(dialog, "close");
+        mw::AppContext::instance()->applications()->markInProgress(*stepApp);
         QMetaObject::invokeMethod(dialog, "openComplete", Q_ARG(QVariant, *stepApp));
         QObject* hours = dialog->findChild<QObject*>(QStringLiteral("hoursField"));
         if (!hours) { smokeFail("My jobs: no Hours worked field"); return; }

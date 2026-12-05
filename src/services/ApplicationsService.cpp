@@ -394,6 +394,7 @@ QVariantMap ApplicationsService::applicationSummary(int applicationId) const
     if (!loadAppRow(applicationId, row, err)) return {};
     return { { QStringLiteral("jobTitle"), row.jobTitle },
              { QStringLiteral("workerName"), SafetyService::displayNameFor(row.workerId) },
+             { QStringLiteral("status"), row.status },
              { QStringLiteral("paymentType"), row.paymentType },
              { QStringLiteral("payment"), row.payment },
              { QStringLiteral("paymentDisplay"), fmt::payment(row.paymentType, row.payment) } };
