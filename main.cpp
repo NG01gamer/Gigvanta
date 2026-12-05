@@ -684,8 +684,7 @@ void runSmokeTest(QObject* root)
         for (QObject* row : smokeItems(root, "demoAccountRow"))
             if (row->property("current").toBool()) ++current;
         if (current != 1) smokeFail("Account menu: the signed-in demo account isn't marked");
-        if (QObject* header = smokeFind(root, "switchDemoHeader")) header->setProperty("expanded", false);
-        QMetaObject::invokeMethod(menu, "close");
+        QMetaObject::invokeMethod(menu, "close");   // left expanded, for the check below
     });
 
     // Regression: Escape on the account menu opened with a click left
@@ -700,6 +699,12 @@ void runSmokeTest(QObject* root)
     steps->push_back([root] {
         QObject* menu = smokeFind(root, "accountMenu");
         if (!menu || !menu->property("opened").toBool()) { smokeFail("Account menu: a click didn't open it"); return; }
+        // Regression: "Switch demo account" stayed expanded from the last
+        // time, so the items sat lower than before and a click meant for a
+        // demo account landed on Sign out. The menu always opens collapsed.
+        QObject* header = smokeFind(root, "switchDemoHeader");
+        if (!header || header->property("expanded").toBool())
+            smokeFail("Account menu: it opened with Switch demo account still expanded");
         // Escape goes straight to the menu (an inactive test window drops
         // keys), so mark the keyboard as in use as the window would.
         mw::AppContext::instance()->input()->setKeyboard(true);

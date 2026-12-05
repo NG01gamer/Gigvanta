@@ -254,6 +254,10 @@ Rectangle {
                 // however the menu was opened: after a click and Escape it
                 // used to drop to nowhere, and the next Tab started over at
                 // the sidebar. A click elsewhere leaves focus where it went.
+                // Always opens with "Switch demo account" collapsed: left
+                // expanded from last time, every item below it sat lower
+                // than before and a click aimed at an account hit Sign out.
+                onAboutToShow: demoHeader.expanded = false
                 onOpened: if (avatarButton._viaKeyboard) profileItem.forceActiveFocus()
                 onClosed: {
                     avatarButton._viaKeyboard = false;
