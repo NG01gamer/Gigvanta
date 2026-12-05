@@ -40,7 +40,8 @@ class QSettings;
 // MicroWork clears as MicroWork itself would). A failure leaves the old
 // folder as it was and marks the new one (kPendingFile) so the next start
 // tries again; databases Gigvanta created in between are then renamed
-// aside, never deleted.
+// aside (gigvanta.before-microwork-data-<time>.db with its -wal and -shm),
+// never deleted, and only while no Gigvanta window has them open.
 namespace mw::legacy {
 
 inline constexpr const char* kLegacyName = "MicroWork";
@@ -55,6 +56,8 @@ enum class Outcome {
     NothingToMigrate,   // no old data, or it was already copied
     NewHasData,         // the new folder already has a database: left alone
     LegacyInUse,        // MicroWork is running; try again next start
+    GigvantaInUse,      // the copy waited and Gigvanta is open (its databases
+                        // would be set aside under it); try again next start
     Migrated,
     Failed,             // old data untouched; retried next start; see error
 };
