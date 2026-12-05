@@ -16,6 +16,10 @@ Item {
     // scrolled into view with its comments shown.
     property int focusPostId: 0
 
+    function openProfile(userId) {
+        root.navigate(userId === App.session.currentUserId ? "profile" : "user:" + userId);
+    }
+
     // The card being scrolled to. Its thread and the posts above it are still
     // being laid out after the page opens, so the scroll follows their sizes
     // for a moment, or until the person scrolls themselves.

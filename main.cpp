@@ -909,6 +909,31 @@ void runSmokeTest(QObject* root)
             smokeFail("Public profile: a commenter's name on the Posts tab doesn't open their profile");
     });
 
+    // Regression: clicking an author's or commenter's name in Community
+    // called a function that no longer existed (a TypeError), so it did
+    // nothing. Someone else's name opens their profile, your own your Profile.
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed"))); });
+    steps->push_back([root, commenter] {
+        const auto cards = smokeItems(root, "postCard");
+        if (cards.isEmpty()) { smokeFail("Community: no posts"); return; }
+        QMetaObject::invokeMethod(cards.constFirst(), "authorClicked", Q_ARG(int, *commenter));
+    });
+    steps->push_back([root, commenter] {
+        if (root->property("currentTarget").toString() != QStringLiteral("user:%1").arg(*commenter))
+            smokeFail("Community: an author's name doesn't open their profile");
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed")));
+    });
+    steps->push_back([root] {
+        const auto cards = smokeItems(root, "postCard");
+        if (cards.isEmpty()) { smokeFail("Community: no posts"); return; }
+        QMetaObject::invokeMethod(cards.constFirst(), "authorClicked",
+                                  Q_ARG(int, mw::AppContext::instance()->session()->currentUserId()));
+    });
+    steps->push_back([root] {
+        if (root->property("currentTarget").toString() != QLatin1String("profile"))
+            smokeFail("Community: your own name doesn't open your Profile");
+    });
+
     // Regression: "New comment on your post" opened Community at the top
     // with every thread closed. It opens on the post, its comments shown.
     auto commentedPost = std::make_shared<int>(0);
