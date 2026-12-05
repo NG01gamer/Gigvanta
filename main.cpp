@@ -371,7 +371,38 @@ void runSmokeTest(QObject* root)
             smokeFail("Post a job: publishing didn't open My jobs");
         smokeCheckLayouts(root, QStringLiteral("new employer's My jobs"));
     });
-    steps->push_back([auth] { auth->logout(); });
+    // Regression: signing out of an online account with changes not yet
+    // sent (offline) gave no warning, and they could then only be sent by
+    // signing in again on this computer, online. Sign out warns first; it
+    // stays signed in unless "Sign out anyway" is chosen.
+    steps->push_back([root] {
+        QMetaObject::invokeMethod(root, "warnBeforeSignOut");
+        QObject* dialog = smokeFind(root, "signOutDialog");
+        if (!dialog || !dialog->property("visible").toBool()) { smokeFail("Sign out: the unsent-changes warning didn't open"); return; }
+        if (dialog->property("confirmText").toString() != QLatin1String("Sign out anyway")
+            || dialog->property("cancelText").toString() != QLatin1String("Stay signed in")
+            || !dialog->property("body").toString().contains(QLatin1String("next time you sign in")))
+            smokeFail("Sign out: the unsent-changes warning doesn't say what happens to the changes");
+        QMetaObject::invokeMethod(dialog, "close");
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        if (!mw::AppContext::instance()->session()->loggedIn())
+            smokeFail("Sign out: \"Stay signed in\" signed out");
+        QMetaObject::invokeMethod(root, "warnBeforeSignOut");
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        QObject* dialog = smokeFind(root, "signOutDialog");
+        if (!dialog || !dialog->property("opened").toBool()) { smokeFail("Sign out: the warning didn't open again"); return; }
+        QMetaObject::invokeMethod(dialog, "accepted");
+        QMetaObject::invokeMethod(dialog, "finish");
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([] {
+        if (mw::AppContext::instance()->session()->loggedIn())
+            smokeFail("Sign out: \"Sign out anyway\" didn't sign out");
+    });
     // Regression: Sign in offered the email of whoever last typed theirs in,
     // not of the account that had just signed out (here one just created).
     steps->push_back([root] {

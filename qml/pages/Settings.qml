@@ -231,7 +231,7 @@ Item {
                         SecondaryButton {
                             text: App.online.active ? "Sign out" : "Sign out of demo"
                             icon: "log-out"
-                            onClicked: App.auth.logout()
+                            onClicked: root.navigate("signOut")
                         }
                     }
                 }
