@@ -26,12 +26,15 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest>
 
 #include "Updater.h"
 
-// Serves the update manifest at /update.json and, at /slow, a download that
-// starts and then never finishes (so the splash stays on "Downloading").
+// Serves the update manifest at /update.json; at /slow, a download that
+// starts and then never finishes (so the splash stays on "Downloading"); and
+// at /drip, the whole download in five pieces 150 ms apart (its checksum
+// doesn't match the manifest's, so the update then fails verification).
 class ManifestServer : public QTcpServer
 {
 public:
@@ -46,6 +49,16 @@ public:
                     if (request.startsWith("GET /slow")) {
                         socket->write("HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n");
                         socket->write(QByteArray(1000, 'x'));
+                        return;
+                    }
+                    if (request.startsWith("GET /drip")) {
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n");
+                        auto* timer = new QTimer(socket);
+                        connect(timer, &QTimer::timeout, socket, [socket, timer, sent = 0]() mutable {
+                            socket->write(QByteArray(200000, 'x'));
+                            if (++sent == 5) timer->stop();
+                        });
+                        timer->start(150);
                         return;
                     }
                     socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
@@ -73,6 +86,16 @@ public:
 class TestUpdater : public QObject
 {
     Q_OBJECT
+
+    QStringList* m_record = nullptr;   // where record() puts the splash's announcements
+
+public slots:
+    void record(const QString& text)
+    {
+        if (m_record) m_record->append(text);
+    }
+
+private:
 
     // The launcher's splash, bound to `updater` as launcher/main.cpp does.
     static std::unique_ptr<QQmlApplicationEngine> loadSplash(Updater* updater)
@@ -617,6 +640,50 @@ private slots:
         QTest::qWait(200);
         QVERIFY2(!QFile::exists(started), "the app was started twice");
 #endif
+    }
+
+    // Regression: every download progress tick (each ~100 KB) was announced
+    // to screen readers ("Downloading Gigvanta 9.9.9 0.1 of 480.0 MB", ...),
+    // burying everything else. Only new statuses and messages are announced;
+    // the accessible name still carries the progress.
+    void progressIsNotAnnouncedOnEveryTick()
+    {
+        ManifestServer server;
+        server.offer(server.url("/drip").toString());
+        Updater::Options options;
+        options.manifestUrl = server.url("/update.json");
+        options.dryRun = true;
+        Updater updater(options);
+        auto engine = loadSplash(&updater);
+        QCOMPARE(engine->rootObjects().size(), 1);
+        auto* window = qobject_cast<QQuickWindow*>(engine->rootObjects().constFirst());
+        auto* status = window->findChild<QQuickItem*>("statusText");
+        QVERIFY(status);
+        QStringList announced;
+        QStringList names;
+        connect(status, SIGNAL(announced(QString)), this, SLOT(record(QString)));
+        m_record = &announced;
+        auto stop = qScopeGuard([this] { m_record = nullptr; });
+        QAccessibleInterface* a11y = QAccessible::queryAccessibleInterface(status);
+        QVERIFY(a11y);
+        QSignalSpy finished(&updater, &Updater::finished);
+        int ticks = 0;
+        connect(&updater, &Updater::changed, this, [&] {
+            if (updater.progress() > 0) {
+                ++ticks;
+                names << a11y->text(QAccessible::Name);
+            }
+        });
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Launcher: update download failed.*"));
+        updater.start();
+        QVERIFY(finished.wait(10000));
+        QVERIFY2(ticks >= 3, qPrintable(QStringLiteral("only %1 progress updates").arg(ticks)));
+        QVERIFY2(names.constLast().contains(QStringLiteral(" MB")), qPrintable(names.constLast()));
+        for (const QString& text : std::as_const(announced))
+            QVERIFY2(!text.contains(QStringLiteral(" MB")), qPrintable("progress announced: " + announced.join(" | ")));
+        QVERIFY2(announced.size() <= 3, qPrintable(announced.join(" | ")));
+        QVERIFY2(announced.constLast().contains(QStringLiteral("couldn't be verified")),
+                 qPrintable(announced.join(" | ")));
     }
 
     // installer/make_update_manifest.py, run on files with the release's

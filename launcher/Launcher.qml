@@ -134,13 +134,20 @@ Window {
                     elide: Text.ElideRight
                     anchors.verticalCenter: parent.verticalCenter
                     // What a screen reader reads for the splash: the status
-                    // and the message under it, announced as they change
-                    // where Qt can (6.8 and later).
+                    // and the message under it.
                     readonly property string spoken: updater.detail ? updater.status + " " + updater.detail
                                                                     : updater.status
                     Accessible.role: Accessible.StaticText
                     Accessible.name: spoken
-                    onSpokenChanged: if (typeof Accessible.announce === "function") Accessible.announce(spoken)
+                    // Announced as it changes where Qt can (6.8 and later),
+                    // but not each download progress tick ("0.1 of 480.0 MB",
+                    // "0.2 of ..."): that would bury everything else.
+                    readonly property string announcement: updater.progress >= 0 ? updater.status : spoken
+                    signal announced(string text)
+                    onAnnouncementChanged: {
+                        announced(announcement);
+                        if (typeof Accessible.announce === "function") Accessible.announce(announcement);
+                    }
                 }
             }
 
