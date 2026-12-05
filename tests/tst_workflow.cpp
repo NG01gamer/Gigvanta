@@ -2054,6 +2054,44 @@ private slots:
         QVERIFY(app->jobs()->fieldErrors(fields).isEmpty());
     }
 
+    // A Schedule details text over 100 characters (or skills over 1000) was
+    // accepted here, then refused by the server, which deleted the whole job.
+    // The form now keeps to the server's limits.
+    void jobFieldErrorsKeepTheServerLimits()
+    {
+        loginAs("employer1");
+        QVariantMap fields{ { "title", "Weekend help" }, { "description", "Fine" }, { "category", "Tutoring" },
+                            { "location", "Praha 2" }, { "paymentType", "hourly" }, { "payment", 300 },
+                            { "duration", QString(JobsService::kMaxDurationLength, 'x') },
+                            { "skills", QStringList{ QString(JobsService::kMaxSkillsLength, 's') } } };
+        QVERIFY(app->jobs()->fieldErrors(fields).isEmpty());   // exactly at the limits is fine
+        QCOMPARE(JobsService::kMaxDurationLength, 100);         // the server's jobs_duration_check
+        QCOMPARE(JobsService::kMaxSkillsLength, 1000);          // and jobs_skills_check
+
+        fields.insert("duration", "Every Monday and Wednesday afternoon from 15:00 to 18:00, plus every second "
+                                  "Saturday morning from 9:00 to 12:00, flexible in summer");
+        // Joined with ", " as stored: 500 + 2 + 500 characters.
+        fields.insert("skills", QStringList{ QString(500, 'a'), QString(500, 'b') });
+        QVariantMap errors = app->jobs()->fieldErrors(fields);
+        QCOMPARE(QSet<QString>(errors.keyBegin(), errors.keyEnd()), QSet<QString>({ "duration", "skills" }));
+        QVERIFY(errors.value("duration").toString().contains("100"));
+        QVERIFY(errors.value("skills").toString().contains("1000"));
+
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        fields.insert("status", "draft");
+        QCOMPARE(app->jobs()->createJob(fields), -1);
+        QCOMPARE(failed.count(), 1);
+        fields.insert("duration", "2 h");
+        fields.insert("skills", "patience");
+        const int id = app->jobs()->createJob(fields);
+        QVERIFY(id > 0);
+        // An edit keeps to them too.
+        QSignalSpy editFailed(app->jobs(), &JobsService::jobFailed);
+        app->jobs()->updateJob(id, { { "duration", QString(JobsService::kMaxDurationLength + 1, 'x') } });
+        QCOMPARE(editFailed.count(), 1);
+        QCOMPARE(app->jobs()->jobById(id).value("duration").toString(), QStringLiteral("2 h"));
+    }
+
     // Settings > Blocked users showed a private user's full name, and a
     // profile's rating and review count included reviews from people blocked
     // either way, which its review list leaves out ("1 review" over "No

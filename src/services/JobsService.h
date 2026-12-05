@@ -22,6 +22,11 @@ class JobsService : public QObject
 public:
     static constexpr int kMaxTitleLength = 120;
     static constexpr int kMaxDescriptionLength = 5000;
+    // The server's limits (jobs_duration_check, jobs_skills_check,
+    // jobs_location_check): a job over them is refused when it syncs.
+    static constexpr int kMaxDurationLength = 100;
+    static constexpr int kMaxSkillsLength = 1000;
+    static constexpr int kMaxLocationLength = 200;
 
     explicit JobsService(Session* session, QObject* parent = nullptr);
 

@@ -1645,6 +1645,21 @@ void runSmokeTest(QObject* root)
         if (smokeScalar(QStringLiteral("SELECT COUNT(*) FROM jobs")) != before)
             smokeFail("Post a job: an incomplete job was saved");
     });
+    // Regression: Schedule details over the server's 100 characters were
+    // accepted here; the server then refused the job and it was deleted.
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "postJobPage");
+        QObject* schedule = page ? page->findChild<QObject*>(QStringLiteral("scheduleField")) : nullptr;
+        if (!schedule) { smokeFail("Post a job: no Schedule details field"); return; }
+        const int before = smokeScalar(QStringLiteral("SELECT COUNT(*) FROM jobs"));
+        schedule->setProperty("text", QString(130, QLatin1Char('x')));
+        QMetaObject::invokeMethod(page, "_doSubmit", Q_ARG(QVariant, QStringLiteral("draft")));
+        if (!schedule->property("errorText").toString().contains(QLatin1String("100")))
+            smokeFail("Post a job: Schedule details over 100 characters aren't marked");
+        if (smokeScalar(QStringLiteral("SELECT COUNT(*) FROM jobs")) != before)
+            smokeFail("Post a job: a job with too long Schedule details was saved");
+        schedule->setProperty("text", QString());
+    });
     // Regression: the form scrolled so the first marked field's label was
     // cut off under the top bar, and "How long is the job?" dropped out of
     // line with "Schedule details" when the latter showed its error.
