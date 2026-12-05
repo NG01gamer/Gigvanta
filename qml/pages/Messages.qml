@@ -440,6 +440,7 @@ Item {
                         icon: "flag"
                         diameter: 36
                         accessibleName: "Report " + root.activeOtherName
+                        toolTip: accessibleName
                         onClicked: root.reportOther()
                     }
                     IconButton {
@@ -448,6 +449,7 @@ Item {
                         diameter: 36
                         glyphColor: Theme.danger
                         accessibleName: "Block " + root.activeOtherName
+                        toolTip: accessibleName
                         onClicked: blockDialog.open()
                     }
                 }

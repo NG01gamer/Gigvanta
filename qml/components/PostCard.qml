@@ -126,6 +126,7 @@ Item {
                 icon: "ellipsis"
                 diameter: 32
                 accessibleName: "More actions"
+                toolTip: accessibleName
                 Accessible.role: Accessible.ButtonMenu
                 // Return / Space reach onClicked with the button focused; a
                 // mouse click never focuses it.
@@ -288,6 +289,7 @@ Item {
                     iconFilled: root.likedByMe
                     active: root.likedByMe
                     accessibleName: root.likedByMe ? "Unlike" : "Like"
+                    toolTip: accessibleName
                     onClicked: App.posts.toggleLike(root.postId)
                 }
                 Text {
@@ -309,6 +311,7 @@ Item {
                     icon: "message-square"
                     active: root.showComments
                     accessibleName: root.showComments ? "Hide comments" : "Show comments"
+                    toolTip: accessibleName
                     onClicked: root.showComments = !root.showComments
                 }
                 Text {

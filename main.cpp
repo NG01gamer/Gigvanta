@@ -90,7 +90,7 @@ QList<QObject*> smokeItems(QObject* root, const char* name)
     auto* window = qobject_cast<QQuickWindow*>(root);
     if (!window) return out;
     std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
-        if (item->objectName() == QLatin1String(name)) out << item;
+        if (!name || item->objectName() == QLatin1String(name)) out << item;
         for (QQuickItem* child : item->childItems()) walk(child);
     };
     walk(window->contentItem());
@@ -152,6 +152,23 @@ QQuickItem* smokeFocusedInPage(QObject* root)
         || !focused->activeFocusOnTab() || !focused->isVisible() || !focused->isEnabled())
         return nullptr;
     return focused;
+}
+
+// Regression: icon-only buttons (a job's star, a post's menu, like and
+// comment, the search field's clear, Report and Block in Messages) had no
+// tooltip, so only a screen reader could tell what they do. Every icon-only
+// button, shown or hidden, names itself in a tooltip that starts with its
+// accessible name's words (the bell's name adds the unread count).
+void smokeCheckIconTips(QObject* root, const QString& where)
+{
+    for (QObject* o : smokeItems(root, nullptr)) {
+        if (!o->property("toolTipItem").isValid() || !o->property("badgeCount").isValid()) continue;
+        const QString tip = o->property("toolTip").toString();
+        const QString name = o->property("accessibleName").toString();
+        if (tip.isEmpty() || name.isEmpty() || !name.startsWith(tip))
+            smokeFail(qPrintable(QStringLiteral("%1: the icon button \"%2\" (%3) has no matching tooltip (\"%4\")")
+                                     .arg(where, name, o->property("icon").toString(), tip)));
+    }
 }
 
 // Regression: focus rings hugged bare-text buttons and links, and ran over
@@ -506,7 +523,11 @@ void runSmokeTest(QObject* root)
     });
     for (const QString& page : workerPages) {
         steps->push_back([root, page] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, page)); });
-        steps->push_back([root, page] { smokeCheckFocusRings(root, page); smokeCheckLayouts(root, page); });
+        steps->push_back([root, page] {
+            smokeCheckFocusRings(root, page);
+            smokeCheckLayouts(root, page);
+            smokeCheckIconTips(root, page);
+        });
     }
 
     // Regression: dialogs only dimmed the page, so the sidebar and top bar
@@ -1357,7 +1378,11 @@ void runSmokeTest(QObject* root)
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("employer1")); });
     for (const QString& page : employerPages) {
         steps->push_back([root, page] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, page)); });
-        steps->push_back([root, page] { smokeCheckFocusRings(root, page); smokeCheckLayouts(root, page); });
+        steps->push_back([root, page] {
+            smokeCheckFocusRings(root, page);
+            smokeCheckLayouts(root, page);
+            smokeCheckIconTips(root, page);
+        });
     }
 
     // Regression: Edit job showed seeded demo text with its raw "(Demo) "

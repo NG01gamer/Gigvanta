@@ -63,6 +63,7 @@ Item {
                 icon: "x"
                 diameter: 28
                 accessibleName: "Clear search"
+                toolTip: accessibleName
                 onClicked: {
                     field.text = ""
                     field.forceActiveFocus()

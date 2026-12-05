@@ -341,6 +341,7 @@ Item {
                     iconFilled: root._saved
                     active: root._saved
                     accessibleName: root._saved ? "Remove from saved jobs" : "Save job"
+                    toolTip: accessibleName
                     onClicked: root.saveToggled()
                 }
                 // Fixed-width slot (the Apply button's), right-aligned, so the
