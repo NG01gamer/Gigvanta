@@ -25,6 +25,7 @@ Item {
         case "application_withdrawn":
         case "new_application":
         case "job":
+        case "job_closed":
             return linkId > 0 ? "jobDetail:" + linkId : "";
         case "review":
             // A review is always about the person notified; their received
@@ -57,6 +58,7 @@ Item {
         case "application":
         case "new_application": return "file-text";
         case "application_status": return "circle-check";
+        case "job_closed": return "briefcase";
         case "application_withdrawn":
         case "job_removed": return "x";
         case "job": return "briefcase";

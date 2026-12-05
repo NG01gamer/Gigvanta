@@ -2284,6 +2284,37 @@ private slots:
                             .arg(appId)), 640);
     }
 
+    // Closing a job left its pending applicants waiting with no word.
+    void closingAJobTellsPendingApplicants()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Job closed while pending", &jobId);
+        QVERIFY(appId > 0);
+        const int worker = app->session()->currentUserId();
+        loginAs("employer1");
+        QVERIFY(app->jobs()->setJobStatus(jobId, "closed"));
+        QCOMPARE(appStatus(appId), QStringLiteral("pending"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2 "
+                                       "AND kind='job_closed'").arg(worker).arg(jobId)), 1);
+        // Reopening is quiet.
+        QVERIFY(app->jobs()->setJobStatus(jobId, "open"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2")
+                            .arg(worker).arg(jobId)), 1);
+        QVERIFY(app->jobs()->setJobStatus(jobId, "closed"));
+
+        // The worker's list says the job is closed.
+        loginAs("worker1");
+        ApplicationsListModel mine(ApplicationsListModel::Mine, app->session(), app->applications());
+        mine.refresh();
+        bool found = false;
+        for (int i = 0; i < mine.rowCount(); ++i) {
+            const QVariantMap row = mine.get(i);
+            if (row.value("id").toInt() != appId) continue;
+            found = true;
+            QCOMPARE(row.value("jobStatus").toString(), QStringLiteral("closed"));
+        }
+        QVERIFY(found);
+    }
 
 
 };

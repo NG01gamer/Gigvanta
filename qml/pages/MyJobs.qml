@@ -78,13 +78,16 @@ Item {
     // waits for the employer's review.
     readonly property var appsByJob: {
         var out = {};
-        if (root._appsTick < 0 || root._reviewTick < 0) return out;   // a bare read would be compiled away
+        // Jobs too: closing one changes what counts as new.
+        if (root._appsTick < 0 || root._jobsTick < 0 || root._reviewTick < 0) return out;   // a bare read would be compiled away
         for (var i = 0; i < App.receivedApps.count; ++i) {
             var a = App.receivedApps.get(i);
             var s = out[a.jobId];
             if (!s) s = out[a.jobId] = { apps: [], pending: 0, waiting: 0, hasWork: false, reviewPending: false };
             s.apps.push(a);
-            if (a.status === "pending") s.pending++;
+            // A closed job's applicants aren't "new": the job no longer takes
+            // applications (they were told, and can still be accepted).
+            if (a.status === "pending" && a.jobStatus !== "closed") s.pending++;
             if (a.status === "pending" || a.status === "accepted" || a.status === "in_progress") s.waiting++;
             if (a.status === "in_progress" || a.status === "completed") s.hasWork = true;
             if (a.status === "completed" && !s.reviewPending && App.reviews.canReview(a.workerId, a.jobId))
@@ -97,10 +100,11 @@ Item {
     // Figures for the summary above the lists.
     readonly property var appTotals: {
         var t = { pending: 0, underway: 0 };
-        if (root._appsTick < 0) return t;   // a bare read would be compiled away
+        if (root._appsTick < 0 || root._jobsTick < 0) return t;   // a bare read would be compiled away
         for (var i = 0; i < App.receivedApps.count; ++i) {
-            var s = App.receivedApps.get(i).status;
-            if (s === "pending") t.pending++;
+            var a = App.receivedApps.get(i);
+            var s = a.status;
+            if (s === "pending" && a.jobStatus !== "closed") t.pending++;
             else if (s === "accepted" || s === "in_progress") t.underway++;
         }
         return t;
@@ -282,6 +286,7 @@ Item {
                 StatCard {
                     width: implicitWidth + 6
                     leadingRule: true
+                    objectName: "waitingOnYouStat"
                     title: "waiting on you"
                     value: String(root.appTotals.pending)
                 }

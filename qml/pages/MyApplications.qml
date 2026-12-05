@@ -261,6 +261,7 @@ Item {
                             readonly property int employerId: modelData.employerId
                             readonly property int jobId: modelData.jobId
                             readonly property bool isDemo: modelData.isDemo
+                            readonly property bool jobClosed: modelData.jobStatus === "closed"
                             readonly property bool talking: status === "accepted" || status === "in_progress"
                             readonly property bool reviewable: status === "completed"
                                                                && root.canReview(employerId, jobId)
@@ -350,6 +351,13 @@ Item {
                                                 Layout.minimumWidth: 96
                                                 text: Labels.statusLabel(appRow.status)
                                                 color: Labels.statusColor(appRow.status)
+                                            }
+                                            // The employer closed the job while this waited.
+                                            Badge {
+                                                objectName: "jobClosedBadge"
+                                                visible: appRow.jobClosed && appRow.status === "pending"
+                                                text: "Job closed"
+                                                color: Theme.textMuted
                                             }
                                             TextButton {
                                                 visible: appRow.talking

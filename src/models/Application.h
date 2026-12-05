@@ -25,6 +25,7 @@ struct Application
     QString employerName;
     double  payment       = 0.0;
     QString paymentType;   // "hourly" | "fixed"
+    QString jobStatus;     // open | closed | draft
     bool    isDemo        = false;   // the job is seeded demonstration data
     QString workerAvatarColor;       // users.avatar_color, for the Avatar
     QString employerAvatarColor;

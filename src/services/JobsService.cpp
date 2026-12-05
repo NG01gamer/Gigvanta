@@ -535,6 +535,18 @@ bool JobsService::setJobStatus(int jobId, const QString& status)
         emit jobFailed(tr("Could not update the job."));
         return false;
     }
+    // Closing stops new applications; people already waiting are told, so
+    // they aren't left wondering (their application stays: the employer can
+    // still accept it, and they can withdraw it).
+    if (status == QLatin1String("closed") && owner.value(1).toString() == QLatin1String("open")) {
+        JobNow now;
+        loadJobNow(jobId, now);
+        for (const auto& a : applicantsWith(jobId, QStringLiteral("'pending'")))
+            notifyWorker(a.second, QStringLiteral("job_closed"), tr("Job closed"),
+                         tr("\"%1\" is no longer taking applications. The employer can still accept yours, "
+                            "or you can withdraw it from My applications.").arg(now.title),
+                         jobId);
+    }
     emit jobsChanged();
     return true;
 }
