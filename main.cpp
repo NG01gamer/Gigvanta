@@ -410,6 +410,52 @@ void runSmokeTest(QObject* root)
         qobject_cast<QQuickWindow*>(root)->resize(*loginSize);
     });
 
+    // Regression: Create account had the same theme switch pinned over its
+    // card once a short window scrolled the form.
+    steps->push_back([root, loginSize] {
+        auto* window = qobject_cast<QQuickWindow*>(root);
+        *loginSize = window->size();
+        window->resize(1024, 640);
+        root->setProperty("showRegister", true);
+    });
+    steps->push_back([root] {
+        auto* flick = qobject_cast<QQuickItem*>(smokeFind(root, "registerFlick"));
+        auto* card = qobject_cast<QQuickItem*>(smokeFind(root, "registerCard"));
+        auto* toggle = qobject_cast<QQuickItem*>(smokeFind(root, "registerThemeSwitch"));
+        if (!flick || !card || !toggle) { smokeFail("Create account: no form, card or theme switch"); return; }
+        const qreal maxY = qMax<qreal>(0, flick->property("contentHeight").toReal() - flick->height());
+        if (maxY <= 0) smokeFail("Create account: the form doesn't scroll at 1024x640, so the check proves nothing");
+        for (qreal y : { qreal(0), maxY / 3, maxY / 2, maxY }) {
+            flick->setProperty("contentY", y);
+            const QRectF shown = card->mapRectToScene(QRectF(0, 0, card->width(), card->height()))
+                                     .intersected(flick->mapRectToScene(QRectF(0, 0, flick->width(), flick->height())));
+            const QRectF tog = toggle->mapRectToScene(QRectF(0, 0, toggle->width(), toggle->height()));
+            if (toggle->isVisible() && tog.intersects(shown) && flick->mapRectToScene(QRectF(0, 0, flick->width(), flick->height())).intersects(tog)) {
+                smokeFail("Create account: the theme switch covers the card at 1024x640");
+                break;
+            }
+        }
+        flick->setProperty("contentY", 0);
+        // Regression: submitting an empty form from the keyboard marked every
+        // field but left focus on the button; it goes to the first error.
+        auto* submit = qobject_cast<QQuickItem*>(smokeFind(root, "registerSubmit"));
+        if (!submit) { smokeFail("Create account: no Create account button"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        submit->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Space, submit);
+    });
+    steps->push_back([root, loginSize] {
+        QObject* name = smokeFind(root, "registerName");
+        auto* input = name ? name->property("field").value<QQuickItem*>() : nullptr;
+        if (!input || name->property("errorText").toString().isEmpty())
+            smokeFail("Create account: an empty form didn't mark Full name");
+        else if (!input->hasActiveFocus())
+            smokeFail("Create account: an invalid form left focus on the button, not the first field with an error");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+        root->setProperty("showRegister", false);
+        qobject_cast<QQuickWindow*>(root)->resize(*loginSize);
+    });
+
     // Regression: Return in the sign-in Email field did nothing; only the
     // Password field submitted.
     steps->push_back([root] {

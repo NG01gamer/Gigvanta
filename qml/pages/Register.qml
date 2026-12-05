@@ -58,7 +58,18 @@ Item {
     }
 
     function submit() {
-        if (!validate()) return;
+        if (!validate()) {
+            // Focus goes to the first field with an error (as on Post a
+            // job), not left on the button below them all.
+            const fields = [nameInput, emailInput, passwordInput, birthInput];
+            for (let i = 0; i < fields.length; ++i) {
+                if (fields[i].errorText !== "") {
+                    fields[i].field.forceActiveFocus(Qt.TabFocusReason);
+                    break;
+                }
+            }
+            return;
+        }
         var year = root.role === "worker" ? parseInt(birthInput.text, 10) : 0;
         formError.text = "";
         if (App.online.available)
@@ -225,6 +236,7 @@ Item {
     // ===== Right: the form =====
     Flickable {
         id: flick
+        objectName: "registerFlick"
         anchors.left: brand.right
         anchors.leftMargin: Theme.hairline
         anchors.right: parent.right
@@ -250,6 +262,7 @@ Item {
 
             Card {
                 id: card
+                objectName: "registerCard"
                 width: Math.min(400, flick.width - root.gutter * 2)
                 height: implicitHeight
                 padding: root.compact ? 28 : Theme.spacingXXL - 8
@@ -305,6 +318,7 @@ Item {
 
                     MwTextField {
                         id: nameInput
+                        objectName: "registerName"
                         onTextChanged: if (errorText.length > 0) errorText = root.nameError()
                         onAccepted: root.submit()
                         Layout.fillWidth: true
@@ -381,6 +395,7 @@ Item {
                     }
 
                     PrimaryButton {
+                        objectName: "registerSubmit"
                         Layout.fillWidth: true
                         Layout.topMargin: Theme.spacingXS
                         text: App.online.working ? "Creating your account…" : "Create account"
@@ -412,6 +427,7 @@ Item {
         // Scrolls with the form, as on Sign in: pinned over it, it sat on
         // the card's corner once a short window scrolled the form up.
         ThemeSwitch {
+            objectName: "registerThemeSwitch"
             x: flick.width - width - Theme.spacingXL
             y: Theme.spacingXL
         }
