@@ -1210,6 +1210,22 @@ void runSmokeTest(QObject* root)
         expectInvalid(realName, QStringLiteral("abc"), phone);
         name->setProperty("text", realName);
         phone->setProperty("text", QStringLiteral("+420 777 999 888"));
+        // Regression: the same skill twice ("maths" and "Maths") counted as
+        // two, refusing 15 skills as "more than 15"; they save as one.
+        if (QObject* skills = smokeFind(root, "skillsField")) {
+            const QString realSkills = skills->property("text").toString();
+            const QString fifteen = QStringLiteral("maths, english, tutoring, piano, guitar, chess, python, html, css, "
+                                                   "dogs, cats, gardening, photo, events, coffee");
+            skills->setProperty("text", fifteen + QStringLiteral(", Maths"));
+            if (!skills->property("errorText").toString().isEmpty() || !save->property("enabled").toBool())
+                smokeFail("Profile: a repeated skill counts towards the limit of 15");
+            skills->setProperty("text", fifteen + QStringLiteral(", chemistry"));
+            if (skills->property("errorText").toString().isEmpty())
+                smokeFail("Profile: 16 different skills are accepted");
+            skills->setProperty("text", realSkills);
+        } else {
+            smokeFail("Profile: no skills field");
+        }
         if (!save->property("enabled").toBool()) smokeFail("Profile: Save is disabled for a valid profile");
         if (auto* input = phone->property("field").value<QQuickItem*>()) input->forceActiveFocus(Qt::TabFocusReason);
         smokeKey(root, Qt::Key_Return);

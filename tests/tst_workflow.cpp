@@ -2298,6 +2298,20 @@ private slots:
         QVERIFY(cbody.contains(QString(79, QLatin1Char('b'))));
     }
 
+    // Edit profile counted "Maths" and "maths" as two skills and refused 16
+    // entries that save as 15. It now counts what will be saved.
+    void duplicateSkillsCountOnce()
+    {
+        loginAs("worker1");
+        const QString text = QStringLiteral("maths, english, tutoring, piano, guitar, chess, python, html, css, "
+                                            "dogs, cats, gardening, photo, events, coffee, Maths");
+        QCOMPARE(app->auth()->distinctSkills(text).size(), 15);
+        QCOMPARE(app->auth()->distinctSkills(QStringLiteral(" Maths, maths ,MATHS,, ")),
+                 QStringList{ QStringLiteral("Maths") });
+        QVERIFY(app->auth()->updateProfile({ { QStringLiteral("skills"), text } }));
+        QCOMPARE(app->auth()->profile().value(QStringLiteral("skills")).toString().split(QLatin1Char(',')).size(), 15);
+    }
+
     void switchingAccountLeavesTheOpenConversationUnread()
     {
         const int worker1 = userId("worker1@demo.cz");

@@ -44,6 +44,9 @@ public:
     Q_INVOKABLE QVariantMap profile() const;
     // Accepts the same keys as profile() (except email/role/memberSince).
     Q_INVOKABLE bool updateProfile(const QVariantMap& fields);
+    // The skills a comma-separated list saves as: trimmed, empty entries
+    // dropped, repeats (ignoring case) kept once. Edit profile counts these.
+    Q_INVOKABLE QStringList distinctSkills(const QString& text) const;
 
 signals:
     void registerSucceeded(int userId);
