@@ -141,7 +141,7 @@ void SavedJobsListModel::refresh()
         "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
         "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
         "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
-        "       COALESCE((SELECT AVG(rating) FROM reviews WHERE target_id=j.employer_id),0) AS rating "
+        "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating "
         "FROM saved_jobs sj "
         "JOIN jobs  j ON j.id=sj.job_id "
         "JOIN users u ON u.id=j.employer_id "

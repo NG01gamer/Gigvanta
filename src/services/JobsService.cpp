@@ -439,11 +439,12 @@ QVariantMap JobsService::jobById(int id) const
         "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
         "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
         "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, COALESCE(p.private_profile, 0) AS private_profile, "
-        "       COALESCE((SELECT AVG(rating) FROM reviews WHERE target_id=j.employer_id),0) AS rating "
+        "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating "
         "FROM jobs j JOIN users u ON u.id=j.employer_id "
         "LEFT JOIN profiles p ON p.user_id=j.employer_id "
         "WHERE j.id=:id"));
     q.bindValue(QStringLiteral(":id"), id);
+    q.bindValue(QStringLiteral(":me"), me);
     if (!q.exec() || !q.next()) {
         return out;
     }
@@ -494,9 +495,11 @@ QVariantMap JobsService::jobById(int id) const
 
 double JobsService::employerRating(int employerId) const
 {
-    QSqlQuery q = Database::prepared(QStringLiteral(
-        "SELECT COALESCE(AVG(rating),0) FROM reviews WHERE target_id=:id"));
+    // Over the reviews the viewer is shown, like the profile and the list.
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT ")
+                                     + SafetyService::visibleRatingExpr(QStringLiteral(":id")));
     q.bindValue(QStringLiteral(":id"), employerId);
+    q.bindValue(QStringLiteral(":me"), m_session ? m_session->currentUserId() : 0);
     if (!q.exec() || !q.next()) {
         return 0.0;
     }

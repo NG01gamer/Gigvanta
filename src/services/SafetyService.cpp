@@ -300,6 +300,15 @@ QString SafetyService::contentVisibilityClause(const QString& alias, const QStri
         "       WHERE rc.target_kind='%2' AND rc.target_id=%1.id) < :hideAt ").arg(alias, kind);
 }
 
+QString SafetyService::visibleRatingExpr(const QString& target)
+{
+    // target comes from code, never from users.
+    return QStringLiteral(
+        "COALESCE((SELECT AVG(rv.rating) FROM reviews rv WHERE rv.target_id=%1 "
+        "  AND rv.reviewer_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id=:me) "
+        "  AND rv.reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id=:me)), 0)").arg(target);
+}
+
 void SafetyService::bindContentVisibility(QSqlQuery& q, int viewerId)
 {
     q.bindValue(QStringLiteral(":me"), viewerId);

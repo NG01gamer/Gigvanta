@@ -69,6 +69,11 @@ public:
     // binds both, plus an unused :maxAge is harmless only if present, so use
     // bindContentVisibility()).
     static QString contentVisibilityClause(const QString& alias, const QString& kind);
+    // SQL expression: the average rating of `target` (an SQL expression for
+    // the user id) over the reviews the viewer is shown, i.e. leaving out
+    // reviewers blocked either way, as the reviews list and the profile do.
+    // 0 when there are none. Bind :me.
+    static QString visibleRatingExpr(const QString& target);
     static void bindContentVisibility(QSqlQuery& q, int viewerId);
     // "Eva Novák" -> "Eva N."
     static QString maskedName(const QString& fullName);

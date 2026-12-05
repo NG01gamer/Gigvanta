@@ -2075,6 +2075,54 @@ private slots:
         jobs->setSearchTerm(QString());
         QVERIFY(visibleTitles(jobs).size() > cafe.size());
     }
+    // Employer ratings on job cards and Job details averaged every review,
+    // also those from people the viewer blocked (or who blocked them), so a
+    // job said "1.0 average from 0 reviews" while the profile said none.
+    void employerRatingsSkipBlockedReviewers()
+    {
+        const int worker1 = userId("worker1@demo.cz");
+        const int employer1 = userId("employer1@demo.cz");
+        loginAs("employer1");
+        const int jobId = postJob("Rating across a block");
+        QVERIFY(jobId > 0);
+        // A 1-star review from worker1, so the unfiltered average differs.
+        QVERIFY(Database::exec(QStringLiteral(
+            "INSERT INTO reviews(job_id, reviewer_id, target_id, rating, comment, created_at) "
+            "VALUES(%1, %2, %3, 1, 'Meh', %4)").arg(jobId).arg(worker1).arg(employer1).arg(Database::now()))
+                    .lastError().type() == QSqlError::NoError);
+
+        loginAs("worker2");
+        QVERIFY(app->safety()->block(worker1));
+        const double expected = app->profiles()->publicProfile(employer1).value("rating").toDouble();
+        const double unfiltered = scalar(QStringLiteral(
+            "SELECT CAST(AVG(rating) * 1000 AS INTEGER) FROM reviews WHERE target_id=%1").arg(employer1)) / 1000.0;
+        QVERIFY(qAbs(expected - unfiltered) > 0.01);
+
+        QCOMPARE(app->jobs()->jobById(jobId).value("employerRating").toDouble(), expected);
+        QCOMPARE(app->jobs()->employerRating(employer1), expected);
+        auto ratingIn = [&](auto* model) {
+            model->refresh();
+            for (int i = 0; i < model->rowCount(); ++i)
+                if (model->get(i).value("id").toInt() == jobId)
+                    return model->get(i).value("employerRating").toDouble();
+            return -1.0;
+        };
+        QCOMPARE(ratingIn(app->allJobs()), expected);
+        QCOMPARE(ratingIn(app->recommended()), expected);
+        app->saved()->toggle(jobId);
+        QVERIFY(app->saved()->isSaved(jobId));
+        QCOMPARE(ratingIn(app->savedJobs()), expected);
+        app->saved()->toggle(jobId);
+
+        loginAs("employer1");
+        const double ownUnfiltered = app->profiles()->publicProfile(employer1).value("rating").toDouble();
+        QCOMPARE(ratingIn(app->myPostedJobs()), ownUnfiltered);
+
+        loginAs("worker2");
+        QVERIFY(app->safety()->unblock(worker1));
+        QVERIFY(Database::exec(QStringLiteral("DELETE FROM reviews WHERE job_id=%1").arg(jobId))
+                    .lastError().type() == QSqlError::NoError);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)
