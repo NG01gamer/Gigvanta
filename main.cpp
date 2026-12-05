@@ -1,4 +1,5 @@
 #include <QGuiApplication>
+#include <QStyleHints>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -473,9 +474,15 @@ void runSmokeTest(QObject* root)
     });
     steps->push_back([root] {
         QQuickItem* focused = qobject_cast<QQuickWindow*>(root)->activeFocusItem();
-        auto* save = smokeFind(root, "saveJobButton");
-        if (!focused || focused != save || !focused->isEnabled())
-            smokeFail("Job detail: after sending an application, focus didn't move on to Save");
+        // The next control in the platform's Tab order: Save, except on macOS,
+        // whose default Tab order skips buttons (Keyboard navigation off).
+        auto* apply = qobject_cast<QQuickItem*>(smokeFind(root, "applyButton"));
+        QQuickItem* expected = apply ? apply->nextItemInFocusChain(true) : nullptr;
+        if (QGuiApplication::styleHints()->tabFocusBehavior() == Qt::TabFocusAllControls
+            && expected != smokeFind(root, "saveJobButton"))
+            smokeFail("Job detail: Save isn't the next control after Apply");
+        if (!focused || focused == apply || focused != expected || !focused->isEnabled())
+            smokeFail("Job detail: after sending an application, focus didn't move on to the next control");
         mw::AppContext::instance()->input()->setKeyboard(false);
     });
 
