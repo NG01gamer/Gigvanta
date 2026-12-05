@@ -341,6 +341,11 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to, dou
         pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Accepted"),
                QStringLiteral("Your application to ") + row.jobTitle + QStringLiteral(" was accepted."),
                row.jobId);
+    } else if (to == QLatin1String("rejected") && row.status == QLatin1String("accepted")) {
+        // They were told "Accepted" before: say what changed, not "not accepted".
+        pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Place cancelled"),
+               QStringLiteral("The employer cancelled your place on ") + row.jobTitle + QStringLiteral("."),
+               row.jobId);
     } else if (to == QLatin1String("rejected")) {
         pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Rejected"),
                QStringLiteral("Your application to ") + row.jobTitle + QStringLiteral(" was not accepted."),

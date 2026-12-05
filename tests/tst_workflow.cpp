@@ -2316,6 +2316,24 @@ private slots:
         QVERIFY(found);
     }
 
+    // Declining someone already accepted said "was not accepted".
+    void decliningAnAcceptedWorkerSaysThePlaceWasCancelled()
+    {
+        const int appId = applyToNewJob("Accepted then declined");
+        QVERIFY(appId > 0);
+        const int worker = app->session()->currentUserId();
+        loginAs("employer1");
+        app->applications()->acceptApplication(appId);
+        app->applications()->rejectApplication(appId);
+        QCOMPARE(appStatus(appId), QStringLiteral("rejected"));
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "SELECT title, body FROM notifications WHERE user_id=:u ORDER BY id DESC LIMIT 1"));
+        q.bindValue(QStringLiteral(":u"), worker);
+        QVERIFY(q.exec() && q.next());
+        QVERIFY(!q.value(1).toString().contains(QStringLiteral("not accepted")));
+        QVERIFY(q.value(1).toString().contains(QStringLiteral("cancelled")));
+        QCOMPARE(q.value(0).toString(), QStringLiteral("Place cancelled"));
+    }
 
 };
 

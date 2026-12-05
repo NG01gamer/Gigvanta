@@ -53,11 +53,14 @@ Item {
         if (target !== "") root.navigate(target);
     }
 
-    function iconFor(kind) {
+    // A status change that went against the worker (declined, a place
+    // cancelled, an application closed) doesn't get the acceptance's check.
+    function iconFor(kind, title) {
         switch (kind) {
         case "application":
         case "new_application": return "file-text";
-        case "application_status": return "circle-check";
+        case "application_status":
+            return /reject|cancel|closed|not accepted/i.test(title || "") ? "x" : "circle-check";
         case "job_closed": return "briefcase";
         case "application_withdrawn":
         case "job_removed": return "x";
@@ -196,7 +199,7 @@ Item {
                     Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
                     Icon {
                         anchors.centerIn: parent
-                        name: root.iconFor(row.kind)
+                        name: root.iconFor(row.kind, row.title)
                         size: 16
                         color: row.read ? Theme.textFaint : Theme.accentText
                     }
