@@ -451,6 +451,7 @@ Item {
                                                 onClicked: root.navigate("editJob:" + jobRow.jobId)
                                             }
                                             TextButton {
+                                                objectName: "closeJobButton"
                                                 visible: jobRow.status === "open"
                                                 text: "Close"
                                                 onClicked: root.setStatus(jobRow.jobId, "closed",

@@ -127,6 +127,19 @@ void smokeKey(QObject* root, int key, QQuickItem* target = nullptr)
     QCoreApplication::sendEvent(receiver, &release);
 }
 
+// Visual items with this objectName on the current page only (the page
+// being replaced can linger while it fades out).
+QList<QObject*> smokePageItems(QObject* root, const char* name)
+{
+    auto* stack = qobject_cast<QQuickItem*>(smokeFind(root, "contentStack"));
+    auto* page = stack ? stack->property("currentItem").value<QQuickItem*>() : nullptr;
+    QList<QObject*> out;
+    for (QObject* o : smokeItems(root, name))
+        if (auto* item = qobject_cast<QQuickItem*>(o); item && page && page->isAncestorOf(item) && item->isVisible())
+            out << item;
+    return out;
+}
+
 // The control with keyboard focus when it is on the current page and can
 // take Tab focus; null when focus dropped to nowhere or left the page.
 QQuickItem* smokeFocusedInPage(QObject* root)
@@ -1088,6 +1101,52 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->input()->setKeyboard(false);
     });
 
+    // Regression: an action that removes the focused control (unsaving a job
+    // in Saved jobs, unblocking someone in Settings) dropped focus to
+    // nowhere, and the next Tab started over at the sidebar. Focus moves to
+    // the control that took its place or the next one on the page.
+    steps->push_back([root] {
+        auto* saved = mw::AppContext::instance()->saved();
+        for (int id : { 1, 2, 3 })
+            if (!saved->isSaved(id)) saved->toggle(id);
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("saved")));
+    });
+    steps->push_back([root] {
+        const auto stars = smokePageItems(root, "jobCardSaveButton");
+        auto* star = stars.isEmpty() ? nullptr : qobject_cast<QQuickItem*>(stars.constFirst());
+        if (!star) { smokeFail("Saved jobs: no star to unsave with"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        star->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Space, star);
+    });
+    steps->push_back([root] {
+        QQuickItem* focused = smokeFocusedInPage(root);
+        if (!focused) smokeFail("Saved jobs: unsaving a job from the keyboard dropped focus off the page");
+        else if (focused->objectName() != QLatin1String("jobCardSaveButton"))
+            smokeFail("Saved jobs: after unsaving, focus isn't on the next job's star");
+    });
+    auto unblockId = std::make_shared<int>(0);
+    steps->push_back([root, unblockId] {
+        *unblockId = smokeScalar(QStringLiteral("SELECT id FROM users WHERE email = 'employer2@demo.cz'"));
+        mw::AppContext::instance()->safety()->block(*unblockId);
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("settings")));
+    });
+    steps->push_back([root] {
+        const auto buttons = smokePageItems(root, "unblockButton");
+        auto* button = buttons.isEmpty() ? nullptr : qobject_cast<QQuickItem*>(buttons.constFirst());
+        if (!button) { smokeFail("Settings: no Unblock button"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        button->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Space, button);
+    });
+    steps->push_back([root, unblockId] {
+        if (mw::AppContext::instance()->safety()->isBlocked(*unblockId))
+            smokeFail("Settings: Space on Unblock didn't unblock");
+        if (!smokeFocusedInPage(root))
+            smokeFail("Settings: unblocking from the keyboard dropped focus off the page");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+    });
+
     steps->push_back([auth] { auth->logout(); });
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("employer1")); });
     for (const QString& page : employerPages) {
@@ -1292,6 +1351,41 @@ void runSmokeTest(QObject* root)
                                        "ON a.job_id = r.job_id AND a.worker_id = r.target_id WHERE a.id = %1")
                             .arg(*reviewApp)) != 1)
             smokeFail("My jobs: the review was not saved");
+    });
+    // Regression: Start job and Close on My jobs hid or moved the focused
+    // button, focus dropped to nowhere, and Shift+Tab then went to the last
+    // job's Delete. Focus moves to the row's next step or the next job.
+    steps->push_back([root] {
+        const QString mine = QStringLiteral("FROM applications a JOIN jobs j ON j.id = a.job_id WHERE j.status = 'open' "
+                                            "AND j.employer_id = (SELECT id FROM users WHERE email = 'employer1@demo.cz') ");
+        if (smokeScalar(QStringLiteral("SELECT COUNT(*) ") + mine + QStringLiteral("AND a.status = 'accepted'")) == 0) {
+            const int pending = smokeScalar(QStringLiteral("SELECT a.id ") + mine + QStringLiteral("AND a.status = 'pending' LIMIT 1"));
+            if (pending > 0) mw::AppContext::instance()->applications()->acceptApplication(pending);
+        }
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("myJobs")));
+    });
+    steps->push_back([root] {
+        QQuickItem* start = nullptr;
+        for (QObject* b : smokePageItems(root, "startJobButton")) { start = qobject_cast<QQuickItem*>(b); break; }
+        if (!start) { smokeFail("My jobs: no Start job button"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        start->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Space, start);
+    });
+    steps->push_back([root] {
+        QQuickItem* focused = smokeFocusedInPage(root);
+        if (!focused) smokeFail("My jobs: Start job from the keyboard dropped focus off the page");
+        else if (focused->objectName() != QLatin1String("confirmCompletionButton"))
+            smokeFail("My jobs: after Start job, focus isn't on Confirm completion");
+        QQuickItem* close = nullptr;
+        for (QObject* b : smokePageItems(root, "closeJobButton")) { close = qobject_cast<QQuickItem*>(b); break; }
+        if (!close) { smokeFail("My jobs: no Close button"); return; }
+        close->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Space, close);
+    });
+    steps->push_back([root] {
+        if (!smokeFocusedInPage(root)) smokeFail("My jobs: closing a job from the keyboard dropped focus off the page");
+        mw::AppContext::instance()->input()->setKeyboard(false);
     });
     steps->push_back([] {
         const int n = g_smokeWarnings.load();

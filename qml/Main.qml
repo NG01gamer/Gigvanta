@@ -26,7 +26,10 @@ ApplicationWindow {
     // of sight. Every Flickable around the focused item scrolls just enough
     // to show it (an item taller than the view only needs to overlap it, so
     // a long text area isn't pulled back to its top).
-    onActiveFocusItemChanged: ensureFocusVisible(activeFocusItem)
+    onActiveFocusItemChanged: {
+        ensureFocusVisible(activeFocusItem);
+        _trackFocus(activeFocusItem);
+    }
     function ensureFocusVisible(item) {
         if (!item || !item.visible) return;
         // A form field's input sits under its label: bring the whole field
@@ -114,7 +117,7 @@ ApplicationWindow {
 
         // Opened from the page itself (a job card, a link, Back) with the
         // keyboard, the control that had focus goes away with the old page.
-        // Focus then moves to the start of the new page (see pageFocus), so
+        // Focus then moves to the start of the new page (see _focusNewPage), so
         // the next Tab doesn't start over at the sidebar.
         const backPlace = root._goingBack && root._backPlace && root._backPlace.target === target
                           ? root._backPlace : null;
@@ -144,9 +147,9 @@ ApplicationWindow {
         if (item.back) item.back.connect(root.goBack);
         if (page === "messages" && arg > 0) App.messaging.markRead(arg);
         if (fromPage) {
-            pageFocus.page = item;
-            pageFocus.back = backPlace;
-            pageFocus.restart();
+            root._pageFocusPage = item;
+            root._pageFocusBack = backPlace;
+            Qt.callLater(root._focusNewPage);
         }
     }
 
@@ -220,45 +223,90 @@ ApplicationWindow {
         return row || below || last;
     }
 
+    // The control on the page that last had focus, and where it was. Kept
+    // in typed properties: a JS object holding an item that is then
+    // destroyed can't be read any more.
+    property Item _lastControl: null
+    property Item _lastPage: null
+    property Item _lastFlick: null
+    property var _lastPlace: null
+    function _trackFocus(item) {
+        const page = contentStack.currentItem;
+        if (item && item.activeFocusOnTab && page && _inside(item, page)) {
+            const place = _placeOf(item, page);
+            _lastControl = item;
+            _lastPage = page;
+            _lastFlick = place.flick;
+            _lastPlace = { x: place.x, y: place.y, w: place.w, h: place.h };
+        } else if (!(item && item.activeFocusOnTab) && _lastPage && App.input.keyboard) {
+            Qt.callLater(root._keepFocus);
+        }
+    }
+
+    // An action that removes or hides the focused control (Start job turns
+    // into Confirm completion, Close moves the job to Closed, unsaving or
+    // unblocking removes the row) left focus nowhere, and the next Tab
+    // started over at the sidebar. Focus moves to the control that took its
+    // place, or the next one on the page.
+    function _keepFocus() {
+        const page = contentStack.currentItem;
+        if (!page || _lastPage !== page || !_lastPlace || !App.input.keyboard || _pageFocusPage) return;
+        const f = activeFocusItem;
+        if (f && f.activeFocusOnTab) return;                // focus went somewhere on purpose
+        if (f && _inside(f, root.overlay)) return;          // a popup or dialog has it
+        const gone = _lastControl;
+        if (gone && gone.visible && gone.enabled && _inside(gone, page)) return;
+        _layoutNow(page);
+        const p = _lastPlace;
+        const target = _nearestControl(page, { flick: _lastFlick, x: p.x, y: p.y, w: p.w, h: p.h });
+        if (target) target.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    // Layouts place their rows on the next frame; positions are needed now.
+    // Twice, as an outer layout resizing an inner one sends it round again.
+    function _layoutNow(page) {
+        const visit = function(item) {
+            if (!item.visible) return;
+            const kids = item.children;
+            for (let i = 0; i < kids.length; ++i) visit(kids[i]);
+            item.ensurePolished();
+        };
+        visit(page);
+        visit(page);
+    }
+
     // Focus for a page opened from the previous page's content: its first
     // control, or after Back the control that opened the page left, scrolled
-    // back to where it was. Once the new page has laid out its rows; a page
-    // that focuses a control itself (the message box) keeps it.
-    Timer {
-        id: pageFocus
-        objectName: "pageFocus"
-        property Item page: null
-        property var back: null
-        interval: 50
-        onTriggered: {
-            const page = pageFocus.page, back = pageFocus.back;
-            pageFocus.page = null;
-            pageFocus.back = null;
-            if (!page || page !== contentStack.currentItem || !App.input.keyboard) return;
-            const f = root.activeFocusItem;
-            if (f && f.activeFocusOnTab && f.visible
-                && (root._inside(f, page) || !root._inside(f, contentStack))) return;
-            let target = null;
-            if (back) {
-                const flick = back.flickIndex >= 0 ? root._flickables(page)[back.flickIndex] : null;
-                if (flick) {
-                    const maxY = Math.max(0, flick.contentHeight - flick.height);
-                    flick.contentY = Math.max(0, Math.min(maxY, back.contentY));
-                }
-                // The same page rebuilt has the same controls in the same
-                // order; its rows may not have their final heights yet.
-                const controls = root._pageControls(page);
-                if (back.index >= 0 && controls.length === back.count)
-                    target = controls[back.index];
-                else
-                    target = root._nearestControl(page, { flick: flick || null, x: back.x, y: back.y, w: back.w, h: back.h });
-            } else {
-                const controls = root._pageControls(page);
-                target = controls.length ? controls[0] : null;
+    // back to where it was. A page that focuses a control itself (the
+    // message box) keeps it.
+    property Item _pageFocusPage: null
+    property var _pageFocusBack: null
+    function _focusNewPage() {
+        const page = _pageFocusPage, back = _pageFocusBack;
+        _pageFocusPage = null;
+        _pageFocusBack = null;
+        if (!page || page !== contentStack.currentItem || !App.input.keyboard) return;
+        const f = activeFocusItem;
+        if (f && f.activeFocusOnTab && f.visible && (_inside(f, page) || !_inside(f, contentStack))) return;
+        _layoutNow(page);
+        let target = null;
+        const controls = _pageControls(page);
+        if (back) {
+            const flick = back.flickIndex >= 0 ? _flickables(page)[back.flickIndex] : null;
+            if (flick) {
+                const maxY = Math.max(0, flick.contentHeight - flick.height);
+                flick.contentY = Math.max(0, Math.min(maxY, back.contentY));
             }
-            if (target) target.forceActiveFocus(Qt.TabFocusReason);
-            else page.forceActiveFocus(Qt.TabFocusReason);
+            // The same page rebuilt has the same controls in the same order.
+            if (back.index >= 0 && controls.length === back.count)
+                target = controls[back.index];
+            else
+                target = _nearestControl(page, { flick: flick || null, x: back.x, y: back.y, w: back.w, h: back.h });
+        } else {
+            target = controls.length ? controls[0] : null;
         }
+        if (target) target.forceActiveFocus(Qt.TabFocusReason);
+        else page.forceActiveFocus(Qt.TabFocusReason);
     }
 
     Component.onCompleted: {

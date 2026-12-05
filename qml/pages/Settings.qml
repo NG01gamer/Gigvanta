@@ -421,6 +421,7 @@ Item {
                                 elide: Text.ElideRight
                             }
                             TextButton {
+                                objectName: "unblockButton"
                                 text: "Unblock"
                                 onClicked: App.safety.unblock(modelData.id)
                             }

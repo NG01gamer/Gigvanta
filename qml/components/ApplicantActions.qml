@@ -82,6 +82,7 @@ RowLayout {
 
     SecondaryButton {
         id: startButton
+        objectName: "startJobButton"
         visible: root.status === "accepted"
         compact: true
         icon: "arrow-right"
@@ -91,6 +92,7 @@ RowLayout {
     }
 
     SecondaryButton {
+        objectName: "confirmCompletionButton"
         visible: root.status === "in_progress"
         compact: true
         icon: "circle-check"

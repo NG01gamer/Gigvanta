@@ -335,6 +335,7 @@ Item {
 
                 // Saving is for workers; employers have no Saved Jobs page.
                 IconButton {
+                    objectName: "jobCardSaveButton"
                     visible: !root._employer
                     icon: "star"
                     iconFilled: root._saved
