@@ -954,6 +954,9 @@ void runSmokeTest(QObject* root)
             smokeFail("Notifications: a comment notification doesn't lead to the post");
         QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed:post:%1").arg(*commentedPost)));
     });
+    // Feed keeps scrolling to the post for up to a second while the thread
+    // lays out; check once that has settled, even on a slow runner.
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
     steps->push_back([root, commentedPost] {
         auto* scroll = qobject_cast<QQuickItem*>(smokeFind(root, "feedScroll"));
         QQuickItem* card = nullptr;
@@ -1296,7 +1299,7 @@ void runSmokeTest(QObject* root)
         if (!bell) { smokeFail("Top bar: no notifications bell"); return; }
         bell->forceActiveFocus(Qt::TabFocusReason);
     });
-    steps->push_back([] {});
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});   // the tooltip's delay, on slow runners too
     steps->push_back([root] {
         auto* bell = smokeFind(root, "notificationsBell");
         QObject* tip = bell ? bell->property("toolTipItem").value<QObject*>() : nullptr;
@@ -1643,6 +1646,12 @@ int main(int argc, char* argv[])
 
     QGuiApplication app(argc, argv);
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/gigvanta.png")));
+    // Tab reaches every control, buttons included, on every platform. macOS
+    // otherwise stops only on text fields unless Keyboard navigation is on in
+    // System Settings, and the app's keyboard paths (focus rings, focus that
+    // follows a removed control, Back to the opener) rely on buttons in the
+    // Tab order.
+    QGuiApplication::styleHints()->setTabFocusBehavior(Qt::TabFocusAllControls);
 
     // Basic Style; the QML theme overrides nearly everything via Theme singleton.
     QQuickStyle::setStyle(QStringLiteral("Basic"));
