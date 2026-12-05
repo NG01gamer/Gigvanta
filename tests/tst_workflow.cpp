@@ -2156,6 +2156,57 @@ private slots:
     // Switching account with a conversation open on screen marked it read
     // for the account switched to: its messages and "New message"
     // notifications were read before that person saw them.
+    // Find work's filters lived on one model shared by every account, so
+    // the next person to sign in on the computer saw the last one's search
+    // ("piano"), category and sort. A new account starts with none; editing
+    // your own profile keeps them.
+    void jobFiltersStartCleanForEachAccount()
+    {
+        loginAs("worker2");
+        JobsListModel* jobs = app->allJobs();
+        jobs->setSearchTerm(QStringLiteral("piano"));
+        jobs->setCategory(QStringLiteral("Tutoring"));
+        jobs->setLocation(QStringLiteral("Praha 1"));
+        jobs->setRemoteOnly(true);
+        jobs->setDurationKind(QStringLiteral("hours"));
+        jobs->setExperienceLevel(QStringLiteral("none"));
+        jobs->setPaymentType(QStringLiteral("hourly"));
+        jobs->setMinPayment(100);
+        jobs->setSortOrder(QStringLiteral("payHigh"));
+
+        // Same account, new name: the filters stay.
+        const QString name = app->session()->currentUserName();
+        QVERIFY(app->auth()->updateProfile({ { QStringLiteral("fullName"), name + QStringLiteral(" Jr") } }));
+        QCOMPARE(jobs->searchTerm(), QStringLiteral("piano"));
+        QCOMPARE(jobs->sortOrder(), QStringLiteral("payHigh"));
+        QVERIFY(app->auth()->updateProfile({ { QStringLiteral("fullName"), name } }));
+
+        QSignalSpy filterChanged(jobs, &JobsListModel::filterChanged);
+        loginAs("worker1");
+        QVERIFY(filterChanged.count() > 0);
+        QCOMPARE(jobs->searchTerm(), QString());
+        QCOMPARE(jobs->category(), QString());
+        QCOMPARE(jobs->location(), QString());
+        QCOMPARE(jobs->remoteOnly(), false);
+        QCOMPARE(jobs->durationKind(), QString());
+        QCOMPARE(jobs->experienceLevel(), QString());
+        QCOMPARE(jobs->paymentType(), QString());
+        QCOMPARE(jobs->minPayment(), 0.0);
+        QCOMPARE(jobs->sortOrder(), QStringLiteral("newest"));
+        // And the list shows every open job again.
+        const int all = jobs->rowCount();
+        jobs->setSearchTerm(QStringLiteral("piano"));
+        QVERIFY(jobs->rowCount() < all);
+        // resetFilters() (Home's category list) clears the filters but keeps
+        // the chosen sort.
+        jobs->setSortOrder(QStringLiteral("payLow"));
+        jobs->resetFilters();
+        QCOMPARE(jobs->searchTerm(), QString());
+        QCOMPARE(jobs->rowCount(), all);
+        QCOMPARE(jobs->sortOrder(), QStringLiteral("payLow"));
+        jobs->setSortOrder(QStringLiteral("newest"));
+    }
+
     void switchingAccountLeavesTheOpenConversationUnread()
     {
         const int worker1 = userId("worker1@demo.cz");

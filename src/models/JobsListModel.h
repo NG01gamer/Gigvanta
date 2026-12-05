@@ -100,6 +100,9 @@ public:
 
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE void refresh();
+    // Clears every filter (search, category, location, job and pay), in one
+    // refresh. The sort order stays: it is a preference, not a filter.
+    Q_INVOKABLE void resetFilters();
 
 signals:
     void filterChanged();
@@ -107,10 +110,12 @@ signals:
 
 private:
     QVariant roleValue(const Job& r, int role) const;
+    void clearFilterFields();
 
     Mode         m_mode    = AllOpen;
     Session*     m_session = nullptr;
     JobsService* m_svc     = nullptr;
+    int          m_userId  = 0;   // whose filters these are
 
     QString m_searchTerm;
     QString m_category;

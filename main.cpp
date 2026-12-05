@@ -318,6 +318,23 @@ void runSmokeTest(QObject* root)
             smokeFail("Register: a second click right after signing up went through to Home");
         jobs->setProperty("category", QString());
     });
+    // Regression: Home's category list kept a search left in Find work, so
+    // "Pet sitting, 4 open jobs" opened as "0 open jobs".
+    steps->push_back([root] {
+        mw::AppContext::instance()->allJobs()->setProperty("searchTerm", QStringLiteral("no such job"));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home")));
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        auto* jobs = mw::AppContext::instance()->allJobs();
+        const auto rows = smokePageItems(root, "homeCategoryRow");
+        if (rows.isEmpty()) { smokeFail("Home: no category rows"); return; }
+        QMetaObject::invokeMethod(rows.constFirst(), "activate");
+        if (!jobs->property("searchTerm").toString().isEmpty()
+            || jobs->property("category").toString() != rows.constFirst()->property("name").toString())
+            smokeFail("Home: a category opened Find work with an old search still applied");
+        jobs->setProperty("category", QString());
+    });
     // It only showed after Home had settled and Profile had finished
     // opening, so wait as a person would.
     for (int i = 0; i < 3; ++i) steps->push_back([] {});

@@ -712,7 +712,11 @@ Item {
                                 Accessible.role: Accessible.Link
                                 Accessible.name: name + ", " + jobs + " open jobs"
 
+                                // Opens Find work on this category alone: a search
+                                // or filter left there turned "4 open jobs" here
+                                // into "0 open jobs" there.
                                 function activate() {
+                                    App.allJobs.resetFilters();
                                     App.allJobs.category = catRow.name;
                                     root.navigate("find");
                                 }

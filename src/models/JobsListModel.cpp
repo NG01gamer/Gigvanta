@@ -22,8 +22,22 @@ JobsListModel::JobsListModel(Mode mode, Session* session, JobsService* svc,
     , m_svc(svc)
 {
     if (m_session) {
-        connect(m_session, &Session::changed,
-                this, &JobsListModel::refresh);
+        m_userId = m_session->currentUserId();
+        connect(m_session, &Session::changed, this, [this] {
+            // The filters belong to whoever set them: the next account to
+            // sign in on this computer saw the last one's search ("piano"),
+            // category and sort. A new account starts with none; the same
+            // account (a profile edit) keeps them.
+            const int id = m_session->currentUserId();
+            const bool newAccount = id != m_userId;
+            m_userId = id;
+            if (newAccount) {
+                clearFilterFields();
+                m_sortOrder = QStringLiteral("newest");
+            }
+            refresh();
+            if (newAccount) emit filterChanged();
+        });
     }
     if (m_svc) {
         connect(m_svc, &JobsService::jobsChanged,
@@ -117,6 +131,25 @@ QVariantMap JobsListModel::get(int row) const
         out.insert(QString::fromLatin1(it.value()), roleValue(r, it.key()));
     }
     return out;
+}
+
+void JobsListModel::clearFilterFields()
+{
+    m_searchTerm.clear();
+    m_category.clear();
+    m_location.clear();
+    m_minPayment = 0.0;
+    m_remoteOnly = false;
+    m_durationKind.clear();
+    m_experienceLevel.clear();
+    m_paymentType.clear();
+}
+
+void JobsListModel::resetFilters()
+{
+    clearFilterFields();
+    refresh();
+    emit filterChanged();
 }
 
 void JobsListModel::setSearchTerm(const QString& v)
