@@ -1858,6 +1858,40 @@ void runSmokeTest(QObject* root)
         if (!fixed || fixed->property("enabled").toBool())
             smokeFail("Edit job: hourly pay can still be switched to fixed with someone accepted");
     });
+    // With only the under-18 worker accepted, 18+ cancels their place, so the
+    // same save may cut the pay or switch its type; it still said the pay was
+    // locked. (The statuses are swapped here and put back after.)
+    auto swapAccepted = [ageJob](const char* accepted) {
+        mw::Database::exec(QStringLiteral(
+            "UPDATE applications SET status = CASE WHEN worker_id = (SELECT id FROM users WHERE email = '%1') "
+            "THEN 'accepted' ELSE 'pending' END WHERE job_id = %2").arg(QLatin1String(accepted)).arg(*ageJob));
+    };
+    steps->push_back([root, swapAccepted] {
+        swapAccepted("worker2@demo.cz");
+        QObject* box = smokeFind(root, "ageBox");
+        QObject* pay = smokeFind(root, "payLockedNote");
+        QObject* fixed = smokeFind(root, "fixedButton");
+        QObject* hourly = smokeFind(root, "hourlyButton");
+        QObject* note = smokeFind(root, "underAgeNote");
+        if (!box || !pay || !fixed || !hourly || !note) { smokeFail("Edit job: pay or age controls missing"); return; }
+        box->setProperty("currentIndex", 2);
+        if (pay->property("visible").toBool() || !fixed->property("enabled").toBool())
+            smokeFail("Edit job: 18+ cancels the only accepted worker, yet the pay still shows as locked");
+        if (!note->property("text").toString().contains(QLatin1String("cancels the place")))
+            smokeFail("Edit job: the age warning doesn't say an accepted worker's place is cancelled");
+        // Switched to fixed, then back to 15+: hourly (the saved type) can still be chosen again.
+        QMetaObject::invokeMethod(fixed, "_activate");
+        if (!fixed->property("selected").toBool()) smokeFail("Edit job: fixed pay couldn't be chosen at 18+");
+        box->setProperty("currentIndex", 0);
+        if (!pay->property("visible").toBool())
+            smokeFail("Edit job: back at 15+ the accepted worker's pay isn't locked");
+        if (!hourly->property("enabled").toBool())
+            smokeFail("Edit job: after switching to fixed, the job's own hourly pay can't be chosen again");
+        QMetaObject::invokeMethod(hourly, "_activate");
+        if (!hourly->property("selected").toBool())
+            smokeFail("Edit job: choosing hourly again didn't take");
+        swapAccepted("worker1@demo.cz");
+    });
     steps->push_back([root, ageJob] {
         smokeCheckLayouts(root, QStringLiteral("edit job with applicants"));
         mw::AppContext::instance()->jobs()->setJobStatus(*ageJob, QStringLiteral("closed"));

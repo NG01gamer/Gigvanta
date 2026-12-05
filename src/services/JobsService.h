@@ -40,8 +40,10 @@ public:
 
     // What saving `fields` on the owner's job would do to people who applied,
     // so Edit job can say so before Save: underAge (applications that would
-    // close because the new minimum age excludes their worker) and payLocked
-    // (someone is accepted or working, so the pay can only go up).
+    // close because the new minimum age excludes their worker; underAgeAccepted
+    // of them were accepted, whose places are cancelled) and payLocked
+    // (someone is accepted or working and keeps their place after this
+    // save, so the pay can only go up).
     Q_INVOKABLE QVariantMap editWarnings(int jobId, const QVariantMap& fields) const;
 
     // Deletes a job. Only the owning employer may delete, and only while no

@@ -35,11 +35,13 @@ Item {
 
     // What saving would do to the people who applied (editing only): how many
     // applications the chosen minimum age would close, and whether the pay is
-    // locked because someone is accepted or working.
+    // locked because someone is accepted or working (and keeps their place:
+    // raising the age past the only accepted worker unlocks it).
     readonly property var editWarnings: editing && !cannotEdit && job.id
         ? App.jobs.editWarnings(editJobId, { "minAge": minAges[Math.max(0, ageBox.currentIndex)] })
         : ({})
     readonly property int underAgeApplicants: editWarnings.underAge || 0
+    readonly property int underAgeAccepted: editWarnings.underAgeAccepted || 0
     readonly property bool payLocked: !!editWarnings.payLocked
 
     Component.onCompleted: {
@@ -410,6 +412,9 @@ Item {
                             font.family: Theme.fontFamily
                         }
 
+                        // Locked pay keeps its type; the saved type stays
+                        // clickable so a switch made while unlocked (an 18+
+                        // age that cancels the only accepted worker) can be undone.
                         RowLayout {
                             spacing: Theme.spacingSM
 
@@ -417,7 +422,7 @@ Item {
                                 Layout.preferredWidth: 112
                                 text: "Hourly"
                                 objectName: "hourlyButton"
-                                enabled: !root.payLocked || root.paymentType === "Hourly"
+                                enabled: !root.payLocked || root.paymentType === "Hourly" || root.job.paymentType === "hourly"
                                 selected: root.paymentType === "Hourly"
                                 onClicked: root.paymentType = "Hourly"
                             }
@@ -426,7 +431,7 @@ Item {
                                 Layout.preferredWidth: 112
                                 text: "Fixed"
                                 objectName: "fixedButton"
-                                enabled: !root.payLocked || root.paymentType === "Fixed"
+                                enabled: !root.payLocked || root.paymentType === "Fixed" || root.job.paymentType === "fixed"
                                 selected: root.paymentType === "Fixed"
                                 onClicked: root.paymentType = "Fixed"
                             }
@@ -508,7 +513,9 @@ Item {
                         visible: root.underAgeApplicants > 0
                         text: (root.underAgeApplicants === 1 ? "1 person who applied is"
                                                              : root.underAgeApplicants + " people who applied are")
-                              + " younger than this. Saving closes their applications and tells them why."
+                              + " younger than this. Saving closes their applications"
+                              + (root.underAgeAccepted > 0 ? ", cancels the place of anyone you accepted," : "")
+                              + " and tells them why."
                         color: Theme.danger
                         font.pixelSize: Theme.fontSM
                         font.family: Theme.fontFamily

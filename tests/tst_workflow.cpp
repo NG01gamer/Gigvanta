@@ -2568,6 +2568,68 @@ private slots:
         QCOMPARE(q.value(0).toString(), QStringLiteral("Place cancelled"));
     }
 
+    // Raising the minimum age above the only accepted worker's age closes
+    // their place, yet the same save still refused a pay cut "because you've
+    // accepted someone", and the worker was told their application closed.
+    void raisingTheAgeOverTheAcceptedWorkerUnlocksThePay()
+    {
+        const int worker2 = userId("worker2@demo.cz");
+        QVERIFY(Database::exec(QStringLiteral("UPDATE profiles SET birth_year=%1 WHERE user_id=%2")
+                                   .arg(QDate::currentDate().year() - 17).arg(worker2))
+                    .lastError().type() == QSqlError::NoError);
+        loginAs("employer1");
+        const int jobId = postJob("Young worker accepted, then 18+");   // 300 Kč/h, 15+
+        loginAs("worker2");
+        QVERIFY(app->applications()->apply(jobId, "Me"));
+        const int youngApp = scalar(QStringLiteral("SELECT id FROM applications WHERE job_id=%1 AND worker_id=%2")
+                                        .arg(jobId).arg(worker2));
+        loginAs("employer1");
+        app->applications()->acceptApplication(youngApp);
+        QCOMPARE(appStatus(youngApp), QStringLiteral("accepted"));
+
+        // Staying 15+, the pay is locked; at 18+ the only accepted worker goes.
+        QVERIFY(app->jobs()->editWarnings(jobId, { { "minAge", 15 } }).value("payLocked").toBool());
+        const QVariantMap at18 = app->jobs()->editWarnings(jobId, { { "minAge", 18 } });
+        QCOMPARE(at18.value("underAge").toInt(), 1);
+        QVERIFY(!at18.value("payLocked").toBool());
+
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        app->jobs()->updateJob(jobId, { { "minAge", 18 }, { "paymentType", "fixed" }, { "payment", 200 } });
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT payment_type='fixed' AND CAST(payment AS INTEGER)=200 "
+                                       "FROM jobs WHERE id=%1").arg(jobId)), 1);
+        QCOMPARE(appStatus(youngApp), QStringLiteral("rejected"));
+
+        // They had been told "Accepted": now their place was cancelled, and why.
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "SELECT title, body FROM notifications WHERE user_id=:u AND link_id=:j ORDER BY id DESC LIMIT 1"));
+        q.bindValue(QStringLiteral(":u"), worker2);
+        q.bindValue(QStringLiteral(":j"), jobId);
+        QVERIFY(q.exec() && q.next());
+        QCOMPARE(q.value(0).toString(), QStringLiteral("Place cancelled"));
+        QCOMPARE(q.value(1).toString(),
+                 QStringLiteral("\"Young worker accepted, then 18+\" is now only open to people aged 18 or over, "
+                                "so your place was cancelled."));
+        // Only the closing note: no "Pay changed" for someone who's gone.
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2 "
+                                       "AND title='Pay changed'").arg(worker2).arg(jobId)), 0);
+
+        // An accepted worker old enough to stay still locks the pay.
+        const int job2 = postJob("Two accepted, then 18+");
+        loginAs("worker2");
+        QVERIFY(app->applications()->apply(job2, "Me"));
+        loginAs("worker1");
+        QVERIFY(app->applications()->apply(job2, "Me too"));
+        loginAs("employer1");
+        for (const int w : { worker2, userId("worker1@demo.cz") })
+            app->applications()->acceptApplication(scalar(QStringLiteral(
+                "SELECT id FROM applications WHERE job_id=%1 AND worker_id=%2").arg(job2).arg(w)));
+        QVERIFY(app->jobs()->editWarnings(job2, { { "minAge", 18 } }).value("payLocked").toBool());
+        app->jobs()->updateJob(job2, { { "minAge", 18 }, { "payment", 200 } });
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT min_age FROM jobs WHERE id=%1").arg(job2)), 15);
+    }
+
     // Deleting a job failed when the worker also had a general conversation
     // with the employer (its job conversation lost its job and collided with
     // the general one).

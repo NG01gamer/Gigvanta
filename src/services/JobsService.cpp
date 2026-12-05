@@ -146,10 +146,12 @@ QList<QPair<int, int>> applicantsWith(int jobId, const QString& statuses)
 // What an edit does to the people who applied: the applications a raised
 // minimum age closes (pending or accepted, from workers now too young; work
 // already under way is left to finish), whether the pay is locked (someone
-// is accepted or working: their pay was agreed), and whether the edit
-// changes the pay or lowers it / switches its type.
+// is accepted or working and stays so after this save: their pay was
+// agreed), and whether the edit changes the pay or lowers it / switches its
+// type.
 struct EditEffects {
     QList<QPair<int, int>> underAge;
+    QList<int> underAgeAccepted;   // application ids among underAge that were accepted
     bool payLocked   = false;
     bool payChanged  = false;
     bool payCut      = false;   // lower, or hourly <-> fixed
@@ -162,11 +164,18 @@ EditEffects editEffects(int jobId, const JobNow& now, const QVariantMap& fields)
     EditEffects e;
     const int minAge = fields.contains(QStringLiteral("minAge"))
                            ? fields.value(QStringLiteral("minAge")).toInt() : now.minAge;
+    const QList<QPair<int, int>> hired = applicantsWith(jobId, QStringLiteral("'accepted','in_progress'"));
     if (minAge > now.minAge) {
-        for (const auto& a : applicantsWith(jobId, QStringLiteral("'pending','accepted'")))
-            if (SafetyService::maxJobAgeFor(a.second, QStringLiteral("worker")) < minAge) e.underAge << a;
+        const QList<QPair<int, int>> accepted = applicantsWith(jobId, QStringLiteral("'accepted'"));
+        for (const auto& a : applicantsWith(jobId, QStringLiteral("'pending','accepted'"))) {
+            if (SafetyService::maxJobAgeFor(a.second, QStringLiteral("worker")) >= minAge) continue;
+            e.underAge << a;
+            if (accepted.contains(a)) e.underAgeAccepted << a.first;
+        }
     }
-    e.payLocked = !applicantsWith(jobId, QStringLiteral("'accepted','in_progress'")).isEmpty();
+    // Places this save cancels don't hold the pay.
+    for (const auto& a : hired)
+        if (!e.underAge.contains(a)) { e.payLocked = true; break; }
     e.newPaymentType = fields.contains(QStringLiteral("paymentType"))
                            ? fields.value(QStringLiteral("paymentType")).toString().trimmed() : now.paymentType;
     e.newPayment = fields.contains(QStringLiteral("payment"))
@@ -394,10 +403,18 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
     QList<int> closed;
     for (const auto& a : effects.underAge) {
         closed << a.second;
-        notifyWorker(a.second, QStringLiteral("application_status"), tr("Application closed"),
-                     tr("\"%1\" is now only open to people aged %2 or over, so your application was closed.")
-                         .arg(saved.title).arg(saved.minAge),
-                     jobId);
+        // Someone already told "Accepted" hears their place was cancelled
+        // (as when the employer declines them), not that an application closed.
+        if (effects.underAgeAccepted.contains(a.first))
+            notifyWorker(a.second, QStringLiteral("application_status"), tr("Place cancelled"),
+                         tr("\"%1\" is now only open to people aged %2 or over, so your place was cancelled.")
+                             .arg(saved.title).arg(saved.minAge),
+                         jobId);
+        else
+            notifyWorker(a.second, QStringLiteral("application_status"), tr("Application closed"),
+                         tr("\"%1\" is now only open to people aged %2 or over, so your application was closed.")
+                             .arg(saved.title).arg(saved.minAge),
+                         jobId);
     }
     if (effects.payChanged) {
         const QString pay = fmt::payment(saved.paymentType, saved.payment);
@@ -416,6 +433,7 @@ QVariantMap JobsService::editWarnings(int jobId, const QVariantMap& fields) cons
     if (!m_session || !loadJobNow(jobId, now)) return {};
     const EditEffects e = editEffects(jobId, now, fields);
     return { { QStringLiteral("underAge"), static_cast<int>(e.underAge.size()) },
+             { QStringLiteral("underAgeAccepted"), static_cast<int>(e.underAgeAccepted.size()) },
              { QStringLiteral("payLocked"), e.payLocked } };
 }
 
