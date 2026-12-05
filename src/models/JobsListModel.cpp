@@ -22,8 +22,22 @@ JobsListModel::JobsListModel(Mode mode, Session* session, JobsService* svc,
     , m_svc(svc)
 {
     if (m_session) {
-        connect(m_session, &Session::changed,
-                this, &JobsListModel::refresh);
+        m_userId = m_session->currentUserId();
+        connect(m_session, &Session::changed, this, [this] {
+            // The filters belong to whoever set them: the next account to
+            // sign in on this computer saw the last one's search ("piano"),
+            // category and sort. A new account starts with none; the same
+            // account (a profile edit) keeps them.
+            const int id = m_session->currentUserId();
+            const bool newAccount = id != m_userId;
+            m_userId = id;
+            if (newAccount) {
+                clearFilterFields();
+                m_sortOrder = QStringLiteral("newest");
+            }
+            refresh();
+            if (newAccount) emit filterChanged();
+        });
     }
     if (m_svc) {
         connect(m_svc, &JobsService::jobsChanged,
@@ -117,6 +131,25 @@ QVariantMap JobsListModel::get(int row) const
         out.insert(QString::fromLatin1(it.value()), roleValue(r, it.key()));
     }
     return out;
+}
+
+void JobsListModel::clearFilterFields()
+{
+    m_searchTerm.clear();
+    m_category.clear();
+    m_location.clear();
+    m_minPayment = 0.0;
+    m_remoteOnly = false;
+    m_durationKind.clear();
+    m_experienceLevel.clear();
+    m_paymentType.clear();
+}
+
+void JobsListModel::resetFilters()
+{
+    clearFilterFields();
+    refresh();
+    emit filterChanged();
 }
 
 void JobsListModel::setSearchTerm(const QString& v)
@@ -270,8 +303,10 @@ void JobsListModel::refresh()
         // returns every open job).
         // The search term is matched below, in C++: SQLite's LIKE treats %
         // and _ as wildcards ("_" matched every job) and folds case for
-        // ASCII only ("CAFÉ" didn't find "Café").
-        searchTerm = m_searchTerm.trimmed();
+        // ASCII only ("CAFÉ" didn't find "Café"). Accents are ignored too
+        // ("cafe" finds "Café", "letna" finds "Letná"), and the employer's
+        // name counts ("cafe novak").
+        searchTerm = fmt::foldForSearch(m_searchTerm.trimmed());
         q = Database::prepared(QStringLiteral(
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
@@ -329,9 +364,10 @@ void JobsListModel::refresh()
         r.durationKind   = q.value(QStringLiteral("duration_kind")).toString();
         r.experienceLevel = q.value(QStringLiteral("experience_level")).toString();
         if (!searchTerm.isEmpty()
-            && !r.title.contains(searchTerm, Qt::CaseInsensitive)
-            && !r.description.contains(searchTerm, Qt::CaseInsensitive)
-            && !q.value(QStringLiteral("skills")).toString().contains(searchTerm, Qt::CaseInsensitive))
+            && !fmt::foldForSearch(r.title).contains(searchTerm)
+            && !fmt::foldForSearch(r.description).contains(searchTerm)
+            && !fmt::foldForSearch(q.value(QStringLiteral("skills")).toString()).contains(searchTerm)
+            && !fmt::foldForSearch(r.employerName).contains(searchTerm))
             continue;
         m_rows.push_back(r);
         if (m_mode == Recommended && m_rows.size() >= 6) break;

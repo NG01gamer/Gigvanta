@@ -2,6 +2,7 @@
 #include <QStyleHints>
 #include <QIcon>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QtQml/qqml.h>
 #include <QQuickStyle>
@@ -321,6 +322,39 @@ void runSmokeTest(QObject* root)
             || !jobs->property("category").toString().isEmpty())
             smokeFail("Register: a second click right after signing up went through to Home");
         jobs->setProperty("category", QString());
+    });
+    // Regression: Home's category list kept a search left in Find work, so
+    // "Pet sitting, 4 open jobs" opened as "0 open jobs".
+    steps->push_back([root] {
+        mw::AppContext::instance()->allJobs()->setProperty("searchTerm", QStringLiteral("no such job"));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home")));
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        auto* jobs = mw::AppContext::instance()->allJobs();
+        const auto rows = smokePageItems(root, "homeCategoryRow");
+        if (rows.isEmpty()) { smokeFail("Home: no category rows"); return; }
+        QMetaObject::invokeMethod(rows.constFirst(), "activate");
+        if (!jobs->property("searchTerm").toString().isEmpty()
+            || jobs->property("category").toString() != rows.constFirst()->property("name").toString())
+            smokeFail("Home: a category opened Find work with an old search still applied");
+        jobs->setProperty("category", QString());
+    });
+    // Regression: a name starting with an emoji showed half of it as the
+    // first initial on every avatar.
+    steps->push_back([root] {
+        QQmlComponent component(qmlEngine(root));
+        component.setData(QByteArrayLiteral("import MicroWork\nAvatar { name: \"\xF0\x9F\x98\x80 Eva Nov\xC3\xA1kov\xC3\xA1\" }"),
+                          QUrl());
+        std::unique_ptr<QObject> avatar(component.create());
+        QObject* initials = avatar ? avatar->findChild<QObject*>(QStringLiteral("avatarInitials")) : nullptr;
+        if (!initials) { smokeFail("Avatar: couldn't make one"); return; }
+        if (initials->property("text").toString() != QLatin1String("EN"))
+            smokeFail(qPrintable(QStringLiteral("Avatar: initials for an emoji name are \"%1\"")
+                                     .arg(initials->property("text").toString())));
+        avatar->setProperty("size", 24);
+        if (initials->property("text").toString() != QLatin1String("E"))
+            smokeFail("Avatar: a small avatar doesn't show one whole initial");
     });
     // It only showed after Home had settled and Profile had finished
     // opening, so wait as a person would.
@@ -1211,6 +1245,22 @@ void runSmokeTest(QObject* root)
         expectInvalid(realName, QStringLiteral("abc"), phone);
         name->setProperty("text", realName);
         phone->setProperty("text", QStringLiteral("+420 777 999 888"));
+        // Regression: the same skill twice ("maths" and "Maths") counted as
+        // two, refusing 15 skills as "more than 15"; they save as one.
+        if (QObject* skills = smokeFind(root, "skillsField")) {
+            const QString realSkills = skills->property("text").toString();
+            const QString fifteen = QStringLiteral("maths, english, tutoring, piano, guitar, chess, python, html, css, "
+                                                   "dogs, cats, gardening, photo, events, coffee");
+            skills->setProperty("text", fifteen + QStringLiteral(", Maths"));
+            if (!skills->property("errorText").toString().isEmpty() || !save->property("enabled").toBool())
+                smokeFail("Profile: a repeated skill counts towards the limit of 15");
+            skills->setProperty("text", fifteen + QStringLiteral(", chemistry"));
+            if (skills->property("errorText").toString().isEmpty())
+                smokeFail("Profile: 16 different skills are accepted");
+            skills->setProperty("text", realSkills);
+        } else {
+            smokeFail("Profile: no skills field");
+        }
         if (!save->property("enabled").toBool()) smokeFail("Profile: Save is disabled for a valid profile");
         if (auto* input = phone->property("field").value<QQuickItem*>()) input->forceActiveFocus(Qt::TabFocusReason);
         smokeKey(root, Qt::Key_Return);

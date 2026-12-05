@@ -42,14 +42,7 @@ Item {
 
     function clearAll() {
         if (!jobsModel) return;
-        jobsModel.searchTerm = "";
-        jobsModel.category = "";
-        jobsModel.location = "";
-        jobsModel.remoteOnly = false;
-        jobsModel.durationKind = "";
-        jobsModel.experienceLevel = "";
-        jobsModel.paymentType = "";
-        jobsModel.minPayment = 0;
+        jobsModel.resetFilters();
     }
 
     function _setCategory(name) {

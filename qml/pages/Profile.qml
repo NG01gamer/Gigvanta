@@ -611,13 +611,14 @@ Item {
         }
         MwTextField {
             id: skillsField
+            objectName: "skillsField"
             Layout.fillWidth: true
             labelText: "Skills (comma-separated)"
             placeholder: "maths, english, dog walking"
-            // Same limits as AuthService (kMaxSkillLength, 15 skills).
+            // Same limits as AuthService (kMaxSkillLength, 15 skills), counted
+            // as they save: a skill repeated ("Maths, maths") is kept once.
             errorText: {
-                var parts = text.split(",").map(function (s) { return s.trim(); })
-                                .filter(function (s) { return s.length > 0; });
+                var parts = App.auth.distinctSkills(text);
                 if (parts.some(function (s) { return s.length > 40; })) return "Keep each skill to 40 characters or fewer.";
                 if (parts.length > 15) return "List at most 15 skills.";
                 return "";

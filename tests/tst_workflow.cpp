@@ -169,6 +169,75 @@ private slots:
                      " WHERE n.kind = 'new_application' AND instr(n.body, j.title) = 0")), 0);
     }
 
+    // Demo data reads as a believable story: accounts exist before anything
+    // they did, people apply after a job is posted, and reviews come after
+    // the job was completed.
+    void demoTimelineIsInOrder()
+    {
+        // Runs straight after seeding, before other tests add their own rows.
+        const qint64 now = Database::now();
+        QStringList outOfOrder;
+        auto zero = [&](const char* what, const QString& sql) {
+            if (const int n = scalar(sql); n != 0)
+                outOfOrder << QStringLiteral("%1 (%2)").arg(QString::fromLatin1(what)).arg(n);
+        };
+        // Accounts are older than this month's activity.
+        zero("users created today", QStringLiteral(
+            "SELECT COUNT(*) FROM users WHERE email LIKE '%@demo.cz' AND created_at > %1").arg(now - 7 * 86400));
+        zero("jobs before their employer", QStringLiteral(
+            "SELECT COUNT(*) FROM jobs j JOIN users u ON u.id=j.employer_id WHERE j.created_at <= u.created_at"));
+        zero("posts before their author", QStringLiteral(
+            "SELECT COUNT(*) FROM posts p JOIN users u ON u.id=p.author_id WHERE p.created_at <= u.created_at"));
+        zero("applications before the job", QStringLiteral(
+            "SELECT COUNT(*) FROM applications a JOIN jobs j ON j.id=a.job_id "
+            "WHERE a.created_at <= j.created_at OR a.updated_at < a.created_at OR a.updated_at > %1").arg(now));
+        zero("applications before the worker", QStringLiteral(
+            "SELECT COUNT(*) FROM applications a JOIN users u ON u.id=a.worker_id WHERE a.created_at <= u.created_at"));
+        zero("reviews before completion", QStringLiteral(
+            "SELECT COUNT(*) FROM reviews r JOIN applications a ON a.job_id=r.job_id AND a.status='completed' "
+            "WHERE r.created_at <= a.updated_at OR r.created_at > %1").arg(now));
+        zero("earnings before acceptance", QStringLiteral(
+            "SELECT COUNT(*) FROM transactions t JOIN applications a ON a.id=t.application_id "
+            "WHERE t.completed_at <= a.created_at OR t.completed_at > %1").arg(now));
+        zero("messages before the job", QStringLiteral(
+            "SELECT COUNT(*) FROM messages m JOIN conversations c ON c.id=m.conversation_id "
+            "JOIN jobs j ON j.id=c.job_id WHERE m.created_at <= j.created_at"));
+        zero("saved before posted", QStringLiteral(
+            "SELECT COUNT(*) FROM saved_jobs s JOIN jobs j ON j.id=s.job_id WHERE s.saved_at <= j.created_at"));
+        zero("comments before the post", QStringLiteral(
+            "SELECT COUNT(*) FROM post_comments c JOIN posts p ON p.id=c.post_id WHERE c.created_at <= p.created_at"));
+        // A conversation that thanks Eva for applying comes after she applied.
+        zero("thanks before applying", QStringLiteral(
+            "SELECT COUNT(*) FROM messages m JOIN conversations c ON c.id=m.conversation_id "
+            "JOIN applications a ON a.job_id=c.job_id AND a.worker_id IN (c.user_a, c.user_b) "
+            "WHERE m.created_at <= a.created_at"));
+        // "accepted your application" / "applied to your" notices match the
+        // application they are about.
+        zero("status notice before the change", QStringLiteral(
+            "SELECT COUNT(*) FROM notifications n JOIN applications a ON a.job_id=n.link_id AND a.worker_id=n.user_id "
+            "WHERE n.kind='application_status' AND n.created_at < a.updated_at"));
+        zero("new-application notice before applying", QStringLiteral(
+            "SELECT COUNT(*) FROM notifications n JOIN applications a ON a.job_id=n.link_id "
+            "WHERE n.kind='new_application' AND n.created_at < a.created_at"));
+        // A "New message" notice arrives with the other person's message it
+        // is about, not after the notified person has already replied.
+        zero("message notice apart from its message", QStringLiteral(
+            "SELECT COUNT(*) FROM notifications n WHERE n.kind='message' AND NOT EXISTS ("
+            " SELECT 1 FROM messages m WHERE m.conversation_id=n.link_id AND m.sender_id<>n.user_id"
+            " AND m.created_at <= n.created_at AND n.created_at <= m.created_at + 60)"));
+        zero("message notice after own reply", QStringLiteral(
+            "SELECT COUNT(*) FROM notifications n JOIN messages m ON m.conversation_id=n.link_id "
+            "WHERE n.kind='message' AND m.sender_id=n.user_id AND m.created_at < n.created_at "
+            "AND m.created_at > (SELECT MAX(o.created_at) FROM messages o WHERE o.conversation_id=n.link_id "
+            " AND o.sender_id<>n.user_id AND o.created_at <= n.created_at)"));
+        // Home's "earned this month" only counts from midnight on the 1st, so
+        // seeded earnings are from the last few hours: the demo shows 0 Kc
+        // this month only in the first hours of a month.
+        zero("earnings older than 12 hours", QStringLiteral(
+            "SELECT COUNT(*) FROM transactions WHERE completed_at < %1").arg(now - 12 * 3600));
+        QVERIFY2(outOfOrder.isEmpty(), qPrintable(outOfOrder.join(QStringLiteral(", "))));
+    }
+
     void registrationValidatesInput()
     {
         QSignalSpy failed(app->auth(), &AuthService::registerFailed);
@@ -1177,7 +1246,8 @@ private slots:
             QVERIFY(!v.toMap().value("label").toString().isEmpty());
             sum += v.toMap().value("amount").toDouble();
         }
-        // Seeded transactions are all recent, so the last month holds this month's total.
+        // The last month holds this month's total (seeded earnings are under
+        // 12 hours old; see demoTimelineIsInOrder).
         QCOMPARE(months.last().toMap().value("amount").toDouble(),
                  app->applications()->earningsSummary().value("thisMonth").toDouble());
         QVERIFY(sum > 0);
@@ -2158,6 +2228,162 @@ private slots:
         loginAs("worker1");
         QVERIFY(app->posts()->deletePost(first));
         QVERIFY(app->posts()->deletePost(second));
+    }
+
+    // Find work's filters lived on one model shared by every account, so
+    // the next person to sign in on the computer saw the last one's search
+    // ("piano"), category and sort. A new account starts with none; editing
+    // your own profile keeps them.
+    void jobFiltersStartCleanForEachAccount()
+    {
+        loginAs("worker2");
+        JobsListModel* jobs = app->allJobs();
+        jobs->setSearchTerm(QStringLiteral("piano"));
+        jobs->setCategory(QStringLiteral("Tutoring"));
+        jobs->setLocation(QStringLiteral("Praha 1"));
+        jobs->setRemoteOnly(true);
+        jobs->setDurationKind(QStringLiteral("hours"));
+        jobs->setExperienceLevel(QStringLiteral("none"));
+        jobs->setPaymentType(QStringLiteral("hourly"));
+        jobs->setMinPayment(100);
+        jobs->setSortOrder(QStringLiteral("payHigh"));
+
+        // Same account, new name: the filters stay.
+        const QString name = app->session()->currentUserName();
+        QVERIFY(app->auth()->updateProfile({ { QStringLiteral("fullName"), name + QStringLiteral(" Jr") } }));
+        QCOMPARE(jobs->searchTerm(), QStringLiteral("piano"));
+        QCOMPARE(jobs->sortOrder(), QStringLiteral("payHigh"));
+        QVERIFY(app->auth()->updateProfile({ { QStringLiteral("fullName"), name } }));
+
+        QSignalSpy filterChanged(jobs, &JobsListModel::filterChanged);
+        loginAs("worker1");
+        QVERIFY(filterChanged.count() > 0);
+        QCOMPARE(jobs->searchTerm(), QString());
+        QCOMPARE(jobs->category(), QString());
+        QCOMPARE(jobs->location(), QString());
+        QCOMPARE(jobs->remoteOnly(), false);
+        QCOMPARE(jobs->durationKind(), QString());
+        QCOMPARE(jobs->experienceLevel(), QString());
+        QCOMPARE(jobs->paymentType(), QString());
+        QCOMPARE(jobs->minPayment(), 0.0);
+        QCOMPARE(jobs->sortOrder(), QStringLiteral("newest"));
+        // And the list shows every open job again.
+        const int all = jobs->rowCount();
+        jobs->setSearchTerm(QStringLiteral("piano"));
+        QVERIFY(jobs->rowCount() < all);
+        // resetFilters() (Home's category list) clears the filters but keeps
+        // the chosen sort.
+        jobs->setSortOrder(QStringLiteral("payLow"));
+        jobs->resetFilters();
+        QCOMPARE(jobs->searchTerm(), QString());
+        QCOMPARE(jobs->rowCount(), all);
+        QCOMPARE(jobs->sortOrder(), QStringLiteral("payLow"));
+        jobs->setSortOrder(QStringLiteral("newest"));
+    }
+
+    // Search ignores Czech accents the way it ignores case: "cafe" finds
+    // "Café", "letna" finds "Letná". Job search also looks at who posted it.
+    void searchIgnoresAccents()
+    {
+        loginAs("worker1");
+        JobsListModel* jobs = app->allJobs();
+        jobs->setSearchTerm(QStringLiteral("cafe barista"));
+        const QStringList cafe = visibleTitles(jobs);
+        QVERIFY(!cafe.isEmpty());
+        QVERIFY(cafe.first().startsWith(QString::fromUtf8("Café barista")));
+        jobs->setSearchTerm(QStringLiteral("LETNA"));
+        QVERIFY(visibleTitles(jobs).contains(QString::fromUtf8("Dog walking in Letná park")));
+        // Accents typed where the text has none still match too.
+        jobs->setSearchTerm(QString::fromUtf8("Dóg wálking"));
+        QVERIFY(visibleTitles(jobs).contains(QString::fromUtf8("Dog walking in Letná park")));
+        // Employer name.
+        jobs->setSearchTerm(QStringLiteral("cafe novak"));
+        const QStringList byEmployer = visibleTitles(jobs);
+        QVERIFY(byEmployer.size() > 1);
+        for (int i = 0; i < jobs->rowCount(); ++i)
+            QCOMPARE(jobs->get(i).value(QStringLiteral("employerName")).toString(), QString::fromUtf8("Café Novák"));
+        jobs->setSearchTerm(QString());
+
+        ConversationsListModel* convs = app->conversations();
+        convs->refresh();
+        convs->setSearchTerm(QStringLiteral("letna"));
+        QVERIFY(convs->rowCount() > 0);
+        convs->setSearchTerm(QStringLiteral("cafe novak"));
+        QVERIFY(convs->rowCount() > 0);
+        QCOMPARE(convs->get(0).value(QStringLiteral("otherUserName")).toString(), QString::fromUtf8("Café Novák"));
+        convs->setSearchTerm(QString());
+    }
+
+    // Initials take whole letters: a name starting with an emoji showed half
+    // of it ("�") on every avatar.
+    void initialsUseWholeLetters()
+    {
+        QCOMPARE(fmt::initials(QString::fromUtf8("😀 Eva Nováková")), QStringLiteral("EN"));
+        QCOMPARE(fmt::initials(QString::fromUtf8("😀 Eva Nováková"), 1), QStringLiteral("E"));
+        QCOMPARE(fmt::initials(QString::fromUtf8("žofie čermáková")), QString::fromUtf8("ŽČ"));
+        QCOMPARE(fmt::initials(QStringLiteral("Prague Language School")), QStringLiteral("PL"));
+        QCOMPARE(fmt::initials(QString::fromUtf8("Eva😀 Nov")), QStringLiteral("EN"));
+        // Nothing but symbols: the first whole one.
+        QCOMPARE(fmt::initials(QString::fromUtf8("😀😀")), QString::fromUtf8("😀"));
+        QCOMPARE(fmt::initials(QString::fromUtf8("👍🏽")), QString::fromUtf8("👍🏽"));
+        QCOMPARE(fmt::initials(QStringLiteral("  ")), QStringLiteral("?"));
+        // A private name shortened to its first letter keeps it whole.
+        QCOMPARE(SafetyService::maskedName(QString::fromUtf8("Eva 😀Nováková")), QString::fromUtf8("Eva 😀."));
+        QVERIFY(SafetyService::maskedName(QString::fromUtf8("Eva 😀Nováková")).isValidUtf16());
+    }
+
+    // A notification preview cut inside an emoji turned the emoji and the
+    // "…" into a different emoji (a bird) once stored.
+    void notificationPreviewsCutWholeCharacters()
+    {
+        const int employer1 = userId("employer1@demo.cz");
+        const int worker1 = userId("worker1@demo.cz");
+        auto lastBody = [](int user, const QString& kind) {
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "SELECT body FROM notifications WHERE user_id=:u AND kind=:k ORDER BY id DESC LIMIT 1"));
+            q.bindValue(QStringLiteral(":u"), user);
+            q.bindValue(QStringLiteral(":k"), kind);
+            return q.exec() && q.next() ? q.value(0).toString() : QString();
+        };
+        loginAs("worker1");
+        const int conv = app->messaging()->openConversation(employer1);
+        QVERIFY(conv > 0);
+        const QString text = QString(118, QLatin1Char('a')) + QString::fromUtf8("😀 end");
+        QVERIFY(app->messaging()->sendMessage(conv, text));
+        const QString body = lastBody(employer1, QStringLiteral("message"));
+        QVERIFY(body.isValidUtf16());
+        QVERIFY(body.size() <= 120);
+        QVERIFY(body.endsWith(QChar(0x2026)));
+        QVERIFY(body.startsWith(QString(118, QLatin1Char('a'))));
+        QVERIFY(!body.contains(QString::fromUtf8("🐦")));
+        // A short message is kept as it is.
+        QVERIFY(app->messaging()->sendMessage(conv, QString::fromUtf8("Hi 😀")));
+        QCOMPARE(lastBody(employer1, QStringLiteral("message")), QString::fromUtf8("Hi 😀"));
+
+        // Comments on a post: the same cut, with the same "…".
+        const int post = app->posts()->createPost(QStringLiteral("A post to comment on"));
+        QVERIFY(post > 0);
+        loginAs("worker2");
+        const QString comment = QString(79, QLatin1Char('b')) + QString::fromUtf8("👍 nice");
+        QVERIFY(app->posts()->addComment(post, comment) > 0);
+        const QString cbody = lastBody(worker1, QStringLiteral("comment"));
+        QVERIFY(cbody.isValidUtf16());
+        QVERIFY(cbody.endsWith(QChar(0x2026)));
+        QVERIFY(cbody.contains(QString(79, QLatin1Char('b'))));
+    }
+
+    // Edit profile counted "Maths" and "maths" as two skills and refused 16
+    // entries that save as 15. It now counts what will be saved.
+    void duplicateSkillsCountOnce()
+    {
+        loginAs("worker1");
+        const QString text = QStringLiteral("maths, english, tutoring, piano, guitar, chess, python, html, css, "
+                                            "dogs, cats, gardening, photo, events, coffee, Maths");
+        QCOMPARE(app->auth()->distinctSkills(text).size(), 15);
+        QCOMPARE(app->auth()->distinctSkills(QStringLiteral(" Maths, maths ,MATHS,, ")),
+                 QStringList{ QStringLiteral("Maths") });
+        QVERIFY(app->auth()->updateProfile({ { QStringLiteral("skills"), text } }));
+        QCOMPARE(app->auth()->profile().value(QStringLiteral("skills")).toString().split(QLatin1Char(',')).size(), 15);
     }
 
     // Switching account with a conversation open on screen marked it read

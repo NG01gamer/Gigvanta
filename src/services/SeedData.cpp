@@ -222,10 +222,20 @@ void populateIfEmpty(AuthService* /*auth*/)
     }
 
     const qint64 now = Database::now();
+    // Every seeded time is set back from now so the story reads in order:
+    // accounts exist weeks before anything they did, jobs are posted before
+    // anyone applies, a job is completed before it is reviewed. (Everything
+    // used to be "now"-ish: "Member since" this month next to posts from two
+    // days ago, an application older than its job, a review older than the
+    // application it was for.)
+    constexpr qint64 kHour = 3600;
+    constexpr qint64 kDay = 24 * kHour;
 
     // --------------------------------------------------------------- users --
     auto insertUser = [&](const QString& email, const QString& fullName,
                           const QString& role, const QString& avatarColor) -> qint64 {
+        // Employers joined first, then the students who work for them.
+        const qint64 createdAt = now - (role == QLatin1String("employer") ? 60 : 30) * kDay;
         QSqlQuery q = Database::prepared(QStringLiteral(
             "INSERT INTO users (email, full_name, password_hash, role, avatar_color, created_at) "
             "VALUES (:email, :fullName, :hash, :role, :color, :createdAt)"));
@@ -235,7 +245,7 @@ void populateIfEmpty(AuthService* /*auth*/)
         q.bindValue(QStringLiteral(":hash"), PasswordHasher::hash(QStringLiteral("demo1234")));
         q.bindValue(QStringLiteral(":role"), role);
         q.bindValue(QStringLiteral(":color"), avatarColor);
-        q.bindValue(QStringLiteral(":createdAt"), now);
+        q.bindValue(QStringLiteral(":createdAt"), createdAt);
         return runInsert(q, "users insert");
     };
 
@@ -299,7 +309,9 @@ void populateIfEmpty(AuthService* /*auth*/)
                   QStringLiteral("+420 221 000 200"), 1985);
 
     // ---------------------------------------------------------------- jobs --
-    const qint64 sixHours = 6 * 3600;
+    // Newest first, six hours apart; the newest went up a few hours ago, so
+    // there is time for the application and messages about it.
+    auto jobCreatedAt = [&](int i) { return now - 4 * kHour - qint64(i) * 6 * kHour; };
 
     // Employer-set minimum ages: alcohol and late-evening work is 18+,
     // heavier physical or customer-facing shifts 16+, everything else 15+.
@@ -318,7 +330,7 @@ void populateIfEmpty(AuthService* /*auth*/)
     for (int i = 0; i < int(sizeof(kJobs) / sizeof(kJobs[0])); ++i) {
         const JobSeed& j = kJobs[i];
         const qint64 employerId = (j.employerIndex == 0) ? employer1Id : employer2Id;
-        const qint64 createdAt  = now - qint64(i) * sixHours;
+        const qint64 createdAt  = jobCreatedAt(i);
 
         QSqlQuery q = Database::prepared(QStringLiteral(
             "INSERT INTO jobs (employer_id, title, description, category, location, "
@@ -356,25 +368,40 @@ void populateIfEmpty(AuthService* /*auth*/)
         int         jobIndex;   // index into kJobs / jobIds
         const char* status;
         const char* cover;
-        double      hours = 0;  // hours worked on a completed hourly job
+        double      hours;      // hours worked on a completed hourly job
+        int         appliedMinsAgo;  // after the job went up (jobCreatedAt)
+        int         updatedMinsAgo;  // accepted / completed; = applied if pending
     };
+    // The times line up with the messages and notifications below: Eva
+    // applied for the maths tutoring before the school wrote to her and was
+    // accepted an hour ago; completed jobs were finished a few hours ago,
+    // before their reviews. Their earnings are dated then too, so Home's
+    // "earned this month" shows them except in the first hours of a month.
     const AppSeed apps[] = {
         { worker1Id, 0,  "accepted",
-          "I have been tutoring maturita students for two years and would love to help." },
+          "I have been tutoring maturita students for two years and would love to help.",
+          0, 210, 60 },
         { worker1Id, 4,  "pending",
-          "C1 English speaker, happy to meet for a trial lesson this week." },
+          "C1 English speaker, happy to meet for a trial lesson this week.",
+          0, 30, 30 },
         { worker1Id, 13, "completed",
-          "I live nearby and can be reliably at 18:00 every weekday.", 10 },
+          "I live nearby and can be reliably at 18:00 every weekday.",
+          10, 80 * 60, 7 * 60 },
         { worker1Id, 22, "in_progress",
-          "Conservatory piano graduate — would be a pleasure to help." },
+          "Conservatory piano graduate — would be a pleasure to help.",
+          0, 130 * 60, 100 * 60 },
         { worker2Id, 2,  "accepted",
-          "I build small marketing sites regularly, can share a portfolio." },
+          "I build small marketing sites regularly, can share a portfolio.",
+          0, 15 * 60, 120 },
         { worker2Id, 7,  "pending",
-          "I used pandas and matplotlib for my bachelor thesis last year." },
+          "I used pandas and matplotlib for my bachelor thesis last year.",
+          0, 40 * 60, 40 * 60 },
         { worker2Id, 15, "completed",
-          "Strong and punctual, done several moves for friends.", 4 },
+          "Strong and punctual, done several moves for friends.",
+          4, 90 * 60, 8 * 60 },
         { worker2Id, 26, "pending",
-          "Have a bike and know Prague 6 very well." },
+          "Have a bike and know Prague 6 very well.",
+          0, 150 * 60, 150 * 60 },
     };
 
     for (const AppSeed& a : apps) {
@@ -387,8 +414,8 @@ void populateIfEmpty(AuthService* /*auth*/)
         q.bindValue(QStringLiteral(":status"),    QString::fromUtf8(a.status));
         const bool paidByHour = a.hours > 0 && qstrcmp(kJobs[a.jobIndex].paymentType, "hourly") == 0;
         q.bindValue(QStringLiteral(":hours"),     paidByHour ? QVariant(a.hours) : QVariant());
-        q.bindValue(QStringLiteral(":createdAt"), now - qint64(a.jobIndex + 1) * 3600);
-        q.bindValue(QStringLiteral(":updatedAt"), now - qint64(a.jobIndex) * 1800);
+        q.bindValue(QStringLiteral(":createdAt"), now - qint64(a.appliedMinsAgo) * 60);
+        q.bindValue(QStringLiteral(":updatedAt"), now - qint64(a.updatedMinsAgo) * 60);
         if (!q.exec()) {
             qWarning("SeedData: application insert failed: %s",
                      qPrintable(q.lastError().text()));
@@ -403,7 +430,7 @@ void populateIfEmpty(AuthService* /*auth*/)
             tx.bindValue(QStringLiteral(":app"),    q.lastInsertId());
             // An hourly job is paid for the hours worked (as the app records it).
             tx.bindValue(QStringLiteral(":amount"), kJobs[a.jobIndex].payment * (paidByHour ? a.hours : 1.0));
-            tx.bindValue(QStringLiteral(":at"),     now - qint64(a.jobIndex) * 1800);
+            tx.bindValue(QStringLiteral(":at"),     now - qint64(a.updatedMinsAgo) * 60);
             runInsert(tx, "transactions insert");
         }
     }
@@ -460,6 +487,7 @@ void populateIfEmpty(AuthService* /*auth*/)
     // worker1 <-> employer2 (around Café Novák's dog walking job, kJobs[1]).
     // Its id is what employer2's "New message" notification opens.
     qint64 dogWalkConversationId = 0;
+    qint64 dogWalkLastFromEvaAt = 0;   // when Café Novák's "New message" arrived
     {
         const qint64 base = now - 90 * 60;
         const qint64 convId = insertConversation(worker1Id, employer2Id, jobIds.at(1), base + 6 * 60);
@@ -474,6 +502,7 @@ void populateIfEmpty(AuthService* /*auth*/)
             insertMessage(convId, worker1Id,
                           QStringLiteral("Yes, 16:00 on those days would be ideal for me."),
                           base + 4 * 60, true);
+            dogWalkLastFromEvaAt = base + 4 * 60;
             insertMessage(convId, employer2Id,
                           QStringLiteral("Perfect, let's meet at the Letná park entrance on Monday."),
                           base + 6 * 60, false);
@@ -508,7 +537,8 @@ void populateIfEmpty(AuthService* /*auth*/)
         q.bindValue(QStringLiteral(":target"),    r.targetId);
         q.bindValue(QStringLiteral(":rating"),    r.rating);
         q.bindValue(QStringLiteral(":comment"),   QStringLiteral("(Demo) ") + QString::fromUtf8(r.comment));
-        q.bindValue(QStringLiteral(":createdAt"), now - 2 * 24 * 3600);
+        // Both completed jobs were finished before this (7 and 8 h ago).
+        q.bindValue(QStringLiteral(":createdAt"), now - 6 * kHour);
         if (!q.exec()) {
             qWarning("SeedData: review insert failed: %s",
                      qPrintable(q.lastError().text()));
@@ -523,7 +553,7 @@ void populateIfEmpty(AuthService* /*auth*/)
         const char* body;
         qint64      linkJobIndex;  // -1 for none; ignored for "message"
         bool        read;
-        qint64      offsetSecs;
+        qint64      offsetSecs;    // ignored for "message": sent with the message
     };
     const NotifSeed notifs[] = {
         { worker1Id, "welcome",
@@ -545,7 +575,7 @@ void populateIfEmpty(AuthService* /*auth*/)
         { employer2Id, "message",
           "New message",
           "Eva Novák sent you a message about dog walking.",
-          1, false, 1500 },
+          1, false, 0 },
     };
 
     for (const NotifSeed& n : notifs) {
@@ -561,7 +591,11 @@ void populateIfEmpty(AuthService* /*auth*/)
         if (qstrcmp(n.kind, "message") == 0) linkId = dogWalkConversationId > 0 ? dogWalkConversationId : 0;
         q.bindValue(QStringLiteral(":linkId"),    linkId);
         q.bindValue(QStringLiteral(":read"),      n.read ? 1 : 0);
-        q.bindValue(QStringLiteral(":createdAt"), now - n.offsetSecs);
+        // A "New message" notice comes with Eva's last message, before
+        // Café Novák replied to it.
+        const qint64 createdAt = qstrcmp(n.kind, "message") == 0 && dogWalkLastFromEvaAt > 0
+                                     ? dogWalkLastFromEvaAt : now - n.offsetSecs;
+        q.bindValue(QStringLiteral(":createdAt"), createdAt);
         if (!q.exec()) {
             qWarning("SeedData: notification insert failed: %s",
                      qPrintable(q.lastError().text()));
@@ -571,20 +605,23 @@ void populateIfEmpty(AuthService* /*auth*/)
     // ---------------------------------------------------------- saved jobs --
     // Give worker1 two saved jobs so the SavedJobs page has content on first run.
     {
-        auto insertSaved = [&](qint64 userId, qint64 jobId) {
+        // Saved an hour after the job went up.
+        auto insertSaved = [&](qint64 userId, int jobIndex) {
+            const qint64 jobId = jobIds.at(jobIndex);
+            const qint64 savedAt = jobCreatedAt(jobIndex) + kHour;
             QSqlQuery q = Database::prepared(QStringLiteral(
                 "INSERT INTO saved_jobs (user_id, job_id, saved_at) "
                 "VALUES (:uid, :jid, :savedAt)"));
             q.bindValue(QStringLiteral(":uid"),     userId);
             q.bindValue(QStringLiteral(":jid"),     jobId);
-            q.bindValue(QStringLiteral(":savedAt"), now);
+            q.bindValue(QStringLiteral(":savedAt"), savedAt);
             if (!q.exec()) {
                 qWarning("SeedData: saved_jobs insert failed: %s",
                          qPrintable(q.lastError().text()));
             }
         };
-        insertSaved(worker1Id, jobIds.at(2));
-        insertSaved(worker1Id, jobIds.at(9));
+        insertSaved(worker1Id, 2);
+        insertSaved(worker1Id, 9);
     }
 
     // --------------------------------------------------------- community --
@@ -599,7 +636,8 @@ void populateIfEmpty(AuthService* /*auth*/)
                        "We read every message and will reply by Friday.", 20 },
         { worker2Id,   "(Demo) Anyone know a good place in Prague to practise for a barista job? "
                        "I've got my first café shift on Saturday.", 30 },
-        { worker1Id,   "(Demo) Walked a very happy golden retriever around Letná today. "
+        // One of her evening dog walks (kJobs[13]), finished 7 h ago.
+        { worker1Id,   "(Demo) Walked a very happy puppy after school today. "
                        "Best job I've had this month.", 52 },
     };
     QVector<qint64> postIds;

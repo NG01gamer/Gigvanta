@@ -136,11 +136,12 @@ void ConversationsListModel::setOpenId(int id)
 bool ConversationsListModel::matches(const Conversation& c) const
 {
     if (!c.hasMessages && c.id != m_openId) return false;
-    const QString t = m_searchTerm.trimmed();
+    // Case and accents don't matter: "novakova" finds "Nováková".
+    const QString t = fmt::foldForSearch(m_searchTerm.trimmed());
     if (t.isEmpty()) return true;
-    return c.otherUserName.contains(t, Qt::CaseInsensitive)
-        || c.jobTitle.contains(t, Qt::CaseInsensitive)
-        || c.lastMessage.contains(t, Qt::CaseInsensitive);
+    return fmt::foldForSearch(c.otherUserName).contains(t)
+        || fmt::foldForSearch(c.jobTitle).contains(t)
+        || fmt::foldForSearch(c.lastMessage).contains(t);
 }
 
 void ConversationsListModel::applyFilter()

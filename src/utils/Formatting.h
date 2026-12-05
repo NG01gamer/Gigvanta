@@ -21,8 +21,25 @@ QString relativeTime(qint64 unixSecs);
 // e.g. "25 Nov 2026, 09:14".
 QString absoluteTime(qint64 unixSecs);
 
-// "Eva Novak" → "EN"; "Prague Language School" → "PS"; "x" → "X".
-QString initials(const QString& fullName);
+// "Eva Novak" → "EN"; "Prague Language School" → "PL"; "x" → "X". The
+// first letter or digit of each word, up to `max`; words without one (an
+// emoji) are skipped. A name with no letters at all gives its first whole
+// character, never half of an emoji.
+QString initials(const QString& fullName, int max = 2);
+
+// The first user-perceived character (grapheme) of `text`: "😀x" → "😀",
+// "👍🏽" stays whole. Empty for empty text.
+QString firstCharacter(const QString& text);
+
+// `text` cut to at most `maxLength` UTF-16 units, ending in "…" when it was
+// shortened. Cuts only between whole characters, so an emoji or an accented
+// letter is never split (a split emoji was stored as a different one).
+QString elide(const QString& text, int maxLength);
+
+// `text` folded for searching: case folded and accents removed, so "Café",
+// "CAFE" and "cafe" (or "Letná" and "letna") compare equal. Compare folded
+// text with folded text.
+QString foldForSearch(const QString& text);
 
 // The Gigvanta avatar palette: muted earth and olive tones that sit beside
 // ink and lime. Every colour the app hands out for a new avatar comes from it.

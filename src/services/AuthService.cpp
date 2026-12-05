@@ -277,6 +277,16 @@ QVariantMap AuthService::profile() const
     return out;
 }
 
+QStringList AuthService::distinctSkills(const QString& text) const
+{
+    QStringList out;
+    for (const QString& s : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString t = s.trimmed();
+        if (!t.isEmpty() && !out.contains(t, Qt::CaseInsensitive)) out << t;
+    }
+    return out;
+}
+
 bool AuthService::updateProfile(const QVariantMap& fields)
 {
     if (!m_session || !m_session->loggedIn()) {
@@ -293,11 +303,7 @@ bool AuthService::updateProfile(const QVariantMap& fields)
     const QString location = pick("location");
     const QString phone    = pick("phone");
     const QString experience = pick("experience");
-    QStringList skillList;
-    for (const QString& s : pick("skills").split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString t = s.trimmed();
-        if (!t.isEmpty() && !skillList.contains(t, Qt::CaseInsensitive)) skillList << t;
-    }
+    const QStringList skillList = distinctSkills(pick("skills"));
 
     if (fullName.size() < 2 || fullName.size() > 80) {
         emit profileFailed(QStringLiteral("Your name should be between 2 and 80 characters."));

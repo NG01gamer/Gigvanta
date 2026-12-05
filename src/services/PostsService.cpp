@@ -1,6 +1,7 @@
 #include "services/PostsService.h"
 
 #include "core/AppContext.h"
+#include "utils/Formatting.h"
 #include "core/Session.h"
 #include "database/Database.h"
 #include "services/NotificationsService.h"
@@ -85,7 +86,7 @@ int PostsService::addComment(int postId, const QString& body)
     if (author.exec() && author.next() && author.value(0).toInt() != me()) {
         AppContext::instance()->notifications()->push(
             author.value(0).toInt(), QStringLiteral("comment"), tr("New comment on your post"),
-            SafetyService::displayNameFor(me()) + QStringLiteral(": ") + text.left(80), postId);
+            SafetyService::displayNameFor(me()) + QStringLiteral(": ") + fmt::elide(text, 80), postId);
     }
     emit changed();
     return id;
