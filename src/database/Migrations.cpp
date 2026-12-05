@@ -331,6 +331,23 @@ CREATE TRIGGER IF NOT EXISTS jobs_delete_conversations BEFORE DELETE ON jobs BEG
 END
 )SQL";
 
+// v9: sync between one account's devices. sync_base keeps, per synced row,
+// the server's values the copy last saw, so a push sends only the fields
+// changed here and a pull fills in the fields changed elsewhere (see
+// SyncEngine). Rows synced before v9 get theirs on the next sync
+// (sync_seed_base). profiles.hidden_categories mirrors the worker's hidden
+// categories for an online account (a JSON array; NULL = never chosen).
+static const char* kSchemaV9 = R"SQL(
+CREATE TABLE IF NOT EXISTS sync_base (
+    table_name TEXT NOT NULL,
+    remote_id TEXT NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (table_name, remote_id)
+);
+ALTER TABLE profiles ADD COLUMN hidden_categories TEXT;
+INSERT OR REPLACE INTO meta(key, value) VALUES('sync_seed_base', '1')
+)SQL";
+
 bool Migrations::applyStatements(int version, const char* sql)
 {
     return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
@@ -529,6 +546,13 @@ bool Migrations::migrate()
             return false;
         }
         current = 8;
+    }
+
+    if (current < 9) {
+        if (!applyStatements(9, kSchemaV9)) {
+            return false;
+        }
+        current = 9;
     }
 
     if (current != kCurrentVersion) {

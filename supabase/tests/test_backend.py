@@ -1134,3 +1134,80 @@ def test_comment_trigger_function_is_not_callable_by_clients(role):
     u = None if role == "anon" else worker()
     r = post("rpc/post_comments_after_insert", {}, u)
     assert r.status_code in (401, 403, 404), r.text
+
+
+# ----------------------------------------------------------------------------
+# sync between an account's devices (20261206000000_sync_fixes.sql)
+# ----------------------------------------------------------------------------
+
+def _details(user):
+    return ok(get("private_details", user, params={"user_id": f"eq.{user.id}"}))[0]
+
+
+def _ts(value):
+    return datetime.datetime.fromisoformat(value)
+
+
+def test_unblocking_tells_both_peoples_devices_to_pull_again():
+    a, b = worker(name="Lucie Mala"), worker(name="Ondrej Velky")
+    before_a, before_b = _details(a)["blocks_changed_at"], _details(b)["blocks_changed_at"]
+    ok(post("blocked_users", {"blocked_id": b.id}, a), 201)
+    # Blocking needs no full pull (what is hidden is dropped by each device).
+    assert _details(a)["blocks_changed_at"] == before_a
+    assert _details(b)["blocks_changed_at"] == before_b
+    ok(patch("blocked_users", {"deleted": True}, a, params={"blocked_id": f"eq.{b.id}"}))
+    after_a, after_b = _details(a)["blocks_changed_at"], _details(b)["blocks_changed_at"]
+    assert after_a and after_b
+    assert before_a is None or _ts(after_a) > _ts(before_a)
+    assert before_b is None or _ts(after_b) > _ts(before_b)
+    # The blocked person learns only that something changed, not who: their
+    # blocked_users stays invisible to them.
+    assert ok(get("blocked_users", b)) == []
+
+
+def test_blocks_changed_at_is_not_client_writable():
+    w = worker()
+    ok(patch("private_details", {"blocks_changed_at": "2030-01-01T00:00:00+00:00"}, w,
+             params={"user_id": f"eq.{w.id}"}))
+    assert _details(w)["blocks_changed_at"] is None
+
+
+def test_hidden_categories_are_kept_with_the_account_and_private():
+    w, other = worker(), worker()
+    assert _details(w)["hidden_categories"] is None          # never chosen yet
+    ok(patch("private_details", {"hidden_categories": ["Pet sitting", "Gardening"]}, w,
+             params={"user_id": f"eq.{w.id}"}))
+    assert _details(w)["hidden_categories"] == ["Pet sitting", "Gardening"]
+    assert ok(get("private_details", other, params={"user_id": f"eq.{w.id}"})) == []
+    r = patch("private_details", {"hidden_categories": ["x" * 101]}, w, params={"user_id": f"eq.{w.id}"})
+    assert r.status_code >= 400
+    r = patch("private_details", {"hidden_categories": [f"c{i}" for i in range(51)]}, w,
+              params={"user_id": f"eq.{w.id}"})
+    assert r.status_code >= 400
+
+
+def _ago(**kw):
+    return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(**kw)).isoformat()
+
+
+def test_offline_written_items_keep_their_time_within_bounds():
+    a, b = worker(name="Lucie Mala"), worker(name="Ondrej Velky")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    # A post written offline three minutes ago keeps that time.
+    p = ok(post("posts", {"body": "Napsano v autobuse", "created_at": _ago(minutes=3)}, a), 201)[0]
+    assert abs((now - _ts(p["created_at"])).total_seconds() - 180) < 30
+    # Nothing can be dated more than a week back ...
+    old = ok(post("posts", {"body": "Stary", "created_at": _ago(days=30)}, a), 201)[0]
+    assert (now - _ts(old["created_at"])).total_seconds() < 7 * 86400 + 60
+    # ... nor a comment before its post.
+    c = ok(post("post_comments", {"post_id": p["id"], "body": "Driv?", "created_at": _ago(minutes=10)}, b), 201)[0]
+    assert _ts(c["created_at"]) >= _ts(p["created_at"])
+    # Messages: a week at most.
+    conv = ok(post("conversations", {"user_a": min(a.id, b.id), "user_b": max(a.id, b.id)}, a), 201)[0]
+    m = ok(post("messages", {"conversation_id": conv["id"], "body": "Ahoj", "created_at": _ago(minutes=2)}, a), 201)[0]
+    assert abs((now - _ts(m["created_at"])).total_seconds() - 120) < 30
+    m = ok(post("messages", {"conversation_id": conv["id"], "body": "Davno", "created_at": _ago(days=40)}, a), 201)[0]
+    assert (now - _ts(m["created_at"])).total_seconds() < 7 * 86400 + 60
+    # The conversation's last_message_at never goes back.
+    conv = ok(get("conversations", a, params={"id": f"eq.{conv['id']}"}))[0]
+    assert abs((now - _ts(conv["last_message_at"])).total_seconds() - 120) < 30

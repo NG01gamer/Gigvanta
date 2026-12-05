@@ -71,10 +71,24 @@ ApplicationWindow {
         navigate("find");
     }
 
+    // Sign out, from the account menu, Settings or Profile. Changes of an
+    // online account that haven't reached Gigvanta yet (made offline) are
+    // only sent once this account signs in here again, online, so it warns
+    // first.
+    function signOut() {
+        if (App.online.active && App.online.unsyncedChanges() > 0) warnBeforeSignOut();
+        else App.auth.logout();
+    }
+    function warnBeforeSignOut() { signOutDialog.open(); }
+
     function navigate(target) {
         var parts = String(target).split(":");
         var page = parts[0];
         var arg = parts.length > 1 ? parseInt(parts[1]) : 0;
+        if (page === "signOut") {
+            signOut();
+            return;
+        }
         // Signed out, "register" opens the sign-up form (also for MW_START_PAGE).
         if (page === "register") {
             if (!App.session.loggedIn)
@@ -491,7 +505,7 @@ ApplicationWindow {
                 }
                 unreadNotifications: App.notifications ? App.notifications.unreadCount : 0
                 onNavigate: function(page) { root.navigate(page); }
-                onLogout: App.auth.logout()
+                onLogout: root.signOut()
                 // The bell has one page, so from the keyboard focus goes
                 // into it (the sidebar keeps focus on its item instead).
                 onOpenNotifications: {
@@ -607,6 +621,23 @@ ApplicationWindow {
         objectName: "noticeDialog"
         cancelText: ""
         confirmText: "OK"
+    }
+
+    MwDialog {
+        id: signOutDialog
+        objectName: "signOutDialog"
+        title: "Sign out before your changes are sent?"
+        body: (App.online.offline
+               ? "You're offline, so some of your changes haven't reached Gigvanta yet. "
+               : "Some of your changes haven't reached Gigvanta yet. ")
+              + "If you sign out now, they stay on this computer and are sent the next time you sign in "
+              + "to this account here while online. Signing in needs an internet connection."
+        cancelText: "Stay signed in"
+        confirmText: "Sign out anyway"
+        danger: true
+        onAccepted: App.auth.logout()
+        // Online, staying lets them go now.
+        onRejected: if (App.online.active && !App.online.offline) App.online.syncNow()
     }
 
     // ---------- Toast layer ----------

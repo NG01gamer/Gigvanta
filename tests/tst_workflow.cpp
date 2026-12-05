@@ -1076,6 +1076,8 @@ private slots:
                  "ALTER TABLE jobs DROP COLUMN duration_kind",
                  "ALTER TABLE jobs DROP COLUMN experience_level",
                  "ALTER TABLE profiles DROP COLUMN experience",
+                 "ALTER TABLE profiles DROP COLUMN hidden_categories",
+                 "DROP TABLE sync_base",
                  "UPDATE jobs SET category = 'Social media' WHERE category = 'Social media management'",
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('jobs', '2026-12-01T00:00:00+00:00'), ('profiles', '2026-12-01T00:00:00+00:00'), "
@@ -1104,6 +1106,9 @@ private slots:
         QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key='schema_version'")),
                  Migrations::kCurrentVersion);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM pragma_table_info('applications') WHERE name='hours'")), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM pragma_table_info('profiles') WHERE name='hidden_categories'")), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sqlite_master WHERE name='sync_base'")), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key='sync_seed_base'")), 1);
 
         const auto fieldsOf = [](const QString& title) {
             QSqlQuery q = Database::prepared(QStringLiteral(
@@ -2413,14 +2418,19 @@ private slots:
         // A second reconcile changes nothing more.
         QVERIFY(!engine.reconcileLocal(QStringLiteral("jobs"), {}));
 
-        // The employer's own job is never hidden or dropped by this.
+        // The employer's own job, which the server still returns, is never
+        // hidden by this ...
         loginAs("employer1");
         SyncEngine own(&client);
         own.setLocalUserId(app->session()->currentUserId());
         QVERIFY(!Database::exec(QStringLiteral("UPDATE jobs SET hidden = 0 WHERE id=%1").arg(messaged)).lastError().isValid());
-        QVERIFY(!own.reconcileLocal(QStringLiteral("jobs"), {}));
+        QVERIFY(!own.reconcileLocal(QStringLiteral("jobs"), { QStringLiteral("test-%1").arg(messaged) }));
         QCOMPARE(scalar(QStringLiteral("SELECT hidden FROM jobs WHERE id=%1").arg(messaged)), 0);
-        app->jobs()->deleteJob(messaged);
+        // ... and once it is gone from the server (deleted on another device),
+        // the chat about it doesn't keep it: both go, as they did there.
+        QVERIFY(own.reconcileLocal(QStringLiteral("jobs"), {}));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(messaged)), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(conv)), 0);
     }
 };
 

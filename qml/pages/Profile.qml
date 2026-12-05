@@ -276,7 +276,7 @@ Item {
                         text: "Sign out"
                         icon: "log-out"
                         muted: true
-                        onClicked: App.auth.logout()
+                        onClicked: root.navigate("signOut")
                     }
                     SecondaryButton {
                         objectName: "editProfileButton"

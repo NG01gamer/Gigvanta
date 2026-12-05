@@ -6,6 +6,11 @@
 
 #include <QDate>
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QSignalSpy>
 #include <QSqlQuery>
 #include <QStandardPaths>
@@ -14,6 +19,7 @@
 #include <QtTest>
 
 #include "core/AppContext.h"
+#include "core/Settings.h"
 #include "models/ReviewsListModel.h"
 #include "database/Database.h"
 
@@ -56,7 +62,7 @@ class TestOnline : public QObject
     AppContext* app = nullptr;
     QString employerEmail, workerEmail;
     const QString password = "correct horse battery";
-    QString jobTitle, adultJobTitle, runTag;
+    QString jobTitle, adultJobTitle, runTag, wandaEmail;
 
     bool waitUntil(const std::function<bool()>& cond, int ms = 20000)
     {
@@ -120,6 +126,41 @@ class TestOnline : public QObject
         q.bindValue(":r", rid);
         return (q.exec() && q.next()) ? q.value(0).toInt() : 0;
     }
+    int postIdByBody(const QString& body)
+    {
+        QSqlQuery q = Database::prepared("SELECT id FROM posts WHERE body = :b");
+        q.bindValue(":b", body);
+        return (q.exec() && q.next()) ? q.value(0).toInt() : 0;
+    }
+    QString myRemoteId()
+    {
+        return remoteId("users", app->session()->currentUserId());
+    }
+    // The account's "other device" (or the website): a change made straight
+    // on the server, with the service key (it skips row-level security).
+    QNetworkAccessManager net;
+    QJsonArray server(const QByteArray& method, const QString& table, const QString& query,
+                      const QJsonObject& body = {})
+    {
+        QUrl url(qEnvironmentVariable("MW_SUPABASE_URL") + "/rest/v1/" + table);
+        url.setQuery(query);
+        QNetworkRequest req(url);
+        const QByteArray key = qgetenv("MW_SUPABASE_SERVICE_KEY");
+        req.setRawHeader("apikey", key);
+        req.setRawHeader("Authorization", "Bearer " + key);
+        req.setRawHeader("Content-Type", "application/json");
+        req.setRawHeader("Prefer", "return=representation");
+        QNetworkReply* reply = net.sendCustomRequest(req, method, body.isEmpty() ? QByteArray()
+                                                                     : QJsonDocument(body).toJson());
+        QSignalSpy done(reply, &QNetworkReply::finished);
+        if (!reply->isFinished()) done.wait(20000);
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray data = reply->readAll();
+        reply->deleteLater();
+        if (status >= 300) qWarning("server %s %s: %d %s", method.constData(), qPrintable(table), status, data.constData());
+        return QJsonDocument::fromJson(data).array();
+    }
+    bool haveServiceKey() { return !qEnvironmentVariableIsEmpty("MW_SUPABASE_SERVICE_KEY"); }
 
 private slots:
     void initTestCase()
@@ -560,6 +601,391 @@ private slots:
         for (int i = 0; i < app->notificationsModel()->rowCount(); ++i)
             told = told || app->notificationsModel()->get(i).value("kind").toString() == QLatin1String("job_removed");
         QVERIFY(told);
+    }
+
+    // Two devices of one account edit different fields of the same job (or
+    // profile). This copy used to send every field it had, so the other
+    // device's edits were silently put back on the server and then there.
+    void editsOnTwoDevicesMergeFieldByField()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the account's other device");
+        signIn(employerEmail);
+        const QString title = "Dishwashing helper " + runTag;
+        const int id = app->jobs()->createJob({ { "title", title }, { "description", "Washing up after lunch" },
+                                                { "category", "Retail assistance" }, { "location", "Praha 2" },
+                                                { "paymentType", "hourly" }, { "payment", 250 },
+                                                { "duration", "Saturday 18-22" } });
+        QVERIFY(id > 0);
+        QVERIFY(sync());
+        const QString rid = remoteId("jobs", id);
+        QVERIFY(!rid.isEmpty());
+
+        // This device, offline for now, changes only the title ...
+        app->jobs()->updateJob(id, { { "title", title + " (B)" } });
+        // ... while the other device changes the description and the pay.
+        QCOMPARE(server("PATCH", "jobs", "id=eq." + rid,
+                        { { "description", "Washing up after lunch. Bring an apron (A)." }, { "payment", 300 } }).size(), 1);
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 0);
+
+        const QJsonObject row = server("GET", "jobs", "id=eq." + rid).first().toObject();
+        QCOMPARE(row.value("title").toString(), title + " (B)");
+        QCOMPARE(row.value("description").toString(), QStringLiteral("Washing up after lunch. Bring an apron (A)."));
+        QCOMPARE(row.value("payment").toDouble(), 300.0);
+        const QVariantMap job = app->jobs()->jobById(id);
+        QCOMPARE(job.value("title").toString(), title + " (B)");
+        QCOMPARE(job.value("description").toString(), QStringLiteral("Washing up after lunch. Bring an apron (A)."));
+        QCOMPARE(job.value("payment").toDouble(), 300.0);
+
+        // The same for the profile: bio here, skills on the other device.
+        QVERIFY(app->auth()->updateProfile({ { "bio", "Family café since 1998" } }));
+        const QString me = myRemoteId();
+        QCOMPARE(server("PATCH", "profiles", "id=eq." + me, { { "skills", "baking, coffee (A)" } }).size(), 1);
+        QVERIFY(sync());
+        const QJsonObject profile = server("GET", "profiles", "id=eq." + me).first().toObject();
+        QCOMPARE(profile.value("bio").toString(), QStringLiteral("Family café since 1998"));
+        QCOMPARE(profile.value("skills").toString(), QStringLiteral("baking, coffee (A)"));
+        QCOMPARE(app->auth()->profile().value("skills").toString(), QStringLiteral("baking, coffee (A)"));
+    }
+
+    // A job deleted on the employer's other device (or the website) stayed
+    // here for good, and editing or deleting it showed contradictory errors.
+    void jobDeletedOnAnotherDeviceLeavesThisOne()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the account's other device");
+        signIn(employerEmail);
+        QList<int> ids;
+        for (const char* name : { "untouched", "edited", "deleted" }) {
+            ids << app->jobs()->createJob({ { "title", QStringLiteral("Flyers (%1) %2").arg(name, runTag) },
+                                            { "description", "Hand out flyers" }, { "category", "Retail assistance" },
+                                            { "location", "Praha 2" }, { "paymentType", "fixed" }, { "payment", 400 },
+                                            { "duration", "Sunday morning" } });
+            QVERIFY(ids.last() > 0);
+        }
+        QVERIFY(sync());
+        for (int id : ids) {
+            const QString rid = remoteId("jobs", id);
+            QVERIFY(!rid.isEmpty());
+            server("DELETE", "jobs", "id=eq." + rid);
+            QVERIFY(server("GET", "jobs", "id=eq." + rid).isEmpty());
+        }
+        // Meanwhile this device edits one and deletes another.
+        app->jobs()->updateJob(ids.at(1), { { "description", "Hand out flyers, 200 of them" } });
+        app->jobs()->deleteJob(ids.at(2));
+
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        QVERIFY(sync());
+        for (const char* name : { "untouched", "edited", "deleted" })
+            QCOMPARE(jobIdByTitle(QStringLiteral("Flyers (%1) %2").arg(name, runTag)), 0);
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(rejected.first().first().toString(),
+                 QStringLiteral("\"Flyers (edited) %1\" was deleted on another device, so your changes to it weren't saved.")
+                     .arg(runTag));
+    }
+
+    // An employer's decision that the server refused (the worker withdrew
+    // first) said "Your application couldn't be sent", the worker's message,
+    // and showed over the Sign in form when it came with the first sync.
+    void refusedDecisionSaysWhatHappened()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the worker's device");
+        signIn(employerEmail);
+        const QString title = "Leaflet drop " + runTag;
+        QVERIFY(app->jobs()->createJob({ { "title", title }, { "description", "Leaflets" },
+                                         { "category", "Retail assistance" }, { "location", "Praha 2" },
+                                         { "paymentType", "fixed" }, { "payment", 300 }, { "duration", "1 day" } }) > 0);
+        QVERIFY(sync());
+        app->online()->signOut();
+        wandaEmail = "wanda." + runTag + "@example.com";
+        app->online()->createAccount("Wanda Worker", wandaEmail, password, "worker", QDate::currentDate().year() - 18);
+        QVERIFY(waitForAccount());
+        QVERIFY(app->applications()->apply(jobIdByTitle(title), "I can do it"));
+        QVERIFY(sync());
+
+        signIn(employerEmail);
+        const int jobId = jobIdByTitle(title);
+        int appId = 0;
+        app->receivedApps()->refresh();
+        for (int i = 0; i < app->receivedApps()->rowCount(); ++i)
+            if (app->receivedApps()->get(i).value("jobId").toInt() == jobId)
+                appId = app->receivedApps()->get(i).value("id").toInt();
+        QVERIFY(appId > 0);
+        const QString rid = remoteId("applications", appId);
+        auto status = [appId] {
+            QSqlQuery q = Database::prepared("SELECT status FROM applications WHERE id = :id");
+            q.bindValue(":id", appId);
+            return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+        };
+        const QString expected =
+            QStringLiteral("Wanda Worker withdrew their application before your decision reached Gigvanta, "
+                           "so it wasn't saved.");
+
+        // The worker withdraws while this device is offline; it accepts.
+        server("PATCH", "applications", "id=eq." + rid, { { "status", "withdrawn" } });
+        app->applications()->acceptApplication(appId);
+        QCOMPARE(status(), QStringLiteral("accepted"));
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(rejected.first().first().toString(), expected);
+        QCOMPARE(status(), QStringLiteral("withdrawn"));
+
+        // Again with Decline, and the app restarted before it could sync:
+        // the message waits until the account is open.
+        server("PATCH", "applications", "id=eq." + rid, { { "status", "pending" } });
+        QVERIFY(sync());
+        QCOMPARE(status(), QStringLiteral("pending"));
+        server("PATCH", "applications", "id=eq." + rid, { { "status", "withdrawn" } });
+        app->applications()->rejectApplication(appId);
+        QCOMPARE(status(), QStringLiteral("rejected"));
+        app->online()->signOut();
+        QStringList shown;
+        QList<bool> signInShowing;
+        const auto c = connect(app->online(), &OnlineService::rejected, this, [&](const QString& reason) {
+            shown << reason;
+            signInShowing << app->online()->working();
+        });
+        app->online()->signIn(employerEmail, password);
+        QVERIFY(waitForAccount());
+        QTRY_COMPARE(shown.size(), 1);
+        disconnect(c);
+        QCOMPARE(shown.first(), expected);
+        QCOMPARE(signInShowing.first(), false);
+        QCOMPARE(status(), QStringLiteral("withdrawn"));
+    }
+
+    // Messages, posts and comments written offline got the upload time, so
+    // they moved after things said later.
+    void offlineItemsKeepTheTimeTheyWereWritten()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        QVERIFY(!wandaEmail.isEmpty());
+        signIn(wandaEmail);
+        const qint64 written = QDateTime::currentSecsSinceEpoch() - 180;
+        auto backdate = [](const char* table, int id, qint64 at) {
+            QSqlQuery q = Database::prepared(QStringLiteral("UPDATE %1 SET created_at = :t WHERE id = :id").arg(table));
+            q.bindValue(":t", at);
+            q.bindValue(":id", id);
+            QVERIFY(q.exec());
+        };
+        const int post = app->posts()->createPost("Written on the bus " + runTag);
+        QVERIFY(post > 0);
+        backdate("posts", post, written);
+        const int comment = app->posts()->addComment(post, "And a comment on it");
+        QVERIFY(comment > 0);
+        backdate("post_comments", comment, written + 10);
+        app->myApplications()->refresh();
+        QVERIFY(app->myApplications()->rowCount() > 0);
+        const int jobId = app->myApplications()->get(0).value("jobId").toInt();
+        QSqlQuery e("SELECT employer_id FROM jobs WHERE id = " + QString::number(jobId), Database::db());
+        QVERIFY(e.next());
+        const int conv = app->messaging()->openConversation(e.value(0).toInt(), jobId);
+        QVERIFY(conv > 0);
+        QVERIFY(app->messaging()->sendMessage(conv, "Sent from the bus"));
+        QSqlQuery m("SELECT MAX(id) FROM messages", Database::db());
+        QVERIFY(m.next());
+        const int message = m.value(0).toInt();
+        backdate("messages", message, written + 20);
+
+        QVERIFY(sync());
+        QVERIFY(sync());
+        const QList<std::tuple<const char*, int, qint64>> items = {
+            { "posts", post, written }, { "post_comments", comment, written + 10 }, { "messages", message, written + 20 } };
+        for (const auto& [table, id, at] : items) {
+            const QString rid = remoteId(table, id);
+            QVERIFY2(!rid.isEmpty(), table);
+            const QJsonObject row = server("GET", table, "id=eq." + rid).first().toObject();
+            QVERIFY2(qAbs(SyncEngine::parseTime(row.value("created_at").toString()) - at) <= 1,
+                     qPrintable(QStringLiteral("%1 on the server: %2").arg(table, row.value("created_at").toString())));
+            QSqlQuery l(QStringLiteral("SELECT created_at FROM %1 WHERE id = %2").arg(table).arg(id), Database::db());
+            QVERIFY(l.next());
+            QVERIFY2(qAbs(l.value(0).toLongLong() - at) <= 1, table);
+        }
+    }
+
+    // The hidden categories are the worker's own choice, kept with their
+    // account: they used to stay on the computer they were chosen on.
+    void hiddenCategoriesFollowTheAccount()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the account's other device");
+        QVERIFY(!wandaEmail.isEmpty());
+        signIn(wandaEmail);
+        const QString me = myRemoteId();
+        app->settings()->setProhibitedCategories({ "Pet sitting" });
+        QVERIFY(sync());
+        QJsonObject details = server("GET", "private_details", "user_id=eq." + me).first().toObject();
+        QCOMPARE(details.value("hidden_categories").toArray(), QJsonArray({ "Pet sitting" }));
+
+        // Changed on the other device ...
+        server("PATCH", "private_details", "user_id=eq." + me,
+               { { "hidden_categories", QJsonArray({ "Gardening", "Pet sitting" }) } });
+        QVERIFY(sync());
+        QCOMPARE(app->settings()->prohibitedCategories(), QStringList({ "Gardening", "Pet sitting" }));
+
+        // ... and a computer that has never seen the account gets the list too.
+        app->online()->signOut();
+        QSettings().remove("safety/prohibited/" + QString::fromLatin1(wandaEmail.toLower().toUtf8().toHex()));
+        QFile::remove(QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+                          .filePath("online-" + me + ".db"));
+        signIn(wandaEmail);
+        QCOMPARE(app->settings()->prohibitedCategories(), QStringList({ "Gardening", "Pet sitting" }));
+    }
+
+    // A computer upgraded to account-wide hidden lists that started offline
+    // took its own list into the account before it had heard from the
+    // server. That made the profile look edited here, and with no record yet
+    // of the server's values the first sync sent the whole profile, undoing
+    // the other device's bio and replacing the account's list.
+    void upgradedCopyStartedOfflineKeepsOtherDeviceEdits()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the account's other device");
+        QVERIFY(!wandaEmail.isEmpty());
+        app->online()->signOut();
+        Relay relay;
+        relay.target = QUrl(qEnvironmentVariable("MW_SUPABASE_URL"));
+        QVERIFY(relay.listen(QHostAddress::LocalHost));
+        const quint16 port = relay.serverPort();
+        const QByteArray realUrl = qgetenv("MW_SUPABASE_URL");
+        qputenv("MW_SUPABASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(port).toUtf8());
+        auto make = [this] {
+            return new OnlineService(app->session(), [this](const QString& file, bool online) {
+                app->switchDatabase(file, online);
+            });
+        };
+        std::unique_ptr<OnlineService> first(make());
+        first->signIn(wandaEmail, password);
+        QVERIFY(waitUntil([&] { return !first->working() && first->active(); }));
+        const QString me = myRemoteId();
+        const int meLocal = app->session()->currentUserId();
+        first.reset();
+        app->session()->clear();
+        // This computer's own list, from before lists went with the account.
+        QSettings().setValue("safety/prohibited/" + QString::fromLatin1(wandaEmail.toLower().toUtf8().toHex()),
+                             QStringList({ "Gardening", "Pet sitting" }));
+
+        // The copy as the upgrade left it ...
+        Database::exec("UPDATE sync_guard SET active = 1");
+        Database::exec(QStringLiteral("UPDATE profiles SET hidden_categories = NULL, dirty = 0 WHERE user_id = %1").arg(meLocal));
+        Database::exec(QStringLiteral("UPDATE users SET dirty = 0 WHERE id = %1").arg(meLocal));
+        Database::exec("DELETE FROM sync_base");
+        Database::exec("INSERT OR REPLACE INTO meta(key, value) VALUES('sync_seed_base', '1')");
+        Database::exec("DELETE FROM meta WHERE key = 'hidden_categories_merged'");
+        Database::exec("UPDATE sync_guard SET active = 0");
+        // ... while the other device changed the bio and the hidden list.
+        server("PATCH", "profiles", "id=eq." + me, { { "bio", "Bio from the other device" } });
+        server("PATCH", "private_details", "user_id=eq." + me,
+               { { "hidden_categories", QJsonArray({ "Tutoring" }) } });
+
+        // Next start: the network is down, then comes back.
+        relay.stop();
+        std::unique_ptr<OnlineService> offline(make());
+        qputenv("MW_SUPABASE_URL", realUrl);
+        offline->resumeOnStartup();
+        QVERIFY(waitUntil([&] { return !offline->working(); }));
+        QVERIFY(offline->active());
+        QVERIFY(app->session()->loggedIn());
+        QVERIFY(relay.listen(QHostAddress::LocalHost, port));
+        QSignalSpy synced(offline->engine(), &SyncEngine::synced);
+        offline->syncNow();
+        QVERIFY(synced.wait(20000));
+
+        QCOMPARE(server("GET", "profiles", "id=eq." + me).first().toObject().value("bio").toString(),
+                 QStringLiteral("Bio from the other device"));
+        QCOMPARE(server("GET", "private_details", "user_id=eq." + me).first().toObject().value("hidden_categories").toArray(),
+                 QJsonArray({ "Tutoring" }));
+        offline->signOut();
+        relay.stop();
+
+        // Online again in the app: the categories hidden on this computer
+        // stay hidden, added to the account's rather than replaced by it
+        // (the safer way round for a young worker).
+        signIn(wandaEmail);
+        QTRY_COMPARE(app->settings()->prohibitedCategories(),
+                     QStringList({ "Tutoring", "Gardening", "Pet sitting" }));
+        QVERIFY(sync());
+        QCOMPARE(server("GET", "private_details", "user_id=eq." + me).first().toObject().value("hidden_categories").toArray(),
+                 QJsonArray({ "Tutoring", "Gardening", "Pet sitting" }));
+        QCOMPARE(server("GET", "profiles", "id=eq." + me).first().toObject().value("bio").toString(),
+                 QStringLiteral("Bio from the other device"));
+
+        // From then on the account's list is the one: a category shown again
+        // on the other device is shown here too.
+        server("PATCH", "private_details", "user_id=eq." + me,
+               { { "hidden_categories", QJsonArray({ "Tutoring" }) } });
+        QVERIFY(sync());
+        QCOMPARE(app->settings()->prohibitedCategories(), QStringList({ "Tutoring" }));
+    }
+
+    // After unblocking someone their posts never came back: the pull only
+    // asks for rows changed since last time, and theirs hadn't changed.
+    void unblockingBringsTheirPostsBack()
+    {
+        const QString authorEmail = "author." + runTag + "@example.com";
+        const QString blockerEmail = "blocker." + runTag + "@example.com";
+        const QString p1 = "Author's first post " + runTag, p2 = "Author's later post " + runTag;
+        const QString b0 = "Blocker's first post " + runTag, b1 = "Blocker's later post " + runTag;
+
+        app->online()->signOut();
+        app->online()->createAccount("Author Test", authorEmail, password, "worker", QDate::currentDate().year() - 18);
+        QVERIFY(waitForAccount());
+        QVERIFY(app->posts()->createPost(p1) > 0);
+        QVERIFY(sync());
+        const QString authorRid = myRemoteId();
+
+        app->online()->signOut();
+        app->online()->createAccount("Blocker Test", blockerEmail, password, "worker", QDate::currentDate().year() - 18);
+        QVERIFY(waitForAccount());
+        QVERIFY(postIdByBody(p1) > 0);
+        QVERIFY(app->posts()->createPost(b0) > 0);
+        QVERIFY(sync());
+
+        signIn(authorEmail);
+        QVERIFY(postIdByBody(b0) > 0);
+
+        signIn(blockerEmail);
+        QVERIFY(app->safety()->block(userIdByRemote(authorRid)));
+        QVERIFY(sync());
+        QCOMPARE(postIdByBody(p1), 0);
+
+        // Both copies move on past the hidden posts (the pull re-reads the
+        // last few seconds).
+        signIn(authorEmail);
+        QCOMPARE(postIdByBody(b0), 0);
+        QTest::qWait(6000);
+        QVERIFY(app->posts()->createPost(p2) > 0);
+        QVERIFY(sync());
+
+        signIn(blockerEmail);
+        QVERIFY(app->posts()->createPost(b1) > 0);
+        QVERIFY(sync());
+        QCOMPARE(postIdByBody(p2), 0);
+
+        // Unblocking brings the author's posts back here ...
+        QVERIFY(app->safety()->unblock(userIdByRemote(authorRid)));
+        QVERIFY(sync());
+        QVERIFY(postIdByBody(p1) > 0);
+        QVERIFY(postIdByBody(p2) > 0);
+
+        // ... and the blocker's on the author's copy, which can't see blocks.
+        signIn(authorEmail);
+        QVERIFY(postIdByBody(b0) > 0);
+        QVERIFY(postIdByBody(b1) > 0);
+    }
+
+    // Signing out drops nothing, but changes that haven't reached the server
+    // only go once this account signs in here again, online: the app counts
+    // them so Sign out can warn first.
+    void unsyncedChangesAreCounted()
+    {
+        signIn(workerEmail);
+        QVERIFY(sync());
+        QCOMPARE(app->online()->unsyncedChanges(), 0);
+        QVERIFY(app->posts()->createPost("Not sent yet " + runTag) > 0);
+        QVERIFY(app->online()->unsyncedChanges() > 0);
+        QVERIFY(sync());
+        QCOMPARE(app->online()->unsyncedChanges(), 0);
     }
 
     // Started while the server was unreachable, the app opened the cached copy

@@ -112,13 +112,34 @@ Client endpoints (base = project URL, header `apikey: <anon key>`):
   applications → conversations → messages → reviews → saved/blocked/reports →
   posts → comments → likes), translating local integer foreign keys to
   `remote_id`s. A row the server rejects (RLS, constraint) is rolled back
-  locally and the user is told why.
+  locally and the user is told why. Posts, comments and messages send the
+  time they were written (`created_at`; the server keeps it within a week
+  back, a comment no earlier than its post).
+* **Field-level merge** (schema v8): `sync_base` keeps, per synced row and for
+  the signed-in profile, the server's editable fields as last seen. An edit
+  sends only the fields that differ from them, and a pull into a row with
+  unsent edits takes the server's value for every field not changed here.
+  Two devices editing different fields of one job or profile both keep their
+  change; the same field edited on both ends with the later push.
 * **Read path**: for each table in the same order, `GET ?updated_at=gt.<cursor>
   &order=updated_at.asc&limit=500`, upsert locally by `remote_id` (server wins
-  for non-dirty rows), advance the cursor.
+  for non-dirty rows, and for the fields not edited here of dirty ones),
+  advance the cursor.
 * **Reconcile**: after pulling, rows of `jobs`, `posts` and `post_comments` the
-  server no longer returns (hidden, blocked) are removed locally, except rows
-  the account owns or still references (e.g. jobs it applied to).
+  server no longer returns (hidden, blocked, deleted on another device) are
+  removed locally, except rows the account still references (e.g. jobs it
+  applied to) or owns (posts, comments: the owner always sees them).
+* **Refused or gone**: an edit of a row deleted elsewhere removes it here,
+  saying so; an edit the server refuses takes the server's row at once, with a
+  message for that edit (not the one for a new row).
+* **Unblocking**: lifting a block stamps `private_details.blocks_changed_at`
+  for both people; a device that sees the stamp change pulls everything again,
+  since nothing in what the block hid has changed.
+* **Hidden categories** of a worker live in `private_details.hidden_categories`
+  (mirrored in `profiles.hidden_categories` locally), so every device of the
+  account has the same list.
+* **Sign out** with changes not yet sent warns first: they stay in the local
+  copy and go the next time the account signs in on that computer, online.
 * Runs on sign-in, every 20 s while the app is open, and right after a local write.
 
 ## 4. Sharing
