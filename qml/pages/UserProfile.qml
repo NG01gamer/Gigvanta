@@ -8,6 +8,7 @@ import MicroWork
 // text tab strip.
 Item {
     id: root
+    objectName: "userProfilePage"
 
     property int userId: 0
     property var profile: ({})
@@ -452,6 +453,9 @@ Item {
                     likedByMe: model.likedByMe
                     commentCount: model.commentCount
                     mine: model.mine
+                    // A commenter's name opens their profile (yours: your own
+                    // Profile page), as in the Community feed.
+                    onAuthorClicked: function(userId) { root.navigate("user:" + userId) }
                     onReportRequested: function(kind, targetId, label) { reportDialog.openFor(kind, targetId, label) }
                     onDeleteCommentRequested: function(commentId) {
                         root.pendingCommentId = commentId;

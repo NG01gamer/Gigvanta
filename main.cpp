@@ -796,6 +796,34 @@ void runSmokeTest(QObject* root)
         if (!checked) smokeFail("Community: the mixed-direction post isn't shown");
     });
 
+    // Regression: on a public profile's Posts tab, a commenter's name looked
+    // like a link (underline, hand cursor) but clicking it did nothing.
+    auto profileOwner = std::make_shared<int>(0);
+    auto commenter = std::make_shared<int>(0);
+    steps->push_back([root, profileOwner] {
+        const int me = mw::AppContext::instance()->session()->currentUserId();
+        *profileOwner = smokeScalar(QStringLiteral(
+            "SELECT author_id FROM posts WHERE author_id <> %1 ORDER BY id LIMIT 1").arg(me));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("user:%1").arg(*profileOwner)));
+    });
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "userProfilePage");
+        if (!page) { smokeFail("Public profile: page not found"); return; }
+        page->setProperty("tab", 3);
+    });
+    steps->push_back([root, profileOwner, commenter] {
+        const auto cards = smokeItems(root, "postCard");
+        if (cards.isEmpty()) { smokeFail("Public profile: no posts on the Posts tab"); return; }
+        const int me = mw::AppContext::instance()->session()->currentUserId();
+        *commenter = smokeScalar(QStringLiteral("SELECT id FROM users WHERE id NOT IN (%1, %2) ORDER BY id LIMIT 1")
+                                     .arg(*profileOwner).arg(me));
+        QMetaObject::invokeMethod(cards.constFirst(), "authorClicked", Q_ARG(int, *commenter));
+    });
+    steps->push_back([root, commenter] {
+        if (root->property("currentTarget").toString() != QStringLiteral("user:%1").arg(*commenter))
+            smokeFail("Public profile: a commenter's name on the Posts tab doesn't open their profile");
+    });
+
     // Regression: Edit profile at the smallest window size hid Save and
     // Cancel below the fold with no scroll bar; Return in a one-line field
     // didn't save; closing the dialog dropped keyboard focus, so the next
