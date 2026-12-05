@@ -2207,6 +2207,39 @@ private slots:
         jobs->setSortOrder(QStringLiteral("newest"));
     }
 
+    // Search ignores Czech accents the way it ignores case: "cafe" finds
+    // "Café", "letna" finds "Letná". Job search also looks at who posted it.
+    void searchIgnoresAccents()
+    {
+        loginAs("worker1");
+        JobsListModel* jobs = app->allJobs();
+        jobs->setSearchTerm(QStringLiteral("cafe barista"));
+        const QStringList cafe = visibleTitles(jobs);
+        QVERIFY(!cafe.isEmpty());
+        QVERIFY(cafe.first().startsWith(QString::fromUtf8("Café barista")));
+        jobs->setSearchTerm(QStringLiteral("LETNA"));
+        QVERIFY(visibleTitles(jobs).contains(QString::fromUtf8("Dog walking in Letná park")));
+        // Accents typed where the text has none still match too.
+        jobs->setSearchTerm(QString::fromUtf8("Dóg wálking"));
+        QVERIFY(visibleTitles(jobs).contains(QString::fromUtf8("Dog walking in Letná park")));
+        // Employer name.
+        jobs->setSearchTerm(QStringLiteral("cafe novak"));
+        const QStringList byEmployer = visibleTitles(jobs);
+        QVERIFY(byEmployer.size() > 1);
+        for (int i = 0; i < jobs->rowCount(); ++i)
+            QCOMPARE(jobs->get(i).value(QStringLiteral("employerName")).toString(), QString::fromUtf8("Café Novák"));
+        jobs->setSearchTerm(QString());
+
+        ConversationsListModel* convs = app->conversations();
+        convs->refresh();
+        convs->setSearchTerm(QStringLiteral("letna"));
+        QVERIFY(convs->rowCount() > 0);
+        convs->setSearchTerm(QStringLiteral("cafe novak"));
+        QVERIFY(convs->rowCount() > 0);
+        QCOMPARE(convs->get(0).value(QStringLiteral("otherUserName")).toString(), QString::fromUtf8("Café Novák"));
+        convs->setSearchTerm(QString());
+    }
+
     void switchingAccountLeavesTheOpenConversationUnread()
     {
         const int worker1 = userId("worker1@demo.cz");

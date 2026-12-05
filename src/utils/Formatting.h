@@ -21,6 +21,11 @@ QString absoluteTime(qint64 unixSecs);
 // "Eva Novak" → "EN"; "Prague Language School" → "PS"; "x" → "X".
 QString initials(const QString& fullName);
 
+// `text` folded for searching: case folded and accents removed, so "Café",
+// "CAFE" and "cafe" (or "Letná" and "letna") compare equal. Compare folded
+// text with folded text.
+QString foldForSearch(const QString& text);
+
 // The Gigvanta avatar palette: muted earth and olive tones that sit beside
 // ink and lime. Every colour the app hands out for a new avatar comes from it.
 const QStringList& avatarPalette();

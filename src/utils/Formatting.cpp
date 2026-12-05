@@ -62,6 +62,21 @@ QString initials(const QString& fullName)
     return out;
 }
 
+QString foldForSearch(const QString& text)
+{
+    // Decompose ("á" → "a" + combining acute), drop the combining marks, then
+    // fold case.
+    const QString decomposed = text.normalized(QString::NormalizationForm_KD);
+    QString out;
+    out.reserve(decomposed.size());
+    for (qsizetype i = 0; i < decomposed.size(); ++i) {
+        const QChar c = decomposed.at(i);
+        if (c.category() == QChar::Mark_NonSpacing) continue;
+        out.append(c);
+    }
+    return out.toCaseFolded();
+}
+
 const QStringList& avatarPalette()
 {
     // Olive, moss, sage, teal stone, slate, sand, ochre, clay, umber. Avatar.qml
