@@ -28,6 +28,9 @@ constexpr int kManifestTimeoutMs = 6000;
 constexpr int kDownloadStallTimeoutMs = 30000;
 constexpr int kExtractTimeoutMs = 120000;
 constexpr qint64 kMaxDownloadBytes = 500ll * 1024 * 1024;
+// How long a message (an update is out, or one failed) shows on the splash
+// before the app starts and its window covers it.
+constexpr int kMessageMs = 4000;
 
 QString g_appDir;   // see Updater::setAppDir
 
@@ -50,6 +53,9 @@ Updater::Updater(Options options, QObject* parent)
     , m_net(new QNetworkAccessManager(this))
 {
     m_net->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
+    m_startTimer.setSingleShot(true);
+    m_startTimer.setInterval(kMessageMs);
+    connect(&m_startTimer, &QTimer::timeout, this, &Updater::startApp);
 }
 
 QString Updater::currentVersion() const
@@ -517,6 +523,16 @@ void Updater::skip()
     launchApp();
 }
 
+void Updater::openNow()
+{
+    if (m_startTimer.isActive()) {
+        m_startTimer.stop();
+        startApp();
+        return;
+    }
+    skip();   // does nothing once the app is starting, installing or done
+}
+
 void Updater::launchApp(const QString& reason)
 {
     if (m_done) return;
@@ -526,6 +542,20 @@ void Updater::launchApp(const QString& reason)
         QTimer::singleShot(0, this, [this] { emit finished(0); });
         return;
     }
+    if (reason.isEmpty()) {
+        startApp();
+        return;
+    }
+    // This message is the only place the person hears that an update is out
+    // or failed: show it on its own first, as the app's window would cover
+    // the splash at once. Links that arrive meanwhile go along.
+    m_startTimer.start();
+    emit changed();   // startPending
+}
+
+void Updater::startApp()
+{
+    emit changed();   // startPending is over
     if (!QProcess::startDetached(appExecutable(), m_options.links)) {
         setState(tr("Gigvanta couldn't be started"),
                  tr("Reinstall Gigvanta from the download page."), -1, false);
@@ -533,6 +563,5 @@ void Updater::launchApp(const QString& reason)
         return;
     }
     m_launched = true;
-    // Give a message time to be read; otherwise close quickly.
-    QTimer::singleShot(reason.isEmpty() ? 400 : 3000, this, [this] { emit finished(0); });
+    QTimer::singleShot(400, this, [this] { emit finished(0); });
 }

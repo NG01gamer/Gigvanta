@@ -16,6 +16,11 @@ Window {
     flags: Qt.FramelessWindowHint | Qt.Window
     title: "Gigvanta"
 
+    // Closing the splash (Alt+F4, the taskbar's Close window) must not leave
+    // the person with nothing: Gigvanta opens now instead of after the message
+    // or the download.
+    onClosing: updater.openNow()
+
     // Theme tokens (dark).
     readonly property color cBackground: "#111310"
     readonly property color cSurface: "#292D27"
@@ -86,10 +91,11 @@ Window {
             Row {
                 width: parent.width
                 spacing: 10
-                // Busy ring while there is no figure to show.
+                // Busy ring while there is no figure to show (not while a
+                // message waits to be read: nothing is happening then).
                 Canvas {
                     id: ring
-                    visible: updater.progress < 0
+                    visible: updater.progress < 0 && !updater.startPending
                     width: 16
                     height: 16
                     anchors.verticalCenter: parent.verticalCenter
@@ -118,6 +124,8 @@ Window {
                     }
                 }
                 Text {
+                    id: statusText
+                    objectName: "statusText"
                     width: parent.width - (ring.visible ? ring.width + parent.spacing : 0)
                     text: updater.status
                     color: win.cText
@@ -125,6 +133,21 @@ Window {
                     font.pixelSize: 14
                     elide: Text.ElideRight
                     anchors.verticalCenter: parent.verticalCenter
+                    // What a screen reader reads for the splash: the status
+                    // and the message under it.
+                    readonly property string spoken: updater.detail ? updater.status + " " + updater.detail
+                                                                    : updater.status
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: spoken
+                    // Announced as it changes where Qt can (6.8 and later),
+                    // but not each download progress tick ("0.1 of 480.0 MB",
+                    // "0.2 of ..."): that would bury everything else.
+                    readonly property string announcement: updater.progress >= 0 ? updater.status : spoken
+                    signal announced(string text)
+                    onAnnouncementChanged: {
+                        announced(announcement);
+                        if (typeof Accessible.announce === "function") Accessible.announce(announcement);
+                    }
                 }
             }
 
@@ -152,32 +175,85 @@ Window {
 
             Item {
                 width: parent.width
-                height: 20
+                height: Math.max(20, detailText.height)
+                // Wraps: an update or failure message must be read in full.
                 Text {
+                    id: detailText
+                    objectName: "detailText"
                     anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.top: parent.top
+                    anchors.topMargin: lineCount > 1 ? 0 : (20 - height) / 2
                     text: updater.detail || ("Version " + updater.currentVersion)
                     color: win.cFaint
                     font.family: win.body
                     font.pixelSize: 12
+                    lineHeight: 1.15
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 4
                     elide: Text.ElideRight
-                    width: parent.width - (skipLink.visible ? skipLink.width + 12 : 0)
+                    width: parent.width - (skipButton.visible ? skipButton.width + 12 : 0)
                 }
-                Text {
-                    id: skipLink
+                // A real button: Tab reaches it, Return, Enter or Space press
+                // it, and Escape anywhere on the splash skips too.
+                Item {
+                    id: skipButton
+                    objectName: "skipButton"
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.top: parent.top
+                    width: skipLabel.implicitWidth
+                    height: 20
                     visible: updater.canSkip
-                    text: "Skip for now"
-                    color: win.cAccent
-                    font.family: win.body
-                    font.pixelSize: 12
-                    font.weight: Font.Medium
-                    font.underline: skipHover.hovered
+                    activeFocusOnTab: true
+                    onVisibleChanged: if (visible) forceActiveFocus()
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Skip update"
+                    Accessible.description: "Open Gigvanta now and update next time"
+                    Accessible.onPressAction: updater.skip()
+                    Keys.onReturnPressed: updater.skip()
+                    Keys.onEnterPressed: updater.skip()
+                    Keys.onSpacePressed: updater.skip()
+                    Text {
+                        id: skipLabel
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Skip for now"
+                        color: win.cAccent
+                        font.family: win.body
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        font.underline: skipHover.hovered || skipButton.activeFocus
+                    }
+                    // Focus ring (the app's: 2px, offset outside the label).
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: -4
+                        radius: 4
+                        color: "transparent"
+                        border.width: 2
+                        border.color: win.cAccent
+                        visible: skipButton.activeFocus
+                    }
                     HoverHandler { id: skipHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: updater.skip() }
                 }
             }
+        }
+
+        Shortcut {
+            sequence: "Esc"
+            enabled: updater.canSkip || updater.startPending
+            onActivated: updater.openNow()
+        }
+        // A message (an update is out, or one failed) shows for a few
+        // seconds before the app starts: Return, Enter, Space or a click
+        // starts it at once.
+        Shortcut {
+            sequences: ["Return", "Enter", "Space"]
+            enabled: updater.startPending
+            onActivated: updater.openNow()
+        }
+        TapHandler {
+            enabled: updater.startPending
+            onTapped: updater.openNow()
         }
 
         // Frameless window: let people drag it.

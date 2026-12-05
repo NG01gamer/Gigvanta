@@ -2,24 +2,120 @@
 // The swap is exercised with fake .app folders, so it runs on Linux and macOS.
 // Also: links in both schemes, update.json as make_update_manifest.py writes
 // it for the Gigvanta asset names, and the rename of a bundle that MicroWork
-// 1.0.0's launcher updated in place.
+// 1.0.0's launcher updated in place. And the splash (launcher/Launcher.qml)
+// with a real Updater against a local manifest server: its messages, its
+// Skip button and when the app starts.
 
+#include <QAccessible>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QGuiApplication>
 #include <cstring>
+#include <memory>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QFile>
+#include <QFontDatabase>
 #include <QProcess>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QScopeGuard>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest>
 
 #include "Updater.h"
 
+// Serves the update manifest at /update.json; at /slow, a download that
+// starts and then never finishes (so the splash stays on "Downloading"); and
+// at /drip, the whole download in five pieces 150 ms apart (its checksum
+// doesn't match the manifest's, so the update then fails verification).
+class ManifestServer : public QTcpServer
+{
+public:
+    QByteArray manifest;
+    explicit ManifestServer(QObject* parent = nullptr) : QTcpServer(parent)
+    {
+        listen(QHostAddress::LocalHost);
+        connect(this, &QTcpServer::newConnection, this, [this] {
+            while (QTcpSocket* socket = nextPendingConnection()) {
+                connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
+                    const QByteArray request = socket->readAll();
+                    if (request.startsWith("GET /slow")) {
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n");
+                        socket->write(QByteArray(1000, 'x'));
+                        return;
+                    }
+                    if (request.startsWith("GET /drip")) {
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n");
+                        auto* timer = new QTimer(socket);
+                        connect(timer, &QTimer::timeout, socket, [socket, timer, sent = 0]() mutable {
+                            socket->write(QByteArray(200000, 'x'));
+                            if (++sent == 5) timer->stop();
+                        });
+                        timer->start(150);
+                        return;
+                    }
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                                  + QByteArray::number(manifest.size()) + "\r\nConnection: close\r\n\r\n" + manifest);
+                    socket->disconnectFromHost();
+                });
+            }
+        });
+    }
+    QUrl url(const QString& path) const { return QUrl(QStringLiteral("http://127.0.0.1:%1%2").arg(serverPort()).arg(path)); }
+    // Version 9.9.9, with (when `download` is set) an asset for every platform.
+    void offer(const QString& download = {})
+    {
+        QJsonObject m{ { "version", "9.9.9" } };
+        if (!download.isEmpty()) {
+            const QJsonObject asset{ { "url", download }, { "sha256", QString(64, QLatin1Char('a')) }, { "size", 1000000 } };
+            m.insert("windows", asset);
+            m.insert("macos", asset);
+            m.insert("linux", asset);
+        }
+        manifest = QJsonDocument(m).toJson();
+    }
+};
+
 class TestUpdater : public QObject
 {
     Q_OBJECT
+
+    QStringList* m_record = nullptr;   // where record() puts the splash's announcements
+
+public slots:
+    void record(const QString& text)
+    {
+        if (m_record) m_record->append(text);
+    }
+
+private:
+
+    // The launcher's splash, bound to `updater` as launcher/main.cpp does.
+    static std::unique_ptr<QQmlApplicationEngine> loadSplash(Updater* updater)
+    {
+        // The splash's own fonts: how long a line runs depends on them.
+        static const bool fonts = [] {
+            for (const char* file : { "Inter-Regular.ttf", "Inter-Medium.ttf", "SpaceGrotesk-Bold.ttf" })
+                QFontDatabase::addApplicationFont(QStringLiteral(MW_SOURCE_DIR "/assets/fonts/") + QLatin1String(file));
+            return true;
+        }();
+        Q_UNUSED(fonts);
+        QTest::failOnWarning(QRegularExpression(QStringLiteral(".*")));   // e.g. a QML error in the splash
+        auto engine = std::make_unique<QQmlApplicationEngine>();
+        engine->rootContext()->setContextProperty(QStringLiteral("updater"), updater);
+        engine->rootContext()->setContextProperty(QStringLiteral("headingFamily"), QStringLiteral("Space Grotesk"));
+        engine->rootContext()->setContextProperty(QStringLiteral("bodyFamily"), QStringLiteral("Inter"));
+        engine->rootContext()->setContextProperty(QStringLiteral("reduceMotion"), true);
+        engine->load(QUrl::fromLocalFile(QStringLiteral(MW_SOURCE_DIR "/launcher/Launcher.qml")));
+        return engine;
+    }
 
     static void writeFile(const QString& path, const QByteArray& data)
     {
@@ -71,6 +167,14 @@ class TestUpdater : public QObject
     }
 
 private slots:
+    void initTestCase()
+    {
+        // The update check compares with this version; test mode keeps the
+        // updates folder and lock file out of the real data folder.
+        QCoreApplication::setApplicationVersion(QStringLiteral("1.0.0"));
+        QStandardPaths::setTestModeEnabled(true);
+    }
+
     void versionComparison()
     {
         QVERIFY(Updater::isNewer("1.0.1", "1.0.0"));
@@ -367,6 +471,221 @@ private slots:
         QVERIFY(!Updater::parseManifest("not json", "windows").ok);
     }
 
+    // Regression: the splash cut its messages off after one line ("Version
+    // 9.9.9 is available. Download it from the Gigvanta web..."), and they
+    // are the only place the person learns about an update.
+    void splashShowsTheWholeMessage()
+    {
+        ManifestServer server;
+        server.offer();
+        Updater::Options options;
+        options.manifestUrl = server.url("/update.json");
+        options.dryRun = true;
+        Updater updater(options);
+        auto engine = loadSplash(&updater);
+        QCOMPARE(engine->rootObjects().size(), 1);
+        auto* window = qobject_cast<QQuickWindow*>(engine->rootObjects().constFirst());
+        QSignalSpy finished(&updater, &Updater::finished);
+        updater.start();
+        QVERIFY(finished.wait(10000));
+        QVERIFY(updater.detail().startsWith("Version 9.9.9 is available."));
+
+        auto* detail = window->findChild<QQuickItem*>("detailText");
+        QVERIFY(detail);
+        QCOMPARE(detail->property("text").toString(), updater.detail());
+        QVERIFY2(!detail->property("truncated").toBool(), "the message is cut off");
+        QVERIFY(detail->property("lineCount").toInt() >= 2);
+        const QRectF box = detail->mapRectToScene(QRectF(0, 0, detail->width(), detail->height()));
+        QVERIFY2(box.bottom() <= window->height() && box.top() >= 0, "the message runs out of the splash");
+        QAccessibleInterface* status = QAccessible::queryAccessibleInterface(window->findChild<QQuickItem*>("statusText"));
+        QVERIFY(status);
+        QVERIFY2(status->text(QAccessible::Name).contains(updater.detail()), "a screen reader isn't told the message");
+    }
+
+    // Regression: "Skip for now" (shown while an update downloads) only
+    // worked with a mouse and had no role or name for a screen reader.
+    void skipWorksFromTheKeyboard_data()
+    {
+        QTest::addColumn<int>("key");
+        QTest::newRow("Return") << int(Qt::Key_Return);
+        QTest::newRow("Enter") << int(Qt::Key_Enter);
+        QTest::newRow("Space") << int(Qt::Key_Space);
+        QTest::newRow("Escape") << int(Qt::Key_Escape);
+    }
+    void skipWorksFromTheKeyboard()
+    {
+        QFETCH(int, key);
+        ManifestServer server;
+        server.offer(server.url("/slow").toString());
+        Updater::Options options;
+        options.manifestUrl = server.url("/update.json");
+        options.dryRun = true;
+        Updater updater(options);
+        auto engine = loadSplash(&updater);
+        QCOMPARE(engine->rootObjects().size(), 1);
+        auto* window = qobject_cast<QQuickWindow*>(engine->rootObjects().constFirst());
+        QSignalSpy finished(&updater, &Updater::finished);
+        updater.start();
+        QTRY_VERIFY_WITH_TIMEOUT(updater.canSkip(), 10000);
+
+        auto* skip = window->findChild<QQuickItem*>("skipButton");
+        QVERIFY(skip);
+        QTRY_VERIFY(skip->isVisible());
+        QVERIFY(skip->activeFocusOnTab());
+        QAccessibleInterface* a11y = QAccessible::queryAccessibleInterface(skip);
+        QVERIFY(a11y);
+        QCOMPARE(a11y->role(), QAccessible::Button);
+        QCOMPARE(a11y->text(QAccessible::Name), QStringLiteral("Skip update"));
+        QTRY_COMPARE(window->activeFocusItem(), skip);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+
+        QTest::keyClick(window, Qt::Key(key));
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(updater.status(), QStringLiteral("Starting Gigvanta…"));
+    }
+
+    // Regression: the app was started at the same moment as the message
+    // that an update is out (or failed), so its window covered the splash
+    // within half a second. The message now shows on its own first.
+    void messageShowsBeforeTheAppStarts()
+    {
+#if defined(Q_OS_WIN)
+        QSKIP("uses a shell script as the app");
+#else
+        QTemporaryDir dir;
+        const QString started = dir.filePath("started");
+        writeFile(dir.filePath("gigvanta"), "#!/bin/sh\ntouch '" + started.toUtf8() + "'\n");
+        QFile(dir.filePath("gigvanta")).setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        Updater::setAppDir(dir.path());
+        auto restore = qScopeGuard([] { Updater::setAppDir({}); });
+
+        ManifestServer server;
+        server.offer();   // no download for this platform: the person is told
+        Updater::Options options;
+        options.manifestUrl = server.url("/update.json");
+        Updater updater(options);
+        QSignalSpy finished(&updater, &Updater::finished);
+        updater.start();
+        QTRY_VERIFY_WITH_TIMEOUT(updater.detail().startsWith("Version 9.9.9 is available."), 10000);
+        QTest::qWait(1500);
+        QVERIFY2(!QFile::exists(started), "the app started while the message was still showing");
+        QVERIFY(finished.isEmpty());
+        QVERIFY(finished.wait(10000));
+        QTRY_VERIFY(QFile::exists(started));
+        QCOMPARE(finished.constFirst().constFirst().toInt(), 0);
+#endif
+    }
+
+    // Regression: during the message the app waited on a timer, so closing
+    // the splash then (Alt+F4, the taskbar's Close window) quit the launcher
+    // and Gigvanta never opened; Escape, Return and clicks did nothing. Each
+    // of them now opens the app at once.
+    void dismissingTheMessageOpensTheAppNow_data()
+    {
+        QTest::addColumn<QString>("how");
+        QTest::newRow("close") << QStringLiteral("close");
+        QTest::newRow("Escape") << QStringLiteral("Escape");
+        QTest::newRow("Return") << QStringLiteral("Return");
+        QTest::newRow("click") << QStringLiteral("click");
+    }
+    void dismissingTheMessageOpensTheAppNow()
+    {
+#if defined(Q_OS_WIN)
+        QSKIP("uses a shell script as the app");
+#else
+        QFETCH(QString, how);
+        QTemporaryDir dir;
+        const QString started = dir.filePath("started");
+        writeFile(dir.filePath("gigvanta"), "#!/bin/sh\ntouch '" + started.toUtf8() + "'\n");
+        QFile(dir.filePath("gigvanta")).setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        Updater::setAppDir(dir.path());
+        auto restore = qScopeGuard([] { Updater::setAppDir({}); });
+        // The real launcher quits when its only window closes; keep the test running.
+        QGuiApplication::setQuitOnLastWindowClosed(false);
+        auto quitting = qScopeGuard([] { QGuiApplication::setQuitOnLastWindowClosed(true); });
+
+        ManifestServer server;
+        server.offer();   // no download for this platform: the person is told
+        Updater::Options options;
+        options.manifestUrl = server.url("/update.json");
+        Updater updater(options);
+        auto engine = loadSplash(&updater);
+        QCOMPARE(engine->rootObjects().size(), 1);
+        auto* window = qobject_cast<QQuickWindow*>(engine->rootObjects().constFirst());
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        updater.start();
+        QTRY_VERIFY_WITH_TIMEOUT(updater.detail().startsWith("Version 9.9.9 is available."), 10000);
+        QTest::qWait(300);
+        QVERIFY(!QFile::exists(started));
+
+        QElapsedTimer clock;
+        clock.start();
+        if (how == "close")
+            window->close();   // what the window manager's Close does
+        else if (how == "Escape")
+            QTest::keyClick(window, Qt::Key_Escape);
+        else if (how == "Return")
+            QTest::keyClick(window, Qt::Key_Return);
+        else
+            QTest::mouseClick(window, Qt::LeftButton, {}, QPoint(window->width() / 2, 40));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(started), 3000);
+        QVERIFY2(clock.elapsed() < 2500, "the app only started when the message timed out");
+        QSignalSpy finished(&updater, &Updater::finished);
+        QVERIFY(finished.wait(5000));
+        QCOMPARE(finished.constFirst().constFirst().toInt(), 0);
+        QTest::qWait(4500);   // the message's own timer must not start it a second time
+        QVERIFY(QFile::remove(started));
+        QTest::qWait(200);
+        QVERIFY2(!QFile::exists(started), "the app was started twice");
+#endif
+    }
+
+    // Regression: every download progress tick (each ~100 KB) was announced
+    // to screen readers ("Downloading Gigvanta 9.9.9 0.1 of 480.0 MB", ...),
+    // burying everything else. Only new statuses and messages are announced;
+    // the accessible name still carries the progress.
+    void progressIsNotAnnouncedOnEveryTick()
+    {
+        ManifestServer server;
+        server.offer(server.url("/drip").toString());
+        Updater::Options options;
+        options.manifestUrl = server.url("/update.json");
+        options.dryRun = true;
+        Updater updater(options);
+        auto engine = loadSplash(&updater);
+        QCOMPARE(engine->rootObjects().size(), 1);
+        auto* window = qobject_cast<QQuickWindow*>(engine->rootObjects().constFirst());
+        auto* status = window->findChild<QQuickItem*>("statusText");
+        QVERIFY(status);
+        QStringList announced;
+        QStringList names;
+        connect(status, SIGNAL(announced(QString)), this, SLOT(record(QString)));
+        m_record = &announced;
+        auto stop = qScopeGuard([this] { m_record = nullptr; });
+        QAccessibleInterface* a11y = QAccessible::queryAccessibleInterface(status);
+        QVERIFY(a11y);
+        QSignalSpy finished(&updater, &Updater::finished);
+        int ticks = 0;
+        connect(&updater, &Updater::changed, this, [&] {
+            if (updater.progress() > 0) {
+                ++ticks;
+                names << a11y->text(QAccessible::Name);
+            }
+        });
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Launcher: update download failed.*"));
+        updater.start();
+        QVERIFY(finished.wait(10000));
+        QVERIFY2(ticks >= 3, qPrintable(QStringLiteral("only %1 progress updates").arg(ticks)));
+        QVERIFY2(names.constLast().contains(QStringLiteral(" MB")), qPrintable(names.constLast()));
+        for (const QString& text : std::as_const(announced))
+            QVERIFY2(!text.contains(QStringLiteral(" MB")), qPrintable("progress announced: " + announced.join(" | ")));
+        QVERIFY2(announced.size() <= 3, qPrintable(announced.join(" | ")));
+        QVERIFY2(announced.constLast().contains(QStringLiteral("couldn't be verified")),
+                 qPrintable(announced.join(" | ")));
+    }
+
     // installer/make_update_manifest.py, run on files with the release's
     // names, writes a manifest this launcher (and 1.0.0's, which reads the
     // same keys) accepts, pointing at those files.
@@ -399,5 +718,5 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestUpdater)
+QTEST_MAIN(TestUpdater)
 #include "tst_updater.moc"

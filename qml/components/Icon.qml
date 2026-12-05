@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Window
 import MicroWork
 
@@ -21,6 +22,12 @@ Image {
     visible: _shape.length > 0
     width: size
     height: size
+    // The image is rendered at size * devicePixelRatio for a sharp result, and
+    // an Image's implicit size is that of its pixels, so a RowLayout or
+    // ColumnLayout (which sizes items from their implicit size) drew icons
+    // twice as big at 200% display scaling. Tell layouts the logical size.
+    Layout.preferredWidth: size
+    Layout.preferredHeight: size
     fillMode: Image.PreserveAspectFit
     smooth: true
     sourceSize: Qt.size(size * Screen.devicePixelRatio, size * Screen.devicePixelRatio)

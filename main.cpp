@@ -33,6 +33,7 @@
 #include "core/Settings.h"
 #include "models/JobsListModel.h"
 
+#include <QAccessible>
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -241,6 +242,22 @@ void smokeCheckLayouts(QObject* root, const QString& where)
             && item->property("contentWidth").toReal() > item->width() + 1) {
             smokeFail(qPrintable(QStringLiteral("%1: wrapped text runs out of its box: \"%2\"")
                                      .arg(where, item->property("text").toString().left(40))));
+        }
+        // Regression: with display scaling (QT_SCALE_FACTOR=2), an Icon in a
+        // RowLayout or ColumnLayout took its size from its high-resolution
+        // image and was drawn twice as big as the same icon elsewhere. An
+        // Icon is `size` px square at every scale.
+        if (item->inherits("QQuickImage") && item->property("strokeWidth").isValid()
+            && item->property("size").isValid()) {
+            const qreal size = item->property("size").toReal();
+            if (qAbs(item->width() - size) > 0.5 || qAbs(item->height() - size) > 0.5) {
+                QString file;
+                if (QQmlContext* ctx = qmlContext(item->parentItem() ? item->parentItem() : item))
+                    file = ctx->baseUrl().fileName();
+                smokeFail(qPrintable(QStringLiteral("%1: the icon \"%2\" in %3 is %4x%5 instead of %6 px")
+                                         .arg(where, item->property("name").toString(), file)
+                                         .arg(item->width()).arg(item->height()).arg(size)));
+            }
         }
         if (item->inherits("QQuickRow") || item->inherits("QQuickRowLayout")) {
             QList<QQuickItem*> cells;
@@ -489,6 +506,7 @@ void runSmokeTest(QObject* root)
         auto* card = qobject_cast<QQuickItem*>(smokeFind(root, "loginCard"));
         auto* toggle = qobject_cast<QQuickItem*>(smokeFind(root, "loginThemeSwitch"));
         if (!flick || !card || !toggle) { smokeFail("Sign in: no form, card or theme switch"); return; }
+        smokeCheckLayouts(root, QStringLiteral("Sign in"));
         const qreal maxY = qMax<qreal>(0, flick->property("contentHeight").toReal() - flick->height());
         for (qreal y : { qreal(0), maxY / 2, maxY }) {
             flick->setProperty("contentY", y);
@@ -579,6 +597,23 @@ void runSmokeTest(QObject* root)
             smokeFail("Sign in: Return in the Email field didn't sign in");
     });
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("worker1")); });
+    // Regression: the sidebar's Messages row showed an unread badge (and a
+    // "Messages (1 unread)" tooltip when collapsed), but a screen reader only
+    // heard "Messages"; nor did it hear which page is the current one.
+    steps->push_back([root] {
+        auto* sidebar = smokeFind(root, "sidebar");
+        const int unread = sidebar ? sidebar->property("unreadMessageCount").toInt() : 0;
+        const auto rows = smokeItems(root, "sidebarRow_messages");
+        QAccessibleInterface* a11y = rows.isEmpty() ? nullptr : QAccessible::queryAccessibleInterface(rows.first());
+        if (unread <= 0) smokeFail("Sidebar: the demo worker has no unread messages, so the check proves nothing");
+        else if (!a11y || a11y->text(QAccessible::Name) != QStringLiteral("Messages, %1 unread").arg(unread))
+            smokeFail(qPrintable(QStringLiteral("Sidebar: the Messages row's accessible name \"%1\" leaves out the %2 unread")
+                                     .arg(a11y ? a11y->text(QAccessible::Name) : QString()).arg(unread)));
+        const auto home = smokeItems(root, "sidebarRow_home");
+        QAccessibleInterface* homeA11y = home.isEmpty() ? nullptr : QAccessible::queryAccessibleInterface(home.first());
+        if (!homeA11y || !homeA11y->state().checkable || !homeA11y->state().checked)
+            smokeFail("Sidebar: the current page's row isn't exposed as checked to screen readers");
+    });
     // Long unbroken words, for the wrapped-text check on every page.
     steps->push_back([] {
         const QString word(300, QLatin1Char('B'));
