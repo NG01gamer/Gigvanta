@@ -62,8 +62,20 @@ void Settings::setAccount(const QString& email, const QString& role)
     // who signs in after the upgrade (the person who most likely chose it).
     const QString legacy = QStringLiteral("safety/prohibited");
     if (m_worker && !m_account.isEmpty() && m_s.contains(legacy)) {
-        if (!m_s.contains(prohibitedKey())) m_s.setValue(prohibitedKey(), m_s.value(legacy));
+        // The accounts' lists sit under the old key, and QSettings::remove
+        // takes a key's sub-keys with it: keep them aside while it goes.
+        m_s.beginGroup(legacy);
+        QList<QPair<QString, QVariant>> lists;
+        for (const QString& k : m_s.childKeys()) lists.append({ k, m_s.value(k) });
+        m_s.endGroup();
+        const QStringList old = m_s.value(legacy).toStringList();
         m_s.remove(legacy);
+        for (const auto& [k, v] : lists) m_s.setValue(legacy + QLatin1Char('/') + k, v);
+        // Hidden stays hidden: added to a list the account already has here.
+        QStringList mine = m_s.value(prohibitedKey(), QStringList{}).toStringList();
+        for (const QString& c : old)
+            if (!mine.contains(c)) mine << c;
+        m_s.setValue(prohibitedKey(), mine);
     }
     emit prohibitedCategoriesChanged();
 }

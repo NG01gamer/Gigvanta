@@ -1476,6 +1476,32 @@ private slots:
         QCOMPARE(server("GET", "profiles", "id=eq." + me).first().toObject().value("bio").toString(), bio);
     }
 
+    // The one list a computer kept before 1.0.1 (MicroWork 1.0.0's) never
+    // reached the account: it was lost on the worker's first sign-in, and
+    // the account was marked as merged with nothing hidden.
+    void hiddenCategoriesFromBeforeAccountsReachTheAccount()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the account on the server");
+        app->online()->signOut();
+        const QString email = "hana." + runTag + "@example.com";
+        app->online()->createAccount("Hana Hidden", email, password, "worker", QDate::currentDate().year() - 16);
+        QVERIFY(waitForAccount());
+        QVERIFY(sync());
+        const QString me = myRemoteId();
+        app->online()->signOut();
+        QSettings().remove("safety/prohibited/" + QString::fromLatin1(email.toLower().toUtf8().toHex()));
+        QSettings().setValue("safety/prohibited", QStringList({ "Gardening", "Pet sitting" }));
+        QFile::remove(QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+                          .filePath("online-" + me + ".db"));   // a computer new to the account
+
+        signIn(email);
+        QTRY_COMPARE(app->settings()->prohibitedCategories(), QStringList({ "Gardening", "Pet sitting" }));
+        QVERIFY(!QSettings().contains("safety/prohibited"));
+        QVERIFY(sync());
+        QCOMPARE(server("GET", "private_details", "user_id=eq." + me).first().toObject().value("hidden_categories").toArray(),
+                 QJsonArray({ "Gardening", "Pet sitting" }));
+    }
+
     // After unblocking someone their posts never came back: the pull only
     // asks for rows changed since last time, and theirs hadn't changed.
     void unblockingBringsTheirPostsBack()

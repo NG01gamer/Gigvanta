@@ -1773,6 +1773,36 @@ private slots:
         QVERIFY(app->settings()->prohibitedCategories().isEmpty());
     }
 
+    // The one list a computer kept before 1.0.1 (as MicroWork 1.0.0 did)
+    // was lost on the first worker's sign-in: removing the old key also
+    // removed the account's copy just made from it (it sits under that key).
+    void hiddenCategoriesFromBeforeAccountsMoveToTheFirstWorker()
+    {
+        app->auth()->logout();
+        const auto key = [](const QString& email) {
+            return "safety/prohibited/" + QString::fromLatin1(email.toLower().toUtf8().toHex());
+        };
+        QSettings s;
+        s.setValue(key("worker2@demo.cz"), QStringList{ "Tutoring" });   // another worker's own list
+        s.setValue("safety/prohibited", QStringList{ "Gardening", "Pet sitting" });
+        s.sync();
+
+        loginAs("employer1");   // not a worker: the list waits
+        QVERIFY(QSettings().contains("safety/prohibited"));
+        loginAs("worker1");
+        QCOMPARE(app->settings()->prohibitedCategories(), QStringList({ "Gardening", "Pet sitting" }));
+        QVERIFY(!QSettings().contains("safety/prohibited"));
+        QVERIFY(!visibleTitles(app->allJobs()).contains("Garden cleanup before winter"));
+
+        loginAs("worker2");
+        QCOMPARE(app->settings()->prohibitedCategories(), QStringList({ "Tutoring" }));
+        app->settings()->setProhibitedCategories({});
+        loginAs("worker1");
+        QCOMPARE(app->settings()->prohibitedCategories(), QStringList({ "Gardening", "Pet sitting" }));
+        app->settings()->setProhibitedCategories({});
+        app->auth()->logout();
+    }
+
     // After a worker turned on Private profile, notifications others had
     // already received still showed their full name.
     void privateProfileMasksNameInOldNotifications()
