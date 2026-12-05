@@ -871,6 +871,7 @@ private slots:
         Database::exec(QStringLiteral("UPDATE users SET dirty = 0 WHERE id = %1").arg(meLocal));
         Database::exec("DELETE FROM sync_base");
         Database::exec("INSERT OR REPLACE INTO meta(key, value) VALUES('sync_seed_base', '1')");
+        Database::exec("DELETE FROM meta WHERE key = 'hidden_categories_merged'");
         Database::exec("UPDATE sync_guard SET active = 0");
         // ... while the other device changed the bio and the hidden list.
         server("PATCH", "profiles", "id=eq." + me, { { "bio", "Bio from the other device" } });
@@ -896,6 +897,25 @@ private slots:
                  QJsonArray({ "Tutoring" }));
         offline->signOut();
         relay.stop();
+
+        // Online again in the app: the categories hidden on this computer
+        // stay hidden, added to the account's rather than replaced by it
+        // (the safer way round for a young worker).
+        signIn(wandaEmail);
+        QTRY_COMPARE(app->settings()->prohibitedCategories(),
+                     QStringList({ "Tutoring", "Gardening", "Pet sitting" }));
+        QVERIFY(sync());
+        QCOMPARE(server("GET", "private_details", "user_id=eq." + me).first().toObject().value("hidden_categories").toArray(),
+                 QJsonArray({ "Tutoring", "Gardening", "Pet sitting" }));
+        QCOMPARE(server("GET", "profiles", "id=eq." + me).first().toObject().value("bio").toString(),
+                 QStringLiteral("Bio from the other device"));
+
+        // From then on the account's list is the one: a category shown again
+        // on the other device is shown here too.
+        server("PATCH", "private_details", "user_id=eq." + me,
+               { { "hidden_categories", QJsonArray({ "Tutoring" }) } });
+        QVERIFY(sync());
+        QCOMPARE(app->settings()->prohibitedCategories(), QStringList({ "Tutoring" }));
     }
 
     // After unblocking someone their posts never came back: the pull only

@@ -175,26 +175,56 @@ bool AppContext::onlineWorker() const
     return q.exec() && q.next() && q.value(0).toString() == QLatin1String("1");
 }
 
+// Whether this computer's own list (from before lists were kept with the
+// account) has been brought into the account's. Kept in the account's copy.
+static bool hiddenMerged()
+{
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT 1 FROM meta WHERE key = 'hidden_categories_merged'"));
+    return q.exec() && q.next();
+}
+
+static void setHiddenMerged()
+{
+    Database::exec(QStringLiteral("INSERT OR IGNORE INTO meta(key, value) VALUES('hidden_categories_merged', '1')"));
+}
+
 void AppContext::loadHiddenCategories()
 {
     if (!onlineWorker()) return;
     QSqlQuery q = Database::prepared(QStringLiteral("SELECT hidden_categories FROM profiles WHERE user_id = :me"));
     q.bindValue(QStringLiteral(":me"), m_session->currentUserId());
     if (!q.exec() || !q.next()) return;
+    const bool merged = hiddenMerged();
+    // Bringing this computer's list in waits until this run has heard from
+    // the server: a copy opened offline may be out of date (another device
+    // may have changed the list since), and until its first sync it has no
+    // record of the server's profile, so the change would send the whole
+    // profile over the other device's.
+    if (!merged && (!m_online || !m_online->engine()->heardDetails())) return;
+    const QStringList here = m_settings->prohibitedCategories();
     if (q.value(0).isNull()) {
-        // Never chosen for the account yet: this computer's list (from before
-        // lists were kept with the account) becomes the account's. Only once
-        // this run has heard from the server: a copy opened offline may be
-        // out of date (another device may have chosen a list since), and
-        // until its first sync it has no record of the server's profile, so
-        // the change would send the whole profile over the other device's.
-        if (!m_online || !m_online->engine()->heardDetails()) return;
-        if (!m_settings->prohibitedCategories().isEmpty()) storeHiddenCategories();
+        // Never chosen for the account yet: this computer's list becomes the
+        // account's.
+        setHiddenMerged();
+        if (!here.isEmpty()) storeHiddenCategories();
         return;
     }
     QStringList list;
     for (const QJsonValue& v : QJsonDocument::fromJson(q.value(0).toString().toUtf8()).array()) list << v.toString();
-    if (list == m_settings->prohibitedCategories()) return;
+    if (!merged) {
+        // The first time, categories hidden on this computer stay hidden: they
+        // are added to the account's list rather than shown again.
+        setHiddenMerged();
+        QStringList both = list;
+        for (const QString& c : here)
+            if (!both.contains(c)) both << c;
+        if (both != list) {
+            m_settings->setProhibitedCategories(both);   // stored with the account too
+            storeHiddenCategories();                     // in case it was already this list here
+            return;
+        }
+    }
+    if (list == here) return;
     m_loadingHidden = true;
     m_settings->setProhibitedCategories(list);
     m_loadingHidden = false;
@@ -203,6 +233,7 @@ void AppContext::loadHiddenCategories()
 void AppContext::storeHiddenCategories()
 {
     if (m_loadingHidden || !onlineWorker()) return;
+    setHiddenMerged();   // chosen for the account from now on
     const QString value = QString::fromUtf8(
         QJsonDocument(QJsonArray::fromStringList(m_settings->prohibitedCategories())).toJson(QJsonDocument::Compact));
     QSqlQuery q = Database::prepared(QStringLiteral(
