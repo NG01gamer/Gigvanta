@@ -272,7 +272,32 @@ class TestOnline : public QObject
         return svc;
     }
 
+    // Slots that ran to the end in this run. The slots build on each other
+    // (the employer and worker accounts, the job, the application); one run
+    // on its own (tst_online <slot>) first runs the earlier slots it builds
+    // on with need(), which do nothing when the whole suite already ran them.
+    QSet<QByteArray> finished;
+    bool need(const char* slot)
+    {
+        if (finished.contains(slot)) return true;
+        if (!QMetaObject::invokeMethod(this, slot, Qt::DirectConnection)) {
+            qWarning("need: no slot %s", slot);
+            return false;
+        }
+        if (QTest::currentTestFailed()) {
+            qWarning("need: %s, which this test builds on, failed", slot);
+            return false;
+        }
+        finished.insert(slot);
+        return true;
+    }
+
 private slots:
+    void cleanup()
+    {
+        if (!QTest::currentTestFailed()) finished.insert(QTest::currentTestFunction());
+    }
+
     void initTestCase()
     {
         if (qEnvironmentVariableIsEmpty("MW_SUPABASE_URL"))
@@ -337,6 +362,7 @@ private slots:
     // server's values with them (Migrations v6 + SyncEngine::backfillV6).
     void upgradedDeviceKeepsServerJobFields()
     {
+        QVERIFY(need("employerSignsUpAndPosts"));
         const int id = jobIdByTitle(jobTitle);
         QVERIFY(id > 0);
         // What the v6 upgrade leaves behind on such a device ...
@@ -365,6 +391,7 @@ private slots:
 
     void workerSeesJobsAndApplies()
     {
+        QVERIFY(need("employerSignsUpAndPosts"));
         app->online()->signOut();
         QVERIFY(!app->session()->loggedIn());
         QCOMPARE(Database::instance().fileName(), QStringLiteral("gigvanta.db"));
@@ -406,6 +433,7 @@ private slots:
     // rename, open the job for a signed-in person.
     void sharedLinksOpenInBothSchemes()
     {
+        QVERIFY(need("employerSignsUpAndPosts"));
         const int id = jobIdByTitle(jobTitle);
         const QString rid = remoteId("jobs", id);
         QVERIFY(id > 0 && !rid.isEmpty());
@@ -421,6 +449,7 @@ private slots:
 
     void employerAcceptsAndMessages()
     {
+        QVERIFY(need("workerSeesJobsAndApplies"));
         signIn(employerEmail);
         app->receivedApps()->refresh();
         QCOMPARE(app->receivedApps()->rowCount(), 1);
@@ -452,6 +481,7 @@ private slots:
 
     void workerSeesAcceptanceMessageAndNotifications()
     {
+        QVERIFY(need("employerAcceptsAndMessages"));
         signIn(workerEmail);
         app->myApplications()->refresh();
         QCOMPARE(app->myApplications()->rowCount(), 1);
@@ -490,6 +520,7 @@ private slots:
 
     void employerCompletesAndBothReview()
     {
+        QVERIFY(need("workerSeesAcceptanceMessageAndNotifications"));
         // Employer starts and confirms the job (twice: a double click), then
         // reviews the worker; the worker reviews the employer. The server
         // accepts all of it, and records a single transaction.
@@ -543,6 +574,7 @@ private slots:
 
     void blockingIsEnforcedByTheServer()
     {
+        QVERIFY(need("employerCompletesAndBothReview"));
         // The worker blocks the employer; the employer's next message is refused
         // by the server and rolled back on the employer's device.
         app->conversations()->refresh();
@@ -578,6 +610,7 @@ private slots:
 
     void reportedPostIsHiddenByTheServer()
     {
+        QVERIFY(need("workerSeesJobsAndApplies"));
         // Three other people report the worker's post: the server hides it, so
         // it leaves every other device and the author's own copy is flagged.
         signIn(workerEmail);
@@ -619,6 +652,7 @@ private slots:
     // the post.
     void commentNotifiesThePostAuthor()
     {
+        QVERIFY(need("workerSeesJobsAndApplies"));
         signIn(workerEmail);
         const int postId = app->posts()->createPost("Anyone free on Saturday? " + runTag);
         QVERIFY(postId > 0);
@@ -665,6 +699,7 @@ private slots:
     // stayed open on the server and came back with the next sync.
     void deletedJobIsDeletedOnTheServer()
     {
+        QVERIFY(need("employerSignsUpAndPosts"));
         const QString title = "Delete me " + runTag;
         const QString applicant = "applicant." + runTag + "@example.com";
         signIn(employerEmail);
@@ -719,6 +754,7 @@ private slots:
     void editsOnTwoDevicesMergeFieldByField()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the account's other device");
+        QVERIFY(need("employerSignsUpAndPosts"));
         signIn(employerEmail);
         const QString title = "Dishwashing helper " + runTag;
         const int id = app->jobs()->createJob({ { "title", title }, { "description", "Washing up after lunch" },
@@ -764,6 +800,7 @@ private slots:
     void jobDeletedOnAnotherDeviceLeavesThisOne()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the account's other device");
+        QVERIFY(need("employerSignsUpAndPosts"));
         signIn(employerEmail);
         QList<int> ids;
         for (const char* name : { "untouched", "edited", "deleted" }) {
@@ -801,6 +838,7 @@ private slots:
     void refusedDecisionSaysWhatHappened()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the worker's device");
+        QVERIFY(need("employerSignsUpAndPosts"));
         signIn(employerEmail);
         const QString title = "Leaflet drop " + runTag;
         QVERIFY(app->jobs()->createJob({ { "title", title }, { "description", "Leaflets" },
@@ -874,6 +912,7 @@ private slots:
     void employerRulesAreKeptByTheServer()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the employer's other device");
+        QVERIFY(need("refusedDecisionSaysWhatHappened"));
         QVERIFY(!wandaEmail.isEmpty());   // 17 by the server's count
         signIn(employerEmail);
         const QString titleA = "Stock count " + runTag, titleB = "Flyer design " + runTag;
@@ -993,6 +1032,7 @@ private slots:
     void raisingTheAgePastTheOnlyAcceptedWorkerFreesThePay()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the employer's other device");
+        QVERIFY(need("refusedDecisionSaysWhatHappened"));
         QVERIFY(!wandaEmail.isEmpty());   // 17 by the server's count
         signIn(employerEmail);
         const QString title = "Cellar tidy " + runTag;
@@ -1123,6 +1163,7 @@ private slots:
     void refusedAgeRaiseSurvivesAFailedFetchOfItsApplications()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the employer's other device");
+        QVERIFY(need("refusedDecisionSaysWhatHappened"));
         QVERIFY(!wandaEmail.isEmpty());   // 17 by the server's count
         signIn(employerEmail);
         const QString title = "Attic tidy " + runTag;
@@ -1245,6 +1286,7 @@ private slots:
     void offlineItemsKeepTheTimeTheyWereWritten()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        QVERIFY(need("refusedDecisionSaysWhatHappened"));
         QVERIFY(!wandaEmail.isEmpty());
         signIn(wandaEmail);
         const qint64 written = QDateTime::currentSecsSinceEpoch() - 180;
@@ -1304,6 +1346,7 @@ private slots:
     void slowClockDoesNotDateWhatIsSentNow()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        QVERIFY(need("offlineItemsKeepTheTimeTheyWereWritten"));
         QVERIFY(!wandaEmail.isEmpty());
         signIn(wandaEmail);
         QSqlQuery c("SELECT conversation_id FROM messages WHERE body = 'Sent from the bus'", Database::db());
@@ -1335,6 +1378,7 @@ private slots:
     void deletedJobKeepsItsChatAsOnTheServer()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        QVERIFY(need("employerSignsUpAndPosts"));
         const QString title = "Chat stays " + runTag;
         const QString w = "chatter." + runTag + "@example.com";
         const QString body = "Employer evidence " + runTag;
@@ -1382,6 +1426,7 @@ private slots:
     void hiddenCategoriesFollowTheAccount()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the account's other device");
+        QVERIFY(need("refusedDecisionSaysWhatHappened"));
         QVERIFY(!wandaEmail.isEmpty());
         signIn(wandaEmail);
         const QString me = myRemoteId();
@@ -1413,6 +1458,7 @@ private slots:
     void upgradedCopyStartedOfflineKeepsOtherDeviceEdits()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the account's other device");
+        QVERIFY(need("refusedDecisionSaysWhatHappened"));
         QVERIFY(!wandaEmail.isEmpty());
         app->online()->signOut();
         Relay relay;
@@ -1498,6 +1544,7 @@ private slots:
     void upgradedCopyEditedOfflineKeepsOtherDeviceEdits()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the account's other device");
+        QVERIFY(need("refusedDecisionSaysWhatHappened"));
         QVERIFY(!wandaEmail.isEmpty());
         app->online()->signOut();
         Relay relay;
@@ -1713,6 +1760,7 @@ private slots:
     void unblockedByOthersPullsAgainAtMostEveryFewMinutes()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the server");
+        QVERIFY(need("workerSeesJobsAndApplies"));
         signIn(workerEmail);
         QVERIFY(sync());
         const QString me = myRemoteId();
@@ -1766,6 +1814,7 @@ private slots:
     void burstOfChangesIsPulledInFull()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the server");
+        QVERIFY(need("workerSeesJobsAndApplies"));
         signIn(workerEmail);
         QVERIFY(sync());
         const QString me = myRemoteId();
@@ -1785,6 +1834,7 @@ private slots:
     void syncWithoutChangesChangesNothing()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the server");
+        QVERIFY(need("burstOfChangesIsPulledInFull"));
         signIn(workerEmail);
         QVERIFY(sync());
         QSignalSpy changed(app->online()->engine(), &SyncEngine::changed);
@@ -1821,6 +1871,7 @@ private slots:
     void refusedJobDeleteBringsItBack()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the server");
+        QVERIFY(need("employerSignsUpAndPosts"));
         const QString title = "Comes back " + runTag;
         signIn(employerEmail);
         const int jobId = app->jobs()->createJob({ { "title", title }, { "description", "Stays" },
@@ -1865,6 +1916,7 @@ private slots:
     void rowStoredOnASecondTryCountsAsAChange()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the server");
+        QVERIFY(need("employerAcceptsAndMessages"));
         signIn(employerEmail);
         const QString employerRid = myRemoteId();
         signIn(workerEmail);
@@ -1898,6 +1950,7 @@ private slots:
     void tooLongJobFromAnEarlierVersionIsKept()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        QVERIFY(need("employerSignsUpAndPosts"));
         const QString title = "Long schedule " + runTag;
         const QString tooLong(150, QLatin1Char('x'));
         signIn(employerEmail);
@@ -1943,6 +1996,7 @@ private slots:
     void twoWindowsSendANewRowOnce()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        QVERIFY(need("workerSeesJobsAndApplies"));
         signIn(workerEmail);
         QVERIFY(sync());
         SyncEngine other(app->online()->client());   // the second window
@@ -1968,6 +2022,7 @@ private slots:
     // them so Sign out can warn first.
     void unsyncedChangesAreCounted()
     {
+        QVERIFY(need("workerSeesJobsAndApplies"));
         signIn(workerEmail);
         QVERIFY(sync());
         QCOMPARE(app->online()->unsyncedChanges(), 0);
@@ -1982,6 +2037,7 @@ private slots:
     // meanwhile were only pushed after a restart.
     void startedOfflineResyncsWhenTheNetworkIsBack()
     {
+        QVERIFY(need("workerSeesJobsAndApplies"));
         app->online()->signOut();
         Relay relay;
         relay.target = QUrl(qEnvironmentVariable("MW_SUPABASE_URL"));
@@ -2033,6 +2089,7 @@ private slots:
     void unansweredSendIsNotStoredTwice()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        QVERIFY(need("workerSeesJobsAndApplies"));
         app->online()->signOut();
         Relay relay;
         relay.target = QUrl(qEnvironmentVariable("MW_SUPABASE_URL"));
@@ -2080,6 +2137,7 @@ private slots:
     void signingOutDuringASendDoesNotStoreItTwice()
     {
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        QVERIFY(need("workerSeesJobsAndApplies"));
         app->online()->signOut();
         Relay relay;
         auto svc = serviceThrough(relay);
@@ -2123,6 +2181,7 @@ private slots:
     // open when the replies came: the demo data, or the next account's copy.
     void signingOutDropsTheSyncStillOnItsWay()
     {
+        QVERIFY(need("workerSeesJobsAndApplies"));
         app->online()->signOut();
         Relay relay;
         auto svc = serviceThrough(relay);
@@ -2305,6 +2364,7 @@ private slots:
     // the next start.
     void demoAccountCancelsAResumeOnItsWay()
     {
+        QVERIFY(need("workerSeesJobsAndApplies"));
         app->online()->signOut();
         Relay relay;
         auto first = serviceThrough(relay);
@@ -2336,6 +2396,7 @@ private slots:
     // scope, which the server takes as all of the person's sessions.
     void signingOutHereKeepsOtherDevicesSignedIn()
     {
+        QVERIFY(need("workerSeesJobsAndApplies"));
         const QJsonObject other = auth("token?grant_type=password", { { "email", workerEmail }, { "password", password } });
         const QString otherRefresh = other.value("refresh_token").toString();
         QVERIFY(!otherRefresh.isEmpty());
@@ -2351,6 +2412,7 @@ private slots:
     // everywhere), the app dropped to the Sign in page without a word.
     void sessionEndedElsewhereSaysSo()
     {
+        QVERIFY(need("workerSeesJobsAndApplies"));
         app->online()->signOut();
         Relay relay;
         // Tokens that need refreshing almost at once.
