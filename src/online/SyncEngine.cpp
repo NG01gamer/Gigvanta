@@ -2,6 +2,7 @@
 
 #include "database/Database.h"
 #include "online/SupabaseClient.h"
+#include "services/JobsService.h"
 #include "services/SafetyService.h"
 #include "utils/Formatting.h"
 
@@ -21,9 +22,14 @@ namespace {
 constexpr int kPageSize = 500;
 constexpr int kPushBatch = 200;
 // A pull counts the server's rows complete up to its clock at the first
-// page less this: the 5 s a write may take to commit (see overlapped()) and
-// 5 s for a difference between the gateway's clock and the database's.
-constexpr int kSettleSecs = 10;
+// page less this. A row's updated_at is when it was written, not when its
+// transaction committed: a long server transaction (a migration, a
+// moderation job going through many rows) commits rows stamped earlier, and
+// a pull that read past them before the commit never reads them again
+// (until a full pull). Two minutes covers such transactions, with room for
+// a difference between the gateway's clock and the database's; an idle
+// copy then stops re-reading recent rows two minutes after the last change.
+constexpr int kSettleSecs = 120;
 const QString kEpoch = QStringLiteral("1970-01-01T00:00:00+00:00");
 // At most this often (seconds), being unblocked by someone makes this copy
 // pull everything again (see pullMyDetails).
@@ -117,6 +123,32 @@ QString overlapped(const QString& cursor)
     QDateTime t = QDateTime::fromSecsSinceEpoch(SyncEngine::parseTime(cursor)).toUTC();
     if (cursor == kEpoch) return cursor;
     return t.addSecs(-5).toString(Qt::ISODate);
+}
+
+// A job over the server's limits (jobs_duration_check, jobs_skills_check,
+// jobs_location_check) would be refused, and a new one deleted with it. The
+// form keeps new jobs within them, but a job saved by an earlier version may
+// not be: it is kept here, unsent, and this says what to shorten (empty
+// when it is within them).
+QString jobTooLongMessage(const QMap<QString, QVariant>& row, bool published)
+{
+    struct Limit { const char* column; int max; const char* what; };
+    static const Limit limits[] = {
+        { "duration", JobsService::kMaxDurationLength, QT_TRANSLATE_NOOP("SyncEngine", "schedule details") },
+        { "skills", JobsService::kMaxSkillsLength, QT_TRANSLATE_NOOP("SyncEngine", "skills") },
+        { "location", JobsService::kMaxLocationLength, QT_TRANSLATE_NOOP("SyncEngine", "location") },
+    };
+    for (const Limit& l : limits) {
+        if (row.value(QString::fromLatin1(l.column)).toString().size() <= l.max) continue;
+        const QString title = row.value(QStringLiteral("title")).toString();
+        const QString what = SyncEngine::tr(l.what);
+        return published
+            ? SyncEngine::tr("Your changes to \"%1\" weren't sent: its %2 field is over %3 characters. "
+                             "Shorten them in My jobs to send them.").arg(title, what).arg(l.max)
+            : SyncEngine::tr("Your job \"%1\" isn't published yet: its %2 field is over %3 characters. "
+                             "Shorten them in My jobs to publish it.").arg(title, what).arg(l.max);
+    }
+    return {};
 }
 
 // What to tell the person when the server refuses something they did.
@@ -347,9 +379,14 @@ QString SyncEngine::cursor(const QString& table) const
 
 void SyncEngine::setCursor(const QString& table, const QString& value)
 {
-    QSqlQuery q = Database::prepared(QStringLiteral(
-        "INSERT INTO sync_state(table_name, cursor) VALUES(:t, :c) "
-        "ON CONFLICT(table_name) DO UPDATE SET cursor = excluded.cursor"));
+    // Back to the epoch means everything again: how far back the rows were
+    // known to be complete (settled) no longer holds, or the pull would
+    // still start from there.
+    QSqlQuery q = Database::prepared(value == kEpoch
+        ? QStringLiteral("INSERT INTO sync_state(table_name, cursor) VALUES(:t, :c) "
+                         "ON CONFLICT(table_name) DO UPDATE SET cursor = excluded.cursor, settled = NULL")
+        : QStringLiteral("INSERT INTO sync_state(table_name, cursor) VALUES(:t, :c) "
+                         "ON CONFLICT(table_name) DO UPDATE SET cursor = excluded.cursor"));
     q.bindValue(QStringLiteral(":t"), table);
     q.bindValue(QStringLiteral(":c"), value);
     q.exec();
@@ -797,6 +834,20 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
         if (i >= items->size()) { next(true); return; }
         const Item it = items->at(i);
         auto continueWith = [step, i] { (*step)(i + 1); };
+
+        if (spec.local == QLatin1String("jobs")) {
+            const QString tooLong = jobTooLongMessage(it.row, !it.remoteId.isEmpty());
+            if (!tooLong.isEmpty()) {
+                // Stays unsent (and unchanged) until it is shortened; said once.
+                if (!m_toldTooLong.contains(it.id)) {
+                    m_toldTooLong.insert(it.id);
+                    emit rejected(tooLong);
+                }
+                continueWith();
+                return;
+            }
+            m_toldTooLong.remove(it.id);
+        }
 
         if (it.remoteId.isEmpty()) {
             // A new row: only rows this account may create are sent.
@@ -1309,7 +1360,11 @@ void SyncEngine::pullTable(const QString& remote, const QStringList& keys,
                     for (const QString& k : keys) parts << o.value(k).toVariant().toString();
                     const QString key = parts.join(QLatin1Char('/'));
                     const QString at = o.value("updated_at").toString();
-                    if (apply(o) && before.value(key) != at) changed = true;
+                    // Only a row stored here counts as seen: one that
+                    // couldn't be (its parent not here yet) counts as a
+                    // change when a later pull stores it.
+                    if (!apply(o)) continue;
+                    if (before.value(key) != at) changed = true;
                     seen->insert(key, at);
                 }
                 setGuard(false);

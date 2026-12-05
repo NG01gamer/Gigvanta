@@ -168,6 +168,8 @@ private:
     // Per table, the rows the last complete pull read (key -> updated_at):
     // read again unchanged, they are no change.
     QHash<QString, QHash<QString, QString>> m_seen;
+    // Jobs too long for the server whose owner has been told so (local ids).
+    QSet<int> m_toldTooLong;
     QDateTime m_lastSynced;
     QString m_lastError;
 };

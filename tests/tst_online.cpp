@@ -211,6 +211,11 @@ class TestOnline : public QObject
         reply->deleteLater();
         return status >= 200 && status < 300;
     }
+    bool run(const QString& sql)
+    {
+        QSqlQuery q(Database::db());
+        return q.exec(sql);
+    }
     int localCount(const QString& sql)
     {
         QSqlQuery q(sql, Database::db());
@@ -1668,7 +1673,135 @@ private slots:
         // pull keeps how far back the server's rows are complete.
         QSqlQuery settled("SELECT settled FROM sync_state WHERE table_name = 'notifications'", Database::db());
         QVERIFY(settled.next() && !settled.value(0).toString().isEmpty());
-        QVERIFY(qAbs(SyncEngine::parseTime(settled.value(0).toString()) - QDateTime::currentSecsSinceEpoch()) < 60);
+        // Two minutes back: a long transaction on the server (a migration,
+        // a moderation job) may commit its rows well after it stamped them.
+        const qint64 behind = QDateTime::currentSecsSinceEpoch() - SyncEngine::parseTime(settled.value(0).toString());
+        QVERIFY2(behind >= 110 && behind < 200, qPrintable(QString::number(behind)));
+    }
+
+    // A job whose delete the server refused (work on it has started) is
+    // put back by pulling jobs, applications, conversations and messages
+    // again from the start. An idle copy knew the server's rows complete up
+    // to a recent time and pulled only from there, so the job never came
+    // back, although the app said it was back in My jobs.
+    void refusedJobDeleteBringsItBack()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the server");
+        const QString title = "Comes back " + runTag;
+        signIn(employerEmail);
+        const int jobId = app->jobs()->createJob({ { "title", title }, { "description", "Stays" },
+                                                   { "category", "Retail assistance" }, { "location", "Praha 2" },
+                                                   { "paymentType", "fixed" }, { "payment", 400 },
+                                                   { "duration", "1 day" } });
+        QVERIFY(jobId > 0);
+        QVERIFY(sync());
+        const QString jobRid = remoteId("jobs", jobId);
+        QVERIFY(!jobRid.isEmpty());
+        const QString me = myRemoteId();
+        // Idle for a while: every pull knows the server's rows up to now.
+        const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+        for (const char* table : { "jobs", "applications", "conversations", "messages" }) {
+            QSqlQuery s = Database::prepared(
+                "INSERT INTO sync_state(table_name, cursor, settled) VALUES(:t, :now, :now) "
+                "ON CONFLICT(table_name) DO UPDATE SET settled = :now");
+            s.bindValue(":t", QString::fromLatin1(table));
+            s.bindValue(":now", now);
+            QVERIFY(s.exec());
+        }
+
+        app->jobs()->deleteJob(jobId);
+        QCOMPARE(jobIdByTitle(title), 0);
+        // Meanwhile it was reviewed: the server won't delete it now.
+        const QJsonArray other = server("GET", "profiles", "select=id&id=neq." + me + "&limit=1");
+        QCOMPARE(other.size(), 1);
+        QCOMPARE(server("POST", "reviews", {}, { { "job_id", jobRid },
+                                                 { "reviewer_id", other.first().toObject().value("id").toString() },
+                                                 { "target_id", me }, { "rating", 5 } }).size(), 1);
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);
+        QVERIFY(sync());
+        QVERIFY2(jobIdByTitle(title) > 0, "job told to be back in My jobs is missing");
+        QCOMPARE(localIdByRemote("jobs", jobRid), jobIdByTitle(title));
+    }
+
+    // A row the pull couldn't store the first time it read it was taken as
+    // seen: stored by a later pull, it didn't count as a change, so the app
+    // didn't show it until something else changed.
+    void rowStoredOnASecondTryCountsAsAChange()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the server");
+        signIn(employerEmail);
+        const QString employerRid = myRemoteId();
+        signIn(workerEmail);
+        QVERIFY(sync());
+        QSqlQuery c("SELECT c.remote_id FROM conversations c JOIN users u ON u.id IN (c.user_a, c.user_b) "
+                    "WHERE c.remote_id IS NOT NULL AND u.remote_id = '" + employerRid + "' LIMIT 1", Database::db());
+        QVERIFY(c.next());
+        const QString body = "Second try " + runTag;
+        QCOMPARE(server("POST", "messages", {}, { { "conversation_id", c.value(0).toString() },
+                                                  { "sender_id", employerRid }, { "body", body } }).size(), 1);
+        // The first time it can't be stored here.
+        QVERIFY(run("CREATE TEMP TRIGGER refuse_once BEFORE INSERT ON messages WHEN NEW.body = '"
+                               + body + "' BEGIN SELECT RAISE(ABORT, 'not now'); END"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("could not store messages"));
+        QVERIFY(sync());
+        QCOMPARE(localCount("SELECT COUNT(*) FROM messages WHERE body = '" + body + "'"), 0);
+        QVERIFY(run("DROP TRIGGER refuse_once"));
+        QVERIFY(run("UPDATE sync_state SET settled = NULL WHERE table_name = 'messages'"));
+
+        QSignalSpy changed(app->online()->engine(), &SyncEngine::changed);
+        QVERIFY(sync());
+        QCOMPARE(localCount("SELECT COUNT(*) FROM messages WHERE body = '" + body + "'"), 1);
+        QCOMPARE(changed.count(), 1);
+    }
+
+    // A job saved by an earlier version with Schedule details over the
+    // server's 100 characters, and not sent yet, was refused on the first
+    // sync and deleted with everything typed. It now stays here, unsent,
+    // and the employer is told once what to shorten; an edit of a published
+    // job that is too long stays too, instead of being undone.
+    void tooLongJobFromAnEarlierVersionIsKept()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        const QString title = "Long schedule " + runTag;
+        const QString tooLong(150, QLatin1Char('x'));
+        signIn(employerEmail);
+        const int jobId = app->jobs()->createJob({ { "title", title }, { "description", "Typed before" },
+                                                   { "category", "Retail assistance" }, { "location", "Praha 2" },
+                                                   { "paymentType", "fixed" }, { "payment", 300 },
+                                                   { "duration", "1 day" } });
+        QVERIFY(jobId > 0);
+        QVERIFY(run(QStringLiteral("UPDATE jobs SET duration = '%1' WHERE id = %2").arg(tooLong).arg(jobId)));
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        QCOMPARE(jobIdByTitle(title), jobId);
+        QVERIFY(remoteId("jobs", jobId).isEmpty());
+        QCOMPARE(server("GET", "jobs", "select=id&title=eq." + QUrl::toPercentEncoding(title)).size(), 0);
+        QCOMPARE(rejected.count(), 1);
+        QVERIFY(rejected.first().at(0).toString().contains(title));
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);   // once is enough
+        QCOMPARE(jobIdByTitle(title), jobId);
+
+        app->jobs()->updateJob(jobId, { { "duration", "Saturday morning" } });
+        QVERIFY(sync());
+        const QString rid = remoteId("jobs", jobId);
+        QVERIFY(!rid.isEmpty());
+        QCOMPARE(rejected.count(), 1);
+
+        // An edit made too long the same way: kept, not undone.
+        QVERIFY(run(QStringLiteral("UPDATE jobs SET duration = '%1' WHERE id = %2").arg(tooLong).arg(jobId)));
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 2);
+        QCOMPARE(localCount(QStringLiteral("SELECT LENGTH(duration) FROM jobs WHERE id = %1").arg(jobId)), 150);
+        QCOMPARE(server("GET", "jobs", "select=duration&id=eq." + rid).first().toObject().value("duration").toString(),
+                 QStringLiteral("Saturday morning"));
+        app->jobs()->updateJob(jobId, { { "duration", "Sunday" } });
+        QVERIFY(sync());
+        QCOMPARE(server("GET", "jobs", "select=duration&id=eq." + rid).first().toObject().value("duration").toString(),
+                 QStringLiteral("Sunday"));
+        QCOMPARE(rejected.count(), 2);
     }
 
     // Two windows on one profile both sent the same new post (or job) and
