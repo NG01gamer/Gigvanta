@@ -178,11 +178,11 @@ Rectangle {
                         cursorShape: Qt.PointingHandCursor
                     }
 
-                    // Collapsed, the rows are icons only: name them on hover,
-                    // beside the pill.
+                    // Collapsed, the rows are icons only: name them on hover
+                    // or keyboard focus, beside the pill.
                     MwToolTip {
                         objectName: "sidebarTip_" + row.modelData.key
-                        visible: root.collapsed && hover.hovered
+                        visible: root.collapsed && (hover.hovered || (row.activeFocus && App.input.keyboard))
                         delay: 400
                         text: row.modelData.label + (row.badgeValue > 0 ? " (" + row.badgeValue + " unread)" : "")
                         x: row.width - root._inset + Theme.spacingSM

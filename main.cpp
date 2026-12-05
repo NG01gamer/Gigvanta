@@ -1147,6 +1147,26 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->input()->setKeyboard(false);
     });
 
+    // Regression: in the collapsed sidebar, an icon focused from the keyboard
+    // showed no name; the tooltip only came up on mouse hover.
+    steps->push_back([root] {
+        QObject* sidebar = smokeFind(root, "sidebar");
+        const auto rows = smokeItems(root, "sidebarRow_find");
+        if (!sidebar || rows.isEmpty()) { smokeFail("Sidebar: no sidebar or Find work row"); return; }
+        sidebar->setProperty("collapsed", true);
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        qobject_cast<QQuickItem*>(rows.constFirst())->forceActiveFocus(Qt::TabFocusReason);
+    });
+    steps->push_back([] {});
+    steps->push_back([root] {
+        const auto rows = smokeItems(root, "sidebarRow_find");
+        QObject* tip = rows.isEmpty() ? nullptr : rows.first()->findChild<QObject*>(QStringLiteral("sidebarTip_find"));
+        if (!tip || !tip->property("opened").toBool())
+            smokeFail("Sidebar: a collapsed icon focused from the keyboard shows no tooltip");
+        smokeFind(root, "sidebar")->setProperty("collapsed", false);
+        mw::AppContext::instance()->input()->setKeyboard(false);
+    });
+
     steps->push_back([auth] { auth->logout(); });
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("employer1")); });
     for (const QString& page : employerPages) {

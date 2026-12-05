@@ -430,6 +430,7 @@ ApplicationWindow {
 
         Sidebar {
             id: sidebar
+            objectName: "sidebar"
             height: parent.height
             currentPage: contentStack.currentPage
             notificationCount: App.notifications ? App.notifications.unreadCount : 0
