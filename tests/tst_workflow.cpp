@@ -167,6 +167,59 @@ private slots:
                      " WHERE n.kind = 'new_application' AND instr(n.body, j.title) = 0")), 0);
     }
 
+    // Demo data reads as a believable story: accounts exist before anything
+    // they did, people apply after a job is posted, and reviews come after
+    // the job was completed.
+    void demoTimelineIsInOrder()
+    {
+        // Runs straight after seeding, before other tests add their own rows.
+        const qint64 now = Database::now();
+        QStringList outOfOrder;
+        auto zero = [&](const char* what, const QString& sql) {
+            if (const int n = scalar(sql); n != 0)
+                outOfOrder << QStringLiteral("%1 (%2)").arg(QString::fromLatin1(what)).arg(n);
+        };
+        // Accounts are older than this month's activity.
+        zero("users created today", QStringLiteral(
+            "SELECT COUNT(*) FROM users WHERE email LIKE '%@demo.cz' AND created_at > %1").arg(now - 7 * 86400));
+        zero("jobs before their employer", QStringLiteral(
+            "SELECT COUNT(*) FROM jobs j JOIN users u ON u.id=j.employer_id WHERE j.created_at <= u.created_at"));
+        zero("posts before their author", QStringLiteral(
+            "SELECT COUNT(*) FROM posts p JOIN users u ON u.id=p.author_id WHERE p.created_at <= u.created_at"));
+        zero("applications before the job", QStringLiteral(
+            "SELECT COUNT(*) FROM applications a JOIN jobs j ON j.id=a.job_id "
+            "WHERE a.created_at <= j.created_at OR a.updated_at < a.created_at OR a.updated_at > %1").arg(now));
+        zero("applications before the worker", QStringLiteral(
+            "SELECT COUNT(*) FROM applications a JOIN users u ON u.id=a.worker_id WHERE a.created_at <= u.created_at"));
+        zero("reviews before completion", QStringLiteral(
+            "SELECT COUNT(*) FROM reviews r JOIN applications a ON a.job_id=r.job_id AND a.status='completed' "
+            "WHERE r.created_at <= a.updated_at OR r.created_at > %1").arg(now));
+        zero("earnings before acceptance", QStringLiteral(
+            "SELECT COUNT(*) FROM transactions t JOIN applications a ON a.id=t.application_id "
+            "WHERE t.completed_at <= a.created_at OR t.completed_at > %1").arg(now));
+        zero("messages before the job", QStringLiteral(
+            "SELECT COUNT(*) FROM messages m JOIN conversations c ON c.id=m.conversation_id "
+            "JOIN jobs j ON j.id=c.job_id WHERE m.created_at <= j.created_at"));
+        zero("saved before posted", QStringLiteral(
+            "SELECT COUNT(*) FROM saved_jobs s JOIN jobs j ON j.id=s.job_id WHERE s.saved_at <= j.created_at"));
+        zero("comments before the post", QStringLiteral(
+            "SELECT COUNT(*) FROM post_comments c JOIN posts p ON p.id=c.post_id WHERE c.created_at <= p.created_at"));
+        // A conversation that thanks Eva for applying comes after she applied.
+        zero("thanks before applying", QStringLiteral(
+            "SELECT COUNT(*) FROM messages m JOIN conversations c ON c.id=m.conversation_id "
+            "JOIN applications a ON a.job_id=c.job_id AND a.worker_id IN (c.user_a, c.user_b) "
+            "WHERE m.created_at <= a.created_at"));
+        // "accepted your application" / "applied to your" notices match the
+        // application they are about.
+        zero("status notice before the change", QStringLiteral(
+            "SELECT COUNT(*) FROM notifications n JOIN applications a ON a.job_id=n.link_id AND a.worker_id=n.user_id "
+            "WHERE n.kind='application_status' AND n.created_at < a.updated_at"));
+        zero("new-application notice before applying", QStringLiteral(
+            "SELECT COUNT(*) FROM notifications n JOIN applications a ON a.job_id=n.link_id "
+            "WHERE n.kind='new_application' AND n.created_at < a.created_at"));
+        QVERIFY2(outOfOrder.isEmpty(), qPrintable(outOfOrder.join(QStringLiteral(", "))));
+    }
+
     void registrationValidatesInput()
     {
         QSignalSpy failed(app->auth(), &AuthService::registerFailed);
