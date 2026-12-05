@@ -1136,6 +1136,59 @@ private slots:
         QVERIFY(postIdByBody(b1) > 0);
     }
 
+    // Being unblocked made this account's devices pull everything again, at
+    // once: someone blocking and unblocking it in a loop made them do that
+    // on every sync. Now at most every few minutes; the account's own
+    // unblocking still brings things back straight away.
+    void unblockedByOthersPullsAgainAtMostEveryFewMinutes()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the server");
+        signIn(workerEmail);
+        QVERIFY(sync());
+        const QString me = myRemoteId();
+        const int post = postIdByBody("Hello from the online test!");
+        QVERIFY(post > 0);
+        const QString rid = remoteId("posts", post);
+        // Dropped here, unknown to the server: only a full pull brings it back.
+        auto drop = [&] {
+            Database::exec("UPDATE sync_guard SET active = 1");
+            QSqlQuery d = Database::prepared("DELETE FROM posts WHERE remote_id = :r");
+            d.bindValue(":r", rid);
+            QVERIFY(d.exec());
+            Database::exec("UPDATE sync_guard SET active = 0");
+        };
+        auto stamp = [&](const char* column) {
+            QTest::qWait(20);
+            server("PATCH", "private_details", "user_id=eq." + me,
+                   { { column, QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) } });
+        };
+        Database::exec("DELETE FROM meta WHERE key = 'full_pull_at'");
+        drop();
+        QVERIFY(sync());
+        QCOMPARE(localIdByRemote("posts", rid), 0);
+
+        stamp("unblocked_by_others_at");          // the first time: right away
+        QVERIFY(sync());
+        QVERIFY(localIdByRemote("posts", rid) > 0);
+
+        drop();
+        stamp("unblocked_by_others_at");          // again soon after: it waits
+        QVERIFY(sync());
+        QVERIFY(sync());
+        QCOMPARE(localIdByRemote("posts", rid), 0);
+        Database::exec("UPDATE meta SET value = CAST(value AS INTEGER) - 601 WHERE key = 'full_pull_at'");
+        QVERIFY(sync());                          // a few minutes on: done
+        QVERIFY(localIdByRemote("posts", rid) > 0);
+
+        drop();
+        stamp("unblocked_by_others_at");
+        QVERIFY(sync());
+        QCOMPARE(localIdByRemote("posts", rid), 0);
+        stamp("blocks_changed_at");               // this account unblocked someone
+        QVERIFY(sync());
+        QVERIFY(localIdByRemote("posts", rid) > 0);
+    }
+
     // Signing out drops nothing, but changes that haven't reached the server
     // only go once this account signs in here again, online: the app counts
     // them so Sign out can warn first.

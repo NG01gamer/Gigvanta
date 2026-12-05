@@ -1150,16 +1150,20 @@ def _ts(value):
 
 def test_unblocking_tells_both_peoples_devices_to_pull_again():
     a, b = worker(name="Lucie Mala"), worker(name="Ondrej Velky")
-    before_a, before_b = _details(a)["blocks_changed_at"], _details(b)["blocks_changed_at"]
+    before_a, before_b = _details(a), _details(b)
     ok(post("blocked_users", {"blocked_id": b.id}, a), 201)
     # Blocking needs no full pull (what is hidden is dropped by each device).
-    assert _details(a)["blocks_changed_at"] == before_a
-    assert _details(b)["blocks_changed_at"] == before_b
+    assert _details(a) == before_a
+    assert _details(b) == before_b
     ok(patch("blocked_users", {"deleted": True}, a, params={"blocked_id": f"eq.{b.id}"}))
-    after_a, after_b = _details(a)["blocks_changed_at"], _details(b)["blocks_changed_at"]
-    assert after_a and after_b
-    assert before_a is None or _ts(after_a) > _ts(before_a)
-    assert before_b is None or _ts(after_b) > _ts(before_b)
+    after_a, after_b = _details(a), _details(b)
+    # The blocker's own stamp moves; the blocked person's devices get a
+    # separate one, which they act on at most every few minutes (the
+    # blocker could otherwise make them pull everything again in a loop).
+    assert after_a["blocks_changed_at"] and after_b["unblocked_by_others_at"]
+    assert before_a["blocks_changed_at"] is None or _ts(after_a["blocks_changed_at"]) > _ts(before_a["blocks_changed_at"])
+    assert after_a["unblocked_by_others_at"] == before_a["unblocked_by_others_at"]
+    assert after_b["blocks_changed_at"] == before_b["blocks_changed_at"]
     # The blocked person learns only that something changed, not who: their
     # blocked_users stays invisible to them.
     assert ok(get("blocked_users", b)) == []
@@ -1167,9 +1171,11 @@ def test_unblocking_tells_both_peoples_devices_to_pull_again():
 
 def test_blocks_changed_at_is_not_client_writable():
     w = worker()
-    ok(patch("private_details", {"blocks_changed_at": "2030-01-01T00:00:00+00:00"}, w,
+    ok(patch("private_details", {"blocks_changed_at": "2030-01-01T00:00:00+00:00",
+                                 "unblocked_by_others_at": "2030-01-01T00:00:00+00:00"}, w,
              params={"user_id": f"eq.{w.id}"}))
     assert _details(w)["blocks_changed_at"] is None
+    assert _details(w)["unblocked_by_others_at"] is None
 
 
 def test_hidden_categories_are_kept_with_the_account_and_private():

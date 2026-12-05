@@ -19,6 +19,9 @@ namespace {
 constexpr int kPageSize = 500;
 constexpr int kPushBatch = 200;
 const QString kEpoch = QStringLiteral("1970-01-01T00:00:00+00:00");
+// At most this often (seconds), being unblocked by someone makes this copy
+// pull everything again (see pullMyDetails).
+constexpr qint64 kOthersUnblockedPullEvery = 10 * 60;
 
 using Type = SyncEngine::Type;
 using Col = SyncEngine::Col;
@@ -1175,18 +1178,39 @@ void SyncEngine::pullMyDetails(Next next)
             setBase(QStringLiteral("private_details"), m_client->userId(), server);
             m_heardDetails = true;
 
-            // A block between this account and someone was lifted (here, on
-            // another device, or by the other person): what it hid comes
-            // back only with a full pull, as nothing in it has changed.
-            const QString blocks = d.value("blocks_changed_at").toString();
-            QSqlQuery seen = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = 'blocks_changed_at'"));
-            const QString before = (seen.exec() && seen.next()) ? seen.value(0).toString() : QString();
-            if (!blocks.isEmpty() && blocks != before) {
-                Database::exec(QStringLiteral("DELETE FROM sync_state"));
-                QSqlQuery w = Database::prepared(QStringLiteral(
-                    "INSERT OR REPLACE INTO meta(key, value) VALUES('blocks_changed_at', :v)"));
-                w.bindValue(QStringLiteral(":v"), blocks);
+            // A block between this account and someone was lifted: what it
+            // hid comes back only with a full pull, as nothing in it has
+            // changed. When this account lifted it (here or on another
+            // device: blocks_changed_at), at once. When someone lifted a
+            // block on this account (unblocked_by_others_at), at most every
+            // few minutes: they alone decide how often that happens, and
+            // could otherwise make this copy pull everything on every sync.
+            // Until then the stamp stays unhandled, so the pull still comes.
+            auto handled = [](const char* key) {
+                QSqlQuery q = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = :k"));
+                q.bindValue(QStringLiteral(":k"), QString::fromLatin1(key));
+                return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+            };
+            auto setHandled = [](const char* key, const QString& value) {
+                QSqlQuery w = Database::prepared(QStringLiteral("INSERT OR REPLACE INTO meta(key, value) VALUES(:k, :v)"));
+                w.bindValue(QStringLiteral(":k"), QString::fromLatin1(key));
+                w.bindValue(QStringLiteral(":v"), value);
                 w.exec();
+            };
+            const QString own = d.value("blocks_changed_at").toString();
+            const QString others = d.value("unblocked_by_others_at").toString();
+            const bool ownChanged = !own.isEmpty() && own != handled("blocks_changed_at");
+            bool othersChanged = !others.isEmpty() && others != handled("unblocked_by_others_at");
+            if (othersChanged && !ownChanged) {
+                const qint64 last = handled("full_pull_at").toLongLong();
+                const qint64 now = Database::now();
+                othersChanged = last <= 0 || now < last || now - last >= kOthersUnblockedPullEvery;
+            }
+            if (ownChanged || othersChanged) {
+                Database::exec(QStringLiteral("DELETE FROM sync_state"));
+                if (ownChanged) setHandled("blocks_changed_at", own);
+                if (othersChanged) setHandled("unblocked_by_others_at", others);
+                setHandled("full_pull_at", QString::number(Database::now()));
             }
         }
         next(true);
