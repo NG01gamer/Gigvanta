@@ -695,10 +695,11 @@ Item {
         }
 
         title: "Delete “" + jobTitle + "”?"
+        // Its conversations go with it, here as on the server.
         body: applicants > 0
               ? "This also removes its " + (applicants === 1 ? "application" : applicants + " applications")
-                + ". This can't be undone. If you only want to stop new applications, close the job instead."
-              : "This can't be undone."
+                + " and any messages about this job. This can't be undone. If you only want to stop new applications, close the job instead."
+              : "Any messages about this job are deleted with it. This can't be undone."
         confirmText: "Delete job"
         danger: true
 

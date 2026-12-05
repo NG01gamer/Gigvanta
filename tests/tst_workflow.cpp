@@ -2335,6 +2335,29 @@ private slots:
         QCOMPARE(q.value(0).toString(), QStringLiteral("Place cancelled"));
     }
 
+    // Deleting a job failed when the worker also had a general conversation
+    // with the employer (its job conversation lost its job and collided with
+    // the general one).
+    void deletingAJobWithASecondConversationWorks()
+    {
+        const int employer1 = userId("employer1@demo.cz");
+        loginAs("employer1");
+        const int jobId = postJob("Job with two conversations");
+        loginAs("worker1");
+        const int jobConv = app->messaging()->openConversation(employer1, jobId);
+        const int generalConv = app->messaging()->openConversation(employer1, 0);
+        QVERIFY(jobConv > 0 && generalConv > 0 && jobConv != generalConv);
+        QVERIFY(app->messaging()->sendMessage(jobConv, "About the job"));
+        QVERIFY(app->messaging()->sendMessage(generalConv, "Hello"));
+        loginAs("employer1");
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        app->jobs()->deleteJob(jobId);
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(jobId)), 0);
+        // As on the server, the job's conversation goes with it.
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(jobConv)), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(generalConv)), 1);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)
