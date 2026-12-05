@@ -1056,3 +1056,16 @@ def test_publishing_a_draft_counts_as_posting_it():
     ok(patch("jobs", {"status": "closed"}, e, params={"id": f"eq.{draft['id']}"}))
     again = ok(patch("jobs", {"status": "open"}, e, params={"id": f"eq.{draft['id']}"}))[0]
     assert when(again) == when(opened)
+
+
+def test_comment_notifies_the_post_author_but_not_a_self_comment():
+    a, b = worker(name="Lucie Mala"), worker(name="Ondrej Velky")
+    p = ok(post("posts", {"body": "Hledam parta na sobotu"}, a), 201)[0]
+    ok(post("post_comments", {"post_id": p["id"], "body": "Muzu ja, napis mi"}, b), 201)
+    ok(post("post_comments", {"post_id": p["id"], "body": "Diky, ozvu se"}, a), 201)
+    mine = [n for n in notifications(a) if n["kind"] == "comment"]
+    assert len(mine) == 1, mine
+    assert mine[0]["link_id"] == p["id"]
+    assert mine[0]["title"] == "New comment on your post"
+    assert mine[0]["body"].startswith("Ondrej Velky: Muzu ja")
+    assert [n for n in notifications(b) if n["kind"] == "comment"] == []

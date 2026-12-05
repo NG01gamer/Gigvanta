@@ -463,6 +463,53 @@ private slots:
         QVERIFY2(!feedHasPost(own), "the server's moderation flag hides it locally too");
     }
 
+    // A comment on someone's post told its author offline only: online, the
+    // server wrote no notification, and a pulled one had no way to link to
+    // the post.
+    void commentNotifiesThePostAuthor()
+    {
+        signIn(workerEmail);
+        const int postId = app->posts()->createPost("Anyone free on Saturday? " + runTag);
+        QVERIFY(postId > 0);
+        QVERIFY(sync());
+        const QString rid = remoteId("posts", postId);
+        QVERIFY(!rid.isEmpty());
+
+        app->online()->signOut();
+        app->online()->createAccount("Comment Writer", "commenter." + runTag + "@example.com", password,
+                                     "worker", QDate::currentDate().year() - 18);
+        QVERIFY(waitForAccount());
+        const int theirs = localIdByRemote("posts", rid);
+        QVERIFY(theirs > 0);
+        QVERIFY(app->posts()->addComment(theirs, "Count me in, message me") > 0);
+        QVERIFY(sync());
+
+        // The author's other device, which has neither the post nor the
+        // notification yet: both arrive in the same pull.
+        signIn(workerEmail);
+        Database::exec("UPDATE sync_guard SET active = 1");
+        Database::exec("DELETE FROM notifications");
+        Database::exec("DELETE FROM post_comments");
+        Database::exec("DELETE FROM posts");
+        Database::exec("DELETE FROM sync_state WHERE table_name IN ('notifications', 'posts', 'post_comments')");
+        Database::exec("UPDATE sync_guard SET active = 0");
+        QVERIFY(sync());
+
+        const int own = localIdByRemote("posts", rid);
+        QVERIFY(own > 0);
+        app->notificationsModel()->refresh();
+        int comments = 0;
+        for (int i = 0; i < app->notificationsModel()->rowCount(); ++i) {
+            const QVariantMap n = app->notificationsModel()->get(i);
+            if (n.value("kind").toString() != QLatin1String("comment")) continue;
+            ++comments;
+            QCOMPARE(n.value("title").toString(), QStringLiteral("New comment on your post"));
+            QVERIFY(n.value("body").toString().startsWith("Comment Writer: Count me in"));
+            QCOMPARE(n.value("linkId").toInt(), own);
+        }
+        QCOMPARE(comments, 1);
+    }
+
     // Deleting a job used to happen on the employer's device only: the job
     // stayed open on the server and came back with the next sync.
     void deletedJobIsDeletedOnTheServer()

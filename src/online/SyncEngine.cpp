@@ -39,10 +39,13 @@ QString reportTargetTable(const QString& kind)
     return map.value(kind);
 }
 
-// A notification links to the conversation for "message", otherwise the job.
+// A notification links to the conversation for "message", the post for
+// "comment", otherwise the job.
 QString notificationLinkTable(const QString& kind)
 {
-    return kind == QLatin1String("message") ? QStringLiteral("conversations") : QStringLiteral("jobs");
+    if (kind == QLatin1String("message")) return QStringLiteral("conversations");
+    if (kind == QLatin1String("comment")) return QStringLiteral("posts");
+    return QStringLiteral("jobs");
 }
 
 // Which local table a polymorphic reference points into for this row.
@@ -137,11 +140,6 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
             integer("rating"), text("comment"), time("created_at") } },
         { "transactions", "transactions", {},
           { ref("application_id", "applications"), real("amount"), time("completed_at") } },
-        { "notifications", "notifications", {},
-          { ref("user_id", "users"), text("kind"), text("title"), text("body"),
-            boolean("read", true), time("created_at"),
-            // Pulled only: the job, or the conversation for a message.
-            { "link_id", "link_id", Type::Ref, "*notify", false, false } } },
         { "reports", "reports", "reporter_id = :me",
           { ref("reporter_id", "users"), text("target_kind"),
             { "target_id", "target_id", Type::Ref, "*report", true, false },
@@ -153,6 +151,12 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
           { ref("post_id", "posts"), ref("author_id", "users"), text("body", true),
             boolean("deleted", true), { "hidden", "hidden", Type::Bool, {}, false, false },
             time("created_at") } },
+        { "notifications", "notifications", {},
+          { ref("user_id", "users"), text("kind"), text("title"), text("body"),
+            boolean("read", true), time("created_at"),
+            // Pulled only: the job, the conversation for a message, or the
+            // post for a comment (so after posts: it may arrive in the same pull).
+            { "link_id", "link_id", Type::Ref, "*notify", false, false } } },
     };
     m_pairs = {
         { "saved_jobs", "saved_jobs", ref("user_id", "users"), ref("job_id", "jobs"), "saved_at", "user_id" },
