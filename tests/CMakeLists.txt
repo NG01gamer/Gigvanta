@@ -46,7 +46,10 @@ foreach(tst_file IN LISTS MW_TEST_SOURCES)
     )
     add_test(NAME ${tst_name} COMMAND ${tst_name})
     # No display on CI servers; the tests don't draw anything.
-    set_tests_properties(${tst_name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    # QT_FORCE_STDERR_LOGGING: on Windows, without a console (as on the CI
+    # runners), Qt Test otherwise writes its whole report and every warning
+    # to the debugger log, so a failing test showed no output at all.
+    set_tests_properties(${tst_name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
     # Its first-start check empties the same test data folder the smoke tests
     # use (organisation and app both "Gigvanta"); run alongside them it
     # deleted the smoke test's database mid-run ("disk I/O error").
