@@ -303,8 +303,11 @@ Item {
             Text {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
+                objectName: "postJobIntro"
                 text: root.editing && root.job.status === "draft"
                       ? "This draft stays private until you publish it. Workers see the title, pay and district first, so make those specific."
+                      : root.editing && root.job.status === "closed"
+                      ? "This job is closed, so it's hidden from Find work. Your changes show there once you reopen it."
                       : root.editing
                       ? "Changes show up in Find work as soon as you save them."
                       : "Workers see the title, pay and district first, so make those specific. You can save a draft and publish it later."
