@@ -355,6 +355,13 @@ void runSmokeTest(QObject* root)
         smokeCheckLayouts(root, QStringLiteral("new employer's My jobs"));
     });
     steps->push_back([auth] { auth->logout(); });
+    // Regression: Sign in offered the email of whoever last typed theirs in,
+    // not of the account that had just signed out (here one just created).
+    steps->push_back([root] {
+        QObject* email = smokeFind(root, "loginEmail");
+        if (!email || email->property("text").toString() != QLatin1String("smoke.bakery@example.com"))
+            smokeFail("Sign in: after signing out, the email isn't that of the account that signed out");
+    });
 
     // Regression: a MicroWork still running at start-up (its data waits) was
     // only mentioned on stderr. The start-up notice must open on screen.

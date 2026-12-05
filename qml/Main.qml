@@ -357,6 +357,11 @@ ApplicationWindow {
                 authLoader.active = true;
             } else if (App.session.currentUserId !== root.signedInUserId) {
                 root.signedInUserId = App.session.currentUserId;
+                // Sign in offers this account's email after it signs out,
+                // however it signed in (a new account, a demo row, switching
+                // demo accounts), not that of whoever last typed theirs.
+                if (App.session.currentUserEmail)
+                    App.settings.lastEmail = App.session.currentUserEmail;
                 authLoader.active = false;
                 root.navigate("home");
                 clickShield.start();
