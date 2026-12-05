@@ -1211,3 +1211,226 @@ def test_offline_written_items_keep_their_time_within_bounds():
     # The conversation's last_message_at never goes back.
     conv = ok(get("conversations", a, params={"id": f"eq.{conv['id']}"}))[0]
     assert abs((now - _ts(conv["last_message_at"])).total_seconds() - 120) < 30
+
+
+# ----------------------------------------------------------------------------
+# employer rules (20261206010000_employer_rules.sql): the same rules and
+# notifications as the app keeps offline, with the same wording
+# ----------------------------------------------------------------------------
+
+NNBSP = " "
+
+
+def _job_notes(user, job_id):
+    return [(n["kind"], n["title"], n["body"]) for n in notifications(user) if n["link_id"] == job_id]
+
+
+def _service_patch(table, body, **params):
+    """A change made with the service key (another device of the server's own)."""
+    h = {"apikey": SERVICE, "Authorization": f"Bearer {SERVICE}", "Content-Type": "application/json",
+         "Prefer": "return=representation"}
+    r = S.patch(f"{URL}/rest/v1/{table}", headers=h, json=body, params={k: f"eq.{v}" for k, v in params.items()})
+    return ok(r)
+
+
+def test_raising_min_age_closes_younger_applicants_and_tells_them():
+    e = employer()
+    w16, w17, w20, w17b = worker(16), worker(17), worker(20), worker(17)
+    job = new_job(e, title="Sklad", min_age=15)
+    a16 = ok(apply(w16, job), 201)[0]
+    a17 = ok(apply(w17, job), 201)[0]
+    a20 = ok(apply(w20, job), 201)[0]
+    ab = ok(apply(w17b, job), 201)[0]
+    ok(set_status(e, a16["id"], "accepted"))
+    ok(set_status(e, ab["id"], "in_progress"))
+    before = {w.id: len(notifications(w)) for w in (w16, w17, w20, w17b)}
+
+    ok(patch("jobs", {"min_age": 18}, e, params={"id": f"eq.{job['id']}"}))
+    status = {a["id"]: a["status"] for a in ok(get("applications", e, params={"job_id": f"eq.{job['id']}"}))}
+    assert status == {a16["id"]: "rejected", a17["id"]: "rejected", a20["id"]: "pending",
+                      ab["id"]: "in_progress"}   # work under way is left to finish
+    closed = ("application_status", "Application closed",
+              '"Sklad" is now only open to people aged 18 or over, so your application was closed.')
+    for w in (w16, w17):
+        notes = _job_notes(w, job["id"])
+        assert notes[-1] == closed and len(notifications(w)) == before[w.id] + 1, notes
+    assert len(notifications(w20)) == before[w20.id]
+    assert len(notifications(w17b)) == before[w17b.id]
+
+    # Lowering the limit again reopens nothing; raising it with nobody under it closes nothing.
+    ok(patch("jobs", {"min_age": 15}, e, params={"id": f"eq.{job['id']}"}))
+    ok(patch("jobs", {"min_age": 19}, e, params={"id": f"eq.{job['id']}"}))
+    assert ok(get("applications", w17, params={"id": f"eq.{a17['id']}"}))[0]["status"] == "rejected"
+    assert ok(get("applications", w20, params={"id": f"eq.{a20['id']}"}))[0]["status"] == "pending"
+    assert len(notifications(w17)) == before[w17.id] + 1
+
+
+def test_employer_cannot_accept_or_start_a_worker_under_the_age_limit():
+    e, young, adult = employer(), worker(16), worker(20)
+    job = new_job(e, title="Bar", min_age=15)
+    ay = ok(apply(young, job), 201)[0]
+    aa = ok(apply(adult, job), 201)[0]
+    ok(patch("jobs", {"min_age": 18}, e, params={"id": f"eq.{job['id']}"}))
+    # However the application got back to pending (here: the server's own
+    # hand), the employer can't hire someone under the limit; the employer's
+    # device need not know the worker's age for that.
+    _service_patch("applications", {"status": "pending"}, id=ay["id"])
+    for st in ("accepted", "in_progress", "completed"):
+        r = set_status(e, ay["id"], st)
+        assert r.status_code == 403 and "minimum age" in r.json()["message"], r.text
+    # Nor by an upsert that merges into the existing row.
+    r = post("applications", {"job_id": job["id"], "worker_id": young.id, "status": "accepted"}, e,
+             params={"on_conflict": "job_id,worker_id"}, prefer="resolution=merge-duplicates,return=representation")
+    assert r.status_code in (401, 403), r.text
+    assert ok(get("applications", e, params={"id": f"eq.{ay['id']}"}))[0]["status"] == "pending"
+    # Declining is still possible, and so is hiring someone old enough.
+    assert ok(set_status(e, aa["id"], "accepted"))[0]["status"] == "accepted"
+    assert ok(set_status(e, ay["id"], "rejected"))[0]["status"] == "rejected"
+
+    # Work already under way when the limit went up is left to finish.
+    job2 = new_job(e, title="Sklad 2", min_age=15)
+    a2 = ok(apply(young, job2), 201)[0]
+    ok(set_status(e, a2["id"], "in_progress"))
+    ok(patch("jobs", {"min_age": 18}, e, params={"id": f"eq.{job2['id']}"}))
+    assert ok(set_status(e, a2["id"], "completed"))[0]["status"] == "completed"
+
+
+def test_pay_is_locked_once_someone_is_accepted_and_applicants_are_told():
+    e, wp, wa, wr, wx = employer(), worker(), worker(), worker(), worker()
+    job = new_job(e, title="Doucovani", payment_type="hourly", payment=150)
+    jid = {"id": f"eq.{job['id']}"}
+    ap = ok(apply(wp, job), 201)[0]
+    aa = ok(apply(wa, job), 201)[0]
+    ar = ok(apply(wr, job), 201)[0]
+    ax = ok(apply(wx, job), 201)[0]
+    ok(set_status(e, ar["id"], "rejected"))
+    ok(set_status(wx, ax["id"], "withdrawn"))
+
+    # Nobody accepted yet: the pay may go down; everyone waiting is told.
+    ok(patch("jobs", {"payment": 120}, e, params=jid))
+    changed = ("job", "Pay changed", 'The pay for "Doucovani" is now 120 Kč/h.')
+    assert _job_notes(wp, job["id"])[-1] == changed
+    assert _job_notes(wa, job["id"])[-1] == changed
+    assert all(n[1] != "Pay changed" for n in _job_notes(wr, job["id"]) + _job_notes(wx, job["id"]))
+
+    ok(set_status(e, aa["id"], "accepted"))
+    count = len(notifications(wp))
+    # Accepted: not lower, not switched between hourly and fixed ...
+    for body in ({"payment": 100}, {"payment_type": "fixed"}, {"payment_type": "fixed", "payment": 5000},
+                 {"payment": 119.99, "title": "Doucovani!"}):
+        r = patch("jobs", body, e, params=jid)
+        assert r.status_code == 403 and "pay can't go down" in r.json()["message"], (body, r.text)
+    got = ok(get("jobs", e, params=jid))[0]
+    assert (got["payment_type"], float(got["payment"]), got["title"]) == ("hourly", 120, "Doucovani")
+    assert len(notifications(wp)) == count
+    # ... but it can go up, and the same pay again or another field tells nobody.
+    ok(patch("jobs", {"payment": 1500}, e, params=jid))
+    assert _job_notes(wp, job["id"])[-1] == ("job", "Pay changed", f'The pay for "Doucovani" is now 1{NNBSP}500 Kč/h.')
+    ok(patch("jobs", {"payment": 1500.5}, e, params=jid))
+    assert _job_notes(wa, job["id"])[-1] == ("job", "Pay changed",
+                                             f'The pay for "Doucovani" is now 1{NNBSP}500,50 Kč/h.')
+    count = len(notifications(wa))
+    ok(patch("jobs", {"payment": 1500.5, "description": "Matika"}, e, params=jid))
+    assert len(notifications(wa)) == count
+
+    # Working counts as accepted; once nobody is accepted the pay is free again.
+    ok(set_status(e, aa["id"], "in_progress"))
+    assert patch("jobs", {"payment": 1000}, e, params=jid).status_code == 403
+    ok(set_status(e, aa["id"], "completed"))
+    ok(patch("jobs", {"payment_type": "fixed", "payment": 2000000}, e, params=jid))
+    assert _job_notes(wp, job["id"])[-1] == ("job", "Pay changed",
+                                             f'The pay for "Doucovani" is now 2{NNBSP}000{NNBSP}000 Kč.')
+    # The completed worker was paid what was agreed, and was told of the change too? No:
+    # only pending, accepted and working applicants hear about the pay.
+    assert _job_notes(wa, job["id"])[-1][1] != "Pay changed" or \
+        _job_notes(wa, job["id"])[-1][2].endswith("1 500,50 Kč/h.")
+
+
+def test_raising_age_and_pay_together_tells_each_worker_once():
+    e, young, adult = employer(), worker(16), worker(20)
+    job = new_job(e, title="Kavarna", payment_type="fixed", payment=400)
+    ok(apply(young, job), 201)
+    ok(apply(adult, job), 201)
+    ok(patch("jobs", {"min_age": 18, "payment": 450}, e, params={"id": f"eq.{job['id']}"}))
+    assert [n[1] for n in _job_notes(young, job["id"])] == ["Application closed"]
+    assert _job_notes(adult, job["id"]) == [("job", "Pay changed", 'The pay for "Kavarna" is now 450 Kč.')]
+
+
+def test_closing_a_job_tells_pending_applicants():
+    e, wp, wa = employer(), worker(), worker()
+    job = new_job(e, title="Uklid")
+    jid = {"id": f"eq.{job['id']}"}
+    ap = ok(apply(wp, job), 201)[0]
+    aa = ok(apply(wa, job), 201)[0]
+    ok(set_status(e, aa["id"], "accepted"))
+    ok(patch("jobs", {"status": "closed"}, e, params=jid))
+    closed = ("job_closed", "Job closed",
+              '"Uklid" is no longer taking applications. The employer can still accept yours, '
+              "or you can withdraw it from My applications.")
+    assert _job_notes(wp, job["id"]) == [closed]
+    assert all(n[0] != "job_closed" for n in _job_notes(wa, job["id"]))
+    # Closing isn't a rejection: the application stays, and can still be accepted.
+    assert ok(get("applications", wp, params={"id": f"eq.{ap['id']}"}))[0]["status"] == "pending"
+    # Saving it closed again says nothing more; reopening and closing again does.
+    ok(patch("jobs", {"status": "closed", "description": "x"}, e, params=jid))
+    assert len(_job_notes(wp, job["id"])) == 1
+    ok(patch("jobs", {"status": "open"}, e, params=jid))
+    ok(patch("jobs", {"status": "closed"}, e, params=jid))
+    assert _job_notes(wp, job["id"]) == [closed, closed]
+    assert ok(set_status(e, ap["id"], "accepted"))[0]["status"] == "accepted"
+
+
+def test_declining_an_accepted_worker_says_their_place_was_cancelled():
+    e, wa, wp = employer(), worker(), worker()
+    job = new_job(e, title="Stehovani")
+    aa = ok(apply(wa, job), 201)[0]
+    ap = ok(apply(wp, job), 201)[0]
+    ok(set_status(e, aa["id"], "accepted"))
+    ok(set_status(e, aa["id"], "rejected"))
+    ok(set_status(e, ap["id"], "rejected"))
+    assert _job_notes(wa, job["id"])[-1] == ("application_status", "Place cancelled",
+                                             "The employer cancelled your place on Stehovani.")
+    assert [n[1] for n in _job_notes(wa, job["id"])] == ["Application accepted", "Place cancelled"]
+    assert [n[1] for n in _job_notes(wp, job["id"])] == ["Application rejected"]
+
+
+EMPLOYER_RULE_FUNCTIONS = ["private.worker_max_age(uuid)", "private.format_pay(text, numeric)",
+                           "private.jobs_pay_guard()", "private.jobs_after_update()",
+                           "private.applications_age_guard()", "private.applications_after()"]
+
+
+@pytest.mark.parametrize("role", ["anon", "authenticated"])
+@pytest.mark.parametrize("fn", EMPLOYER_RULE_FUNCTIONS)
+def test_employer_rule_functions_are_not_callable_by_clients(role, fn):
+    assert _db_scalar(f"select has_function_privilege('{role}', '{fn}', 'execute')") == "f"
+    name = fn.split(".")[1].split("(")[0]
+    r = post(f"rpc/{name}", {}, None if role == "anon" else worker())
+    assert r.status_code in (401, 403, 404), r.text
+
+
+def test_employer_rule_functions_are_pinned_security_definer():
+    for fn in EMPLOYER_RULE_FUNCTIONS:
+        if fn.startswith("private.format_pay"):
+            continue
+        conf = _db_scalar(f"select prosecdef::text || ' ' || array_to_string(proconfig, ',') "
+                          f"from pg_proc where oid = '{fn}'::regprocedure")
+        assert conf == "true search_path=public, pg_temp", (fn, conf)
+
+
+def test_clients_cannot_write_the_notifications_or_skip_the_rules():
+    e, w, young = employer(), worker(), worker(16)
+    job = new_job(e, title="Zahrada", payment=200)
+    a = ok(apply(w, job), 201)[0]
+    ok(apply(young, job), 201)
+    ok(set_status(e, a["id"], "accepted"))
+    # No notification can be written for someone else, as employer or worker.
+    for u in (e, w):
+        r = post("notifications", {"user_id": young.id, "kind": "job", "title": "Pay changed", "body": "x",
+                                   "link_id": job["id"]}, u)
+        assert r.status_code in (401, 403), r.text
+    # A worker can't change the job (and so neither its age limit nor its pay).
+    assert denied(patch("jobs", {"min_age": 21}, w, params={"id": f"eq.{job['id']}"}))
+    assert denied(patch("jobs", {"payment": 1}, w, params={"id": f"eq.{job['id']}"}))
+    # A worker can't make themselves older to dodge the limit.
+    r = patch("private_details", {"birth_year": YEAR - 40}, young, params={"user_id": f"eq.{young.id}"})
+    assert r.status_code >= 400
