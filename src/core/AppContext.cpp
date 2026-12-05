@@ -238,6 +238,12 @@ void AppContext::loadHiddenCategories()
 void AppContext::storeHiddenCategories()
 {
     if (m_loadingHidden || !onlineWorker()) return;
+    // A change made before this computer's list has gone into the account
+    // (an upgraded copy that hasn't heard from the server yet) stays in
+    // this computer's list: loadHiddenCategories adds it to the account's
+    // once the server has been heard, rather than this list replacing one
+    // another device may have changed meanwhile.
+    if (!hiddenMerged() && (!m_online || !m_online->engine()->heardDetails())) return;
     setHiddenMerged();   // chosen for the account from now on
     const QString value = QString::fromUtf8(
         QJsonDocument(QJsonArray::fromStringList(m_settings->prohibitedCategories())).toJson(QJsonDocument::Compact));

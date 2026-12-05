@@ -415,6 +415,13 @@ QVariant SyncEngine::fromJson(const Col& c, const QJsonValue& v)
 
 // Rows synced before schema v8 have no record of the server's values: a row
 // without unsent edits matches the server, so it is the record.
+void SyncEngine::setLocalUserId(int id)
+{
+    m_me = id;
+    m_heardDetails = false;
+    if (id > 0) seedBases();
+}
+
 void SyncEngine::seedBases()
 {
     QSqlQuery flag = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = 'sync_seed_base'"));
@@ -437,11 +444,14 @@ void SyncEngine::seedBases()
             setBase(spec.local, q.value(0).toString(), values);
         }
     }
+    // Keyed like pushProfile's base: the account's server id, here read from
+    // the copy (offline, the client may not know it yet).
+    const QString uid = remoteIdOf(QStringLiteral("users"), m_me);
     bool dirty = true;
     const QVariantMap mine = myProfile(&dirty);
-    if (!dirty && !m_client->userId().isEmpty()) {
-        setBase(QStringLiteral("profiles"), m_client->userId(), profilePart(mine, false));
-        setBase(QStringLiteral("private_details"), m_client->userId(), profilePart(mine, true));
+    if (!dirty && !uid.isEmpty()) {
+        setBase(QStringLiteral("profiles"), uid, profilePart(mine, false));
+        setBase(QStringLiteral("private_details"), uid, profilePart(mine, true));
     }
     Database::exec(QStringLiteral("DELETE FROM meta WHERE key = 'sync_seed_base'"));
     db.commit();

@@ -29,8 +29,10 @@ class SyncEngine : public QObject
 public:
     explicit SyncEngine(SupabaseClient* client, QObject* parent = nullptr);
 
-    // Local users.id of the signed-in account.
-    void setLocalUserId(int id) { m_me = id; m_heardDetails = false; }
+    // Local users.id of the signed-in account, once its copy is open. A copy
+    // upgraded to keep the server's values (sync_base) gets them now, from
+    // what it last synced, before anything can be changed in it.
+    void setLocalUserId(int id);
     // Whether this run of the app has read the account's private details
     // from the server, so the local copy of them is the server's (not just
     // what this computer had when it last synced).

@@ -1128,6 +1128,82 @@ private slots:
         QCOMPARE(app->settings()->prohibitedCategories(), QStringList({ "Tutoring" }));
     }
 
+    // The same upgraded computer, started offline, but the worker changes
+    // things before it reaches the server: hides one more category and
+    // edits their skills. The hidden list went into the account at once,
+    // and the first sync sent the whole profile: the other device's bio was
+    // undone and its hidden categories dropped.
+    void upgradedCopyEditedOfflineKeepsOtherDeviceEdits()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the account's other device");
+        QVERIFY(!wandaEmail.isEmpty());
+        app->online()->signOut();
+        Relay relay;
+        relay.target = QUrl(qEnvironmentVariable("MW_SUPABASE_URL"));
+        QVERIFY(relay.listen(QHostAddress::LocalHost));
+        const quint16 port = relay.serverPort();
+        const QByteArray realUrl = qgetenv("MW_SUPABASE_URL");
+        qputenv("MW_SUPABASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(port).toUtf8());
+        auto make = [this] {
+            return new OnlineService(app->session(), [this](const QString& file, bool online) {
+                app->switchDatabase(file, online);
+            });
+        };
+        std::unique_ptr<OnlineService> first(make());
+        first->signIn(wandaEmail, password);
+        QVERIFY(waitUntil([&] { return !first->working() && first->active(); }));
+        const QString me = myRemoteId();
+        const int meLocal = app->session()->currentUserId();
+        first.reset();
+        app->session()->clear();
+        QSettings().setValue("safety/prohibited/" + QString::fromLatin1(wandaEmail.toLower().toUtf8().toHex()),
+                             QStringList({ "Gardening" }));
+        Database::exec("UPDATE sync_guard SET active = 1");
+        Database::exec(QStringLiteral("UPDATE profiles SET hidden_categories = NULL, dirty = 0 WHERE user_id = %1").arg(meLocal));
+        Database::exec(QStringLiteral("UPDATE users SET dirty = 0 WHERE id = %1").arg(meLocal));
+        Database::exec("DELETE FROM sync_base");
+        Database::exec("INSERT OR REPLACE INTO meta(key, value) VALUES('sync_seed_base', '1')");
+        Database::exec("DELETE FROM meta WHERE key = 'hidden_categories_merged'");
+        Database::exec("UPDATE sync_guard SET active = 0");
+        const QString bio = "Bio B from the other device " + runTag;
+        server("PATCH", "profiles", "id=eq." + me, { { "bio", bio } });
+        server("PATCH", "private_details", "user_id=eq." + me,
+               { { "hidden_categories", QJsonArray({ "Tutoring" }) } });
+
+        relay.stop();
+        std::unique_ptr<OnlineService> offline(make());
+        qputenv("MW_SUPABASE_URL", realUrl);
+        offline->resumeOnStartup();
+        QVERIFY(waitUntil([&] { return !offline->working(); }));
+        QVERIFY(offline->active());
+        // Offline, the worker hides one more category and edits their skills.
+        app->settings()->setProhibitedCategories({ "Gardening", "Cleaning" });
+        const QString skills = "Skills edited offline " + runTag;
+        QVERIFY(app->auth()->updateProfile({ { "skills", skills } }));
+
+        QVERIFY(relay.listen(QHostAddress::LocalHost, port));
+        QSignalSpy synced(offline->engine(), &SyncEngine::synced);
+        offline->syncNow();
+        QVERIFY(synced.wait(20000));
+        const QJsonObject profile = server("GET", "profiles", "id=eq." + me).first().toObject();
+        const QJsonArray hidden = server("GET", "private_details", "user_id=eq." + me).first().toObject()
+                                      .value("hidden_categories").toArray();
+        offline->signOut();
+        relay.stop();
+        QCOMPARE(profile.value("bio").toString(), bio);
+        QCOMPARE(profile.value("skills").toString(), skills);
+        QCOMPARE(hidden, QJsonArray({ "Tutoring" }));
+
+        // Back online in the app: the account's list and this computer's,
+        // with the category hidden offline, are all hidden.
+        signIn(wandaEmail);
+        QTRY_COMPARE(app->settings()->prohibitedCategories(), QStringList({ "Tutoring", "Gardening", "Cleaning" }));
+        QVERIFY(sync());
+        QCOMPARE(server("GET", "private_details", "user_id=eq." + me).first().toObject().value("hidden_categories").toArray(),
+                 QJsonArray({ "Tutoring", "Gardening", "Cleaning" }));
+        QCOMPARE(server("GET", "profiles", "id=eq." + me).first().toObject().value("bio").toString(), bio);
+    }
+
     // After unblocking someone their posts never came back: the pull only
     // asks for rows changed since last time, and theirs hadn't changed.
     void unblockingBringsTheirPostsBack()
