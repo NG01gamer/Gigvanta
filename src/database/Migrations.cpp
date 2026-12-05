@@ -366,6 +366,14 @@ CREATE TRIGGER IF NOT EXISTS jobs_delete_conversations BEFORE DELETE ON jobs BEG
 END
 )SQL";
 
+// v11: sync_state.settled, how far back the server's rows are known to be
+// complete, so a pull no longer re-reads (and re-downloads) the last
+// seconds before its cursor once a later sync has seen them
+// (SyncEngine::pullTable).
+static const char* kSchemaV11 = R"SQL(
+ALTER TABLE sync_state ADD COLUMN settled TEXT
+)SQL";
+
 bool Migrations::applyStatements(int version, const char* sql)
 {
     return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
@@ -581,6 +589,13 @@ bool Migrations::migrate()
             return false;
         }
         current = 10;
+    }
+
+    if (current < 11) {
+        if (!applyStatements(11, kSchemaV11)) {
+            return false;
+        }
+        current = 11;
     }
 
     if (current != kCurrentVersion) {

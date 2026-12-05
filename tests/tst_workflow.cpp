@@ -1147,6 +1147,7 @@ private slots:
                  "ALTER TABLE profiles DROP COLUMN experience",
                  "ALTER TABLE profiles DROP COLUMN hidden_categories",
                  "DROP TABLE sync_base",
+                 "ALTER TABLE sync_state DROP COLUMN settled",
                  "UPDATE jobs SET category = 'Social media' WHERE category = 'Social media management'",
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('jobs', '2026-12-01T00:00:00+00:00'), ('profiles', '2026-12-01T00:00:00+00:00'), "

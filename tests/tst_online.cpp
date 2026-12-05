@@ -181,6 +181,29 @@ class TestOnline : public QObject
         return QJsonDocument::fromJson(data).array();
     }
     bool haveServiceKey() { return !qEnvironmentVariableIsEmpty("MW_SUPABASE_SERVICE_KEY"); }
+    // Many rows in one statement, as a migration or a moderation job writes
+    // them: they all get the same updated_at.
+    bool serverInsertMany(const QString& table, const QJsonArray& rows)
+    {
+        QNetworkRequest req(QUrl(qEnvironmentVariable("MW_SUPABASE_URL") + "/rest/v1/" + table));
+        const QByteArray key = qgetenv("MW_SUPABASE_SERVICE_KEY");
+        req.setRawHeader("apikey", key);
+        req.setRawHeader("Authorization", "Bearer " + key);
+        req.setRawHeader("Content-Type", "application/json");
+        req.setRawHeader("Prefer", "return=minimal");
+        QNetworkReply* reply = net.post(req, QJsonDocument(rows).toJson(QJsonDocument::Compact));
+        QSignalSpy done(reply, &QNetworkReply::finished);
+        if (!reply->isFinished()) done.wait(20000);
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status >= 300) qWarning("server POST %s: %d %s", qPrintable(table), status, reply->readAll().constData());
+        reply->deleteLater();
+        return status >= 200 && status < 300;
+    }
+    int localCount(const QString& sql)
+    {
+        QSqlQuery q(sql, Database::db());
+        return q.next() ? q.value(0).toInt() : -1;
+    }
 
 private slots:
     void initTestCase()
@@ -1583,6 +1606,57 @@ private slots:
         stamp("blocks_changed_at");               // this account unblocked someone
         QVERIFY(sync());
         QVERIFY(localIdByRemote("posts", rid) > 0);
+    }
+
+    // 500 or more rows changed in one moment (here 1200 notifications from
+    // one statement, as a migration or moderation job writes them) made
+    // every page of the pull the same 500 rows: the pull never ended, sign-in
+    // stayed on "Signing in..." and only 500 arrived.
+    void burstOfChangesIsPulledInFull()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the server");
+        signIn(workerEmail);
+        QVERIFY(sync());
+        const QString me = myRemoteId();
+        const QString tag = "Burst " + runTag + " ";
+        QJsonArray rows;
+        for (int i = 0; i < 1200; ++i)
+            rows.append(QJsonObject{ { "user_id", me }, { "kind", "application_status" },
+                                     { "title", tag + QString::number(i) }, { "body", "Scale test" } });
+        QVERIFY(serverInsertMany("notifications", rows));
+        QVERIFY(sync());
+        QCOMPARE(localCount("SELECT COUNT(DISTINCT remote_id) FROM notifications WHERE title LIKE '" + tag + "%'"), 1200);
+    }
+
+    // Every sync re-read the last few seconds before its cursor and counted
+    // that as a change, so the whole app reloaded every 20 seconds while
+    // nothing changed at all.
+    void syncWithoutChangesChangesNothing()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the server");
+        signIn(workerEmail);
+        QVERIFY(sync());
+        QSignalSpy changed(app->online()->engine(), &SyncEngine::changed);
+        QVERIFY(sync());
+        QVERIFY(sync());
+        QCOMPARE(changed.count(), 0);
+
+        // A real change still counts.
+        const QString tag = "Burst " + runTag + " 7";
+        QSqlQuery q("SELECT remote_id FROM notifications WHERE title = '" + tag + "'", Database::db());
+        QVERIFY(q.next());
+        const QString rid = q.value(0).toString();
+        server("PATCH", "notifications", "id=eq." + rid, { { "read", true } });
+        QVERIFY(sync());
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(localCount("SELECT read FROM notifications WHERE remote_id = '" + rid + "'"), 1);
+        QVERIFY(sync());
+        QCOMPARE(changed.count(), 1);
+        // Nor is it read again once the server's clock is past it: the
+        // pull keeps how far back the server's rows are complete.
+        QSqlQuery settled("SELECT settled FROM sync_state WHERE table_name = 'notifications'", Database::db());
+        QVERIFY(settled.next() && !settled.value(0).toString().isEmpty());
+        QVERIFY(qAbs(SyncEngine::parseTime(settled.value(0).toString()) - QDateTime::currentSecsSinceEpoch()) < 60);
     }
 
     // Signing out drops nothing, but changes that haven't reached the server

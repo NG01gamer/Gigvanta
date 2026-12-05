@@ -135,7 +135,9 @@ private:
     void writeMyProfile(const QVariantMap& fields);
 
     // Pull
-    void pullTable(const QString& remote, std::function<bool(const QJsonObject&)> apply, Next next);
+    // Pages through `remote` by (updated_at, keys) from the stored cursor.
+    void pullTable(const QString& remote, const QStringList& keys,
+                   std::function<bool(const QJsonObject&)> apply, Next next);
     bool applyProfile(const QJsonObject& r);
     bool applyRow(const RowSpec& spec, const QJsonObject& r);
     bool applyPair(const PairSpec& spec, const QJsonObject& r);
@@ -149,6 +151,8 @@ private:
     int ensureUser(const QString& remoteId);
     QString cursor(const QString& table) const;
     void setCursor(const QString& table, const QString& value);
+    QString settled(const QString& table) const;
+    void setSettled(const QString& table, const QString& value);
     void setGuard(bool on);
     bool isNetworkError(int status) const { return status == 0 || status >= 500; }
 
@@ -160,6 +164,9 @@ private:
     bool m_again = false;
     bool m_pulledSomething = false;
     bool m_heardDetails = false;
+    // Per table, the rows the last complete pull read (key -> updated_at):
+    // read again unchanged, they are no change.
+    QHash<QString, QHash<QString, QString>> m_seen;
     QDateTime m_lastSynced;
     QString m_lastError;
 };

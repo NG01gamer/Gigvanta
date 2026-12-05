@@ -19,6 +19,10 @@ namespace {
 
 constexpr int kPageSize = 500;
 constexpr int kPushBatch = 200;
+// A pull counts the server's rows complete up to its clock at the first
+// page less this: the 5 s a write may take to commit (see overlapped()) and
+// 5 s for a difference between the gateway's clock and the database's.
+constexpr int kSettleSecs = 10;
 const QString kEpoch = QStringLiteral("1970-01-01T00:00:00+00:00");
 // At most this often (seconds), being unblocked by someone makes this copy
 // pull everything again (see pullMyDetails).
@@ -241,13 +245,20 @@ void SyncEngine::sync()
     }
     steps << [this](Next n) { pushTombstones(n); };
 
-    steps << [this](Next n) { pullTable("profiles", [this](const QJsonObject& r) { return applyProfile(r); }, n); };
+    const QStringList byId{ QStringLiteral("id") };
+    steps << [this, byId](Next n) {
+        pullTable("profiles", byId, [this](const QJsonObject& r) { return applyProfile(r); }, n);
+    };
     steps << [this](Next n) { pullMyDetails(n); };
     for (const RowSpec& s : m_rows) {
-        steps << [this, s](Next n) { pullTable(s.remote, [this, s](const QJsonObject& r) { return applyRow(s, r); }, n); };
+        steps << [this, s, byId](Next n) {
+            pullTable(s.remote, byId, [this, s](const QJsonObject& r) { return applyRow(s, r); }, n);
+        };
     }
     for (const PairSpec& p : m_pairs) {
-        steps << [this, p](Next n) { pullTable(p.remote, [this, p](const QJsonObject& r) { return applyPair(p, r); }, n); };
+        steps << [this, p](Next n) {
+            pullTable(p.remote, { p.a.remote, p.b.remote }, [this, p](const QJsonObject& r) { return applyPair(p, r); }, n);
+        };
     }
     // Drop what RLS no longer lets this account see (hidden, blocked, closed),
     // keeping anything the account owns or still references. Applications
@@ -340,6 +351,26 @@ void SyncEngine::setCursor(const QString& table, const QString& value)
         "ON CONFLICT(table_name) DO UPDATE SET cursor = excluded.cursor"));
     q.bindValue(QStringLiteral(":t"), table);
     q.bindValue(QStringLiteral(":c"), value);
+    q.exec();
+}
+
+QString SyncEngine::settled(const QString& table) const
+{
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT settled FROM sync_state WHERE table_name = :t"));
+    q.bindValue(QStringLiteral(":t"), table);
+    return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+}
+
+void SyncEngine::setSettled(const QString& table, const QString& value)
+{
+    // Only ever forward (ISO times in UTC compare as text).
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "INSERT INTO sync_state(table_name, cursor, settled) VALUES(:t, :epoch, :s) "
+        "ON CONFLICT(table_name) DO UPDATE SET settled = excluded.settled "
+        "WHERE sync_state.settled IS NULL OR sync_state.settled < excluded.settled"));
+    q.bindValue(QStringLiteral(":t"), table);
+    q.bindValue(QStringLiteral(":epoch"), kEpoch);
+    q.bindValue(QStringLiteral(":s"), value);
     q.exec();
 }
 
@@ -1173,27 +1204,85 @@ void SyncEngine::pushTombstones(Next next)
 
 // ---- Pull ---------------------------------------------------------------------
 
-void SyncEngine::pullTable(const QString& remote, std::function<bool(const QJsonObject&)> apply, Next next)
+void SyncEngine::pullTable(const QString& remote, const QStringList& keys,
+                           std::function<bool(const QJsonObject&)> apply, Next next)
 {
-    const QString from = overlapped(cursor(remote));
-    const QString query = "select=*&updated_at=gt." + SupabaseClient::enc(from)
-                          + "&order=updated_at.asc&limit=" + QString::number(kPageSize);
-    m_client->request("GET", remote, query, {}, {}, [=, this](const SupabaseClient::Reply& r) {
-        if (!r.ok()) { m_lastError = r.error; next(false); return; }
-        const QJsonArray rows = r.json.array();
-        if (!rows.isEmpty()) {
-            QSqlDatabase db = Database::db();
-            db.transaction();
-            setGuard(true);
-            for (const QJsonValue& v : rows) apply(v.toObject());
-            setGuard(false);
-            db.commit();
-            setCursor(remote, rows.last().toObject().value("updated_at").toString());
-            m_pulledSomething = true;
+    const QString stored = cursor(remote);
+    if (stored == kEpoch) m_seen.remove(remote);   // everything again: it all counts
+    // From the cursor less the overlap, unless a later sync has already
+    // read past that (settled): then from there.
+    QString from = overlapped(stored);
+    const QString settledAt = settled(remote);
+    if (!settledAt.isEmpty() && (from == kEpoch || parseTime(settledAt) > parseTime(from))) from = settledAt;
+
+    const QString order = [&] {
+        QString o = QStringLiteral("updated_at.asc");
+        for (const QString& k : keys) o += QLatin1Char(',') + k + QStringLiteral(".asc");
+        return o;
+    }();
+    auto seen = std::make_shared<QHash<QString, QString>>();   // key -> updated_at read in this run
+    auto firstAnswer = std::make_shared<QDateTime>();
+    auto page = std::make_shared<std::function<void(const QJsonObject&)>>();
+    *page = [=, this](const QJsonObject& after) {
+        // The first page starts at `from`; each next one right after the
+        // last row read, by (updated_at, keys), so pages always move on,
+        // however many rows share one updated_at (one statement stamps all
+        // the rows it writes with the same time).
+        QString filter;
+        if (after.isEmpty()) {
+            filter = "updated_at=gt." + SupabaseClient::enc(from);
+        } else {
+            auto quoted = [](const QJsonValue& v) {
+                return QLatin1Char('"') + v.toVariant().toString() + QLatin1Char('"');
+            };
+            const QString t = quoted(after.value("updated_at"));
+            QStringList any{ "updated_at.gt." + t };
+            QStringList same{ "updated_at.eq." + t };
+            for (const QString& k : keys) {
+                any << QStringLiteral("and(%1,%2.gt.%3)").arg(same.join(','), k, quoted(after.value(k)));
+                same << k + ".eq." + quoted(after.value(k));
+            }
+            filter = "or=" + SupabaseClient::enc(QLatin1Char('(') + any.join(',') + QLatin1Char(')'));
         }
-        if (rows.size() == kPageSize) pullTable(remote, apply, next);   // more pages
-        else next(true);
-    });
+        const QString query = "select=*&" + filter + "&order=" + order + "&limit=" + QString::number(kPageSize);
+        m_client->request("GET", remote, query, {}, {}, [=, this](const SupabaseClient::Reply& r) {
+            if (!r.ok()) { *page = nullptr; m_lastError = r.error; next(false); return; }
+            if (after.isEmpty()) *firstAnswer = r.date;
+            const QJsonArray rows = r.json.array();
+            if (!rows.isEmpty()) {
+                // Rows read again unchanged (the overlap re-reads the last
+                // few seconds) are applied again but change nothing.
+                const QHash<QString, QString> before = m_seen.value(remote);
+                bool changed = false;
+                QSqlDatabase db = Database::db();
+                db.transaction();
+                setGuard(true);
+                for (const QJsonValue& v : rows) {
+                    const QJsonObject o = v.toObject();
+                    QStringList parts;
+                    for (const QString& k : keys) parts << o.value(k).toVariant().toString();
+                    const QString key = parts.join(QLatin1Char('/'));
+                    const QString at = o.value("updated_at").toString();
+                    if (apply(o) && before.value(key) != at) changed = true;
+                    seen->insert(key, at);
+                }
+                setGuard(false);
+                db.commit();
+                setCursor(remote, rows.last().toObject().value("updated_at").toString());
+                if (changed) m_pulledSomething = true;
+            }
+            if (rows.size() == kPageSize) { (*page)(rows.last().toObject()); return; }   // more pages
+            *page = nullptr;
+            m_seen.insert(remote, *seen);
+            // Everything written before the server's clock at the first
+            // page, less the time a write may take to commit and a clock
+            // difference between the gateway and the database, is now here.
+            if (firstAnswer->isValid())
+                setSettled(remote, firstAnswer->toUTC().addSecs(-kSettleSecs).toString(Qt::ISODate));
+            next(true);
+        });
+    };
+    (*page)({});
 }
 
 bool SyncEngine::applyProfile(const QJsonObject& r)
