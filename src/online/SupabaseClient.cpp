@@ -77,7 +77,8 @@ void SupabaseClient::authCall(const QString& path, const QJsonObject& body, Call
     QUrl url = m_base;
     url.setPath(m_base.path() + QStringLiteral("/auth/v1/") + path.section(QLatin1Char('?'), 0, 0));
     if (path.contains(QLatin1Char('?'))) url.setQuery(path.section(QLatin1Char('?'), 1));
-    send("POST", url, QJsonDocument(body), {}, false, [this, done](const Reply& r) {
+    send("POST", url, QJsonDocument(body), {}, false, [this, done, gen = m_generation](const Reply& r) {
+        if (gen != m_generation) return;   // signed out (or the sign-in was cancelled) meanwhile
         if (r.ok() && r.json.object().contains(QStringLiteral("access_token")))
             storeSession(r.json.object());
         done(r);
@@ -107,6 +108,9 @@ void SupabaseClient::resume(const QString& refreshToken, Callback done)
 
 void SupabaseClient::signOut()
 {
+    ++m_generation;
+    m_refreshing = false;
+    m_waitingForRefresh.clear();
     if (!m_accessToken.isEmpty()) {
         QUrl url = m_base;
         url.setPath(m_base.path() + QStringLiteral("/auth/v1/logout"));
@@ -148,7 +152,8 @@ void SupabaseClient::request(const QByteArray& method, const QString& table, con
                              const QJsonDocument& body, const QString& prefer, Callback done,
                              const Headers& headers)
 {
-    withFreshToken([=, this](bool ok) {
+    withFreshToken([=, this, gen = m_generation](bool ok) {
+        if (gen != m_generation) return;   // signed out meanwhile
         if (!ok) {
             Reply r;
             r.error = tr("You're signed out. Sign in again to sync.");
@@ -158,7 +163,9 @@ void SupabaseClient::request(const QByteArray& method, const QString& table, con
         QUrl url = m_base;
         url.setPath(m_base.path() + QStringLiteral("/rest/v1/") + table);
         url.setQuery(query, QUrl::StrictMode);
-        send(method, url, body, prefer, true, done, headers);
+        send(method, url, body, prefer, true, [this, gen, done](const Reply& r) {
+            if (gen == m_generation) done(r);
+        }, headers);
     });
 }
 

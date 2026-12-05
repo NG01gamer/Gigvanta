@@ -11,7 +11,9 @@
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QSettings>
 #include <QSignalSpy>
+#include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
 #include <QTcpServer>
@@ -38,6 +40,13 @@ public:
     QList<QByteArray> failMatching;
     Failure failure = Failure::DropConnection;
     int failed = 0;
+    // Requests containing all of `delayMatching` reach the server only
+    // after delayMs: a slow network.
+    QList<QByteArray> delayMatching;
+    int delayMs = 0;
+    int delayed = 0;
+    // Replies have each `first` replaced by its `second` (same length).
+    QList<QPair<QByteArray, QByteArray>> rewriteReplies;
     void stop()
     {
         close();
@@ -56,6 +65,13 @@ protected:
         sockets << in << out;
         connect(in, &QTcpSocket::readyRead, out, [this, in, out] {
             const QByteArray data = in->readAll();
+            bool slow = !delayMatching.isEmpty();
+            for (const QByteArray& m : std::as_const(delayMatching)) slow = slow && data.contains(m);
+            if (slow) {
+                ++delayed;
+                QTimer::singleShot(delayMs, out, [out, data] { out->write(data); });
+                return;
+            }
             bool fail = !failMatching.isEmpty();
             for (const QByteArray& m : std::as_const(failMatching)) fail = fail && data.contains(m);
             if (!fail) { out->write(data); return; }
@@ -66,7 +82,11 @@ protected:
                       "Connection: close\r\n\r\n{\"message\":\"failed by the test relay\"}");
             in->disconnectFromHost();
         });
-        connect(out, &QTcpSocket::readyRead, in, [in, out] { in->write(out->readAll()); });
+        connect(out, &QTcpSocket::readyRead, in, [this, in, out] {
+            QByteArray data = out->readAll();
+            for (const auto& [from, to] : std::as_const(rewriteReplies)) data.replace(from, to);
+            in->write(data);
+        });
         connect(in, &QTcpSocket::disconnected, out, &QTcpSocket::disconnectFromHost);
         connect(out, &QTcpSocket::disconnected, in, &QTcpSocket::disconnectFromHost);
     }
@@ -181,6 +201,40 @@ class TestOnline : public QObject
         return QJsonDocument::fromJson(data).array();
     }
     bool haveServiceKey() { return !qEnvironmentVariableIsEmpty("MW_SUPABASE_SERVICE_KEY"); }
+    int scalar(const QString& sql)
+    {
+        QSqlQuery q = Database::prepared(sql);
+        return (q.exec() && q.next()) ? q.value(0).toInt() : -1;
+    }
+    // Another device of the same person: a GoTrue call with the anon key.
+    QJsonObject auth(const QString& path, const QJsonObject& body, const QByteArray& token = {}, int* status = nullptr)
+    {
+        QNetworkRequest req(QUrl(qEnvironmentVariable("MW_SUPABASE_URL") + "/auth/v1/" + path));
+        const QByteArray key = qgetenv("MW_SUPABASE_ANON_KEY");
+        req.setRawHeader("apikey", key);
+        req.setRawHeader("Authorization", "Bearer " + (token.isEmpty() ? key : token));
+        req.setRawHeader("Content-Type", "application/json");
+        QNetworkReply* reply = net.post(req, QJsonDocument(body).toJson());
+        QSignalSpy done(reply, &QNetworkReply::finished);
+        if (!reply->isFinished()) done.wait(20000);
+        if (status) *status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray data = reply->readAll();
+        reply->deleteLater();
+        return QJsonDocument::fromJson(data).object();
+    }
+    // An OnlineService of its own that reaches the server through `relay`.
+    std::unique_ptr<OnlineService> serviceThrough(Relay& relay)
+    {
+        relay.target = QUrl(qEnvironmentVariable("MW_SUPABASE_URL"));
+        if (!relay.isListening() && !relay.listen(QHostAddress::LocalHost)) return {};
+        const QByteArray realUrl = qgetenv("MW_SUPABASE_URL");
+        qputenv("MW_SUPABASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(relay.serverPort()).toUtf8());
+        std::unique_ptr<OnlineService> svc(new OnlineService(app->session(), [this](const QString& file, bool online) {
+            app->switchDatabase(file, online);
+        }));
+        qputenv("MW_SUPABASE_URL", realUrl);
+        return svc;
+    }
 
 private slots:
     void initTestCase()
@@ -1649,6 +1703,140 @@ private slots:
         offline->signOut();
         relay.stop();
     }
+
+    // A sync still on its way when the account signed out wrote that
+    // account's server rows (and its sync cursors) into whichever copy was
+    // open when the replies came: the demo data, or the next account's copy.
+    void signingOutDropsTheSyncStillOnItsWay()
+    {
+        app->online()->signOut();
+        Relay relay;
+        auto svc = serviceThrough(relay);
+        QVERIFY(svc);
+        svc->signIn(workerEmail, password);
+        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+
+        relay.delayMatching = { "GET /rest/v1/jobs?select=*" };
+        relay.delayMs = 3000;
+        QVERIFY(!Database::exec("DELETE FROM sync_state WHERE table_name = 'jobs'").lastError().isValid());
+        svc->syncNow();
+        QVERIFY(waitUntil([&] { return relay.delayed > 0; }));
+        QSignalSpy synced(svc->engine(), &SyncEngine::synced);
+        QSignalSpy failed(svc->engine(), &SyncEngine::failed);
+        svc->signOut();
+        QCOMPARE(Database::instance().fileName(), QString::fromLatin1(Database::kDemoFile));
+        QVERIFY(!svc->engine()->busy());
+        QCOMPARE(scalar("SELECT COUNT(*) FROM jobs WHERE remote_id IS NOT NULL"), 0);
+
+        QTest::qWait(relay.delayMs + 1500);   // the old reply arrives
+        QCOMPARE(scalar("SELECT COUNT(*) FROM jobs WHERE remote_id IS NOT NULL"), 0);
+        QCOMPARE(scalar("SELECT COUNT(*) FROM users WHERE remote_id IS NOT NULL"), 0);
+        QCOMPARE(scalar("SELECT COUNT(*) FROM sync_state"), 0);
+        QCOMPARE(synced.count() + failed.count(), 0);
+
+        // Signing straight into another (new) account: its first sync is its
+        // own, and the account opens with its own name and role, not those
+        // of the placeholder the previous account's late run found.
+        relay.delayed = 0;
+        svc->signIn(workerEmail, password);
+        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+        QVERIFY(!Database::exec("DELETE FROM sync_state WHERE table_name = 'jobs'").lastError().isValid());
+        svc->syncNow();
+        QVERIFY(waitUntil([&] { return relay.delayed > 0; }));
+        svc->signOut();
+        const QString email = "m_switch." + runTag + "@example.com";
+        QSignalSpy signedIn(svc.get(), &OnlineService::signedIn);
+        svc->createAccount("M Switch Employer", email, password, "employer", 0);
+        QVERIFY(waitUntil([&] { return signedIn.count() == 1; }, 30000));
+        QCOMPARE(app->session()->currentUserName(), QStringLiteral("M Switch Employer"));
+        QCOMPARE(app->session()->currentUserRole(), QStringLiteral("employer"));
+        QTest::qWait(relay.delayMs);   // the worker's late jobs reply
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+        QCOMPARE(app->session()->currentUserRole(), QStringLiteral("employer"));
+        svc->signOut();
+        relay.stop();
+    }
+
+    // Choosing a demo account while an online sign-in was still on its way:
+    // the sign-in finished afterwards and opened the online copy under the
+    // demo account.
+    void demoAccountCancelsASignInOnItsWay()
+    {
+        app->online()->signOut();
+        Relay relay;
+        auto svc = serviceThrough(relay);
+        QVERIFY(svc);
+        relay.delayMatching = { "grant_type=password" };
+        relay.delayMs = 1500;
+        svc->signIn(workerEmail, password);
+        QVERIFY(waitUntil([&] { return relay.delayed > 0; }));
+        svc->leaveOnlineMode();   // what choosing a demo account does
+        QVERIFY(!svc->working());
+        QTest::qWait(relay.delayMs + 1500);
+        QVERIFY(!svc->active());
+        QVERIFY(!svc->working());
+        QCOMPARE(Database::instance().fileName(), QString::fromLatin1(Database::kDemoFile));
+        QVERIFY(QSettings().value("online/refreshToken").toString().isEmpty());
+        relay.stop();
+    }
+
+    // When the first sync after signing in failed, the account opened as a
+    // "worker" named after the email address, and stayed that way after
+    // later syncs brought the real profile.
+    void accountOpensOnlyWithItsOwnProfile()
+    {
+        app->online()->signOut();
+        Relay relay;
+        auto svc = serviceThrough(relay);
+        QVERIFY(svc);
+        const QString email = "m_slow." + runTag + "@example.com";
+        int status = 0;
+        auth("signup", { { "email", email }, { "password", password },
+                         { "data", QJsonObject{ { "full_name", "M Slow Employer" }, { "role", "employer" } } } },
+             {}, &status);
+        QCOMPARE(status, 200);
+
+        // The profile can't be fetched: the account doesn't open half-made.
+        relay.failMatching = { "GET /rest/v1/profiles?select=*" };
+        QSignalSpy failed(svc.get(), &OnlineService::signInFailed);
+        svc->signIn(email, password);
+        QVERIFY(waitUntil([&] { return !svc->working(); }, 30000));
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(!svc->active());
+        QVERIFY(!app->session()->loggedIn());
+        QCOMPARE(Database::instance().fileName(), QString::fromLatin1(Database::kDemoFile));
+
+        // Once it can, it opens as the employer it is.
+        relay.failMatching.clear();
+        svc->signIn(email, password);
+        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }, 30000));
+        QCOMPARE(app->session()->currentUserName(), QStringLiteral("M Slow Employer"));
+        QCOMPARE(app->session()->currentUserRole(), QStringLiteral("employer"));
+
+        // A copy that has the profile opens from it when the network is
+        // slow, and a later sync brings what changed on another device.
+        svc->signOut();
+        relay.failMatching = { "GET /rest/v1/profiles?select=*" };
+        svc->signIn(email, password);
+        QVERIFY(waitUntil([&] { return !svc->working(); }, 30000));
+        QVERIFY(svc->active());
+        QCOMPARE(app->session()->currentUserRole(), QStringLiteral("employer"));
+        relay.failMatching.clear();
+        if (haveServiceKey()) {
+            const QString uid = remoteId("users", app->session()->currentUserId());
+            server("PATCH", "private_details", "user_id=eq." + uid, { { "full_name", "M Renamed Employer" } });
+            QSignalSpy synced(svc->engine(), &SyncEngine::synced);
+            QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+            svc->syncNow();
+            QVERIFY(synced.wait(20000));
+            QCOMPARE(app->session()->currentUserName(), QStringLiteral("M Renamed Employer"));
+        }
+        svc->signOut();
+        relay.stop();
+    }
+
 };
 
 QTEST_MAIN(TestOnline)
