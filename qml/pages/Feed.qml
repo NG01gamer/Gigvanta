@@ -27,6 +27,29 @@ Item {
         return null;
     }
 
+    // Posts built: one page, and a page more for each "Show more posts". A
+    // card for every post froze the window with a few hundred. A post opened
+    // from a notification further down gets the list shown down to it.
+    readonly property int pageSize: 20
+    property int shownLimit: pageSize
+    FirstRowsModel { id: shownPosts; source: App.feed; limit: root.shownLimit }
+    function showMore() {
+        const first = shownPosts.count;
+        root.shownLimit += root.pageSize;
+        if (App.input.keyboard && posts.count > first)
+            posts.itemAt(first).forceActiveFocus(Qt.TabFocusReason);
+    }
+    function _showPost(postId) {
+        for (let i = shownPosts.count; i < App.feed.count; ++i) {
+            if (App.feed.get(i).id === postId) {
+                root.shownLimit = (Math.floor(i / root.pageSize) + 1) * root.pageSize;
+                return;
+            }
+        }
+    }
+    Component.onCompleted: if (root.focusPostId > 0) root._showPost(root.focusPostId)
+    onFocusPostIdChanged: if (root.focusPostId > 0) root._showPost(root.focusPostId)
+
     function openProfile(userId) {
         root.navigate(userId === App.session.currentUserId ? "profile" : "user:" + userId);
     }
@@ -154,7 +177,7 @@ Item {
 
                 Repeater {
                     id: posts
-                    model: App.feed
+                    model: shownPosts
                     delegate: PostCard {
                         required property var model
 
@@ -186,6 +209,27 @@ Item {
                             root.pendingDeleteId = postId;
                             deleteDialog.open();
                         }
+                    }
+                }
+
+                // How many are listed, and one more page of them.
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: Theme.spacingXL
+                    spacing: Theme.spacingMD
+                    visible: shownPosts.count < App.feed.count
+
+                    Text {
+                        textFormat: Text.PlainText
+                        text: "Showing " + shownPosts.count + " of " + App.feed.count + " posts"
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSM
+                        font.family: Theme.fontFamily
+                    }
+                    SecondaryButton {
+                        objectName: "showMorePosts"
+                        text: "Show more posts"
+                        onClicked: root.showMore()
                     }
                 }
 

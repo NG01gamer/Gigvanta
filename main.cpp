@@ -1608,6 +1608,101 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->input()->setKeyboard(false);
     });
 
+    // Regression: Saved jobs, My applications and Community built a row for
+    // every saved job, application and post at once, so a few hundred froze
+    // the window as Find work and My jobs did. Each builds one page with a
+    // "Show more" button under it, and a new post on Community keeps the
+    // cards already built (an open comment thread stays open).
+    auto bulkJobsFrom = std::make_shared<int>(0);
+    steps->push_back([root, bulkJobsFrom] {
+        *bulkJobsFrom = smokeScalar(QStringLiteral("SELECT COALESCE(MAX(id), 0) + 1 FROM jobs"));
+        const QString worker = QStringLiteral("(SELECT id FROM users WHERE email = 'worker1@demo.cz')");
+        const QString employer = QStringLiteral("(SELECT id FROM users WHERE email = 'employer2@demo.cz')");
+        mw::Database::exec(QStringLiteral(
+            "WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 70) "
+            "INSERT INTO jobs(employer_id, title, description, category, location, payment_type, payment, "
+            "                 duration, status, created_at) "
+            "SELECT %1, 'Smoke paged job ' || v, 'A job in a long list.', 'Gardening', 'Praha', 'hourly', 150, "
+            "       'Two hours', 'open', 1000 + v FROM n").arg(employer));
+        mw::Database::exec(QStringLiteral(
+            "INSERT INTO saved_jobs(user_id, job_id, saved_at) SELECT %1, id, 2000 + id FROM jobs "
+            "WHERE title LIKE 'Smoke paged job %'").arg(worker));
+        mw::Database::exec(QStringLiteral(
+            "INSERT INTO applications(job_id, worker_id, cover_message, status, created_at, updated_at) "
+            "SELECT id, %1, '', CASE WHEN id % 2 = 0 THEN 'pending' ELSE 'rejected' END, 3000 + id, 3000 + id "
+            "FROM jobs WHERE title LIKE 'Smoke paged job %'").arg(worker));
+        mw::Database::exec(QStringLiteral(
+            "WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 70) "
+            "INSERT INTO posts(author_id, body, created_at) SELECT %1, 'Smoke paged post ' || v, 1000 + v FROM n")
+                               .arg(employer));
+        mw::AppContext::instance()->refreshAll();
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("saved")));
+    });
+    steps->push_back([root] {
+        const int cards = smokePageItems(root, "jobCard").size();
+        if (cards == 0 || cards > 25)
+            smokeFail(qPrintable(QStringLiteral("Saved jobs: %1 cards built at once").arg(cards)));
+        QObject* more = smokePageItems(root, "showMoreSaved").value(0);
+        if (!more) { smokeFail("Saved jobs: no Show more jobs button under a long list"); return; }
+        QMetaObject::invokeMethod(more, "clicked");
+    });
+    steps->push_back([root] {
+        const int cards = smokePageItems(root, "jobCard").size();
+        if (cards <= 25 || cards > 45)
+            smokeFail(qPrintable(QStringLiteral("Saved jobs: Show more jobs left %1 cards").arg(cards)));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("applications")));
+    });
+    auto appRows = std::make_shared<int>(0);
+    steps->push_back([root, appRows] {
+        *appRows = smokePageItems(root, "applicationRow").size();
+        // Active and Finished build one page each.
+        if (*appRows == 0 || *appRows > 45)
+            smokeFail(qPrintable(QStringLiteral("My applications: %1 rows built at once").arg(*appRows)));
+        QObject* more = smokePageItems(root, "showMoreApplications").value(0);
+        if (!more) { smokeFail("My applications: no Show more applications button under a long group"); return; }
+        QMetaObject::invokeMethod(more, "clicked");
+    });
+    steps->push_back([root, appRows] {
+        const int rows = smokePageItems(root, "applicationRow").size();
+        if (rows <= *appRows || rows > *appRows + 20)
+            smokeFail(qPrintable(QStringLiteral("My applications: Show more applications went from %1 rows to %2")
+                                     .arg(*appRows).arg(rows)));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed")));
+    });
+    auto firstPost = std::make_shared<QPointer<QObject>>();
+    steps->push_back([root, firstPost] {
+        const auto cards = smokePageItems(root, "postCard");
+        if (cards.isEmpty() || cards.size() > 25)
+            smokeFail(qPrintable(QStringLiteral("Community: %1 post cards built at once").arg(cards.size())));
+        *firstPost = cards.value(0);
+        QObject* more = smokePageItems(root, "showMorePosts").value(0);
+        if (!more) { smokeFail("Community: no Show more posts button under a long feed"); return; }
+        QMetaObject::invokeMethod(more, "clicked");
+    });
+    steps->push_back([root, firstPost] {
+        const int cards = smokePageItems(root, "postCard").size();
+        if (cards <= 25 || cards > 45)
+            smokeFail(qPrintable(QStringLiteral("Community: Show more posts left %1 cards").arg(cards)));
+        if (*firstPost) (*firstPost)->setProperty("showComments", true);
+        mw::AppContext::instance()->posts()->createPost(QStringLiteral("Smoke paged post, the newest"));
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});   // slow runners
+    steps->push_back([root, firstPost, bulkJobsFrom] {
+        if (!*firstPost) smokeFail("Community: a new post built the cards already listed again");
+        else if (!(*firstPost)->property("showComments").toBool())
+            smokeFail("Community: a new post closed the comment thread open below it");
+        const auto cards = smokePageItems(root, "postCard");
+        QObject* top = cards.value(0);
+        if (!top || !top->property("body").toString().contains(QLatin1String("the newest")))
+            smokeFail("Community: the new post isn't at the top");
+        mw::Database::exec(QStringLiteral("DELETE FROM posts WHERE body LIKE 'Smoke paged post%'"));
+        mw::Database::exec(QStringLiteral("DELETE FROM jobs WHERE id >= %1 AND title LIKE 'Smoke paged job %'")
+                               .arg(*bulkJobsFrom));
+        mw::AppContext::instance()->refreshAll();
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home")));
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+
     steps->push_back([auth] { auth->logout(); });
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("employer1")); });
     for (const QString& page : employerPages) {
