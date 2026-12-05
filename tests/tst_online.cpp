@@ -878,6 +878,136 @@ private slots:
         QCOMPARE(notes, expected);
     }
 
+    // Raising the age past the only accepted worker frees the pay in the same
+    // save (the app allows it when it knows the worker's age, as a copy
+    // started offline can). The server refused the job and then took the
+    // worker's place closed by it as a plain decline: the job stayed as it
+    // was and the worker was told "The employer cancelled your place".
+    void raisingTheAgePastTheOnlyAcceptedWorkerFreesThePay()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the employer's other device");
+        QVERIFY(!wandaEmail.isEmpty());   // 17 by the server's count
+        signIn(employerEmail);
+        const QString title = "Cellar tidy " + runTag;
+        QVERIFY(app->jobs()->createJob({ { "title", title }, { "description", "Boxes" },
+                                         { "category", "Retail assistance" }, { "location", "Praha 2" },
+                                         { "paymentType", "hourly" }, { "payment", 200 },
+                                         { "duration", "1 day" } }) > 0);
+        QVERIFY(sync());
+        signIn(wandaEmail);
+        QVERIFY(app->applications()->apply(jobIdByTitle(title), "I'm tidy"));
+        QVERIFY(sync());
+        app->online()->signOut();
+        const QString adamEmail = "adam." + runTag + "@example.com";
+        app->online()->createAccount("Adam Adult", adamEmail, password, "worker", QDate::currentDate().year() - 30);
+        QVERIFY(waitForAccount());
+        QVERIFY(app->applications()->apply(jobIdByTitle(title), "Strong back"));
+        QVERIFY(sync());
+
+        signIn(employerEmail);
+        const int jobId = jobIdByTitle(title);
+        int wandaApp = 0, adamApp = 0, wandaUser = 0;
+        {
+            QSqlQuery q = Database::prepared("SELECT a.id, a.worker_id, u.full_name FROM applications a "
+                                             "JOIN users u ON u.id = a.worker_id WHERE a.job_id = :j");
+            q.bindValue(":j", jobId);
+            QVERIFY(q.exec());
+            while (q.next()) {
+                if (q.value(2).toString() == QLatin1String("Wanda Worker")) {
+                    wandaApp = q.value(0).toInt();
+                    wandaUser = q.value(1).toInt();
+                } else {
+                    adamApp = q.value(0).toInt();
+                }
+            }
+        }
+        QVERIFY(wandaApp > 0 && adamApp > 0);
+        auto status = [](int appId) {
+            QSqlQuery q = Database::prepared("SELECT status FROM applications WHERE id = :id");
+            q.bindValue(":id", appId);
+            return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+        };
+        auto serverStatus = [this](int appId) {
+            return server("GET", "applications", "select=status&id=eq." + remoteId("applications", appId))
+                .first().toObject().value("status").toString();
+        };
+        auto serverJob = [this, jobId] {
+            const QJsonObject j = server("GET", "jobs", "select=*&id=eq." + remoteId("jobs", jobId)).first().toObject();
+            return QStringLiteral("%1 %2 %3").arg(j.value("min_age").toInt()).arg(j.value("payment_type").toString())
+                .arg(j.value("payment").toDouble());
+        };
+        app->applications()->acceptApplication(wandaApp);
+        QVERIFY(sync());
+        QCOMPARE(serverStatus(wandaApp), QStringLiteral("accepted"));
+        // This copy knows Wanda's age, as one started offline can (the
+        // server never sends it).
+        Database::exec("UPDATE sync_guard SET active = 1");
+        Database::exec(QStringLiteral("UPDATE profiles SET birth_year = %1 WHERE user_id = %2")
+                           .arg(QDate::currentDate().year() - 18).arg(wandaUser));
+        Database::exec("UPDATE sync_guard SET active = 0");
+        QCOMPARE(app->jobs()->editWarnings(jobId, { { "minAge", 18 } }).value("payLocked").toBool(), false);
+
+        // Adam is accepted on another device before this save reaches the
+        // server: he keeps the pay locked, so the save is refused, and
+        // Wanda's place, closed here by the same save, isn't cancelled
+        // either.
+        server("PATCH", "applications", "id=eq." + remoteId("applications", adamApp), { { "status", "accepted" } });
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        const QVariantMap edit{ { "minAge", 18 }, { "paymentType", "fixed" }, { "payment", 150 } };
+        app->jobs()->updateJob(jobId, edit);
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(status(wandaApp), QStringLiteral("rejected"));
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(rejected.first().first().toString(),
+                 QStringLiteral("Your changes to \"%1\" weren't saved: you've accepted someone for this job, so its "
+                                "pay can't go down or change between hourly and fixed. You can still raise it.")
+                     .arg(title));
+        QCOMPARE(serverJob(), QStringLiteral("15 hourly 200"));
+        QCOMPARE(serverStatus(wandaApp), QStringLiteral("accepted"));
+        QCOMPARE(status(wandaApp), QStringLiteral("accepted"));
+        QCOMPARE(app->jobs()->jobById(jobId).value("minAge").toInt(), 15);
+        QCOMPARE(app->online()->unsyncedChanges(), 0);
+
+        // Adam's place is cancelled on the other device: now the same save
+        // goes through, the server cancels Wanda's place and tells her why.
+        server("PATCH", "applications", "id=eq." + remoteId("applications", adamApp), { { "status", "pending" } });
+        QVERIFY(sync());
+        QCOMPARE(status(adamApp), QStringLiteral("pending"));
+        app->jobs()->updateJob(jobId, edit);
+        QCOMPARE(failed.count(), 0);
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(serverJob(), QStringLiteral("18 fixed 150"));
+        QCOMPARE(serverStatus(wandaApp), QStringLiteral("rejected"));
+        QCOMPARE(serverStatus(adamApp), QStringLiteral("pending"));
+        QCOMPARE(status(wandaApp), QStringLiteral("rejected"));
+
+        auto notesOn = [this](const QString& jobTitle) {
+            QStringList notes;
+            QSqlQuery q = Database::prepared("SELECT title || '|' || body FROM notifications "
+                                             "WHERE user_id = :me AND link_id = :j ORDER BY created_at, id");
+            q.bindValue(":me", app->session()->currentUserId());
+            q.bindValue(":j", jobIdByTitle(jobTitle));
+            q.exec();
+            while (q.next()) notes << q.value(0).toString();
+            return notes;
+        };
+        // Told once each, in the app's words; Wanda hears nothing about the pay.
+        signIn(wandaEmail);
+        QVERIFY(sync());
+        QCOMPARE(notesOn(title),
+                 (QStringList{ QStringLiteral("Application accepted|\"%1\": accepted").arg(title),
+                               QStringLiteral("Place cancelled|\"%1\" is now only open to people aged 18 or over, "
+                                              "so your place was cancelled.").arg(title) }));
+        signIn(adamEmail);
+        QVERIFY(sync());
+        QCOMPARE(notesOn(title),
+                 (QStringList{ QStringLiteral("Application accepted|\"%1\": accepted").arg(title),
+                               QStringLiteral("Pay changed|The pay for \"%1\" is now 150 Kč.").arg(title) }));
+    }
+
     // Messages, posts and comments written offline got the upload time, so
     // they moved after things said later.
     void offlineItemsKeepTheTimeTheyWereWritten()

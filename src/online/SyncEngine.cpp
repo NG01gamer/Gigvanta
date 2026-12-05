@@ -2,6 +2,7 @@
 
 #include "database/Database.h"
 #include "online/SupabaseClient.h"
+#include "services/SafetyService.h"
 #include "utils/Formatting.h"
 
 #include <QJsonArray>
@@ -859,11 +860,67 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                 db.commit();
                 m_pulledSomething = true;
                 if (!message.isEmpty()) emit rejected(message);
+                // A refused job edit that raised the age limit: the
+                // applications that edit closed here go back too, before
+                // they are pushed (applications come after jobs) as the
+                // employer's own decline.
+                const int refusedAge = it.row.value(QStringLiteral("min_age")).toInt();
+                if (spec.local == QLatin1String("jobs") && !current.isEmpty()
+                    && refusedAge > current.value("min_age").toInt()) {
+                    revertAgeClosures(it.id, it.remoteId, refusedAge, continueWith, next);
+                    return;
+                }
                 continueWith();
             });
         });
     };
     (*step)(0);
+}
+
+// The applications of a job that its refused edit closed for the raised age
+// limit (JobsService::updateJob): rejected here, unsent, from a worker this
+// copy knows to be under that limit, and still pending or accepted on the
+// server. They take the server's version again, as the job did. (A decline of
+// such a worker made here before the same sync goes back with them; the
+// application is still there to decline again.)
+void SyncEngine::revertAgeClosures(int jobId, const QString& jobRemoteId, int refusedAge,
+                                   std::function<void()> then, Next next)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT id, worker_id, remote_id FROM applications "
+        "WHERE job_id = :j AND dirty = 1 AND status = 'rejected' AND remote_id IS NOT NULL"));
+    q.bindValue(QStringLiteral(":j"), jobId);
+    QHash<QString, int> closed;   // remote id -> local id
+    if (q.exec()) {
+        while (q.next())
+            if (SafetyService::maxJobAgeFor(q.value(1).toInt(), QStringLiteral("worker")) < refusedAge)
+                closed.insert(q.value(2).toString(), q.value(0).toInt());
+    }
+    if (closed.isEmpty()) { then(); return; }
+    m_client->request("GET", "applications", "select=*&job_id=eq." + SupabaseClient::enc(jobRemoteId), {}, {},
+                      [=, this](const SupabaseClient::Reply& r) {
+        if (isNetworkError(r.status)) { m_lastError = r.error; next(false); return; }
+        const RowSpec* apps = nullptr;
+        for (const RowSpec& s : std::as_const(m_rows))
+            if (s.local == QLatin1String("applications")) apps = &s;
+        QSqlDatabase db = Database::db();
+        db.transaction();
+        setGuard(true);
+        for (const QJsonValue& v : r.json.array()) {
+            const QJsonObject row = v.toObject();
+            const int localId = closed.value(row.value("id").toString());
+            const QString status = row.value("status").toString();
+            if (!localId || !apps || (status != QLatin1String("pending") && status != QLatin1String("accepted")))
+                continue;
+            QSqlQuery u = Database::prepared(QStringLiteral("UPDATE applications SET dirty = 0 WHERE id = :id"));
+            u.bindValue(QStringLiteral(":id"), localId);
+            u.exec();
+            applyRow(*apps, row);
+        }
+        setGuard(false);
+        db.commit();
+        then();
+    });
 }
 
 void SyncEngine::rememberServer(const RowSpec& spec, const QJsonObject& row)

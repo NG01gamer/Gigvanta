@@ -109,6 +109,8 @@ private:
     bool buildBody(const RowSpec& spec, const QMap<QString, QVariant>& row, bool forInsert, QJsonObject* body);
     QString updateRefusalMessage(const RowSpec& spec, const QMap<QString, QVariant>& row,
                                  const QJsonObject& current, const QString& serverError) const;
+    void revertAgeClosures(int jobId, const QString& jobRemoteId, int refusedAge,
+                           std::function<void()> then, Next next);
     QString goneMessage(const RowSpec& spec, const QMap<QString, QVariant>& row) const;
     QString userName(int localId) const;
 

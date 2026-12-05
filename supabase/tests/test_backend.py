@@ -1308,9 +1308,12 @@ def test_raising_min_age_closes_younger_applicants_and_tells_them():
                       ab["id"]: "in_progress"}   # work under way is left to finish
     closed = ("application_status", "Application closed",
               '"Sklad" is now only open to people aged 18 or over, so your application was closed.')
-    for w in (w16, w17):
+    # Someone already told "Accepted" hears their place was cancelled, as in the app.
+    cancelled = ("application_status", "Place cancelled",
+                 '"Sklad" is now only open to people aged 18 or over, so your place was cancelled.')
+    for w, said in ((w16, cancelled), (w17, closed)):
         notes = _job_notes(w, job["id"])
-        assert notes[-1] == closed and len(notifications(w)) == before[w.id] + 1, notes
+        assert notes[-1] == said and len(notifications(w)) == before[w.id] + 1, notes
     assert len(notifications(w20)) == before[w20.id]
     assert len(notifications(w17b)) == before[w17b.id]
 
@@ -1411,6 +1414,71 @@ def test_raising_age_and_pay_together_tells_each_worker_once():
     ok(patch("jobs", {"min_age": 18, "payment": 450}, e, params={"id": f"eq.{job['id']}"}))
     assert [n[1] for n in _job_notes(young, job["id"])] == ["Application closed"]
     assert _job_notes(adult, job["id"]) == [("job", "Pay changed", 'The pay for "Kavarna" is now 450 Kč.')]
+
+
+def test_raising_age_past_the_only_accepted_worker_frees_the_pay_in_the_same_save():
+    # The app lets one save raise the age past the only accepted worker and
+    # cut the pay (or switch its type): the place that save cancels doesn't
+    # hold the pay. The server used to check the lock before closing the
+    # place, and refused it.
+    e, young, pending_young, adult = employer(), worker(16), worker(17), worker(20)
+    job = new_job(e, title="Sklep", payment_type="hourly", payment=200)
+    jid = {"id": f"eq.{job['id']}"}
+    ay = ok(apply(young, job), 201)[0]
+    ap = ok(apply(pending_young, job), 201)[0]
+    aa = ok(apply(adult, job), 201)[0]
+    ok(set_status(e, ay["id"], "accepted"))
+    young_before = len(notifications(young))
+
+    got = ok(patch("jobs", {"min_age": 18, "payment_type": "fixed", "payment": 150}, e, params=jid))[0]
+    assert (got["min_age"], got["payment_type"], float(got["payment"])) == (18, "fixed", 150)
+    status = {a["id"]: a["status"] for a in ok(get("applications", e, params={"job_id": f"eq.{job['id']}"}))}
+    assert status == {ay["id"]: "rejected", ap["id"]: "rejected", aa["id"]: "pending"}
+    # The accepted worker hears once that their place was cancelled, and
+    # nothing about the pay; the pending one that their application closed;
+    # the one still waiting about the new pay.
+    assert _job_notes(young, job["id"])[-1] == (
+        "application_status", "Place cancelled",
+        '"Sklep" is now only open to people aged 18 or over, so your place was cancelled.')
+    assert len(notifications(young)) == young_before + 1
+    assert [n[1] for n in _job_notes(pending_young, job["id"])] == ["Application closed"]
+    assert _job_notes(adult, job["id"]) == [("job", "Pay changed", 'The pay for "Sklep" is now 150 Kč.')]
+
+
+def test_raising_age_does_not_free_the_pay_held_by_someone_who_stays():
+    e = employer()
+    job_ids = []
+    # An accepted worker old enough for the new limit keeps the pay locked,
+    # whoever else the age closes ...
+    young, old = worker(16), worker(20)
+    job = new_job(e, title="Pult", payment=200)
+    job_ids.append(job["id"])
+    ay = ok(apply(young, job), 201)[0]
+    ao = ok(apply(old, job), 201)[0]
+    ok(set_status(e, ay["id"], "accepted"))
+    ok(set_status(e, ao["id"], "accepted"))
+    # ... and so does work under way, even by someone under the new limit
+    # (it is left to finish).
+    working = worker(16)
+    job2 = new_job(e, title="Pult 2", payment=200)
+    job_ids.append(job2["id"])
+    aw = ok(apply(working, job2), 201)[0]
+    ok(set_status(e, aw["id"], "in_progress"))
+
+    for jid in job_ids:
+        for body in ({"min_age": 18, "payment": 100}, {"min_age": 18, "payment_type": "fixed"}):
+            r = patch("jobs", body, e, params={"id": f"eq.{jid}"})
+            assert r.status_code == 403 and "pay can't go down" in r.json()["message"], (body, r.text)
+        got = ok(get("jobs", e, params={"id": f"eq.{jid}"}))[0]
+        assert (got["min_age"], got["payment_type"], float(got["payment"])) == (15, "hourly", 200)
+    # Nothing was closed and nobody was told anything.
+    assert ok(get("applications", e, params={"id": f"eq.{ay['id']}"}))[0]["status"] == "accepted"
+    assert ok(get("applications", e, params={"id": f"eq.{aw['id']}"}))[0]["status"] == "in_progress"
+    assert [n[1] for n in _job_notes(young, job["id"])] == ["Application accepted"]
+    assert [n[1] for n in _job_notes(working, job2["id"])] == ["Job started"]
+    # Raising only the age is still fine: the young accepted worker's place is cancelled.
+    ok(patch("jobs", {"min_age": 18}, e, params={"id": f"eq.{job['id']}"}))
+    assert [n[1] for n in _job_notes(young, job["id"])] == ["Application accepted", "Place cancelled"]
 
 
 def test_closing_a_job_tells_pending_applicants():
