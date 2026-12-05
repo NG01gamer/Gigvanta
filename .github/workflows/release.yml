@@ -135,25 +135,23 @@ jobs:
         continue-on-error: true
         run: |
           $ErrorActionPreference = 'Continue'
-          ctest --test-dir build -C Release -R tst_updater -V
+          ctest --test-dir build -C Release -R "tst_legacy_data|tst_updater" -V
           Write-Host "=== ctest exit $LASTEXITCODE"
           $env:QT_QPA_PLATFORM = 'offscreen'
-          $env:QT_FORCE_STDERR_LOGGING = '1'
-          $env:QT_LOGGING_TO_CONSOLE = '1'
           $exe = 'build\Release\tst_updater.exe'
-          Write-Host "=== whole run"
-          & $exe -o -,txt -maxwarnings 0 2>&1 | Out-Host
-          Write-Host "=== whole run exit $LASTEXITCODE"
-          $fns = & $exe -functions 2>&1
-          Write-Host "=== functions exit $LASTEXITCODE"
-          $fns | Out-Host
-          foreach ($f in $fns) {
-            $f = "$f".Trim() -replace '\(\)$',''
-            if (-not $f) { continue }
-            Write-Host "=== $f"
-            & $exe $f -o -,txt -maxwarnings 0 2>&1 | Out-Host
-            Write-Host ("=== $f exit {0} (0x{0:X8})" -f $LASTEXITCODE)
-          }
+          Write-Host "=== plain redirect to file, no font dir (old failure)"
+          & $exe splashShowsTheWholeMessage > out1.txt 2> err1.txt
+          Write-Host "=== exit $LASTEXITCODE"
+          Write-Host "--- stdout"; Get-Content out1.txt
+          Write-Host "--- stderr"; Get-Content err1.txt
+          Write-Host "=== with -o file"
+          & $exe splashShowsTheWholeMessage -o out2.txt,txt
+          Write-Host "=== exit $LASTEXITCODE"
+          Get-Content out2.txt
+          Write-Host "=== legacy_data redirect"
+          & build\Release\tst_legacy_data.exe > out3.txt 2> err3.txt
+          Write-Host "=== exit $LASTEXITCODE"
+          Get-Content out3.txt; Get-Content err3.txt
 
       - name: Collect runtime (Qt + MSVC)
         if: false
