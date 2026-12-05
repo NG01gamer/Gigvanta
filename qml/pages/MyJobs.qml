@@ -54,17 +54,24 @@ Item {
         function onDataRefreshed() { root._jobsTick++; root._appsTick++; root._reviewTick++; }
     }
 
-    // One pass over the posted jobs, split by status. The groups below show
-    // these arrays directly instead of filtering every job in every group.
-    readonly property var jobsByStatus: {
-        var out = { open: [], draft: [], closed: [] };
+    // One pass over the posted jobs: each job by id, and the ids split by
+    // status. The groups below repeat over the ids, and each row reads its
+    // job from jobsById: a refresh that changes a job (or nothing) then
+    // updates the rows in place instead of building every row again, which
+    // froze the window for seconds on each sync with a few hundred jobs.
+    readonly property var postedJobs: {
+        var out = { byId: {}, byStatus: { open: [], draft: [], closed: [] } };
         if (root._jobsTick < 0) return out;   // a bare read would be compiled away
         for (var i = 0; i < App.myPostedJobs.count; ++i) {
             var j = App.myPostedJobs.get(i);
-            if (out[j.status]) out[j.status].push(j);
+            out.byId[j.id] = j;
+            if (out.byStatus[j.status]) out.byStatus[j.status].push(j.id);
         }
         return out;
     }
+    readonly property var jobsById: postedJobs.byId
+    readonly property int pageSize: 20
+    readonly property var jobsByStatus: postedJobs.byStatus
 
     // canReview() is a plain call; this re-runs it after a review is posted.
     property int _reviewTick: 0
@@ -122,6 +129,14 @@ Item {
             Qt.callLater(root._focusJob, jobId, status === "closed" ? "reopenJobButton" : "jobTitleLink");
     }
     function _focusJob(jobId, name) {
+        // A job past the rows its group lists (a closed job joins Closed in
+        // date order) gets its group listed down to it first.
+        for (let g = 0; g < groupRepeater.count; ++g) {
+            const group = groupRepeater.itemAt(g);
+            const at = group ? group.jobs.indexOf(jobId) : -1;
+            if (at >= group.shownLimit)
+                group.shownLimit = (Math.floor(at / root.pageSize) + 1) * root.pageSize;
+        }
         const find = function(item) {
             if (!item.visible) return null;
             if (item.objectName === name && item.jobId === jobId) return item;
@@ -312,6 +327,7 @@ Item {
 
             // ----- Groups: heading + hairline, then job rows -----
             Repeater {
+                id: groupRepeater
                 model: root.groups
 
                 // Plain positioners for the rows: they change height as text
@@ -323,6 +339,10 @@ Item {
                     required property int index
                     readonly property var jobs: root.jobsByStatus[modelData.status] || []
                     readonly property int count: jobs.length
+                    // Rows built: one page, and a page more for each "Show
+                    // more jobs".
+                    property int shownLimit: root.pageSize
+                    readonly property var shownJobs: jobs.length > shownLimit ? jobs.slice(0, shownLimit) : jobs
 
                     Layout.fillWidth: true
                     Layout.topMargin: Theme.spacing3XL
@@ -338,22 +358,25 @@ Item {
                     }
 
                     Repeater {
-                        model: group.jobs
+                        id: groupRows
+                        // Ids only: rows stay put while their jobs change.
+                        model: group.shownJobs
 
                         delegate: Item {
                             id: jobRow
                             required property var modelData
-                            readonly property int jobId: modelData.id
-                            readonly property string title: modelData.title
-                            readonly property string category: modelData.category
-                            readonly property string location: modelData.location
-                            readonly property string paymentDisplay: modelData.paymentDisplay
-                            readonly property string paymentType: modelData.paymentType || ""
-                            readonly property string durationKind: modelData.durationKind
-                            readonly property string createdAtDisplay: modelData.createdAtDisplay
-                            readonly property string status: modelData.status
-                            readonly property bool remote: modelData.remote
-                            readonly property bool isDemo: modelData.isDemo
+                            readonly property int jobId: modelData
+                            readonly property var job: root.jobsById[jobId] || ({})
+                            readonly property string title: job.title || ""
+                            readonly property string category: job.category || ""
+                            readonly property string location: job.location || ""
+                            readonly property string paymentDisplay: job.paymentDisplay || ""
+                            readonly property string paymentType: job.paymentType || ""
+                            readonly property string durationKind: job.durationKind || ""
+                            readonly property string createdAtDisplay: job.createdAtDisplay || ""
+                            readonly property string status: job.status || ""
+                            readonly property bool remote: !!job.remote
+                            readonly property bool isDemo: !!job.isDemo
 
                             readonly property var stats: root.appsByJob[jobId] || root._noApps
                             readonly property int applicants: stats.apps.length
@@ -649,6 +672,38 @@ Item {
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
+                            }
+                        }
+                    }
+
+                    // How many of the group are listed, and one more page.
+                    Item {
+                        width: group.width
+                        visible: group.shownJobs.length < group.count
+                        implicitHeight: visible ? moreColumn.implicitHeight + Theme.spacingXL : 0
+                        Column {
+                            id: moreColumn
+                            anchors.bottom: parent.bottom
+                            spacing: Theme.spacingMD
+                            Text {
+                                textFormat: Text.PlainText
+                                text: "Showing " + group.shownJobs.length + " of " + group.count + " jobs"
+                                color: Theme.textMuted
+                                font.pixelSize: Theme.fontSM
+                                font.family: Theme.fontFamily
+                            }
+                            SecondaryButton {
+                                objectName: "showMoreJobs"
+                                text: "Show more jobs"
+                                Accessible.description: group.modelData.title
+                                onClicked: {
+                                    // From the keyboard, focus moves on to the
+                                    // first job just added.
+                                    const first = group.shownJobs.length;
+                                    group.shownLimit += root.pageSize;
+                                    if (App.input.keyboard)
+                                        Qt.callLater(root._focusJob, group.jobs[first], "jobTitleLink");
+                                }
                             }
                         }
                     }

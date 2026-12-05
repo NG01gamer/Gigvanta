@@ -22,6 +22,15 @@ Item {
 
     ApplyDialog { id: applyDialog }
 
+    // One more page of jobs. From the keyboard, focus moves on to the first
+    // job just added (the button itself moves down below the new ones).
+    function showMore() {
+        const first = shownJobs.count;
+        App.allJobs.showMore();
+        if (App.input.keyboard && jobCards.count > first)
+            jobCards.itemAt(first).forceActiveFocus(Qt.TabFocusReason);
+    }
+
     readonly property int _gutter: Theme.gutter(root.width)
 
     // Active filters as one plain line beside the result count.
@@ -337,8 +346,17 @@ Item {
                     width: jobsScroll.availableWidth - Theme.spacingSM - Theme.spacingMD
                     spacing: 0
 
+                    // One page of cards, with "Show more jobs" under them: a
+                    // card for every open job froze the window for seconds on
+                    // every search keystroke with a few hundred jobs, and for
+                    // minutes with a few thousand.
                     Repeater {
-                        model: App.allJobs
+                        id: jobCards
+                        model: FirstRowsModel {
+                            id: shownJobs
+                            source: App.allJobs
+                            limit: App.allJobs.shownLimit
+                        }
                         delegate: JobCard {
                             Layout.fillWidth: true
                             showDescription: width >= 640 && root.width >= 900
@@ -352,6 +370,27 @@ Item {
                             onApplyRequested: {
                                 applyDialog.openFor(jobData.id, jobData.title)
                             }
+                        }
+                    }
+
+                    // How many are listed, and one more page of them.
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: Theme.spacingXL
+                        spacing: Theme.spacingMD
+                        visible: shownJobs.count < App.allJobs.count
+
+                        Text {
+                            textFormat: Text.PlainText
+                            text: "Showing " + shownJobs.count + " of " + App.allJobs.count + " jobs"
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                            font.family: Theme.fontFamily
+                        }
+                        SecondaryButton {
+                            objectName: "showMoreJobs"
+                            text: "Show more jobs"
+                            onClicked: root.showMore()
                         }
                     }
                     Item { Layout.preferredHeight: Theme.spacingXXL }

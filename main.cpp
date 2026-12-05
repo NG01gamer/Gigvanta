@@ -760,6 +760,69 @@ void runSmokeTest(QObject* root)
         jobs->setProperty("sortOrder", QStringLiteral("newest"));
     });
 
+    // Regression: Find work built a card for every open job at once, and
+    // Home a hidden row for each, so a few hundred jobs froze the window for
+    // seconds on every search keystroke, and a few thousand for minutes and
+    // gigabytes. Find work builds one page of cards with "Show more jobs"
+    // under it, a new search starts again from one page, and Home builds
+    // only the rows it shows.
+    steps->push_back([root] {
+        mw::Database::exec(QStringLiteral(
+            "WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 70) "
+            "INSERT INTO jobs(employer_id, title, description, category, location, payment_type, payment, "
+            "                 duration, status, created_at) "
+            "SELECT (SELECT id FROM users WHERE email = 'employer2@demo.cz'), 'Smoke bulk job ' || v, "
+            "       'Help with a bulk listing.', 'Gardening', 'Praha', 'hourly', 150, 'Two hours', 'open', 1000 + v "
+            "FROM n"));
+        mw::AppContext::instance()->refreshAll();
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("find")));
+    });
+    steps->push_back([root] {
+        auto* jobs = mw::AppContext::instance()->allJobs();
+        const int cards = smokePageItems(root, "jobCard").size();
+        if (jobs->property("count").toInt() < 70)
+            smokeFail("Find work: the job count leaves out jobs past the first page");
+        if (cards > 25)
+            smokeFail(qPrintable(QStringLiteral("Find work: %1 job cards built at once").arg(cards)));
+        auto* more = qobject_cast<QQuickItem*>(smokePageItems(root, "showMoreJobs").value(0));
+        if (!more) { smokeFail("Find work: no Show more jobs button under a long list"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        more->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, more);
+    });
+    steps->push_back([root] {
+        auto* jobs = mw::AppContext::instance()->allJobs();
+        const auto cards = smokePageItems(root, "jobCard");
+        if (cards.size() <= 25 || cards.size() > 45)
+            smokeFail(qPrintable(QStringLiteral("Find work: Show more jobs left %1 cards").arg(cards.size())));
+        // From the keyboard, focus moves on to the first job just added.
+        QQuickItem* focused = smokeFocusedInPage(root);
+        const int firstNew = jobs->property("pageSize").toInt();
+        if (!focused || focused->objectName() != QLatin1String("jobCard")
+            || focused->property("_jobId").toInt() != jobs->get(firstNew).value(QStringLiteral("id")).toInt())
+            smokeFail("Find work: after Show more jobs, focus isn't on the first new job");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+        jobs->setProperty("searchTerm", QStringLiteral("Smoke bulk"));
+    });
+    steps->push_back([root] {
+        auto* jobs = mw::AppContext::instance()->allJobs();
+        const int cards = smokePageItems(root, "jobCard").size();
+        if (jobs->property("count").toInt() != 70)
+            smokeFail("Find work: a search doesn't count every match");
+        if (cards > 25)
+            smokeFail(qPrintable(QStringLiteral("Find work: a search built %1 job cards").arg(cards)));
+        jobs->setProperty("searchTerm", QString());
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home")));
+    });
+    steps->push_back([root] {
+        const int rows = smokeItems(root, "recentJobRow").size();
+        if (rows == 0 || rows > 5)
+            smokeFail(qPrintable(QStringLiteral("Home: %1 Recently published rows built for 5 shown").arg(rows)));
+        mw::Database::exec(QStringLiteral("DELETE FROM jobs WHERE title LIKE 'Smoke bulk job %'"));
+        mw::AppContext::instance()->refreshAll();
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("find")));
+    });
+
     // Regression: at 1024x640 a long schedule ran past the job card's edge,
     // cut mid-word with no "…".
     auto findSize = std::make_shared<QSize>();
@@ -1664,6 +1727,68 @@ void runSmokeTest(QObject* root)
         if (qAbs(kind->x() - schedule->x()) > 1 && qAbs(kind->y() - schedule->y()) > 0.5)
             smokeFail("Post a job: \"How long is the job?\" isn't level with \"Schedule details\"");
     });
+
+    // Regression: My jobs built a row for every posted job, and built every
+    // one again on each refresh that changed any job, so an employer with a
+    // few hundred jobs saw the window freeze for seconds on every sync. Each
+    // group builds one page of rows with "Show more jobs" under it, and a
+    // job that changes is updated in its row, the other rows kept.
+    auto bulkFrom = std::make_shared<int>(0);
+    auto keptRow = std::make_shared<QPointer<QObject>>();
+    auto bulkRenamed = std::make_shared<int>(0);
+    steps->push_back([root, bulkFrom] {
+        *bulkFrom = smokeScalar(QStringLiteral("SELECT COALESCE(MAX(id), 0) + 1 FROM jobs"));
+        mw::Database::exec(QStringLiteral(
+            "WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 70) "
+            "INSERT INTO jobs(employer_id, title, description, category, location, payment_type, payment, "
+            "                 duration, status, created_at) "
+            "SELECT (SELECT id FROM users WHERE email = 'employer1@demo.cz'), 'Smoke bulk draft ' || v, "
+            "       'A draft in a long list.', 'Gardening', 'Praha', 'hourly', 150, 'Two hours', 'draft', 1000 + v "
+            "FROM n"));
+        mw::AppContext::instance()->refreshAll();
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("myJobs")));
+    });
+    auto bulkRows = [root, bulkFrom] {
+        QList<QObject*> out;
+        for (QObject* link : smokePageItems(root, "jobTitleLink"))
+            if (link->property("jobId").toInt() >= *bulkFrom) out << link;
+        return out;
+    };
+    steps->push_back([root, bulkRows] {
+        const auto rows = bulkRows();
+        if (rows.isEmpty() || rows.size() > 25)
+            smokeFail(qPrintable(QStringLiteral("My jobs: %1 draft rows built at once").arg(rows.size())));
+        QObject* more = smokePageItems(root, "showMoreJobs").value(0);
+        if (!more) { smokeFail("My jobs: no Show more jobs button under a long group"); return; }
+        QMetaObject::invokeMethod(more, "clicked");
+    });
+    steps->push_back([bulkRows, keptRow, bulkRenamed] {
+        const auto rows = bulkRows();
+        if (rows.size() <= 25 || rows.size() > 45)
+            smokeFail(qPrintable(QStringLiteral("My jobs: Show more jobs left %1 draft rows").arg(rows.size())));
+        if (rows.size() < 2) return;
+        *keptRow = rows.value(0);
+        *bulkRenamed = rows.value(1)->property("jobId").toInt();
+        mw::Database::exec(QStringLiteral("UPDATE jobs SET title = 'Smoke bulk draft renamed' WHERE id = %1")
+                               .arg(*bulkRenamed));
+        mw::AppContext::instance()->refreshAll();
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([root, bulkRows, keptRow, bulkRenamed] {
+        if (!*keptRow) smokeFail("My jobs: a refresh that changed one job built every row again");
+        const auto rows = bulkRows();
+        if (rows.size() <= 25) smokeFail("My jobs: a refresh folded the rows shown with Show more jobs");
+        bool renamed = false;
+        for (QObject* link : rows)
+            if (link->property("jobId").toInt() == *bulkRenamed && link->parent())
+                renamed = link->parent()->property("text").toString() == QLatin1String("Smoke bulk draft renamed");
+        if (!renamed) smokeFail("My jobs: a renamed job kept its old title");
+        mw::Database::exec(QStringLiteral("DELETE FROM jobs WHERE title LIKE 'Smoke bulk draft %'"));
+        mw::AppContext::instance()->refreshAll();
+        // Leave, so the steps below open My jobs afresh as before.
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home")));
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
 
     // Regression: Reject and Confirm completion acted on one click, and an
     // hourly job was paid one hour's rate. Both now go through a dialog; an
