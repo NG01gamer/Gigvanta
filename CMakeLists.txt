@@ -251,7 +251,7 @@ if(MW_BUILD_TESTS)
     set_tests_properties(smoke_ui PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
         RESOURCE_LOCK smoke_data_dir
-        TIMEOUT 120)
+        TIMEOUT 180)
 
     # The same, run from an empty folder (on macOS the bundle already is one).
     # Catches QML that only loads because build/ happens to sit next to the exe.
@@ -263,6 +263,6 @@ if(MW_BUILD_TESTS)
         set_tests_properties(smoke_ui_relocated PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
             RESOURCE_LOCK smoke_data_dir
-            TIMEOUT 120)
+            TIMEOUT 180)
     endif()
 endif()

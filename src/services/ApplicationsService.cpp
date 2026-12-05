@@ -40,13 +40,14 @@ struct AppRow {
     double  payment     = 0.0;
     QString paymentType;
     QString status;
+    int     minAge      = 15;
 };
 
 bool loadAppRow(int applicationId, AppRow& out, QString& err)
 {
     auto q = Database::prepared(QStringLiteral(
         "SELECT a.id, a.job_id, a.worker_id, "
-        "       j.employer_id, j.title, j.payment, u.full_name, a.status, j.payment_type "
+        "       j.employer_id, j.title, j.payment, u.full_name, a.status, j.payment_type, j.min_age "
         "FROM applications a "
         "JOIN jobs j ON j.id = a.job_id "
         "JOIN users u ON u.id = a.worker_id "
@@ -69,6 +70,7 @@ bool loadAppRow(int applicationId, AppRow& out, QString& err)
     out.workerName = q.value(6).toString();
     out.status     = q.value(7).toString();
     out.paymentType = q.value(8).toString();
+    out.minAge      = q.value(9).toInt();
     return true;
 }
 
@@ -271,6 +273,14 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to, dou
         emit applicationFailed(QString::fromUtf8(rule.notAllowed));
         return false;
     }
+    // The job's age limit holds for hiring as it does for applying (the
+    // limit may have been raised since this worker applied).
+    if ((to == QLatin1String("accepted") || to == QLatin1String("in_progress"))
+        && SafetyService::maxJobAgeFor(row.workerId, QStringLiteral("worker")) < row.minAge) {
+        emit applicationFailed(QStringLiteral("This job is only open to people aged %1 or over, and %2 is younger.")
+                                   .arg(row.minAge).arg(SafetyService::displayNameFor(row.workerId)));
+        return false;
+    }
     // An hourly job is paid for the hours worked, which the employer enters
     // when confirming completion (two decimals, as the server stores them).
     const bool hourly = to == QLatin1String("completed") && row.paymentType == QLatin1String("hourly");
@@ -331,6 +341,11 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to, dou
         pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Accepted"),
                QStringLiteral("Your application to ") + row.jobTitle + QStringLiteral(" was accepted."),
                row.jobId);
+    } else if (to == QLatin1String("rejected") && row.status == QLatin1String("accepted")) {
+        // They were told "Accepted" before: say what changed, not "not accepted".
+        pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Place cancelled"),
+               QStringLiteral("The employer cancelled your place on ") + row.jobTitle + QStringLiteral("."),
+               row.jobId);
     } else if (to == QLatin1String("rejected")) {
         pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Rejected"),
                QStringLiteral("Your application to ") + row.jobTitle + QStringLiteral(" was not accepted."),
@@ -379,6 +394,7 @@ QVariantMap ApplicationsService::applicationSummary(int applicationId) const
     if (!loadAppRow(applicationId, row, err)) return {};
     return { { QStringLiteral("jobTitle"), row.jobTitle },
              { QStringLiteral("workerName"), SafetyService::displayNameFor(row.workerId) },
+             { QStringLiteral("status"), row.status },
              { QStringLiteral("paymentType"), row.paymentType },
              { QStringLiteral("payment"), row.payment },
              { QStringLiteral("paymentDisplay"), fmt::payment(row.paymentType, row.payment) } };
@@ -387,6 +403,11 @@ QVariantMap ApplicationsService::applicationSummary(int applicationId) const
 QString ApplicationsService::formatMoney(double amount) const
 {
     return fmt::money(amount);
+}
+
+QString ApplicationsService::formatMoneyShort(double amount) const
+{
+    return fmt::moneyShort(amount);
 }
 
 QVariantList ApplicationsService::upcomingJobs() const

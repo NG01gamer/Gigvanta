@@ -26,6 +26,7 @@
 #include "core/LegacyData.h"
 #include "database/Database.h"
 #include "services/ApplicationsService.h"
+#include "services/JobsService.h"
 #include "services/PostsService.h"
 #include "services/SafetyService.h"
 #include "core/Settings.h"
@@ -37,6 +38,9 @@
 #include <QMouseEvent>
 #include <QKeyEvent>
 #include <QSqlQuery>
+#include <QDate>
+#include <QDateTime>
+#include <QJsonDocument>
 #include "utils/LocalOnlyNetwork.h"
 
 namespace {
@@ -1558,6 +1562,8 @@ void runSmokeTest(QObject* root)
             QObject* dialog = smokeFind(root, "applicationStepDialog");
             if (!dialog || !dialog->property("visible").toBool())
                 smokeFail("My jobs: Reject didn't ask first");
+            else if (!dialog->property("body").toString().contains(QLatin1String("was declined")))
+                smokeFail("My jobs: declining a pending application doesn't say it will be declined");
             if (smokeScalar(QStringLiteral("SELECT status = 'pending' FROM applications WHERE id = %1").arg(id)) != 1)
                 smokeFail("My jobs: Reject acted without confirmation");
             if (dialog) QMetaObject::invokeMethod(dialog, "close");
@@ -1572,9 +1578,16 @@ void runSmokeTest(QObject* root)
             "WHERE e.email = 'employer1@demo.cz' AND a.status = 'pending' AND j.payment_type = 'hourly' "
             "ORDER BY a.id LIMIT 1"));
         mw::AppContext::instance()->applications()->acceptApplication(*stepApp);
-        mw::AppContext::instance()->applications()->markInProgress(*stepApp);
         QObject* dialog = smokeFind(root, "applicationStepDialog");
         if (!dialog || *stepApp <= 0) { smokeFail("My jobs: no step dialog or hourly application"); return; }
+        // Regression: declining an accepted worker said they'd be told their
+        // application was declined; they are told their place was cancelled.
+        QMetaObject::invokeMethod(dialog, "openReject", Q_ARG(QVariant, *stepApp));
+        const QString body = dialog->property("body").toString();
+        if (!body.contains(QLatin1String("cancelled their place")) || body.contains(QLatin1String("was declined")))
+            smokeFail("My jobs: declining an accepted worker doesn't say their place will be cancelled");
+        QMetaObject::invokeMethod(dialog, "close");
+        mw::AppContext::instance()->applications()->markInProgress(*stepApp);
         QMetaObject::invokeMethod(dialog, "openComplete", Q_ARG(QVariant, *stepApp));
         QObject* hours = dialog->findChild<QObject*>(QStringLiteral("hoursField"));
         if (!hours) { smokeFail("My jobs: no Hours worked field"); return; }
@@ -1678,6 +1691,163 @@ void runSmokeTest(QObject* root)
                                     .arg(focused->property("jobId").toInt())) != 1)
             smokeFail("My jobs: after Close, focus isn't on the closed job's Reopen");
         mw::AppContext::instance()->input()->setKeyboard(false);
+    });
+    // Regressions from the employer review. A job with applicants of both
+    // ages (worker2 is under 18, worker1 is accepted), and a draft.
+    auto ageJob = std::make_shared<int>(0);
+    auto draftJob = std::make_shared<int>(0);
+    steps->push_back([ageJob, draftJob] {
+        auto* jobs = mw::AppContext::instance()->jobs();
+        QVariantMap f{ { "title", "Smoke review job" }, { "description", "Smoke test job" }, { "category", "Tutoring" },
+                       { "location", "Praha 2" }, { "paymentType", "hourly" }, { "payment", 300 },
+                       { "duration", "2 h" }, { "remote", false }, { "skills", "" }, { "minAge", 15 } };
+        *ageJob = jobs->createJob(f);
+        f.insert("title", "Smoke draft job");
+        f.insert("status", "draft");
+        *draftJob = jobs->createJob(f);
+        // Under 18 whatever the year (ages count from the birth year alone).
+        mw::Database::exec(QStringLiteral("UPDATE profiles SET birth_year = %1 WHERE user_id = "
+                                          "(SELECT id FROM users WHERE email = 'worker2@demo.cz')")
+                               .arg(QDate::currentDate().year() - 17));
+    });
+    for (const char* worker : { "worker2", "worker1" }) {
+        steps->push_back([auth, worker] { auth->logout(); auth->loginAsDemo(QString::fromLatin1(worker)); });
+        steps->push_back([ageJob, worker] {
+            if (!mw::AppContext::instance()->applications()->apply(*ageJob, QStringLiteral("Smoke")))
+                smokeFail(qPrintable(QStringLiteral("Smoke review job: %1 couldn't apply").arg(QLatin1String(worker))));
+        });
+    }
+    steps->push_back([auth] { auth->logout(); auth->loginAsDemo(QStringLiteral("employer1")); });
+    steps->push_back([root, ageJob] {
+        mw::AppContext::instance()->applications()->acceptApplication(smokeScalar(QStringLiteral(
+            "SELECT a.id FROM applications a JOIN users u ON u.id = a.worker_id "
+            "WHERE a.job_id = %1 AND u.email = 'worker1@demo.cz'").arg(*ageJob)));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("editJob:%1").arg(*ageJob)));
+    });
+    // Raising the age limit said nothing about younger applicants, and the
+    // pay could be cut under an accepted worker.
+    steps->push_back([root] {
+        QObject* note = smokeFind(root, "underAgeNote");
+        QObject* box = smokeFind(root, "ageBox");
+        if (!note || !box) { smokeFail("Edit job: no minimum age warning"); return; }
+        if (note->property("visible").toBool()) smokeFail("Edit job: the age warning shows before the limit is raised");
+        box->setProperty("currentIndex", 2);
+        if (!note->property("visible").toBool())
+            smokeFail("Edit job: raising the age to 18+ doesn't warn about the younger applicant");
+        box->setProperty("currentIndex", 0);
+        QObject* pay = smokeFind(root, "payLockedNote");
+        if (!pay || !pay->property("visible").toBool())
+            smokeFail("Edit job: no note that an accepted worker's pay can only go up");
+        QObject* fixed = smokeFind(root, "fixedButton");
+        if (!fixed || fixed->property("enabled").toBool())
+            smokeFail("Edit job: hourly pay can still be switched to fixed with someone accepted");
+    });
+    steps->push_back([root, ageJob] {
+        smokeCheckLayouts(root, QStringLiteral("edit job with applicants"));
+        mw::AppContext::instance()->jobs()->setJobStatus(*ageJob, QStringLiteral("closed"));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("editJob:%1").arg(*ageJob)));
+    });
+    // Editing a closed job said the changes "show up in Find work".
+    steps->push_back([root] {
+        QObject* intro = smokeFind(root, "postJobIntro");
+        const QString text = intro ? intro->property("text").toString() : QString();
+        if (!text.contains(QLatin1String("closed")) || text.contains(QLatin1String("show up in Find work")))
+            smokeFail("Edit job: a closed job's intro says changes show up in Find work");
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("myJobs")));
+    });
+    // A closed job's waiting applicant still counted as "waiting on you" and
+    // as a new applicant on Home.
+    const QString waitingSql = QStringLiteral(
+        "SELECT COUNT(*) FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.status = 'pending' "
+        "AND j.status <> 'closed' AND j.employer_id = (SELECT id FROM users WHERE email = 'employer1@demo.cz') "
+        "AND a.worker_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id = j.employer_id) "
+        "AND a.worker_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id = j.employer_id)");
+    steps->push_back([root, waitingSql] {
+        QObject* stat = smokeFind(root, "waitingOnYouStat");
+        if (!stat || stat->property("value").toString() != QString::number(smokeScalar(waitingSql)))
+            smokeFail("My jobs: a closed job's applicant counts as waiting on you");
+        // Near-billion payments this month and last, for the chart below.
+        const int paidApp = smokeScalar(QStringLiteral(
+            "SELECT a.id FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.status = 'completed' "
+            "AND j.employer_id = (SELECT id FROM users WHERE email = 'employer1@demo.cz') LIMIT 1"));
+        if (paidApp <= 0) { smokeFail("Home: no completed application to pay"); return; }
+        const QDateTime now = QDateTime::currentDateTime();
+        const QDateTime lastMonth(QDate(now.date().year(), now.date().month(), 1).addDays(-10), QTime(12, 0));
+        for (qint64 at : { now.toSecsSinceEpoch(), lastMonth.toSecsSinceEpoch() })
+            mw::Database::exec(QStringLiteral("INSERT INTO transactions(application_id, amount, completed_at) "
+                                              "VALUES(%1, 999989000.01, %2)").arg(paidApp).arg(at));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home")));
+    });
+    steps->push_back([root, waitingSql] {
+        QObject* stat = smokeFind(root, "newApplicantsStat");
+        if (!stat || stat->property("value").toString() != QString::number(smokeScalar(waitingSql)))
+            smokeFail("Home: a closed job's applicant counts as a new applicant");
+        // The payments chart wrote its bars as bare numbers ("2000"), and
+        // then in full: near-billion amounts ran into each other and off
+        // the card. Each value is money, inside the chart, and clear of the
+        // others.
+        const auto labels = smokeItems(root, "barValueLabel");
+        QList<QRectF> shown;
+        QRectF chartRect;
+        for (QObject* l : labels) {
+            auto* label = qobject_cast<QQuickItem*>(l);
+            if (!label || !label->isVisible()) continue;
+            QQuickItem* chart = label;
+            while (chart && chart->objectName() != QLatin1String("paymentsChart")) chart = chart->parentItem();
+            if (!chart) continue;
+            chartRect = chart->mapRectToScene(QRectF(0, 0, chart->width(), chart->height()));
+            const QRectF r = label->mapRectToScene(QRectF(0, 0, label->width(), label->height()));
+            const QString text = l->property("text").toString();
+            if (!text.endsWith(QStringLiteral("Kč")))
+                smokeFail(qPrintable(QStringLiteral("Home: a payments bar reads \"%1\", not an amount in Kč").arg(text)));
+            if (r.left() < chartRect.left() - 0.5 || r.right() > chartRect.right() + 0.5)
+                smokeFail(qPrintable(QStringLiteral("Home: the payments bar value \"%1\" runs out of the chart").arg(text)));
+            for (const QRectF& o : shown)
+                if (r.intersects(o))
+                    smokeFail(qPrintable(QStringLiteral("Home: the payments bar value \"%1\" overlaps another").arg(text)));
+            shown << r;
+        }
+        if (shown.isEmpty()) smokeFail("Home: the payments chart shows no amounts");
+        mw::Database::exec(QStringLiteral("DELETE FROM transactions WHERE amount = 999989000.01"));
+    });
+    // A draft's page said "Posted ..." and offered See applicants.
+    steps->push_back([root, draftJob] {
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("jobDetail:%1").arg(*draftJob)));
+    });
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "jobDetailPage");
+        QVariant parts;
+        if (page) QMetaObject::invokeMethod(page, "_metaParts", Q_RETURN_ARG(QVariant, parts));
+        const QString meta = QString::fromUtf8(QJsonDocument::fromVariant(parts.toList()).toJson());
+        if (!meta.contains(QLatin1String("Draft created")) || meta.contains(QLatin1String("Posted")))
+            smokeFail("Job details: a draft says it was posted");
+        QObject* see = smokeFind(root, "seeApplicantsButton");
+        if (!see || see->property("visible").toBool()) smokeFail("Job details: a draft offers See applicants");
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("notifications")));
+    });
+    // A cancelled place had the acceptance's green check.
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "notificationsPage");
+        QVariant cancelled, accepted;
+        if (page) {
+            QMetaObject::invokeMethod(page, "iconFor", Q_RETURN_ARG(QVariant, cancelled),
+                                      Q_ARG(QVariant, QStringLiteral("application_status")),
+                                      Q_ARG(QVariant, QStringLiteral("Place cancelled")));
+            QMetaObject::invokeMethod(page, "iconFor", Q_RETURN_ARG(QVariant, accepted),
+                                      Q_ARG(QVariant, QStringLiteral("application_status")),
+                                      Q_ARG(QVariant, QStringLiteral("Accepted")));
+        }
+        if (cancelled.toString() == accepted.toString() || accepted.toString() != QLatin1String("circle-check"))
+            smokeFail("Notifications: a cancelled place shows the acceptance's check icon");
+    });
+    // The worker's list showed a closed job's application as plainly pending.
+    steps->push_back([auth] { auth->logout(); auth->loginAsDemo(QStringLiteral("worker2")); });
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("applications"))); });
+    steps->push_back([root] {
+        int shown = 0;
+        for (QObject* b : smokePageItems(root, "jobClosedBadge")) shown += b->property("visible").toBool() ? 1 : 0;
+        if (shown == 0) smokeFail("My applications: an application to a closed job doesn't say the job is closed");
+        smokeCheckLayouts(root, QStringLiteral("applications with a closed job"));
     });
     steps->push_back([] {
         const int n = g_smokeWarnings.load();

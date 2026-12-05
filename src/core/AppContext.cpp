@@ -121,6 +121,10 @@ AppContext::AppContext(QObject* parent)
         m_allJobs->refresh();
         m_myPostedJobs->refresh();
         m_recommended->refresh();
+        // Application rows carry their job's title, pay and status, and an
+        // edit can close applications (a raised age limit).
+        m_myApplications->refresh();
+        m_receivedApps->refresh();
     });
     QObject::connect(m_applications, &ApplicationsService::applicationsChanged, this, [this] {
         m_myApplications->refresh();

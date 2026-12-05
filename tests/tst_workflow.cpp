@@ -21,6 +21,8 @@
 #include "models/ReviewsListModel.h"
 #include "database/Database.h"
 #include "database/Migrations.h"
+#include "online/SupabaseClient.h"
+#include "online/SyncEngine.h"
 #include "services/SafetyService.h"
 #include "services/SeedData.h"
 #include "utils/Formatting.h"
@@ -2197,6 +2199,228 @@ private slots:
         app->messaging()->markRead(conv);
         QCOMPARE(unreadFromEmployer(), 0);
         QCOMPARE(unreadNotifications(), 0);
+    }
+
+    // Raising a job's minimum age left younger applicants waiting, and the
+    // employer could still accept them (apply() refuses them).
+    void raisingTheAgeLimitClosesYoungerApplications()
+    {
+        const int worker2 = userId("worker2@demo.cz");
+        // Under 18 whatever the year (ages count from the birth year alone).
+        QVERIFY(Database::exec(QStringLiteral("UPDATE profiles SET birth_year=%1 WHERE user_id=%2")
+                                   .arg(QDate::currentDate().year() - 17).arg(worker2))
+                    .lastError().type() == QSqlError::NoError);
+        QVERIFY(SafetyService::ageOf(worker2) < 18);
+        QVERIFY(SafetyService::ageOf(userId("worker1@demo.cz")) >= 18);
+        int jobId = 0;
+        const int olderApp = applyToNewJob("Age limit raised later", &jobId);
+        QVERIFY(olderApp > 0);
+        loginAs("worker2");
+        QVERIFY(app->applications()->apply(jobId, "Me too"));
+        const int youngerApp = scalar(QStringLiteral("SELECT id FROM applications WHERE job_id=%1 AND worker_id=%2")
+                                          .arg(jobId).arg(worker2));
+
+        loginAs("employer1");
+        QCOMPARE(app->jobs()->editWarnings(jobId, { { "minAge", 18 } }).value("underAge").toInt(), 1);
+        QCOMPARE(app->jobs()->editWarnings(jobId, { { "minAge", 15 } }).value("underAge").toInt(), 0);
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        app->jobs()->updateJob(jobId, { { "minAge", 18 } });
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT min_age FROM jobs WHERE id=%1").arg(jobId)), 18);
+        QCOMPARE(appStatus(youngerApp), QStringLiteral("rejected"));
+        QCOMPARE(appStatus(olderApp), QStringLiteral("pending"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2 "
+                                       "AND body LIKE '%18 or over%'").arg(worker2).arg(jobId)), 1);
+
+        // Accepting someone under the limit is refused, however the row got there.
+        QVERIFY(Database::exec(QStringLiteral("UPDATE applications SET status='pending' WHERE id=%1").arg(youngerApp))
+                    .lastError().type() == QSqlError::NoError);
+        QSignalSpy appFailed(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->acceptApplication(youngerApp);
+        QCOMPARE(appFailed.count(), 1);
+        QVERIFY(appFailed.first().at(0).toString().contains(QStringLiteral("18")));
+        QCOMPARE(appStatus(youngerApp), QStringLiteral("pending"));
+        app->applications()->acceptApplication(olderApp);
+        QCOMPARE(appStatus(olderApp), QStringLiteral("accepted"));
+    }
+
+    // Editing the pay after accepting someone changed what completion
+    // recorded, and nobody was told.
+    void payCanOnlyRiseOnceSomeoneIsAccepted()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Pay locked after accepting", &jobId);   // 300 Kč/h
+        QVERIFY(appId > 0);
+        const int worker = app->session()->currentUserId();
+        loginAs("employer1");
+        // A pending applicant is told about any pay change.
+        app->jobs()->updateJob(jobId, { { "payment", 250 } });
+        QCOMPARE(scalar(QStringLiteral("SELECT CAST(payment AS INTEGER) FROM jobs WHERE id=%1").arg(jobId)), 250);
+        auto payNotes = [&] {
+            return scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2 "
+                                         "AND title='Pay changed'").arg(worker).arg(jobId));
+        };
+        QCOMPARE(payNotes(), 1);
+
+        app->applications()->acceptApplication(appId);
+        QVERIFY(app->jobs()->editWarnings(jobId, {}).value("payLocked").toBool());
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        app->jobs()->updateJob(jobId, { { "payment", 1 } });
+        app->jobs()->updateJob(jobId, { { "paymentType", "fixed" }, { "payment", 250 } });
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(scalar(QStringLiteral("SELECT CAST(payment AS INTEGER) FROM jobs WHERE id=%1").arg(jobId)), 250);
+        QCOMPARE(scalar(QStringLiteral("SELECT payment_type='hourly' FROM jobs WHERE id=%1").arg(jobId)), 1);
+        // Saving the form unchanged, or other fields, still works.
+        app->jobs()->updateJob(jobId, { { "payment", 250 }, { "paymentType", "hourly" }, { "title", "Pay locked (edited)" } });
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(payNotes(), 1);
+        // A raise goes through, and the worker hears about it.
+        app->jobs()->updateJob(jobId, { { "payment", 320 } });
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(payNotes(), 2);
+        app->applications()->markInProgress(appId);
+        app->jobs()->updateJob(jobId, { { "payment", 2 } });
+        QCOMPARE(failed.count(), 3);
+        app->applications()->markCompleted(appId, 2);
+        QCOMPARE(scalar(QStringLiteral("SELECT CAST(amount AS INTEGER) FROM transactions WHERE application_id=%1")
+                            .arg(appId)), 640);
+    }
+
+    // Closing a job left its pending applicants waiting with no word.
+    void closingAJobTellsPendingApplicants()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Job closed while pending", &jobId);
+        QVERIFY(appId > 0);
+        const int worker = app->session()->currentUserId();
+        loginAs("employer1");
+        QVERIFY(app->jobs()->setJobStatus(jobId, "closed"));
+        QCOMPARE(appStatus(appId), QStringLiteral("pending"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2 "
+                                       "AND kind='job_closed'").arg(worker).arg(jobId)), 1);
+        // Reopening is quiet.
+        QVERIFY(app->jobs()->setJobStatus(jobId, "open"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2")
+                            .arg(worker).arg(jobId)), 1);
+        QVERIFY(app->jobs()->setJobStatus(jobId, "closed"));
+
+        // The worker's list says the job is closed.
+        loginAs("worker1");
+        ApplicationsListModel mine(ApplicationsListModel::Mine, app->session(), app->applications());
+        mine.refresh();
+        bool found = false;
+        for (int i = 0; i < mine.rowCount(); ++i) {
+            const QVariantMap row = mine.get(i);
+            if (row.value("id").toInt() != appId) continue;
+            found = true;
+            QCOMPARE(row.value("jobStatus").toString(), QStringLiteral("closed"));
+        }
+        QVERIFY(found);
+    }
+
+    // Declining someone already accepted said "was not accepted".
+    void decliningAnAcceptedWorkerSaysThePlaceWasCancelled()
+    {
+        const int appId = applyToNewJob("Accepted then declined");
+        QVERIFY(appId > 0);
+        const int worker = app->session()->currentUserId();
+        loginAs("employer1");
+        app->applications()->acceptApplication(appId);
+        app->applications()->rejectApplication(appId);
+        QCOMPARE(appStatus(appId), QStringLiteral("rejected"));
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "SELECT title, body FROM notifications WHERE user_id=:u ORDER BY id DESC LIMIT 1"));
+        q.bindValue(QStringLiteral(":u"), worker);
+        QVERIFY(q.exec() && q.next());
+        QVERIFY(!q.value(1).toString().contains(QStringLiteral("not accepted")));
+        QVERIFY(q.value(1).toString().contains(QStringLiteral("cancelled")));
+        QCOMPARE(q.value(0).toString(), QStringLiteral("Place cancelled"));
+    }
+
+    // Deleting a job failed when the worker also had a general conversation
+    // with the employer (its job conversation lost its job and collided with
+    // the general one).
+    void deletingAJobWithASecondConversationWorks()
+    {
+        const int employer1 = userId("employer1@demo.cz");
+        loginAs("employer1");
+        const int jobId = postJob("Job with two conversations");
+        loginAs("worker1");
+        const int jobConv = app->messaging()->openConversation(employer1, jobId);
+        const int generalConv = app->messaging()->openConversation(employer1, 0);
+        QVERIFY(jobConv > 0 && generalConv > 0 && jobConv != generalConv);
+        QVERIFY(app->messaging()->sendMessage(jobConv, "About the job"));
+        QVERIFY(app->messaging()->sendMessage(generalConv, "Hello"));
+        loginAs("employer1");
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        app->jobs()->deleteJob(jobId);
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(jobId)), 0);
+        // As on the server, the job's conversation goes with it.
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(jobConv)), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(generalConv)), 1);
+    }
+
+    // The Home payments chart wrote each bar in full ("999 991 000,01 Kč"),
+    // far wider than its bar, so neighbouring amounts ran into each other.
+    // Bars use a short form that keeps to a few characters.
+    void barAmountsUseAShortMoneyFormat()
+    {
+        const QString nnbsp(QChar(0x202F));
+        const struct { double amount; const char* text; } cases[] = {
+            { 0, "0 Kč" }, { 850, "850 Kč" }, { 2000, "2#000 Kč" }, { 9999.4, "9#999 Kč" },
+            { 12500, "12,5 tis. Kč" }, { 250000, "250 tis. Kč" }, { 99949, "99,9 tis. Kč" }, { 999400, "999 tis. Kč" },
+            { 999999, "1 mil. Kč" }, { 1500000, "1,5 mil. Kč" }, { 999991000.01, "1 mld. Kč" },
+            { 989000000, "989 mil. Kč" }, { 2400000000.0, "2,4 mld. Kč" },
+        };
+        for (const auto& c : cases)
+            QCOMPARE(fmt::moneyShort(c.amount), QString::fromUtf8(c.text).replace(QLatin1Char('#'), nnbsp).replace(QLatin1Char(' '), nnbsp));
+        // Never longer than a dozen or so characters, however large.
+        QVERIFY(fmt::moneyShort(999999999999.0).size() <= 14);
+    }
+
+    // Online, a worker who messaged about a job without applying stops seeing
+    // it on the server once it closes, is hidden after reports or goes above
+    // their age. The sync's reconcile then deleted the job here, and the
+    // job's chat went with it (the server still has it, and it isn't pulled
+    // again). The chat stays, and so does the job, hidden from Find work.
+    void reconcilingAwayAMessagedJobKeepsTheChat()
+    {
+        const int employer1 = userId("employer1@demo.cz");
+        loginAs("employer1");
+        const int messaged = postJob("Reconcile messaged job");
+        const int untouched = postJob("Reconcile untouched job");
+        loginAs("worker1");
+        const int conv = app->messaging()->openConversation(employer1, messaged);
+        QVERIFY(conv > 0);
+        QVERIFY(app->messaging()->sendMessage(conv, "Is this still on?"));
+        QVERIFY(!Database::exec(QStringLiteral("UPDATE jobs SET remote_id = 'test-' || id WHERE id IN (%1, %2)")
+                                   .arg(messaged).arg(untouched)).lastError().isValid());
+        QVERIFY(visibleTitles(app->allJobs()).contains(QStringLiteral("Reconcile messaged job")));
+
+        SupabaseClient client(QUrl(QStringLiteral("http://127.0.0.1:9")), QStringLiteral("anon"));
+        SyncEngine engine(&client);
+        engine.setLocalUserId(app->session()->currentUserId());
+        QVERIFY(engine.reconcileLocal(QStringLiteral("jobs"), {}));   // the server returns neither job
+
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(untouched)), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(messaged)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(conv)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM messages WHERE conversation_id=%1").arg(conv)), 1);
+        // Out of the worker's view on the server, so out of it here too.
+        QVERIFY(!visibleTitles(app->allJobs()).contains(QStringLiteral("Reconcile messaged job")));
+        QVERIFY(app->jobs()->jobById(messaged).value("unavailable").toBool());
+        // A second reconcile changes nothing more.
+        QVERIFY(!engine.reconcileLocal(QStringLiteral("jobs"), {}));
+
+        // The employer's own job is never hidden or dropped by this.
+        loginAs("employer1");
+        SyncEngine own(&client);
+        own.setLocalUserId(app->session()->currentUserId());
+        QVERIFY(!Database::exec(QStringLiteral("UPDATE jobs SET hidden = 0 WHERE id=%1").arg(messaged)).lastError().isValid());
+        QVERIFY(!own.reconcileLocal(QStringLiteral("jobs"), {}));
+        QCOMPARE(scalar(QStringLiteral("SELECT hidden FROM jobs WHERE id=%1").arg(messaged)), 0);
+        app->jobs()->deleteJob(messaged);
     }
 };
 

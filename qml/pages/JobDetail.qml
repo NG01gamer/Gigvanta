@@ -5,6 +5,7 @@ import MicroWork
 
 Item {
     id: root
+    objectName: "jobDetailPage"
 
     property int jobId: 0
     property var job: ({})
@@ -104,7 +105,10 @@ Item {
         var e = Labels.experienceLabel(root.job.experienceLevel);
         if (e) parts.push({ text: e });
         parts.push({ text: "Age " + (root.job.minAge || 15) + "+" });
-        if (root.job.createdAtDisplay) parts.push({ icon: "calendar", text: "Posted " + root.job.createdAtDisplay });
+        // A draft isn't posted yet (My jobs says the same).
+        if (root.job.createdAtDisplay)
+            parts.push({ icon: "calendar",
+                         text: (root.job.status === "draft" ? "Draft created " : "Posted ") + root.job.createdAtDisplay });
         return parts;
     }
 
@@ -194,7 +198,9 @@ Item {
                 }
                 SecondaryButton {
                     Layout.fillWidth: root._wide
-                    visible: root.loaded && root.isOwnJob
+                    objectName: "seeApplicantsButton"
+                    // A draft can't have applicants until it's published.
+                    visible: root.loaded && root.isOwnJob && root.job.status !== "draft"
                     text: "See applicants"
                     icon: "users"
                     onClicked: root.navigate("myJobs")

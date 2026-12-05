@@ -319,6 +319,18 @@ static const char* kSchemaV7 = R"SQL(
 ALTER TABLE applications ADD COLUMN hours REAL
 )SQL";
 
+// v8: a job's conversations go with the job, as on the server
+// (conversations.job_id ON DELETE CASCADE there). Here job_id was ON DELETE
+// SET NULL, which turned the job's conversation into a second general one
+// between the same two people: the unique pair index refused it, and the job
+// couldn't be deleted. A trigger, since SQLite can't change a foreign key in
+// place; it runs before the cascade, for every way a job is deleted.
+static const char* kSchemaV8 = R"SQL(
+CREATE TRIGGER IF NOT EXISTS jobs_delete_conversations BEFORE DELETE ON jobs BEGIN
+  DELETE FROM conversations WHERE job_id = OLD.id;
+END
+)SQL";
+
 bool Migrations::applyStatements(int version, const char* sql)
 {
     return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
@@ -509,6 +521,14 @@ bool Migrations::migrate()
             return false;
         }
         current = 7;
+    }
+
+    if (current < 8) {
+        // One statement with a semicolon inside: not for splitStatements().
+        if (!applyStatements(8, QStringList{ QString::fromUtf8(kSchemaV8).trimmed() })) {
+            return false;
+        }
+        current = 8;
     }
 
     if (current != kCurrentVersion) {

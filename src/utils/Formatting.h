@@ -8,6 +8,9 @@ namespace mw::fmt {
 // 1500 → "1 500 Kč"; with suffix "/h" → "1 500 Kč/h". Uses a NARROW NO-BREAK
 // SPACE for thousands separators, which Czech typography expects.
 QString money(double amountCzk, const QString& suffix = {});
+// A short form for tight spaces such as chart bars, whole crowns up to
+// 9 999 Kč, then "12,5 tis. Kč", "3 mil. Kč", "1,2 mld. Kč".
+QString moneyShort(double amountCzk);
 
 // "hourly" / "fixed" + amount → user-visible "350 Kč/h" or "1 500 Kč".
 QString payment(const QString& type, double amount);

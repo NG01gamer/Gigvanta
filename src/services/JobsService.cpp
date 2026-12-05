@@ -7,6 +7,7 @@
 #include "services/SafetyService.h"
 #include "utils/Formatting.h"
 
+#include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QVariant>
@@ -103,6 +104,83 @@ QString validateJobFields(const QVariantMap& f, bool partial)
 {
     const auto errors = jobFieldErrors(f, partial);
     return errors.isEmpty() ? QString() : errors.first().second;
+}
+
+// The job as it stands, for comparing an edit with it.
+struct JobNow {
+    QString title;
+    QString paymentType;
+    double  payment = 0.0;
+    int     minAge  = 15;
+};
+
+bool loadJobNow(int jobId, JobNow& out)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT title, payment_type, payment, min_age FROM jobs WHERE id=:id"));
+    q.bindValue(QStringLiteral(":id"), jobId);
+    if (!q.exec() || !q.next()) return false;
+    out.title       = q.value(0).toString();
+    out.paymentType = q.value(1).toString();
+    out.payment     = q.value(2).toDouble();
+    out.minAge      = q.value(3).toInt();
+    return true;
+}
+
+// Workers with an application to the job in one of `statuses`, with the
+// application id.
+QList<QPair<int, int>> applicantsWith(int jobId, const QString& statuses)
+{
+    QList<QPair<int, int>> out;
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT id, worker_id FROM applications WHERE job_id=:id AND status IN (%1) ORDER BY id").arg(statuses));
+    q.bindValue(QStringLiteral(":id"), jobId);
+    if (!q.exec()) {
+        qWarning("JobsService: applicant lookup failed: %s", qUtf8Printable(q.lastError().text()));
+        return out;
+    }
+    while (q.next()) out.append({ q.value(0).toInt(), q.value(1).toInt() });
+    return out;
+}
+
+// What an edit does to the people who applied: the applications a raised
+// minimum age closes (pending or accepted, from workers now too young; work
+// already under way is left to finish), whether the pay is locked (someone
+// is accepted or working: their pay was agreed), and whether the edit
+// changes the pay or lowers it / switches its type.
+struct EditEffects {
+    QList<QPair<int, int>> underAge;
+    bool payLocked   = false;
+    bool payChanged  = false;
+    bool payCut      = false;   // lower, or hourly <-> fixed
+    QString newPaymentType;
+    double  newPayment = 0.0;
+};
+
+EditEffects editEffects(int jobId, const JobNow& now, const QVariantMap& fields)
+{
+    EditEffects e;
+    const int minAge = fields.contains(QStringLiteral("minAge"))
+                           ? fields.value(QStringLiteral("minAge")).toInt() : now.minAge;
+    if (minAge > now.minAge) {
+        for (const auto& a : applicantsWith(jobId, QStringLiteral("'pending','accepted'")))
+            if (SafetyService::maxJobAgeFor(a.second, QStringLiteral("worker")) < minAge) e.underAge << a;
+    }
+    e.payLocked = !applicantsWith(jobId, QStringLiteral("'accepted','in_progress'")).isEmpty();
+    e.newPaymentType = fields.contains(QStringLiteral("paymentType"))
+                           ? fields.value(QStringLiteral("paymentType")).toString().trimmed() : now.paymentType;
+    e.newPayment = fields.contains(QStringLiteral("payment"))
+                       ? fields.value(QStringLiteral("payment")).toDouble() : now.payment;
+    const bool typeChanged = e.newPaymentType != now.paymentType;
+    e.payChanged = typeChanged || std::abs(e.newPayment - now.payment) >= 0.005;
+    e.payCut = typeChanged || e.newPayment < now.payment - 0.005;
+    return e;
+}
+
+void notifyWorker(int workerId, const QString& kind, const QString& title, const QString& body, int jobId)
+{
+    if (auto* ctx = AppContext::instance())
+        if (auto* notif = ctx->notifications()) notif->push(workerId, kind, title, body, jobId);
 }
 
 } // namespace
@@ -217,6 +295,21 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
         return;
     }
 
+    // Once someone is accepted, their pay is agreed: it can go up, not down,
+    // and not switch between hourly and fixed (completion records the job's
+    // pay at that point).
+    JobNow now;
+    if (!loadJobNow(jobId, now)) {
+        emit jobFailed(tr("Job not found."));
+        return;
+    }
+    const EditEffects effects = editEffects(jobId, now, fields);
+    if (effects.payLocked && effects.payCut) {
+        emit jobFailed(tr("You've accepted someone for this job, so its pay can't go down or change "
+                          "between hourly and fixed. You can still raise it."));
+        return;
+    }
+
     // Build an UPDATE out of the known keys present in fields.
     QStringList sets;
     QVariantMap bindings;
@@ -266,13 +359,64 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
     }
     q.bindValue(QStringLiteral(":id"), jobId);
 
+    // The job and the applications a raised age limit closes change together.
+    QSqlDatabase db = Database::db();
+    const bool inTx = db.transaction();
     if (!q.exec()) {
         qWarning("JobsService::updateJob: SQL error: %s",
                  qUtf8Printable(q.lastError().text()));
+        if (inTx) db.rollback();
         emit jobFailed(tr("Could not update job."));
         return;
     }
+    for (const auto& a : effects.underAge) {
+        QSqlQuery close = Database::prepared(QStringLiteral(
+            "UPDATE applications SET status='rejected', updated_at=:ts "
+            "WHERE id=:id AND status IN ('pending','accepted')"));
+        close.bindValue(QStringLiteral(":ts"), Database::now());
+        close.bindValue(QStringLiteral(":id"), a.first);
+        if (!close.exec()) {
+            qWarning("JobsService::updateJob: closing an application failed: %s",
+                     qUtf8Printable(close.lastError().text()));
+            if (inTx) db.rollback();
+            emit jobFailed(tr("Could not update job."));
+            return;
+        }
+    }
+    if (inTx && !db.commit()) {
+        db.rollback();
+        emit jobFailed(tr("Could not update job."));
+        return;
+    }
+
+    JobNow saved = now;
+    loadJobNow(jobId, saved);
+    QList<int> closed;
+    for (const auto& a : effects.underAge) {
+        closed << a.second;
+        notifyWorker(a.second, QStringLiteral("application_status"), tr("Application closed"),
+                     tr("\"%1\" is now only open to people aged %2 or over, so your application was closed.")
+                         .arg(saved.title).arg(saved.minAge),
+                     jobId);
+    }
+    if (effects.payChanged) {
+        const QString pay = fmt::payment(saved.paymentType, saved.payment);
+        for (const auto& a : applicantsWith(jobId, QStringLiteral("'pending','accepted','in_progress'"))) {
+            if (closed.contains(a.second)) continue;
+            notifyWorker(a.second, QStringLiteral("job"), tr("Pay changed"),
+                         tr("The pay for \"%1\" is now %2.").arg(saved.title, pay), jobId);
+        }
+    }
     emit jobsChanged();
+}
+
+QVariantMap JobsService::editWarnings(int jobId, const QVariantMap& fields) const
+{
+    JobNow now;
+    if (!m_session || !loadJobNow(jobId, now)) return {};
+    const EditEffects e = editEffects(jobId, now, fields);
+    return { { QStringLiteral("underAge"), static_cast<int>(e.underAge.size()) },
+             { QStringLiteral("payLocked"), e.payLocked } };
 }
 
 void JobsService::deleteJob(int jobId)
@@ -390,6 +534,18 @@ bool JobsService::setJobStatus(int jobId, const QString& status)
         qWarning("JobsService::setJobStatus: SQL error: %s", qUtf8Printable(q.lastError().text()));
         emit jobFailed(tr("Could not update the job."));
         return false;
+    }
+    // Closing stops new applications; people already waiting are told, so
+    // they aren't left wondering (their application stays: the employer can
+    // still accept it, and they can withdraw it).
+    if (status == QLatin1String("closed") && owner.value(1).toString() == QLatin1String("open")) {
+        JobNow now;
+        loadJobNow(jobId, now);
+        for (const auto& a : applicantsWith(jobId, QStringLiteral("'pending'")))
+            notifyWorker(a.second, QStringLiteral("job_closed"), tr("Job closed"),
+                         tr("\"%1\" is no longer taking applications. The employer can still accept yours, "
+                            "or you can withdraw it from My applications.").arg(now.title),
+                         jobId);
     }
     emit jobsChanged();
     return true;

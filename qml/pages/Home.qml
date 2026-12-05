@@ -97,7 +97,8 @@ Item {
         var c = 0;
         for (var i = 0; i < n; ++i) {
             var r = App.receivedApps.get(i);
-            if (r && String(r.status) === "pending") c += 1;
+            // Applicants to a closed job aren't new: it no longer takes applications.
+            if (r && String(r.status) === "pending" && r.jobStatus !== "closed") c += 1;
         }
         return c;
     }
@@ -341,8 +342,9 @@ Item {
                     width: implicitWidth + 6   // variable-font metrics round down
                     visible: root.isEmployer
                     leadingRule: true
+                    objectName: "newApplicantsStat"
                     title: "new applicants"
-                    value: root._applicationsTick >= 0 ? String(root._pendingReceived()) : ""
+                    value: root._applicationsTick >= 0 && root._jobsTick >= 0 ? String(root._pendingReceived()) : ""
                 }
                 StatCard {
                     width: implicitWidth + 6   // variable-font metrics round down
@@ -836,8 +838,12 @@ Item {
                         Layout.fillWidth: true
                         Layout.maximumWidth: 420
                         Layout.topMargin: Theme.spacingLG
+                        objectName: "paymentsChart"
                         chartHeight: 96
-                        values: root.monthly.map(function (m) { return Math.round(m.amount); })
+                        values: root.monthly.map(function (m) { return m.amount; })
+                        // Money, shortened to fit a bar ("12,5 tis. Kč"); the
+                        // headline above has the exact total.
+                        formatValue: function (v) { return App.applications.formatMoneyShort(v); }
                         labels: root.monthly.map(function (m) { return m.label; })
                         Accessible.name: (root.isWorker ? "Earnings" : "Payments") + " per month, last six months"
                     }

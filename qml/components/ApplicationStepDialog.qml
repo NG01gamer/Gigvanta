@@ -31,8 +31,12 @@ MwDialog {
            ? "Decline " + (summary.workerName || "this applicant") + "?"
            : "Confirm the job is complete?"
     body: step === "reject"
-          ? (summary.workerName || "They") + " will be told their application for “"
-            + (summary.jobTitle || "this job") + "” was declined. This can't be undone."
+          ? (summary.status === "accepted"
+             // An accepted worker was told "Accepted": they hear their place was cancelled.
+             ? (summary.workerName || "They") + " was accepted for “" + (summary.jobTitle || "this job")
+               + "”. They will be told you cancelled their place. This can't be undone."
+             : (summary.workerName || "They") + " will be told their application for “"
+               + (summary.jobTitle || "this job") + "” was declined. This can't be undone.")
           : hourly
             ? "Enter the hours " + (summary.workerName || "the worker") + " worked on “"
               + (summary.jobTitle || "this job") + "”. The payment recorded is "
