@@ -1278,6 +1278,38 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->input()->setKeyboard(false);
     });
 
+    // Regression: Return on the top bar's bell opened Notifications but left
+    // focus on the bell, so reaching the notifications took a Tab through
+    // the rest of the top bar and the sidebar. The bell has one page, so
+    // focus goes into it. The sidebar keeps focus on its item, for moving on
+    // through the sidebar.
+    steps->push_back([root] {
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home")));
+        auto* bell = qobject_cast<QQuickItem*>(smokeFind(root, "notificationsBell"));
+        if (!bell) { smokeFail("Top bar: no notifications bell"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        bell->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, bell);
+    });
+    steps->push_back([root] {
+        if (root->property("currentTarget").toString() != QLatin1String("notifications"))
+            smokeFail("Top bar: Return on the bell didn't open Notifications");
+        else if (!smokeFocusedInPage(root))
+            smokeFail("Top bar: Notifications opened from the bell with the keyboard has no control focused");
+        auto* row = qobject_cast<QQuickItem*>(smokeItems(root, "sidebarRow_find").value(0));
+        if (!row) { smokeFail("Sidebar: no Find work row"); return; }
+        row->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, row);
+    });
+    steps->push_back([root] {
+        auto* row = qobject_cast<QQuickItem*>(smokeItems(root, "sidebarRow_find").value(0));
+        if (root->property("currentTarget").toString() != QLatin1String("find"))
+            smokeFail("Sidebar: Return on Find work didn't open it");
+        else if (!row || !row->hasActiveFocus())
+            smokeFail("Sidebar: opening a page from the keyboard moved focus off the sidebar");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+    });
+
     steps->push_back([auth] { auth->logout(); });
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("employer1")); });
     for (const QString& page : employerPages) {

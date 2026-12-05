@@ -124,8 +124,10 @@ ApplicationWindow {
         root._goingBack = false;
         const oldPage = contentStack.currentItem;
         const focused = root.activeFocusItem;
+        const intoPage = root._openIntoPage;
+        root._openIntoPage = false;
         const fromPage = App.input.keyboard && !!oldPage
-                         && (!focused || !focused.activeFocusOnTab || _inside(focused, oldPage));
+                         && (intoPage || !focused || !focused.activeFocusOnTab || _inside(focused, oldPage));
         if (fromPage && focused && focused.activeFocusOnTab && _inside(focused, oldPage)) {
             // Where the opener was, so Back can return focus to it.
             const place = _placeOf(focused, oldPage);
@@ -149,6 +151,7 @@ ApplicationWindow {
         if (fromPage) {
             root._pageFocusPage = item;
             root._pageFocusBack = backPlace;
+            root._pageFocusOpener = intoPage ? focused : null;
             Qt.callLater(root._focusNewPage);
         }
     }
@@ -160,6 +163,9 @@ ApplicationWindow {
 
     // ---------- Keyboard focus on the page ----------
     property bool _goingBack: false
+    // Set by a control outside the page whose only job is to open one page
+    // (the top bar's bell): from the keyboard, focus moves into that page.
+    property bool _openIntoPage: false
     property var _backPlace: null
 
     function _inside(item, ancestor) {
@@ -283,13 +289,16 @@ ApplicationWindow {
     // control instead of the top of the page.
     property Item _pageFocusPage: null
     property var _pageFocusBack: null
+    property Item _pageFocusOpener: null   // the bell, still focused, gives way
     function _focusNewPage() {
-        const page = _pageFocusPage, back = _pageFocusBack;
+        const page = _pageFocusPage, back = _pageFocusBack, opener = _pageFocusOpener;
         _pageFocusPage = null;
         _pageFocusBack = null;
+        _pageFocusOpener = null;
         if (!page || page !== contentStack.currentItem || !App.input.keyboard) return;
         const f = activeFocusItem;
-        if (f && f.activeFocusOnTab && f.visible && (_inside(f, page) || !_inside(f, contentStack))) return;
+        if (f && f !== opener && f.activeFocusOnTab && f.visible
+                && (_inside(f, page) || !_inside(f, contentStack))) return;
         _layoutNow(page);
         let target = null;
         const controls = _pageControls(page);
@@ -479,7 +488,12 @@ ApplicationWindow {
                 unreadNotifications: App.notifications ? App.notifications.unreadCount : 0
                 onNavigate: function(page) { root.navigate(page); }
                 onLogout: App.auth.logout()
-                onOpenNotifications: root.navigate("notifications")
+                // The bell has one page, so from the keyboard focus goes
+                // into it (the sidebar keeps focus on its item instead).
+                onOpenNotifications: {
+                    root._openIntoPage = true;
+                    root.navigate("notifications");
+                }
                 onSearchSubmitted: function(term) { root.searchJobs(term); }
             }
 

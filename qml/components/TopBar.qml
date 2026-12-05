@@ -164,6 +164,7 @@ Rectangle {
         // Notifications bell
         IconButton {
             id: bell
+            objectName: "notificationsBell"
             icon: "bell"
             accessibleName: root.unreadNotifications > 0
                             ? "Notifications, " + root.unreadNotifications + " unread" : "Notifications"
