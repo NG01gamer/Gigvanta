@@ -53,4 +53,12 @@ foreach(tst_file IN LISTS MW_TEST_SOURCES)
     if(tst_name STREQUAL "tst_legacy_data")
         set_tests_properties(${tst_name} PROPERTIES RESOURCE_LOCK smoke_data_dir)
     endif()
+    # The splash test fails on any warning. On Windows the offscreen platform
+    # reads fonts from a folder (Qt's lib/fonts, which Qt doesn't ship) and
+    # warns that it is missing; point it at the splash's own fonts instead.
+    # Linux (fontconfig) and macOS (Core Text) don't use this folder.
+    if(tst_name STREQUAL "tst_updater")
+        set_property(TEST ${tst_name} APPEND PROPERTY ENVIRONMENT
+                     "QT_QPA_FONTDIR=${CMAKE_SOURCE_DIR}/assets/fonts")
+    endif()
 endforeach()

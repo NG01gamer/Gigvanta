@@ -104,6 +104,14 @@ private:
         static const bool fonts = [] {
             for (const char* file : { "Inter-Regular.ttf", "Inter-Medium.ttf", "SpaceGrotesk-Bold.ttf" })
                 QFontDatabase::addApplicationFont(QStringLiteral(MW_SOURCE_DIR "/assets/fonts/") + QLatin1String(file));
+            // Every Qt Quick Text looks up the application's default font on
+            // its first layout. Under QT_QPA_PLATFORM=offscreen that is the
+            // offscreen platform's "Sans Serif", a family macOS doesn't have:
+            // Qt then scans all fonts for an alias and warns ("Populating font
+            // family aliases took 100 ms"), which failOnWarning turns into a
+            // failure. The real launcher gets the system's own font there.
+            // Use a family that exists everywhere instead.
+            QGuiApplication::setFont(QFont(QStringLiteral("Inter")));
             return true;
         }();
         Q_UNUSED(fonts);
