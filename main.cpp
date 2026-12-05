@@ -858,6 +858,77 @@ void runSmokeTest(QObject* root)
             smokeFail("Community: opening a comment notification didn't scroll to the post");
     });
 
+    // Regression: a post's "More actions" menu couldn't be used from the
+    // keyboard: its items never took focus, Escape didn't close it, and it
+    // stayed open while Tab went on through the page.
+    auto menuCard = std::make_shared<QPointer<QQuickItem>>();
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed"))); });
+    steps->push_back([root, menuCard] {
+        for (QObject* c : smokeItems(root, "postCard"))
+            if (!c->property("mine").toBool()) { *menuCard = qobject_cast<QQuickItem*>(c); break; }
+        if (!*menuCard) { smokeFail("Community: no one else's post"); return; }
+        auto* button = (*menuCard)->findChild<QQuickItem*>(QStringLiteral("postMoreButton"));
+        if (!button) { smokeFail("Community: a post has no More actions button"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        button->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Space, button);
+    });
+    auto postMenuFocus = [root](const char* label) -> QQuickItem* {
+        QQuickItem* focused = qobject_cast<QQuickWindow*>(root)->activeFocusItem();
+        if (!focused || focused->objectName() != QLatin1String("postMenuItem")
+            || !focused->property("accessibleName").toString().startsWith(QLatin1String(label)))
+            return nullptr;
+        return focused;
+    };
+    steps->push_back([menuCard, postMenuFocus, root] {
+        if (!*menuCard) return;
+        QObject* menu = (*menuCard)->findChild<QObject*>(QStringLiteral("postMenu"));
+        if (!menu || !menu->property("opened").toBool()) { smokeFail("Community: Space on More actions didn't open the menu"); return; }
+        QQuickItem* first = postMenuFocus("Report");
+        if (!first) { smokeFail("Community: the post menu opened from the keyboard doesn't focus its first item"); return; }
+        smokeKey(root, Qt::Key_Down, first);
+        QQuickItem* second = postMenuFocus("Block");
+        if (!second) { smokeFail("Community: Down doesn't move to the next item of the post menu"); return; }
+        smokeKey(root, Qt::Key_Tab, second);
+        QQuickItem* wrapped = postMenuFocus("Report");
+        if (!wrapped) { smokeFail("Community: Tab doesn't stay within the post menu"); return; }
+        smokeKey(root, Qt::Key_Up, wrapped);
+        if (!postMenuFocus("Block")) smokeFail("Community: Up doesn't move between the post menu's items");
+        auto* content = menu->property("contentItem").value<QQuickItem*>();
+        if (content && content->parentItem()) smokeKey(root, Qt::Key_Escape, content->parentItem());
+    });
+    steps->push_back([menuCard, root] {
+        if (!*menuCard) return;
+        QObject* menu = (*menuCard)->findChild<QObject*>(QStringLiteral("postMenu"));
+        auto* button = (*menuCard)->findChild<QQuickItem*>(QStringLiteral("postMoreButton"));
+        if (!menu || menu->property("opened").toBool()) {
+            smokeFail("Community: Escape didn't close the post menu");
+            if (menu) QMetaObject::invokeMethod(menu, "close");
+        }
+        if (!button || !button->hasActiveFocus())
+            smokeFail("Community: closing the post menu with Escape didn't give focus back to More actions");
+        if (button) smokeKey(root, Qt::Key_Return, button);
+    });
+    // Focus leaving the open menu (a click elsewhere) closes it.
+    steps->push_back([menuCard, root] {
+        if (!*menuCard) return;
+        QObject* menu = (*menuCard)->findChild<QObject*>(QStringLiteral("postMenu"));
+        if (!menu || !menu->property("opened").toBool()) { smokeFail("Community: Return on More actions didn't open the menu"); return; }
+        QObject* other = nullptr;
+        for (QObject* c : smokeItems(root, "postCard"))
+            if (c != menuCard->data()) other = c->findChild<QQuickItem*>(QStringLiteral("postMoreButton"));
+        if (auto* item = qobject_cast<QQuickItem*>(other)) item->forceActiveFocus(Qt::TabFocusReason);
+    });
+    steps->push_back([menuCard] {
+        if (!*menuCard) return;
+        QObject* menu = (*menuCard)->findChild<QObject*>(QStringLiteral("postMenu"));
+        if (menu && menu->property("opened").toBool()) {
+            smokeFail("Community: the post menu stays open after focus left it");
+            QMetaObject::invokeMethod(menu, "close");
+        }
+        mw::AppContext::instance()->input()->setKeyboard(false);
+    });
+
     // Regression: Edit profile at the smallest window size hid Save and
     // Cancel below the fold with no scroll bar; Return in a one-line field
     // didn't save; closing the dialog dropped keyboard focus, so the next

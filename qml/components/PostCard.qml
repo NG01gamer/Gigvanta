@@ -121,17 +121,62 @@ Item {
 
             IconButton {
                 id: moreButton
+                objectName: "postMoreButton"
                 Layout.alignment: Qt.AlignTop
                 icon: "ellipsis"
                 diameter: 32
                 accessibleName: "More actions"
-                onClicked: menu.open()
+                Accessible.role: Accessible.ButtonMenu
+                // Return / Space reach onClicked with the button focused; a
+                // mouse click never focuses it.
+                property bool _viaKeyboard: false
+                Keys.onDownPressed: if (!menu.opened) _activate()
+                onClicked: {
+                    if (menu.opened) { menu.close(); return; }
+                    _viaKeyboard = activeFocus && App.input.keyboard;
+                    menu.open();
+                }
 
                 Popup {
                     id: menu
+                    objectName: "postMenu"
                     y: parent.height + 4
                     x: parent.width - width
                     padding: Theme.spacingXS
+                    // Keyboard use as in the account menu: opened from the
+                    // keyboard it lands on the first item, Up / Down / Tab
+                    // move between the items, Escape closes it and puts focus
+                    // back on the button. It also closes when focus leaves it,
+                    // so it can't stay open while Tab goes on down the page.
+                    focus: true
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                    // An item was chosen: focus is already back on the button
+                    // (or on the dialog the item opened).
+                    property bool _chosen: false
+                    // Focus went to another control: leave it there.
+                    property bool _focusLeft: false
+                    onAboutToShow: { _chosen = false; _focusLeft = false; }
+                    onOpened: if (moreButton._viaKeyboard) focusItem(0)
+                    onClosed: {
+                        moreButton._viaKeyboard = false;
+                        if (!_chosen && !_focusLeft && App.input.keyboard) moreButton.forceActiveFocus();
+                    }
+                    onActiveFocusChanged: if (!activeFocus && opened && !_chosen) { _focusLeft = true; close(); }
+
+                    function focusItem(i) {
+                        const n = menuItems.count;
+                        if (n > 0) menuItems.itemAt(((i % n) + n) % n).focusArea();
+                    }
+                    // Chosen: focus back on the button first, so a dialog the
+                    // item opens returns it there when it closes.
+                    function choose(action) {
+                        _chosen = true;
+                        if (App.input.keyboard) moreButton.forceActiveFocus();
+                        close();
+                        if (action === "delete") root.deleteRequested(root.postId);
+                        else if (action === "report") root.reportRequested("post", root.postId, "this post");
+                        else root.blockRequested(root.authorId, root.authorName);
+                    }
                     enter: Transition {
                         NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
                     }
@@ -147,6 +192,7 @@ Item {
                     contentItem: Column {
                         spacing: 0
                         Repeater {
+                            id: menuItems
                             model: root.mine
                                 ? [{ label: "Delete post", action: "delete", icon: "trash-2" }]
                                 : [{ label: "Report post", action: "report", icon: "flag" },
@@ -154,6 +200,8 @@ Item {
                             delegate: Rectangle {
                                 id: menuItem
                                 required property var modelData
+                                required property int index
+                                function focusArea() { itemArea.forceActiveFocus(Qt.TabFocusReason) }
                                 // Reporting is neutral; deleting and blocking are destructive.
                                 readonly property color _ink: modelData.action === "report" ? Theme.text : Theme.danger
                                 width: 220
@@ -184,17 +232,17 @@ Item {
                                 }
                                 LinkArea {
                                     id: itemArea
+                                    objectName: "postMenuItem"
                                     anchors.fill: parent
                                     focusRadius: Theme.radiusSM
                                     focusPadding: 0
                                     accessibleName: modelData.label
                                     Accessible.role: Accessible.MenuItem
-                                    onActivated: {
-                                        menu.close();
-                                        if (modelData.action === "delete") root.deleteRequested(root.postId);
-                                        else if (modelData.action === "report") root.reportRequested("post", root.postId, "this post");
-                                        else root.blockRequested(root.authorId, root.authorName);
-                                    }
+                                    Keys.onDownPressed: menu.focusItem(menuItem.index + 1)
+                                    Keys.onUpPressed: menu.focusItem(menuItem.index - 1)
+                                    Keys.onTabPressed: menu.focusItem(menuItem.index + 1)
+                                    Keys.onBacktabPressed: menu.focusItem(menuItem.index - 1)
+                                    onActivated: menu.choose(modelData.action)
                                 }
                             }
                         }
