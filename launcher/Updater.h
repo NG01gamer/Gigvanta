@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QStringList>
 #include <QPointer>
+#include <QTimer>
 #include <QUrl>
 
 class QNetworkAccessManager;
@@ -28,6 +29,8 @@ class Updater : public QObject
     Q_PROPERTY(QString detail READ detail NOTIFY changed)
     Q_PROPERTY(double progress READ progress NOTIFY changed)   // 0..1, or -1 when indeterminate
     Q_PROPERTY(bool canSkip READ canSkip NOTIFY changed)
+    // A message is showing and the app starts when it times out (openNow() starts it sooner).
+    Q_PROPERTY(bool startPending READ startPending NOTIFY changed)
     Q_PROPERTY(QString currentVersion READ currentVersion CONSTANT)
 
 public:
@@ -50,10 +53,16 @@ public:
     QString detail() const { return m_detail; }
     double progress() const { return m_progress; }
     bool canSkip() const { return m_canSkip; }
+    bool startPending() const { return m_startTimer.isActive(); }
     QString currentVersion() const;
 
     Q_INVOKABLE void start();
     Q_INVOKABLE void skip();
+    // The person is done with the splash (closed it, pressed Escape, or
+    // dismissed the message): open the app now. While checking or
+    // downloading this is skip(); during a message it starts the app
+    // without waiting. Closing the splash must never leave them with nothing.
+    Q_INVOKABLE void openNow();
 
     // Helpers, public for tests ----------------------------------------------
     static bool isNewer(const QString& remote, const QString& local);
@@ -138,6 +147,7 @@ private:
     Options m_options;
     QNetworkAccessManager* m_net = nullptr;
     QPointer<QNetworkReply> m_download;
+    QTimer m_startTimer;   // starts the app once a message has been shown
     QFile m_file;
     QCryptographicHash m_hash{QCryptographicHash::Sha256};
     QString m_expectedSha;

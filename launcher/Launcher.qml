@@ -16,6 +16,11 @@ Window {
     flags: Qt.FramelessWindowHint | Qt.Window
     title: "Gigvanta"
 
+    // Closing the splash (Alt+F4, the taskbar's Close window) must not leave
+    // the person with nothing: Gigvanta opens now instead of after the message
+    // or the download.
+    onClosing: updater.openNow()
+
     // Theme tokens (dark).
     readonly property color cBackground: "#111310"
     readonly property color cSurface: "#292D27"
@@ -86,10 +91,11 @@ Window {
             Row {
                 width: parent.width
                 spacing: 10
-                // Busy ring while there is no figure to show.
+                // Busy ring while there is no figure to show (not while a
+                // message waits to be read: nothing is happening then).
                 Canvas {
                     id: ring
-                    visible: updater.progress < 0
+                    visible: updater.progress < 0 && !updater.startPending
                     width: 16
                     height: 16
                     anchors.verticalCenter: parent.verticalCenter
@@ -227,8 +233,20 @@ Window {
 
         Shortcut {
             sequence: "Esc"
-            enabled: updater.canSkip
-            onActivated: updater.skip()
+            enabled: updater.canSkip || updater.startPending
+            onActivated: updater.openNow()
+        }
+        // A message (an update is out, or one failed) shows for a few
+        // seconds before the app starts: Return, Enter, Space or a click
+        // starts it at once.
+        Shortcut {
+            sequences: ["Return", "Enter", "Space"]
+            enabled: updater.startPending
+            onActivated: updater.openNow()
+        }
+        TapHandler {
+            enabled: updater.startPending
+            onTapped: updater.openNow()
         }
 
         // Frameless window: let people drag it.

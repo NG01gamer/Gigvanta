@@ -8,6 +8,8 @@
 
 #include <QAccessible>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QGuiApplication>
 #include <cstring>
 #include <memory>
 #include <QJsonDocument>
@@ -549,6 +551,71 @@ private slots:
         QVERIFY(finished.wait(10000));
         QTRY_VERIFY(QFile::exists(started));
         QCOMPARE(finished.constFirst().constFirst().toInt(), 0);
+#endif
+    }
+
+    // Regression: during the message the app waited on a timer, so closing
+    // the splash then (Alt+F4, the taskbar's Close window) quit the launcher
+    // and Gigvanta never opened; Escape, Return and clicks did nothing. Each
+    // of them now opens the app at once.
+    void dismissingTheMessageOpensTheAppNow_data()
+    {
+        QTest::addColumn<QString>("how");
+        QTest::newRow("close") << QStringLiteral("close");
+        QTest::newRow("Escape") << QStringLiteral("Escape");
+        QTest::newRow("Return") << QStringLiteral("Return");
+        QTest::newRow("click") << QStringLiteral("click");
+    }
+    void dismissingTheMessageOpensTheAppNow()
+    {
+#if defined(Q_OS_WIN)
+        QSKIP("uses a shell script as the app");
+#else
+        QFETCH(QString, how);
+        QTemporaryDir dir;
+        const QString started = dir.filePath("started");
+        writeFile(dir.filePath("gigvanta"), "#!/bin/sh\ntouch '" + started.toUtf8() + "'\n");
+        QFile(dir.filePath("gigvanta")).setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        Updater::setAppDir(dir.path());
+        auto restore = qScopeGuard([] { Updater::setAppDir({}); });
+        // The real launcher quits when its only window closes; keep the test running.
+        QGuiApplication::setQuitOnLastWindowClosed(false);
+        auto quitting = qScopeGuard([] { QGuiApplication::setQuitOnLastWindowClosed(true); });
+
+        ManifestServer server;
+        server.offer();   // no download for this platform: the person is told
+        Updater::Options options;
+        options.manifestUrl = server.url("/update.json");
+        Updater updater(options);
+        auto engine = loadSplash(&updater);
+        QCOMPARE(engine->rootObjects().size(), 1);
+        auto* window = qobject_cast<QQuickWindow*>(engine->rootObjects().constFirst());
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        updater.start();
+        QTRY_VERIFY_WITH_TIMEOUT(updater.detail().startsWith("Version 9.9.9 is available."), 10000);
+        QTest::qWait(300);
+        QVERIFY(!QFile::exists(started));
+
+        QElapsedTimer clock;
+        clock.start();
+        if (how == "close")
+            window->close();   // what the window manager's Close does
+        else if (how == "Escape")
+            QTest::keyClick(window, Qt::Key_Escape);
+        else if (how == "Return")
+            QTest::keyClick(window, Qt::Key_Return);
+        else
+            QTest::mouseClick(window, Qt::LeftButton, {}, QPoint(window->width() / 2, 40));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(started), 3000);
+        QVERIFY2(clock.elapsed() < 2500, "the app only started when the message timed out");
+        QSignalSpy finished(&updater, &Updater::finished);
+        QVERIFY(finished.wait(5000));
+        QCOMPARE(finished.constFirst().constFirst().toInt(), 0);
+        QTest::qWait(4500);   // the message's own timer must not start it a second time
+        QVERIFY(QFile::remove(started));
+        QTest::qWait(200);
+        QVERIFY2(!QFile::exists(started), "the app was started twice");
 #endif
     }
 
