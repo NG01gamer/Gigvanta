@@ -1,5 +1,6 @@
 #include "utils/Formatting.h"
 
+#include <cmath>
 #include <QDateTime>
 #include <QLocale>
 #include <QCryptographicHash>
@@ -22,6 +23,28 @@ QString money(double amountCzk, const QString& suffix)
         }
     }
     return normalised + QStringLiteral(" Kč") + suffix;
+}
+
+QString moneyShort(double amountCzk)
+{
+    const double a = std::round(amountCzk);
+    if (a < 10000) return money(a);
+    struct Unit { double size; const char* name; };
+    static const Unit units[] = { { 1e3, "tis." }, { 1e6, "mil." }, { 1e9, "mld." } };
+    int u = 0;
+    while (u + 1 < 3 && a >= units[u + 1].size) ++u;
+    // One decimal below 100 of a unit, none above; rounding up to 1000 of a
+    // unit moves on to the next one (999 999 is "1 mil.", not "1000 tis.").
+    auto rounded = [a](const Unit& unit) {
+        const double scaled = a / unit.size;
+        return scaled < 100 ? std::round(scaled * 10) / 10 : std::round(scaled);
+    };
+    double v = rounded(units[u]);
+    if (v >= 1000 && u + 1 < 3) { ++u; v = rounded(units[u]); }
+    const QString num = QLocale(QLocale::Czech).toString(v, 'f', v == std::floor(v) ? 0 : 1);
+    // Kept on one line with the same narrow no-break space as money().
+    const QChar gap(0x202F);
+    return num + gap + QLatin1String(units[u].name) + gap + QStringLiteral("Kč");
 }
 
 QString payment(const QString& type, double amount)

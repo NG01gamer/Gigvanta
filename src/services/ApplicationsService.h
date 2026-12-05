@@ -42,6 +42,7 @@ public:
     Q_INVOKABLE QVariantMap applicationSummary(int applicationId) const;
     // "1 050 Kč" for an amount, as the dialog's running total.
     Q_INVOKABLE QString formatMoney(double amount) const;
+    Q_INVOKABLE QString formatMoneyShort(double amount) const;
     // True while the worker has a live application for the job (anything but
     // withdrawn: a withdrawn application can be sent again with apply()).
     Q_INVOKABLE bool hasApplied(int jobId) const;

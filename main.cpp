@@ -39,6 +39,7 @@
 #include <QKeyEvent>
 #include <QSqlQuery>
 #include <QDate>
+#include <QDateTime>
 #include <QJsonDocument>
 #include "utils/LocalOnlyNetwork.h"
 
@@ -1756,26 +1757,49 @@ void runSmokeTest(QObject* root)
         QObject* stat = smokeFind(root, "waitingOnYouStat");
         if (!stat || stat->property("value").toString() != QString::number(smokeScalar(waitingSql)))
             smokeFail("My jobs: a closed job's applicant counts as waiting on you");
+        // Near-billion payments this month and last, for the chart below.
+        const int paidApp = smokeScalar(QStringLiteral(
+            "SELECT a.id FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.status = 'completed' "
+            "AND j.employer_id = (SELECT id FROM users WHERE email = 'employer1@demo.cz') LIMIT 1"));
+        if (paidApp <= 0) { smokeFail("Home: no completed application to pay"); return; }
+        const QDateTime now = QDateTime::currentDateTime();
+        const QDateTime lastMonth(QDate(now.date().year(), now.date().month(), 1).addDays(-10), QTime(12, 0));
+        for (qint64 at : { now.toSecsSinceEpoch(), lastMonth.toSecsSinceEpoch() })
+            mw::Database::exec(QStringLiteral("INSERT INTO transactions(application_id, amount, completed_at) "
+                                              "VALUES(%1, 999989000.01, %2)").arg(paidApp).arg(at));
         QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home")));
     });
     steps->push_back([root, waitingSql] {
         QObject* stat = smokeFind(root, "newApplicantsStat");
         if (!stat || stat->property("value").toString() != QString::number(smokeScalar(waitingSql)))
             smokeFail("Home: a closed job's applicant counts as a new applicant");
-        // The payments chart wrote its bars as bare numbers ("2000").
+        // The payments chart wrote its bars as bare numbers ("2000"), and
+        // then in full: near-billion amounts ran into each other and off
+        // the card. Each value is money, inside the chart, and clear of the
+        // others.
         const auto labels = smokeItems(root, "barValueLabel");
-        int money = 0;
+        QList<QRectF> shown;
+        QRectF chartRect;
         for (QObject* l : labels) {
-            if (!l->property("visible").toBool()) continue;
-            auto* chart = qobject_cast<QQuickItem*>(l);
+            auto* label = qobject_cast<QQuickItem*>(l);
+            if (!label || !label->isVisible()) continue;
+            QQuickItem* chart = label;
             while (chart && chart->objectName() != QLatin1String("paymentsChart")) chart = chart->parentItem();
             if (!chart) continue;
-            ++money;
-            if (!l->property("text").toString().endsWith(QStringLiteral("Kč")))
-                smokeFail(qPrintable(QStringLiteral("Home: a payments bar reads \"%1\", not an amount in Kč")
-                                         .arg(l->property("text").toString())));
+            chartRect = chart->mapRectToScene(QRectF(0, 0, chart->width(), chart->height()));
+            const QRectF r = label->mapRectToScene(QRectF(0, 0, label->width(), label->height()));
+            const QString text = l->property("text").toString();
+            if (!text.endsWith(QStringLiteral("Kč")))
+                smokeFail(qPrintable(QStringLiteral("Home: a payments bar reads \"%1\", not an amount in Kč").arg(text)));
+            if (r.left() < chartRect.left() - 0.5 || r.right() > chartRect.right() + 0.5)
+                smokeFail(qPrintable(QStringLiteral("Home: the payments bar value \"%1\" runs out of the chart").arg(text)));
+            for (const QRectF& o : shown)
+                if (r.intersects(o))
+                    smokeFail(qPrintable(QStringLiteral("Home: the payments bar value \"%1\" overlaps another").arg(text)));
+            shown << r;
         }
-        if (money == 0) smokeFail("Home: the payments chart shows no amounts");
+        if (shown.isEmpty()) smokeFail("Home: the payments chart shows no amounts");
+        mw::Database::exec(QStringLiteral("DELETE FROM transactions WHERE amount = 999989000.01"));
     });
     // A draft's page said "Posted ..." and offered See applicants.
     steps->push_back([root, draftJob] {

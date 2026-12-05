@@ -404,6 +404,11 @@ QString ApplicationsService::formatMoney(double amount) const
     return fmt::money(amount);
 }
 
+QString ApplicationsService::formatMoneyShort(double amount) const
+{
+    return fmt::moneyShort(amount);
+}
+
 QVariantList ApplicationsService::upcomingJobs() const
 {
     QVariantList out;

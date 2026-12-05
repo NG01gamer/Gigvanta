@@ -30,6 +30,48 @@ Item {
     }
     readonly property real _slot: (barsRow.width - (values.length - 1) * Theme.spacingSM) / Math.max(1, values.length)
 
+    // Values are written centred over their bars but kept inside the chart.
+    // Where neighbouring values would touch (large amounts, a narrow chart),
+    // the highlighted bar's value is written and the others only where they
+    // still fit, rather than as overlapping text. Measured in the bold
+    // weight, the wider one.
+    FontMetrics {
+        id: valueMetrics
+        font.pixelSize: Theme.fontXS
+        font.family: Theme.headingFamily
+        font.weight: Font.Bold
+    }
+    readonly property var _valueWidths: values.map(function (v) {
+        return v > 0 ? Math.ceil(valueMetrics.advanceWidth(root.formatValue(v))) : 0;
+    })
+    function _valueLeft(i) {
+        const w = _valueWidths[i] || 0;
+        const centre = i * (_slot + Theme.spacingSM) + _slot / 2;
+        return Math.max(0, Math.min(width - w, centre - w / 2));
+    }
+    readonly property var _valueShown: {
+        const n = _valueWidths.length;
+        const shown = [];
+        for (let i = 0; i < n; ++i) shown.push(false);
+        // The highlighted bar first, then the tallest (they give the scale).
+        const order = [];
+        for (let i = 0; i < n; ++i) order.push(i);
+        order.sort(function (a, b) {
+            if ((a === highlightIndex) !== (b === highlightIndex)) return a === highlightIndex ? -1 : 1;
+            return (values[b] - values[a]) || (b - a);
+        });
+        const taken = [];
+        for (const i of order) {
+            if (_valueWidths[i] <= 0) continue;
+            const left = _valueLeft(i), right = left + _valueWidths[i];
+            if (taken.some(function (t) { return left < t[1] + Theme.spacingXS && right + Theme.spacingXS > t[0]; }))
+                continue;
+            taken.push([left, right]);
+            shown[i] = true;
+        }
+        return shown;
+    }
+
     Row {
         id: barsRow
         anchors.left: parent.left
@@ -57,7 +99,8 @@ Item {
                 Text {
                     textFormat: Text.PlainText
                     id: valueLabel
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    // In the bar's own coordinates; see _valueLeft().
+                    x: root._valueLeft(barItem.index) - barItem.x
                     anchors.bottom: bar.top
                     anchors.bottomMargin: Theme.spacingXS
                     objectName: "barValueLabel"
@@ -66,7 +109,7 @@ Item {
                     font.pixelSize: Theme.fontXS
                     font.weight: barItem._current ? Font.Bold : Font.Medium
                     font.family: Theme.headingFamily
-                    visible: barItem._value > 0
+                    visible: root._valueShown[barItem.index] === true
                 }
 
                 Rectangle {

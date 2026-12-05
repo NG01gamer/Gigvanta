@@ -2361,6 +2361,24 @@ private slots:
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(generalConv)), 1);
     }
 
+    // The Home payments chart wrote each bar in full ("999 991 000,01 Kč"),
+    // far wider than its bar, so neighbouring amounts ran into each other.
+    // Bars use a short form that keeps to a few characters.
+    void barAmountsUseAShortMoneyFormat()
+    {
+        const QString nnbsp(QChar(0x202F));
+        const struct { double amount; const char* text; } cases[] = {
+            { 0, "0 Kč" }, { 850, "850 Kč" }, { 2000, "2#000 Kč" }, { 9999.4, "9#999 Kč" },
+            { 12500, "12,5 tis. Kč" }, { 250000, "250 tis. Kč" }, { 99949, "99,9 tis. Kč" }, { 999400, "999 tis. Kč" },
+            { 999999, "1 mil. Kč" }, { 1500000, "1,5 mil. Kč" }, { 999991000.01, "1 mld. Kč" },
+            { 989000000, "989 mil. Kč" }, { 2400000000.0, "2,4 mld. Kč" },
+        };
+        for (const auto& c : cases)
+            QCOMPARE(fmt::moneyShort(c.amount), QString::fromUtf8(c.text).replace(QLatin1Char('#'), nnbsp).replace(QLatin1Char(' '), nnbsp));
+        // Never longer than a dozen or so characters, however large.
+        QVERIFY(fmt::moneyShort(999999999999.0).size() <= 14);
+    }
+
     // Online, a worker who messaged about a job without applying stops seeing
     // it on the server once it closes, is hidden after reports or goes above
     // their age. The sync's reconcile then deleted the job here, and the
