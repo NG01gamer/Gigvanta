@@ -40,6 +40,13 @@ class JobsListModel : public QAbstractListModel
     // "newest". AllOpen / Filtered only. See sortClause() in the .cpp for
     // how pay ordering treats hourly rates vs fixed prices.
     Q_PROPERTY(QString sortOrder       READ sortOrder       WRITE setSortOrder       NOTIFY filterChanged)
+    // How many rows a paged list (Find work) shows: pageSize to start with,
+    // one page more for each showMore(), and back to one page when a filter,
+    // the search or the sort changes. The model itself always holds every
+    // matching row; a page shows the first shownLimit through a
+    // FirstRowsModel, so it builds a card for those alone.
+    Q_PROPERTY(int pageSize   READ pageSize   CONSTANT)
+    Q_PROPERTY(int shownLimit READ shownLimit NOTIFY shownLimitChanged)
 
 public:
     enum Mode { AllOpen, MyPosted, Recommended, Filtered };
@@ -74,6 +81,8 @@ public:
     explicit JobsListModel(Mode mode, Session* session, JobsService* svc,
                            QObject* parent = nullptr);
 
+    static constexpr int kPageSize = 20;
+
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
@@ -87,6 +96,8 @@ public:
     QString experienceLevel() const { return m_experienceLevel; }
     QString paymentType()     const { return m_paymentType; }
     QString sortOrder()       const { return m_sortOrder; }
+    int pageSize()   const { return kPageSize; }
+    int shownLimit() const { return m_shownLimit; }
 
     void setSearchTerm(const QString& v);
     void setCategory(const QString& v);
@@ -103,14 +114,21 @@ public:
     // Clears every filter (search, category, location, job and pay), in one
     // refresh. The sort order stays: it is a preference, not a filter.
     Q_INVOKABLE void resetFilters();
+    // One page more of a paged list (see shownLimit).
+    Q_INVOKABLE void showMore();
+    // Rows per category name, over every row (Home's open jobs per category).
+    Q_INVOKABLE QVariantMap countByCategory() const;
 
 signals:
     void filterChanged();
     void countChanged();
+    void shownLimitChanged();
 
 private:
     QVariant roleValue(const Job& r, int role) const;
     void clearFilterFields();
+    // Refreshes for a changed filter, starting the list again from one page.
+    void applyFilters();
 
     Mode         m_mode    = AllOpen;
     Session*     m_session = nullptr;
@@ -126,6 +144,7 @@ private:
     QString m_experienceLevel;
     QString m_paymentType;
     QString m_sortOrder = QStringLiteral("newest");
+    int     m_shownLimit = kPageSize;
 
     QVector<Job> m_rows;
 };

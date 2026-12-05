@@ -120,14 +120,8 @@ Item {
 
     // Open jobs per category name, counted from the unfiltered open-jobs list.
     readonly property var categoryCounts: {
-        var counts = {};
-        if (root._jobsTick < 0) return counts;   // a bare read would be compiled away
-        var n = App.recentJobs.count;
-        for (var i = 0; i < n; ++i) {
-            var r = App.recentJobs.get(i);
-            if (r && r.category) counts[r.category] = (counts[r.category] || 0) + 1;
-        }
-        return counts;
+        if (root._jobsTick < 0) return {};   // a bare read would be compiled away
+        return App.recentJobs.countByCategory();
     }
 
     // Repaint tickers so computed values react to service changes
@@ -156,6 +150,10 @@ Item {
         target: App
         function onDataRefreshed() { root._applicationsTick += 1; root._jobsTick += 1; root._reviewsTick += 1; }
     }
+
+    FirstRowsModel { id: latestApps; source: App.receivedApps; limit: 5 }
+    FirstRowsModel { id: topRecommended; source: App.recommended; limit: 3 }
+    FirstRowsModel { id: latestJobs; source: App.recentJobs; limit: 5 }
 
     ReviewDialog { id: reviewDialog }
     ApplicationStepDialog { id: stepDialog }
@@ -396,8 +394,11 @@ Item {
                         actionText: "Manage in My jobs"
                         onActionClicked: root.navigate("myJobs")
                     }
+                    // Rows for the five shown only: the lists hold every
+                    // application and every open job, and a hidden row for
+                    // each froze Home for minutes with a few thousand jobs.
                     Repeater {
-                        model: root.isEmployer ? App.receivedApps : null
+                        model: root.isEmployer ? latestApps : null
                         delegate: PageRow {
                             id: appRow
                             required property int index
@@ -418,7 +419,6 @@ Item {
                             readonly property int appWorkerId: workerId
                             readonly property string appWorkerName: workerName
                             readonly property string appStatus: status
-                            visible: index < 5
                             target: "user:" + workerId
                             accessibleName: workerName + ", " + Labels.statusLabel(status) + ", " + jobTitle
 
@@ -596,13 +596,12 @@ Item {
                         onActionClicked: root.navigate("find")
                     }
                     Repeater {
-                        model: root.isWorker ? App.recommended : null
+                        model: root.isWorker ? topRecommended : null   // "See all" opens the full list
                         delegate: JobCard {
                             required property int index
                             Layout.fillWidth: true
-                            visible: index < 3   // "See all" opens the full list
                             showDescription: false
-                            showDivider: index < Math.min(3, App.recommended.count) - 1
+                            showDivider: index < topRecommended.count - 1
                             jobData: App.recommended.get(index)
                             onClicked: root.navigate("jobDetail:" + jobData.id)
                             onEmployerClicked: root.navigate("user:" + jobData.employerId)
@@ -632,13 +631,13 @@ Item {
                         onActionClicked: root.navigate("find")
                     }
                     Repeater {
-                        model: App.recentJobs
+                        model: latestJobs
                         delegate: PageRow {
                             id: recentRow
+                            objectName: "recentJobRow"
                             required property int index
                             required property var model
-                            visible: index < 5
-                            showDivider: index < Math.min(5, App.recentJobs.count) - 1
+                            showDivider: index < latestJobs.count - 1
                             target: "jobDetail:" + model.id
                             showChevron: true
                             rightPadding: Theme.spacingXL

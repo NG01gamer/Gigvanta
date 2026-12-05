@@ -31,6 +31,8 @@ struct Job
     QString     employerAvatarColor;
     double      employerRating = 0.0;
     bool        savedByMe      = false;
+
+    bool operator==(const Job&) const = default;
 };
 
 } // namespace mw

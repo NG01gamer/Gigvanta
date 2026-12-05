@@ -17,6 +17,7 @@
 #include "models/ApplicationsListModel.h"
 #include "models/ConversationsListModel.h"
 #include "models/FeedListModel.h"
+#include "models/FirstRowsModel.h"
 #include "models/MessagesListModel.h"
 #include "models/ReviewsListModel.h"
 #include "database/Database.h"
@@ -2862,6 +2863,51 @@ private slots:
         app->messaging()->keepUnsent(1, QStringLiteral("kept until sign-out"));
         loginAs("worker1");   // signs out first
         QCOMPARE(app->messaging()->takeUnsent(1), QString());
+    }
+
+    void longJobListsArePagedAndKeptWhenUnchanged()
+    {
+        // A page builds rows for the first page of a long list only (a card
+        // per job froze the window with a few hundred), a new search starts
+        // again from one page, and a refresh that changes nothing keeps the
+        // rows instead of resetting the list.
+        loginAs("worker1");
+        auto* jobs = app->allJobs();
+        Database::exec(QStringLiteral(
+            "WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 50) "
+            "INSERT INTO jobs(employer_id, title, description, category, location, payment_type, payment, "
+            "                 duration, status, created_at) "
+            "SELECT %1, 'Paging test job ' || v, 'A job in a long list.', 'Gardening', 'Praha', 'hourly', "
+            "       150, 'Two hours', 'open', 1000 + v FROM n").arg(userId(QStringLiteral("employer2@demo.cz"))));
+        jobs->setProperty("searchTerm", QStringLiteral("Paging test"));
+        QCOMPARE(jobs->rowCount(), 50);   // the model holds every match
+        QCOMPARE(jobs->shownLimit(), JobsListModel::kPageSize);
+
+        FirstRowsModel shown;
+        shown.setSource(jobs);
+        shown.setLimit(jobs->shownLimit());
+        QCOMPARE(shown.rowCount(), JobsListModel::kPageSize);
+        QCOMPARE(shown.data(shown.index(0), JobsListModel::TitleRole), jobs->get(0).value("title"));
+
+        QSignalSpy inserted(&shown, &QAbstractItemModel::rowsInserted);
+        jobs->showMore();
+        shown.setLimit(jobs->shownLimit());
+        QCOMPARE(shown.rowCount(), 2 * JobsListModel::kPageSize);
+        QCOMPARE(inserted.count(), 1);   // added below, the first page kept
+
+        QSignalSpy reset(jobs, &QAbstractItemModel::modelReset);
+        jobs->refresh();
+        QCOMPARE(reset.count(), 0);
+        QCOMPARE(jobs->shownLimit(), 2 * JobsListModel::kPageSize);   // a refresh keeps what's listed
+
+        jobs->setProperty("searchTerm", QStringLiteral("Paging test job 1"));
+        QCOMPARE(jobs->shownLimit(), JobsListModel::kPageSize);
+        QCOMPARE(reset.count(), 1);
+
+        jobs->setProperty("searchTerm", QString());
+        QVERIFY(jobs->countByCategory().value(QStringLiteral("Gardening")).toInt() >= 50);
+        Database::exec(QStringLiteral("DELETE FROM jobs WHERE title LIKE 'Paging test job %'"));
+        jobs->refresh();
     }
 };
 

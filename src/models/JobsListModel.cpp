@@ -34,6 +34,10 @@ JobsListModel::JobsListModel(Mode mode, Session* session, JobsService* svc,
             if (newAccount) {
                 clearFilterFields();
                 m_sortOrder = QStringLiteral("newest");
+                if (m_shownLimit != kPageSize) {
+                    m_shownLimit = kPageSize;
+                    emit shownLimitChanged();
+                }
             }
             refresh();
             if (newAccount) emit filterChanged();
@@ -133,6 +137,34 @@ QVariantMap JobsListModel::get(int row) const
     return out;
 }
 
+void JobsListModel::applyFilters()
+{
+    if (m_shownLimit != kPageSize) {
+        m_shownLimit = kPageSize;
+        emit shownLimitChanged();
+    }
+    refresh();
+    emit filterChanged();
+}
+
+void JobsListModel::showMore()
+{
+    if (m_shownLimit >= m_rows.size()) return;
+    m_shownLimit += kPageSize;
+    emit shownLimitChanged();
+}
+
+QVariantMap JobsListModel::countByCategory() const
+{
+    QHash<QString, int> counts;
+    for (const Job& r : m_rows)
+        if (!r.category.isEmpty()) ++counts[r.category];
+    QVariantMap out;
+    for (auto it = counts.constBegin(); it != counts.constEnd(); ++it)
+        out.insert(it.key(), it.value());
+    return out;
+}
+
 void JobsListModel::clearFilterFields()
 {
     m_searchTerm.clear();
@@ -148,80 +180,70 @@ void JobsListModel::clearFilterFields()
 void JobsListModel::resetFilters()
 {
     clearFilterFields();
-    refresh();
-    emit filterChanged();
+    applyFilters();
 }
 
 void JobsListModel::setSearchTerm(const QString& v)
 {
     if (m_searchTerm == v) return;
     m_searchTerm = v;
-    refresh();
-    emit filterChanged();
+    applyFilters();
 }
 
 void JobsListModel::setCategory(const QString& v)
 {
     if (m_category == v) return;
     m_category = v;
-    refresh();
-    emit filterChanged();
+    applyFilters();
 }
 
 void JobsListModel::setLocation(const QString& v)
 {
     if (m_location == v) return;
     m_location = v;
-    refresh();
-    emit filterChanged();
+    applyFilters();
 }
 
 void JobsListModel::setMinPayment(double v)
 {
     if (qFuzzyCompare(m_minPayment + 1.0, v + 1.0)) return;
     m_minPayment = v;
-    refresh();
-    emit filterChanged();
+    applyFilters();
 }
 
 void JobsListModel::setRemoteOnly(bool v)
 {
     if (m_remoteOnly == v) return;
     m_remoteOnly = v;
-    refresh();
-    emit filterChanged();
+    applyFilters();
 }
 
 void JobsListModel::setDurationKind(const QString& v)
 {
     if (m_durationKind == v) return;
     m_durationKind = v;
-    refresh();
-    emit filterChanged();
+    applyFilters();
 }
 
 void JobsListModel::setExperienceLevel(const QString& v)
 {
     if (m_experienceLevel == v) return;
     m_experienceLevel = v;
-    refresh();
-    emit filterChanged();
+    applyFilters();
 }
 
 void JobsListModel::setPaymentType(const QString& v)
 {
     if (m_paymentType == v) return;
     m_paymentType = v;
-    refresh();
-    emit filterChanged();
+    applyFilters();
 }
 
 void JobsListModel::setSortOrder(const QString& v)
 {
     if (m_sortOrder == v) return;
     m_sortOrder = v;
-    refresh();
-    emit filterChanged();
+    applyFilters();
 }
 
 // ORDER BY for the Find work list, picked from a fixed whitelist so the
@@ -259,8 +281,7 @@ static QStringList splitSkills(const QString& s)
 
 void JobsListModel::refresh()
 {
-    beginResetModel();
-    m_rows.clear();
+    QVector<Job> rows;
 
     const int me = m_session ? m_session->currentUserId() : 0;
 
@@ -337,7 +358,10 @@ void JobsListModel::refresh()
     if (!q.exec()) {
         qWarning("JobsListModel::refresh: SQL error: %s",
                  qUtf8Printable(q.lastError().text()));
+        beginResetModel();
+        m_rows.clear();
         endResetModel();
+        emit countChanged();
         return;
     }
 
@@ -369,10 +393,17 @@ void JobsListModel::refresh()
             && !fmt::foldForSearch(q.value(QStringLiteral("skills")).toString()).contains(searchTerm)
             && !fmt::foldForSearch(r.employerName).contains(searchTerm))
             continue;
-        m_rows.push_back(r);
-        if (m_mode == Recommended && m_rows.size() >= 6) break;
+        rows.push_back(r);
+        if (m_mode == Recommended && rows.size() >= 6) break;
     }
 
+    // Nothing changed (a sync or another account's action that didn't touch
+    // these jobs): keep the rows, so the cards on screen aren't all built
+    // again. That rebuild froze a long list on every sync.
+    if (rows == m_rows) return;
+
+    beginResetModel();
+    m_rows = std::move(rows);
     endResetModel();
     emit countChanged();
 }
