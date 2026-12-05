@@ -2242,22 +2242,33 @@ int main(int argc, char* argv[])
         // database and exercises first-run migration + seeding every time.
         QStandardPaths::setTestModeEnabled(true);
         QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).removeRecursively();
-    } else {
-        // First start after the rename: bring the person's MicroWork data,
-        // settings and online session along (copied; the original is kept).
-        // What happened is told in the window (see below), not only logged.
-        legacyNotice = mw::legacy::noticeFor(mw::legacy::migrateFromMicroWork());
     }
 
     // Make sure the per-user data directory exists; Database uses it.
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     QDir().mkpath(dataDir);
 
+    // Windows starting at the same moment take turns from here until the
+    // database is open, so one never opens gigvanta.db while another is
+    // copying MicroWork's data in or setting databases aside. Waits a while
+    // at most: a start that hangs mustn't keep the next one out for good.
+    QLockFile startLock(QDir(dataDir).filePath(QStringLiteral("gigvanta-start.lock")));
+    startLock.tryLock(30000);
+
     // Held while running so the launcher won't try to install an update over
     // files that are in use. Several windows may run; only the first holds it.
+    // Taken before the migration below and held from then on, so no other
+    // window can open the databases the migration sets aside.
     QLockFile runningLock(QDir(dataDir).filePath(QStringLiteral("gigvanta.lock")));
     runningLock.setStaleLockTime(0);
     runningLock.tryLock(0);
+
+    if (!smokeTest) {
+        // First start after the rename: bring the person's MicroWork data,
+        // settings and online session along (copied; the original is kept).
+        // What happened is told in the window (see below), not only logged.
+        legacyNotice = mw::legacy::noticeFor(mw::legacy::migrateFromMicroWork(&runningLock));
+    }
 
     // A gigvanta:// (or legacy microwork://) link opened while Gigvanta already
     // runs goes to that window.
@@ -2273,6 +2284,7 @@ int main(int argc, char* argv[])
         qCritical("Gigvanta: failed to open local database");
         return 1;
     }
+    startLock.unlock();   // the next window may start now
 
     QQmlApplicationEngine engine;
     mw::installLocalOnlyNetwork(engine);   // other people's text can never make us contact a server

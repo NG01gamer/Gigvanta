@@ -341,6 +341,79 @@ private slots:
         QVERIFY(QFileInfo::exists(newDir + "/microwork.db"));
     }
 
+    // The check above let go of gigvanta.lock straight away and main() took
+    // it again only after the migration: a window starting in between saw
+    // no other window, opened gigvanta.db and wrote to it while it was being
+    // set aside. The start's own lock is held from the check through the
+    // migration and on (main() keeps it while it runs).
+    void holdsGigvantaLockFromTheCheckOn()
+    {
+        QTemporaryDir tmp;
+        const QString oldDir = tmp.filePath("old");
+        const QString newDir = tmp.filePath("new");
+        makeLegacyDir(oldDir);
+        writeFile(newDir + "/" + kPendingFile, "waiting");
+        writeFile(newDir + "/gigvanta.db", "made meanwhile");
+        const QString lockPath = newDir + "/gigvanta.lock";
+        auto anotherWindowGetsIn = [&] {
+            QLockFile other(lockPath);
+            other.setStaleLockTime(0);
+            return other.tryLock(0);
+        };
+
+        // This start holds the lock (as main() does before migrating).
+        QLockFile mine(lockPath);
+        mine.setStaleLockTime(0);
+        QVERIFY(mine.tryLock(0));
+        int copies = 0, othersGotIn = 0;
+        Options options;
+        options.runningLock = &mine;
+        options.afterCopy = [&](const QString&) { ++copies; othersGotIn += anotherWindowGetsIn(); };
+        QStringList setAside;
+        QCOMPARE(migrateDataDir(oldDir, newDir, nullptr, options, &setAside), Outcome::Migrated);
+        QVERIFY(copies > 0);
+        QCOMPARE(othersGotIn, 0);
+        QCOMPARE(setAside.size(), 1);
+        QVERIFY(mine.isLocked());          // still this start's, for its whole run
+        QVERIFY(!anotherWindowGetsIn());
+        mine.unlock();
+
+        // A start that didn't get the lock (another window has it) leaves
+        // that window's databases alone.
+        QTemporaryDir tmp2;
+        const QString newDir2 = tmp2.filePath("new");
+        QFile::remove(oldDir + "/" + kMarkerFile);
+        writeFile(newDir2 + "/" + kPendingFile, "waiting");
+        writeFile(newDir2 + "/gigvanta.db", "in use");
+        QLockFile window(newDir2 + "/gigvanta.lock");
+        QVERIFY(window.tryLock(0));
+        QLockFile late(newDir2 + "/gigvanta.lock");
+        late.setStaleLockTime(0);
+        QVERIFY(!late.tryLock(0));
+        Options lateOptions;
+        lateOptions.runningLock = &late;
+        QCOMPARE(migrateDataDir(oldDir, newDir2, nullptr, lateOptions), Outcome::GigvantaInUse);
+        QCOMPARE(readFile(newDir2 + "/gigvanta.db"), QByteArray("in use"));
+        window.unlock();
+
+        // Without a lock from the caller, the migration holds one itself
+        // until it is done.
+        QTemporaryDir tmp3;
+        const QString newDir3 = tmp3.filePath("new");
+        writeFile(newDir3 + "/" + kPendingFile, "waiting");
+        writeFile(newDir3 + "/gigvanta.db", "made meanwhile");
+        int othersGotIn3 = 0;
+        Options own;
+        own.afterCopy = [&](const QString&) {
+            QLockFile other(newDir3 + "/gigvanta.lock");
+            other.setStaleLockTime(0);
+            othersGotIn3 += other.tryLock(0);
+        };
+        QCOMPARE(migrateDataDir(oldDir, newDir3, nullptr, own), Outcome::Migrated);
+        QCOMPARE(othersGotIn3, 0);
+        QVERIFY(!QFileInfo::exists(newDir3 + "/gigvanta.lock"));   // let go once done
+    }
+
     void copiesSettingsIntoAnEmptyStore()
     {
         QTemporaryDir tmp;

@@ -5,6 +5,7 @@
 
 #include <functional>
 
+class QLockFile;
 class QSettings;
 
 // Carries a person's data over from MicroWork (the app's name up to 1.0.0)
@@ -66,6 +67,13 @@ struct Options {
     // Tests only: called after each file is copied into the staging folder
     // (path of the copy), before it is verified.
     std::function<void(const QString& copy)> afterCopy;
+    // The new folder's gigvanta.lock as this start tried to take it (main()
+    // takes it before migrating and holds it while it runs). A copy that
+    // waited sets the databases made meanwhile aside only when this start
+    // holds it: then no other window has them open, and none can start
+    // using them until this one is done. Without it, migrateDataDir takes
+    // the lock itself and holds it until it returns.
+    QLockFile* runningLock = nullptr;
 };
 
 // True when dir holds a database file (*.db) directly inside it.
@@ -110,8 +118,9 @@ struct Report {
 };
 
 // All of the above for the real locations. Call after the application's
-// names are set and before the data folder is used.
-Report migrateFromMicroWork();
+// names are set and before the data folder is used, with the data folder's
+// gigvanta.lock as main() tried to take it (see Options::runningLock).
+Report migrateFromMicroWork(QLockFile* runningLock = nullptr);
 
 // What to tell the person about a start's migration, shown in the window:
 // stderr is unseen in a GUI app (and missing on Windows). Empty title and

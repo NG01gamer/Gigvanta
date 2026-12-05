@@ -112,10 +112,19 @@ Outcome migrateDataDir(const QString& oldDir, const QString& newDir, QString* er
     // The databases made while the copy waited are set aside below; a
     // Gigvanta window still open has them open and would go on writing to
     // the set-aside files. Its lock is the one main() holds while it runs.
+    // It is held from this check until the databases are in place (by main()
+    // for as long as this window runs): released in between, a window
+    // starting meanwhile opened gigvanta.db while it was being set aside.
+    QLockFile ownLock(QDir(newPath).filePath(QStringLiteral("gigvanta.lock")));
     if (pending) {
-        QLockFile open(QDir(newPath).filePath(QStringLiteral("gigvanta.lock")));
-        open.setStaleLockTime(0);   // a long-running window's lock is not stale
-        if (!open.tryLock(0) && open.error() == QLockFile::LockFailedError) return Outcome::GigvantaInUse;
+        if (options.runningLock) {
+            if (!options.runningLock->isLocked()) return Outcome::GigvantaInUse;
+        } else {
+            ownLock.setStaleLockTime(0);   // a long-running window's lock is not stale
+            if (!QDir().mkpath(newPath)
+                || (!ownLock.tryLock(0) && ownLock.error() == QLockFile::LockFailedError))
+                return Outcome::GigvantaInUse;
+        }
     }
     auto failed = qScopeGuard(rememberFailure);
 
@@ -272,7 +281,7 @@ QString legacyDataDir()
     return dir;
 }
 
-Report migrateFromMicroWork()
+Report migrateFromMicroWork(QLockFile* runningLock)
 {
     const QString newDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     const QString oldDir = legacyDataDir();
@@ -281,7 +290,9 @@ Report migrateFromMicroWork()
     report.oldDir = oldDir;
     report.newDir = newDir;
     QString& error = report.error;
-    const Outcome outcome = migrateDataDir(oldDir, newDir, &error, {}, &report.setAside);
+    Options options;
+    options.runningLock = runningLock;
+    const Outcome outcome = migrateDataDir(oldDir, newDir, &error, options, &report.setAside);
     report.outcome = outcome;
     switch (outcome) {
     case Outcome::Migrated:
