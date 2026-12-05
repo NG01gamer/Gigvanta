@@ -31,6 +31,7 @@
 #include "core/Settings.h"
 #include "models/JobsListModel.h"
 
+#include <QAccessible>
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -527,6 +528,23 @@ void runSmokeTest(QObject* root)
             smokeFail("Sign in: Return in the Email field didn't sign in");
     });
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("worker1")); });
+    // Regression: the sidebar's Messages row showed an unread badge (and a
+    // "Messages (1 unread)" tooltip when collapsed), but a screen reader only
+    // heard "Messages"; nor did it hear which page is the current one.
+    steps->push_back([root] {
+        auto* sidebar = smokeFind(root, "sidebar");
+        const int unread = sidebar ? sidebar->property("unreadMessageCount").toInt() : 0;
+        const auto rows = smokeItems(root, "sidebarRow_messages");
+        QAccessibleInterface* a11y = rows.isEmpty() ? nullptr : QAccessible::queryAccessibleInterface(rows.first());
+        if (unread <= 0) smokeFail("Sidebar: the demo worker has no unread messages, so the check proves nothing");
+        else if (!a11y || a11y->text(QAccessible::Name) != QStringLiteral("Messages, %1 unread").arg(unread))
+            smokeFail(qPrintable(QStringLiteral("Sidebar: the Messages row's accessible name \"%1\" leaves out the %2 unread")
+                                     .arg(a11y ? a11y->text(QAccessible::Name) : QString()).arg(unread)));
+        const auto home = smokeItems(root, "sidebarRow_home");
+        QAccessibleInterface* homeA11y = home.isEmpty() ? nullptr : QAccessible::queryAccessibleInterface(home.first());
+        if (!homeA11y || !homeA11y->state().checkable || !homeA11y->state().checked)
+            smokeFail("Sidebar: the current page's row isn't exposed as checked to screen readers");
+    });
     // Long unbroken words, for the wrapped-text check on every page.
     steps->push_back([] {
         const QString word(300, QLatin1Char('B'));

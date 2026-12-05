@@ -105,7 +105,11 @@ Rectangle {
 
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
-                    Accessible.name: modelData.label
+                    // Say the unread count too (the badge and tooltip show it),
+                    // and which row is the current page.
+                    Accessible.name: badgeValue > 0 ? modelData.label + ", " + badgeValue + " unread"
+                                                    : modelData.label
+                    Accessible.checkable: true
                     Accessible.checked: active
                     Keys.onReturnPressed: root.navigate(modelData.key)
                     Keys.onSpacePressed: root.navigate(modelData.key)
