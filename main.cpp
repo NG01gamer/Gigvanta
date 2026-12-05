@@ -824,6 +824,40 @@ void runSmokeTest(QObject* root)
             smokeFail("Public profile: a commenter's name on the Posts tab doesn't open their profile");
     });
 
+    // Regression: "New comment on your post" opened Community at the top
+    // with every thread closed. It opens on the post, its comments shown.
+    auto commentedPost = std::make_shared<int>(0);
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed"))); });
+    steps->push_back([root, commentedPost] {
+        const auto cards = smokeItems(root, "postCard");
+        if (cards.isEmpty()) { smokeFail("Community: no posts"); return; }
+        // The oldest post, far down the feed.
+        *commentedPost = cards.constLast()->property("postId").toInt();
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("notifications")));
+    });
+    steps->push_back([root, commentedPost] {
+        QObject* page = smokeFind(root, "notificationsPage");
+        QVariant target;
+        if (!page || !QMetaObject::invokeMethod(page, "targetFor", Q_RETURN_ARG(QVariant, target),
+                                                Q_ARG(QVariant, QStringLiteral("comment")), Q_ARG(QVariant, *commentedPost))
+            || target.toString() != QStringLiteral("feed:post:%1").arg(*commentedPost))
+            smokeFail("Notifications: a comment notification doesn't lead to the post");
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed:post:%1").arg(*commentedPost)));
+    });
+    steps->push_back([root, commentedPost] {
+        auto* scroll = qobject_cast<QQuickItem*>(smokeFind(root, "feedScroll"));
+        QQuickItem* card = nullptr;
+        for (QObject* c : smokeItems(root, "postCard"))
+            if (c->property("postId").toInt() == *commentedPost) card = qobject_cast<QQuickItem*>(c);
+        if (!scroll || !card) { smokeFail("Community: the commented post isn't shown"); return; }
+        if (!card->property("showComments").toBool())
+            smokeFail("Community: opening a comment notification didn't show the post's comments");
+        // Near the top, or wholly in view where the page ends below it.
+        const qreal top = card->mapToItem(scroll, QPointF(0, 0)).y();
+        if (top < 0 || (top > scroll->height() / 2 && top + card->height() > scroll->height()))
+            smokeFail("Community: opening a comment notification didn't scroll to the post");
+    });
+
     // Regression: Edit profile at the smallest window size hid Save and
     // Cancel below the fold with no scroll bar; Return in a one-line field
     // didn't save; closing the dialog dropped keyboard focus, so the next

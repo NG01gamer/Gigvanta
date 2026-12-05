@@ -37,7 +37,8 @@ Item {
             return linkId > 0 && _conversationExists(linkId) ? "messages:" + linkId : "messages";
         case "post":
         case "comment":
-            return "feed";
+            // The post it is about, with its comments open.
+            return linkId > 0 ? "feed:post:" + linkId : "feed";
         case "welcome":
             return "find";
         default:

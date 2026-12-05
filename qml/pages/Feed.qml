@@ -12,10 +12,46 @@ Item {
     property int pendingBlockId: 0
     property string pendingBlockName: ""
     property int pendingDeleteId: 0
+    // A post to open on ("feed:post:<id>", from a comment notification):
+    // scrolled into view with its comments shown.
+    property int focusPostId: 0
 
-    function openProfile(userId) {
-        root.navigate(userId === App.session.currentUserId ? "profile" : "user:" + userId);
+    // The card being scrolled to. Its thread and the posts above it are still
+    // being laid out after the page opens, so the scroll follows their sizes
+    // for a moment, or until the person scrolls themselves.
+    property Item _focusCard: null
+
+    function _scrollToFocus() {
+        const card = root._focusCard;
+        if (!card) return;
+        const flick = scroll.contentItem;
+        const top = card.mapToItem(flick.contentItem, 0, 0).y - Theme.spacingMD;
+        flick.contentY = Math.max(0, Math.min(top, flick.contentHeight - flick.height));
     }
+
+    StackView.onActivated: {
+        if (root.focusPostId <= 0) return;
+        for (let i = 0; i < posts.count; ++i) {
+            const card = posts.itemAt(i);
+            if (!card || card.postId !== root.focusPostId) continue;
+            card.showComments = true;
+            root._focusCard = card;
+            focusSettled.restart();
+            Qt.callLater(root._scrollToFocus);
+            break;
+        }
+    }
+    Connections {
+        target: root._focusCard
+        function onHeightChanged() { root._scrollToFocus() }
+        function onYChanged() { root._scrollToFocus() }
+    }
+    Connections {
+        target: scroll.contentItem
+        function onContentHeightChanged() { root._scrollToFocus() }
+        function onMovementStarted() { root._focusCard = null }
+    }
+    Timer { id: focusSettled; interval: 1000; onTriggered: root._focusCard = null }
 
     readonly property int gutter: Theme.gutter(root.width)
     readonly property bool showAside: root.width >= 1100
@@ -23,6 +59,7 @@ Item {
 
     ScrollView {
         id: scroll
+        objectName: "feedScroll"
         anchors.fill: parent
         contentWidth: availableWidth
         clip: true
@@ -101,6 +138,7 @@ Item {
                 }
 
                 Repeater {
+                    id: posts
                     model: App.feed
                     delegate: PostCard {
                         required property var model
