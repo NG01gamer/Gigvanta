@@ -1470,6 +1470,31 @@ void runSmokeTest(QObject* root)
         QMetaObject::invokeMethod(dialog, "close");
     });
 
+    // Regression: Home's activity chart counted an application made at 22:00
+    // yesterday as today's, and put every earlier one a day late. Each counts
+    // on the calendar day it was made.
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home"))); });
+    steps->push_back([root] {
+        QObject* home = smokeFind(root, "homePage");
+        if (!home) { smokeFail("Home: page not found"); return; }
+        const QDate today = QDate::currentDate();
+        const struct { QDateTime at; int daysAgo; } cases[] = {
+            { QDateTime(today, QTime(0, 0, 1)), 0 },
+            { QDateTime(today.addDays(-1), QTime(22, 0)), 1 },
+            { QDateTime(today.addDays(-1), QTime(0, 0, 1)), 1 },
+            { QDateTime(today.addDays(-3), QTime(12, 0)), 3 },
+            { QDateTime(today.addDays(-6), QTime(23, 59)), 6 },
+        };
+        for (const auto& c : cases) {
+            QVariant day;
+            QMetaObject::invokeMethod(home, "_dayBucket", Q_RETURN_ARG(QVariant, day),
+                                      Q_ARG(QVariant, double(c.at.toSecsSinceEpoch())));
+            if (day.toInt() != c.daysAgo)
+                smokeFail(qPrintable(QStringLiteral("Home: the activity chart puts %1 %2 days back, not %3")
+                                         .arg(c.at.toString(Qt::ISODate)).arg(day.toInt()).arg(c.daysAgo)));
+        }
+    });
+
     // Regression: keyboard focus moving below the fold didn't scroll the page,
     // so the focused control was out of sight.
     auto scrolled = std::make_shared<QPointer<QQuickItem>>();
