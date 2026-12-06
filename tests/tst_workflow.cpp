@@ -1901,6 +1901,59 @@ private slots:
         Database::exec(QStringLiteral("DELETE FROM notifications WHERE link_id=%1 AND user_id=%2").arg(job).arg(employer));
     }
 
+    // Working out who an "applied" notification is from compared every
+    // application on the job with every other one, for every notification:
+    // with one job and a few hundred applicants the bell took seconds (a
+    // thousand: minutes) once the employer was in any block at all.
+    void notificationBlockFilterStaysQuickWithManyApplicants()
+    {
+        loginAs("employer2");
+        const int employer = app->session()->currentUserId();
+        const int job = postJob("Very popular job");
+        QVERIFY(job > 0);
+        const int n = 600;
+        const qint64 t0 = Database::now() + 7200;
+        QVERIFY(Database::db().transaction());
+        for (int i = 0; i < n; ++i) {
+            QSqlQuery u = Database::prepared(QStringLiteral(
+                "INSERT INTO users(email, full_name, password_hash, role, created_at) "
+                "VALUES(:e, :n, 'x', 'worker', :t)"));
+            u.bindValue(QStringLiteral(":e"), QStringLiteral("crowd%1@example.com").arg(i));
+            u.bindValue(QStringLiteral(":n"), QStringLiteral("Crowd %1").arg(i));
+            u.bindValue(QStringLiteral(":t"), t0);
+            QVERIFY(u.exec());
+            const int w = u.lastInsertId().toInt();
+            QVERIFY(Database::exec(QStringLiteral(
+                "INSERT INTO applications(job_id, worker_id, created_at, updated_at) VALUES(%1, %2, %3, %3)")
+                .arg(job).arg(w).arg(t0 + i * 10)).lastError().type() == QSqlError::NoError);
+            QVERIFY(Database::exec(QStringLiteral(
+                "INSERT INTO notifications(user_id, kind, title, body, link_id, read, created_at) "
+                "VALUES(%1, 'application', 'New application', 'Crowd %2 applied', %3, 0, %4)")
+                .arg(employer).arg(i).arg(job).arg(t0 + i * 10)).lastError().type() == QSqlError::NoError);
+        }
+        QVERIFY(Database::db().commit());
+        const int someone = scalar(QStringLiteral("SELECT id FROM users WHERE email='crowd%1@example.com'").arg(n / 2));
+        // A block with someone unrelated is enough to make the filter run.
+        QVERIFY(app->safety()->block(userId("worker1@demo.cz")));
+
+        QElapsedTimer timer;
+        timer.start();
+        const int before = app->notifications()->unreadCount();
+        QVERIFY(app->safety()->block(someone));
+        const int after = app->notifications()->unreadCount();
+        app->notificationsModel()->refresh();
+        const qint64 ms = timer.elapsed();
+        QVERIFY2(ms < 3000, qPrintable(QStringLiteral("took %1 ms").arg(ms)));
+        QCOMPARE(before - after, 1);   // just the blocked applicant's
+
+        QVERIFY(app->safety()->unblock(someone));
+        QVERIFY(app->safety()->unblock(userId("worker1@demo.cz")));
+        app->notifications()->markAllRead();
+        Database::exec(QStringLiteral("DELETE FROM notifications WHERE link_id=%1 AND user_id=%2").arg(job).arg(employer));
+        Database::exec(QStringLiteral("DELETE FROM applications WHERE job_id=%1").arg(job));
+        Database::exec(QStringLiteral("DELETE FROM users WHERE email LIKE 'crowd%@example.com'"));
+    }
+
     // Times ("4 min ago") were worked out when the list was built, so an
     // open Notifications page kept them while they went out of date.
     void notificationTimesMoveOn()
