@@ -1724,3 +1724,101 @@ def test_cutting_the_pay_before_an_accept_lets_the_accept_follow():
     assert "ERROR" not in out_cut and "ERROR" not in out_accept, (out_cut, out_accept)
     assert _app_status(e, a) == "accepted"
     assert _job_row(e, job) == (15, "hourly", 50)
+
+
+# ----------------------------------------------------------------------------
+# notification previews (20261210000000_notification_previews.sql)
+# ----------------------------------------------------------------------------
+
+FAMILY = "\U0001F468‍\U0001F469‍\U0001F467"   # man ZWJ woman ZWJ girl
+
+
+def _utf16_len(s):
+    return len(s.encode("utf-16-le")) // 2
+
+
+def _last_note(user, kind):
+    return [n for n in notifications(user) if n["kind"] == kind][-1]
+
+
+def test_message_preview_is_cut_between_whole_characters_with_an_ellipsis():
+    w, e = worker(), employer()
+    conv = _conversation(e, w)
+    # The family emoji starts at UTF-16 position 117: left(body, 120) kept
+    # "man + joiner + woman", which shows as two separate people.
+    body = ("Ahoj " * 24)[:117] + FAMILY + " a pak dalsi text, ktery se nevejde do nahledu." * 2
+    ok(post("messages", {"conversation_id": conv["id"], "body": body}, e), 201)
+    preview = _last_note(w, "message")["body"]
+    assert preview.endswith("…"), preview
+    kept = preview[:-1]
+    assert body.startswith(kept)
+    assert FAMILY not in kept and "\U0001F468" not in kept and "‍" not in kept
+    assert _utf16_len(preview) <= 120
+    assert kept == body[:117]                      # backed off to before the emoji
+
+
+def test_message_preview_keeps_a_short_message_whole_and_trimmed():
+    w, e = worker(), employer()
+    conv = _conversation(e, w)
+    ok(post("messages", {"conversation_id": conv["id"], "body": "  Muzete zitra? " + FAMILY + "  "}, e), 201)
+    assert _last_note(w, "message")["body"] == "Muzete zitra? " + FAMILY
+    # Exactly 120 UTF-16 units fits as it is (an emoji counts two, as in the app).
+    exact = "a" * 118 + "\U0001F600"
+    ok(post("messages", {"conversation_id": conv["id"], "body": exact}, e), 201)
+    assert _last_note(w, "message")["body"] == exact
+    # One more and it is cut, and the emoji isn't split in half.
+    longer = "a" * 119 + "\U0001F600"
+    ok(post("messages", {"conversation_id": conv["id"], "body": longer}, e), 201)
+    assert _last_note(w, "message")["body"] == "a" * 119 + "…"
+
+
+@pytest.mark.parametrize("tail", [
+    "é",                                   # e + combining acute
+    "\U0001F44D\U0001F3FD",                      # thumbs up + skin tone
+    "\U0001F1E8\U0001F1FF",                      # flag (two regional indicators)
+    "1️⃣",                             # keycap
+    "❤️",                              # heart + variation selector
+])
+def test_message_preview_never_splits_a_character(tail):
+    w, e = worker(), employer()
+    conv = _conversation(e, w)
+    # The character straddles the cut whichever of its parts it ends on.
+    for start in range(116, 120):
+        body = "x" * start + tail + "y" * 20
+        ok(post("messages", {"conversation_id": conv["id"], "body": body}, e), 201)
+        preview = _last_note(w, "message")["body"]
+        assert preview.endswith("\u2026")
+        kept = preview[:-1]
+        assert body.startswith(kept)
+        assert len(kept) <= start or len(kept) >= start + len(tail), (start, kept)
+        assert _utf16_len(kept) <= 119
+
+
+def test_flag_pairs_are_counted_from_the_start_of_the_run():
+    w, e = worker(), employer()
+    conv = _conversation(e, w)
+    cz, sk = "\U0001F1E8\U0001F1FF", "\U0001F1F8\U0001F1F0"
+    body = "x" * 111 + cz + sk + "y" * 20      # flags end at 111 + 8 = 119 units
+    ok(post("messages", {"conversation_id": conv["id"], "body": body}, e), 201)
+    assert _last_note(w, "message")["body"] == "x" * 111 + cz + sk + "…"
+    body = "x" * 112 + cz + sk + "y" * 20      # the second flag no longer fits
+    ok(post("messages", {"conversation_id": conv["id"], "body": body}, e), 201)
+    assert _last_note(w, "message")["body"] == "x" * 112 + cz + "…"
+
+
+def test_comment_preview_is_cut_between_whole_characters_with_an_ellipsis():
+    a, b = worker(name="Lucie Mala"), worker(name="Ondrej Velky")
+    p = ok(post("posts", {"body": "Hledam parta na sobotu"}, a), 201)[0]
+    body = "m" * 78 + FAMILY + " jdu taky"
+    ok(post("post_comments", {"post_id": p["id"], "body": body}, b), 201)
+    note = _last_note(a, "comment")["body"]
+    assert note == "Ondrej Velky: " + "m" * 78 + "…", note
+    ok(post("post_comments", {"post_id": p["id"], "body": "Kratky"}, b), 201)
+    assert _last_note(a, "comment")["body"] == "Ondrej Velky: Kratky"
+
+
+@pytest.mark.parametrize("fn", ["private.elide(text, integer)", "private.grapheme_joined(text, integer)",
+                                "private.grapheme_extends(integer)"])
+def test_preview_helpers_are_not_callable_by_clients(fn):
+    for role in ("anon", "authenticated"):
+        assert _db_scalar(f"select has_function_privilege('{role}', '{fn}', 'execute')") == "f"
