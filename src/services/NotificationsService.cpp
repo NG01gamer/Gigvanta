@@ -3,6 +3,7 @@
 #include "core/Session.h"
 #include "database/Database.h"
 
+#include <QRegularExpression>
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QVariant>
@@ -170,6 +171,64 @@ QString NotificationsService::visibleSql()
         "                       WHERE r3.job_id = n.link_id AND r3.target_id = :me))))))")
         .arg(appDist.arg(QLatin1String("a")), appDist.arg(QLatin1String("a2")),
              revDist.arg(QLatin1String("r")), revDist.arg(QLatin1String("r2")), other);
+}
+
+bool NotificationsService::withName(const QString& kind, QString* title, QString* body, const QString& name)
+{
+    // Each pattern has three parts: what comes before the name, the name,
+    // and what comes after it. The app's own texts, and the server's (an
+    // online account's copy has those).
+    static const auto opts = QRegularExpression::DotMatchesEverythingOption;
+    static const QRegularExpression message(QStringLiteral("^(New message from )(.*)()$"), opts);
+    static const QRegularExpression application(QStringLiteral(
+        "^()(.*?)( (?:applied to|applied again to|withdrew from|withdrew their application to) .*)$"), opts);
+    static const QRegularExpression review(QStringLiteral(
+        "^(You received a [0-9]+-star review from )(.*)(\\.)$|^()(.*?)( rated you [0-9]+/5 for .*)$"), opts);
+    static const QRegularExpression comment(QStringLiteral("^()(.*?)(: .*)$"), opts);
+
+    const QRegularExpression* rx = nullptr;
+    QString* text = body;
+    if (kind == QLatin1String("message")) { rx = &message; text = title; }
+    else if (kind == QLatin1String("application") || kind == QLatin1String("new_application")
+             || kind == QLatin1String("application_withdrawn")) rx = &application;
+    else if (kind == QLatin1String("review")) rx = &review;
+    else if (kind == QLatin1String("comment")) rx = &comment;
+    if (!rx) return false;
+    const QRegularExpressionMatch m = rx->match(*text);
+    if (!m.hasMatch()) return false;
+    const int first = m.capturedStart(1) >= 0 ? 1 : 4;   // which alternative matched (review)
+    *text = m.captured(first) + name + m.captured(first + 2);
+    return true;
+}
+
+void NotificationsService::renameActor(int actorId, const QString& name)
+{
+    if (actorId <= 0) return;
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT id, kind, title, body FROM notifications WHERE actor_id = :a AND user_id <> :a"));
+    q.bindValue(QStringLiteral(":a"), actorId);
+    if (!q.exec()) {
+        qWarning("NotificationsService::renameActor: SQL error: %s", qUtf8Printable(q.lastError().text()));
+        return;
+    }
+    bool any = false;
+    while (q.next()) {
+        QString title = q.value(2).toString();
+        QString body = q.value(3).toString();
+        if (!withName(q.value(1).toString(), &title, &body, name)
+            || (title == q.value(2).toString() && body == q.value(3).toString()))
+            continue;
+        QSqlQuery u = Database::prepared(QStringLiteral(
+            "UPDATE notifications SET title = :t, body = :b WHERE id = :id"));
+        u.bindValue(QStringLiteral(":t"), title);
+        u.bindValue(QStringLiteral(":b"), body);
+        u.bindValue(QStringLiteral(":id"), q.value(0));
+        if (!u.exec())
+            qWarning("NotificationsService::renameActor: SQL error: %s", qUtf8Printable(u.lastError().text()));
+        else
+            any = true;
+    }
+    if (any) emit changed();
 }
 
 int NotificationsService::unreadCount() const

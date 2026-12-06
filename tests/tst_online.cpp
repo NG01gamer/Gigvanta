@@ -2550,6 +2550,33 @@ private slots:
         QVERIFY2(message.contains("not synced"), qPrintable(message));
         relay.stop();
     }
+
+    // Private profile left the full name in the employer's notification
+    // when the name had been changed after it was written.
+    void privateProfileMasksANameChangedSinceTheNotification()
+    {
+        QVERIFY(need("employerSignsUpAndPosts"));
+        app->online()->signOut();
+        app->online()->createAccount("Petra Mladikova", "petra.rename." + runTag + "@example.com", password,
+                                     "worker", QDate::currentDate().year() - 17);
+        QVERIFY(waitForAccount());
+        QVERIFY(sync());
+        QVERIFY(app->applications()->apply(jobIdByTitle(jobTitle), "Hello"));
+        QVERIFY(sync());
+        QVERIFY(app->auth()->updateProfile({ { "fullName", "Petra Mladikova-Nova" } }));
+        QVERIFY(sync());
+        app->safety()->setPrivateProfile(true);
+        QVERIFY(sync());
+
+        signIn(employerEmail);
+        QVERIFY(sync());
+        QCOMPARE(scalar("SELECT COUNT(*) FROM notifications WHERE title || body LIKE '%Mladikova%'"), 0);
+        QSqlQuery q = Database::prepared("SELECT COUNT(*) FROM notifications WHERE body = :b");
+        q.bindValue(":b", QStringLiteral("Petra M. applied to \"%1\"").arg(jobTitle));
+        QVERIFY(q.exec() && q.next());
+        QCOMPARE(q.value(0).toInt(), 1);
+        app->online()->signOut();
+    }
 };
 
 QTEST_MAIN(TestOnline)

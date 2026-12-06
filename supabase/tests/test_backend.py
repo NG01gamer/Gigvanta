@@ -1951,3 +1951,87 @@ def test_notify_is_not_callable_by_clients():
     # and the five-argument one it replaced is gone
     assert _db_scalar("select count(*) from pg_proc p join pg_namespace s on s.oid = p.pronamespace "
                       "where s.nspname = 'private' and p.proname = 'notify'") == "1"
+
+
+# ----------------------------------------------------------------------------
+# a notification names the person as they are now
+# (20261211010000_notification_names.sql)
+# ----------------------------------------------------------------------------
+
+def _rename(user, full_name):
+    ok(patch("private_details", {"full_name": full_name}, user, params={"user_id": f"eq.{user.id}"}))
+
+
+def _set_private(user, on=True):
+    ok(patch("profiles", {"private_profile": on}, user, params={"id": f"eq.{user.id}"}))
+
+
+def test_private_profile_masks_a_name_changed_after_the_notification():
+    # The name was corrected after the employer was told about the
+    # application; Private profile then looked only for the new spelling and
+    # left "Petra Mladikova applied to ..." in the employer's notifications.
+    e, w = employer(), worker(age=16, name="Petra Mladikova")
+    job = new_job(e, title="Dog walking (names)")
+    ok(apply(w, job), 201)
+    _rename(w, "Petra Mladikova-Nova")
+    _set_private(w)
+    bodies = [n["body"] for n in notifications(e) if n["link_id"] == job["id"]]
+    assert bodies == ['Petra M. applied to "Dog walking (names)"'], bodies
+
+
+def test_notifications_follow_a_new_name_and_a_private_profile_both_ways():
+    e, w = employer(), worker(name="Karel Stary")
+    job = new_job(e, title="Moving boxes (names)")
+    app = ok(apply(w, job), 201)[0]
+    ok(set_status(w, app["id"], "withdrawn"))
+    _rename(w, "Karel Novy")
+    assert [n["body"] for n in notifications(e) if n["link_id"] == job["id"]] == [
+        'Karel Novy applied to "Moving boxes (names)"', 'Karel Novy withdrew from "Moving boxes (names)"']
+    _set_private(w)
+    _set_private(w, False)
+    assert [n["body"] for n in notifications(e) if n["link_id"] == job["id"]] == [
+        'Karel Novy applied to "Moving boxes (names)"', 'Karel Novy withdrew from "Moving boxes (names)"']
+
+
+def test_message_comment_and_review_notifications_follow_the_name():
+    e, w = employer(name="Pekarna Rohlik"), worker(name="Jana Zmenova")
+    conv = _conversation(w, e)
+    ok(post("messages", {"conversation_id": conv["id"], "body": "Dobry den"}, w), 201)
+    p = ok(post("posts", {"body": "Kdo pomuze v sobotu?"}, e), 201)[0]
+    ok(post("post_comments", {"post_id": p["id"], "body": "Ja: klidne"}, w), 201)
+    job, app = complete_application(e, w)
+    ok(post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 5}, w), 201)
+
+    _rename(w, "Jana Uplne-Jina")
+    _set_private(w)
+    notes = notifications(e)
+    message = [n for n in notes if n["kind"] == "message"]
+    comment = [n for n in notes if n["kind"] == "comment"]
+    review = [n for n in notes if n["kind"] == "review"]
+    assert [n["title"] for n in message] == ["New message from Jana U."]
+    assert [n["actor_id"] for n in message] == [w.id]
+    assert [n["body"] for n in comment] == ["Jana U.: Ja: klidne"]
+    assert [n["actor_id"] for n in comment] == [w.id]
+    assert len(review) == 1 and review[0]["body"].startswith("Jana U. rated you 5/5 for "), review
+    assert not any("Zmenova" in n["title"] + n["body"] for n in notes)
+    # The employer's own name in what the worker was told is untouched.
+    assert all("Jana" not in n["title"] + n["body"] for n in notifications(w))
+
+
+def test_renaming_rewrites_only_rows_whose_text_changes():
+    e, w = employer(), worker(name="Olga Klidna")
+    job = new_job(e)
+    ok(apply(w, job), 201)
+    before = [n for n in notifications(e) if n["link_id"] == job["id"]][0]
+    ok(patch("profiles", {"bio": "Rada pomuzu"}, w, params={"id": f"eq.{w.id}"}))
+    after = [n for n in notifications(e) if n["id"] == before["id"]][0]
+    assert after["updated_at"] == before["updated_at"]
+
+
+@pytest.mark.parametrize("fn", ["private.notification_with_name(text, text, text, text)",
+                                "private.rename_in_notifications(uuid, text)",
+                                "private.profiles_rename_notifications()"])
+def test_rename_helpers_are_not_callable_by_clients(fn):
+    for role in ("anon", "authenticated"):
+        assert _db_scalar(f"select has_function_privilege('{role}', '{fn}', 'execute')") == "f"
+

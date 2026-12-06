@@ -64,6 +64,12 @@ stricter rules:
     `profiles.experience` (<= 2000), readable by anon (also via `public_jobs`).
     Category "Social media" is now "Social media management". Review comments
     <= 1000 characters, message bodies <= 4000.
+17. **A notification names the person as they are now**
+    (`20261211010000_notification_names.sql`): messages and comments also set
+    `actor_id`, and when someone's `display_name` changes (a new name, Private
+    profile on or off) every notification from them is rewritten with the new
+    one. Before, Private profile only masked the *current* full name, so a name
+    changed after a notification stayed in full there.
 
 ## Notes for the client author
 
@@ -99,7 +105,9 @@ stricter rules:
 * **Notifications** are created by triggers: `application` (to employer,
   `link_id` = job), `application_status` (to worker, `link_id` = job),
   `application_withdrawn` (to employer), `message` (to the other participant,
-  `link_id` = conversation), `review` (to the target, `link_id` = job).
+  `link_id` = conversation), `review` (to the target, `link_id` = job),
+  `comment` (to the post's author, `link_id` = post). The ones that name a
+  person carry `actor_id`, and their text changes when that person's name does.
   Clients may only flip `read`.
 * **Views:** `public_jobs` (job columns + `employer_name`, `employer_avatar_color`,
   `employer_rating`, `employer_review_count`) and `public_feed`

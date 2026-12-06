@@ -22,8 +22,9 @@ class NotificationsService : public QObject
 public:
     explicit NotificationsService(Session* session, QObject* parent = nullptr);
 
-    // actorId: who it is from, for the kinds a block hides by person (an
-    // employer's "applied"/"withdrew", "rated you"); 0 for the others.
+    // actorId: who it is from, for the kinds that name a person (an
+    // employer's "applied"/"withdrew", "rated you", a message, a comment);
+    // 0 for the others. A block hides the first three by this person.
     Q_INVOKABLE void push(int userId, const QString& kind, const QString& title,
                           const QString& body, int linkId = 0, int actorId = 0);
     Q_INVOKABLE void markAllRead();
@@ -38,6 +39,17 @@ public:
     // way, and an employer's "applied"/"withdrew" or a "rated you" from
     // someone blocked either way. They come back on unblocking.
     static QString visibleSql();
+
+    // Notification texts name the person they are from as they were called
+    // then. When that person's shown name changes (a new name, Private
+    // profile on or off) this puts `name` in place of the old one in every
+    // notification from them (actor_id) to someone else, as the server does
+    // (private.rename_in_notifications). Texts of an unexpected shape stay.
+    void renameActor(int actorId, const QString& name);
+    // `title` and `body` of a notification of `kind` with `name` as the
+    // person it names; false when the text doesn't name anyone where
+    // expected.
+    static bool withName(const QString& kind, QString* title, QString* body, const QString& name);
 
 signals:
     void changed();

@@ -3457,6 +3457,59 @@ private slots:
         QVERIFY(app->session()->demoAccount());
         app->auth()->logout();
     }
+
+    // Private profile masked other people's notifications by looking for the
+    // current full name in their text, so a name corrected after a
+    // notification was written stayed in full there. The name in a
+    // notification now follows the person it is from.
+    void notificationsFollowANewNameAndAPrivateProfile()
+    {
+        const int employer1 = userId("employer1@demo.cz");
+        loginAs("employer1");
+        const int jobId = postJob("Renamed applicant job");
+        const int postId = app->posts()->createPost("Who can help on Saturday?");
+        QVERIFY(jobId > 0 && postId > 0);
+        app->auth()->logout();
+
+        QSignalSpy registered(app->auth(), &AuthService::registerSucceeded);
+        app->auth()->registerUser("Petra Mladikova", "petra.rename@test.cz", "correct horse", "worker",
+                                  QDate::currentDate().year() - 16);
+        QCOMPARE(registered.count(), 1);
+        const int petra = app->session()->currentUserId();
+        QVERIFY(app->applications()->apply(jobId, "I can help"));
+        const int conv = app->messaging()->openConversation(employer1);
+        QVERIFY(app->messaging()->sendMessage(conv, "Hello, about the job"));
+        QVERIFY(app->posts()->addComment(postId, "Me: on Saturday") > 0);
+
+        auto texts = [&] {
+            QStringList out;
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "SELECT title || ' | ' || body FROM notifications WHERE user_id = :u AND actor_id = :a ORDER BY id"));
+            q.bindValue(QStringLiteral(":u"), employer1);
+            q.bindValue(QStringLiteral(":a"), petra);
+            if (q.exec()) while (q.next()) out << q.value(0).toString();
+            return out;
+        };
+        QCOMPARE(texts().size(), 3);
+
+        QVERIFY(app->auth()->updateProfile({ { "fullName", "Petra Mladikova-Nova" } }));
+        QCOMPARE(texts(), (QStringList{
+            "New application | Petra Mladikova-Nova applied to Renamed applicant job",
+            "New message from Petra Mladikova-Nova | Hello, about the job",
+            "New comment on your post | Petra Mladikova-Nova: Me: on Saturday" }));
+
+        app->safety()->setPrivateProfile(true);
+        QCOMPARE(texts(), (QStringList{
+            "New application | Petra M. applied to Renamed applicant job",
+            "New message from Petra M. | Hello, about the job",
+            "New comment on your post | Petra M.: Me: on Saturday" }));
+        QCOMPARE(scalar("SELECT COUNT(*) FROM notifications WHERE title || body LIKE '%Mladikova%'"), 0);
+
+        app->safety()->setPrivateProfile(false);
+        QCOMPARE(texts().first(), QStringLiteral("New application | Petra Mladikova-Nova applied to Renamed applicant job"));
+        app->auth()->logout();
+    }
+
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

@@ -6,6 +6,7 @@
 #include "database/Database.h"
 #include "utils/Formatting.h"
 #include "services/ApplicationsService.h"
+#include "services/NotificationsService.h"
 
 #include <QDate>
 #include <QSqlError>
@@ -175,8 +176,13 @@ void SafetyService::setPrivateProfile(bool on)
         return;
     }
     // Every list masks the name when it is shown, but notification texts
-    // were written with the name of the time: mask it in the notifications
-    // other people already have, too. (Online, the server does the same.)
+    // were written with the name of the time: the ones from this person
+    // (actor_id) take the name they now go by, whatever name they were
+    // written with. (Online, the server does the same.)
+    if (auto* notif = AppContext::instance()->notifications())
+        notif->renameActor(me(), displayNameFor(me()));
+    // Older ones that don't say who they are from: mask the full name where
+    // the text has it.
     if (on) {
         QSqlQuery n = Database::prepared(QStringLiteral("SELECT full_name FROM users WHERE id=:me"));
         n.bindValue(QStringLiteral(":me"), me());

@@ -32,7 +32,7 @@ removals set `deleted = true` so the change reaches other devices.
 | `saved_jobs` | pk `(user_id default auth.uid(), job_id)`, `deleted` | owner only |
 | `blocked_users` | pk `(blocker_id default auth.uid(), blocked_id)`, `deleted` | owner only; effects apply both ways |
 | `reports` | `reporter_id default auth.uid()`, `target_kind` (`job`/`user`/`message`/`post`/`comment`), `target_id uuid`, `reason` | `unique(reporter_id, target_kind, target_id)`; owner can read own |
-| `notifications` | `user_id`, `kind`, `title`, `body`, `link_id uuid null`, `actor_id uuid null` (who an "applied", "withdrew" or "rated you" is from), `read bool` | created only by `security definer` triggers |
+| `notifications` | `user_id`, `kind`, `title`, `body`, `link_id uuid null`, `actor_id uuid null` (who an "applied", "withdrew", "rated you", message or comment is from), `read bool` | created only by `security definer` triggers. The name in the text follows `actor_id`: when that person's `display_name` changes (new name, Private profile on/off) the text is rewritten with it. |
 | `transactions` | `application_id unique`, `amount`, `completed_at` | created by trigger when an application becomes `completed`; visible to both sides |
 | `posts` | `author_id default auth.uid()`, `body 1..1000`, `deleted`, `hidden bool default false` | community feed. `hidden` is set by trigger when 3 distinct users (not the author) report the post. |
 | `post_likes` | pk `(post_id, user_id default auth.uid())`, `deleted` | |
