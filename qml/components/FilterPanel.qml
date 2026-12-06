@@ -295,8 +295,9 @@ Item {
                     font.family: Theme.fontFamily
                 }
                 Text {
+                    objectName: "minPayValue"
                     textFormat: Text.PlainText
-                    text: Math.round(payment.value) + (root._payType === "fixed" ? " Kč" : " Kč/h")
+                    text: App.applications.formatMoney(Math.round(payment.value)) + (root._payType === "fixed" ? "" : "/h")
                     color: Theme.textMuted
                     font.pixelSize: Theme.fontSM
                     font.family: Theme.fontFamily

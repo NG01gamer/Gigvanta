@@ -1433,6 +1433,29 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->allJobs()->setProperty("searchTerm", QString());
     });
 
+    // Regression: Find work's pay filter read "1500 Kč", unlike the job cards'
+    // "1 500 Kč" beside it: it uses the app's money format too.
+    steps->push_back([] {
+        auto* jobs = mw::AppContext::instance()->allJobs();
+        jobs->setProperty("paymentType", QStringLiteral("fixed"));
+        jobs->setProperty("minPayment", 1500);
+    });
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "findWorkPage");
+        QObject* label = smokeFind(root, "minPayValue");
+        const QString money = mw::AppContext::instance()->applications()->formatMoney(1500);
+        QVariant summary;
+        if (!page || !label || !QMetaObject::invokeMethod(page, "_filterSummary", Q_RETURN_ARG(QVariant, summary)))
+            smokeFail("Find work: page or minimum pay not found");
+        else if (label->property("text").toString() != money
+                 || !summary.toString().contains(QStringLiteral("Fixed price from ") + money))
+            smokeFail(qPrintable(QStringLiteral("Find work: the minimum pay reads \"%1\" and \"%2\", not %3")
+                                     .arg(label->property("text").toString(), summary.toString(), money)));
+        auto* jobs = mw::AppContext::instance()->allJobs();
+        jobs->setProperty("minPayment", 0);
+        jobs->setProperty("paymentType", QString());
+    });
+
     // Regression: a category hidden in Settings was still offered, and
     // choosing it blamed "these filters" for the empty list.
     auto savedHidden = std::make_shared<QStringList>();

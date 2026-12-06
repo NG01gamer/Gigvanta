@@ -49,7 +49,7 @@ Item {
         if (m.paymentType !== "") {
             var pay = m.paymentType === "fixed" ? "Fixed price" : "Hourly rate"
             if (m.minPayment > 0)
-                pay += " from " + Math.round(m.minPayment) + (m.paymentType === "fixed" ? " Kč" : " Kč/h")
+                pay += " from " + App.applications.formatMoney(Math.round(m.minPayment)) + (m.paymentType === "fixed" ? "" : "/h")
             parts.push(pay)
         }
         // Pay sorts keep hourly rates and fixed prices apart (see
