@@ -320,7 +320,16 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
     if (fields.contains(QStringLiteral("title")) || fields.contains(QStringLiteral("description"))) {
         QSqlQuery cur = Database::prepared(QStringLiteral("SELECT title, description FROM jobs WHERE id = :id"));
         cur.bindValue(QStringLiteral(":id"), jobId);
-        if (cur.exec() && cur.next()
+        const bool read = cur.exec() && cur.next();
+        // A job hidden after reports keeps the text that was reported, for
+        // the moderator (the server refuses the change too).
+        if (read && SafetyService::jobHiddenByReports(jobId)
+            && ((fields.contains(QStringLiteral("title")) && text("title") != cur.value(0).toString())
+                || (fields.contains(QStringLiteral("description")) && text("description") != cur.value(1).toString()))) {
+            emit jobFailed(SafetyService::refusalText(QStringLiteral("job_hidden_locked")));
+            return;
+        }
+        if (read
             && SafetyService::repostsHiddenJob(m_session->currentUserId(), jobId,
                                                fields.contains(QStringLiteral("title")) ? text("title") : cur.value(0).toString(),
                                                fields.contains(QStringLiteral("description")) ? text("description")
@@ -479,6 +488,11 @@ void JobsService::deleteJob(int jobId)
     }
     if (owner.value(0).toInt() != m_session->currentUserId()) {
         emit jobFailed(tr("You can only delete your own jobs."));
+        return;
+    }
+
+    if (SafetyService::jobHiddenByReports(jobId)) {
+        emit jobFailed(SafetyService::refusalText(QStringLiteral("job_hidden_locked")));
         return;
     }
 

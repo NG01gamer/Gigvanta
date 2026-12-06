@@ -3665,6 +3665,61 @@ private slots:
         loginAs("worker1");
         QVERIFY(app->safety()->unblock(userId("employer1@demo.cz")));
     }
+
+    // An employer who gave a birth year under 18 could message any
+    // 15-year-old, and the chat had no safety note. Employers count as
+    // adults whatever birth year they gave, as on the server.
+    void employersCountAsAdultsInChatsWithMinors()
+    {
+        const int year = QDate::currentDate().year();
+        const int kid = userId("kaja@test.cz");
+        QVERIFY(kid > 0);
+        const int boss = newAccount("Mladý Šéf", "youngboss@test.cz", "employer", year - 17);
+        QVERIFY(boss > 0);
+        QSignalSpy failed(app->messaging(), &MessagingService::messagingFailed);
+        QCOMPARE(app->messaging()->openConversation(kid, 0), 0);
+        QVERIFY(!failed.isEmpty() && failed.last().at(0).toString().contains("under 18"));
+
+        loginEmail("kaja@test.cz");
+        const int conv = app->messaging()->openConversation(boss, 0);
+        QVERIFY(conv > 0);
+        QVERIFY(app->messaging()->sendMessage(conv, "Hello, is the job still free?"));
+        QCOMPARE(app->messaging()->safetyNote(conv), QStringLiteral("youAreMinor"));
+        loginEmail("youngboss@test.cz");
+        QCOMPARE(app->messaging()->safetyNote(conv), QStringLiteral("otherIsMinor"));
+        QVERIFY(app->messaging()->sendMessage(conv, "Yes."));
+    }
+
+    // An employer could rewrite or delete a job hidden after reports and
+    // then post the original again. Its text now stays as reported (closing
+    // it is fine), and empty text never counts as a repost.
+    void aHiddenJobKeepsItsText()
+    {
+        loginAs("employer1");
+        const int jobId = scalar(QStringLiteral("SELECT id FROM jobs WHERE title='Bar help, pouring beer' AND employer_id=%1")
+                                     .arg(userId("employer1@demo.cz")));
+        QVERIFY(jobId > 0 && SafetyService::jobHiddenByReports(jobId));
+        QSignalSpy jobFailed(app->jobs(), &JobsService::jobFailed);
+        app->jobs()->updateJob(jobId, { { "title", "Tutoring chemistry" }, { "description", "Chemistry lessons" } });
+        QCOMPARE(jobFailed.count(), 1);
+        QVERIFY2(jobFailed.last().at(0).toString().contains("can't be edited or deleted"),
+                 qPrintable(jobFailed.last().at(0).toString()));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1 AND title='Bar help, pouring beer'").arg(jobId)), 1);
+        app->jobs()->deleteJob(jobId);
+        QCOMPARE(jobFailed.count(), 2);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(jobId)), 1);
+        // The same text sent again (as the edit form does) and closing it are fine.
+        const QString description = app->jobs()->jobById(jobId).value("description").toString();
+        app->jobs()->updateJob(jobId, { { "title", "Bar help, pouring beer" }, { "description", description } });
+        QCOMPARE(jobFailed.count(), 2);
+        QVERIFY(app->jobs()->setJobStatus(jobId, "closed"));
+        QCOMPARE(jobFailed.count(), 2);
+
+        QVERIFY(Database::exec(QStringLiteral("UPDATE jobs SET description='' WHERE id=%1").arg(jobId))
+                    .lastError().type() == QSqlError::NoError);
+        QVERIFY(!SafetyService::repostsHiddenJob(userId("employer1@demo.cz"), 0, "Something else", ""));
+        QVERIFY(SafetyService::repostsHiddenJob(userId("employer1@demo.cz"), 0, "Bar help, pouring beer", ""));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

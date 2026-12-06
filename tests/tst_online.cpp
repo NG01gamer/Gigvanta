@@ -2647,6 +2647,39 @@ private slots:
         QCOMPARE(app->online()->unsyncedChanges(), 0);
         QCOMPARE(rejected.count(), 1);
     }
+
+    // Online the copy can't know other people's ages: an adult could open an
+    // empty chat with a 15-year-old, type into it, and see the chat and the
+    // text vanish at the next sync. The app now asks the server first.
+    void theAppAsksBeforeOpeningAChatWithSomeone()
+    {
+        QVERIFY(need("adultsCantStartAChatWithSomeoneUnder18"));
+        app->online()->signOut();
+        app->online()->createAccount("Other Young", "young2." + runTag + "@example.com", password, "worker",
+                                     QDate::currentDate().year() - 16);
+        QVERIFY(waitForAccount());
+        const QString kidRid = myRemoteId();
+        QVERIFY(sync());
+
+        signIn(employerEmail);
+        QVERIFY(sync());
+        const int kid = userIdByRemote(kidRid);
+        QVERIFY(kid > 0);
+        QSignalSpy checked(app->online(), &OnlineService::contactChecked);
+        app->online()->checkContact(kid);
+        QVERIFY(waitUntil([&] { return checked.count() == 1; }));
+        QCOMPARE(checked.first().at(0).toInt(), kid);
+        QVERIFY2(checked.first().at(1).toString().contains("under 18"), qPrintable(checked.first().at(1).toString()));
+
+        // Someone who applied to one of the employer's jobs: fine.
+        const int applied = scalar(QStringLiteral("SELECT a.worker_id FROM applications a JOIN jobs j ON j.id = a.job_id "
+                                                  "WHERE j.title = '%1'").arg("Young chat " + runTag));
+        QVERIFY(applied > 0);
+        app->online()->checkContact(applied);
+        QVERIFY(waitUntil([&] { return checked.count() == 2; }));
+        QCOMPARE(checked.last().at(0).toInt(), applied);
+        QCOMPARE(checked.last().at(1).toString(), QString());
+    }
 };
 
 QTEST_MAIN(TestOnline)

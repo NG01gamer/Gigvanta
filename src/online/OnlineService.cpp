@@ -5,11 +5,13 @@
 #include "database/Database.h"
 #include "online/SupabaseClient.h"
 #include "online/SyncEngine.h"
+#include "services/SafetyService.h"
 #include "utils/Formatting.h"
 
 #include <QClipboard>
 #include <QDate>
 #include <QGuiApplication>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSettings>
@@ -439,6 +441,20 @@ QString OnlineService::remoteIdFor(const QString& table, int localId) const
     QSqlQuery q = Database::prepared(QStringLiteral("SELECT remote_id FROM %1 WHERE id = :id").arg(table));
     q.bindValue(QStringLiteral(":id"), localId);
     return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+}
+
+void OnlineService::checkContact(int localUserId)
+{
+    const QString rid = m_active && m_client->signedIn() ? remoteIdFor(QStringLiteral("users"), localUserId) : QString();
+    if (rid.isEmpty()) {
+        emit contactChecked(localUserId, {});
+        return;
+    }
+    m_client->request("POST", "rpc/contact_check", {}, QJsonDocument(QJsonObject{ { "p_other", rid } }), {},
+                      [this, localUserId](const SupabaseClient::Reply& r) {
+        const QString hint = r.ok() ? r.json.object().value(QStringLiteral("refusal")).toString() : QString();
+        emit contactChecked(localUserId, SafetyService::refusalText(hint));
+    });
 }
 
 QString OnlineService::shareLink(const QString& kind, int localId) const

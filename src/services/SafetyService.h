@@ -60,6 +60,10 @@ public:
     // Under 18 by the birth year this copy knows (others' birth years are
     // known offline only; online the server decides).
     static bool isMinor(int userId);
+    // Under 18 when writing to someone under 18: a worker under 18.
+    // Employers count as adults here, whatever birth year they gave (as the
+    // server's private.is_minor_sender).
+    static bool isMinorSender(int userId);
     // Why `sender` may not write to `other`, as the server's
     // private.contact_refusal decides it: "minor_contact" (an adult starting
     // a conversation with someone under 18 who neither applied to one of

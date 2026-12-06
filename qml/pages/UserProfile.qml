@@ -28,6 +28,20 @@ Item {
     Component.onCompleted: reload()
 
     Connections { target: App.safety;  function onChanged() { root.reload(); } }
+    Connections {
+        target: App.online
+        function onContactChecked(userId, refusal) {
+            if (userId !== root.userId || !root._checkingContact) return;
+            root._checkingContact = false;
+            if (refusal.length > 0) toast.show(refusal, "danger");
+            else root._openChat();
+        }
+    }
+    property bool _checkingContact: false
+    function _openChat() {
+        const cid = App.messaging.openConversation(root.userId, 0);
+        if (cid > 0) root.navigate("messages:" + cid);
+    }
     Connections { target: App.reviews; function onChanged() { root.reload(); } }
     Connections { target: App.saved;   function onChanged() { root.reload(); } }
 
@@ -267,9 +281,14 @@ Item {
                         SecondaryButton {
                             text: "Message"
                             icon: "message-square"
+                            enabled: !root._checkingContact
+                            // Online the server is asked first (this copy
+                            // doesn't know other people's ages), so nobody
+                            // types into a chat the server then refuses.
                             onClicked: {
-                                const cid = App.messaging.openConversation(root.userId, 0);
-                                if (cid > 0) root.navigate("messages:" + cid);
+                                if (!App.online.active) { root._openChat(); return; }
+                                root._checkingContact = true;
+                                App.online.checkContact(root.userId);
                             }
                         }
                     }

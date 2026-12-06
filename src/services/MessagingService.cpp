@@ -246,13 +246,17 @@ QString MessagingService::safetyNote(int conversationId) const
     if (!q.exec() || !q.next()) return {};
     const int other = q.value(0).toInt() == me ? q.value(1).toInt() : q.value(0).toInt();
     const bool meMinor = SafetyService::isMinor(me);
-    // Offline both ages are known (no birth year: an adult, as on the
-    // server). Online the other person's isn't: the server's flag says one
-    // of the two is under 18 and the other isn't.
-    const bool online = q.value(3).toInt() != 0;
-    const bool mixed = online ? q.value(2).toInt() != 0 : meMinor != SafetyService::isMinor(other);
-    if (!mixed) return {};
-    return meMinor ? QStringLiteral("youAreMinor") : QStringLiteral("otherIsMinor");
+    // Online the other person's age isn't known here: the server's flag
+    // says one of the two is under 18 and the other counts as an adult.
+    if (q.value(3).toInt() != 0) {
+        if (q.value(2).toInt() == 0) return {};
+        return meMinor ? QStringLiteral("youAreMinor") : QStringLiteral("otherIsMinor");
+    }
+    // Offline both are known (no birth year: an adult; an employer counts
+    // as an adult towards someone under 18, as on the server).
+    if (meMinor && !SafetyService::isMinorSender(other)) return QStringLiteral("youAreMinor");
+    if (SafetyService::isMinor(other) && !SafetyService::isMinorSender(me)) return QStringLiteral("otherIsMinor");
+    return {};
 }
 
 QString MessagingService::unsentKey(int conversationId) const

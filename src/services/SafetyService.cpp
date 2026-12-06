@@ -253,9 +253,16 @@ bool SafetyService::isMinor(int userId)
     return age >= 0 && age < 18;
 }
 
+bool SafetyService::isMinorSender(int userId)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT role FROM users WHERE id = :id"));
+    q.bindValue(QStringLiteral(":id"), userId);
+    return q.exec() && q.next() && q.value(0).toString() == QLatin1String("worker") && isMinor(userId);
+}
+
 QString SafetyService::contactRefusal(int sender, int other, bool newConversation)
 {
-    if (!isMinor(other) || isMinor(sender)) return {};
+    if (!isMinor(other) || isMinorSender(sender)) return {};
     if (accountReporters(sender) >= kRestrictReports) return QStringLiteral("restricted");
     if (!newConversation) return {};
     QSqlQuery q = Database::prepared(QStringLiteral(
@@ -305,10 +312,12 @@ bool SafetyService::repostsHiddenJob(int employerId, int exceptJobId, const QStr
     q.bindValue(QStringLiteral(":emp"), employerId);
     q.bindValue(QStringLiteral(":except"), exceptJobId);
     if (!q.exec()) return false;
+    // Empty text (nothing but punctuation, say) is never "the same".
     const QString t = key(title), d = key(description);
     while (q.next()) {
-        if ((key(q.value(1).toString()) == t || key(q.value(2).toString()) == d) && jobHiddenByReports(q.value(0).toInt()))
-            return true;
+        const bool same = (!t.isEmpty() && key(q.value(1).toString()) == t)
+                          || (!d.isEmpty() && key(q.value(2).toString()) == d);
+        if (same && jobHiddenByReports(q.value(0).toInt())) return true;
     }
     return false;
 }
@@ -325,6 +334,9 @@ QString SafetyService::refusalText(const QString& hint)
         return tr("You're sending a lot in a short time. The rest waits here and goes out in a minute or two.");
     if (hint == QLatin1String("job_hidden"))
         return tr("This job was hidden after reports. Nobody can be hired for it until a moderator has reviewed it.");
+    if (hint == QLatin1String("job_hidden_locked"))
+        return tr("This job was hidden after reports. It can't be edited or deleted until a moderator has "
+                  "reviewed it, but you can close it.");
     if (hint == QLatin1String("repost"))
         return tr("A job with this title or description was hidden after reports, so it can't be posted again "
                   "until a moderator has reviewed it.");
