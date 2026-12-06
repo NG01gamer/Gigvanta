@@ -4,6 +4,7 @@
 // private profiles).
 
 #include <QDate>
+#include <QTimeZone>
 #include <QDir>
 #include <QSignalSpy>
 #include <QSettings>
@@ -138,6 +139,13 @@ private slots:
         // Seeded reviews are labelled as demonstration data too.
         QVERIFY(scalar(QStringLiteral("SELECT COUNT(*) FROM reviews")) > 0);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM reviews WHERE comment NOT LIKE '(Demo) %'")), 0);
+        // An unread "New message" is for a conversation with an unread message
+        // from the other person: Café Novák's bell said 1 while Messages,
+        // where Café Novák had already replied, said 0.
+        QCOMPARE(scalar(QStringLiteral(
+            "SELECT COUNT(*) FROM notifications n WHERE n.kind='message' AND n.read=0 "
+            "AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=n.link_id "
+            "                AND m.sender_id<>n.user_id AND m.read=0)")), 0);
         // Spec category name, and the spec job fields are filled in.
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE category='Social media'")), 0);
         QVERIFY(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE category='Social media management'")) > 0);
@@ -1741,6 +1749,288 @@ private slots:
         QCOMPARE(app->notifications()->unreadCount(), 1);
         app->conversations()->setOpenId(0);
         app->notifications()->markAllRead();
+    }
+
+    // After blocking someone, the bell still counted their unread "New
+    // message" and the list showed its text, while Messages hid the
+    // conversation; opening it led to an empty inbox. What blocking hides
+    // in Messages and job lists is left out of the notifications too, and
+    // comes back on unblocking.
+    void blockedPeoplesNotificationsAreLeftOut()
+    {
+        loginAs("worker1");
+        const int me = app->session()->currentUserId();
+        const int employer = userId("employer2@demo.cz");
+        const int conv = app->messaging()->openConversation(employer, 0);
+        const int job = scalar(QStringLiteral("SELECT id FROM jobs WHERE employer_id=%1 LIMIT 1").arg(employer));
+        QVERIFY(conv > 0 && job > 0);
+        app->notifications()->markAllRead();
+        auto notify = [&](const QString& kind, int linkId) {
+            QVERIFY(Database::exec(QStringLiteral(
+                "INSERT INTO notifications(user_id, kind, title, body, link_id, read, created_at) "
+                "VALUES(%1, '%2', 'From them', 'Hidden text', %3, 0, %4)")
+                .arg(me).arg(kind).arg(linkId).arg(Database::now())).lastError().type() == QSqlError::NoError);
+        };
+        notify(QStringLiteral("message"), conv);
+        notify(QStringLiteral("job"), job);
+        app->notificationsModel()->refresh();
+        QCOMPARE(app->notifications()->unreadCount(), 2);
+        auto shown = [&] {
+            int n = 0;
+            for (int i = 0; i < app->notificationsModel()->rowCount(); ++i)
+                if (app->notificationsModel()->get(i).value("title").toString() == QLatin1String("From them")) ++n;
+            return n;
+        };
+        QCOMPARE(shown(), 2);
+
+        QSignalSpy bell(app->notifications(), &NotificationsService::unreadCountChanged);
+        QVERIFY(app->safety()->block(employer));
+        QVERIFY(bell.count() >= 1);
+        QCOMPARE(app->notifications()->unreadCount(), 0);
+        QCOMPARE(shown(), 0);
+
+        bell.clear();
+        QVERIFY(app->safety()->unblock(employer));
+        QVERIFY(bell.count() >= 1);
+        QCOMPARE(app->notifications()->unreadCount(), 2);
+        QCOMPARE(shown(), 2);
+        app->notifications()->markAllRead();
+        Database::exec(QStringLiteral("DELETE FROM notifications WHERE title='From them'"));
+    }
+
+    // The employer's side of the same: a blocked worker's "applied",
+    // "withdrew" and "rated you" still counted on the bell and showed their
+    // name, while Applications and Reviews hid that worker. Two workers on
+    // one job: only the blocked one's notifications go.
+    void blockedWorkersNotificationsAreLeftOutForTheEmployer()
+    {
+        loginAs("employer2");
+        const int employer = app->session()->currentUserId();
+        const int job = postJob("Two applicants, one blocked");
+        QVERIFY(job > 0);
+        const int blocked = userId("worker1@demo.cz");
+        const int other = userId("worker2@demo.cz");
+        loginAs("worker1");
+        QVERIFY(app->applications()->apply(job, "Me first"));
+        loginAs("worker2");
+        QVERIFY(app->applications()->apply(job, "Me too"));
+        loginAs("worker1");
+        const int appId = scalar(QStringLiteral("SELECT id FROM applications WHERE job_id=%1 AND worker_id=%2").arg(job).arg(blocked));
+        app->applications()->withdraw(appId);
+        QCOMPARE(appStatus(appId), QStringLiteral("withdrawn"));
+
+        // A notification names only the job, so who it is from is worked out
+        // from the times: worker1 applied at t0 and withdrew at t0+20,
+        // worker2 applied at t0+10 (all within one second here).
+        const qint64 t0 = Database::now() + 3600;
+        Database::exec(QStringLiteral("UPDATE applications SET created_at=%1, updated_at=%2 WHERE id=%3")
+                           .arg(t0).arg(t0 + 20).arg(appId));
+        Database::exec(QStringLiteral("UPDATE applications SET created_at=%1, updated_at=%1 WHERE job_id=%2 AND worker_id=%3")
+                           .arg(t0 + 10).arg(job).arg(other));
+        auto retime = [&](const QString& where, qint64 at) {
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "UPDATE notifications SET created_at=:at WHERE user_id=:me AND link_id=:job AND ") + where);
+            q.bindValue(QStringLiteral(":at"), at);
+            q.bindValue(QStringLiteral(":me"), employer);
+            q.bindValue(QStringLiteral(":job"), job);
+            q.bindValue(QStringLiteral(":name"), SafetyService::displayNameFor(blocked) + QStringLiteral(" %"));
+            QVERIFY(q.exec());
+            QCOMPARE(q.numRowsAffected(), 1);
+        };
+        retime(QStringLiteral("kind='application' AND body LIKE :name"), t0);
+        retime(QStringLiteral("kind='application' AND body NOT LIKE :name"), t0 + 10);
+        retime(QStringLiteral("kind='application_withdrawn' AND body LIKE :name"), t0 + 20);
+        // Halfway between the two applications: it can't be told whose it is,
+        // so it goes with either one blocked.
+        QVERIFY(Database::exec(QStringLiteral(
+            "INSERT INTO notifications(user_id, kind, title, body, link_id, read, created_at) "
+            "VALUES(%1, 'application', 'New application', 'Unsure', %2, 0, %3)")
+            .arg(employer).arg(job).arg(t0 + 5)).lastError().type() == QSqlError::NoError);
+
+        // Ratings from both workers for the job, as the sync brings them in
+        // (one second apart, the review and its notification together).
+        const qint64 t = t0 + 100;
+        auto review = [&](int reviewer, qint64 at, const char* name) {
+            QVERIFY(Database::exec(QStringLiteral(
+                "INSERT INTO reviews(job_id, reviewer_id, target_id, rating, comment, created_at) "
+                "VALUES(%1, %2, %3, 5, '', %4)").arg(job).arg(reviewer).arg(employer).arg(at))
+                        .lastError().type() == QSqlError::NoError);
+            QVERIFY(Database::exec(QStringLiteral(
+                "INSERT INTO notifications(user_id, kind, title, body, link_id, read, created_at) "
+                "VALUES(%1, 'review', 'New review', '%2 rated you 5/5', %3, 0, %4)")
+                .arg(employer).arg(QLatin1String(name)).arg(job).arg(at)).lastError().type() == QSqlError::NoError);
+        };
+        review(blocked, t, "Blocked one");
+        review(other, t + 1, "Other one");
+
+        loginAs("employer2");
+        app->notifications()->markAllRead();
+        Database::exec(QStringLiteral("UPDATE notifications SET read=0 WHERE user_id=%1 AND link_id=%2").arg(employer).arg(job));
+        app->notificationsModel()->refresh();
+        auto kindsShown = [&] {
+            QStringList kinds;
+            for (int i = 0; i < app->notificationsModel()->rowCount(); ++i) {
+                const QVariantMap n = app->notificationsModel()->get(i);
+                if (n.value("linkId").toInt() == job) kinds << n.value("kind").toString();
+            }
+            kinds.sort();
+            return kinds;
+        };
+        // worker1 applied and withdrew, worker2 applied, both rated.
+        QCOMPARE(kindsShown(), (QStringList{ "application", "application", "application", "application_withdrawn", "review", "review" }));
+        QCOMPARE(app->notifications()->unreadCount(), 6);
+
+        QSignalSpy bell(app->notifications(), &NotificationsService::unreadCountChanged);
+        QVERIFY(app->safety()->block(blocked));
+        QVERIFY(bell.count() >= 1);
+        QCOMPARE(kindsShown(), (QStringList{ "application", "review" }));
+        QCOMPARE(app->notifications()->unreadCount(), 2);
+        for (int i = 0; i < app->notificationsModel()->rowCount(); ++i) {
+            const QVariantMap n = app->notificationsModel()->get(i);
+            if (n.value("linkId").toInt() == job)
+                QVERIFY2(!n.value("body").toString().contains(QLatin1String("Blocked one"))
+                             && !n.value("body").toString().contains(SafetyService::displayNameFor(blocked))
+                             && n.value("body").toString() != QLatin1String("Unsure"),
+                         qPrintable(n.value("body").toString()));
+        }
+
+        QVERIFY(app->safety()->unblock(blocked));
+        QCOMPARE(app->notifications()->unreadCount(), 6);
+        app->notifications()->markAllRead();
+        Database::exec(QStringLiteral("DELETE FROM reviews WHERE job_id=%1").arg(job));
+        Database::exec(QStringLiteral("DELETE FROM notifications WHERE link_id=%1 AND user_id=%2").arg(job).arg(employer));
+    }
+
+    // Times ("4 min ago") were worked out when the list was built, so an
+    // open Notifications page kept them while they went out of date.
+    void notificationTimesMoveOn()
+    {
+        loginAs("worker1");
+        app->notifications()->push(app->session()->currentUserId(), QStringLiteral("welcome"), QStringLiteral("Aging"), QString());
+        NotificationsListModel* m = app->notificationsModel();
+        QVERIFY(m->rowCount() > 0);
+        auto* ages = m->findChild<QTimer*>(QStringLiteral("ageTimer"));
+        QVERIFY(ages);
+        QVERIFY(ages->isActive());
+        QVERIFY(ages->interval() <= 60 * 1000);
+        QSignalSpy reset(m, &QAbstractItemModel::modelReset);
+        QSignalSpy changed(m, &QAbstractItemModel::dataChanged);
+        ages->start(10);   // a minute, sooner
+        QTRY_VERIFY(changed.count() >= 1);
+        ages->start(60 * 1000);
+        QCOMPARE(changed.first().at(0).toModelIndex().row(), 0);
+        QCOMPARE(changed.first().at(1).toModelIndex().row(), m->rowCount() - 1);
+        QCOMPARE(changed.first().at(2).value<QList<int>>(), QList<int>{ NotificationsListModel::CreatedAtDisplayRole });
+        QCOMPARE(reset.count(), 0);
+        Database::exec(QStringLiteral("DELETE FROM notifications WHERE title='Aging'"));
+        m->refresh();
+    }
+
+    // Created times are whole seconds, and rows from the same second (an
+    // employer's pay change, then closing a job, then a message) came out
+    // oldest first. The list is strictly newest first.
+    void notificationsFromOneSecondAreNewestFirst()
+    {
+        loginAs("worker1");
+        const int me = app->session()->currentUserId();
+        const qint64 t = Database::now() + 3600;   // above everything else
+        for (const char* title : { "Same second 1", "Same second 2", "Same second 3" }) {
+            QVERIFY(Database::exec(QStringLiteral(
+                "INSERT INTO notifications(user_id, kind, title, body, link_id, read, created_at) "
+                "VALUES(%1, 'job', '%2', '', 0, 1, %3)").arg(me).arg(QLatin1String(title)).arg(t))
+                        .lastError().type() == QSqlError::NoError);
+        }
+        NotificationsListModel* m = app->notificationsModel();
+        m->refresh();
+        QCOMPARE(m->get(0).value("title").toString(), QStringLiteral("Same second 3"));
+        QCOMPARE(m->get(1).value("title").toString(), QStringLiteral("Same second 2"));
+        QCOMPARE(m->get(2).value("title").toString(), QStringLiteral("Same second 1"));
+        Database::exec(QStringLiteral("DELETE FROM notifications WHERE title LIKE 'Same second %'"));
+        m->refresh();
+    }
+
+    // "yesterday" meant 24 to 48 hours ago, so on Sunday morning Friday's
+    // notification said "yesterday". It is the previous calendar day only.
+    void yesterdayIsThePreviousCalendarDay()
+    {
+        // From a fixed "now", so the answer doesn't depend on when the
+        // suite runs (just after midnight, "early yesterday" was under a day
+        // ago and came out "23 h ago").
+        const QTimeZone utc = QTimeZone::utc();
+        const QDate today(2026, 3, 18);
+        const qint64 now = QDateTime(today, QTime(0, 0, 10), utc).toSecsSinceEpoch();
+        auto at = [&](int daysBack, QTime time) {
+            return QDateTime(today.addDays(-daysBack), time, utc).toSecsSinceEpoch();
+        };
+        // Late on the day before yesterday: under 48 hours ago, but two days.
+        QCOMPARE(fmt::relativeTime(at(2, QTime(23, 59, 59)), now, utc), QStringLiteral("2 d ago"));
+        // Early yesterday, over a day ago.
+        QCOMPARE(fmt::relativeTime(at(1, QTime(0, 0, 5)), now, utc), QStringLiteral("yesterday"));
+        // Late yesterday, minutes ago.
+        QCOMPARE(fmt::relativeTime(at(1, QTime(23, 58, 0)), now, utc), QStringLiteral("2 min ago"));
+        QCOMPARE(fmt::relativeTime(at(7, QTime(23, 59, 59)), now, utc), QStringLiteral("7 d ago"));
+        QCOMPARE(fmt::relativeTime(QDateTime::currentSecsSinceEpoch() - 2 * 3600), QStringLiteral("2 h ago"));
+
+        // The day the clocks go back has 25 hours: just after midnight to
+        // just before the next one is over 24 hours, but the same day.
+        const QTimeZone prague("Europe/Prague");
+        if (prague.isValid()) {
+            const QDate autumn(2025, 10, 26);
+            const qint64 early = QDateTime(autumn, QTime(0, 10), prague).toSecsSinceEpoch();
+            const qint64 late = QDateTime(autumn, QTime(23, 30), prague).toSecsSinceEpoch();
+            QVERIFY(late - early > 24 * 3600);
+            QCOMPARE(fmt::relativeTime(early, late, prague), QStringLiteral("24 h ago"));
+            const qint64 nextDay = QDateTime(autumn.addDays(1), QTime(0, 5), prague).toSecsSinceEpoch();
+            QCOMPARE(fmt::relativeTime(early, nextDay, prague), QStringLiteral("yesterday"));
+        }
+    }
+
+    // A comment notification for a post older than the newest 200 (the
+    // feed's first load) opened Community saying the post was gone, though
+    // it was there. Whether a post is gone is asked of the database, and the
+    // feed adds the older post asked for.
+    void olderPostsAreNotGone()
+    {
+        loginAs("worker1");
+        const int old = app->posts()->createPost(QStringLiteral("An older post of mine"));
+        QVERIFY(old > 0);
+        const qint64 then = Database::now() - 30 * 86400;
+        Database::exec(QStringLiteral("UPDATE posts SET created_at=%1 WHERE id=%2").arg(then).arg(old));
+        const int other = userId("employer1@demo.cz");
+        Database::db().transaction();
+        for (int i = 0; i < 205; ++i)
+            Database::exec(QStringLiteral("INSERT INTO posts(author_id, body, created_at) VALUES(%1, 'Newer %2', %3)")
+                               .arg(other).arg(i).arg(then + 1 + i));
+        Database::db().commit();
+        const int newer = scalar(QStringLiteral("SELECT MAX(id) FROM posts WHERE body LIKE 'Newer %'"));
+
+        FeedListModel* feed = app->feed();
+        feed->setIncludePostId(0);
+        feed->refresh();
+        auto inFeed = [&](int id) {
+            for (int i = 0; i < feed->rowCount(); ++i)
+                if (feed->get(i).value(QStringLiteral("id")).toInt() == id) return i;
+            return -1;
+        };
+        QCOMPARE(inFeed(old), -1);                 // not in the first load
+        QVERIFY(app->posts()->postVisible(old));   // but not gone
+        feed->setIncludePostId(old);
+        QCOMPARE(inFeed(old), feed->rowCount() - 1);   // added, after the newer ones
+        QCOMPARE(feed->rowCount(), 201);
+
+        // Gone: deleted, from someone blocked, or a post that never was.
+        QVERIFY(app->safety()->block(other));
+        QVERIFY(!app->posts()->postVisible(newer));
+        QVERIFY(app->safety()->unblock(other));
+        QVERIFY(app->posts()->postVisible(newer));
+        QVERIFY(!app->posts()->postVisible(999999));
+        QVERIFY(app->posts()->deletePost(old));
+        QVERIFY(!app->posts()->postVisible(old));
+        QCOMPARE(inFeed(old), -1);
+
+        feed->setIncludePostId(0);
+        Database::exec(QStringLiteral("DELETE FROM posts WHERE body LIKE 'Newer %'"));
+        feed->refresh();
     }
 
     // Applying to a job that was deleted (or, online, closed and so removed

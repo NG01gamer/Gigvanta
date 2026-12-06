@@ -28,6 +28,10 @@ public:
     Q_INVOKABLE bool deleteComment(int commentId);
     // Returns whether the post is liked after the call.
     Q_INVOKABLE bool toggleLike(int postId);
+    // Whether this viewer is shown the post, by the feed's rules (not
+    // deleted, not hidden, not from someone blocked), wherever it falls in
+    // the feed.
+    Q_INVOKABLE bool postVisible(int postId) const;
 
 signals:
     void changed();
@@ -36,7 +40,6 @@ signals:
 
 private:
     int me() const;
-    bool canSeePost(int postId) const;
     Session* m_session = nullptr;
 };
 

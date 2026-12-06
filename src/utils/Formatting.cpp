@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <QDateTime>
+#include <QTimeZone>
 #include <QLocale>
 #include <QCryptographicHash>
 #include <QTextBoundaryFinder>
@@ -53,16 +54,38 @@ QString payment(const QString& type, double amount)
     return money(amount, type == QStringLiteral("hourly") ? QStringLiteral("/h") : QString());
 }
 
-QString relativeTime(qint64 unixSecs)
+namespace {
+
+// zone null: the computer's local time.
+QString relativeTimeIn(qint64 unixSecs, qint64 nowSecs, const QTimeZone* zone)
 {
-    const auto now = QDateTime::currentSecsSinceEpoch();
-    const qint64 delta = now - unixSecs;
+    const qint64 delta = nowSecs - unixSecs;
     if (delta < 60)             return QStringLiteral("just now");
     if (delta < 3600)           return QStringLiteral("%1 min ago").arg(delta / 60);
-    if (delta < 24 * 3600)      return QStringLiteral("%1 h ago").arg(delta / 3600);
-    if (delta < 2 * 24 * 3600)  return QStringLiteral("yesterday");
-    if (delta < 14 * 24 * 3600) return QStringLiteral("%1 d ago").arg(delta / (24 * 3600));
+    // Older than a day: by the calendar. Counting 24-48 h as "yesterday"
+    // called Friday's notification "yesterday" on Sunday morning.
+    auto dateOf = [zone](qint64 secs) {
+        return zone ? QDateTime::fromSecsSinceEpoch(secs, *zone).date()
+                    : QDateTime::fromSecsSinceEpoch(secs).toLocalTime().date();
+    };
+    const qint64 days = dateOf(unixSecs).daysTo(dateOf(nowSecs));
+    // Under a day, or still today on a 25-hour day (the clocks going back).
+    if (delta < 24 * 3600 || days <= 0) return QStringLiteral("%1 h ago").arg(delta / 3600);
+    if (days == 1)              return QStringLiteral("yesterday");
+    if (days < 14)              return QStringLiteral("%1 d ago").arg(days);
     return absoluteTime(unixSecs);
+}
+
+} // namespace
+
+QString relativeTime(qint64 unixSecs)
+{
+    return relativeTimeIn(unixSecs, QDateTime::currentSecsSinceEpoch(), nullptr);
+}
+
+QString relativeTime(qint64 unixSecs, qint64 nowSecs, const QTimeZone& zone)
+{
+    return relativeTimeIn(unixSecs, nowSecs, &zone);
 }
 
 QString absoluteTime(qint64 unixSecs)

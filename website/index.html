@@ -627,8 +627,12 @@ footer a:hover { color: var(--fg); }
     var kind = DURATION[job.duration_kind] || '', schedule = String(job.duration || '').trim();
     return kind && schedule ? kind + ' (' + schedule + ')' : kind || schedule;
   }
+  // Calendar days in the visitor's time zone, as the app counts them:
+  // "yesterday" is the day before today, not 24 to 48 hours ago.
   function when(iso) {
-    var d = new Date(iso), days = Math.floor((Date.now() - d.getTime()) / 86400000);
+    var d = new Date(iso), now = new Date();
+    var days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) -
+                           new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
     if (days < 1) return 'today';
     if (days === 1) return 'yesterday';
     if (days < 14) return days + ' days ago';

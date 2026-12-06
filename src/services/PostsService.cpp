@@ -23,7 +23,7 @@ int PostsService::me() const
     return m_session ? m_session->currentUserId() : 0;
 }
 
-bool PostsService::canSeePost(int postId) const
+bool PostsService::postVisible(int postId) const
 {
     QSqlQuery q = Database::prepared(QStringLiteral("SELECT 1 FROM posts p WHERE p.id=:id ")
                                      + SafetyService::contentVisibilityClause(QStringLiteral("p"), QStringLiteral("post")));
@@ -66,7 +66,7 @@ int PostsService::addComment(int postId, const QString& body)
         emit failed(tr("Comments can be up to %1 characters.").arg(kMaxCommentLength));
         return 0;
     }
-    if (!canSeePost(postId)) { emit failed(tr("This post is no longer available.")); return 0; }
+    if (!postVisible(postId)) { emit failed(tr("This post is no longer available.")); return 0; }
 
     QSqlQuery q = Database::prepared(QStringLiteral(
         "INSERT INTO post_comments(post_id, author_id, body, created_at) VALUES(:post, :me, :body, :now)"));
@@ -122,7 +122,7 @@ bool PostsService::deleteComment(int commentId)
 
 bool PostsService::toggleLike(int postId)
 {
-    if (me() <= 0 || !canSeePost(postId)) return false;
+    if (me() <= 0 || !postVisible(postId)) return false;
     QSqlQuery del = Database::prepared(QStringLiteral(
         "DELETE FROM post_likes WHERE post_id=:post AND user_id=:me"));
     del.bindValue(QStringLiteral(":post"), postId);

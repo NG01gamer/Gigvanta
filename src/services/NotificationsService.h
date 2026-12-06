@@ -30,6 +30,12 @@ public:
     void markConversationRead(int conversationId);
     Q_INVOKABLE int  unreadCount() const;
 
+    // SQL condition (on notifications aliased `n`, with :me bound) that
+    // leaves out what a block hides elsewhere: a "New message" from someone
+    // blocked either way, and news about a job of an employer blocked either
+    // way. They come back on unblocking.
+    static QString visibleSql();
+
 signals:
     void changed();
     void unreadCountChanged();

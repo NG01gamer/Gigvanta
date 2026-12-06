@@ -8,6 +8,8 @@
 #include "utils/Formatting.h"
 
 #include <QSet>
+
+#include <algorithm>
 #include <QSqlError>
 #include <QSqlQuery>
 
@@ -50,11 +52,21 @@ void FeedListModel::setAuthorFilter(int id)
     refresh();
 }
 
+void FeedListModel::setIncludePostId(int id)
+{
+    if (m_includePostId == id) return;
+    m_includePostId = id;
+    emit includePostIdChanged();
+    refresh();
+}
+
 void FeedListModel::refresh()
 {
     QVector<Row> fresh;
     const int me = m_session->currentUserId();
-    if (me > 0) {
+    // The newest posts, then (when asked for and not among them) one older
+    // post, which comes after all of them.
+    auto load = [&](const QString& which, const QString& order, int postId) {
         QSqlQuery q = Database::prepared(QStringLiteral(
             "SELECT p.id, p.author_id, u.full_name, u.role, u.avatar_color, p.body, p.created_at, "
             "       COALESCE(pr.private_profile, 0), "
@@ -67,10 +79,11 @@ void FeedListModel::refresh()
             + QStringLiteral(") "
             "FROM posts p JOIN users u ON u.id = p.author_id "
             "LEFT JOIN profiles pr ON pr.user_id = p.author_id "
-            "WHERE (:author = 0 OR p.author_id = :author) ")
+            "WHERE (:author = 0 OR p.author_id = :author) ") + which
             + SafetyService::contentVisibilityClause(QStringLiteral("p"), QStringLiteral("post"))
-            + QStringLiteral("ORDER BY p.created_at DESC, p.id DESC LIMIT 200"));
+            + order);
         q.bindValue(QStringLiteral(":author"), m_authorFilter);
+        if (postId > 0) q.bindValue(QStringLiteral(":post"), postId);
         SafetyService::bindContentVisibility(q, me);
         if (!q.exec()) {
             qWarning("FeedListModel::refresh: %s", qUtf8Printable(q.lastError().text()));
@@ -90,6 +103,12 @@ void FeedListModel::refresh()
             r.comments = q.value(10).toInt();
             fresh.push_back(r);
         }
+    };
+    if (me > 0) {
+        load(QString(), QStringLiteral("ORDER BY p.created_at DESC, p.id DESC LIMIT 200"), 0);
+        if (m_includePostId > 0
+            && std::none_of(fresh.cbegin(), fresh.cend(), [this](const Row& r) { return r.id == m_includePostId; }))
+            load(QStringLiteral("AND p.id = :post "), QString(), m_includePostId);
     }
     applyRows(std::move(fresh));
 }

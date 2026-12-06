@@ -26,7 +26,20 @@ NotificationsListModel::NotificationsListModel(Session* session,
         connect(m_svc, &NotificationsService::changed,
                 this, &NotificationsListModel::refresh);
     }
+    // Times ("4 min ago") are worked out when a row is read; without this an
+    // open Notifications page kept them while they went out of date.
+    m_ages = new QTimer(this);
+    m_ages->setObjectName(QStringLiteral("ageTimer"));
+    m_ages->setInterval(60 * 1000);
+    connect(m_ages, &QTimer::timeout, this, &NotificationsListModel::refreshAges);
+    m_ages->start();
     refresh();
+}
+
+void NotificationsListModel::refreshAges()
+{
+    if (!m_rows.isEmpty())
+        emit dataChanged(index(0), index(m_rows.size() - 1), { CreatedAtDisplayRole });
 }
 
 int NotificationsListModel::rowCount(const QModelIndex& parent) const
@@ -104,11 +117,14 @@ void NotificationsListModel::refresh()
         return;
     }
 
+    // Newest first. Times are whole seconds, so rows written in the same
+    // second (a pay change, then closing a job) go by the order they came
+    // in. What a block hides elsewhere is left out (see visibleSql()).
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT id, user_id, kind, title, body, link_id, read, created_at "
-        "FROM notifications "
-        "WHERE user_id=:me "
-        "ORDER BY created_at DESC"));
+        "FROM notifications n "
+        "WHERE n.user_id=:me AND ") + NotificationsService::visibleSql() + QStringLiteral(
+        " ORDER BY n.created_at DESC, n.id DESC"));
     q.bindValue(QStringLiteral(":me"), me);
 
     if (!q.exec()) {

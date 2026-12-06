@@ -1559,6 +1559,44 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->input()->setKeyboard(false);
     });
 
+    // Regression: a comment notification for a post that was deleted since
+    // opened Community at the top, with nothing said. The page says the post
+    // is no longer available; it says nothing for a post that is there.
+    steps->push_back([root] {
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed:post:999999")));
+    });
+    steps->push_back([root, commentedPost] {
+        if (smokePageItems(root, "postUnavailable").isEmpty())
+            smokeFail("Community: opening a deleted post's notification doesn't say the post is gone");
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed:post:%1").arg(*commentedPost)));
+    });
+    steps->push_back([root] {
+        if (!smokePageItems(root, "postUnavailable").isEmpty())
+            smokeFail("Community: a post that is there is said to be gone");
+        // Older than the newest 200 posts (the feed's first load): still
+        // there, and shown.
+        mw::Database::exec(QStringLiteral(
+            "WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 205) "
+            "INSERT INTO posts(author_id, body, created_at) "
+            "SELECT (SELECT id FROM users WHERE email = 'employer2@demo.cz'), 'Smoke newer post ' || v, "
+            "       strftime('%s', 'now') + v FROM n"));
+        mw::AppContext::instance()->refreshAll();
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home")));
+    });
+    steps->push_back([root, commentedPost] {
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed:post:%1").arg(*commentedPost)));
+    });
+    steps->push_back([root, commentedPost] {
+        if (!smokePageItems(root, "postUnavailable").isEmpty())
+            smokeFail("Community: a post older than the newest 200 is said to be gone");
+        bool shown = false;
+        for (QObject* c : smokePageItems(root, "postCard"))
+            shown = shown || c->property("postId").toInt() == *commentedPost;
+        if (!shown) smokeFail("Community: a post older than the newest 200 isn't shown when opened");
+        mw::Database::exec(QStringLiteral("DELETE FROM posts WHERE body LIKE 'Smoke newer post %'"));
+        mw::AppContext::instance()->refreshAll();
+    });
+
     // Regression: a post's "More actions" menu couldn't be used from the
     // keyboard: its items never took focus, Escape didn't close it, and it
     // stayed open while Tab went on through the page.

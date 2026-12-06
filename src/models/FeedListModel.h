@@ -16,6 +16,9 @@ class FeedListModel : public QAbstractListModel
     QML_ELEMENT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
     Q_PROPERTY(int authorFilter READ authorFilter WRITE setAuthorFilter NOTIFY authorFilterChanged)
+    // A post to show even when it is older than the newest posts loaded (one
+    // opened from a comment notification); 0 for none.
+    Q_PROPERTY(int includePostId READ includePostId WRITE setIncludePostId NOTIFY includePostIdChanged)
 
 public:
     enum Roles {
@@ -32,6 +35,8 @@ public:
 
     int authorFilter() const { return m_authorFilter; }
     void setAuthorFilter(int id);
+    int includePostId() const { return m_includePostId; }
+    void setIncludePostId(int id);
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE QVariantMap get(int row) const;
@@ -39,6 +44,7 @@ public:
 signals:
     void countChanged();
     void authorFilterChanged();
+    void includePostIdChanged();
 
 private:
     struct Row {
@@ -57,6 +63,7 @@ private:
     Session* m_session = nullptr;
     QVector<Row> m_rows;
     int m_authorFilter = 0;
+    int m_includePostId = 0;
 };
 
 // Comments on one post, oldest first.

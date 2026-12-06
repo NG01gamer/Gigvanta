@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QTimer>
 #include <QVariantMap>
 #include <QVector>
 #include <QtQml/qqmlregistration.h>
@@ -46,6 +47,9 @@ public:
     // Helpers so QML can call the model directly; they forward to the service.
     Q_INVOKABLE void markRead(int id);
     Q_INVOKABLE void markAllRead();
+    // Tells views that every row's time ("5 min ago") moved on, without
+    // building rows again. A timer calls it once a minute.
+    void refreshAges();
 
 signals:
     void countChanged();
@@ -56,6 +60,7 @@ private:
     Session*              m_session = nullptr;
     NotificationsService* m_svc     = nullptr;
     QVector<Notification> m_rows;
+    QTimer*               m_ages    = nullptr;   // refreshAges() once a minute
 };
 
 } // namespace mw

@@ -266,6 +266,8 @@ void SyncEngine::sync()
         if (s.local == QLatin1String("reports") || s.local == QLatin1String("posts")
             || s.local == QLatin1String("post_comments"))
             continue;   // pushed after the pairs below (they may target posts)
+        if (s.local == QLatin1String("notifications"))
+            steps << [this, s](Next n) { pushNotificationReads(s, n); };
         steps << [this, s](Next n) { pushRows(s, n); };
     }
     for (const RowSpec& s : m_rows) {
@@ -811,6 +813,90 @@ bool SyncEngine::buildBody(const RowSpec& spec, const QMap<QString, QVariant>& r
         body->insert("user_b", a);
     }
     return true;
+}
+
+// Read marks on notifications, many rows to one request. "Mark all read"
+// on a few thousand notifications went up one request per row, a couple of
+// hundred per sync, so another device kept its badge for minutes. `read` is
+// the only field the app changes on a notification. Rows the server doesn't
+// return (gone, or refused) stay to be sent one by one by pushRows, which
+// finds out which.
+void SyncEngine::pushNotificationReads(const RowSpec& spec, Next next)
+{
+    constexpr int kIdsPerRequest = 100;   // keeps the URL short
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT id, remote_id, read FROM notifications "
+        "WHERE dirty = 1 AND COALESCE(remote_id, '') <> '' ORDER BY id"));
+    if (!q.exec()) { next(true); return; }
+
+    struct Batch { bool read; QStringList remoteIds; };
+    auto batches = std::make_shared<QList<Batch>>();
+    auto localIds = std::make_shared<QHash<QString, int>>();
+    QStringList byValue[2];
+    QList<int> unchanged;
+    while (q.next()) {
+        const int id = q.value(0).toInt();
+        const QString rid = q.value(1).toString();
+        const bool read = q.value(2).toInt() != 0;
+        // Already so on the server (as last seen): nothing to send.
+        const QVariantMap known = base(spec.local, rid);
+        if (known.contains(QStringLiteral("read")) && sameValue(known.value(QStringLiteral("read")), q.value(2))) {
+            unchanged << id;
+            continue;
+        }
+        localIds->insert(rid, id);
+        byValue[read ? 1 : 0] << rid;
+    }
+    if (!unchanged.isEmpty()) {
+        QSqlDatabase db = Database::db();
+        const bool inTx = db.transaction();
+        setGuard(true);
+        for (int id : std::as_const(unchanged)) {
+            QSqlQuery u = Database::prepared(QStringLiteral("UPDATE notifications SET dirty = 0 WHERE id = :id"));
+            u.bindValue(QStringLiteral(":id"), id);
+            u.exec();
+        }
+        setGuard(false);
+        if (inTx) db.commit();
+    }
+    for (int v = 0; v < 2; ++v)
+        for (qsizetype i = 0; i < byValue[v].size(); i += kIdsPerRequest)
+            batches->append({ v == 1, byValue[v].mid(i, kIdsPerRequest) });
+
+    auto step = std::make_shared<std::function<void(int)>>();
+    *step = [=, this](int i) {
+        if (i >= batches->size()) { next(true); return; }
+        const Batch b = batches->at(i);
+        QJsonObject body;
+        body.insert(QStringLiteral("read"), b.read);
+        m_client->request("PATCH", spec.remote,
+                          "select=id,read&id=in.(" + SupabaseClient::enc(b.remoteIds.join(QLatin1Char(','))) + ")",
+                          QJsonDocument(body), "return=representation",
+                          [=, this](const SupabaseClient::Reply& r) {
+            if (isNetworkError(r.status)) { m_lastError = r.error; next(false); return; }
+            if (r.ok()) {
+                QSqlDatabase db = Database::db();
+                const bool inTx = db.transaction();
+                setGuard(true);
+                for (const QJsonValue& v : r.json.array()) {
+                    const QJsonObject row = v.toObject();
+                    rememberServer(spec, row);
+                    // A read mark changed back meanwhile stays to be sent.
+                    QSqlQuery u = Database::prepared(QStringLiteral(
+                        "UPDATE notifications SET dirty = 0 WHERE id = :id AND read = :read"));
+                    u.bindValue(QStringLiteral(":id"), localIds->value(row.value("id").toString()));
+                    u.bindValue(QStringLiteral(":read"), b.read ? 1 : 0);
+                    u.exec();
+                }
+                setGuard(false);
+                if (inTx) db.commit();
+            } else {
+                qInfo("SyncEngine: server refused notifications read marks: %s", qUtf8Printable(r.error));
+            }
+            (*step)(i + 1);
+        });
+    };
+    (*step)(0);
 }
 
 void SyncEngine::pushRows(const RowSpec& spec, Next next)
