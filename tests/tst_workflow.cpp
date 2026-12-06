@@ -3009,6 +3009,20 @@ private slots:
         app->auth()->logout();
         QVERIFY(Session::isDemoEmail(" Employer1@Demo.cz "));
         QVERIFY(!Session::isDemoEmail("someone@demo.cz"));
+
+        // The server lets anyone register worker1@demo.cz. That online
+        // account (its own copy, not the demo data) showed "demo figures, no
+        // real payments" on Home. Only the demo copy holds the demo accounts.
+        app->switchDatabase(QStringLiteral("online-tst-demo-email.db"), false);
+        app->session()->setCurrentUser(1, QStringLiteral("Someone"), QStringLiteral("worker1@demo.cz"),
+                                       QStringLiteral("worker"));
+        QVERIFY(app->session()->loggedIn());
+        QVERIFY(!app->session()->demoAccount());
+        app->session()->clear();
+        app->switchDatabase(QString::fromLatin1(Database::kDemoFile), false);
+        loginAs("worker1");
+        QVERIFY(app->session()->demoAccount());
+        app->auth()->logout();
     }
 };
 

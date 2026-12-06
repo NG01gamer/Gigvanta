@@ -30,6 +30,12 @@ void Session::clear()
     emit changed();
 }
 
+bool Session::demoAccount() const
+{
+    return loggedIn() && isDemoEmail(m_email)
+           && Database::instance().fileName() == QLatin1String(Database::kDemoFile);
+}
+
 QString Session::currentUserAvatarColor() const
 {
     if (m_id <= 0) return QString();
