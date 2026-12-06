@@ -121,8 +121,12 @@ Item {
         }
         if (first) {
             // The form scrolls to the first marked field and focuses it; a
-            // toast as well only covered the fields further down.
-            (first.field || first.area).forceActiveFocus()
+            // toast as well only covered the fields further down. A screen
+            // reader reads the field with its error. Already in that field,
+            // focus doesn't move, so the error is said on its own.
+            var input = first.field || first.area
+            if (input.activeFocus && typeof toast !== "undefined" && toast !== null) toast.announce(first.errorText)
+            input.forceActiveFocus()
             return false
         }
         return true
@@ -226,6 +230,7 @@ Item {
             font.weight: Font.DemiBold
             font.letterSpacing: Theme.tracking(Theme.fontLG + 2)
             Accessible.role: Accessible.Heading
+            Accessible.name: text
         }
         Divider { Layout.fillWidth: true }
     }
@@ -619,6 +624,7 @@ Item {
                     font.weight: Font.Bold
                     font.letterSpacing: Theme.tracking(Theme.fontXL)
                     Accessible.role: Accessible.Heading
+                    Accessible.name: text
                 }
             }
             Divider { Layout.fillWidth: true; Layout.topMargin: Theme.spacingLG; Layout.bottomMargin: Theme.spacingXL }

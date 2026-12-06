@@ -122,6 +122,7 @@ Item {
                         font.letterSpacing: Theme.tracking(Theme.fontXL)
                         Layout.alignment: Qt.AlignBaseline
                         Accessible.role: Accessible.Heading
+                        Accessible.name: text
                     }
                     Text {
                         textFormat: Text.PlainText
@@ -469,11 +470,20 @@ Item {
                     boundsBehavior: Flickable.StopAtBounds
                     header: Item { width: 1; height: Theme.spacingXL }
                     footer: Item { width: 1; height: Theme.spacingXL }
+                    // The thread as a list of messages to screen readers: each
+                    // bubble is one item that says who wrote what, and when
+                    // (they were missing from the accessibility tree).
+                    Accessible.role: Accessible.List
+                    Accessible.name: "Conversation with " + root.activeOtherName
 
                     delegate: Item {
                         id: msgItem
+                        objectName: "messageBubble"
                         width: ListView.view.width
                         height: bubble.height + stamp.implicitHeight + 6
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: (model.mine ? "You" : root.activeOtherName) + ": " + model.body
+                                         + (model.createdAtDisplay ? ", " + model.createdAtDisplay : "")
 
                         readonly property real maxBubble: Math.min(560, width * 0.72)
 
@@ -484,6 +494,10 @@ Item {
                         transform: Translate { id: msgRise }
                         Component.onCompleted: {
                             const fresh = root._threadConv === root.activeConvId && model.id > root._threadMaxId;
+                            // A message that arrives in the open conversation is
+                            // read out; your own is announced by Send.
+                            if (fresh && !model.mine && typeof toast !== "undefined" && toast !== null)
+                                toast.announce(msgItem.Accessible.name);
                             if (Theme.entering() || fresh) {
                                 opacity = 0;
                                 msgRise.y = Theme.motionOffset;
@@ -533,6 +547,7 @@ Item {
                             Text {
                                 textFormat: Text.PlainText
                                 id: bubbleText
+                                Accessible.ignored: true   // read as part of the message item
                                 anchors.fill: parent
                                 anchors.leftMargin: Theme.spacingLG
                                 anchors.rightMargin: Theme.spacingLG
@@ -549,6 +564,7 @@ Item {
                         Text {
                             textFormat: Text.PlainText
                             id: stamp
+                            Accessible.ignored: true   // read as part of the message item
                             anchors.top: bubble.bottom
                             anchors.topMargin: 6
                             anchors.right: model.mine ? parent.right : undefined
@@ -602,6 +618,7 @@ Item {
 
                         PrimaryButton {
                             id: sendBtn
+                            objectName: "sendButton"
                             Layout.alignment: Qt.AlignTop
                             text: "Send"
                             icon: "arrow-right"
@@ -609,8 +626,14 @@ Item {
                             onClicked: {
                                 if (root.activeConvId === 0) return;
                                 // Keep the text when the message is refused.
-                                if (App.messaging.sendMessage(root.activeConvId, input.text))
+                                if (App.messaging.sendMessage(root.activeConvId, input.text)) {
+                                    // Send turns off with the box empty; focus goes
+                                    // back to the box for the next message.
+                                    const fromKeys = activeFocus;
                                     input.text = "";
+                                    if (fromKeys) input.field.forceActiveFocus(Qt.TabFocusReason);
+                                    toast.announce("Message sent");
+                                }
                             }
                         }
                     }

@@ -117,6 +117,7 @@ Item {
                 font.letterSpacing: Theme.tracking(Theme.fontXL)
                 Layout.alignment: Qt.AlignBaseline
                 Accessible.role: Accessible.Heading
+                Accessible.name: text
             }
             Text {
                 textFormat: Text.PlainText
@@ -384,6 +385,7 @@ Item {
                                             TextButton {
                                                 visible: appRow.talking
                                                 text: "Message employer"
+                                                accessibleName: "Message " + appRow.employerName + " about " + appRow.jobTitle
                                                 icon: "message-square"
                                                 onClicked: {
                                                     const cid = App.messaging.openConversation(appRow.employerId, appRow.jobId);
@@ -393,6 +395,7 @@ Item {
                                             TextButton {
                                                 visible: appRow.reviewable
                                                 text: "Leave review"
+                                                accessibleName: "Review " + appRow.employerName + " for " + appRow.jobTitle
                                                 icon: "star"
                                                 onClicked: reviewDialog.openFor(appRow.employerId, appRow.jobId, appRow.employerName)
                                             }
@@ -413,6 +416,7 @@ Item {
                                             TextButton {
                                                 visible: appRow.status === "pending"
                                                 text: "Withdraw"
+                                                accessibleName: "Withdraw application for " + appRow.jobTitle
                                                 muted: true
                                                 onClicked: withdrawDialog.openFor(appRow.appId, appRow.jobTitle)
                                             }

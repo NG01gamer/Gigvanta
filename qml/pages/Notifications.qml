@@ -99,6 +99,7 @@ Item {
                 font.weight: Font.Bold
                 font.letterSpacing: Theme.tracking(Theme.fontXXL)
                 Accessible.role: Accessible.Heading
+                Accessible.name: text
             }
             Text {
                 textFormat: Text.PlainText
@@ -173,7 +174,10 @@ Item {
                 leftPadding: Theme.spacingXL
                 rightPadding: Theme.spacingXL + Theme.spacingSM
                 rowSpacing: Theme.spacingLG
+                // The title alone repeats ("New message from Eva"); the
+                // preview and time tell the rows apart.
                 accessibleName: (row.read ? "" : "Unread: ") + row.title
+                                + (row.body ? ": " + row.body : "") + (row.createdAtDisplay ? ", " + row.createdAtDisplay : "")
                 onClicked: root.open(row.notificationId, row.kind, row.linkId)
 
                 // Unread: an indicator dot in the left margin.

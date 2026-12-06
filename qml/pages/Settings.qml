@@ -123,6 +123,7 @@ Item {
                     font.weight: Font.Bold
                     font.letterSpacing: Theme.tracking(Theme.fontXL)
                     Accessible.role: Accessible.Heading
+                    Accessible.name: text
                 }
                 Text {
                     textFormat: Text.PlainText
@@ -308,6 +309,7 @@ Item {
                     MwTextField {
                         id: ageField
                         width: 88
+                        accessibleName: "Minimum age to join as a worker"
                         fill: Theme.surface
                         text: App.settings.minAgeAllowed + ""
                         validator: IntValidator { bottom: 15; top: 21 }
@@ -437,7 +439,14 @@ Item {
                             TextButton {
                                 objectName: "unblockButton"
                                 text: "Unblock"
-                                onClicked: App.safety.unblock(modelData.id)
+                                accessibleName: "Unblock " + modelData.name
+                                onClicked: {
+                                    // The row goes away with the block; say it worked.
+                                    const name = modelData.name;
+                                    const shown = typeof toast !== "undefined" ? toast : null;
+                                    if (App.safety.unblock(modelData.id) && shown)
+                                        shown.show("Unblocked " + name + ". You'll see their jobs and messages again.", "success");
+                                }
                             }
                         }
                         Divider { Layout.fillWidth: true }
@@ -495,6 +504,7 @@ Item {
                         Layout.topMargin: Theme.spacingMD
                         visible: App.online.websiteUrl.length > 0
                         text: "Visit the website"
+                        link: true
                         onClicked: Qt.openUrlExternally(App.online.websiteUrl)
                     }
                 }

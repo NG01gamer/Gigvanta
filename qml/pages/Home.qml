@@ -260,6 +260,7 @@ Item {
                     lineHeight: Theme.lineHeightHeading
                     elide: Text.ElideRight
                     Accessible.role: Accessible.Heading
+                    Accessible.name: text
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -286,6 +287,7 @@ Item {
                     TextButton {
                         Layout.alignment: Qt.AlignVCenter
                         text: root.isWorker ? "My applications" : "My jobs"
+                        link: true
                         trailingIcon: "arrow-right"
                         onClicked: root.navigate(root.isWorker ? "applications" : "myJobs")
                     }
@@ -495,6 +497,7 @@ Item {
                                 jobId: appRow.appJobId
                                 workerId: appRow.appWorkerId
                                 workerName: appRow.appWorkerName
+                                jobTitle: appRow.jobTitle
                                 status: appRow.appStatus
                                 onNavigate: function(page) { root.navigate(page); }
                                 onReviewRequested: function(workerId, jobId, name) { reviewDialog.openFor(workerId, jobId, name); }
@@ -507,6 +510,7 @@ Item {
                         visible: root.isEmployer && App.receivedApps.count > 5
                         Layout.topMargin: Theme.spacingSM
                         text: "All " + App.receivedApps.count + " applications in My jobs"
+                        link: true
                         trailingIcon: "arrow-right"
                         onClicked: root.navigate("myJobs")
                     }
@@ -538,7 +542,8 @@ Item {
                             target: "jobDetail:" + modelData.jobId
                             showChevron: true
                             rightPadding: Theme.spacingXL
-                            accessibleName: modelData.jobTitle + (modelData.isDemo ? ", demo listing" : "")
+                            accessibleName: modelData.jobTitle + ", with " + modelData.otherName
+                                            + (modelData.isDemo ? ", demo listing" : "")
 
                             Avatar {
                                 Layout.alignment: Qt.AlignTop
