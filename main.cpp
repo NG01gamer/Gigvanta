@@ -2386,10 +2386,10 @@ int main(int argc, char* argv[])
 
     // Windows starting at the same moment take turns from here until the
     // database is open, so one never opens gigvanta.db while another is
-    // copying MicroWork's data in or setting databases aside. Waits a while
-    // at most: a start that hangs mustn't keep the next one out for good.
+    // copying MicroWork's data in or setting databases aside. A window waits
+    // for as long as such a copy may be running (see takeStartLock).
     QLockFile startLock(QDir(dataDir).filePath(QStringLiteral("gigvanta-start.lock")));
-    startLock.tryLock(30000);
+    mw::legacy::takeStartLock(startLock, smokeTest ? QString() : mw::legacy::legacyDataDir(), dataDir);
 
     // Held while running so the launcher won't try to install an update over
     // files that are in use. Several windows may run; only the first holds it.

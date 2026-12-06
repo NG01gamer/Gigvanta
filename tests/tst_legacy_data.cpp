@@ -17,6 +17,9 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <chrono>
+#include <thread>
+
 #include "core/LegacyData.h"
 
 using namespace mw::legacy;
@@ -412,6 +415,67 @@ private slots:
         QCOMPARE(migrateDataDir(oldDir, newDir3, nullptr, own), Outcome::Migrated);
         QCOMPARE(othersGotIn3, 0);
         QVERIFY(!QFileInfo::exists(newDir3 + "/gigvanta.lock"));   // let go once done
+    }
+
+    // Windows starting together take turns with gigvanta-start.lock until
+    // their database is open. A window waited 30 s at most (and counted a
+    // lock older than 30 s as stale), so with a few GB of MicroWork data it
+    // opened gigvanta.db while the first window was still copying; the copy
+    // then set that file aside under it. It waits while a copy may run.
+    void waitsForTheStartLockWhileACopyMayRun()
+    {
+        QTemporaryDir tmp;
+        const QString oldDir = tmp.filePath("old");
+        const QString newDir = tmp.filePath("new");
+        makeLegacyDir(oldDir);
+        writeFile(newDir + "/" + kPendingFile, "waiting");
+        writeFile(newDir + "/gigvanta.db", "made meanwhile");
+        QVERIFY(copyStillToDo(oldDir, newDir));
+        const QString lockPath = newDir + "/gigvanta-start.lock";
+
+        // The first window holds the start lock, and has for a while.
+        QLockFile first(lockPath);
+        first.setStaleLockTime(0);
+        QVERIFY(first.tryLock(0));
+        {
+            QFile f(lockPath);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QVERIFY(f.setFileTime(QDateTime::currentDateTime().addSecs(-3600), QFileDevice::FileModificationTime));
+        }
+        std::thread copying([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(700));
+            first.unlock();   // its database is open
+        });
+        QLockFile second(lockPath);
+        QElapsedTimer waited;
+        waited.start();
+        const bool took = takeStartLock(second, oldDir, newDir, 100);
+        const qint64 ms = waited.elapsed();
+        copying.join();
+        QVERIFY(took);
+        QVERIFY2(ms >= 600, qPrintable(QStringLiteral("gave up after %1 ms").arg(ms)));
+        second.unlock();
+
+        // Once nothing is left to copy, a window that hangs holding the lock
+        // keeps the next one waiting only a while, and its lock isn't
+        // taken from it.
+        writeFile(oldDir + "/" + kMarkerFile, "copied");
+        QVERIFY(!copyStillToDo(oldDir, newDir));
+        QVERIFY(first.tryLock(0));
+        QLockFile third(lockPath);
+        waited.restart();
+        QVERIFY(!takeStartLock(third, oldDir, newDir, 100));
+        QVERIFY(waited.elapsed() < 5000);
+        QVERIFY(first.isLocked());
+        QVERIFY(QFileInfo::exists(lockPath));
+        first.unlock();
+
+        // Nothing to copy at all (no MicroWork data): the same.
+        QVERIFY(!copyStillToDo(tmp.filePath("none"), newDir));
+        QFile::remove(newDir + "/" + kPendingFile);
+        QFile::remove(oldDir + "/" + kMarkerFile);
+        QVERIFY(!copyStillToDo(oldDir, newDir));   // Gigvanta's own data, not marked to take the copy
+        QVERIFY(takeStartLock(third, oldDir, newDir, 100));
     }
 
     void copiesSettingsIntoAnEmptyStore()

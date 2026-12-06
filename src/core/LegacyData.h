@@ -79,6 +79,20 @@ struct Options {
 // True when dir holds a database file (*.db) directly inside it.
 bool hasData(const QString& dir);
 
+// Whether migrateDataDir would still copy oldDir to newDir (now or on a
+// later start): oldDir has data that hasn't been copied, and newDir has no
+// database yet or is marked to take the copy (kPendingFile).
+bool copyStillToDo(const QString& oldDir, const QString& newDir);
+
+// Takes the start lock (the data folder's gigvanta-start.lock) that windows
+// starting together hold in turn until their database is open. Waits as
+// long as the window holding it is alive and MicroWork's data may still be
+// copied (copyStillToDo): that window may be copying, which can take
+// minutes, and then sets aside the databases a window opened meanwhile.
+// Otherwise waits waitMs at most, so a start that hangs elsewhere doesn't
+// keep the next one out for good; returns whether the lock was taken.
+bool takeStartLock(QLockFile& startLock, const QString& oldDir, const QString& newDir, int waitMs = 30000);
+
 // Copies oldDir to newDir as described above. Skips the launcher's update
 // downloads ("updates"), lock files and the marker. `setAside` receives the
 // paths the databases made while the copy waited were renamed to.

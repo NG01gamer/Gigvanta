@@ -76,6 +76,28 @@ bool hasData(const QString& dir)
     return !QDir(dir).entryList({ QStringLiteral("*.db") }, QDir::Files | QDir::Hidden).isEmpty();
 }
 
+bool copyStillToDo(const QString& oldDir, const QString& newDir)
+{
+    const QString oldPath = QDir::cleanPath(oldDir);
+    const QString newPath = QDir::cleanPath(newDir);
+    if (oldPath.isEmpty() || newPath.isEmpty() || oldPath == newPath) return false;
+    if (!hasData(oldPath) || QFileInfo::exists(QDir(oldPath).filePath(QLatin1String(kMarkerFile)))) return false;
+    return !hasData(newPath) || QFileInfo::exists(QDir(newPath).filePath(QLatin1String(kPendingFile)));
+}
+
+bool takeStartLock(QLockFile& startLock, const QString& oldDir, const QString& newDir, int waitMs)
+{
+    // Only a window that is gone leaves a stale lock: by default a lock held
+    // longer than 30 s counted as stale, and a window waiting for a long
+    // copy opened gigvanta.db just before the copy set it aside.
+    startLock.setStaleLockTime(0);
+    while (!startLock.tryLock(waitMs)) {
+        if (startLock.error() != QLockFile::LockFailedError) return false;   // can't lock at all
+        if (!copyStillToDo(oldDir, newDir)) return false;
+    }
+    return true;
+}
+
 Outcome migrateDataDir(const QString& oldDir, const QString& newDir, QString* error, const Options& options,
                        QStringList* setAside)
 {
