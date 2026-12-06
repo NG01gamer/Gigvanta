@@ -34,6 +34,8 @@ SetCompressorDictSize 64
 !define LAUNCHER   "gigvanta-launcher.exe"
 !define PUBLISHER  "Gigvanta"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Gigvanta"
+; Where Windows keeps the shortcuts of icons pinned to the taskbar.
+!define TASKBAR_PINS "$QUICKLAUNCH\User Pinned\TaskBar"
 
 ; What MicroWork 1.0.0 installed.
 !define LEGACY_NAME     "MicroWork"
@@ -233,6 +235,12 @@ Function RemoveLegacyInstall
   ${EndIf}
   Delete "$SMPROGRAMS\${LEGACY_NAME}.lnk"
   Delete "$DESKTOP\${LEGACY_NAME}.lnk"
+  ; A MicroWork icon pinned to the taskbar would point at the program just
+  ; removed. Point it at Gigvanta instead, keeping the file name Windows
+  ; knows the pin by, so the icon in the taskbar keeps working.
+  ${If} ${FileExists} "${TASKBAR_PINS}\${LEGACY_NAME}.lnk"
+    CreateShortcut "${TASKBAR_PINS}\${LEGACY_NAME}.lnk" "$INSTDIR\${LAUNCHER}" "" "$INSTDIR\${APP_EXE}" 0 SW_SHOWNORMAL "" "${APP_NAME}"
+  ${EndIf}
   DeleteRegKey HKCU "${LEGACY_KEY}"
   ; Software\Classes\microwork is written again below, now for Gigvanta.
 FunctionEnd
@@ -439,6 +447,14 @@ Section "Uninstall"
   !insertmacro WaitForAppToClose
   Delete "$SMPROGRAMS\${APP_NAME}.lnk"
   Delete "$DESKTOP\${APP_NAME}.lnk"
+  ; Taskbar icons that would point at the removed program: Gigvanta's own,
+  ; and MicroWork's pointed at Gigvanta during the upgrade (unless MicroWork
+  ; has been installed again since).
+  Delete "${TASKBAR_PINS}\${APP_NAME}.lnk"
+  ReadRegStr $R1 HKCU "${LEGACY_KEY}" "InstallLocation"
+  ${If} $R1 == ""
+    Delete "${TASKBAR_PINS}\${LEGACY_NAME}.lnk"
+  ${EndIf}
   DeleteRegKey HKCU "${UNINST_KEY}"
   DeleteRegKey HKCU "Software\Classes\gigvanta"
   ; microwork:// is ours since Gigvanta replaced MicroWork; remove it unless a
