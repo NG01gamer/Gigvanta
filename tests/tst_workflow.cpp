@@ -1964,6 +1964,54 @@ private slots:
         QCOMPARE(fmt::relativeTime(QDateTime::currentSecsSinceEpoch() - 2 * 3600), QStringLiteral("2 h ago"));
     }
 
+    // A comment notification for a post older than the newest 200 (the
+    // feed's first load) opened Community saying the post was gone, though
+    // it was there. Whether a post is gone is asked of the database, and the
+    // feed adds the older post asked for.
+    void olderPostsAreNotGone()
+    {
+        loginAs("worker1");
+        const int old = app->posts()->createPost(QStringLiteral("An older post of mine"));
+        QVERIFY(old > 0);
+        const qint64 then = Database::now() - 30 * 86400;
+        Database::exec(QStringLiteral("UPDATE posts SET created_at=%1 WHERE id=%2").arg(then).arg(old));
+        const int other = userId("employer1@demo.cz");
+        Database::db().transaction();
+        for (int i = 0; i < 205; ++i)
+            Database::exec(QStringLiteral("INSERT INTO posts(author_id, body, created_at) VALUES(%1, 'Newer %2', %3)")
+                               .arg(other).arg(i).arg(then + 1 + i));
+        Database::db().commit();
+        const int newer = scalar(QStringLiteral("SELECT MAX(id) FROM posts WHERE body LIKE 'Newer %'"));
+
+        FeedListModel* feed = app->feed();
+        feed->setIncludePostId(0);
+        feed->refresh();
+        auto inFeed = [&](int id) {
+            for (int i = 0; i < feed->rowCount(); ++i)
+                if (feed->get(i).value(QStringLiteral("id")).toInt() == id) return i;
+            return -1;
+        };
+        QCOMPARE(inFeed(old), -1);                 // not in the first load
+        QVERIFY(app->posts()->postVisible(old));   // but not gone
+        feed->setIncludePostId(old);
+        QCOMPARE(inFeed(old), feed->rowCount() - 1);   // added, after the newer ones
+        QCOMPARE(feed->rowCount(), 201);
+
+        // Gone: deleted, from someone blocked, or a post that never was.
+        QVERIFY(app->safety()->block(other));
+        QVERIFY(!app->posts()->postVisible(newer));
+        QVERIFY(app->safety()->unblock(other));
+        QVERIFY(app->posts()->postVisible(newer));
+        QVERIFY(!app->posts()->postVisible(999999));
+        QVERIFY(app->posts()->deletePost(old));
+        QVERIFY(!app->posts()->postVisible(old));
+        QCOMPARE(inFeed(old), -1);
+
+        feed->setIncludePostId(0);
+        Database::exec(QStringLiteral("DELETE FROM posts WHERE body LIKE 'Newer %'"));
+        feed->refresh();
+    }
+
     // Applying to a job that was deleted (or, online, closed and so removed
     // by the sync) said "Job not found." and logged a warning.
     void applyingToAJobThatIsGoneSaysSo()

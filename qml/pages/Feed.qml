@@ -49,15 +49,21 @@ Item {
     }
     // The post asked for is gone (deleted, hidden after reports, or from
     // someone blocked): the page says so instead of silently opening at the
-    // top, as a job that is no longer listed does.
-    readonly property bool focusPostMissing: {
-        if (root.focusPostId <= 0) return false;
-        for (let i = 0; i < App.feed.count; ++i)
-            if (App.feed.get(i).id === root.focusPostId) return false;
-        return true;
+    // top, as a job that is no longer listed does. Asked of the database, not
+    // of the posts loaded: an older post that is still there isn't gone. The
+    // count only makes it ask again when the feed changes.
+    readonly property bool focusPostMissing: root.focusPostId > 0 && App.feed.count >= 0
+                                             && !App.posts.postVisible(root.focusPostId)
+    // The feed loads the newest posts; the one asked for is added when it is
+    // older than those (and dropped again when Community opens without one;
+    // not on leaving, as the next Community page is built before this one
+    // goes).
+    function _openPost() {
+        App.feed.includePostId = root.focusPostId;
+        if (root.focusPostId > 0) root._showPost(root.focusPostId);
     }
-    Component.onCompleted: if (root.focusPostId > 0) root._showPost(root.focusPostId)
-    onFocusPostIdChanged: if (root.focusPostId > 0) root._showPost(root.focusPostId)
+    Component.onCompleted: root._openPost()
+    onFocusPostIdChanged: root._openPost()
 
     function openProfile(userId) {
         root.navigate(userId === App.session.currentUserId ? "profile" : "user:" + userId);
