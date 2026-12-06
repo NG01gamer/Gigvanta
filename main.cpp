@@ -2187,6 +2187,35 @@ void runSmokeTest(QObject* root)
             if (QObject* f = smokeFind(root, name)) f->setProperty("errorText", QString());
     });
 
+    // Combo boxes named by their label lost their value: a screen reader
+    // heard "Location" and never which one, even after changing it.
+    auto comboName = [](QObject* root) -> QString {
+        QObject* box = smokeFind(root, "locationBox");
+        auto* control = box ? box->property("control").value<QQuickItem*>() : nullptr;
+        QAccessibleInterface* a11y = control ? QAccessible::queryAccessibleInterface(control) : nullptr;
+        return a11y ? a11y->text(QAccessible::Name) + QLatin1Char('|') + a11y->text(QAccessible::Value) : QString();
+    };
+    auto comboBefore = std::make_shared<QString>();
+    steps->push_back([root, comboName, comboBefore] {
+        QObject* box = smokeFind(root, "locationBox");
+        auto* control = box ? box->property("control").value<QQuickItem*>() : nullptr;
+        if (!control) { smokeFail("Post a job: no Location box"); return; }
+        *comboBefore = box->property("currentText").toString();
+        if (!comboName(root).contains(QLatin1String("Location")) || !comboName(root).contains(*comboBefore))
+            smokeFail(qPrintable(QStringLiteral("Post a job: the Location box reads \"%1\", not its label and value").arg(comboName(root))));
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        control->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Down, control);
+    });
+    steps->push_back([root, comboName, comboBefore] {
+        QObject* box = smokeFind(root, "locationBox");
+        const QString now = box ? box->property("currentText").toString() : QString();
+        if (now == *comboBefore) smokeFail("Post a job: Down didn't change the Location box, so the check proves nothing");
+        else if (!comboName(root).contains(now))
+            smokeFail(qPrintable(QStringLiteral("Post a job: after Down the Location box reads \"%1\", not \"%2\"").arg(comboName(root), now)));
+        mw::AppContext::instance()->input()->setKeyboard(false);
+    });
+
     // Regression: Edit job showed seeded demo text with its raw "(Demo) "
     // prefix (saved back as the employer's own words), and no sidebar item
     // was highlighted.

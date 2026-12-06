@@ -13,6 +13,8 @@ Item {
     property alias textRole: cb.textRole
 
     property color fill: Theme.background
+    // The combo box itself (what a screen reader reads and focus lands on).
+    readonly property Item control: cb
 
     signal activated(int index)
 
@@ -45,9 +47,12 @@ Item {
             font.family: Theme.fontFamily
 
             onActivated: (idx) => root.activated(idx)
-            // Named by its label ("Category"), as Qt names a combo box by its
-            // current value; the value is still read as the value.
-            Accessible.name: root.labelText.length > 0 ? root.labelText : cb.displayText
+            // Its label and its current value ("Location: Praha 1"). Qt names
+            // a combo box by its value only when nothing else names it, and
+            // exposes the value nowhere else, so a name of just the label
+            // hid the value, also when it changed from the keyboard. The
+            // name changing is what a screen reader hears then.
+            Accessible.name: root.labelText.length > 0 ? root.labelText + ": " + cb.displayText : cb.displayText
 
             contentItem: Text {
                 textFormat: Text.PlainText

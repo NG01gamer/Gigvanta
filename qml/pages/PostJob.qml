@@ -381,6 +381,7 @@ Item {
 
                     MwComboBox {
                         id: locationBox
+                        objectName: "locationBox"
                         Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
                         Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: "Location"
