@@ -218,11 +218,9 @@ Item {
 
             MetaLine {
                 objectName: "jobCardMeta"
-                width: textColumn.width
                 // A long schedule ("A few hours (Every Saturday morning…)")
-                // is cut with "…" inside the card instead of running past
-                // its edge; room is left for the part's icon and separator.
-                maximumPartWidth: Math.max(60, textColumn.width - 40)
+                // is cut with "…" inside the card, not past its edge.
+                width: textColumn.width
                 parts: root._metaParts()
                 demo: root._isDemo() && titleRow.stampsBelow
                 closed: !root._open && titleRow.stampsBelow

@@ -388,6 +388,23 @@ void smokeCheckLayouts(QObject* root, const QString& where)
 {
     auto* window = qobject_cast<QQuickWindow*>(root);
     if (!window) return;
+    // Names an item well enough to find it: its QML file, its objectName,
+    // the start of its text (or of the first text in it) and where it sits.
+    auto describe = [](QQuickItem* it) {
+        QString name = it->objectName();
+        if (QQmlContext* ctx = qmlContext(it)) {
+            const QString file = ctx->baseUrl().fileName();
+            if (!file.isEmpty()) name += (name.isEmpty() ? QString() : QStringLiteral(" ")) + file;
+        }
+        if (name.isEmpty()) name = QString::fromLatin1(it->metaObject()->className());
+        QString text = it->inherits("QQuickText") ? it->property("text").toString() : QString();
+        for (QQuickItem* c : it->findChildren<QQuickItem*>()) {
+            if (!text.isEmpty()) break;
+            if (c->inherits("QQuickText")) text = c->property("text").toString();
+        }
+        if (!text.isEmpty()) name += QStringLiteral(" \"%1\"").arg(text.left(30));
+        return QStringLiteral("%1 [x %2, w %3]").arg(name).arg(it->x()).arg(it->width());
+    };
     std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
         if (!item->isVisible()) return;
         // Regression: a long word (a pasted link) in a bio or a job
@@ -419,17 +436,6 @@ void smokeCheckLayouts(QObject* root, const QString& where)
             for (QQuickItem* child : item->childItems())
                 if (child->isVisible() && child->width() > 0 && child->height() > 0) cells << child;
             std::sort(cells.begin(), cells.end(), [](QQuickItem* a, QQuickItem* b) { return a->x() < b->x(); });
-            // Names an item well enough to find it: its QML file and line, its
-            // objectName and where it sits.
-            auto describe = [](QQuickItem* it) {
-                QString name = it->objectName();
-                if (QQmlContext* ctx = qmlContext(it)) {
-                    const QString file = ctx->baseUrl().fileName();
-                    if (!file.isEmpty()) name += (name.isEmpty() ? QString() : QStringLiteral(" ")) + file;
-                }
-                if (name.isEmpty()) name = QString::fromLatin1(it->metaObject()->className());
-                return QStringLiteral("%1 [x %2, w %3]").arg(name).arg(it->x()).arg(it->width());
-            };
             for (int i = 1; i < cells.size(); ++i) {
                 if (cells[i]->x() < cells[i - 1]->x() + cells[i - 1]->width() - 1.5) {
                     smokeFail(qPrintable(QStringLiteral("%1: %2 overlaps %3 in a row (row in %4, width %5)")
@@ -438,6 +444,34 @@ void smokeCheckLayouts(QObject* root, const QString& where)
                     return;
                 }
             }
+        }
+        // Regression: a long name, job title or address (each within its
+        // limit) wasn't cut short or wrapped, so it ran out of its row or
+        // column: under a status badge or the pay figure, across the next
+        // column or off the window. A layout or a line of parts (Flow) must
+        // hold its items across as well as down. (A list that bleeds out the
+        // same on both sides, for its hover tint, is meant to.)
+        if ((item->inherits("QQuickLayout") || item->inherits("QQuickFlow")) && item->width() > 0) {
+            for (QQuickItem* child : item->childItems()) {
+                if (!child->isVisible() || child->width() <= 0 || child->height() <= 0) continue;
+                const qreal bleed = qMax<qreal>(0, -child->x());
+                if (child->x() + child->width() > item->width() + bleed + 1.5) {
+                    smokeFail(qPrintable(QStringLiteral("%1: %2 runs out of its %3 (width %4)")
+                                             .arg(where, describe(child), describe(item)).arg(item->width())));
+                    return;
+                }
+            }
+        }
+        // The same for a row of texts placed in a plain item (a review's
+        // name and stars, with the date on the right).
+        if (item->inherits("QQuickRow") && item->parentItem()
+            && QString::fromLatin1(item->parentItem()->metaObject()->className()) == QLatin1String("QQuickItem")
+            && item->parentItem()->width() > 0
+            && item->x() + item->width() > item->parentItem()->width() + 1.5) {
+            smokeFail(qPrintable(QStringLiteral("%1: %2 runs out of its %3 (width %4)")
+                                     .arg(where, describe(item), describe(item->parentItem()))
+                                     .arg(item->parentItem()->width())));
+            return;
         }
         if (item->inherits("QQuickLayout")) {
             for (QQuickItem* child : item->childItems()) {
@@ -2237,6 +2271,108 @@ void runSmokeTest(QObject* root)
             smokeCheckAccessibility(root, page);
         });
     }
+
+    // Regression: long names, job titles, addresses and schedules (each
+    // within what the forms accept) weren't cut short or wrapped where they
+    // are shown on one line: on Home a name ran under the status badge and an
+    // address under the pay figure, on Job details the address ran off the
+    // window (and across the right column when wide), and on Profile a long
+    // job title pushed the pay figure out of view. Every page that shows
+    // them is checked at the smallest window and a wide one, as both roles.
+    struct LongTextSaved { QList<QStringList> users; QList<QStringList> jobs; QSize size; };
+    auto longText = std::make_shared<LongTextSaved>();
+    steps->push_back([root, longText] {
+        const QString word = QStringLiteral("Nejneobhospodařovávatelnějšími");
+        // A spaceless name or title can only be cut short; one with spaces
+        // tests the same as well.
+        const QString spaced = QStringLiteral("Základní umělecká škola Nejsvětější Trojice "
+                                              "při Kongregaci sester Vršovice Základní umělecká");
+        const QString spaceless = QString(word).repeated(5);
+        const QString address = (QStringLiteral("Praha 10 – Vršovice, Kodaňská 1441/46, vchod ze dvora, "
+                                                "třetí patro vlevo, zvonek ") + word + QLatin1Char(' ')).repeated(3);
+        const struct { const char* email; QString name; } users[] = {
+            { "employer1@demo.cz", spaced.left(80) },
+            { "worker1@demo.cz", spaceless.left(80) },
+            { "worker2@demo.cz", spaceless.left(80) },
+        };
+        for (const auto& u : users) {
+            QSqlQuery q = mw::Database::prepared(QStringLiteral("SELECT id, full_name FROM users WHERE email = :e"));
+            q.bindValue(QStringLiteral(":e"), QString::fromLatin1(u.email));
+            if (!q.exec() || !q.next()) { smokeFail("Long text: a demo account is missing"); continue; }
+            longText->users << QStringList{ q.value(0).toString(), q.value(1).toString() };
+            QSqlQuery set = mw::Database::prepared(QStringLiteral("UPDATE users SET full_name = :n WHERE id = :id"));
+            set.bindValue(QStringLiteral(":n"), u.name);
+            set.bindValue(QStringLiteral(":id"), q.value(0));
+            set.exec();
+        }
+        // Job 1 (employer1's, accepted for worker1) and the newest open jobs,
+        // so "Recently published" shows the long address as well.
+        QSqlQuery jobs(QStringLiteral(
+            "SELECT id, title, location, duration FROM jobs WHERE id = 1 OR id IN "
+            "(SELECT id FROM jobs WHERE status = 'open' ORDER BY created_at DESC LIMIT 3)"),
+            mw::Database::db());
+        while (jobs.next())
+            longText->jobs << QStringList{ jobs.value(0).toString(), jobs.value(1).toString(),
+                                           jobs.value(2).toString(), jobs.value(3).toString() };
+        if (longText->jobs.size() < 2) smokeFail("Long text: not enough jobs to lengthen");
+        for (const QStringList& j : std::as_const(longText->jobs)) {
+            QSqlQuery set = mw::Database::prepared(QStringLiteral(
+                "UPDATE jobs SET title = :t, location = :l, duration = :d WHERE id = :id"));
+            set.bindValue(QStringLiteral(":t"), spaceless.left(120));
+            set.bindValue(QStringLiteral(":l"), address.left(200));
+            set.bindValue(QStringLiteral(":d"), (QStringLiteral("tři hodiny týdně ") + spaceless).left(100));
+            set.bindValue(QStringLiteral(":id"), j.at(0));
+            set.exec();
+        }
+        mw::AppContext::instance()->refreshAll();
+        longText->size = qobject_cast<QQuickWindow*>(root)->size();
+    });
+    auto checkLongText = [steps, root](const QString& who, const QStringList& pages) {
+        for (const QSize size : { QSize(1024, 640), QSize(2000, 1000) }) {
+            steps->push_back([root, size] { qobject_cast<QQuickWindow*>(root)->resize(size); });
+            for (const QString& page : pages) {
+                steps->push_back([root, page] {
+                    // "user:<email>" opens that account's public profile.
+                    QString target = page;
+                    if (page.contains(QLatin1Char('@')))
+                        target = QStringLiteral("user:%1").arg(smokeScalar(
+                            QStringLiteral("SELECT id FROM users WHERE email = '%1'").arg(page.mid(5))));
+                    QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, target));
+                });
+                steps->push_back([root, page, who, size] {
+                    smokeCheckLayouts(root, QStringLiteral("long text, %1's %2 at %3x%4")
+                                                .arg(who, page).arg(size.width()).arg(size.height()));
+                });
+            }
+        }
+    };
+    checkLongText(QStringLiteral("employer"),
+                  { "home", "profile", "myJobs", "jobDetail:1", "user:worker1@demo.cz" });
+    steps->push_back([auth] { auth->logout(); });
+    steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("worker1")); });
+    checkLongText(QStringLiteral("worker"),
+                  { "home", "jobDetail:1", "applications", "user:employer1@demo.cz" });
+    steps->push_back([root, auth, longText] {
+        for (const QStringList& u : std::as_const(longText->users)) {
+            QSqlQuery set = mw::Database::prepared(QStringLiteral("UPDATE users SET full_name = :n WHERE id = :id"));
+            set.bindValue(QStringLiteral(":n"), u.at(1));
+            set.bindValue(QStringLiteral(":id"), u.at(0));
+            set.exec();
+        }
+        for (const QStringList& j : std::as_const(longText->jobs)) {
+            QSqlQuery set = mw::Database::prepared(QStringLiteral(
+                "UPDATE jobs SET title = :t, location = :l, duration = :d WHERE id = :id"));
+            set.bindValue(QStringLiteral(":t"), j.at(1));
+            set.bindValue(QStringLiteral(":l"), j.at(2));
+            set.bindValue(QStringLiteral(":d"), j.at(3));
+            set.bindValue(QStringLiteral(":id"), j.at(0));
+            set.exec();
+        }
+        qobject_cast<QQuickWindow*>(root)->resize(longText->size);
+        auth->logout();
+    });
+    steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("employer1")); });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
 
     // Regression: Publish on an empty form marked the fields in red, but a
     // screen reader heard only an empty field: the error is now the focused

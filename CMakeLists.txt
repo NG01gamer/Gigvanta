@@ -247,11 +247,12 @@ if(MW_BUILD_TESTS)
     # End-to-end UI check: signs in as worker + employer, visits every page,
     # fails on any Qt/QML warning. Uses an isolated data directory, shared by
     # both smoke tests, so they hold one lock and never run at the same time.
+    # Its steps run 0.4 s apart, so it takes a fixed 2.5 minutes or so.
     add_test(NAME smoke_ui COMMAND gigvanta --smoke-test)
     set_tests_properties(smoke_ui PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
         RESOURCE_LOCK smoke_data_dir
-        TIMEOUT 180)
+        TIMEOUT 300)
 
     # The same, run from an empty folder (on macOS the bundle already is one).
     # Catches QML that only loads because build/ happens to sit next to the exe.
@@ -265,6 +266,6 @@ if(MW_BUILD_TESTS)
         set_tests_properties(smoke_ui_relocated PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_SCALE_FACTOR=2"
             RESOURCE_LOCK smoke_data_dir
-            TIMEOUT 180)
+            TIMEOUT 300)
     endif()
 endif()
