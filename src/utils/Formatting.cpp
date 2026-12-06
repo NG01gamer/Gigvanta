@@ -55,13 +55,18 @@ QString payment(const QString& type, double amount)
 
 QString relativeTime(qint64 unixSecs)
 {
-    const auto now = QDateTime::currentSecsSinceEpoch();
-    const qint64 delta = now - unixSecs;
+    const qint64 nowSecs = QDateTime::currentSecsSinceEpoch();
+    const qint64 delta = nowSecs - unixSecs;
     if (delta < 60)             return QStringLiteral("just now");
     if (delta < 3600)           return QStringLiteral("%1 min ago").arg(delta / 60);
     if (delta < 24 * 3600)      return QStringLiteral("%1 h ago").arg(delta / 3600);
-    if (delta < 2 * 24 * 3600)  return QStringLiteral("yesterday");
-    if (delta < 14 * 24 * 3600) return QStringLiteral("%1 d ago").arg(delta / (24 * 3600));
+    // Older than a day: by the calendar. Counting 24-48 h as "yesterday"
+    // called Friday's notification "yesterday" on Sunday morning.
+    const QDate then = QDateTime::fromSecsSinceEpoch(unixSecs).toLocalTime().date();
+    const QDate today = QDateTime::fromSecsSinceEpoch(nowSecs).toLocalTime().date();
+    const qint64 days = then.daysTo(today);
+    if (days <= 1)              return QStringLiteral("yesterday");
+    if (days < 14)              return QStringLiteral("%1 d ago").arg(days);
     return absoluteTime(unixSecs);
 }
 

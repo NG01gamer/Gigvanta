@@ -1743,6 +1743,22 @@ private slots:
         app->notifications()->markAllRead();
     }
 
+    // "yesterday" meant 24 to 48 hours ago, so on Sunday morning Friday's
+    // notification said "yesterday". It is the previous calendar day only.
+    void yesterdayIsThePreviousCalendarDay()
+    {
+        const QDate today = QDate::currentDate();
+        // Late on the day before yesterday: under 48 hours ago, but two days.
+        const qint64 dayBefore = QDateTime(today.addDays(-2), QTime(23, 59, 59)).toSecsSinceEpoch();
+        QCOMPARE(fmt::relativeTime(dayBefore), QStringLiteral("2 d ago"));
+        // Early yesterday, over a day ago.
+        const qint64 yesterday = QDateTime(today.addDays(-1), QTime(0, 0, 30)).toSecsSinceEpoch();
+        QCOMPARE(fmt::relativeTime(yesterday), QStringLiteral("yesterday"));
+        const qint64 week = QDateTime(today.addDays(-7), QTime(23, 59, 59)).toSecsSinceEpoch();
+        QCOMPARE(fmt::relativeTime(week), QStringLiteral("7 d ago"));
+        QCOMPARE(fmt::relativeTime(QDateTime::currentSecsSinceEpoch() - 2 * 3600), QStringLiteral("2 h ago"));
+    }
+
     // Applying to a job that was deleted (or, online, closed and so removed
     // by the sync) said "Job not found." and logged a warning.
     void applyingToAJobThatIsGoneSaysSo()

@@ -15,7 +15,9 @@ QString moneyShort(double amountCzk);
 // "hourly" / "fixed" + amount → user-visible "350 Kč/h" or "1 500 Kč".
 QString payment(const QString& type, double amount);
 
-// e.g. "2 h ago", "yesterday", "3 d ago", "5 Nov 2026".
+// e.g. "2 h ago", "yesterday", "3 d ago", "5 Nov 2026". Under a day old it
+// counts minutes or hours; after that it counts calendar days in local time,
+// so "yesterday" is only ever the day before today.
 QString relativeTime(qint64 unixSecs);
 
 // e.g. "25 Nov 2026, 09:14".
