@@ -34,6 +34,8 @@ SetCompressorDictSize 64
 !define LAUNCHER   "gigvanta-launcher.exe"
 !define PUBLISHER  "Gigvanta"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Gigvanta"
+; Where Windows keeps the shortcuts of icons pinned to the taskbar.
+!define TASKBAR_PINS "$QUICKLAUNCH\User Pinned\TaskBar"
 
 ; What MicroWork 1.0.0 installed.
 !define LEGACY_NAME     "MicroWork"
@@ -78,6 +80,12 @@ Var LegacyDir    ; MicroWork's install folder, when MicroWork is installed
 !define MUI_HEADERIMAGE_UNBITMAP "header.bmp"
 !define MUI_ABORTWARNING
 !define MUI_COMPONENTSPAGE_NODESC
+; Remember the language chosen at install, so the uninstaller uses it instead
+; of asking again. The installer still asks (with it preselected).
+!define MUI_LANGDLL_REGISTRY_ROOT HKCU
+!define MUI_LANGDLL_REGISTRY_KEY "${UNINST_KEY}"
+!define MUI_LANGDLL_REGISTRY_VALUENAME "Language"
+!define MUI_LANGDLL_ALWAYSSHOW
 
 ; ---- Pages ----------------------------------------------------------------
 !define MUI_WELCOMEPAGE_TEXT "$(WelcomeText)"
@@ -89,7 +97,7 @@ Var LegacyDir    ; MicroWork's install folder, when MicroWork is installed
 !define MUI_LICENSEPAGE_TEXT_TOP "$(InfoTop)"
 !define MUI_LICENSEPAGE_BUTTON "$(^NextBtn)"
 !define MUI_LICENSEPAGE_TEXT_BOTTOM " "
-!insertmacro MUI_PAGE_LICENSE "install-info.txt"
+!insertmacro MUI_PAGE_LICENSE $(InfoFile)
 
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
@@ -108,6 +116,9 @@ Var LegacyDir    ; MicroWork's install folder, when MicroWork is installed
 !insertmacro MUI_RESERVEFILE_LANGDLL
 
 ; ---- Strings --------------------------------------------------------------
+; The "Before you start" text (demo accounts, what is public, where data is kept).
+LicenseLangString InfoFile ${LANG_ENGLISH} "install-info.txt"
+LicenseLangString InfoFile ${LANG_CZECH}   "install-info.cs.txt"
 LangString WelcomeText ${LANG_ENGLISH} "This will install Gigvanta ${VERSION} on your computer.$\r$\n$\r$\nGigvanta connects young people in Prague with tutoring, pet sitting, event work and freelance gigs. Start small. Go further.$\r$\n$\r$\nGigvanta was called MicroWork. If MicroWork is installed, Gigvanta replaces it and keeps your accounts, jobs, messages and settings.$\r$\n$\r$\nClick Next to continue."
 LangString WelcomeText ${LANG_CZECH}   "Tento průvodce nainstaluje Gigvanta ${VERSION}.$\r$\n$\r$\nGigvanta propojuje mladé lidi v Praze s doučováním, hlídáním zvířat, brigádami na akcích a prací na volné noze. Začněte v malém. Dojděte dál.$\r$\n$\r$\nGigvanta se dříve jmenovala MicroWork. Pokud máte MicroWork nainstalovaný, Gigvanta ho nahradí a zachová vaše účty, nabídky, zprávy a nastavení.$\r$\n$\r$\nPokračujte kliknutím na Další."
 LangString InfoTitle    ${LANG_ENGLISH} "Before you start"
@@ -224,6 +235,12 @@ Function RemoveLegacyInstall
   ${EndIf}
   Delete "$SMPROGRAMS\${LEGACY_NAME}.lnk"
   Delete "$DESKTOP\${LEGACY_NAME}.lnk"
+  ; A MicroWork icon pinned to the taskbar would point at the program just
+  ; removed. Point it at Gigvanta instead, keeping the file name Windows
+  ; knows the pin by, so the icon in the taskbar keeps working.
+  ${If} ${FileExists} "${TASKBAR_PINS}\${LEGACY_NAME}.lnk"
+    CreateShortcut "${TASKBAR_PINS}\${LEGACY_NAME}.lnk" "$INSTDIR\${LAUNCHER}" "" "$INSTDIR\${APP_EXE}" 0 SW_SHOWNORMAL "" "${APP_NAME}"
+  ${EndIf}
   DeleteRegKey HKCU "${LEGACY_KEY}"
   ; Software\Classes\microwork is written again below, now for Gigvanta.
 FunctionEnd
@@ -303,7 +320,12 @@ Section "$(SecApp)" SecMain
 
   ; Shortcuts open the launcher, which installs updates before starting Gigvanta.
   CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\${LAUNCHER}" "" "$INSTDIR\${APP_EXE}" 0
+  ; No desktop shortcut unless its section (next) is selected: unchecking it
+  ; on a reinstall removes the one made before.
+  Delete "$DESKTOP\${APP_NAME}.lnk"
   WriteRegDWORD HKCU "${UNINST_KEY}" "DesktopShortcut" 0
+  ; Also written here because silent installs skip the page that saves it.
+  WriteRegStr HKCU "${UNINST_KEY}" "Language" "$LANGUAGE"
 
   ; gigvanta:// links ("Open in Gigvanta" on the website), and microwork://
   ; links shared before the rename, open the launcher.
@@ -363,17 +385,24 @@ Function .onInit
   ${GetOptions} $R0 "/UPDATE" $R1
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
-    ; Keep the desktop-shortcut choice made at the first install (MicroWork's,
-    ; when this update replaces MicroWork).
+  ${EndIf}
+
+  ; Keep the desktop-shortcut choice made at the last install (MicroWork's,
+  ; when this replaces MicroWork), in updates and when run again by hand.
+  ClearErrors
+  ReadRegDWORD $R2 HKCU "${UNINST_KEY}" "DesktopShortcut"
+  ${If} ${Errors}
     ClearErrors
-    ReadRegDWORD $R2 HKCU "${UNINST_KEY}" "DesktopShortcut"
-    ${If} ${Errors}
-      ClearErrors
-      ReadRegDWORD $R2 HKCU "${LEGACY_KEY}" "DesktopShortcut"
-    ${EndIf}
-    ${If} $R2 == 0
+    ReadRegDWORD $R2 HKCU "${LEGACY_KEY}" "DesktopShortcut"
+  ${EndIf}
+  ${If} ${Errors}
+    ; No choice stored: a first install offers the shortcut; a silent update
+    ; never adds one the person didn't ask for.
+    ${If} $UpdateMode == 1
       !insertmacro UnselectSection ${SecDesktop}
     ${EndIf}
+  ${ElseIf} $R2 == 0
+    !insertmacro UnselectSection ${SecDesktop}
   ${EndIf}
   ${IfNot} ${RunningX64}
     MessageBox MB_OK|MB_ICONSTOP "$(Needs64Bit)" /SD IDOK
@@ -418,6 +447,14 @@ Section "Uninstall"
   !insertmacro WaitForAppToClose
   Delete "$SMPROGRAMS\${APP_NAME}.lnk"
   Delete "$DESKTOP\${APP_NAME}.lnk"
+  ; Taskbar icons that would point at the removed program: Gigvanta's own,
+  ; and MicroWork's pointed at Gigvanta during the upgrade (unless MicroWork
+  ; has been installed again since).
+  Delete "${TASKBAR_PINS}\${APP_NAME}.lnk"
+  ReadRegStr $R1 HKCU "${LEGACY_KEY}" "InstallLocation"
+  ${If} $R1 == ""
+    Delete "${TASKBAR_PINS}\${LEGACY_NAME}.lnk"
+  ${EndIf}
   DeleteRegKey HKCU "${UNINST_KEY}"
   DeleteRegKey HKCU "Software\Classes\gigvanta"
   ; microwork:// is ours since Gigvanta replaced MicroWork; remove it unless a

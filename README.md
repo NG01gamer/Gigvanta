@@ -316,7 +316,9 @@ accounts (offline demo only) unless you add them to its `cmake` call.
 
 `deploy_windows.py` finds the QML modules with `qmlimportscanner` and the DLLs
 from each PE file's import table; look there when a deployed build is missing
-a DLL.
+a DLL. Plugins that Qt loads at run time are in no import table, so its
+`MODULE_PLUGINS` lists them per Qt module (for example `tls/` for Qt Network:
+without it nothing over https works).
 
 ## Upgrading from MicroWork 1.0.0 (technical)
 
@@ -326,7 +328,8 @@ a DLL.
 * **Windows.** It runs `Gigvanta-Setup.exe /S /UPDATE`. The installer finds
   MicroWork via its Installed-apps entry, waits for it to close, installs beside
   it (normally `%LOCALAPPDATA%\Programs\Gigvanta`), then removes MicroWork's program with its
-  own uninstaller (data kept), its shortcuts and Installed-apps entry, keeps the
+  own uninstaller (data kept), its shortcuts and Installed-apps entry, points a
+  pinned MicroWork taskbar icon at Gigvanta, keeps the
   desktop-shortcut choice, registers `microwork://` for Gigvanta and opens it.
 * **macOS.** It unzips `Gigvanta-macOS.zip`, checks the version and
   `Contents/MacOS/microwork-launcher`, and swaps it in as `MicroWork.app`. The

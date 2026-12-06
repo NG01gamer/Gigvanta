@@ -3,7 +3,9 @@
 
 Does what windeployqt does, without needing Windows:
   * QML modules: whatever qmlimportscanner says the app imports
-  * Qt plugins: platform, image formats, SQLite driver, SVG icon engine
+  * Qt plugins: platform, image formats, SQLite driver, SVG icon engine, and
+    the TLS backend Qt Network loads for https (Qt 6 has no TLS code in
+    Qt6Network.dll itself: without plugins/tls every https request fails)
   * DLLs: the full dependency closure, read from each PE file's import table
 
 Fails if any DLL that isn't part of Windows itself can't be found.
@@ -22,14 +24,23 @@ import shutil
 import subprocess
 import sys
 
-PLUGINS = [
-    "platforms/qwindows.dll",
-    "imageformats/qsvg.dll",
-    "imageformats/qico.dll",
-    "imageformats/qjpeg.dll",
-    "iconengines/qsvgicon.dll",
-    "sqldrivers/qsqlite.dll",
-]
+# Plugins a Qt module loads at run time. They are not in any import table, so
+# the dependency walk below can't find them: each is deployed when the module
+# that loads it is deployed.
+MODULE_PLUGINS = {
+    "qt6gui.dll": [
+        "platforms/qwindows.dll",
+        "imageformats/qsvg.dll",
+        "imageformats/qico.dll",
+        "imageformats/qjpeg.dll",
+        "iconengines/qsvgicon.dll",
+    ],
+    "qt6sql.dll": ["sqldrivers/qsqlite.dll"],
+    # Windows' own TLS (Schannel), plus the certificate-only backend that
+    # windeployqt also ships. Not the OpenSSL backend: no OpenSSL DLLs are
+    # shipped, so it could never load and would only print a warning.
+    "qt6network.dll": ["tls/qschannelbackend.dll", "tls/qcertonlybackend.dll"],
+}
 
 # DLLs that ship with every supported Windows version.
 SYSTEM_DLLS = {name.lower() for name in """
@@ -94,18 +105,13 @@ def main():
                 shutil.copy2(f, dest / f.name)
     print(f"QML modules: {len(module_dirs)}")
 
-    for plugin in PLUGINS:
-        src = args.qt / "plugins" / plugin
-        if not src.exists():
-            sys.exit(f"missing plugin {src}")
-        (out / plugin).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, out / plugin)
-
-    # Dependency closure over every PE file in the folder.
+    # Dependency closure over every PE file in the folder, plus the plugins of
+    # every Qt module in it (and, in turn, their dependencies).
     search = [*args.runtime, args.qt / "bin"]
     pending = [p for p in out.rglob("*") if p.suffix.lower() in (".exe", ".dll")]
     seen = {p.name.lower() for p in pending}
     unresolved = set()
+    deployed_plugins = set()
     while pending:
         for dll in pe_imports(args.objdump, pending.pop()):
             key = dll.lower()
@@ -118,12 +124,28 @@ def main():
                 continue
             shutil.copy2(src, out / dll)
             pending.append(out / dll)
+        if pending:
+            continue
+        for module, plugins in MODULE_PLUGINS.items():
+            if module not in seen:
+                continue
+            for plugin in plugins:
+                if plugin in deployed_plugins:
+                    continue
+                src = args.qt / "plugins" / plugin
+                if not src.exists():
+                    sys.exit(f"missing plugin {src}")
+                (out / plugin).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, out / plugin)
+                deployed_plugins.add(plugin)
+                pending.append(out / plugin)
 
     if unresolved:
         sys.exit("unresolved DLLs: " + ", ".join(sorted(unresolved)))
 
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     dlls = sorted(p.name for p in out.glob("*.dll"))
+    print(f"Plugins ({len(deployed_plugins)}): {', '.join(sorted(deployed_plugins))}")
     print(f"DLLs next to the exe ({len(dlls)}): {', '.join(dlls)}")
     print(f"Deployed {sum(1 for _ in out.rglob('*') if _.is_file())} files, {size / 1048576:.1f} MB -> {out}")
 
