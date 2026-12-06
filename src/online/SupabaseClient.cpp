@@ -27,6 +27,7 @@ SupabaseClient::Reply SupabaseClient::parse(QNetworkReply* reply)
     Reply r;
     r.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QByteArray data = reply->readAll();
+    r.body = data;
     r.json = QJsonDocument::fromJson(data);
     // RFC 1123, e.g. "Sat, 05 Dec 2026 18:26:54 GMT"; a gateway may add a
     // second one after a comma, so only the first is read.
@@ -130,6 +131,68 @@ void SupabaseClient::signOut()
     m_email.clear();
     m_expiresAt = 0;
     emit sessionChanged();
+}
+
+void SupabaseClient::checkPassword(const QString& password, Callback done)
+{
+    QUrl url = m_base;
+    url.setPath(m_base.path() + QStringLiteral("/auth/v1/token"));
+    url.setQuery(QStringLiteral("grant_type=password"));
+    send("POST", url, QJsonDocument(QJsonObject{ { "email", m_email }, { "password", password } }), {}, false,
+         [this, done, gen = m_generation](const Reply& r) {
+             if (gen != m_generation) return;
+             const QString token = r.json.object().value(QStringLiteral("access_token")).toString();
+             if (r.ok() && !token.isEmpty()) {
+                 // End the session the check opened (this one only).
+                 QUrl out = m_base;
+                 out.setPath(m_base.path() + QStringLiteral("/auth/v1/logout"));
+                 out.setQuery(QStringLiteral("scope=local"));
+                 QNetworkRequest req(out);
+                 req.setTransferTimeout(kTimeoutMs);
+                 req.setRawHeader("apikey", m_anonKey.toUtf8());
+                 req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
+                 req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+                 QNetworkReply* reply = m_net->post(req, QByteArray());
+                 connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+             }
+             done(r);
+         });
+}
+
+void SupabaseClient::updateUser(const QJsonObject& changes, Callback done)
+{
+    withFreshToken([=, this, gen = m_generation](bool ok) {
+        if (gen != m_generation) return;
+        if (!ok) {
+            Reply r;
+            r.error = tr("You're signed out. Sign in again first.");
+            done(r);
+            return;
+        }
+        QUrl url = m_base;
+        url.setPath(m_base.path() + QStringLiteral("/auth/v1/user"));
+        send("PUT", url, QJsonDocument(changes), {}, true, [this, gen, done](const Reply& r) {
+            if (gen != m_generation) return;
+            const QString email = r.json.object().value(QStringLiteral("email")).toString();
+            if (r.ok() && !email.isEmpty() && email != m_email) {
+                m_email = email;
+                emit sessionChanged();
+            }
+            done(r);
+        });
+    });
+}
+
+void SupabaseClient::recover(const QString& email, Callback done)
+{
+    authCall(QStringLiteral("recover"), { { "email", email.trimmed() } }, std::move(done));
+}
+
+void SupabaseClient::verifyRecovery(const QString& email, const QString& code, Callback done)
+{
+    authCall(QStringLiteral("verify"),
+             { { "type", "recovery" }, { "email", email.trimmed() }, { "token", code.trimmed() } },
+             std::move(done));
 }
 
 void SupabaseClient::withFreshToken(std::function<void(bool)> then)

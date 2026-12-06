@@ -30,6 +30,11 @@ public:
     // Closes the connection if currently open.
     void close();
 
+    // Deletes a database file that isn't open (with its WAL files), e.g. the
+    // copy of an online account that was deleted. Returns false when it is
+    // the open one or couldn't be removed.
+    static bool removeFile(const QString& fileName);
+
     // True after a successful open().
     bool isOpen() const;
 

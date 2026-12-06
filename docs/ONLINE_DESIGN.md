@@ -99,6 +99,42 @@ Client endpoints (base = project URL, header `apikey: <anon key>`):
   `POST /auth/v1/token?grant_type=refresh_token` · `POST /auth/v1/logout`
 * `GET/POST/PATCH /rest/v1/<table>` with `Authorization: Bearer <access token>`,
   `Prefer: return=representation`, upserts with `Prefer: resolution=merge-duplicates`.
+* Settings: `PUT /auth/v1/user` (`{password}` or `{email}`, after checking the
+  current password with a password grant whose session is ended at once).
+  A changed email may wait for confirmation (`new_email` in the reply).
+* Forgotten password (Sign in): `POST /auth/v1/recover {email}`, then
+  `POST /auth/v1/verify {type: "recovery", email, token}` with the code from
+  the email, then `PUT /auth/v1/user {password}`; this signs in.
+* `rpc/delete_my_account {p_password}` and `rpc/export_my_data` (below).
+
+### Deleting an account
+
+Settings > Delete account asks for the password and the word DELETE. The
+server (`public.delete_my_account`) checks the password (five wrong ones in
+15 minutes lock it for a while) and then, at once and for good:
+
+* deletes the auth user (email, password, sessions) and, by the foreign keys,
+  the profile and private details (full name, year of birth, phone, hidden
+  categories), jobs posted with every application to them, applications made,
+  conversations with all their messages (also the other person's), reviews
+  written and received, saved jobs, blocks, reports filed, posts, comments,
+  likes, notifications received, and the payment records of the applications
+  that go;
+* rewrites other people's notifications from the person to say "Former
+  member" instead of the name (the notifications themselves stay);
+* deletes reports about the person or about anything they wrote or posted.
+
+Nothing is kept afterwards, for adults and minors alike: no grace period, no
+archive. Only the hosting provider's own backups hold a copy until they roll
+over. Applicants to a deleted employer's open jobs are told the job was
+removed. The app signs out and removes this computer's copy of the account
+(`online-<uuid>.db`). Copies on other people's computers drop the deleted
+rows only as far as sync already removes rows (jobs, posts, comments); their
+cached profile and conversation stay there until that copy is removed.
+
+An account kept only on this computer is deleted the same way from the
+local database. Settings > Download my data saves everything about the
+account (`public.export_my_data`, or the local database) as one JSON file.
 
 ## 3. Client sync
 

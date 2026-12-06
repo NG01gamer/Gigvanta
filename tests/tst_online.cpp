@@ -24,6 +24,7 @@
 #include "core/Settings.h"
 #include "models/ReviewsListModel.h"
 #include "database/Database.h"
+#include "online/SupabaseClient.h"
 
 using namespace mw;
 
@@ -290,6 +291,30 @@ class TestOnline : public QObject
         }
         finished.insert(slot);
         return true;
+    }
+
+    // A new worker account of its own, signed in.
+    QString freshAccount(const QString& tag, int age = 16)
+    {
+        app->online()->signOut();
+        const QString email = tag + "." + runTag + "@example.com";
+        app->online()->createAccount("Self Service " + tag, email, password, "worker",
+                                     QDate::currentDate().year() - age - 1);
+        if (!waitForAccount()) return {};
+        return email;
+    }
+    // The action and message of the account call that ends next.
+    QPair<bool, QStringList> accountCall(const std::function<void()>& call)
+    {
+        QSignalSpy done(app->account(), &AccountService::done);
+        QSignalSpy failed(app->account(), &AccountService::failed);
+        call();
+        waitUntil([&] { return done.count() + failed.count() > 0; });
+        if (done.count() == 1 && failed.isEmpty())
+            return { true, { done.first().at(0).toString(), done.first().at(1).toString() } };
+        if (failed.count() == 1 && done.isEmpty())
+            return { false, { failed.first().at(0).toString(), failed.first().at(1).toString() } };
+        return { false, { "none", QString::number(done.count() + failed.count()) } };
     }
 
 private slots:
@@ -2549,6 +2574,153 @@ private slots:
         QVERIFY2(message.contains("session ended"), qPrintable(message));
         QVERIFY2(message.contains("not synced"), qPrintable(message));
         relay.stop();
+    }
+
+    // ---- The account's own settings (Settings > Online account) ----------------
+
+    void changingThePasswordOnline()
+    {
+        const QString email = freshAccount("password");
+        QVERIFY(!email.isEmpty());
+        // Another computer of the same person.
+        const QJsonObject other = auth("token?grant_type=password", { { "email", email }, { "password", password } });
+        QVERIFY(!other.value("refresh_token").toString().isEmpty());
+
+        auto r = accountCall([&] { app->account()->changePassword("not my password", "a new password 1"); });
+        QVERIFY2(!r.first && r.second.at(0) == "password", qPrintable(r.second.join(" / ")));
+        QVERIFY2(r.second.at(1).contains("current password"), qPrintable(r.second.at(1)));
+        r = accountCall([&] { app->account()->changePassword(password, "a new password 1"); });
+        QVERIFY2(r.first && r.second.at(0) == "password", qPrintable(r.second.join(" / ")));
+        // Still signed in here, and still syncing.
+        QVERIFY(app->online()->active());
+        QVERIFY(sync());
+        // The new password signs in; the old one doesn't.
+        int status = 0;
+        auth("token?grant_type=password", { { "email", email }, { "password", password } }, {}, &status);
+        QCOMPARE(status, 400);
+        auth("token?grant_type=password", { { "email", email }, { "password", "a new password 1" } }, {}, &status);
+        QCOMPARE(status, 200);
+        app->online()->signOut();
+    }
+
+    void changingTheEmailOnline()
+    {
+        const QString email = freshAccount("email");
+        QVERIFY(!email.isEmpty());
+        const QString wanted = "email.changed." + runTag + "@example.com";
+        auto r = accountCall([&] { app->account()->changeEmail(wanted, "not my password"); });
+        QVERIFY2(!r.first && r.second.at(0) == "email", qPrintable(r.second.join(" / ")));
+        r = accountCall([&] { app->account()->changeEmail(email, password); });
+        QVERIFY2(!r.first, qPrintable(r.second.join(" / ")));   // the email it has
+        r = accountCall([&] { app->account()->changeEmail(wanted, password); });
+        QVERIFY2(r.first && r.second.at(0) == "email", qPrintable(r.second.join(" / ")));
+        // Either changed at once, or (as on this server) once the link in
+        // the email is opened; until then the old email still signs in.
+        int status = 0;
+        if (r.second.at(1).contains("is now")) {
+            QCOMPARE(app->online()->email(), wanted);
+            auth("token?grant_type=password", { { "email", wanted }, { "password", password } }, {}, &status);
+        } else {
+            QVERIFY2(r.second.at(1).contains(wanted), qPrintable(r.second.at(1)));
+            QCOMPARE(app->online()->email(), email);
+            auth("token?grant_type=password", { { "email", email }, { "password", password } }, {}, &status);
+        }
+        QCOMPARE(status, 200);
+        app->online()->signOut();
+    }
+
+    void downloadingMyDataOnline()
+    {
+        const QString email = freshAccount("export", 15);
+        QVERIFY(!email.isEmpty());
+        QVERIFY(app->posts()->createPost("Exported post " + runTag) > 0);
+        QVERIFY(sync());
+        const QString file = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+                                 .filePath("gigvanta-online-export.json");
+        QFile::remove(file);
+        auto r = accountCall([&] { app->account()->exportData(QUrl::fromLocalFile(file)); });
+        QVERIFY2(r.first && r.second.at(0) == "export", qPrintable(r.second.join(" / ")));
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject data = QJsonDocument::fromJson(f.readAll()).object();
+        f.close();
+        QFile::remove(file);
+        QCOMPARE(data.value("format").toString(), QStringLiteral("gigvanta-export-1"));
+        QCOMPARE(data.value("account").toObject().value("email").toString(), email);
+        QCOMPARE(data.value("private_details").toObject().value("birth_year").toInt(),
+                 QDate::currentDate().year() - 16);
+        QCOMPARE(data.value("posts").toArray().first().toObject().value("body").toString(), "Exported post " + runTag);
+        app->online()->signOut();
+    }
+
+    void deletingTheAccountOnline()
+    {
+        const QString email = freshAccount("delete", 15);
+        QVERIFY(!email.isEmpty());
+        const QString uid = app->online()->client()->userId();
+        QVERIFY(app->posts()->createPost("Soon gone " + runTag) > 0);
+        QVERIFY(sync());
+        const QString copy = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+                                 .filePath("online-" + uid + ".db");
+        QVERIFY(QFile::exists(copy));
+
+        auto r = accountCall([&] { app->account()->deleteAccount("not my password"); });
+        QVERIFY2(!r.first && r.second.at(0) == "delete", qPrintable(r.second.join(" / ")));
+        QVERIFY(app->online()->active());
+
+        app->settings()->setLastEmail(email);   // as Sign in left it
+        r = accountCall([&] { app->account()->deleteAccount(password); });
+        QVERIFY2(r.first && r.second.at(0) == "delete", qPrintable(r.second.join(" / ")));
+        QVERIFY2(app->settings()->lastEmail().isEmpty(), "Sign in doesn't offer the deleted account's email");
+        QVERIFY(!app->online()->active());
+        QVERIFY(!app->session()->loggedIn());
+        QCOMPARE(Database::instance().fileName(), QStringLiteral("gigvanta.db"));
+        QVERIFY2(!QFile::exists(copy), "this computer's copy of the account is removed too");
+        QVERIFY(QSettings().value("online/userId").toString().isEmpty());
+        int status = 0;
+        auth("token?grant_type=password", { { "email", email }, { "password", password } }, {}, &status);
+        QCOMPARE(status, 400);
+    }
+
+    // A forgotten password: a code by email, then a new password, from the
+    // Sign in page. The test reads the code the way the email would carry
+    // it, with the service key.
+    void resettingAForgottenPassword()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the code the reset email carries");
+        const QString email = freshAccount("reset");
+        QVERIFY(!email.isEmpty());
+        app->online()->signOut();
+
+        auto r = accountCall([&] { app->account()->sendPasswordReset(email); });
+        QVERIFY2(r.first && r.second.at(0) == "resetSent", qPrintable(r.second.join(" / ")));
+
+        r = accountCall([&] { app->account()->resetPassword(email, "000000", "a fresh password 2"); });
+        QVERIFY2(!r.first && r.second.at(0) == "reset", qPrintable(r.second.join(" / ")));
+        QVERIFY(!app->online()->active());
+
+        QNetworkRequest req(QUrl(qEnvironmentVariable("MW_SUPABASE_URL") + "/auth/v1/admin/generate_link"));
+        const QByteArray key = qgetenv("MW_SUPABASE_SERVICE_KEY");
+        req.setRawHeader("apikey", key);
+        req.setRawHeader("Authorization", "Bearer " + key);
+        req.setRawHeader("Content-Type", "application/json");
+        QNetworkReply* reply = net.post(req, QJsonDocument(QJsonObject{ { "type", "recovery" }, { "email", email } }).toJson());
+        QSignalSpy finished(reply, &QNetworkReply::finished);
+        QVERIFY(reply->isFinished() || finished.wait(20000));
+        const QString code = QJsonDocument::fromJson(reply->readAll()).object().value("email_otp").toString();
+        reply->deleteLater();
+        QVERIFY(!code.isEmpty());
+
+        QSignalSpy signedIn(app->online(), &OnlineService::signedIn);
+        r = accountCall([&] { app->account()->resetPassword(email, code, "a fresh password 2"); });
+        QVERIFY2(r.first && r.second.at(0) == "reset", qPrintable(r.second.join(" / ")));
+        QVERIFY(waitForAccount());
+        QTRY_COMPARE(signedIn.count(), 1);
+        QCOMPARE(app->online()->email(), email);
+        int status = 0;
+        auth("token?grant_type=password", { { "email", email }, { "password", "a fresh password 2" } }, {}, &status);
+        QCOMPARE(status, 200);
+        app->online()->signOut();
     }
 
     // Private profile left the full name in the employer's notification

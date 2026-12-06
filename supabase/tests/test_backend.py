@@ -2035,3 +2035,123 @@ def test_rename_helpers_are_not_callable_by_clients(fn):
     for role in ("anon", "authenticated"):
         assert _db_scalar(f"select has_function_privilege('{role}', '{fn}', 'execute')") == "f"
 
+
+# ----------------------------------------------------------------------------
+# deleting an account and downloading its data
+# (20261211010001_account_self_service.sql)
+# ----------------------------------------------------------------------------
+
+def rpc(fn, body, user=None):
+    return S.post(f"{URL}/rest/v1/rpc/{fn}", headers=_headers(user, prefer=None), json=body)
+
+
+def _service_get(table, **params):
+    h = {"apikey": SERVICE, "Authorization": f"Bearer {SERVICE}"}
+    return ok(S.get(f"{URL}/rest/v1/{table}", headers=h, params=params))
+
+
+def _can_sign_in(user):
+    r = S.post(f"{URL}/auth/v1/token?grant_type=password", headers=_headers(prefer=None),
+               json={"email": user.email, "password": PASSWORD})
+    return r.status_code == 200
+
+
+def test_deleting_an_account_needs_its_password():
+    w = worker(age=16)
+    assert ok(rpc("delete_my_account", {"p_password": "not the password"}, w)) == "wrong_password"
+    assert _can_sign_in(w)
+    assert len(_service_get("profiles", id=f"eq.{w.id}")) == 1
+    assert rpc("delete_my_account", {"p_password": PASSWORD}).status_code in (401, 403)
+
+
+def test_wrong_passwords_lock_deleting_for_a_while():
+    w = worker()
+    for _ in range(5):
+        assert ok(rpc("delete_my_account", {"p_password": "guess"}, w)) == "wrong_password"
+    assert ok(rpc("delete_my_account", {"p_password": PASSWORD}, w)) == "too_many_attempts"
+    assert _can_sign_in(w)
+
+
+def test_a_minor_deleting_their_account_leaves_nothing_of_them():
+    e, w, other = employer(name="Kavarna Lipa"), worker(age=15, name="Tereza Mlada"), worker(name="Jiri Jiny")
+    job, app = complete_application(e, w)
+    ok(post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 5}, w), 201)
+    ok(post("reviews", {"job_id": job["id"], "target_id": w.id, "rating": 4}, e), 201)
+    conv = _conversation(w, e)
+    ok(post("messages", {"conversation_id": conv["id"], "body": "Dekuji za praci"}, w), 201)
+    ok(post("messages", {"conversation_id": conv["id"], "body": "Rado se stalo"}, e), 201)
+    p = ok(post("posts", {"body": "Moje prvni brigada"}, w), 201)[0]
+    ok(post("post_comments", {"post_id": p["id"], "body": "Gratuluju"}, other), 201)
+    other_post = ok(post("posts", {"body": "Hledam doucovani"}, other), 201)[0]
+    ok(post("post_comments", {"post_id": other_post["id"], "body": "Muzu pomoct"}, w), 201)
+    ok(post("post_likes", {"post_id": other_post["id"]}, w), 201)
+    ok(post("saved_jobs", {"job_id": new_job(e)["id"]}, w), 201)
+    ok(post("blocked_users", {"blocked_id": other.id}, w), 201)
+    ok(post("reports", {"target_kind": "user", "target_id": w.id, "reason": "spam"}, other), 201)
+    ok(post("reports", {"target_kind": "post", "target_id": p["id"], "reason": "spam"}, e), 201)
+
+    assert ok(rpc("delete_my_account", {"p_password": PASSWORD}, w)) == "deleted"
+
+    assert not _can_sign_in(w)
+    for table, column in [("profiles", "id"), ("private_details", "user_id"), ("applications", "worker_id"),
+                          ("messages", "sender_id"), ("reviews", "reviewer_id"), ("reviews", "target_id"),
+                          ("posts", "author_id"), ("post_comments", "author_id"), ("post_likes", "user_id"),
+                          ("saved_jobs", "user_id"), ("blocked_users", "blocker_id"),
+                          ("blocked_users", "blocked_id"), ("reports", "reporter_id"),
+                          ("notifications", "user_id"), ("notifications", "actor_id")]:
+        assert _service_get(table, **{column: f"eq.{w.id}"}) == [], table
+    assert _service_get("conversations", id=f"eq.{conv['id']}") == []
+    assert _service_get("transactions", application_id=f"eq.{app['id']}") == []
+    assert _service_get("reports", target_id=f"in.({w.id},{p['id']})") == []
+    # The employer keeps their notifications, without her name.
+    texts = [n["title"] + " " + n["body"] for n in notifications(e)]
+    assert texts and not any("Tereza" in t for t in texts), texts
+    assert any(t.startswith("New application Former member applied to") for t in texts), texts
+    assert any("New message from Former member" in t for t in texts), texts
+    # The others carry on.
+    assert len(ok(get("posts", other, params={"id": f"eq.{other_post['id']}"}))) == 1
+    assert _can_sign_in(e) and _can_sign_in(other)
+
+
+def test_an_employer_deleting_their_account_removes_their_jobs_and_tells_applicants():
+    e, w = employer(name="Firma Konci"), worker()
+    job = new_job(e, title="Leaving job")
+    ok(apply(w, job), 201)
+    assert ok(rpc("delete_my_account", {"p_password": PASSWORD}, e)) == "deleted"
+    assert _service_get("jobs", id=f"eq.{job['id']}") == []
+    assert ok(get("applications", w)) == []
+    assert any(n["kind"] == "job_removed" and "Leaving job" in n["body"] for n in notifications(w))
+
+
+def test_export_has_everything_about_the_person_and_nothing_private_of_others():
+    e, w = employer(name="Obchod Export"), worker(age=17, name="Marie Exportova")
+    ok(patch("private_details", {"phone": "+420 777 111 222"}, e, params={"user_id": f"eq.{e.id}"}))
+    job, app = complete_application(e, w)
+    ok(post("reviews", {"job_id": job["id"], "target_id": w.id, "rating": 5}, e), 201)
+    conv = _conversation(w, e)
+    ok(post("messages", {"conversation_id": conv["id"], "body": "Ahoj"}, e), 201)
+    ok(post("posts", {"body": "Export post"}, w), 201)
+
+    data = ok(rpc("export_my_data", {}, w))
+    assert data["format"] == "gigvanta-export-1"
+    assert data["account"]["email"] == w.email
+    assert data["profile"]["id"] == w.id
+    assert data["private_details"]["birth_year"] == YEAR - 18
+    assert [a["id"] for a in data["applications"]] == [app["id"]]
+    assert [r["rating"] for r in data["reviews_received"]] == [5]
+    assert [m["body"] for m in data["messages"]] == ["Ahoj"]
+    assert [p["body"] for p in data["posts"]] == ["Export post"]
+    assert len(data["transactions"]) == 1
+    assert data["notifications"]
+    assert "777 111 222" not in str(data)
+    assert data["jobs"] == []
+    assert rpc("export_my_data", {}).status_code in (401, 403)
+
+
+@pytest.mark.parametrize("fn,args", [("public.delete_my_account", "text"), ("public.export_my_data", ""),
+                                     ("private.check_my_password", "text")])
+def test_account_functions_are_for_signed_in_people_only(fn, args):
+    assert _db_scalar(f"select has_function_privilege('anon', '{fn}({args})', 'execute')") == "f"
+    expected = "f" if fn.startswith("private.") else "t"
+    assert _db_scalar(f"select has_function_privilege('authenticated', '{fn}({args})', 'execute')") == expected
+    assert _db_scalar(f"select prosecdef and proconfig is not null from pg_proc where oid = '{fn}({args})'::regprocedure") == "t"

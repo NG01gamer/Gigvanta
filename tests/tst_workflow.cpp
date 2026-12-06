@@ -13,6 +13,10 @@
 #include <limits>
 #include <QStandardPaths>
 #include <QStringListModel>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QFile>
 #include <QtTest>
 
 #include "core/AppContext.h"
@@ -3510,6 +3514,112 @@ private slots:
         app->auth()->logout();
     }
 
+    // An account kept on this computer (made without a server) had no way
+    // to change its password or email, to get a copy of its data, or to be
+    // deleted. Settings now has all four, done in the local database.
+    void localAccountManagesItself()
+    {
+        loginAs("employer1");
+        const int employer1 = userId("employer1@demo.cz");
+        const int jobId = postJob("Self-service job");
+        const int postId = app->posts()->createPost("Self-service post");
+        app->auth()->logout();
+
+        QSignalSpy registered(app->auth(), &AuthService::registerSucceeded);
+        app->auth()->registerUser("Lucie Mlada", "lucie.self@test.cz", "correct horse", "worker",
+                                  QDate::currentDate().year() - 16);
+        QCOMPARE(registered.count(), 1);
+        const int me = app->session()->currentUserId();
+        QVERIFY(app->applications()->apply(jobId, "I can help"));
+        QVERIFY(app->messaging()->sendMessage(app->messaging()->openConversation(employer1), "Hi there"));
+        QVERIFY(app->posts()->addComment(postId, "Count me in") > 0);
+        QVERIFY(app->posts()->createPost("My own post") > 0);
+
+        AccountService* account = app->account();
+        QSignalSpy done(account, &AccountService::done);
+        QSignalSpy failed(account, &AccountService::failed);
+
+        // Password: the current one is checked; the new one works afterwards.
+        account->changePassword("wrong one", "new password 1");
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.last().at(0).toString(), QStringLiteral("password"));
+        account->changePassword("correct horse", "short");
+        QCOMPARE(failed.count(), 2);
+        account->changePassword("correct horse", "new password 1");
+        QCOMPARE(done.count(), 1);
+        QCOMPARE(done.last().at(0).toString(), QStringLiteral("password"));
+
+        // Email: needs the password and an address no one else has.
+        app->settings()->setProhibitedCategories({ "Tutoring" });
+        account->changeEmail("employer1@demo.cz", "new password 1");
+        QCOMPARE(failed.count(), 3);
+        account->changeEmail("lucie.new@test.cz", "correct horse");
+        QCOMPARE(failed.count(), 4);
+        account->changeEmail(" Lucie.New@test.cz ", "new password 1");
+        QCOMPARE(done.count(), 2);
+        QCOMPARE(app->session()->currentUserEmail(), QStringLiteral("lucie.new@test.cz"));
+        // What this computer keeps for the account goes with it.
+        QCOMPARE(app->settings()->prohibitedCategories(), QStringList{ "Tutoring" });
+        app->auth()->logout();
+        QSignalSpy bad(app->auth(), &AuthService::loginFailed);
+        app->auth()->login("lucie.self@test.cz", "new password 1");
+        app->auth()->login("lucie.new@test.cz", "correct horse");
+        QCOMPARE(bad.count(), 2);
+        app->auth()->login("lucie.new@test.cz", "new password 1");
+        QCOMPARE(app->session()->currentUserId(), me);
+
+        // Export: a JSON file with what the account holds, without the password.
+        const QString file = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+                                 .filePath("gigvanta-export-test.json");
+        QFile::remove(file);
+        account->exportData(QUrl::fromLocalFile(file));
+        QCOMPARE(done.count(), 3);
+        QCOMPARE(done.last().at(0).toString(), QStringLiteral("export"));
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject data = QJsonDocument::fromJson(f.readAll()).object();
+        f.close();
+        QFile::remove(file);
+        QCOMPARE(data.value("account").toObject().value("email").toString(), QStringLiteral("lucie.new@test.cz"));
+        QVERIFY(!data.value("account").toObject().contains("password_hash"));
+        QCOMPARE(data.value("applications").toArray().size(), 1);
+        QCOMPARE(data.value("messages").toArray().first().toObject().value("body").toString(), QStringLiteral("Hi there"));
+        QCOMPARE(data.value("posts").toArray().size(), 1);
+        QCOMPARE(data.value("post_comments").toArray().size(), 1);
+        QVERIFY(!data.value("profile").toObject().value("birth_year").isNull());
+
+        // Delete: the password again; then nothing of her is left, and the
+        // employer's notifications no longer name her.
+        account->deleteAccount("correct horse");
+        QCOMPARE(failed.count(), 5);
+        QVERIFY(app->session()->loggedIn());
+        account->deleteAccount("new password 1");
+        QCOMPARE(done.count(), 4);
+        QCOMPARE(done.last().at(0).toString(), QStringLiteral("delete"));
+        QVERIFY(!app->session()->loggedIn());
+        QVERIFY(!QSettings().contains(QStringLiteral("safety/prohibited/")
+                                      + QString::fromLatin1(QByteArray("lucie.new@test.cz").toHex())));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM users WHERE id = %1").arg(me)), 0);
+        for (const char* sql : { "SELECT COUNT(*) FROM applications WHERE worker_id = %1",
+                                 "SELECT COUNT(*) FROM messages WHERE sender_id = %1",
+                                 "SELECT COUNT(*) FROM posts WHERE author_id = %1",
+                                 "SELECT COUNT(*) FROM post_comments WHERE author_id = %1",
+                                 "SELECT COUNT(*) FROM profiles WHERE user_id = %1" })
+            QCOMPARE(scalar(QString::fromLatin1(sql).arg(me)), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE title || body LIKE '%Lucie%'")), 0);
+        QVERIFY(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id = %1 AND body LIKE 'Former member%'")
+                           .arg(employer1)) >= 2);
+        app->auth()->login("lucie.new@test.cz", "new password 1");
+        QCOMPARE(bad.count(), 3);
+
+        // The demo accounts are sample data: none of this applies to them.
+        loginAs("worker1");
+        account->changePassword("demo1234", "new password 1");
+        account->deleteAccount("demo1234");
+        QCOMPARE(failed.count(), 7);
+        QVERIFY(app->session()->loggedIn());
+        app->auth()->logout();
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkflow)

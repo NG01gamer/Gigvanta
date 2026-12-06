@@ -1,5 +1,6 @@
 #include "online/OnlineService.h"
 
+#include "core/AppContext.h"
 #include "core/AppLinks.h"
 #include "core/Session.h"
 #include "database/Database.h"
@@ -7,6 +8,8 @@
 #include "online/SyncEngine.h"
 #include "utils/Formatting.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QClipboard>
 #include <QDate>
 #include <QGuiApplication>
@@ -85,6 +88,11 @@ OnlineService::OnlineService(Session* session, SwitchDatabase switchDatabase, QO
         else if (m_client->signedIn()) {
             QSettings s;
             s.setValue("online/refreshToken", m_client->refreshToken());
+            // A new email (changed here, or confirmed since) is the one to show.
+            if (m_active && !m_client->email().isEmpty() && s.value("online/email").toString() != m_client->email()) {
+                s.setValue("online/email", m_client->email());
+                emit changed();
+            }
         }
     });
 }
@@ -430,6 +438,204 @@ int OnlineService::unsyncedChanges() const
 void OnlineService::scheduleSync()
 {
     if (m_active) m_debounce.start();
+}
+
+// ---- The account's own settings ---------------------------------------------
+
+namespace {
+constexpr int kMinPasswordLength = 8;
+}
+
+void OnlineService::changePassword(const QString& current, const QString& next, Done done)
+{
+    if (!m_active || !m_client->signedIn()) {
+        done(false, tr("Connect to the internet to change your password."));
+        return;
+    }
+    if (next.size() < kMinPasswordLength) {
+        done(false, tr("Use at least 8 characters for your new password."));
+        return;
+    }
+    if (next == current) {
+        done(false, tr("Choose a password different from the one you have now."));
+        return;
+    }
+    m_client->checkPassword(current, [this, next, done](const SupabaseClient::Reply& r) {
+        if (!r.ok()) {
+            done(false, r.status == 0 || r.status >= 500 || r.status == 429 ? friendlyAuthError(r.status, r.error)
+                                                                              : tr("Your current password isn't right."));
+            return;
+        }
+        m_client->updateUser({ { "password", next } }, [this, done](const SupabaseClient::Reply& u) {
+            if (!u.ok()) { done(false, friendlyAuthError(u.status, u.error)); return; }
+            done(true, tr("Password changed. Other computers signed in to your account have to sign in again "
+                          "with the new one."));
+        });
+    });
+}
+
+void OnlineService::changeEmail(const QString& email, const QString& password, Done done)
+{
+    const QString wanted = email.trimmed().toLower();
+    if (!m_active || !m_client->signedIn()) {
+        done(false, tr("Connect to the internet to change your email."));
+        return;
+    }
+    const int at = wanted.indexOf(QLatin1Char('@'));
+    if (at <= 0 || at == wanted.size() - 1 || wanted.contains(QLatin1Char(' '))) {
+        done(false, tr("Enter a valid email address."));
+        return;
+    }
+    if (wanted == m_client->email().toLower()) {
+        done(false, tr("That's the email you have now."));
+        return;
+    }
+    m_client->checkPassword(password, [this, wanted, done](const SupabaseClient::Reply& r) {
+        if (!r.ok()) {
+            done(false, r.status == 0 || r.status >= 500 || r.status == 429 ? friendlyAuthError(r.status, r.error)
+                                                                              : tr("Your password isn't right."));
+            return;
+        }
+        m_client->updateUser({ { "email", wanted } }, [this, wanted, done](const SupabaseClient::Reply& u) {
+            if (!u.ok()) {
+                if (u.error.contains(QLatin1String("already been registered"), Qt::CaseInsensitive)
+                    || u.error.contains(QLatin1String("already registered"), Qt::CaseInsensitive)
+                    || u.error.contains(QLatin1String("email_exists"), Qt::CaseInsensitive))
+                    done(false, tr("There's already an account with that email."));
+                else
+                    done(false, friendlyAuthError(u.status, u.error));
+                return;
+            }
+            if (m_client->email().compare(wanted, Qt::CaseInsensitive) == 0) {
+                QSettings().setValue("online/email", m_client->email());
+                emit changed();
+                done(true, tr("Your email is now %1. Use it to sign in.").arg(wanted));
+                return;
+            }
+            // The server asks for the change to be confirmed first.
+            done(true, tr("Almost done: open the link we sent to %1 (and, if asked, the one sent to your "
+                          "current email). Until then, sign in with your current email.").arg(wanted));
+        });
+    });
+}
+
+void OnlineService::deleteAccount(const QString& password, Done done)
+{
+    if (!m_active || !m_client->signedIn()) {
+        done(false, tr("Connect to the internet to delete your account."));
+        return;
+    }
+    if (password.isEmpty()) {
+        done(false, tr("Enter your password."));
+        return;
+    }
+    m_client->request("POST", QStringLiteral("rpc/delete_my_account"), {},
+                      QJsonDocument(QJsonObject{ { "p_password", password } }), {},
+                      [this, done](const SupabaseClient::Reply& r) {
+        if (!r.ok()) {
+            done(false, r.status == 0 ? friendlyAuthError(0, r.error)
+                                      : tr("Gigvanta couldn't delete your account. Try again later."));
+            return;
+        }
+        // The function answers a JSON string ("deleted", "wrong_password", ...).
+        const QString result = QString::fromUtf8(r.body.trimmed()).remove(QLatin1Char('"'));
+        if (result == QLatin1String("wrong_password")) {
+            done(false, tr("That password isn't right."));
+            return;
+        }
+        if (result == QLatin1String("too_many_attempts")) {
+            done(false, tr("Too many wrong passwords. Wait 15 minutes, then try again."));
+            return;
+        }
+        if (result != QLatin1String("deleted")) {
+            done(false, tr("Gigvanta couldn't delete your account. Try again later."));
+            return;
+        }
+        // Gone on the server: sign out here and remove this computer's copy.
+        const QString uid = m_client->userId();
+        const QString email = m_client->email();
+        // Sign in no longer offers the email of an account that is gone.
+        if (auto* settings = AppContext::instance()->settings();
+            settings && settings->lastEmail().compare(email, Qt::CaseInsensitive) == 0)
+            settings->setLastEmail(QString());
+        if (auto* settings = AppContext::instance()->settings()) settings->forgetAccount(email);
+        signOut();
+        QSettings s;
+        if (s.value("online/email").toString().compare(email, Qt::CaseInsensitive) == 0) s.remove("online/email");
+        Database::removeFile(QStringLiteral("online-%1.db").arg(uid));
+        done(true, tr("Your account and everything in it has been deleted."));
+    });
+}
+
+void OnlineService::exportData(std::function<void(bool, const QByteArray&, const QString&)> done)
+{
+    if (!m_active || !m_client->signedIn()) {
+        done(false, {}, tr("Connect to the internet to download your data: it's kept on Gigvanta's server."));
+        return;
+    }
+    m_client->request("POST", QStringLiteral("rpc/export_my_data"), {}, QJsonDocument(QJsonObject{}), {},
+                      [done](const SupabaseClient::Reply& r) {
+        if (!r.ok() || !r.json.isObject()) {
+            done(false, {}, r.status == 0 ? tr("Can't reach Gigvanta. Check your internet connection.")
+                                          : tr("Gigvanta couldn't put your data together. Try again later."));
+            return;
+        }
+        done(true, r.json.toJson(QJsonDocument::Indented), {});
+    });
+}
+
+void OnlineService::sendPasswordReset(const QString& email, Done done)
+{
+    const QString address = email.trimmed().toLower();
+    const int at = address.indexOf(QLatin1Char('@'));
+    if (!available() || at <= 0 || at == address.size() - 1) {
+        done(false, tr("Enter the email address you signed up with."));
+        return;
+    }
+    if (Session::isDemoEmail(address)) {
+        done(false, tr("%1 is a demo account: it has no password to reset. Choose it under “Or explore "
+                       "offline with a demo account”.").arg(address));
+        return;
+    }
+    m_client->recover(address, [this, address, done](const SupabaseClient::Reply& r) {
+        if (!r.ok()) { done(false, friendlyAuthError(r.status, r.error)); return; }
+        // The server answers the same whether or not there is such an account.
+        done(true, tr("If %1 has a Gigvanta account, we've sent it an email with a code. It can take a "
+                      "minute or two to arrive.").arg(address));
+    });
+}
+
+void OnlineService::resetPassword(const QString& email, const QString& code, const QString& next, Done done)
+{
+    if (!available() || m_working) { done(false, tr("Wait until the sign-in under way has finished.")); return; }
+    if (code.trimmed().isEmpty()) { done(false, tr("Enter the code from the email.")); return; }
+    if (next.size() < kMinPasswordLength) {
+        done(false, tr("Use at least 8 characters for your new password."));
+        return;
+    }
+    if (m_active) signOut();
+    setWorking(true);
+    m_client->verifyRecovery(email.trimmed().toLower(), code, [this, next, done](const SupabaseClient::Reply& r) {
+        if (!r.ok() || !m_client->signedIn()) {
+            setWorking(false);
+            done(false, r.status == 0 ? friendlyAuthError(0, r.error)
+                                      : tr("That code isn't right or has expired. Ask for a new one."));
+            return;
+        }
+        m_client->updateUser({ { "password", next } }, [this, done](const SupabaseClient::Reply& u) {
+            if (!u.ok()) {
+                // Signed in with the code, but the new password was refused:
+                // nothing is open yet, so leave it at that.
+                const QString why = friendlyAuthError(u.status, u.error);
+                m_client->signOut();
+                setWorking(false);
+                done(false, why);
+                return;
+            }
+            done(true, tr("Password changed. You're signed in."));
+            enterAccount(false);
+        });
+    });
 }
 
 // ---- Sharing ----------------------------------------------------------------

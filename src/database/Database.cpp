@@ -1,6 +1,7 @@
 #include "database/Database.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QSqlError>
@@ -73,6 +74,18 @@ bool Database::open(const QString& fileName)
     m_open = true;
     m_fileName = fileName;
     return true;
+}
+
+bool Database::removeFile(const QString& fileName)
+{
+    if (fileName.isEmpty() || fileName.contains(QLatin1Char('/')) || fileName.contains(QLatin1Char('\\'))
+        || instance().fileName() == fileName)
+        return false;
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+                         + QLatin1Char('/') + fileName;
+    QFile::remove(path + QStringLiteral("-wal"));
+    QFile::remove(path + QStringLiteral("-shm"));
+    return !QFileInfo::exists(path) || QFile::remove(path);
 }
 
 void Database::close()

@@ -538,6 +538,37 @@ void runSmokeTest(QObject* root)
     for (int i = 0; i < 2; ++i) steps->push_back([] {});
     steps->push_back([root] { smokeCheckLayouts(root, QStringLiteral("new worker's profile")); });
 
+    // Regression: an account had no way to change its password or email,
+    // download its data or be deleted. Settings has them for an account of
+    // its own (not for the demo accounts), each asking for the password.
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("settings"))); });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    for (const char* mode : { "password", "email", "delete" }) {
+        steps->push_back([root, mode] {
+            const char* button = qstrcmp(mode, "password") == 0 ? "changePasswordButton"
+                               : qstrcmp(mode, "email") == 0 ? "changeEmailButton" : "deleteAccountButton";
+            const auto buttons = smokePageItems(root, button);
+            if (buttons.isEmpty() || !buttons.first()->property("visible").toBool()) {
+                smokeFail(qPrintable(QStringLiteral("Settings: no visible %1 for an account of its own").arg(button)));
+                return;
+            }
+            QMetaObject::invokeMethod(buttons.first(), "clicked");
+        });
+        for (int i = 0; i < 3; ++i) steps->push_back([] {});
+        steps->push_back([root, mode] {
+            QObject* dialog = smokeFind(root, "accountDialog");
+            if (!dialog || !dialog->property("opened").toBool() || dialog->property("mode").toString() != QLatin1String(mode)) {
+                smokeFail(qPrintable(QStringLiteral("Settings: the %1 dialog didn't open").arg(QLatin1String(mode))));
+                return;
+            }
+            if (dialog->property("confirmEnabled").toBool())
+                smokeFail("Settings: an account dialog can be confirmed before its password is typed");
+            smokeCheckLayouts(root, QStringLiteral("account dialog (%1)").arg(QLatin1String(mode)));
+            QMetaObject::invokeMethod(dialog, "close");
+        });
+        for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    }
+
     // Regression: with every conversation hidden by a block, the inbox said
     // "No conversations yet", as if there had never been one.
     auto blockedId = std::make_shared<int>(0);
@@ -620,6 +651,34 @@ void runSmokeTest(QObject* root)
         if (!email || email->property("text").toString() != QLatin1String("smoke.bakery@example.com"))
             smokeFail("Sign in: after signing out, the email isn't that of the account that signed out");
     });
+
+    // Regression: there was no way back into an account whose password was
+    // forgotten. Sign in offers a reset (a code by email) for online
+    // accounts; the dialog itself opens here in any build.
+    steps->push_back([root] {
+        QObject* dialog = smokeFind(root, "passwordResetDialog");
+        if (!dialog) { smokeFail("Sign in: no password reset dialog"); return; }
+        QMetaObject::invokeMethod(dialog, "openWith", Q_ARG(QVariant, QStringLiteral("smoke.bakery@example.com")));
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        QObject* dialog = smokeFind(root, "passwordResetDialog");
+        if (!dialog || !dialog->property("opened").toBool()) { smokeFail("Sign in: the password reset didn't open"); return; }
+        if (!dialog->property("confirmEnabled").toBool())
+            smokeFail("Sign in: the password reset doesn't take the email from the form");
+        smokeCheckLayouts(root, QStringLiteral("password reset"));
+        dialog->setProperty("step", QStringLiteral("code"));
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        QObject* dialog = smokeFind(root, "passwordResetDialog");
+        if (!dialog) return;
+        if (dialog->property("confirmEnabled").toBool())
+            smokeFail("Sign in: a new password can be set without the code");
+        smokeCheckLayouts(root, QStringLiteral("password reset, code step"));
+        QMetaObject::invokeMethod(dialog, "close");
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
 
     // Regression: a MicroWork still running at start-up (its data waits) was
     // only mentioned on stderr. The start-up notice must open on screen.

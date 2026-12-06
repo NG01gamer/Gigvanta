@@ -53,6 +53,10 @@ public:
     // The signed-in account (empty when signed out). Hidden categories are a
     // worker's own choice: kept per account, and none for employers.
     void setAccount(const QString& email, const QString& role);
+    // What this computer keeps for an account (its hidden categories) moves
+    // with a change of email, and goes with a deleted account.
+    void moveAccount(const QString& oldEmail, const QString& newEmail);
+    void forgetAccount(const QString& email);
 
 signals:
     void darkChanged();
@@ -63,6 +67,7 @@ signals:
 
 private:
     QString prohibitedKey() const;
+    static QString accountKey(const QString& email);
 
     QSettings m_s;
     QString m_account;   // hex of the lower-case email; "" when signed out

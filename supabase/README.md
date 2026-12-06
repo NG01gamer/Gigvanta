@@ -70,6 +70,12 @@ stricter rules:
     profile on or off) every notification from them is rewritten with the new
     one. Before, Private profile only masked the *current* full name, so a name
     changed after a notification stayed in full there.
+18. **Self-service account deletion and data export**
+    (`20261211010001_account_self_service.sql`): `rpc/delete_my_account
+    {p_password}` answers `"deleted"`, `"wrong_password"` or
+    `"too_many_attempts"` (5 wrong in 15 minutes), and `rpc/export_my_data` returns
+    one JSON document. What a deletion removes is in `docs/ONLINE_DESIGN.md`
+    ("Deleting an account").
 
 ## Notes for the client author
 
@@ -109,6 +115,11 @@ stricter rules:
   `comment` (to the post's author, `link_id` = post). The ones that name a
   person carry `actor_id`, and their text changes when that person's name does.
   Clients may only flip `read`.
+* **Account:** change the password or email with `PUT /auth/v1/user`
+  (`{password}` / `{email}`); a forgotten password with `POST /auth/v1/recover
+  {email}`, then `POST /auth/v1/verify {type: "recovery", email, token}` (the
+  code from the email) and `PUT /auth/v1/user {password}`. Deleting and
+  exporting: `rpc/delete_my_account`, `rpc/export_my_data` (above).
 * **Views:** `public_jobs` (job columns + `employer_name`, `employer_avatar_color`,
   `employer_rating`, `employer_review_count`) and `public_feed`
   (`author_name`, `author_avatar_color`, `body`, `like_count`, `comment_count`).
@@ -124,6 +135,15 @@ stricter rules:
    confirmations* (and a custom SMTP); the app must then handle a sign-up
    response without a session.
 3. Optional hardening: *Authentication → Rate limits*, leaked-password protection.
+4. *Authentication → Emails → Reset Password*: the app's "Forgot your password?"
+   asks for the **code** from this email, so the template must include
+   `{{ .Token }}`, e.g. `<p>Your Gigvanta code: <b>{{ .Token }}</b></p><p>Enter it in
+   the app with your new password. If you didn't ask for it, ignore this email.</p>`.
+   Sending email needs SMTP (Supabase's built-in sender is rate-limited; use a
+   custom SMTP in production).
+5. *Change email*: with **Secure email change** on (the default), a new email
+   only takes effect once the link sent to it (and to the old address) is
+   opened; the app says so. Off, it changes at once. Either works.
 
 ## 2. Apply the migrations
 
