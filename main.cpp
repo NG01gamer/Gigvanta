@@ -160,6 +160,34 @@ QQuickItem* smokeFocusedInPage(QObject* root)
     return focused;
 }
 
+// Presses a "Show more" button from the keyboard and remembers the rows
+// (objectName `rowName`) built before it.
+void smokeShowMoreFromKeyboard(QObject* root, QObject* button, const char* rowName,
+                               QList<QPointer<QObject>>& before)
+{
+    before.clear();
+    for (QObject* row : smokePageItems(root, rowName)) before << row;
+    auto* more = qobject_cast<QQuickItem*>(button);
+    if (!more) { smokeFail("smokeShowMoreFromKeyboard: no button"); return; }
+    mw::AppContext::instance()->input()->setKeyboard(true);
+    more->forceActiveFocus(Qt::TabFocusReason);
+    smokeKey(root, Qt::Key_Space, more);
+}
+
+// Whether keyboard focus is on a Tab stop (so its focus ring shows) inside
+// a row that "Show more" just built.
+bool smokeFocusInNewRow(QObject* root, const char* rowName, const QList<QPointer<QObject>>& before)
+{
+    QQuickItem* focused = smokeFocusedInPage(root);
+    if (!focused) return false;
+    for (QObject* o : smokePageItems(root, rowName)) {
+        auto* row = qobject_cast<QQuickItem*>(o);
+        if (row && (row == focused || row->isAncestorOf(focused)))
+            return !before.contains(QPointer<QObject>(row));
+    }
+    return false;
+}
+
 // Regression: icon-only buttons (a job's star, a post's menu, like and
 // comment, the search field's clear, Report and Block in Messages) had no
 // tooltip, so only a screen reader could tell what they do. Every icon-only
@@ -1638,51 +1666,64 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->refreshAll();
         QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("saved")));
     });
-    steps->push_back([root] {
+    // Pressed from the keyboard, each "Show more" moves focus to a Tab stop
+    // in the first row it added: on Community it went to the post card
+    // itself, which can't take Tab focus, so no focus ring showed anywhere.
+    auto rowsBefore = std::make_shared<QList<QPointer<QObject>>>();
+    steps->push_back([root, rowsBefore] {
         const int cards = smokePageItems(root, "jobCard").size();
         if (cards == 0 || cards > 25)
             smokeFail(qPrintable(QStringLiteral("Saved jobs: %1 cards built at once").arg(cards)));
         QObject* more = smokePageItems(root, "showMoreSaved").value(0);
         if (!more) { smokeFail("Saved jobs: no Show more jobs button under a long list"); return; }
-        QMetaObject::invokeMethod(more, "clicked");
+        smokeShowMoreFromKeyboard(root, more, "jobCard", *rowsBefore);
     });
-    steps->push_back([root] {
+    steps->push_back([root, rowsBefore] {
         const int cards = smokePageItems(root, "jobCard").size();
         if (cards <= 25 || cards > 45)
             smokeFail(qPrintable(QStringLiteral("Saved jobs: Show more jobs left %1 cards").arg(cards)));
+        if (!smokeFocusInNewRow(root, "jobCard", *rowsBefore))
+            smokeFail("Saved jobs: after Show more jobs from the keyboard, focus isn't on a new job");
+        mw::AppContext::instance()->input()->setKeyboard(false);
         QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("applications")));
     });
     auto appRows = std::make_shared<int>(0);
-    steps->push_back([root, appRows] {
+    steps->push_back([root, appRows, rowsBefore] {
         *appRows = smokePageItems(root, "applicationRow").size();
         // Active and Finished build one page each.
         if (*appRows == 0 || *appRows > 45)
             smokeFail(qPrintable(QStringLiteral("My applications: %1 rows built at once").arg(*appRows)));
         QObject* more = smokePageItems(root, "showMoreApplications").value(0);
         if (!more) { smokeFail("My applications: no Show more applications button under a long group"); return; }
-        QMetaObject::invokeMethod(more, "clicked");
+        smokeShowMoreFromKeyboard(root, more, "applicationRow", *rowsBefore);
     });
-    steps->push_back([root, appRows] {
+    steps->push_back([root, appRows, rowsBefore] {
         const int rows = smokePageItems(root, "applicationRow").size();
         if (rows <= *appRows || rows > *appRows + 20)
             smokeFail(qPrintable(QStringLiteral("My applications: Show more applications went from %1 rows to %2")
                                      .arg(*appRows).arg(rows)));
+        if (!smokeFocusInNewRow(root, "applicationRow", *rowsBefore))
+            smokeFail("My applications: after Show more applications from the keyboard, focus isn't on a new row");
+        mw::AppContext::instance()->input()->setKeyboard(false);
         QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed")));
     });
     auto firstPost = std::make_shared<QPointer<QObject>>();
-    steps->push_back([root, firstPost] {
+    steps->push_back([root, firstPost, rowsBefore] {
         const auto cards = smokePageItems(root, "postCard");
         if (cards.isEmpty() || cards.size() > 25)
             smokeFail(qPrintable(QStringLiteral("Community: %1 post cards built at once").arg(cards.size())));
         *firstPost = cards.value(0);
         QObject* more = smokePageItems(root, "showMorePosts").value(0);
         if (!more) { smokeFail("Community: no Show more posts button under a long feed"); return; }
-        QMetaObject::invokeMethod(more, "clicked");
+        smokeShowMoreFromKeyboard(root, more, "postCard", *rowsBefore);
     });
-    steps->push_back([root, firstPost] {
+    steps->push_back([root, firstPost, rowsBefore] {
         const int cards = smokePageItems(root, "postCard").size();
         if (cards <= 25 || cards > 45)
             smokeFail(qPrintable(QStringLiteral("Community: Show more posts left %1 cards").arg(cards)));
+        if (!smokeFocusInNewRow(root, "postCard", *rowsBefore))
+            smokeFail("Community: after Show more posts from the keyboard, focus isn't on a new post");
+        mw::AppContext::instance()->input()->setKeyboard(false);
         if (*firstPost) (*firstPost)->setProperty("showComments", true);
         mw::AppContext::instance()->posts()->createPost(QStringLiteral("Smoke paged post, the newest"));
     });

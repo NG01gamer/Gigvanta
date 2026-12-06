@@ -36,8 +36,10 @@ Item {
     function showMore() {
         const first = shownPosts.count;
         root.shownLimit += root.pageSize;
+        // The card itself can't take Tab focus (no focus ring would show):
+        // focus goes to its first control, the author's name.
         if (App.input.keyboard && posts.count > first)
-            posts.itemAt(first).forceActiveFocus(Qt.TabFocusReason);
+            posts.itemAt(first).focusStart();
     }
     function _showPost(postId) {
         for (let i = shownPosts.count; i < App.feed.count; ++i) {
