@@ -1828,6 +1828,44 @@ private slots:
         QCOMPARE(localCount("SELECT COUNT(DISTINCT remote_id) FROM notifications WHERE title LIKE '" + tag + "%'"), 1200);
     }
 
+    // "Mark all read" sent one request per notification, a couple of
+    // hundred per sync, so with many notifications the other device kept
+    // its badge for minutes. Read marks go up a batch at a time: one sync
+    // carries them all.
+    void markAllReadReachesTheServerInOneSync()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the server");
+        QVERIFY(need("workerSeesJobsAndApplies"));
+        signIn(workerEmail);
+        QVERIFY(sync());
+        const QString me = myRemoteId();
+        const QString tag = "Read all " + runTag + " ";
+        QJsonArray rows;
+        for (int i = 0; i < 700; ++i)
+            rows.append(QJsonObject{ { "user_id", me }, { "kind", "application_status" },
+                                     { "title", tag + QString::number(i) }, { "body", "Read test" } });
+        QVERIFY(serverInsertMany("notifications", rows));
+        QVERIFY(sync());
+        QCOMPARE(localCount("SELECT COUNT(*) FROM notifications WHERE read = 0 AND title LIKE '" + tag + "%'"), 700);
+        // One read on its own too, and one notification gone from the server
+        // meanwhile (another device's account clean-up): neither holds up the rest.
+        const int one = scalar("SELECT id FROM notifications WHERE title = '" + tag + "0'");
+        app->notifications()->markRead(one);
+        const QString goneRid = remoteId("notifications", scalar("SELECT id FROM notifications WHERE title = '" + tag + "1'"));
+        server("DELETE", "notifications", "id=eq." + goneRid);
+
+        app->notifications()->markAllRead();
+        QVERIFY(sync());
+        const QJsonArray unread = server("GET", "notifications",
+                                         "select=id&read=eq.false&user_id=eq." + me + "&title=like." + tag + "*");
+        QCOMPARE(unread.size(), 0);
+        QCOMPARE(server("GET", "notifications", "select=id&read=eq.true&user_id=eq." + me + "&title=like." + tag + "*").size(), 699);
+        QCOMPARE(app->online()->unsyncedChanges(), 0);
+        // Taken as the server has them: nothing to send again.
+        QVERIFY(sync());
+        QCOMPARE(app->online()->unsyncedChanges(), 0);
+    }
+
     // Every sync re-read the last few seconds before its cursor and counted
     // that as a change, so the whole app reloaded every 20 seconds while
     // nothing changed at all.

@@ -106,6 +106,7 @@ private:
     void backfillV6(Next next);
     void pushProfile(Next next);
     void pushRows(const RowSpec& spec, Next next);
+    void pushNotificationReads(const RowSpec& spec, Next next);
     void pushPairs(const PairSpec& spec, Next next);
     void pushTombstones(Next next);
     QString insertIdFor(const RowSpec& spec, int localId);
