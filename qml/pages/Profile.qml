@@ -139,20 +139,27 @@ Item {
                 width: parent.width
                 height: Math.max(nameText.implicitHeight, whenText.implicitHeight)
                 Row {
+                    id: nameRow
                     spacing: Theme.spacingSM
                     anchors.verticalCenter: parent.verticalCenter
                     Text {
                         id: nameText
                         textFormat: Text.PlainText
                         anchors.verticalCenter: parent.verticalCenter
+                        // A long name is cut short, clear of the stars and the date.
+                        width: Math.max(0, Math.min(implicitWidth, nameRow.parent.width - whenText.implicitWidth
+                                                    - Theme.spacingMD - nameRow.spacing - stars.width
+                                                    - (demoStamp.visible ? nameRow.spacing + demoStamp.width : 0)))
+                        elide: Text.ElideRight
                         text: reviewRow.name || "Anonymous"
                         color: Theme.text
                         font.pixelSize: Theme.fontMD
                         font.weight: Font.DemiBold
                         font.family: Theme.fontFamily
                     }
-                    Stars { anchors.verticalCenter: parent.verticalCenter; rating: reviewRow.rating }
+                    Stars { id: stars; anchors.verticalCenter: parent.verticalCenter; rating: reviewRow.rating }
                     DemoRibbon {
+                        id: demoStamp
                         anchors.verticalCenter: parent.verticalCenter
                         visible: Labels.isDemoText(reviewRow.comment)
                         accessibleName: "Demo review"
@@ -258,9 +265,7 @@ Item {
                     }
 
                     MetaLine {
-                        id: headerMeta
                         Layout.fillWidth: true
-                        maximumPartWidth: Math.max(60, headerMeta.width - 24)
                         parts: [
                             { icon: root.isEmployer ? "briefcase" : "user", text: root.isEmployer ? "Employer" : "Worker" },
                             { icon: "map-pin", text: root.location },
@@ -458,7 +463,8 @@ Item {
                                     Text {
                                         textFormat: Text.PlainText
                                         // Shrinks (and elides) only when the row is too narrow.
-                                        Layout.preferredWidth: Math.ceil(implicitWidth) + 1
+                                        Layout.fillWidth: true
+                                        Layout.maximumWidth: Math.ceil(implicitWidth) + 1
                                         text: model.title || ""
                                         color: Theme.text
                                         font.pixelSize: Theme.fontLG
@@ -471,6 +477,7 @@ Item {
                                     Item { Layout.fillWidth: true }
                                 }
                                 RowLayout {
+                                    Layout.fillWidth: true
                                     spacing: Theme.spacingMD
                                     Badge {
                                         visible: model.status === "draft" || model.status === "closed"

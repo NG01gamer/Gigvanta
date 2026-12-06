@@ -5,7 +5,9 @@ import MicroWork
 // A line of muted metadata separated by thin " · " dividers, each part
 // optionally led by a 14px Lucide icon:
 //   MetaLine { parts: [{ icon: "map-pin", text: "Praha 7" }, { text: "A few hours" }] }
-// Plain strings work too. Wraps onto a second line when narrow.
+// Plain strings work too. Wraps onto a second line when narrow. A part
+// longer than the whole line is cut short with "…" (or wrapped, with
+// wrapParts), so it never runs past the line's edge.
 Flow {
     id: root
 
@@ -16,9 +18,9 @@ Flow {
     property bool closed: false
     property color color: Theme.textMuted
     property int fontSize: Theme.fontSM
-    // Set where the line has a fixed width: a part longer than that is cut
-    // short with "…" instead of running past the edge (a part can't wrap).
-    property real maximumPartWidth: 0
+    // Where the whole text must stay readable (a job's address on its own
+    // page), a part too long for the line wraps instead of being cut short.
+    property bool wrapParts: false
 
     spacing: 4
 
@@ -62,25 +64,39 @@ Flow {
             spacing: 4
             height: Math.max(16, t.implicitHeight)
 
+            // On a wrapped part the icon stays by its first line and the
+            // separator follows its last.
+            readonly property real _lineHeight: t.lineCount > 1 ? t.implicitHeight / t.lineCount : height
+
             Icon {
+                id: icon
                 visible: part.modelData.icon.length > 0
                 name: part.modelData.icon
                 color: root.color
                 size: 14
-                anchors.verticalCenter: parent.verticalCenter
+                y: (part._lineHeight - height) / 2
             }
             Text {
                 id: t
                 textFormat: Text.PlainText
-                width: root.maximumPartWidth > 0 ? Math.min(implicitWidth, root.maximumPartWidth) : implicitWidth
-                elide: Text.ElideRight
+                // Never wider than a line of its own leaves once the icon and
+                // separator are placed. When nothing sets the line's width it
+                // follows its parts, so then this cuts nothing. Not cut below
+                // 60 px: on Qt 6.4 a profile header first laid out at no width
+                // kept the height of parts cut to nothing, leaving its line
+                // drawn over the figures below.
+                width: Math.min(implicitWidth, Math.max(60, root.width - (icon.visible ? icon.width + part.spacing : 0)
+                                                                    - (sep.visible ? sep.width + part.spacing : 0)))
+                elide: root.wrapParts ? Text.ElideNone : Text.ElideRight
+                wrapMode: root.wrapParts ? Text.WrapAtWordBoundaryOrAnywhere : Text.NoWrap
                 text: part.modelData.text
                 color: root.color
                 font.pixelSize: root.fontSize
                 font.family: Theme.fontFamily
-                anchors.verticalCenter: parent.verticalCenter
+                y: (part.height - height) / 2
             }
             Text {
+                id: sep
                 visible: !part.last
                 opacity: part.nextPart && part.nextPart.y !== part.y ? 0 : 1
                 textFormat: Text.PlainText
@@ -88,7 +104,7 @@ Flow {
                 color: Theme.textFaint
                 font.pixelSize: root.fontSize
                 font.family: Theme.fontFamily
-                anchors.verticalCenter: parent.verticalCenter
+                y: part.height - (part._lineHeight + height) / 2
                 width: implicitWidth + 8
                 horizontalAlignment: Text.AlignHCenter
             }

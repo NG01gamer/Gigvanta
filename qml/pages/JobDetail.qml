@@ -392,6 +392,8 @@ Item {
                         // Employer: avatar, name (opens their profile), rating.
                         RowLayout {
                             Layout.topMargin: Theme.spacingMD
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: root._mainWidth
                             spacing: Theme.spacingSM
 
                             Avatar {
@@ -407,6 +409,10 @@ Item {
                             }
                             Text {
                                 textFormat: Text.PlainText
+                                // A long name is cut short to keep the rating beside it.
+                                Layout.fillWidth: true
+                                Layout.maximumWidth: Math.ceil(implicitWidth) + 1
+                                elide: Text.ElideRight
                                 text: root.job.employerName ? root.job.employerName : ""
                                 color: Theme.text
                                 font.pixelSize: Theme.fontMD
@@ -438,6 +444,7 @@ Item {
                                 font.pixelSize: Theme.fontSM
                                 font.family: Theme.fontFamily
                             }
+                            Item { Layout.fillWidth: true }
                         }
 
                         Item {
@@ -447,6 +454,8 @@ Item {
                             MetaLine {
                                 id: metaLine
                                 width: root._mainWidth
+                                // The whole address and schedule, however long.
+                                wrapParts: true
                                 parts: root._metaParts()
                             }
                         }
@@ -568,6 +577,7 @@ Item {
                                 spacing: Theme.spacingXS
 
                                 RowLayout {
+                                    Layout.fillWidth: true
                                     spacing: 2
                                     Repeater {
                                         model: 5
@@ -582,6 +592,10 @@ Item {
                                     Text {
                                         textFormat: Text.PlainText
                                         Layout.leftMargin: Theme.spacingSM
+                                        // A long name is cut short, not run past the column.
+                                        Layout.fillWidth: true
+                                        Layout.maximumWidth: Math.ceil(implicitWidth) + 1
+                                        elide: Text.ElideMiddle
                                         text: reviewRow.model.reviewerName + " · " + reviewRow.model.createdAtDisplay
                                         color: Theme.textMuted
                                         font.pixelSize: Theme.fontSM

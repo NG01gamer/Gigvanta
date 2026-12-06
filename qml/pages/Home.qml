@@ -567,10 +567,17 @@ Item {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: Theme.spacingLG
-                                    MetaLine {
+                                    // The status badge follows the name; a long
+                                    // name is cut short to leave room for it.
+                                    Text {
                                         Layout.fillWidth: true
-                                        Layout.maximumWidth: implicitWidth
-                                        parts: [ (root.isWorker ? "With " : "Worker: ") + upRow.modelData.otherName ]
+                                        Layout.maximumWidth: Math.ceil(implicitWidth) + 1
+                                        textFormat: Text.PlainText
+                                        text: (root.isWorker ? "With " : "Worker: ") + upRow.modelData.otherName
+                                        elide: Text.ElideRight
+                                        color: Theme.textMuted
+                                        font.pixelSize: Theme.fontSM
+                                        font.family: Theme.fontFamily
                                     }
                                     Badge {
                                         text: Labels.statusLabel(upRow.modelData.status)
