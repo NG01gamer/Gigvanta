@@ -13,6 +13,10 @@
 #include <limits>
 #include <QStandardPaths>
 #include <QStringListModel>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QFile>
 #include <QtTest>
 
 #include "core/AppContext.h"
@@ -3719,6 +3723,289 @@ private slots:
                     .lastError().type() == QSqlError::NoError);
         QVERIFY(!SafetyService::repostsHiddenJob(userId("employer1@demo.cz"), 0, "Something else", ""));
         QVERIFY(SafetyService::repostsHiddenJob(userId("employer1@demo.cz"), 0, "Bar help, pouring beer", ""));
+    }
+
+    // Private profile masked other people's notifications by looking for the
+    // current full name in their text, so a name corrected after a
+    // notification was written stayed in full there. The name in a
+    // notification now follows the person it is from.
+    void notificationsFollowANewNameAndAPrivateProfile()
+    {
+        const int employer1 = userId("employer1@demo.cz");
+        loginAs("employer1");
+        const int jobId = postJob("Renamed applicant job");
+        const int postId = app->posts()->createPost("Who can help on Saturday?");
+        QVERIFY(jobId > 0 && postId > 0);
+        app->auth()->logout();
+
+        QSignalSpy registered(app->auth(), &AuthService::registerSucceeded);
+        app->auth()->registerUser("Petra Mladikova", "petra.rename@test.cz", "correct horse", "worker",
+                                  QDate::currentDate().year() - 16);
+        QCOMPARE(registered.count(), 1);
+        const int petra = app->session()->currentUserId();
+        QVERIFY(app->applications()->apply(jobId, "I can help"));
+        const int conv = app->messaging()->openConversation(employer1);
+        QVERIFY(app->messaging()->sendMessage(conv, "Hello, about the job"));
+        QVERIFY(app->posts()->addComment(postId, "Me: on Saturday") > 0);
+
+        auto texts = [&] {
+            QStringList out;
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "SELECT title || ' | ' || body FROM notifications WHERE user_id = :u AND actor_id = :a ORDER BY id"));
+            q.bindValue(QStringLiteral(":u"), employer1);
+            q.bindValue(QStringLiteral(":a"), petra);
+            if (q.exec()) while (q.next()) out << q.value(0).toString();
+            return out;
+        };
+        QCOMPARE(texts().size(), 3);
+
+        QVERIFY(app->auth()->updateProfile({ { "fullName", "Petra Mladikova-Nova" } }));
+        QCOMPARE(texts(), (QStringList{
+            "New application | Petra Mladikova-Nova applied to Renamed applicant job",
+            "New message from Petra Mladikova-Nova | Hello, about the job",
+            "New comment on your post | Petra Mladikova-Nova: Me: on Saturday" }));
+
+        app->safety()->setPrivateProfile(true);
+        QCOMPARE(texts(), (QStringList{
+            "New application | Petra M. applied to Renamed applicant job",
+            "New message from Petra M. | Hello, about the job",
+            "New comment on your post | Petra M.: Me: on Saturday" }));
+        QCOMPARE(scalar("SELECT COUNT(*) FROM notifications WHERE title || body LIKE '%Mladikova%'"), 0);
+
+        app->safety()->setPrivateProfile(false);
+        QCOMPARE(texts().first(), QStringLiteral("New application | Petra Mladikova-Nova applied to Renamed applicant job"));
+        app->auth()->logout();
+    }
+
+    // Deleting an account (or turning on Private profile) looked for the
+    // full name anywhere in every other notification: a short name rewrote
+    // unrelated words of everyone's notifications, and another person of
+    // the same name, or a job titled with it, lost theirs. Only the name in
+    // what the person sent changes now.
+    void localDeleteRewritesOnlyThatPersonsNotifications()
+    {
+        loginAs("employer1");
+        const int employer1 = userId("employer1@demo.cz");
+        const int jobId = postJob("Help Jan Novak move house");
+        app->auth()->logout();
+
+        auto signUp = [&](const QString& name, const QString& email) {
+            QSignalSpy registered(app->auth(), &AuthService::registerSucceeded);
+            app->auth()->registerUser(name, email, "correct horse", "worker", QDate::currentDate().year() - 20);
+            if (registered.count() != 1) return 0;
+            const int id = app->session()->currentUserId();
+            app->applications()->apply(jobId, "I can help");
+            app->auth()->logout();
+            return id;
+        };
+        const int shortName = signUp("an", "an.short@test.cz");
+        const int jan = signUp("Jan Novak", "jan.one@test.cz");
+        const int otherJan = signUp("Jan Novak", "jan.two@test.cz");
+        QVERIFY(shortName > 0 && jan > 0 && otherJan > 0);
+        loginAs("employer1");
+        app->applications()->acceptApplication(
+            scalar(QStringLiteral("SELECT id FROM applications WHERE job_id = %1 AND worker_id = %2").arg(jobId).arg(otherJan)));
+        app->auth()->logout();
+
+        auto all = [&] {
+            QStringList out;
+            QSqlQuery q(Database::db());
+            q.exec(QStringLiteral("SELECT id || ' ' || title || ' | ' || body FROM notifications ORDER BY id"));
+            while (q.next()) out << q.value(0).toString();
+            return out;
+        };
+        const QStringList before = all();
+        QVERIFY(before.size() > 5);
+
+        for (const char* email : { "an.short@test.cz", "jan.one@test.cz" }) {
+            app->auth()->login(email, "correct horse");
+            QVERIFY(app->session()->loggedIn());
+            QSignalSpy done(app->account(), &AccountService::done);
+            app->account()->deleteAccount("correct horse");
+            QCOMPARE(done.count(), 1);
+        }
+
+        QStringList changed;
+        const QStringList after = all();
+        for (const QString& row : after)
+            if (!before.contains(row)) changed << row.section(QLatin1Char(' '), 1);
+        QCOMPARE(changed, (QStringList{ "New application | Former member applied to Help Jan Novak move house",
+                                        "New application | Former member applied to Help Jan Novak move house" }));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id = %1 AND actor_id = %2 "
+                                       "AND body = 'Jan Novak applied to Help Jan Novak move house'")
+                            .arg(employer1).arg(otherJan)), 1);
+
+        // Now the only applicant, the other Jan Novak isn't taken for the
+        // sender of the deleted accounts' notifications.
+        app->auth()->login("jan.two@test.cz", "correct horse");
+        app->safety()->setPrivateProfile(true);
+        app->auth()->logout();
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id = %1 "
+                                       "AND body = 'Former member applied to Help Jan Novak move house'").arg(employer1)), 2);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id = %1 "
+                                       "AND body = 'Jan N. applied to Help Jan Novak move house'").arg(employer1)), 1);
+    }
+
+    // A name with ": " in it was cut at the first one, so Private profile
+    // turned "Dr: Who Smith: nice" into "Dr: S.: S.: nice". Notifications
+    // written before the sender was recorded (actor_id) are found too.
+    void localNotificationNamesAreReplacedWhole()
+    {
+        loginAs("employer1");
+        const int employer1 = userId("employer1@demo.cz");
+        const int postId = app->posts()->createPost("Separator post");
+        const int jobId = postJob("Separator job");
+        app->auth()->logout();
+
+        QSignalSpy registered(app->auth(), &AuthService::registerSucceeded);
+        app->auth()->registerUser("Dr: Who Smith", "dr.who@test.cz", "correct horse", "worker",
+                                  QDate::currentDate().year() - 20);
+        QCOMPARE(registered.count(), 1);
+        const int who = app->session()->currentUserId();
+        QVERIFY(app->posts()->addComment(postId, "nice") > 0);
+        QVERIFY(app->applications()->apply(jobId, "I can help"));
+        QVERIFY(app->messaging()->sendMessage(app->messaging()->openConversation(employer1), "Hello"));
+        // As notifications written by older versions are: no sender.
+        QSqlQuery(Database::db()).exec(QStringLiteral("UPDATE notifications SET actor_id = NULL WHERE user_id = %1")
+                                           .arg(employer1));
+
+        auto texts = [&] {
+            QStringList out;
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "SELECT title || ' | ' || body FROM notifications WHERE user_id = :u "
+                "AND kind IN ('comment', 'application', 'message') AND link_id IN (:p, :j, :c) ORDER BY id"));
+            q.bindValue(QStringLiteral(":u"), employer1);
+            q.bindValue(QStringLiteral(":p"), postId);
+            q.bindValue(QStringLiteral(":j"), jobId);
+            q.bindValue(QStringLiteral(":c"), scalar(QStringLiteral(
+                "SELECT id FROM conversations WHERE %1 IN (user_a, user_b) AND %2 IN (user_a, user_b)").arg(who).arg(employer1)));
+            if (q.exec()) while (q.next()) out << q.value(0).toString();
+            return out;
+        };
+        const QStringList masked{ "New comment on your post | Dr: S.: nice",
+                                  "New application | Dr: S. applied to Separator job",
+                                  "New message from Dr: S. | Hello" };
+        app->safety()->setPrivateProfile(true);
+        QCOMPARE(texts(), masked);
+        app->safety()->setPrivateProfile(false);
+        QCOMPARE(texts(), (QStringList{ "New comment on your post | Dr: Who Smith: nice",
+                                        "New application | Dr: Who Smith applied to Separator job",
+                                        "New message from Dr: Who Smith | Hello" }));
+        app->safety()->setPrivateProfile(true);
+        QCOMPARE(texts(), masked);
+
+        QVERIFY(app->auth()->updateProfile({ { "fullName", "A: D E" } }));
+        QCOMPARE(texts(), (QStringList{ "New comment on your post | A: E.: nice",
+                                        "New application | A: E. applied to Separator job",
+                                        "New message from A: E. | Hello" }));
+        app->auth()->logout();
+    }
+
+    // An account kept on this computer (made without a server) had no way
+    // to change its password or email, to get a copy of its data, or to be
+    // deleted. Settings now has all four, done in the local database.
+    void localAccountManagesItself()
+    {
+        loginAs("employer1");
+        const int employer1 = userId("employer1@demo.cz");
+        const int jobId = postJob("Self-service job");
+        const int postId = app->posts()->createPost("Self-service post");
+        app->auth()->logout();
+
+        QSignalSpy registered(app->auth(), &AuthService::registerSucceeded);
+        app->auth()->registerUser("Lucie Mlada", "lucie.self@test.cz", "correct horse", "worker",
+                                  QDate::currentDate().year() - 16);
+        QCOMPARE(registered.count(), 1);
+        const int me = app->session()->currentUserId();
+        QVERIFY(app->applications()->apply(jobId, "I can help"));
+        QVERIFY(app->messaging()->sendMessage(app->messaging()->openConversation(employer1), "Hi there"));
+        QVERIFY(app->posts()->addComment(postId, "Count me in") > 0);
+        QVERIFY(app->posts()->createPost("My own post") > 0);
+
+        AccountService* account = app->account();
+        QSignalSpy done(account, &AccountService::done);
+        QSignalSpy failed(account, &AccountService::failed);
+
+        // Password: the current one is checked; the new one works afterwards.
+        account->changePassword("wrong one", "new password 1");
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.last().at(0).toString(), QStringLiteral("password"));
+        account->changePassword("correct horse", "short");
+        QCOMPARE(failed.count(), 2);
+        account->changePassword("correct horse", "new password 1");
+        QCOMPARE(done.count(), 1);
+        QCOMPARE(done.last().at(0).toString(), QStringLiteral("password"));
+
+        // Email: needs the password and an address no one else has.
+        app->settings()->setProhibitedCategories({ "Tutoring" });
+        account->changeEmail("employer1@demo.cz", "new password 1");
+        QCOMPARE(failed.count(), 3);
+        account->changeEmail("lucie.new@test.cz", "correct horse");
+        QCOMPARE(failed.count(), 4);
+        account->changeEmail(" Lucie.New@test.cz ", "new password 1");
+        QCOMPARE(done.count(), 2);
+        QCOMPARE(app->session()->currentUserEmail(), QStringLiteral("lucie.new@test.cz"));
+        // What this computer keeps for the account goes with it.
+        QCOMPARE(app->settings()->prohibitedCategories(), QStringList{ "Tutoring" });
+        app->auth()->logout();
+        QSignalSpy bad(app->auth(), &AuthService::loginFailed);
+        app->auth()->login("lucie.self@test.cz", "new password 1");
+        app->auth()->login("lucie.new@test.cz", "correct horse");
+        QCOMPARE(bad.count(), 2);
+        app->auth()->login("lucie.new@test.cz", "new password 1");
+        QCOMPARE(app->session()->currentUserId(), me);
+
+        // Export: a JSON file with what the account holds, without the password.
+        const QString file = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+                                 .filePath("gigvanta-export-test.json");
+        QFile::remove(file);
+        account->exportData(QUrl::fromLocalFile(file));
+        QCOMPARE(done.count(), 3);
+        QCOMPARE(done.last().at(0).toString(), QStringLiteral("export"));
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject data = QJsonDocument::fromJson(f.readAll()).object();
+        f.close();
+        QFile::remove(file);
+        QCOMPARE(data.value("account").toObject().value("email").toString(), QStringLiteral("lucie.new@test.cz"));
+        QVERIFY(!data.value("account").toObject().contains("password_hash"));
+        QCOMPARE(data.value("applications").toArray().size(), 1);
+        QCOMPARE(data.value("messages").toArray().first().toObject().value("body").toString(), QStringLiteral("Hi there"));
+        QCOMPARE(data.value("posts").toArray().size(), 1);
+        QCOMPARE(data.value("post_comments").toArray().size(), 1);
+        QVERIFY(!data.value("profile").toObject().value("birth_year").isNull());
+
+        // Delete: the password again; then nothing of her is left, and the
+        // employer's notifications no longer name her.
+        account->deleteAccount("correct horse");
+        QCOMPARE(failed.count(), 5);
+        QVERIFY(app->session()->loggedIn());
+        account->deleteAccount("new password 1");
+        QCOMPARE(done.count(), 4);
+        QCOMPARE(done.last().at(0).toString(), QStringLiteral("delete"));
+        QVERIFY(!app->session()->loggedIn());
+        QVERIFY(!QSettings().contains(QStringLiteral("safety/prohibited/")
+                                      + QString::fromLatin1(QByteArray("lucie.new@test.cz").toHex())));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM users WHERE id = %1").arg(me)), 0);
+        for (const char* sql : { "SELECT COUNT(*) FROM applications WHERE worker_id = %1",
+                                 "SELECT COUNT(*) FROM messages WHERE sender_id = %1",
+                                 "SELECT COUNT(*) FROM posts WHERE author_id = %1",
+                                 "SELECT COUNT(*) FROM post_comments WHERE author_id = %1",
+                                 "SELECT COUNT(*) FROM profiles WHERE user_id = %1" })
+            QCOMPARE(scalar(QString::fromLatin1(sql).arg(me)), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE title || body LIKE '%Lucie%'")), 0);
+        QVERIFY(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id = %1 AND body LIKE 'Former member%'")
+                           .arg(employer1)) >= 2);
+        app->auth()->login("lucie.new@test.cz", "new password 1");
+        QCOMPARE(bad.count(), 3);
+
+        // The demo accounts are sample data: none of this applies to them.
+        loginAs("worker1");
+        account->changePassword("demo1234", "new password 1");
+        account->deleteAccount("demo1234");
+        QCOMPARE(failed.count(), 7);
+        QVERIFY(app->session()->loggedIn());
+        app->auth()->logout();
     }
 };
 

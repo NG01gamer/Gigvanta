@@ -193,7 +193,9 @@ Item {
             Section {
                 id: accountSection
                 first: true
-                visible: App.online.available
+                // Accounts kept on this computer manage themselves here also
+                // in a copy of Gigvanta without a server.
+                visible: App.online.available || kind === "local"
                 objectName: "accountSection"
                 // Online, a demo account (sample data), or an account kept
                 // only on this computer (made without a server, as in
@@ -228,8 +230,8 @@ Item {
                             if (accountSection.kind === "local")
                                 return "Signed in as " + App.session.currentUserEmail + ". This account was made without "
                                        + "an online account, as in MicroWork, so its jobs, messages and profile stay on "
-                                       + "this computer and no one else sees them. To meet real people, sign out and "
-                                       + "create an online account.";
+                                       + "this computer and no one else sees them."
+                                       + (App.online.available ? " To meet real people, sign out and create an online account." : "");
                             return "You're using sample data that stays on this computer. Sign out and create an account to see real jobs and people.";
                         }
                     }
@@ -250,12 +252,67 @@ Item {
                             onClicked: root.navigate("signOut")
                         }
                     }
+                    Item { width: 1; height: Theme.spacingSM; visible: accountSection.kind !== "demo" }
+                }
+
+                // The account's own settings. Not for the demo accounts,
+                // which are sample data.
+                SettingRow {
+                    visible: accountSection.kind !== "demo"
+                    label: "Password"
+                    help: "Change the password you sign in with."
+                    SecondaryButton {
+                        objectName: "changePasswordButton"
+                        text: "Change password"
+                        onClicked: accountDialog.openFor("password")
+                    }
+                }
+                SettingRow {
+                    visible: accountSection.kind !== "demo"
+                    label: "Email"
+                    help: "You sign in with " + (accountSection.kind === "online" ? App.online.email
+                                                                              : App.session.currentUserEmail) + "."
+                    SecondaryButton {
+                        objectName: "changeEmailButton"
+                        text: "Change email"
+                        onClicked: accountDialog.openFor("email")
+                    }
+                }
+                SettingRow {
+                    visible: accountSection.kind !== "demo"
+                    label: "Download my data"
+                    help: "A file with your account, profile, jobs, applications, messages, reviews, posts and "
+                          + "notifications (JSON), saved in your Downloads folder."
+                    SecondaryButton {
+                        objectName: "downloadDataButton"
+                        text: App.account.busy && root.exporting ? "Preparing…" : "Download"
+                        icon: "file-text"
+                        onClicked: {
+                            if (App.account.busy) return;
+                            root.exporting = true;
+                            App.account.exportData(App.account.suggestedExportFile());
+                        }
+                    }
+                }
+                SettingRow {
+                    visible: accountSection.kind !== "demo"
+                    label: "Delete account"
+                    help: accountSection.kind === "online"
+                          ? "Deletes your account and everything in it from Gigvanta, for good."
+                          : "Deletes this account and everything in it from this computer, for good."
+                    divider: false
+                    SecondaryButton {
+                        objectName: "deleteAccountButton"
+                        text: "Delete account"
+                        icon: "trash-2"
+                        onClicked: accountDialog.openFor("delete")
+                    }
                 }
             }
 
             // ----- APPEARANCE -----
             Section {
-                first: !App.online.available
+                first: !accountSection.visible
                 title: "Appearance"
                 summary: "How Gigvanta looks and moves on this computer."
                 SettingRow {
@@ -511,6 +568,40 @@ Item {
                 }
             }
         }
+    }
+
+    // Download my data: saving is quick for a local account; online it waits
+    // for the server. Says where the file is, with a way to open the folder.
+    property bool exporting: false
+    property url exportedFolder: ""
+    Connections {
+        target: App.account
+        function onDone(action, message) {
+            if (action !== "export") return;
+            root.exporting = false;
+            const file = String(App.account.suggestedExportFile());
+            exportDoneDialog.body = message + " Keep it somewhere safe: it has your personal details in it.";
+            root.exportedFolder = file.substring(0, file.lastIndexOf("/"));
+            exportDoneDialog.open();
+        }
+        function onFailed(action, reason) {
+            if (action !== "export") return;
+            root.exporting = false;
+            toast.show(reason, "danger");
+        }
+    }
+    MwDialog {
+        id: exportDoneDialog
+        objectName: "exportDoneDialog"
+        title: "Your data is downloaded"
+        confirmText: "Show in folder"
+        cancelText: "Close"
+        onAccepted: Qt.openUrlExternally(root.exportedFolder)
+    }
+
+    AccountDialog {
+        id: accountDialog
+        onSucceeded: function(message) { toast.show(message, "success"); }
     }
 
     MwDialog {

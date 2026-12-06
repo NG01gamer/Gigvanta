@@ -22,8 +22,9 @@ class NotificationsService : public QObject
 public:
     explicit NotificationsService(Session* session, QObject* parent = nullptr);
 
-    // actorId: who it is from, for the kinds a block hides by person (an
-    // employer's "applied"/"withdrew", "rated you"); 0 for the others.
+    // actorId: who it is from, for the kinds that name a person (an
+    // employer's "applied"/"withdrew", "rated you", a message, a comment);
+    // 0 for the others. A block hides the first three by this person.
     Q_INVOKABLE void push(int userId, const QString& kind, const QString& title,
                           const QString& body, int linkId = 0, int actorId = 0);
     Q_INVOKABLE void markAllRead();
@@ -39,11 +40,38 @@ public:
     // someone blocked either way. They come back on unblocking.
     static QString visibleSql();
 
+    // Notification texts name the person they are from as they were called
+    // then. When that person's shown name changes (a new name, Private
+    // profile on or off, a deleted account) this puts `name` in place of
+    // their name in every notification from them (actor_id) to someone
+    // else, as the server does (private.rename_in_notifications). `oldName`
+    // is the name they went by until now. Older notifications without
+    // actor_id are put down to them first where that can be told. Only the
+    // name is replaced, and only where it is known for certain; texts of an
+    // unexpected shape stay.
+    void renameActor(int actorId, const QString& oldName, const QString& name);
+    // Whether the text names `name` where a notification of `kind` names
+    // the person it is from.
+    static bool namesAs(const QString& kind, const QString& title, const QString& body, const QString& name);
+    // The name the text has: the first of `names` found in its place, else
+    // what is there when the rest of the text says where it ends; empty
+    // when that can't be told.
+    static QString nameSlot(const QString& kind, const QString& title, const QString& body,
+                            const QStringList& names);
+    // `title` and `body` with `name` in place of `slot`, the name they have
+    // (from nameSlot); false when they don't have it.
+    static bool withName(const QString& kind, QString* title, QString* body, const QString& slot,
+                         const QString& name);
+
 signals:
     void changed();
     void unreadCountChanged();
 
 private:
+    void attributeTo(int actorId);
+    static QStringList namesOf(int userId);
+    static QStringList quotedNames(int actorId, int postId, const QString& body);
+
     Session* m_session = nullptr;
 };
 

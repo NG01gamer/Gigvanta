@@ -79,6 +79,22 @@ public:
     // Debounced sync after the app changed something locally.
     void scheduleSync();
 
+    // The open online account's own settings (Settings > Online account),
+    // and a forgotten password from the Sign in page. Each calls done once,
+    // with whether it worked and what to tell the person.
+    using Done = std::function<void(bool ok, const QString& message)>;
+    void changePassword(const QString& current, const QString& next, Done done);
+    void changeEmail(const QString& email, const QString& password, Done done);
+    // Deletes the account on the server (it checks the password), then
+    // signs out and removes this computer's copy of it.
+    void deleteAccount(const QString& password, Done done);
+    // Everything the server keeps about the account, as JSON.
+    void exportData(std::function<void(bool ok, const QByteArray& json, const QString& error)> done);
+    // Emails a code to reset a forgotten password; then resetPassword sets
+    // the new one with that code and opens the account (signedIn).
+    void sendPasswordReset(const QString& email, Done done);
+    void resetPassword(const QString& email, const QString& code, const QString& next, Done done);
+
     SyncEngine* engine() const { return m_engine; }
     SupabaseClient* client() const { return m_client; }
 

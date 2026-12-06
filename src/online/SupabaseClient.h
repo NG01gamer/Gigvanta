@@ -21,6 +21,7 @@ public:
     struct Reply {
         int status = 0;             // HTTP status, 0 = network error
         QJsonDocument json;
+        QByteArray body;            // as received (a bare JSON value isn't a QJsonDocument)
         QString error;              // readable message when !ok()
         QDateTime date;             // the server's clock when it answered (Date header), if sent
         bool ok() const { return status >= 200 && status < 300; }
@@ -46,6 +47,20 @@ public:
     // drops every call still on its way: their callbacks never run, so a
     // late reply can't reach whatever account or copy is open next.
     void signOut();
+
+    // Whether `password` is the signed-in person's, asked of the server
+    // without touching this session: the check signs in once and ends that
+    // second session straight away. done(reply): ok() when it is.
+    void checkPassword(const QString& password, Callback done);
+    // PUT /auth/v1/user for the signed-in person, e.g. {"password": ...} or
+    // {"email": ...}. The reply is the user; their email is kept as the
+    // server now has it (a changed email may wait for confirmation, in
+    // the user's "new_email").
+    void updateUser(const QJsonObject& changes, Callback done);
+    // Sends a password-reset email with a code (POST /auth/v1/recover).
+    void recover(const QString& email, Callback done);
+    // Signs in with the code from that email (POST /auth/v1/verify).
+    void verifyRecovery(const QString& email, const QString& code, Callback done);
 
     // PostgREST call, e.g. request("GET", "jobs", "select=id&status=eq.open", {}, {}, cb).
     // `query` must already be percent-encoded (use enc() for values: PostgREST

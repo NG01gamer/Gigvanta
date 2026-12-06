@@ -32,7 +32,7 @@ removals set `deleted = true` so the change reaches other devices.
 | `saved_jobs` | pk `(user_id default auth.uid(), job_id)`, `deleted` | owner only |
 | `blocked_users` | pk `(blocker_id default auth.uid(), blocked_id)`, `deleted` | owner only; effects apply both ways |
 | `reports` | `reporter_id default auth.uid()`, `target_kind` (`job`/`user`/`message`/`post`/`comment`), `target_id uuid`, `reason` | `unique(reporter_id, target_kind, target_id)`; owner can read own |
-| `notifications` | `user_id`, `kind`, `title`, `body`, `link_id uuid null`, `actor_id uuid null` (who an "applied", "withdrew" or "rated you" is from), `read bool` | created only by `security definer` triggers |
+| `notifications` | `user_id`, `kind`, `title`, `body`, `link_id uuid null`, `actor_id uuid null` (who an "applied", "withdrew", "rated you", message or comment is from), `read bool` | created only by `security definer` triggers. The name in the text follows `actor_id`: when that person's `display_name` changes (new name, Private profile on/off) the name, and only the name, is rewritten (`private.rename_in_notifications`). Rows written before `actor_id` existed get it filled in where it can be told (`private.notification_actor_guess`). |
 | `transactions` | `application_id unique`, `amount`, `completed_at` | created by trigger when an application becomes `completed`; visible to both sides |
 | `posts` | `author_id default auth.uid()`, `body 1..1000`, `deleted`, `hidden bool default false` | community feed. `hidden` is set by trigger when 3 distinct users (not the author) report the post. |
 | `post_likes` | pk `(post_id, user_id default auth.uid())`, `deleted` | |
@@ -170,6 +170,71 @@ Client endpoints (base = project URL, header `apikey: <anon key>`):
   `POST /auth/v1/token?grant_type=refresh_token` · `POST /auth/v1/logout`
 * `GET/POST/PATCH /rest/v1/<table>` with `Authorization: Bearer <access token>`,
   `Prefer: return=representation`, upserts with `Prefer: resolution=merge-duplicates`.
+* Settings: `PUT /auth/v1/user` (`{password}` or `{email}`, after checking the
+  current password with a password grant whose session is ended at once).
+  A changed email may wait for confirmation (`new_email` in the reply).
+* Forgotten password (Sign in): `POST /auth/v1/recover {email}`, then
+  `POST /auth/v1/verify {type: "recovery", email, token}` with the code from
+  the email, then `PUT /auth/v1/user {password}`; this signs in.
+* `rpc/delete_my_account {p_password}` and `rpc/export_my_data` (below).
+
+### Deleting an account
+
+Settings > Delete account asks for the password and the word DELETE. The
+server (`public.delete_my_account`) checks the password (five wrong ones in
+15 minutes lock it for a while, also when tried in parallel) and then, at
+once:
+
+* deletes the auth user (email, password, sessions) and, by the foreign keys,
+  the profile and private details (full name, year of birth, phone, hidden
+  categories), jobs posted with every application to them, applications made,
+  conversations with all their messages (also the other person's), reviews
+  written and received, saved jobs, blocks, reports filed, posts, comments,
+  likes, notifications received, and the payment records of the applications
+  that go;
+* in other people's notifications *from* the person (`actor_id`; older ones
+  without it are matched first where that is certain: the conversation, the
+  quoted comment, the application or review on that job) replaces the name,
+  and only the name, with "Former member". No other notification text is
+  searched or changed: a name can be short or shared with someone else.
+
+What is kept, and why (GDPR art. 17(3)(b) and (e): protecting minors on the
+platform, and legal claims). A one-click deletion must not erase what a
+moderator needs about someone who was reported, nor a minor's only copy of
+a conversation with an adult:
+
+* **reports about the person or anything they wrote** stay in `reports` as
+  they are (they have no foreign key to the account), and a copy of what was
+  reported (the message, post, comment or job; for a reported profile, the
+  profile without its name) is kept in `private.retained_records`;
+* **reports the person filed** are copied there too (the rows go with the
+  account);
+* **an adult's conversations with someone who may be under 18** (by the
+  conservative age) are copied there with all their messages, since the
+  minor's copy goes with the conversation; a minor deleting their own account
+  keeps nothing of this kind, except what was reported;
+* `private.deleted_accounts` holds, per deleted account: its old id (the
+  pseudonym every retained record uses), a SHA-256 of the lower-case email,
+  whether they may have been under 18, and `keep_until`. The same email can
+  sign up again at once, but moderators can see that the new account had a
+  deleted one with reports.
+
+Retained records hold no names, emails or years of birth (texts people wrote
+are kept as written). Only the operator reads them, in the database (the
+`private` schema is not served by the API), and they are
+removed one year after the deletion (each later deletion first removes what
+is past `keep_until`). Nothing else is kept: no grace period, no archive. Only
+the hosting provider's own backups hold a copy until they roll over.
+Applicants to a deleted employer's open jobs are told the job was removed.
+The app signs out and removes this computer's copy of the account
+(`online-<uuid>.db`). Copies on other people's computers drop the deleted
+rows only as far as sync already removes rows (jobs, posts, comments); their
+cached profile and conversation stay there until that copy is removed.
+
+An account kept only on this computer is deleted the same way from the
+local database; its reports stay there (no moderator sees a local database,
+so nothing is copied). Settings > Download my data saves everything about the
+account (`public.export_my_data`, or the local database) as one JSON file.
 
 ## 3. Client sync
 

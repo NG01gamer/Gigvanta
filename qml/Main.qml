@@ -598,6 +598,13 @@ ApplicationWindow {
                        + "It isn't an online account, so it works only here.", "info");
         }
     }
+    // Deleting the account signs out, so the page that asked is gone.
+    Connections {
+        target: App.account
+        function onDone(action, message) {
+            if (action === "delete") toast.show(message, "success");
+        }
+    }
     Connections {
         target: App.safety
         function onReported(kind, id) { toast.show("Thanks. Your report has been sent.", "success"); }

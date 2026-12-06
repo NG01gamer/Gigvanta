@@ -6,6 +6,7 @@
 #include "database/Database.h"
 #include "utils/Formatting.h"
 #include "services/ApplicationsService.h"
+#include "services/NotificationsService.h"
 
 #include <QDate>
 #include <QRegularExpression>
@@ -166,6 +167,7 @@ bool SafetyService::privateProfile() const
 void SafetyService::setPrivateProfile(bool on)
 {
     if (me() <= 0 || on == privateProfile()) return;
+    const QString oldName = displayNameFor(me());
     QSqlQuery q = Database::prepared(QStringLiteral(
         "UPDATE profiles SET private_profile=:on WHERE user_id=:me"));
     q.bindValue(QStringLiteral(":on"), on ? 1 : 0);
@@ -176,24 +178,12 @@ void SafetyService::setPrivateProfile(bool on)
         return;
     }
     // Every list masks the name when it is shown, but notification texts
-    // were written with the name of the time: mask it in the notifications
-    // other people already have, too. (Online, the server does the same.)
-    if (on) {
-        QSqlQuery n = Database::prepared(QStringLiteral("SELECT full_name FROM users WHERE id=:me"));
-        n.bindValue(QStringLiteral(":me"), me());
-        const QString full = (n.exec() && n.next()) ? n.value(0).toString().trimmed() : QString();
-        const QString masked = maskedName(full);
-        if (!full.isEmpty() && masked != full) {
-            QSqlQuery u = Database::prepared(QStringLiteral(
-                "UPDATE notifications SET title = replace(title, :full, :masked), body = replace(body, :full, :masked) "
-                "WHERE user_id <> :me AND (instr(title, :full) > 0 OR instr(body, :full) > 0)"));
-            u.bindValue(QStringLiteral(":full"), full);
-            u.bindValue(QStringLiteral(":masked"), masked);
-            u.bindValue(QStringLiteral(":me"), me());
-            if (!u.exec())
-                qWarning("SafetyService::setPrivateProfile: notifications: %s", qUtf8Printable(u.lastError().text()));
-        }
-    }
+    // were written with the name of the time: the ones from this person
+    // (actor_id, found for older ones where it can be told) take the name
+    // they now go by. Nothing else in anyone's notifications is touched.
+    // (Online, the server does the same.)
+    if (auto* notif = AppContext::instance()->notifications())
+        notif->renameActor(me(), oldName, displayNameFor(me()));
     emit changed();
 }
 

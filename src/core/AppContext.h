@@ -8,6 +8,7 @@
 #include "core/InputModality.h"
 #include "core/Session.h"
 #include "core/Settings.h"
+#include "services/AccountService.h"
 #include "services/AuthService.h"
 #include "services/JobsService.h"
 #include "services/ApplicationsService.h"
@@ -52,6 +53,7 @@ class AppContext : public QObject
     Q_PROPERTY(mw::ProfilesService*      profiles           READ profiles           CONSTANT)
     Q_PROPERTY(mw::FeedListModel*        feed               READ feed               CONSTANT)
     Q_PROPERTY(mw::OnlineService*        online             READ online             CONSTANT)
+    Q_PROPERTY(mw::AccountService*       account            READ account            CONSTANT)
     Q_PROPERTY(mw::InputModality*        input              READ input              CONSTANT)
 
     Q_PROPERTY(mw::JobsListModel*            allJobs            READ allJobs            CONSTANT)
@@ -87,6 +89,7 @@ public:
     ProfilesService*      profiles() const { return m_profiles; }
     FeedListModel*        feed() const { return m_feed; }
     OnlineService*        online() const { return m_online; }
+    AccountService*       account() const { return m_account; }
     InputModality*        input() const { return m_input; }
 
     // Opens another local database ("gigvanta.db" for demo data, or an
@@ -144,6 +147,7 @@ private:
     ProfilesService*      m_profiles  = nullptr;
     FeedListModel*        m_feed      = nullptr;
     OnlineService*        m_online    = nullptr;
+    AccountService*       m_account   = nullptr;
     InputModality*        m_input     = nullptr;
 
     JobsListModel*            m_allJobs       = nullptr;

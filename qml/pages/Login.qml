@@ -347,6 +347,18 @@ Item {
                             onAccepted: root.submit()
                         }
 
+                        // Online accounts only: a code by email, then a new
+                        // password. (An account kept on this computer has no
+                        // email to send it to.)
+                        TextButton {
+                            objectName: "forgotPasswordLink"
+                            visible: root.online
+                            text: "Forgot your password?"
+                            link: true
+                            fontSize: Theme.fontSM
+                            onClicked: resetDialog.openWith(emailInput.text.trim())
+                        }
+
                         Text {
                             textFormat: Text.PlainText
                             id: formError
@@ -469,4 +481,6 @@ Item {
             y: Theme.spacingXL
         }
     }
+
+    PasswordResetDialog { id: resetDialog }
 }

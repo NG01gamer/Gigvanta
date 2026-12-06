@@ -183,7 +183,7 @@ bool MessagingService::sendMessage(int conversationId, const QString& body)
                         QStringLiteral("message"),
                         QStringLiteral("New message from ") + myName,
                         preview,
-                        conversationId);
+                        conversationId, me);
         }
     }
 

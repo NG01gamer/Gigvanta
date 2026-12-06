@@ -50,10 +50,30 @@ QString Settings::prohibitedKey() const
     return m_account.isEmpty() ? QString() : QStringLiteral("safety/prohibited/") + m_account;
 }
 
+QString Settings::accountKey(const QString& email)
+{
+    return email.trimmed().isEmpty() ? QString()
+                                     : QString::fromLatin1(email.trimmed().toLower().toUtf8().toHex());
+}
+
+void Settings::moveAccount(const QString& oldEmail, const QString& newEmail)
+{
+    const QString from = QStringLiteral("safety/prohibited/") + accountKey(oldEmail);
+    const QString to = QStringLiteral("safety/prohibited/") + accountKey(newEmail);
+    if (accountKey(oldEmail).isEmpty() || accountKey(newEmail).isEmpty() || from == to || !m_s.contains(from)) return;
+    m_s.setValue(to, m_s.value(from));
+    m_s.remove(from);
+}
+
+void Settings::forgetAccount(const QString& email)
+{
+    if (accountKey(email).isEmpty()) return;
+    m_s.remove(QStringLiteral("safety/prohibited/") + accountKey(email));
+}
+
 void Settings::setAccount(const QString& email, const QString& role)
 {
-    const QString account = email.isEmpty() ? QString()
-                                             : QString::fromLatin1(email.trimmed().toLower().toUtf8().toHex());
+    const QString account = accountKey(email);
     const bool worker = role == QLatin1String("worker");
     if (account == m_account && worker == m_worker) return;
     m_account = account;

@@ -86,7 +86,7 @@ int PostsService::addComment(int postId, const QString& body)
     if (author.exec() && author.next() && author.value(0).toInt() != me()) {
         AppContext::instance()->notifications()->push(
             author.value(0).toInt(), QStringLiteral("comment"), tr("New comment on your post"),
-            SafetyService::displayNameFor(me()) + QStringLiteral(": ") + fmt::elide(text, 80), postId);
+            SafetyService::displayNameFor(me()) + QStringLiteral(": ") + fmt::elide(text, 80), postId, me());
     }
     emit changed();
     return id;
