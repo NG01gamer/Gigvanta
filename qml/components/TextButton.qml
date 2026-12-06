@@ -14,8 +14,12 @@ Item {
     property string trailingIcon: ""
     property bool danger: false
     property bool muted: false      // textMuted instead of accentText
-    property bool enabled: true
     property int fontSize: Theme.fontMD
+    // What a screen reader calls it. Where the same label repeats on a page
+    // (Delete on every job), name what it acts on: "Delete job Dog walking".
+    property string accessibleName: text
+    // A link opens a page (Back, Create one); everything else is a button.
+    property bool link: false
 
     signal clicked()
 
@@ -24,9 +28,10 @@ Item {
     implicitHeight: Theme.controlHeightCompact
     implicitWidth: contentRow.implicitWidth
 
-    activeFocusOnTab: enabled
-    Accessible.role: Accessible.Link
-    Accessible.name: text
+    activeFocusOnTab: true
+    Accessible.role: link ? Accessible.Link : Accessible.Button
+    Accessible.name: accessibleName
+    Accessible.onPressAction: _activate()
     Keys.onReturnPressed: _activate()
     Keys.onEnterPressed: _activate()
     Keys.onSpacePressed: _activate()

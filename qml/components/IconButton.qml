@@ -20,7 +20,6 @@ Item {
     property int badgeCount: 0
     // Colour of a 2px ring round the counter, to cut it out of what's behind.
     property color badgeRingColor: "transparent"
-    property bool enabled: true
     property color glyphColor: active ? Theme.accentText
                              : mouseArea.containsMouse && enabled ? Theme.text : Theme.textMuted
     property string accessibleName: ""
@@ -34,9 +33,10 @@ Item {
     implicitWidth: diameter
     implicitHeight: diameter
 
-    activeFocusOnTab: enabled
+    activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: accessibleName.length > 0 ? accessibleName : icon
+    Accessible.onPressAction: _activate()
     Keys.onReturnPressed: _activate()
     Keys.onEnterPressed: _activate()
     Keys.onSpacePressed: _activate()

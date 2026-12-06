@@ -71,7 +71,17 @@ MwDialog {
     Connections {
         target: App.applications
         function onApplicationFailed(reason) { if (root._waiting) root.errorText = reason; }
-        function onApplicationsChanged() { if (root._waiting) { root._waiting = false; root.finish(); } }
+        function onApplicationsChanged() {
+            if (!root._waiting) return;
+            root._waiting = false;
+            root.finish();
+            // Said, not only shown by the row changing (KBD: a screen reader
+            // heard nothing after a step).
+            if (typeof toast !== "undefined" && toast !== null)
+                toast.show(root.step === "reject"
+                           ? "Declined " + (root.summary.workerName || "the applicant") + ". They'll be told."
+                           : "Completion confirmed and the payment recorded.", "success");
+        }
     }
 
     MwTextField {

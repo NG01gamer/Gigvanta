@@ -14,6 +14,12 @@ Item {
     property int maxLines: 10
     property alias area: area
     property color fill: Theme.background
+    // What a screen reader calls the field: its visible label, else (a
+    // field with no label, like the message box) its placeholder.
+    property string accessibleName: labelText.length > 0 ? labelText : placeholder
+    // Read after the name: the error while there is one, else a hint (by
+    // default the placeholder, when the label already names the field).
+    property string hint: labelText.length > 0 ? placeholder : ""
 
     signal editingFinished()
 
@@ -75,6 +81,8 @@ Item {
                 TextArea {
                     id: area
                     placeholderText: root.placeholder
+                    Accessible.name: root.accessibleName
+                    Accessible.description: root.errorText.length > 0 ? root.errorText : root.hint
                     placeholderTextColor: Theme.textFaint
                     color: Theme.text
                     font.pixelSize: Theme.fontMD

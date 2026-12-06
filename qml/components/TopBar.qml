@@ -112,6 +112,7 @@ Rectangle {
             elide: Text.ElideRight
             Layout.fillWidth: false
             Accessible.role: Accessible.Heading
+            Accessible.name: text
         }
 
         Item { Layout.fillWidth: true }
@@ -146,6 +147,8 @@ Rectangle {
                     id: searchInput
                     Layout.fillWidth: true
                     placeholderText: "Search jobs…"
+                    Accessible.name: "Search jobs"
+                    Accessible.searchEdit: true
                     color: Theme.text
                     placeholderTextColor: Theme.textFaint
                     font.family: Theme.fontFamily
@@ -193,6 +196,8 @@ Rectangle {
             Keys.onDownPressed: if (!menuPopup.opened) keyToggle()
 
             property bool _viaKeyboard: false
+            // Signed out with the menu open: it goes with the rest.
+            onVisibleChanged: if (!visible) menuPopup.close()
             function toggleMenu() { menuPopup.opened ? menuPopup.close() : menuPopup.open() }
             function keyToggle() { _viaKeyboard = true; toggleMenu() }
 
@@ -253,11 +258,29 @@ Rectangle {
                 // Always opens with "Switch demo account" collapsed: left
                 // expanded from last time, every item below it sat lower
                 // than before and a click aimed at an account hit Sign out.
-                onAboutToShow: demoHeader.expanded = false
+                onAboutToShow: { demoHeader.expanded = false; _focusLeft = false; }
                 onOpened: if (avatarButton._viaKeyboard) profileItem.forceActiveFocus()
+                // Tab past the last item (or a click that moves focus) takes
+                // focus out of the menu, and the menu closes with it: it
+                // used to stay open over every page after, and Escape no
+                // longer reached it. Focus stays where it went. Looked at
+                // once the focus change is over: closing (Escape) takes focus
+                // away too, while the menu still counts as open.
+                property bool _focusLeft: false
+                onActiveFocusChanged: if (!activeFocus) Qt.callLater(menuPopup._closeIfFocusLeft)
+                function _closeIfFocusLeft() {
+                    if (opened && !activeFocus) { _focusLeft = true; close(); }
+                }
                 onClosed: {
                     avatarButton._viaKeyboard = false;
-                    if (App.input.keyboard) avatarButton.forceActiveFocus();
+                    if (App.input.keyboard && !_focusLeft && avatarButton.visible) avatarButton.forceActiveFocus();
+                }
+
+                // Heard as the account menu opening (it was an unnamed dialog).
+                // A Popup takes no Accessible properties; its item does.
+                Component.onCompleted: {
+                    contentItem.parent.Accessible.role = Accessible.PopupMenu;
+                    contentItem.parent.Accessible.name = "Account menu";
                 }
 
                 background: Rectangle {

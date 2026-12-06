@@ -24,6 +24,16 @@ Item {
         toasts.append({ "message": String(message), "kind": String(k), "uid": ++root._lastUid });
     }
 
+    // Says `message` to a screen reader without showing anything: for news
+    // that is already on screen for everyone else (a message that arrived in
+    // the open conversation, your own message sent). A toast says it to both.
+    function announce(message) {
+        liveRegion.visible = false;   // shown again, so it is read again
+        liveRegion.text = String(message);
+        liveRegion.visible = liveRegion.text.length > 0;
+        liveRegionTimer.restart();
+    }
+
     // Drops every toast on screen, e.g. a sign-in error once sign-in worked.
     function clear() {
         toasts.clear();
@@ -31,6 +41,20 @@ Item {
 
     ListModel {
         id: toasts
+    }
+
+    // Draws nothing; an alert appearing is what a screen reader speaks. It
+    // goes away after a while, so screen-reader review doesn't find old news.
+    Item {
+        id: liveRegion
+        objectName: "liveRegion"
+        property string text: ""
+        visible: false
+        width: 1
+        height: 1
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: text
+        Timer { id: liveRegionTimer; interval: 6000; onTriggered: liveRegion.visible = false }
     }
     property int _lastUid: 0
 

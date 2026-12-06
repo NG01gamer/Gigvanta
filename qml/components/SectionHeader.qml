@@ -46,6 +46,7 @@ ColumnLayout {
             elide: Text.ElideRight
             Layout.fillWidth: root.count.length === 0
             Accessible.role: Accessible.Heading
+            Accessible.name: text
         }
         Text {
             textFormat: Text.PlainText
@@ -60,6 +61,7 @@ ColumnLayout {
         TextButton {
             visible: root.actionText.length > 0
             text: root.actionText
+            link: true
             icon: root.actionIcon
             trailingIcon: root.actionIcon.length === 0 ? "arrow-right" : ""
             onClicked: root.actionClicked()

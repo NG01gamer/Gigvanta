@@ -74,6 +74,17 @@ Popup {
         NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.animMedium; easing.type: Theme.easing }
     }
 
+    // The popup's own item is what a screen reader hears open: it had no
+    // name. A Popup takes no Accessible properties of its own, so they are
+    // set on that item (the content's parent).
+    Component.onCompleted: {
+        const popupItem = contentItem.parent;
+        if (popupItem) {
+            popupItem.Accessible.name = Qt.binding(function() { return root.title; });
+            popupItem.Accessible.description = Qt.binding(function() { return root.body; });
+        }
+    }
+
     onAboutToShow: {
         root.errorText = "";
         root._done = false;
@@ -152,6 +163,8 @@ Popup {
 
         Accessible.role: Accessible.Dialog
         Accessible.name: root.title
+        // The body says what confirming does; read with the title on opening.
+        Accessible.description: root.body
 
         Keys.onReturnPressed: root._submitFromKeyboard()
         Keys.onEnterPressed: root._submitFromKeyboard()

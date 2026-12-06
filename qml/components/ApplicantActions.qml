@@ -14,6 +14,10 @@ RowLayout {
     property int jobId: 0
     property int workerId: 0
     property string workerName: ""
+    property string jobTitle: ""
+    // Whose application, for which job: every applicant row has the same
+    // buttons, so their names say which one they act on.
+    readonly property string _who: workerName + (jobTitle ? " for " + jobTitle : "")
     property string status: ""
     property bool showMessage: true
 
@@ -28,6 +32,16 @@ RowLayout {
     signal completeRequested(int applicationId)
 
     spacing: Theme.spacingSM
+
+    // Takes a workflow step and says it worked: the row only changed on
+    // screen, so a screen reader heard nothing. The row can be rebuilt by
+    // the step itself, so everything it needs is read beforehand.
+    function _step(take, status, message) {
+        const apps = App.applications, id = root.applicationId;
+        const shown = typeof toast !== "undefined" ? toast : null;
+        take(apps, id);
+        if (shown && apps.applicationSummary(id).status === status) shown.show(message, "success");
+    }
 
     // canReview() is a plain call, so re-evaluate it when reviews change.
     property int _reviewTick: 0
@@ -50,6 +64,7 @@ RowLayout {
     TextButton {
         visible: root.showMessage && (root.status === "accepted" || root.status === "in_progress")
         text: "Message"
+        accessibleName: "Message " + root.workerName + (root.jobTitle ? " about " + root.jobTitle : "")
         icon: "message-square"
         onClicked: {
             const cid = App.messaging.openConversation(root.workerId, root.jobId);
@@ -62,6 +77,7 @@ RowLayout {
         Layout.leftMargin: Theme.spacingSM
         Layout.rightMargin: Theme.spacingXS
         text: "Reject"
+        accessibleName: "Reject " + root._who
         muted: true
         onClicked: root.rejectRequested(root.applicationId)
     }
@@ -76,8 +92,10 @@ RowLayout {
         compact: true
         icon: "check"
         text: "Accept"
+        accessibleName: "Accept " + root._who
         Layout.preferredWidth: root._nextStepWidth
-        onClicked: App.applications.acceptApplication(root.applicationId)
+        onClicked: root._step((apps, id) => apps.acceptApplication(id), "accepted",
+                              "Accepted " + root.workerName + ". They'll be told.")
     }
 
     SecondaryButton {
@@ -88,7 +106,9 @@ RowLayout {
         icon: "arrow-right"
         Layout.preferredWidth: root._nextStepWidth
         text: "Start job"
-        onClicked: App.applications.markInProgress(root.applicationId)
+        accessibleName: "Start job with " + root._who
+        onClicked: root._step((apps, id) => apps.markInProgress(id), "in_progress",
+                              "Job started with " + root.workerName + ".")
     }
 
     SecondaryButton {
@@ -97,6 +117,7 @@ RowLayout {
         compact: true
         icon: "circle-check"
         text: "Confirm completion"
+        accessibleName: "Confirm completion: " + root._who
         onClicked: root.completeRequested(root.applicationId)
     }
 
@@ -105,6 +126,7 @@ RowLayout {
         compact: true
         icon: "star"
         text: "Review worker"
+        accessibleName: "Review " + root._who
         onClicked: root.reviewRequested(root.workerId, root.jobId, root.workerName)
     }
 

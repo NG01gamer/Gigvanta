@@ -33,6 +33,14 @@ Item {
 
     property bool showComments: false
 
+    // Which post a control repeated on every post is for: "your post" or
+    // "Café Novák's post", and how it starts ("We're opening a second…").
+    readonly property string _postLabel: {
+        const text = Labels.withoutDemoPrefix(root.body).replace(/\s+/g, " ").trim();
+        const cut = text.length > 40 ? text.slice(0, 40).replace(/\s+\S*$/, "") + "…" : text;
+        return (root.mine ? "your post" : root.authorName + "'s post") + (cut ? " “" + cut + "”" : "");
+    }
+
     // Body and comments stay at a readable measure however wide the column is.
     readonly property int _measure: Math.min(width, 680)
     readonly property int _indent: 44   // avatar 32 + 12 gap
@@ -125,8 +133,9 @@ Item {
                 Layout.alignment: Qt.AlignTop
                 icon: "ellipsis"
                 diameter: 32
-                accessibleName: "More actions"
-                toolTip: accessibleName
+                // Every post has one: the name says whose post it is for.
+                accessibleName: "More actions for " + root._postLabel
+                toolTip: "More actions"
                 Accessible.role: Accessible.ButtonMenu
                 // Return / Space reach onClicked with the button focused; a
                 // mouse click never focuses it.
@@ -162,7 +171,12 @@ Item {
                         moreButton._viaKeyboard = false;
                         if (!_chosen && !_focusLeft && App.input.keyboard) moreButton.forceActiveFocus();
                     }
-                    onActiveFocusChanged: if (!activeFocus && opened && !_chosen) { _focusLeft = true; close(); }
+                    // Looked at once the focus change is over: closing
+                    // (Escape) takes focus away too, while still open.
+                    onActiveFocusChanged: if (!activeFocus) Qt.callLater(menu._closeIfFocusLeft)
+                    function _closeIfFocusLeft() {
+                        if (opened && !activeFocus && !_chosen) { _focusLeft = true; close(); }
+                    }
 
                     function focusItem(i) {
                         const n = menuItems.count;
@@ -260,6 +274,10 @@ Item {
             objectName: "postBody"
             Layout.preferredWidth: Math.min(root.width - root._indent, 680)
             Layout.leftMargin: root._indent
+            // The post's text, read as one paragraph (it was missing from
+            // the accessibility tree, so a screen reader skipped every post).
+            Accessible.role: Accessible.Paragraph
+            Accessible.name: root.authorName + ": " + Labels.withoutDemoPrefix(root.body)
             Repeater {
                 model: Labels.withoutDemoPrefix(root.body).split("\n")
                 delegate: Text {
@@ -272,6 +290,7 @@ Item {
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
                     lineHeight: Theme.lineHeightBody
+                    Accessible.ignored: true   // read with the whole post
                 }
             }
         }
@@ -288,8 +307,9 @@ Item {
                     icon: "heart"
                     iconFilled: root.likedByMe
                     active: root.likedByMe
-                    accessibleName: root.likedByMe ? "Unlike" : "Like"
-                    toolTip: accessibleName
+                    toolTip: root.likedByMe ? "Unlike" : "Like"
+                    accessibleName: toolTip + " " + root._postLabel + ", "
+                                    + (root.likeCount === 1 ? "1 like" : root.likeCount + " likes")
                     onClicked: App.posts.toggleLike(root.postId)
                 }
                 Text {
@@ -310,8 +330,9 @@ Item {
                 IconButton {
                     icon: "message-square"
                     active: root.showComments
-                    accessibleName: root.showComments ? "Hide comments" : "Show comments"
-                    toolTip: accessibleName
+                    toolTip: root.showComments ? "Hide comments" : "Show comments"
+                    accessibleName: toolTip + " on " + root._postLabel + ", "
+                                    + (root.commentCount === 1 ? "1 comment" : root.commentCount + " comments")
                     onClicked: root.showComments = !root.showComments
                 }
                 Text {
@@ -414,8 +435,11 @@ Item {
                                 }
                             }
                             Text {
+                                objectName: "commentBody"
                                 Layout.fillWidth: true
                                 text: Labels.withoutDemoPrefix(model.body)
+                                Accessible.role: Accessible.Paragraph
+                                Accessible.name: model.authorName + ": " + text
                                 color: Theme.text
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontSM
@@ -427,6 +451,7 @@ Item {
                         TextButton {
                             Layout.alignment: Qt.AlignTop
                             text: model.mine ? "Delete" : "Report"
+                            accessibleName: model.mine ? "Delete your comment" : "Report comment by " + model.authorName
                             muted: !model.mine
                             danger: model.mine
                             fontSize: Theme.fontXS
@@ -458,11 +483,19 @@ Item {
                         placeholder: "Write a comment"
                         onAccepted: sendComment()
                         function sendComment() {
-                            if (App.posts.addComment(root.postId, text) > 0) text = "";
+                            if (App.posts.addComment(root.postId, text) <= 0) return;
+                            // Reply turns off with the box empty: from the
+                            // keyboard, focus comes back to the box.
+                            const fromReply = replyButton.activeFocus;
+                            text = "";
+                            if (fromReply) field.forceActiveFocus(Qt.TabFocusReason);
+                            if (typeof toast !== "undefined" && toast !== null) toast.show("Comment added", "success");
                         }
                     }
                     PrimaryButton {
+                        id: replyButton
                         text: "Reply"
+                        accessibleName: "Reply to " + root._postLabel
                         compact: true
                         enabled: commentInput.text.trim().length > 0
                         onClicked: commentInput.sendComment()

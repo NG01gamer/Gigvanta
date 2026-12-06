@@ -101,6 +101,8 @@ Item {
         return !!jobData.description && String(jobData.description).indexOf("(Demo)") === 0;
     }
 
+    readonly property string _title: jobData && jobData.title ? jobData.title : ""
+
     function _hideApply() {
         if (!App || !App.session) return false;
         if (App.session.currentUserRole === "employer") return true;
@@ -340,8 +342,9 @@ Item {
                     icon: "star"
                     iconFilled: root._saved
                     active: root._saved
-                    accessibleName: root._saved ? "Remove from saved jobs" : "Save job"
-                    toolTip: accessibleName
+                    toolTip: root._saved ? "Remove from saved jobs" : "Save job"
+                    // Every card has one: the name says which job.
+                    accessibleName: (root._saved ? "Remove from saved jobs: " : "Save job ") + root._title
                     onClicked: root.saveToggled()
                 }
                 // Fixed-width slot (the Apply button's), right-aligned, so the
@@ -362,6 +365,7 @@ Item {
                         anchors.right: parent.right
                         compact: true
                         text: "Apply"
+                        accessibleName: "Apply for " + root._title
                         visible: !root._applied && root._open
                         onClicked: root.applyRequested()
                     }
