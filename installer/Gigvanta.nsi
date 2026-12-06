@@ -312,6 +312,9 @@ Section "$(SecApp)" SecMain
 
   ; Shortcuts open the launcher, which installs updates before starting Gigvanta.
   CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\${LAUNCHER}" "" "$INSTDIR\${APP_EXE}" 0
+  ; No desktop shortcut unless its section (next) is selected: unchecking it
+  ; on a reinstall removes the one made before.
+  Delete "$DESKTOP\${APP_NAME}.lnk"
   WriteRegDWORD HKCU "${UNINST_KEY}" "DesktopShortcut" 0
   ; Also written here because silent installs skip the page that saves it.
   WriteRegStr HKCU "${UNINST_KEY}" "Language" "$LANGUAGE"
@@ -374,17 +377,24 @@ Function .onInit
   ${GetOptions} $R0 "/UPDATE" $R1
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
-    ; Keep the desktop-shortcut choice made at the first install (MicroWork's,
-    ; when this update replaces MicroWork).
+  ${EndIf}
+
+  ; Keep the desktop-shortcut choice made at the last install (MicroWork's,
+  ; when this replaces MicroWork), in updates and when run again by hand.
+  ClearErrors
+  ReadRegDWORD $R2 HKCU "${UNINST_KEY}" "DesktopShortcut"
+  ${If} ${Errors}
     ClearErrors
-    ReadRegDWORD $R2 HKCU "${UNINST_KEY}" "DesktopShortcut"
-    ${If} ${Errors}
-      ClearErrors
-      ReadRegDWORD $R2 HKCU "${LEGACY_KEY}" "DesktopShortcut"
-    ${EndIf}
-    ${If} $R2 == 0
+    ReadRegDWORD $R2 HKCU "${LEGACY_KEY}" "DesktopShortcut"
+  ${EndIf}
+  ${If} ${Errors}
+    ; No choice stored: a first install offers the shortcut; a silent update
+    ; never adds one the person didn't ask for.
+    ${If} $UpdateMode == 1
       !insertmacro UnselectSection ${SecDesktop}
     ${EndIf}
+  ${ElseIf} $R2 == 0
+    !insertmacro UnselectSection ${SecDesktop}
   ${EndIf}
   ${IfNot} ${RunningX64}
     MessageBox MB_OK|MB_ICONSTOP "$(Needs64Bit)" /SD IDOK
