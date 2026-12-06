@@ -572,10 +572,12 @@ void populateIfEmpty(AuthService* /*auth*/)
           "New application",
           "Eva Novák applied to your English tutoring — B2 conversation post.",
           4, true, 1800 },
+        // Read: Café Novák has read Eva's message and replied to it, so
+        // the bell agrees with Messages (nothing unread there).
         { employer2Id, "message",
           "New message",
           "Eva Novák sent you a message about dog walking.",
-          1, false, 0 },
+          1, true, 0 },
     };
 
     for (const NotifSeed& n : notifs) {

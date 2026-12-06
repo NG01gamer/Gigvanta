@@ -138,6 +138,13 @@ private slots:
         // Seeded reviews are labelled as demonstration data too.
         QVERIFY(scalar(QStringLiteral("SELECT COUNT(*) FROM reviews")) > 0);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM reviews WHERE comment NOT LIKE '(Demo) %'")), 0);
+        // An unread "New message" is for a conversation with an unread message
+        // from the other person: Café Novák's bell said 1 while Messages,
+        // where Café Novák had already replied, said 0.
+        QCOMPARE(scalar(QStringLiteral(
+            "SELECT COUNT(*) FROM notifications n WHERE n.kind='message' AND n.read=0 "
+            "AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=n.link_id "
+            "                AND m.sender_id<>n.user_id AND m.read=0)")), 0);
         // Spec category name, and the spec job fields are filled in.
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE category='Social media'")), 0);
         QVERIFY(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE category='Social media management'")) > 0);
