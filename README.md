@@ -316,7 +316,9 @@ accounts (offline demo only) unless you add them to its `cmake` call.
 
 `deploy_windows.py` finds the QML modules with `qmlimportscanner` and the DLLs
 from each PE file's import table; look there when a deployed build is missing
-a DLL.
+a DLL. Plugins that Qt loads at run time are in no import table, so its
+`MODULE_PLUGINS` lists them per Qt module (for example `tls/` for Qt Network:
+without it nothing over https works).
 
 ## Upgrading from MicroWork 1.0.0 (technical)
 
