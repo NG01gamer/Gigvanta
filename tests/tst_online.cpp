@@ -1032,6 +1032,8 @@ private slots:
     // The server now says who each one is from.
     void withdrawalBeforeApplyingAgainGoesWithTheWorker()
     {
+        // Wanda's account is made by a test that needs the service key.
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to make the other applicant");
         QVERIFY(need("refusedDecisionSaysWhatHappened"));   // Wanda
         // Ema blocked this employer earlier (blockingIsEnforcedByTheServer).
         const QString tomEmail = "tom." + runTag + "@example.com";

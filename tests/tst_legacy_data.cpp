@@ -433,15 +433,12 @@ private slots:
         QVERIFY(copyStillToDo(oldDir, newDir));
         const QString lockPath = newDir + "/gigvanta-start.lock";
 
-        // The first window holds the start lock, and has for a while.
+        // The first window holds the start lock while it copies. (Making the
+        // lock file look old proves nothing: a live owner's lock is never
+        // taken as stale, and Windows won't let another handle open the file.)
         QLockFile first(lockPath);
         first.setStaleLockTime(0);
         QVERIFY(first.tryLock(0));
-        {
-            QFile f(lockPath);
-            QVERIFY(f.open(QIODevice::ReadWrite));
-            QVERIFY(f.setFileTime(QDateTime::currentDateTime().addSecs(-3600), QFileDevice::FileModificationTime));
-        }
         std::thread copying([&] {
             std::this_thread::sleep_for(std::chrono::milliseconds(700));
             first.unlock();   // its database is open
