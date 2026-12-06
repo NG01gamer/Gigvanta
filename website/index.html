@@ -25,10 +25,12 @@
    visitor's computer. Tokens mirror qml/themes/Theme.qml: ink #111310 and
    lime #C5F653 in dark, paper #F5F5EF with olive text accents in light.
    Lime is a fill (ink text on it); on light, links use the olive accent. */
-@font-face { font-family: "Space Grotesk"; src: url("fonts/SpaceGrotesk-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
-@font-face { font-family: "Space Grotesk"; src: url("fonts/SpaceGrotesk-Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "Inter"; src: url("fonts/Inter-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Inter"; src: url("fonts/Inter-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
+/* Latin-only WOFF2 cuts of the app's fonts, made by assets/fonts/make_web_fonts.py
+   (keep the unicode-range in step with RANGES there). Other scripts use the system font. */
+@font-face { font-family: "Space Grotesk"; src: url("fonts/SpaceGrotesk-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; unicode-range: U+0000-024F, U+0259, U+02B0-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2200-22FF, U+25A0-27BF, U+FEFF, U+FFFD; }
+@font-face { font-family: "Space Grotesk"; src: url("fonts/SpaceGrotesk-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+0000-024F, U+0259, U+02B0-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2200-22FF, U+25A0-27BF, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter"; src: url("fonts/Inter-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0000-024F, U+0259, U+02B0-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2200-22FF, U+25A0-27BF, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter"; src: url("fonts/Inter-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; unicode-range: U+0000-024F, U+0259, U+02B0-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2200-22FF, U+25A0-27BF, U+FEFF, U+FFFD; }
 
 :root {
   --bg: #111310;
@@ -55,28 +57,21 @@
   --gutter-r: max(clamp(16px, 4vw, 48px), env(safe-area-inset-right, 0px));
   color-scheme: dark;
 }
+/* Light follows the system setting. The screenshots switch with it through
+   <picture> sources, so only the one on screen is downloaded. */
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
+  :root {
     --bg: #F5F5EF; --surface: #FFFFFF; --surface-alt: #ECECE4; --line: #E2E2D9; --line-strong: #878B7E;
     --fg: #111310; --muted: #50564C; --accent-hover: #B9EE3C; --accent-edge: #9CC52F; --accent-text: #4A6400;
     --demo: #8C5B00; --shot-edge: #E2E2D9;
     color-scheme: light;
   }
-  :root:not([data-theme="dark"]) .only-dark { display: none; }
-  :root:not([data-theme="dark"]) .only-light { display: block; }
 }
-:root[data-theme="light"] {
-  --bg: #F5F5EF; --surface: #FFFFFF; --surface-alt: #ECECE4; --line: #E2E2D9; --line-strong: #878B7E;
-  --fg: #111310; --muted: #50564C; --accent-hover: #B9EE3C; --accent-edge: #9CC52F; --accent-text: #4A6400;
-  --demo: #8C5B00; --shot-edge: #E2E2D9;
-  color-scheme: light;
-}
-:root[data-theme="light"] .only-dark { display: none; }
-:root[data-theme="light"] .only-light { display: block; }
-.only-light { display: none; }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+/* Whatever the browser scrolls into view (keyboard focus, #links) stops below
+   the sticky header instead of underneath it. */
+html { scroll-behavior: smooth; scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 72px); }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
@@ -93,6 +88,7 @@ body::before {
   z-index: 10; background: var(--bg);
 }
 img { max-width: 100%; height: auto; display: block; }
+picture { display: block; }
 a { color: var(--accent-text); text-underline-offset: 3px; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
 a:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
@@ -149,7 +145,6 @@ p { margin: 0; }
 }
 
 /* Sections ---------------------------------------------------------------- */
-section { scroll-margin-top: 72px; }
 .sec { padding-block: 96px; }
 .sec + .sec { border-top: 1px solid var(--line); }
 .sec-head { display: grid; gap: 14px; margin-bottom: 48px; max-width: 720px; }
@@ -206,6 +201,7 @@ section { scroll-margin-top: 72px; }
 @media (max-width: 1100px) { .live-grid { grid-template-columns: minmax(0, 1fr); } }
 .live-col { display: grid; align-content: start; min-width: 0; }
 .live-col > h3 { font-size: 1.25rem; padding-bottom: 12px; border-bottom: 1px solid var(--line-strong); }
+.live-col > .hint { padding-block: 16px; }
 .job-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; align-items: baseline;
   padding: 16px 0 17px; border-bottom: 1px solid var(--line);
@@ -328,8 +324,10 @@ footer a:hover { color: var(--fg); }
         </div>
       </div>
       <div class="hero-shot reveal d2">
-        <img class="only-dark" src="img/find.webp" alt="Gigvanta's Find work page: filters for category, district and minimum pay beside a list of Prague jobs, such as mathematics tutoring for 350 Kč per hour." width="1600" height="1000">
-        <img class="only-light" src="img/lightfind.webp" alt="Gigvanta's Find work page in light mode, listing Prague jobs with their hourly rates." width="1600" height="1000">
+        <picture>
+          <source srcset="img/lightfind.webp" media="(prefers-color-scheme: light)" width="1600" height="1000">
+          <img src="img/find.webp" alt="Gigvanta's Find work page: filters for category, district and minimum pay beside a list of Prague jobs, such as mathematics tutoring for 350 Kč per hour." width="1600" height="1000">
+        </picture>
       </div>
     </div>
   </section>
@@ -408,8 +406,10 @@ footer a:hover { color: var(--fg); }
             <li><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span>Message the employer and collect reviews.</span></li>
           </ul>
           <figure class="shot">
-            <img class="only-dark" src="img/home.webp" alt="A worker's home screen: applications, upcoming jobs and recommended jobs." width="1600" height="1000" loading="lazy">
-            <img class="only-light" src="img/lighthome.webp" alt="A worker's home screen in light mode." width="1600" height="1000" loading="lazy">
+            <picture>
+              <source srcset="img/lighthome.webp" media="(prefers-color-scheme: light)" width="1600" height="1000">
+              <img src="img/home.webp" alt="A worker's home screen: applications, upcoming jobs and recommended jobs." width="1600" height="1000" loading="lazy">
+            </picture>
           </figure>
         </div>
         <div class="use">
@@ -420,8 +420,10 @@ footer a:hover { color: var(--fg); }
             <li><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span>Confirm the work is done and leave a review.</span></li>
           </ul>
           <figure class="shot">
-            <img class="only-dark" src="img/ehome.webp" alt="An employer's dashboard with active jobs and the latest applicants to accept or decline." width="1600" height="1000" loading="lazy">
-            <img class="only-light" src="img/lightehome.webp" alt="An employer's dashboard in light mode." width="1600" height="1000" loading="lazy">
+            <picture>
+              <source srcset="img/lightehome.webp" media="(prefers-color-scheme: light)" width="1600" height="1000">
+              <img src="img/ehome.webp" alt="An employer's dashboard with active jobs and the latest applicants to accept or decline." width="1600" height="1000" loading="lazy">
+            </picture>
           </figure>
         </div>
       </div>
@@ -461,13 +463,15 @@ footer a:hover { color: var(--fg); }
   </section>
 </main>
 
-<!-- Shared links (#job-<id>, #profile-<id>) render here instead of the page. -->
-<section class="detail" id="detail" hidden aria-live="polite">
+<!-- Shared links (#job-<id>, #profile-<id>) render here instead of the page.
+     It is the page's main content then, so it is a <main> too; the router keeps
+     exactly one of the two visible (the other has the hidden attribute). -->
+<main class="detail" id="detail" hidden aria-live="polite">
   <div class="wrap">
     <a class="back" href="#top" id="detail-back">← Gigvanta home</a>
     <div id="detail-body"></div>
   </div>
-</section>
+</main>
 
 <footer>
   <div class="wrap">
@@ -614,6 +618,15 @@ footer a:hover { color: var(--fg); }
     if (job.location) return job.remote ? job.location + ' · ' + (longForm ? 'Can be done remotely' : 'Remote possible') : job.location;
     return job.remote ? 'Remote' : 'In person';
   }
+  // The app's names for a job's duration kind and experience level (Labels.qml).
+  var DURATION = { hours: 'A few hours', day: 'One day', days: 'Several days', ongoing: 'Ongoing' };
+  var EXPERIENCE = { none: 'No experience needed', some: 'Some experience', experienced: 'Experienced' };
+  // "Ongoing (Sat+Sun)", as on the app's job page; either half on its own when
+  // only one is set, and nothing when neither is.
+  function durationText(job) {
+    var kind = DURATION[job.duration_kind] || '', schedule = String(job.duration || '').trim();
+    return kind && schedule ? kind + ' (' + schedule + ')' : kind || schedule;
+  }
   function when(iso) {
     var d = new Date(iso), days = Math.floor((Date.now() - d.getTime()) / 86400000);
     if (days < 1) return 'today';
@@ -647,7 +660,10 @@ footer a:hover { color: var(--fg); }
     return d;
   }
   // Sample content (the app's seed data and supabase/tools/seed_demo.py) starts with "(Demo)".
+  // Those show the DEMO stamp instead, so the prefix is dropped from the
+  // visible text, as the app does (Labels.withoutDemoPrefix).
   function demoText(text) { return String(text || '').indexOf('(Demo)') === 0; }
+  function withoutDemoPrefix(text) { return String(text || '').replace(/^\(Demo\)\s*/, ''); }
   function isDemo(job) { return demoText(job.description); }
   function demoTag() { return el('span', 'tag tag-demo', 'DEMO'); }
 
@@ -673,7 +689,7 @@ footer a:hover { color: var(--fg); }
     head.appendChild(el('span', null, when(p.created_at)));
     if (demoText(p.body)) head.appendChild(demoTag());
     card.appendChild(head);
-    card.appendChild(el('p', null, p.body));
+    card.appendChild(el('p', null, withoutDemoPrefix(p.body)));
     var likes = p.like_count || 0, comments = p.comment_count || 0;
     card.appendChild(el('span', 'counts', likes + (likes === 1 ? ' like' : ' likes') + ' · ' + comments + (comments === 1 ? ' comment' : ' comments')));
     return card;
@@ -690,6 +706,7 @@ footer a:hover { color: var(--fg); }
       var jc = document.getElementById('live-jobs'), pc = document.getElementById('live-posts');
       jobs.forEach(function (j) { jc.appendChild(jobRow(j)); });
       posts.forEach(function (p) { pc.appendChild(postCard(p)); });
+      if (!jobs.length) jc.appendChild(el('p', 'hint', 'No open jobs right now. Employers can post one in the app.'));
       if (!posts.length) pc.appendChild(el('p', 'hint', 'No posts yet. Be the first in the app.'));
       document.getElementById('live').hidden = false;
     }).catch(function () { /* offline or not set up: the static page still works */ });
@@ -816,10 +833,15 @@ footer a:hover { color: var(--fg); }
       facts.appendChild(el('span', null, when(job.created_at)));
       card.appendChild(facts);
       var key = el('div', 'facts-row');
-      [['Where', place(job, true)], ['Duration', job.duration], ['Age', job.min_age + '+']]
-        .forEach(function (f) { var s = el('span'); s.appendChild(el('span', 'k', f[0] + ': ')); s.appendChild(el('b', null, f[1])); key.appendChild(s); });
+      [['Where', place(job, true)], ['Duration', durationText(job)], ['Experience', EXPERIENCE[job.experience_level]],
+       ['Age', (job.min_age || 15) + '+']]
+        .forEach(function (f) {
+          if (!f[1]) return;   // nothing set: leave the label out rather than show it empty
+          var s = el('span'); s.appendChild(el('span', 'k', f[0] + ': ')); s.appendChild(el('b', null, f[1])); key.appendChild(s);
+        });
       card.appendChild(key);
-      card.appendChild(el('p', 'body', job.description));
+      var description = withoutDemoPrefix(job.description);
+      if (description) card.appendChild(el('p', 'body', description));
       var skills = String(job.skills || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
       if (skills.length) { var sk = el('div', 'skills'); skills.forEach(function (x) { sk.appendChild(el('span', null, x)); }); card.appendChild(sk); }
       card.appendChild(appButtons('job', job.id));
@@ -855,7 +877,8 @@ footer a:hover { color: var(--fg); }
         var avg = reviews.reduce(function (a, r) { return a + r.rating; }, 0) / reviews.length;
         card.appendChild(el('p', null, '★ ' + avg.toFixed(1) + ' from ' + reviews.length + (reviews.length === 1 ? ' review' : ' reviews')));
       }
-      if (p.bio) card.appendChild(el('p', 'body', p.bio));
+      var bio = withoutDemoPrefix(p.bio);
+      if (bio) card.appendChild(el('p', 'body', bio));
       var skills = String(p.skills || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
       if (skills.length) { var sk = el('div', 'skills'); skills.forEach(function (x) { sk.appendChild(el('span', null, x)); }); card.appendChild(sk); }
       card.appendChild(appButtons('profile', p.id));
