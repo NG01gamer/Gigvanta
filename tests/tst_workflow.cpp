@@ -1797,6 +1797,109 @@ private slots:
         Database::exec(QStringLiteral("DELETE FROM notifications WHERE title='From them'"));
     }
 
+    // The employer's side of the same: a blocked worker's "applied",
+    // "withdrew" and "rated you" still counted on the bell and showed their
+    // name, while Applications and Reviews hid that worker. Two workers on
+    // one job: only the blocked one's notifications go.
+    void blockedWorkersNotificationsAreLeftOutForTheEmployer()
+    {
+        loginAs("employer2");
+        const int employer = app->session()->currentUserId();
+        const int job = postJob("Two applicants, one blocked");
+        QVERIFY(job > 0);
+        const int blocked = userId("worker1@demo.cz");
+        const int other = userId("worker2@demo.cz");
+        loginAs("worker1");
+        QVERIFY(app->applications()->apply(job, "Me first"));
+        loginAs("worker2");
+        QVERIFY(app->applications()->apply(job, "Me too"));
+        loginAs("worker1");
+        const int appId = scalar(QStringLiteral("SELECT id FROM applications WHERE job_id=%1 AND worker_id=%2").arg(job).arg(blocked));
+        app->applications()->withdraw(appId);
+        QCOMPARE(appStatus(appId), QStringLiteral("withdrawn"));
+
+        // A notification names only the job, so who it is from is worked out
+        // from the times: worker1 applied at t0 and withdrew at t0+20,
+        // worker2 applied at t0+10 (all within one second here).
+        const qint64 t0 = Database::now() + 3600;
+        Database::exec(QStringLiteral("UPDATE applications SET created_at=%1, updated_at=%2 WHERE id=%3")
+                           .arg(t0).arg(t0 + 20).arg(appId));
+        Database::exec(QStringLiteral("UPDATE applications SET created_at=%1, updated_at=%1 WHERE job_id=%2 AND worker_id=%3")
+                           .arg(t0 + 10).arg(job).arg(other));
+        auto retime = [&](const QString& where, qint64 at) {
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "UPDATE notifications SET created_at=:at WHERE user_id=:me AND link_id=:job AND ") + where);
+            q.bindValue(QStringLiteral(":at"), at);
+            q.bindValue(QStringLiteral(":me"), employer);
+            q.bindValue(QStringLiteral(":job"), job);
+            q.bindValue(QStringLiteral(":name"), SafetyService::displayNameFor(blocked) + QStringLiteral(" %"));
+            QVERIFY(q.exec());
+            QCOMPARE(q.numRowsAffected(), 1);
+        };
+        retime(QStringLiteral("kind='application' AND body LIKE :name"), t0);
+        retime(QStringLiteral("kind='application' AND body NOT LIKE :name"), t0 + 10);
+        retime(QStringLiteral("kind='application_withdrawn' AND body LIKE :name"), t0 + 20);
+        // Halfway between the two applications: it can't be told whose it is,
+        // so it goes with either one blocked.
+        QVERIFY(Database::exec(QStringLiteral(
+            "INSERT INTO notifications(user_id, kind, title, body, link_id, read, created_at) "
+            "VALUES(%1, 'application', 'New application', 'Unsure', %2, 0, %3)")
+            .arg(employer).arg(job).arg(t0 + 5)).lastError().type() == QSqlError::NoError);
+
+        // Ratings from both workers for the job, as the sync brings them in
+        // (one second apart, the review and its notification together).
+        const qint64 t = t0 + 100;
+        auto review = [&](int reviewer, qint64 at, const char* name) {
+            QVERIFY(Database::exec(QStringLiteral(
+                "INSERT INTO reviews(job_id, reviewer_id, target_id, rating, comment, created_at) "
+                "VALUES(%1, %2, %3, 5, '', %4)").arg(job).arg(reviewer).arg(employer).arg(at))
+                        .lastError().type() == QSqlError::NoError);
+            QVERIFY(Database::exec(QStringLiteral(
+                "INSERT INTO notifications(user_id, kind, title, body, link_id, read, created_at) "
+                "VALUES(%1, 'review', 'New review', '%2 rated you 5/5', %3, 0, %4)")
+                .arg(employer).arg(QLatin1String(name)).arg(job).arg(at)).lastError().type() == QSqlError::NoError);
+        };
+        review(blocked, t, "Blocked one");
+        review(other, t + 1, "Other one");
+
+        loginAs("employer2");
+        app->notifications()->markAllRead();
+        Database::exec(QStringLiteral("UPDATE notifications SET read=0 WHERE user_id=%1 AND link_id=%2").arg(employer).arg(job));
+        app->notificationsModel()->refresh();
+        auto kindsShown = [&] {
+            QStringList kinds;
+            for (int i = 0; i < app->notificationsModel()->rowCount(); ++i) {
+                const QVariantMap n = app->notificationsModel()->get(i);
+                if (n.value("linkId").toInt() == job) kinds << n.value("kind").toString();
+            }
+            kinds.sort();
+            return kinds;
+        };
+        // worker1 applied and withdrew, worker2 applied, both rated.
+        QCOMPARE(kindsShown(), (QStringList{ "application", "application", "application", "application_withdrawn", "review", "review" }));
+        QCOMPARE(app->notifications()->unreadCount(), 6);
+
+        QSignalSpy bell(app->notifications(), &NotificationsService::unreadCountChanged);
+        QVERIFY(app->safety()->block(blocked));
+        QVERIFY(bell.count() >= 1);
+        QCOMPARE(kindsShown(), (QStringList{ "application", "review" }));
+        QCOMPARE(app->notifications()->unreadCount(), 2);
+        for (int i = 0; i < app->notificationsModel()->rowCount(); ++i) {
+            const QVariantMap n = app->notificationsModel()->get(i);
+            if (n.value("linkId").toInt() == job)
+                QVERIFY2(!n.value("body").toString().contains(QLatin1String("Blocked one"))
+                             && !n.value("body").toString().contains(SafetyService::displayNameFor(blocked))
+                             && n.value("body").toString() != QLatin1String("Unsure"),
+                         qPrintable(n.value("body").toString()));
+        }
+
+        QVERIFY(app->safety()->unblock(blocked));
+        QCOMPARE(app->notifications()->unreadCount(), 6);
+        app->notifications()->markAllRead();
+        Database::exec(QStringLiteral("DELETE FROM reviews WHERE job_id=%1").arg(job));
+        Database::exec(QStringLiteral("DELETE FROM notifications WHERE link_id=%1 AND user_id=%2").arg(job).arg(employer));
+    }
+
     // Times ("4 min ago") were worked out when the list was built, so an
     // open Notifications page kept them while they went out of date.
     void notificationTimesMoveOn()

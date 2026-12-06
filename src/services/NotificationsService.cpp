@@ -118,23 +118,42 @@ void NotificationsService::markConversationRead(int conversationId)
 
 QString NotificationsService::visibleSql()
 {
-    // Who a notification is from, where the app can tell: the other person
-    // in a message's conversation, the employer of the job a job or
-    // application notification is about (the account's own job for an
-    // employer, which never matches a block). Comments are not written
-    // across a block in the first place.
+    // Who a notification may be from, as the people blocking hides
+    // elsewhere: the other person in a message's conversation; for an
+    // employer's "applied"/"withdrew", the worker on that job whose
+    // application was made or changed nearest that time; for "rated you",
+    // the reviewer on that job nearest that time; otherwise the employer of
+    // the job (the account itself for an employer). A notification names only
+    // the job, so when two people are equally near (in the same second) it
+    // goes with either one blocked. Comments are not written across a block
+    // in the first place.
+    static const QString appDist = QStringLiteral(
+        "MIN(ABS(%1.created_at - n.created_at), ABS(COALESCE(%1.updated_at, %1.created_at) - n.created_at))");
+    static const QString revDist = QStringLiteral("ABS(%1.created_at - n.created_at)");
     return QStringLiteral(
         "NOT EXISTS (SELECT 1 FROM blocked_users b "
         "  WHERE (b.blocker_id = :me OR b.blocked_id = :me) "
-        "    AND (CASE WHEN b.blocker_id = :me THEN b.blocked_id ELSE b.blocker_id END) = "
-        "        (CASE "
-        "           WHEN n.kind = 'message' THEN "
-        "             (SELECT CASE WHEN c.user_a = :me THEN c.user_b ELSE c.user_a END "
-        "              FROM conversations c WHERE c.id = n.link_id) "
-        "           WHEN n.kind IN ('application', 'application_status', 'application_withdrawn', "
-        "                           'new_application', 'job', 'job_closed', 'job_removed', 'review') THEN "
-        "             (SELECT j.employer_id FROM jobs j WHERE j.id = n.link_id) "
-        "         END))");
+        "    AND (CASE WHEN b.blocker_id = :me THEN b.blocked_id ELSE b.blocker_id END) IN ("
+        "      SELECT CASE WHEN c.user_a = :me THEN c.user_b ELSE c.user_a END "
+        "        FROM conversations c WHERE n.kind = 'message' AND c.id = n.link_id "
+        "      UNION ALL "
+        "      SELECT a.worker_id FROM applications a "
+        "        WHERE n.kind IN ('application', 'application_withdrawn', 'new_application') "
+        "          AND a.job_id = n.link_id "
+        "          AND %1 = (SELECT MIN(%2) FROM applications a2 WHERE a2.job_id = n.link_id) "
+        "      UNION ALL "
+        "      SELECT r.reviewer_id FROM reviews r "
+        "        WHERE n.kind = 'review' AND r.job_id = n.link_id AND r.target_id = :me "
+        "          AND %3 = (SELECT MIN(%4) FROM reviews r2 "
+        "                    WHERE r2.job_id = n.link_id AND r2.target_id = :me) "
+        "      UNION ALL "
+        "      SELECT j.employer_id FROM jobs j "
+        "        WHERE j.id = n.link_id "
+        "          AND (n.kind IN ('application_status', 'job', 'job_closed', 'job_removed') "
+        "               OR (n.kind = 'review' AND NOT EXISTS (SELECT 1 FROM reviews r3 "
+        "                     WHERE r3.job_id = n.link_id AND r3.target_id = :me)))))")
+        .arg(appDist.arg(QLatin1String("a")), appDist.arg(QLatin1String("a2")),
+             revDist.arg(QLatin1String("r")), revDist.arg(QLatin1String("r2")));
 }
 
 int NotificationsService::unreadCount() const
