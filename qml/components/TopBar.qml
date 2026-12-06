@@ -39,8 +39,30 @@ Rectangle {
         Keys.onReturnPressed: menuRow.activated()
         Keys.onEnterPressed: menuRow.activated()
         Keys.onSpacePressed: menuRow.activated()
-        Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus()
-        Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus()
+        Keys.onDownPressed: _step(true)
+        Keys.onUpPressed: _step(false)
+
+        // Up / Down go round within the menu, as in a post's menu: past
+        // either end they went on into the page behind, which closed the
+        // menu and left focus on some unrelated control. (Tab still leaves.)
+        function _step(forward) {
+            let menuItems = menuRow.parent;
+            while (menuItems && menuItems.objectName !== "accountMenuItems") menuItems = menuItems.parent;
+            const inside = function (item) {
+                for (let p = item; p; p = p.parent) if (p === menuItems) return true;
+                return false;
+            };
+            let next = menuRow.nextItemInFocusChain(forward);
+            if (menuItems && (!next || !inside(next))) {
+                next = menuRow;
+                for (let i = 0; i < 100; ++i) {
+                    const before = next.nextItemInFocusChain(!forward);
+                    if (!before || before === menuRow || !inside(before)) break;
+                    next = before;
+                }
+            }
+            if (next) next.forceActiveFocus();
+        }
 
         FocusRing { target: menuRow; targetRadius: Theme.radiusSM }
 
@@ -296,6 +318,7 @@ Rectangle {
                 }
 
                 contentItem: ColumnLayout {
+                    objectName: "accountMenuItems"
                     spacing: 2
 
                     Text {

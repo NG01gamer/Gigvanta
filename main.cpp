@@ -921,6 +921,34 @@ void runSmokeTest(QObject* root)
         smokeKey(root, Qt::Key_Return, avatar);
     });
     for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    // Up on the first item and Down on the last left the menu, closed it and
+    // put focus on whatever came next in the page behind: they wrap now.
+    auto accountFocus = [root]() -> QString {
+        QQuickItem* focused = qobject_cast<QQuickWindow*>(root)->activeFocusItem();
+        QObject* menu = smokeFind(root, "accountMenu");
+        if (!focused || !menu || !menu->property("opened").toBool()) return {};
+        QAccessibleInterface* a11y = QAccessible::queryAccessibleInterface(focused);
+        return a11y && a11y->role() == QAccessible::MenuItem ? a11y->text(QAccessible::Name) : QString();
+    };
+    steps->push_back([root, accountFocus] {
+        if (accountFocus() != QLatin1String("Profile")) return;   // reported below
+        smokeKey(root, Qt::Key_Up, qobject_cast<QQuickWindow*>(root)->activeFocusItem());
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, accountFocus] {
+        if (accountFocus() != QLatin1String("Sign out")) {
+            smokeFail(qPrintable(QStringLiteral("Account menu: Up on the first item went to \"%1\", not round to Sign out")
+                                     .arg(accountFocus())));
+            return;
+        }
+        smokeKey(root, Qt::Key_Down, qobject_cast<QQuickWindow*>(root)->activeFocusItem());
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, accountFocus] {
+        if (accountFocus() != QLatin1String("Profile"))
+            smokeFail(qPrintable(QStringLiteral("Account menu: Down on the last item went to \"%1\", not round to Profile")
+                                     .arg(accountFocus())));
+    });
     steps->push_back([root] {
         QObject* menu = smokeFind(root, "accountMenu");
         if (!menu || !menu->property("opened").toBool()) { smokeFail("Account menu: Return on the avatar didn't open it"); return; }
