@@ -2861,6 +2861,46 @@ void runSmokeTest(QObject* root)
         if (shown == 0) smokeFail("My applications: an application to a closed job doesn't say the job is closed");
         smokeCheckLayouts(root, QStringLiteral("applications with a closed job"));
     });
+    // A chat between someone under 18 and an adult had no safety note, and
+    // nothing pointed out a phone number in it. worker2 (16) writes first
+    // to employer1, who answers with a number.
+    auto minorChat = std::make_shared<int>(0);
+    steps->push_back([root, minorChat] {
+        auto* app = mw::AppContext::instance();
+        const int employer = smokeScalar(QStringLiteral("SELECT id FROM users WHERE email = 'employer1@demo.cz'"));
+        *minorChat = app->messaging()->openConversation(employer, 0);
+        if (*minorChat <= 0 || !app->messaging()->sendMessage(*minorChat, QStringLiteral("Hello, is the tutoring still open?"))) {
+            smokeFail("Messages: a 16-year-old couldn't write to an employer first");
+            return;
+        }
+        mw::Database::exec(QStringLiteral(
+            "INSERT INTO messages (conversation_id, sender_id, body, read, created_at) "
+            "VALUES (%1, %2, 'Text me on WhatsApp +420 777 123 456', 0, %3)")
+                               .arg(*minorChat).arg(employer).arg(mw::Database::now() + 1));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("messages:%1").arg(*minorChat)));
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        auto shown = [root](const char* name) {
+            for (QObject* o : smokePageItems(root, name))
+                if (o->property("visible").toBool()) return true;
+            return false;
+        };
+        if (!shown("chatSafetyNote")) smokeFail("Messages: a 16-year-old's chat with an adult shows no safety note");
+        if (!shown("contactDetailsWarning"))
+            smokeFail("Messages: a phone number from an adult to a 16-year-old isn't pointed out");
+        if (QObject* box = smokeFind(root, "composerInput"))
+            box->setProperty("text", QStringLiteral("my email is eva@example.com"));
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        bool warned = false;
+        for (QObject* o : smokePageItems(root, "composerContactWarning")) warned = warned || o->property("visible").toBool();
+        if (!warned) smokeFail("Messages: typing an email to an adult isn't pointed out to a 16-year-old");
+        smokeCheckLayouts(root, QStringLiteral("a 16-year-old's chat with an adult"));
+        smokeCheckAccessibility(root, QStringLiteral("a 16-year-old's chat with an adult"));
+        if (QObject* box = smokeFind(root, "composerInput")) box->setProperty("text", QString());
+    });
     steps->push_back([] {
         const int n = g_smokeWarnings.load();
         fprintf(stderr, "SMOKE TEST %s (%d warning(s))\n", n == 0 ? "PASSED" : "FAILED", n);

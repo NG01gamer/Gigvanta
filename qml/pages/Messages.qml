@@ -39,6 +39,11 @@ Item {
         if (root.activeConv) reportDialog.openFor("user", root.activeConv.otherUserId, root.activeOtherName);
     }
 
+    // A conversation between someone under 18 and an adult: "youAreMinor",
+    // "otherIsMinor" or "". It shows a safety note, and phone numbers,
+    // emails and links in it are pointed out.
+    readonly property string safetyNote: activeConv ? App.messaging.safetyNote(activeConv.id) : ""
+
     // The conversations model is shared: start each visit unfiltered. The
     // open conversation is listed even before its first message.
     Component.onCompleted: {
@@ -491,6 +496,53 @@ Item {
 
                 Divider { Layout.fillWidth: true }
 
+                // Safety note for chats between someone under 18 and an
+                // adult; Report and Block stay one click away above it.
+                Rectangle {
+                    id: safetyBanner
+                    objectName: "chatSafetyNote"
+                    visible: root.safetyNote !== ""
+                    Layout.fillWidth: true
+                    Layout.leftMargin: root._threadMargin
+                    Layout.rightMargin: root._threadMargin
+                    Layout.topMargin: Theme.spacingMD
+                    implicitHeight: safetyText.implicitHeight + Theme.spacingMD * 2
+                    radius: Theme.radiusSM
+                    color: Theme.surfaceAlt
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: safetyText.text
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: Theme.spacingMD
+                        spacing: Theme.spacingMD
+                        Icon {
+                            Layout.alignment: Qt.AlignTop
+                            name: "circle-alert"
+                            size: 16
+                            color: Theme.warning
+                        }
+                        Text {
+                            id: safetyText
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            Accessible.ignored: true
+                            text: root.safetyNote === "youAreMinor"
+                                  ? "You're chatting with an adult. Keep it about the job and on Gigvanta: don't share your "
+                                    + "address, photos or other apps, never pay anything, meet only in public, and tell a parent "
+                                    + "or another adult you trust. If anything feels wrong, use Report or Block above."
+                                  : "You're chatting with someone under 18. Keep it about the job and on Gigvanta, and don't ask "
+                                    + "for their phone, address, photos or other apps. An account several people report "
+                                    + "can't message anyone under 18."
+                            wrapMode: Text.Wrap
+                            lineHeight: Theme.lineHeightBody
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSM
+                            color: Theme.text
+                        }
+                    }
+                }
+
                 ListView {
                     id: msgView
                     Layout.fillWidth: true
@@ -514,9 +566,16 @@ Item {
                         id: msgItem
                         objectName: "messageBubble"
                         width: ListView.view.width
-                        height: bubble.height + stamp.implicitHeight + 6
+                        height: bubble.height + (caution.visible ? caution.implicitHeight + 6 : 0)
+                                + stampRow.implicitHeight + 6
+                        // Contact details or a link in a message between
+                        // someone under 18 and an adult: pointed out under it.
+                        readonly property bool contactWarning: !model.mine && !model.reported
+                                                               && root.safetyNote !== ""
+                                                               && App.safety.hasContactDetails(model.body)
                         Accessible.role: Accessible.ListItem
                         Accessible.name: root.spokenMessage(model.mine, model.body, model.createdAtDisplay)
+                                         + (contactWarning ? ". " + caution.text : "")
 
                         readonly property real maxBubble: Math.min(560, width * 0.72)
 
@@ -585,17 +644,58 @@ Item {
                         }
 
                         Text {
+                            id: caution
+                            objectName: "contactDetailsWarning"
                             textFormat: Text.PlainText
-                            id: stamp
+                            visible: msgItem.contactWarning
                             Accessible.ignored: true   // read as part of the message item
                             anchors.top: bubble.bottom
                             anchors.topMargin: 6
-                            anchors.right: model.mine ? parent.right : undefined
-                            anchors.left: model.mine ? undefined : parent.left
-                            text: model.createdAtDisplay || ""
+                            anchors.left: parent.left
+                            width: parent.maxBubble
+                            text: root.safetyNote === "youAreMinor"
+                                  ? "This message has contact details or a link. Keep talking here on Gigvanta, and "
+                                    + "report it if someone asks you to move to another app or meet alone."
+                                  : "This message has contact details or a link. Please keep chats with people under 18 "
+                                    + "on Gigvanta."
+                            wrapMode: Text.Wrap
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontXS
-                            color: Theme.textFaint
+                            color: Theme.warning
+                        }
+
+                        Row {
+                            id: stampRow
+                            anchors.top: caution.visible ? caution.bottom : bubble.bottom
+                            anchors.topMargin: 6
+                            anchors.right: model.mine ? parent.right : undefined
+                            anchors.left: model.mine ? undefined : parent.left
+                            spacing: Theme.spacingMD
+                            Text {
+                                textFormat: Text.PlainText
+                                id: stamp
+                                Accessible.ignored: true   // read as part of the message item
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: model.createdAtDisplay || ""
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fontXS
+                                color: Theme.textFaint
+                            }
+                            // Their messages can be reported one by one: the
+                            // message is hidden from you at once.
+                            TextButton {
+                                objectName: "reportMessageButton"
+                                visible: !model.mine && !model.reported
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Report"
+                                // Named by what it reports: one per message in the thread.
+                                accessibleName: "Report message from " + root.activeOtherName + ": "
+                                                + (model.body.length > 40 ? model.body.substring(0, 40) + "…" : model.body)
+                                                + (model.createdAtDisplay ? ", " + model.createdAtDisplay : "")
+                                muted: true
+                                fontSize: Theme.fontXS
+                                onClicked: reportDialog.openFor("message", model.id, "this message")
+                            }
                         }
                     }
 
@@ -607,7 +707,11 @@ Item {
                     id: composer
                     objectName: "composer"
                     Layout.fillWidth: true
-                    implicitHeight: composerRow.implicitHeight + Theme.spacingLG * 2
+                    implicitHeight: composerColumn.implicitHeight + Theme.spacingLG * 2
+                    // Contact details or a link in a message between someone
+                    // under 18 and an adult: said before it is sent.
+                    readonly property bool contactWarning: root.safetyNote !== ""
+                                                           && App.safety.hasContactDetails(input.text)
 
                     Divider {
                         anchors.left: parent.left
@@ -615,47 +719,71 @@ Item {
                         anchors.top: parent.top
                     }
 
-                    RowLayout {
-                        id: composerRow
+                    ColumnLayout {
+                        id: composerColumn
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.leftMargin: root._threadMargin
                         anchors.rightMargin: root._threadMargin
-                        spacing: Theme.spacingMD
+                        spacing: Theme.spacingSM
 
-                        MwTextField {
-                            id: input
-                            objectName: "composerInput"
+                        Text {
+                            objectName: "composerContactWarning"
+                            textFormat: Text.PlainText
+                            visible: composer.contactWarning
                             Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            implicitWidth: 0
-                            fill: Theme.surface
-                            placeholder: "Write a message"
-                            onAccepted: sendBtn._activate()
-                            // Same limit as MessagingService::kMaxMessageLength.
-                            readonly property int _length: input.text.trim().length
-                            errorText: _length > 4000
-                                       ? "Messages can be up to 4000 characters (" + (_length - 4000) + " over)." : ""
+                            text: root.safetyNote === "youAreMinor"
+                                  ? "Careful: this has a phone number, email or link. Keep chatting on Gigvanta rather than "
+                                    + "sharing your contact details with an adult."
+                                  : "Careful: this has a phone number, email or link. Please keep chats with people under 18 "
+                                    + "on Gigvanta."
+                            wrapMode: Text.Wrap
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontXS
+                            color: Theme.warning
+                            Accessible.role: Accessible.AlertMessage
+                            Accessible.name: text
                         }
 
-                        PrimaryButton {
-                            id: sendBtn
-                            objectName: "sendButton"
-                            Layout.alignment: Qt.AlignTop
-                            text: "Send"
-                            icon: "arrow-right"
-                            enabled: input._length > 0 && input._length <= 4000
-                            onClicked: {
-                                if (root.activeConvId === 0) return;
-                                // Keep the text when the message is refused.
-                                if (App.messaging.sendMessage(root.activeConvId, input.text)) {
-                                    // Send turns off with the box empty; focus goes
-                                    // back to the box for the next message.
-                                    const fromKeys = activeFocus;
-                                    input.text = "";
-                                    if (fromKeys) input.field.forceActiveFocus(Qt.TabFocusReason);
-                                    toast.announce("Message sent");
+                        RowLayout {
+                            id: composerRow
+                            Layout.fillWidth: true
+                            spacing: Theme.spacingMD
+
+                            MwTextField {
+                                id: input
+                                objectName: "composerInput"
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                implicitWidth: 0
+                                fill: Theme.surface
+                                placeholder: "Write a message"
+                                onAccepted: sendBtn._activate()
+                                // Same limit as MessagingService::kMaxMessageLength.
+                                readonly property int _length: input.text.trim().length
+                                errorText: _length > 4000
+                                           ? "Messages can be up to 4000 characters (" + (_length - 4000) + " over)." : ""
+                            }
+
+                            PrimaryButton {
+                                id: sendBtn
+                                objectName: "sendButton"
+                                Layout.alignment: Qt.AlignTop
+                                text: "Send"
+                                icon: "arrow-right"
+                                enabled: input._length > 0 && input._length <= 4000
+                                onClicked: {
+                                    if (root.activeConvId === 0) return;
+                                    // Keep the text when the message is refused.
+                                    if (App.messaging.sendMessage(root.activeConvId, input.text)) {
+                                        // Send turns off with the box empty; focus goes
+                                        // back to the box for the next message.
+                                        const fromKeys = activeFocus;
+                                        input.text = "";
+                                        if (fromKeys) input.field.forceActiveFocus(Qt.TabFocusReason);
+                                        toast.announce("Message sent");
+                                    }
                                 }
                             }
                         }

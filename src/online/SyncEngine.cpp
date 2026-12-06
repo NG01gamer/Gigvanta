@@ -152,6 +152,13 @@ QString jobTooLongMessage(const QMap<QString, QVariant>& row, bool published)
     return {};
 }
 
+// The `hint` of a refusal from one of the server's safety rules
+// (20261211000000_youth_safety.sql), empty for any other.
+QString safetyHint(const SupabaseClient::Reply& r)
+{
+    return r.json.object().value(QStringLiteral("hint")).toString();
+}
+
 // What to tell the person when the server refuses something they did.
 QString refusalMessage(const QString& table)
 {
@@ -213,7 +220,9 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
             text("status", true), real("hours", true), time("created_at"), time("updated_at") } },
         { "conversations", "conversations", "user_a = :me OR user_b = :me",
           { ref("user_a", "users"), ref("user_b", "users"), ref("job_id", "jobs"),
-            time("last_message_at") } },
+            time("last_message_at"),
+            // Set by the server: one of the two is under 18, the other not.
+            { "minor_adult", "minor_adult", Type::Bool, {}, false, false } } },
         { "messages", "messages", "sender_id = :me",
           { ref("conversation_id", "conversations"), ref("sender_id", "users"), text("body"),
             boolean("read", true), writtenAt() } },
@@ -259,6 +268,7 @@ void SyncEngine::sync()
     if (!m_client->signedIn() || m_me <= 0) return;
     m_busy = true;
     m_pulledSomething = false;
+    m_rateLimitedThisRun = false;
     emit busyChanged();
     setGuard(false);   // in case a previous run was interrupted
 
@@ -326,6 +336,7 @@ void SyncEngine::finish(bool ok, const QString& error)
 {
     setGuard(false);
     m_busy = false;
+    if (ok && !m_rateLimitedThisRun) m_toldRateLimit = false;
     if (ok) {
         m_lastSynced = QDateTime::currentDateTime();
         emit synced();
@@ -993,7 +1004,11 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                 m_pulledSomething = true;
                 qInfo("SyncEngine: server refused %s insert: %s", qUtf8Printable(spec.remote), qUtf8Printable(r.error));
                 if (conversationId > 0) emit messageRefused(conversationId, text);
-                emit rejected(refusalMessage(spec.remote));
+                // A safety rule says which (and the text still goes back).
+                QString why = SafetyService::refusalText(safetyHint(r));
+                if (why.isEmpty()) why = refusalMessage(spec.remote);
+                else if (message) why += QLatin1Char(' ') + tr("Your message is back in the message box.");
+                emit rejected(why);
                 // Show it gone now, with the message saying so, rather
                 // than as "sent" until the end of the run.
                 if (message) emit changed();
@@ -1015,6 +1030,20 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                 if (isNetworkError(r.status)) { m_lastError = r.error; next(false); return; }
                 if (r.ok()) {
                     adopt(r.json.array().first().toObject());
+                } else if (r.status == 429) {
+                    // Over the account's rate limit (sent too much too
+                    // quickly, e.g. a backlog written offline): nothing is
+                    // lost. This row and the rest of the table stay here,
+                    // unsent, for the next run (every 20 s), which sends
+                    // what the limit allows by then. Said once.
+                    qInfo("SyncEngine: rate limited on %s: %s", qUtf8Printable(spec.remote), qUtf8Printable(r.error));
+                    m_rateLimitedThisRun = true;
+                    if (!m_toldRateLimit) {
+                        m_toldRateLimit = true;
+                        emit rejected(SafetyService::refusalText(QStringLiteral("rate_limit")));
+                    }
+                    next(true);
+                    return;
                 } else if (r.status == 409 && !uniqueKey(spec.remote).isEmpty()) {
                     adoptExisting(spec, it.id, body, continueWith);
                     return;
@@ -1070,8 +1099,10 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                 if (!now.ok()) { m_lastError = now.error; next(false); return; }
                 const QJsonObject current = now.json.array().first().toObject();
                 // The message is worded before the row is replaced or removed.
+                const QString safety = SafetyService::refusalText(safetyHint(r));
                 const QString message = current.isEmpty() ? goneMessage(spec, it.row)
-                                                          : updateRefusalMessage(spec, it.row, current, r.error);
+                                        : !safety.isEmpty() ? safety
+                                                            : updateRefusalMessage(spec, it.row, current, r.error);
                 // Takes the server's version (or removes the row), together
                 // with the server's version of the applications `closed`
                 // (local id -> server row), in one go.

@@ -13,6 +13,7 @@ struct Message
     QString body;
     bool    read           = false;
     qint64  createdAt      = 0;
+    bool    reported       = false;   // by the signed-in person: shown hidden
 };
 
 } // namespace mw

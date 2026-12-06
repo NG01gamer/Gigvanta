@@ -246,6 +246,10 @@ int JobsService::createJob(const QVariantMap& fields)
         emit jobFailed(tr("A new job can only be published or saved as a draft."));
         return -1;
     }
+    if (SafetyService::repostsHiddenJob(m_session->currentUserId(), 0, title, description)) {
+        emit jobFailed(SafetyService::refusalText(QStringLiteral("repost")));
+        return -1;
+    }
 
     QSqlQuery q = Database::prepared(QStringLiteral(
         "INSERT INTO jobs(employer_id, title, description, category, location, "
@@ -311,6 +315,28 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
     if (fields.contains(QStringLiteral("status")) && !jobStatuses().contains(text("status"))) {
         emit jobFailed(tr("A job can only be open, closed or a draft."));
         return;
+    }
+
+    if (fields.contains(QStringLiteral("title")) || fields.contains(QStringLiteral("description"))) {
+        QSqlQuery cur = Database::prepared(QStringLiteral("SELECT title, description FROM jobs WHERE id = :id"));
+        cur.bindValue(QStringLiteral(":id"), jobId);
+        const bool read = cur.exec() && cur.next();
+        // A job hidden after reports keeps the text that was reported, for
+        // the moderator (the server refuses the change too).
+        if (read && SafetyService::jobHiddenByReports(jobId)
+            && ((fields.contains(QStringLiteral("title")) && text("title") != cur.value(0).toString())
+                || (fields.contains(QStringLiteral("description")) && text("description") != cur.value(1).toString()))) {
+            emit jobFailed(SafetyService::refusalText(QStringLiteral("job_hidden_locked")));
+            return;
+        }
+        if (read
+            && SafetyService::repostsHiddenJob(m_session->currentUserId(), jobId,
+                                               fields.contains(QStringLiteral("title")) ? text("title") : cur.value(0).toString(),
+                                               fields.contains(QStringLiteral("description")) ? text("description")
+                                                                                              : cur.value(1).toString())) {
+            emit jobFailed(SafetyService::refusalText(QStringLiteral("repost")));
+            return;
+        }
     }
 
     // Once someone is accepted, their pay is agreed: it can go up, not down,
@@ -462,6 +488,11 @@ void JobsService::deleteJob(int jobId)
     }
     if (owner.value(0).toInt() != m_session->currentUserId()) {
         emit jobFailed(tr("You can only delete your own jobs."));
+        return;
+    }
+
+    if (SafetyService::jobHiddenByReports(jobId)) {
+        emit jobFailed(SafetyService::refusalText(QStringLiteral("job_hidden_locked")));
         return;
     }
 

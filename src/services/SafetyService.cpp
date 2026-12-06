@@ -8,6 +8,7 @@
 #include "services/ApplicationsService.h"
 
 #include <QDate>
+#include <QRegularExpression>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QVariantMap>
@@ -244,6 +245,124 @@ int SafetyService::maxJobAgeFor(int userId, const QString& role)
     if (role != QLatin1String("worker")) return 999;
     const int age = ageOf(userId);
     return age < 0 ? 999 : age;
+}
+
+bool SafetyService::isMinor(int userId)
+{
+    const int age = ageOf(userId);
+    return age >= 0 && age < 18;
+}
+
+bool SafetyService::isMinorSender(int userId)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT role FROM users WHERE id = :id"));
+    q.bindValue(QStringLiteral(":id"), userId);
+    return q.exec() && q.next() && q.value(0).toString() == QLatin1String("worker") && isMinor(userId);
+}
+
+QString SafetyService::contactRefusal(int sender, int other, bool newConversation)
+{
+    if (!isMinor(other) || isMinorSender(sender)) return {};
+    if (accountReporters(sender) >= kRestrictReports) return QStringLiteral("restricted");
+    if (!newConversation) return {};
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT EXISTS(SELECT 1 FROM applications a JOIN jobs j ON j.id = a.job_id "
+        "              WHERE a.worker_id = :other AND j.employer_id = :sender AND a.status <> 'withdrawn') "
+        "    OR EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id "
+        "              WHERE m.sender_id = :other "
+        "                AND ((c.user_a = :sender AND c.user_b = :other) OR (c.user_a = :other AND c.user_b = :sender)))"));
+    q.bindValue(QStringLiteral(":sender"), sender);
+    q.bindValue(QStringLiteral(":other"), other);
+    if (q.exec() && q.next() && q.value(0).toInt() != 0) return {};
+    return QStringLiteral("minor_contact");
+}
+
+int SafetyService::accountReporters(int userId)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT COUNT(DISTINCT r.reporter_id) FROM reports r "
+        "WHERE r.reporter_id <> :u "
+        "  AND ((r.target_kind = 'user' AND r.target_id = :u) "
+        "    OR (r.target_kind = 'message' AND r.target_id IN (SELECT id FROM messages WHERE sender_id = :u)))"));
+    q.bindValue(QStringLiteral(":u"), userId);
+    return q.exec() && q.next() ? q.value(0).toInt() : 0;
+}
+
+bool SafetyService::jobHiddenByReports(int jobId)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT j.hidden, (SELECT COUNT(DISTINCT rp.reporter_id) FROM reports rp "
+        "                  WHERE rp.target_kind = 'job' AND rp.target_id = j.id AND rp.reporter_id <> j.employer_id) "
+        "FROM jobs j WHERE j.id = :id"));
+    q.bindValue(QStringLiteral(":id"), jobId);
+    return q.exec() && q.next() && (q.value(0).toInt() != 0 || q.value(1).toInt() >= kAutoHideReports);
+}
+
+bool SafetyService::repostsHiddenJob(int employerId, int exceptJobId, const QString& title,
+                                     const QString& description)
+{
+    const auto key = [](const QString& text) {
+        QString out;
+        for (const QChar c : text)
+            if (c.isLetterOrNumber()) out += c.toLower();
+        return out;
+    };
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT id, title, description FROM jobs WHERE employer_id = :emp AND id <> :except"));
+    q.bindValue(QStringLiteral(":emp"), employerId);
+    q.bindValue(QStringLiteral(":except"), exceptJobId);
+    if (!q.exec()) return false;
+    // Empty text (nothing but punctuation, say) is never "the same".
+    const QString t = key(title), d = key(description);
+    while (q.next()) {
+        const bool same = (!t.isEmpty() && key(q.value(1).toString()) == t)
+                          || (!d.isEmpty() && key(q.value(2).toString()) == d);
+        if (same && jobHiddenByReports(q.value(0).toInt())) return true;
+    }
+    return false;
+}
+
+QString SafetyService::refusalText(const QString& hint)
+{
+    if (hint == QLatin1String("minor_contact"))
+        return tr("To keep young people safe, adults can only start a chat with someone under 18 "
+                  "who applied to one of their jobs or wrote to them first.");
+    if (hint == QLatin1String("restricted"))
+        return tr("Several people reported this account, so it can't message anyone under 18 "
+                  "until a Gigvanta moderator has reviewed the reports.");
+    if (hint == QLatin1String("rate_limit"))
+        return tr("You're sending a lot in a short time. The rest waits here and goes out in a minute or two.");
+    if (hint == QLatin1String("job_hidden"))
+        return tr("This job was hidden after reports. Nobody can be hired for it until a moderator has reviewed it.");
+    if (hint == QLatin1String("job_hidden_locked"))
+        return tr("This job was hidden after reports. It can't be edited or deleted until a moderator has "
+                  "reviewed it, but you can close it.");
+    if (hint == QLatin1String("repost"))
+        return tr("A job with this title or description was hidden after reports, so it can't be posted again "
+                  "until a moderator has reviewed it.");
+    if (hint == QLatin1String("blocked"))
+        return tr("One of you has blocked the other, so this application can't go ahead.");
+    return {};
+}
+
+bool SafetyService::hasContactDetails(const QString& text)
+{
+    static const QRegularExpression email(QStringLiteral("[\\w.%+-]+@[\\w-]+(\\.[\\w-]+)*\\.[A-Za-z]{2,}"));
+    static const QRegularExpression link(QStringLiteral(
+        "(https?://|www\\.)\\S+|\\b[\\w-]+\\.(com|cz|sk|eu|net|org|info|io|me|app|link|ly|gg|to)\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    // Nine or more digits in a row, give or take spaces, dots, dashes,
+    // brackets and a leading +: a phone number, not a price or a date.
+    static const QRegularExpression phone(QStringLiteral("\\+?\\d[\\d\\s().-]{7,}\\d"));
+    if (email.match(text).hasMatch() || link.match(text).hasMatch()) return true;
+    auto it = phone.globalMatch(text);
+    while (it.hasNext()) {
+        const QString run = it.next().captured(0);
+        int digits = 0;
+        for (const QChar c : run) digits += c.isDigit() ? 1 : 0;
+        if (digits >= 9) return true;
+    }
+    return false;
 }
 
 QString SafetyService::jobVisibilityClause()

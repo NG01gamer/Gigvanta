@@ -33,7 +33,10 @@ public:
         MineRole,
         BodyRole,
         CreatedAtRole,
-        CreatedAtDisplayRole
+        CreatedAtDisplayRole,
+        // Reported by the signed-in person: its text is hidden from them
+        // (body is a short note instead), on every device of theirs.
+        ReportedRole
     };
 
     explicit MessagesListModel(QObject* parent = nullptr);

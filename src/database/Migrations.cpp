@@ -400,6 +400,15 @@ static const char* kSchemaV13 = R"SQL(
 ALTER TABLE notifications ADD COLUMN actor_id INTEGER
 )SQL";
 
+// v14: conversations.minor_adult, the server's flag for a conversation
+// between someone under 18 and an adult (20261211000000_youth_safety.sql):
+// the thread shows a safety note and warns about contact details. Pulled
+// only. Conversations pulled before v14 are pulled again to get it.
+static const char* kSchemaV14 = R"SQL(
+ALTER TABLE conversations ADD COLUMN minor_adult INTEGER NOT NULL DEFAULT 0;
+DELETE FROM sync_state WHERE table_name = 'conversations'
+)SQL";
+
 bool Migrations::applyStatements(int version, const char* sql)
 {
     return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
@@ -636,6 +645,13 @@ bool Migrations::migrate()
             return false;
         }
         current = 13;
+    }
+
+    if (current < 14) {
+        if (!applyStatements(14, kSchemaV14)) {
+            return false;
+        }
+        current = 14;
     }
 
     if (current != kCurrentVersion) {

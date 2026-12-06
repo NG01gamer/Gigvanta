@@ -2550,6 +2550,136 @@ private slots:
         QVERIFY2(message.contains("not synced"), qPrintable(message));
         relay.stop();
     }
+
+    // Any adult account could open a private chat with a 15-year-old. The
+    // server refuses it (the copy can't know other people's ages), and the
+    // app says why and takes the empty chat back. Once the young person
+    // applies to the adult's job, the chat about it works, and both sides'
+    // copies know it is between someone under 18 and an adult.
+    void adultsCantStartAChatWithSomeoneUnder18()
+    {
+        QVERIFY(need("employerSignsUpAndPosts"));
+        const QString title = "Young chat " + runTag;
+        signIn(employerEmail);
+        QVERIFY(app->jobs()->createJob({ { "title", title }, { "description", "Leaflets" },
+                                         { "category", "Retail assistance" }, { "location", "Praha 2" },
+                                         { "paymentType", "fixed" }, { "payment", 300 }, { "duration", "1 day" } }) > 0);
+        QVERIFY(sync());
+        const QString kidEmail = "young." + runTag + "@example.com";
+        app->online()->signOut();
+        app->online()->createAccount("Young Tester", kidEmail, password, "worker", QDate::currentDate().year() - 16);
+        QVERIFY(waitForAccount());
+        const QString kidRid = myRemoteId();
+        QVERIFY(sync());
+
+        signIn(employerEmail);
+        QVERIFY(sync());
+        const int kid = userIdByRemote(kidRid);
+        QVERIFY(kid > 0);
+        const int general = app->messaging()->openConversation(kid, 0);
+        QVERIFY(general > 0);
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);
+        QVERIFY2(rejected.first().at(0).toString().contains("under 18"), qPrintable(rejected.first().at(0).toString()));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id = %1").arg(general)), 0);
+
+        signIn(kidEmail);
+        QVERIFY(sync());
+        QVERIFY(app->applications()->apply(jobIdByTitle(title), "I can do it"));
+        QVERIFY(sync());
+        signIn(employerEmail);
+        QVERIFY(sync());
+        const int conv = app->messaging()->openConversation(userIdByRemote(kidRid), jobIdByTitle(title));
+        QVERIFY(conv > 0);
+        QVERIFY(app->messaging()->sendMessage(conv, "Thanks for applying " + runTag));
+        rejected.clear();
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 0);
+        QVERIFY(!remoteId("conversations", conv).isEmpty());
+        QCOMPARE(app->messaging()->safetyNote(conv), QStringLiteral("otherIsMinor"));
+        const QString convRid = remoteId("conversations", conv);
+
+        signIn(kidEmail);
+        QVERIFY(sync());
+        QCOMPARE(app->messaging()->safetyNote(localIdByRemote("conversations", convRid)), QStringLiteral("youAreMinor"));
+    }
+
+    // The server limits how fast an account sends. Messages written offline
+    // past that limit weren't lost or refused: they stay, unsent, said once,
+    // and go when the limit allows (here an operator resets it rather than
+    // the test waiting a minute).
+    void aBacklogOverTheRateLimitIsSentLater()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to reset the rate limit as an operator");
+        const QString listener = "listener." + runTag + "@example.com";
+        app->online()->signOut();
+        app->online()->createAccount("Lisa Listener", listener, password, "worker", QDate::currentDate().year() - 30);
+        QVERIFY(waitForAccount());
+        const QString listenerRid = myRemoteId();
+        QVERIFY(sync());
+        app->online()->signOut();
+        app->online()->createAccount("Chatty Writer", "chatty." + runTag + "@example.com", password, "worker",
+                                     QDate::currentDate().year() - 30);
+        QVERIFY(waitForAccount());
+        const QString me = myRemoteId();
+        QVERIFY(sync());
+        const int conv = app->messaging()->openConversation(userIdByRemote(listenerRid), 0);
+        QVERIFY(conv > 0);
+        for (int i = 0; i < 20; ++i) QVERIFY(app->messaging()->sendMessage(conv, QStringLiteral("Backlog %1").arg(i)));
+
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        const QString convRid = remoteId("conversations", conv);
+        QVERIFY(!convRid.isEmpty());
+        QCOMPARE(server("GET", "messages", "select=id&conversation_id=eq." + convRid).size(), 15);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM messages WHERE conversation_id = %1").arg(conv)), 20);
+        QCOMPARE(app->online()->unsyncedChanges(), 5);
+        QCOMPARE(rejected.count(), 1);
+        QVERIFY2(rejected.first().at(0).toString().contains("a lot"), qPrintable(rejected.first().at(0).toString()));
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);   // said once
+        QCOMPARE(app->online()->unsyncedChanges(), 5);
+
+        server("POST", "rpc/moderation_reset_rate_limits", {}, QJsonObject{ { "p_user", me } });
+        QVERIFY(sync());
+        QCOMPARE(server("GET", "messages", "select=id&conversation_id=eq." + convRid).size(), 20);
+        QCOMPARE(app->online()->unsyncedChanges(), 0);
+        QCOMPARE(rejected.count(), 1);
+    }
+
+    // Online the copy can't know other people's ages: an adult could open an
+    // empty chat with a 15-year-old, type into it, and see the chat and the
+    // text vanish at the next sync. The app now asks the server first.
+    void theAppAsksBeforeOpeningAChatWithSomeone()
+    {
+        QVERIFY(need("adultsCantStartAChatWithSomeoneUnder18"));
+        app->online()->signOut();
+        app->online()->createAccount("Other Young", "young2." + runTag + "@example.com", password, "worker",
+                                     QDate::currentDate().year() - 16);
+        QVERIFY(waitForAccount());
+        const QString kidRid = myRemoteId();
+        QVERIFY(sync());
+
+        signIn(employerEmail);
+        QVERIFY(sync());
+        const int kid = userIdByRemote(kidRid);
+        QVERIFY(kid > 0);
+        QSignalSpy checked(app->online(), &OnlineService::contactChecked);
+        app->online()->checkContact(kid);
+        QVERIFY(waitUntil([&] { return checked.count() == 1; }));
+        QCOMPARE(checked.first().at(0).toInt(), kid);
+        QVERIFY2(checked.first().at(1).toString().contains("under 18"), qPrintable(checked.first().at(1).toString()));
+
+        // Someone who applied to one of the employer's jobs: fine.
+        const int applied = scalar(QStringLiteral("SELECT a.worker_id FROM applications a JOIN jobs j ON j.id = a.job_id "
+                                                  "WHERE j.title = '%1'").arg("Young chat " + runTag));
+        QVERIFY(applied > 0);
+        app->online()->checkContact(applied);
+        QVERIFY(waitUntil([&] { return checked.count() == 2; }));
+        QCOMPARE(checked.last().at(0).toInt(), applied);
+        QCOMPARE(checked.last().at(1).toString(), QString());
+    }
 };
 
 QTEST_MAIN(TestOnline)
