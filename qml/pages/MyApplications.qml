@@ -45,6 +45,12 @@ Item {
         target: App
         function onDataRefreshed() { root._reviewTick++; root._appsTick++; }
     }
+    // The rows below are read with get(), so "Applied 4 min ago" moves on
+    // only when the model says the ages changed (once a minute).
+    Connections {
+        target: App.myApplications
+        function onDataChanged() { root._appsTick++; }
+    }
     function canReview(targetUserId, jobId) {
         if (root._reviewTick < 0) return false;   // a bare read would be compiled away
         return App.reviews.canReview(targetUserId, jobId);

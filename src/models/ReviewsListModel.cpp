@@ -2,6 +2,7 @@
 
 #include "core/AppContext.h"
 #include "database/Database.h"
+#include "models/AgeRefresh.h"
 #include "core/Session.h"
 #include "services/ReviewsService.h"
 #include "services/SafetyService.h"
@@ -37,6 +38,7 @@ ReviewsListModel::ReviewsListModel(ReviewsService* svc, QObject* parent)
         if (ctx->session())
             connect(ctx->session(), &Session::changed, this, &ReviewsListModel::refresh);
     }
+    refreshAgesEveryMinute(this, { CreatedAtDisplayRole });
     refresh();
 }
 

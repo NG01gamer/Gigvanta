@@ -3,6 +3,7 @@
 #include "core/AppContext.h"
 #include "core/Session.h"
 #include "database/Database.h"
+#include "models/AgeRefresh.h"
 #include "services/MessagingService.h"
 #include "utils/Formatting.h"
 
@@ -34,6 +35,7 @@ MessagesListModel::MessagesListModel(Session* session,
     // (that would schedule another sync); the open thread must show them.
     if (auto* app = AppContext::instance())
         connect(app, &AppContext::dataRefreshed, this, &MessagesListModel::refresh);
+    refreshAgesEveryMinute(this, { CreatedAtDisplayRole });
 }
 
 QHash<int, QByteArray> MessagesListModel::roleNames() const

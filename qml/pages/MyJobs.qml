@@ -53,6 +53,17 @@ Item {
         target: App
         function onDataRefreshed() { root._jobsTick++; root._appsTick++; root._reviewTick++; }
     }
+    // Jobs and applications are read with get(), so "Posted 4 min ago" and
+    // "Updated 1 h ago" move on only when the models say the ages changed
+    // (once a minute).
+    Connections {
+        target: App.myPostedJobs
+        function onDataChanged() { root._jobsTick++; }
+    }
+    Connections {
+        target: App.receivedApps
+        function onDataChanged() { root._appsTick++; }
+    }
 
     // One pass over the posted jobs: each job by id, and the ids split by
     // status. The groups below repeat over the ids, and each row reads its

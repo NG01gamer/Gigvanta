@@ -3,6 +3,7 @@
 #include "core/AppContext.h"
 #include "core/Session.h"
 #include "database/Database.h"
+#include "models/AgeRefresh.h"
 #include "services/PostsService.h"
 #include "services/SafetyService.h"
 #include "utils/Formatting.h"
@@ -41,6 +42,7 @@ FeedListModel::FeedListModel(QObject* parent)
     , m_session(AppContext::instance()->session())
 {
     connectRefresh(this, m_session);
+    refreshAgesEveryMinute(this, { CreatedAtDisplayRole });
     refresh();
 }
 
@@ -222,6 +224,7 @@ CommentsListModel::CommentsListModel(QObject* parent)
     , m_session(AppContext::instance()->session())
 {
     connectRefresh(this, m_session);
+    refreshAgesEveryMinute(this, { CreatedAtDisplayRole });
 }
 
 void CommentsListModel::setPostId(int id)

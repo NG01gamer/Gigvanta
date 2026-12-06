@@ -2,6 +2,7 @@
 
 #include "core/Session.h"
 #include "database/Database.h"
+#include "models/AgeRefresh.h"
 #include "services/SafetyService.h"
 #include "services/MessagingService.h"
 #include "utils/Formatting.h"
@@ -31,6 +32,7 @@ ConversationsListModel::ConversationsListModel(Session* session,
         connect(m_svc, &MessagingService::messagesChanged,
                 this, &ConversationsListModel::refresh);
     }
+    refreshAgesEveryMinute(this, { LastMessageDisplayRole });
     refresh();
 }
 
