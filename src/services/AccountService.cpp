@@ -317,22 +317,12 @@ void AccountService::deleteAccount(const QString& password)
     if (applicants.exec())
         while (applicants.next()) told.append({ applicants.value(0).toInt(), applicants.value(1).toString() });
 
-    // Other people's notifications from this person no longer name them.
-    if (ctx && ctx->notifications()) ctx->notifications()->renameActor(me, kFormerMember);
-    QSqlQuery n = Database::prepared(QStringLiteral("SELECT full_name FROM users WHERE id = :me"));
-    n.bindValue(QStringLiteral(":me"), me);
-    const QString full = (n.exec() && n.next()) ? n.value(0).toString().trimmed() : QString();
-    if (!full.isEmpty())
-        run(QStringLiteral("UPDATE notifications SET title = replace(title, :full, :gone), body = replace(body, :full, :gone) "
-                           "WHERE user_id <> :me AND (instr(title, :full) > 0 OR instr(body, :full) > 0)"),
-            { { QStringLiteral(":full"), full }, { QStringLiteral(":gone"), kFormerMember } });
-    // Reports about the person or what they wrote: what they point at goes.
-    run(QStringLiteral(
-        "DELETE FROM reports WHERE (target_kind = 'user' AND target_id = :me) "
-        "OR (target_kind = 'job' AND target_id IN (SELECT id FROM jobs WHERE employer_id = :me)) "
-        "OR (target_kind = 'post' AND target_id IN (SELECT id FROM posts WHERE author_id = :me)) "
-        "OR (target_kind = 'comment' AND target_id IN (SELECT id FROM post_comments WHERE author_id = :me)) "
-        "OR (target_kind = 'message' AND target_id IN (SELECT id FROM messages WHERE sender_id = :me))"));
+    // Other people's notifications from this person no longer name them:
+    // only the name in the ones they sent changes.
+    if (ctx && ctx->notifications())
+        ctx->notifications()->renameActor(me, SafetyService::displayNameFor(me), kFormerMember);
+    // Reports about the person or what they wrote have no foreign key to
+    // them and stay (docs/ONLINE_DESIGN.md).
     // Everything else goes with the account (ON DELETE CASCADE).
     run(QStringLiteral("DELETE FROM users WHERE id = :me"));
     if (!ok || !db.commit()) {

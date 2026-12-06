@@ -67,15 +67,19 @@ stricter rules:
 17. **A notification names the person as they are now**
     (`20261211010000_notification_names.sql`): messages and comments also set
     `actor_id`, and when someone's `display_name` changes (a new name, Private
-    profile on or off) every notification from them is rewritten with the new
-    one. Before, Private profile only masked the *current* full name, so a name
-    changed after a notification stayed in full there.
+    profile on or off) the name in every notification from them is rewritten
+    with the new one. Older notifications get `actor_id` filled in where it can
+    be told. Before, Private profile replaced the *current* full name wherever
+    any notification had it (that trigger is dropped), so a name changed after
+    a notification stayed in full there.
 18. **Self-service account deletion and data export**
     (`20261211010001_account_self_service.sql`): `rpc/delete_my_account
     {p_password}` answers `"deleted"`, `"wrong_password"` or
     `"too_many_attempts"` (5 wrong in 15 minutes), and `rpc/export_my_data` returns
-    one JSON document. What a deletion removes is in `docs/ONLINE_DESIGN.md`
-    ("Deleting an account").
+    one JSON document. What a deletion removes, and what it keeps for
+    moderators for a year (`private.deleted_accounts`,
+    `private.retained_records`), is in `docs/ONLINE_DESIGN.md` ("Deleting an
+    account").
 
 ## Notes for the client author
 

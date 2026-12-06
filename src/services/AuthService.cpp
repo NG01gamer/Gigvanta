@@ -352,6 +352,7 @@ bool AuthService::updateProfile(const QVariantMap& fields)
         return false;
     }
 
+    const QString oldShownName = SafetyService::displayNameFor(m_session->currentUserId());
     QSqlDatabase db = Database::db();
     db.transaction();
     QSqlQuery u = Database::prepared(QStringLiteral("UPDATE users SET full_name=:n WHERE id=:id"));
@@ -382,7 +383,8 @@ bool AuthService::updateProfile(const QVariantMap& fields)
                                   m_session->currentUserEmail(), m_session->currentUserRole());
         // What others were told about this person names them as they are now.
         if (auto* notif = AppContext::instance()->notifications())
-            notif->renameActor(m_session->currentUserId(), SafetyService::displayNameFor(m_session->currentUserId()));
+            notif->renameActor(m_session->currentUserId(), oldShownName,
+                               SafetyService::displayNameFor(m_session->currentUserId()));
     }
     emit profileUpdated();
     return true;

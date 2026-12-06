@@ -3514,6 +3514,130 @@ private slots:
         app->auth()->logout();
     }
 
+    // Deleting an account (or turning on Private profile) looked for the
+    // full name anywhere in every other notification: a short name rewrote
+    // unrelated words of everyone's notifications, and another person of
+    // the same name, or a job titled with it, lost theirs. Only the name in
+    // what the person sent changes now.
+    void localDeleteRewritesOnlyThatPersonsNotifications()
+    {
+        loginAs("employer1");
+        const int employer1 = userId("employer1@demo.cz");
+        const int jobId = postJob("Help Jan Novak move house");
+        app->auth()->logout();
+
+        auto signUp = [&](const QString& name, const QString& email) {
+            QSignalSpy registered(app->auth(), &AuthService::registerSucceeded);
+            app->auth()->registerUser(name, email, "correct horse", "worker", QDate::currentDate().year() - 20);
+            if (registered.count() != 1) return 0;
+            const int id = app->session()->currentUserId();
+            app->applications()->apply(jobId, "I can help");
+            app->auth()->logout();
+            return id;
+        };
+        const int shortName = signUp("an", "an.short@test.cz");
+        const int jan = signUp("Jan Novak", "jan.one@test.cz");
+        const int otherJan = signUp("Jan Novak", "jan.two@test.cz");
+        QVERIFY(shortName > 0 && jan > 0 && otherJan > 0);
+        loginAs("employer1");
+        app->applications()->acceptApplication(
+            scalar(QStringLiteral("SELECT id FROM applications WHERE job_id = %1 AND worker_id = %2").arg(jobId).arg(otherJan)));
+        app->auth()->logout();
+
+        auto all = [&] {
+            QStringList out;
+            QSqlQuery q(Database::db());
+            q.exec(QStringLiteral("SELECT id || ' ' || title || ' | ' || body FROM notifications ORDER BY id"));
+            while (q.next()) out << q.value(0).toString();
+            return out;
+        };
+        const QStringList before = all();
+        QVERIFY(before.size() > 5);
+
+        for (const char* email : { "an.short@test.cz", "jan.one@test.cz" }) {
+            app->auth()->login(email, "correct horse");
+            QVERIFY(app->session()->loggedIn());
+            QSignalSpy done(app->account(), &AccountService::done);
+            app->account()->deleteAccount("correct horse");
+            QCOMPARE(done.count(), 1);
+        }
+
+        QStringList changed;
+        const QStringList after = all();
+        for (const QString& row : after)
+            if (!before.contains(row)) changed << row.section(QLatin1Char(' '), 1);
+        QCOMPARE(changed, (QStringList{ "New application | Former member applied to Help Jan Novak move house",
+                                        "New application | Former member applied to Help Jan Novak move house" }));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id = %1 AND actor_id = %2 "
+                                       "AND body = 'Jan Novak applied to Help Jan Novak move house'")
+                            .arg(employer1).arg(otherJan)), 1);
+
+        // Now the only applicant, the other Jan Novak isn't taken for the
+        // sender of the deleted accounts' notifications.
+        app->auth()->login("jan.two@test.cz", "correct horse");
+        app->safety()->setPrivateProfile(true);
+        app->auth()->logout();
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id = %1 "
+                                       "AND body = 'Former member applied to Help Jan Novak move house'").arg(employer1)), 2);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id = %1 "
+                                       "AND body = 'Jan N. applied to Help Jan Novak move house'").arg(employer1)), 1);
+    }
+
+    // A name with ": " in it was cut at the first one, so Private profile
+    // turned "Dr: Who Smith: nice" into "Dr: S.: S.: nice". Notifications
+    // written before the sender was recorded (actor_id) are found too.
+    void localNotificationNamesAreReplacedWhole()
+    {
+        loginAs("employer1");
+        const int employer1 = userId("employer1@demo.cz");
+        const int postId = app->posts()->createPost("Separator post");
+        const int jobId = postJob("Separator job");
+        app->auth()->logout();
+
+        QSignalSpy registered(app->auth(), &AuthService::registerSucceeded);
+        app->auth()->registerUser("Dr: Who Smith", "dr.who@test.cz", "correct horse", "worker",
+                                  QDate::currentDate().year() - 20);
+        QCOMPARE(registered.count(), 1);
+        const int who = app->session()->currentUserId();
+        QVERIFY(app->posts()->addComment(postId, "nice") > 0);
+        QVERIFY(app->applications()->apply(jobId, "I can help"));
+        QVERIFY(app->messaging()->sendMessage(app->messaging()->openConversation(employer1), "Hello"));
+        // As notifications written by older versions are: no sender.
+        QSqlQuery(Database::db()).exec(QStringLiteral("UPDATE notifications SET actor_id = NULL WHERE user_id = %1")
+                                           .arg(employer1));
+
+        auto texts = [&] {
+            QStringList out;
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "SELECT title || ' | ' || body FROM notifications WHERE user_id = :u "
+                "AND kind IN ('comment', 'application', 'message') AND link_id IN (:p, :j, :c) ORDER BY id"));
+            q.bindValue(QStringLiteral(":u"), employer1);
+            q.bindValue(QStringLiteral(":p"), postId);
+            q.bindValue(QStringLiteral(":j"), jobId);
+            q.bindValue(QStringLiteral(":c"), scalar(QStringLiteral(
+                "SELECT id FROM conversations WHERE %1 IN (user_a, user_b) AND %2 IN (user_a, user_b)").arg(who).arg(employer1)));
+            if (q.exec()) while (q.next()) out << q.value(0).toString();
+            return out;
+        };
+        const QStringList masked{ "New comment on your post | Dr: S.: nice",
+                                  "New application | Dr: S. applied to Separator job",
+                                  "New message from Dr: S. | Hello" };
+        app->safety()->setPrivateProfile(true);
+        QCOMPARE(texts(), masked);
+        app->safety()->setPrivateProfile(false);
+        QCOMPARE(texts(), (QStringList{ "New comment on your post | Dr: Who Smith: nice",
+                                        "New application | Dr: Who Smith applied to Separator job",
+                                        "New message from Dr: Who Smith | Hello" }));
+        app->safety()->setPrivateProfile(true);
+        QCOMPARE(texts(), masked);
+
+        QVERIFY(app->auth()->updateProfile({ { "fullName", "A: D E" } }));
+        QCOMPARE(texts(), (QStringList{ "New comment on your post | A: E.: nice",
+                                        "New application | A: E. applied to Separator job",
+                                        "New message from A: E. | Hello" }));
+        app->auth()->logout();
+    }
+
     // An account kept on this computer (made without a server) had no way
     // to change its password or email, to get a copy of its data, or to be
     // deleted. Settings now has all four, done in the local database.

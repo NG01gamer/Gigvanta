@@ -2028,8 +2028,14 @@ def test_renaming_rewrites_only_rows_whose_text_changes():
     assert after["updated_at"] == before["updated_at"]
 
 
-@pytest.mark.parametrize("fn", ["private.notification_with_name(text, text, text, text)",
-                                "private.rename_in_notifications(uuid, text)",
+@pytest.mark.parametrize("fn", ["private.notification_with_name(text, text, text, text, text)",
+                                "private.notification_names_as(text, text, text, text)",
+                                "private.notification_names(uuid)",
+                                "private.notification_name_slot(text, text, text, uuid, uuid, text[])",
+                                "private.rename_in_notifications(uuid, text, text)",
+                                "private.notification_actor_guess(text, text, text, uuid, uuid, timestamptz)",
+                                "private.attribute_notifications(uuid)",
+                                "private.may_be_minor(uuid)",
                                 "private.profiles_rename_notifications()"])
 def test_rename_helpers_are_not_callable_by_clients(fn):
     for role in ("anon", "authenticated"):
@@ -2102,7 +2108,14 @@ def test_a_minor_deleting_their_account_leaves_nothing_of_them():
         assert _service_get(table, **{column: f"eq.{w.id}"}) == [], table
     assert _service_get("conversations", id=f"eq.{conv['id']}") == []
     assert _service_get("transactions", application_id=f"eq.{app['id']}") == []
-    assert _service_get("reports", target_id=f"in.({w.id},{p['id']})") == []
+    # Reports about her stay for the moderators, with what was reported
+    # (pseudonymised: no name, email or year of birth).
+    assert len(_service_get("reports", target_id=f"in.({w.id},{p['id']})")) == 2
+    kept = _db_scalar(f"select string_agg(kind || ' ' || record::text, ' | ') from private.retained_records "
+                      f"where account_id = '{w.id}'")
+    assert "Moje prvni brigada" in kept and "Tereza" not in kept and "Mlada" not in kept, kept
+    assert _db_scalar(f"select was_minor and email_sha256 = encode(extensions.digest('{w.email}', 'sha256'), 'hex') "
+                      f"from private.deleted_accounts where account_id = '{w.id}'") == "t"
     # The employer keeps their notifications, without her name.
     texts = [n["title"] + " " + n["body"] for n in notifications(e)]
     assert texts and not any("Tereza" in t for t in texts), texts
@@ -2155,3 +2168,147 @@ def test_account_functions_are_for_signed_in_people_only(fn, args):
     expected = "f" if fn.startswith("private.") else "t"
     assert _db_scalar(f"select has_function_privilege('authenticated', '{fn}({args})', 'execute')") == expected
     assert _db_scalar(f"select prosecdef and proconfig is not null from pg_proc where oid = '{fn}({args})'::regprocedure") == "t"
+
+
+def _delete(user):
+    assert ok(rpc("delete_my_account", {"p_password": PASSWORD}, user)) == "deleted"
+
+
+def test_deleting_an_account_rewrites_only_that_persons_notifications():
+    # The name was looked for anywhere in every notification without a
+    # sender: a name of "e" rewrote every "e" of every user's
+    # notifications, and deleting one Jan Novak renamed the other.
+    e = employer(name="Stehovani Praha")
+    tiny, jan, other_jan = worker(name="e"), worker(name="Jan Novak"), worker(name="Jan Novak")
+    job = new_job(e, title="Help Jan Novak move house")
+    for w in (tiny, jan, other_jan):
+        ok(apply(w, job), 201)
+    other_app = [a for a in ok(get("applications", e, params={"job_id": f"eq.{job['id']}"}))
+                 if a["worker_id"] == other_jan.id][0]
+    ok(set_status(e, other_app["id"], "accepted"))
+    before_e = {n["id"]: (n["title"], n["body"]) for n in notifications(e)}
+    before_other = [(n["title"], n["body"]) for n in notifications(other_jan)]
+
+    _delete(tiny)
+    _delete(jan)
+
+    after_e = {n["id"]: (n["title"], n["body"]) for n in notifications(e)}
+    by_actor = {n["id"]: n["actor_id"] for n in notifications(e)}
+    changed = {i: after_e[i] for i in after_e if after_e[i] != before_e.get(i)}
+    assert sorted(b for _, b in changed.values()) == [
+        'Former member applied to "Help Jan Novak move house"',
+        'Former member applied to "Help Jan Novak move house"'], changed
+    assert [after_e[i][1] for i in after_e if by_actor[i] == other_jan.id] == [
+        'Jan Novak applied to "Help Jan Novak move house"']
+    assert [(n["title"], n["body"]) for n in notifications(other_jan)] == before_other
+    assert any("Help Jan Novak move house" in b for _, b in before_other)
+    # Now the only applicant, the other Jan Novak isn't taken for the
+    # sender of the deleted accounts' notifications.
+    _set_private(other_jan)
+    assert sorted(n["body"] for n in notifications(e) if n["kind"] == "application") == [
+        'Former member applied to "Help Jan Novak move house"',
+        'Former member applied to "Help Jan Novak move house"',
+        'Jan N. applied to "Help Jan Novak move house"']
+
+
+def test_private_profile_hides_the_name_in_application_and_review_notifications_written_without_a_sender():
+    # Notifications written before 20261210000001 have no actor_id, so a
+    # later change of name and Private profile didn't reach them.
+    e, w = employer(name="Pekarna Stara"), worker(name="Lucie Starova")
+    job, app = complete_application(e, w, title="Venceni psa (old rows)")
+    ok(post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 4}, w), 201)
+    _db_scalar(f"update public.notifications set actor_id = null where user_id = '{e.id}'")
+    _rename(w, "Lucie Starova-Nova")
+    _set_private(w)
+    texts = [n["body"] for n in notifications(e) if n["kind"] in ("application", "review")]
+    assert texts == ['Lucie S. applied to "Venceni psa (old rows)"',
+                     'Lucie S. rated you 4/5 for "Venceni psa (old rows)"'], texts
+    assert all(n["actor_id"] == w.id for n in notifications(e) if n["kind"] in ("application", "review"))
+
+
+def test_the_migration_finds_who_old_application_and_review_notifications_are_from():
+    e, w1, w2 = employer(), worker(name="Prvni Uchazec"), worker(name="Druhy Uchazec")
+    job = new_job(e, title="Two applicants (backfill)")
+    ok(apply(w1, job), 201)
+    ok(apply(w2, job), 201)
+    job2, _ = complete_application(e, w1, title="Rated (backfill)")
+    ok(post("reviews", {"job_id": job2["id"], "target_id": e.id, "rating": 3}, w1), 201)
+    _db_scalar(f"update public.notifications set actor_id = null where user_id = '{e.id}'")
+    _db_scalar("select private.attribute_notifications(null)")
+    got = {n["body"]: n["actor_id"] for n in notifications(e) if n["kind"] in ("application", "review")}
+    assert got == {'Prvni Uchazec applied to "Two applicants (backfill)"': w1.id,
+                   'Druhy Uchazec applied to "Two applicants (backfill)"': w2.id,
+                   'Prvni Uchazec applied to "Rated (backfill)"': w1.id,
+                   'Prvni Uchazec rated you 3/5 for "Rated (backfill)"': w1.id}, got
+
+
+def test_a_name_with_the_separator_in_it_is_replaced_whole():
+    a, b = worker(name="Autor Prispevku"), worker(name="Dr: Who Smith")
+    p = ok(post("posts", {"body": "Kdo pomuze?"}, a), 201)[0]
+    ok(post("post_comments", {"post_id": p["id"], "body": "nice"}, b), 201)
+
+    def comment_bodies():
+        return [n["body"] for n in notifications(a) if n["kind"] == "comment"]
+
+    _set_private(b)
+    assert comment_bodies() == ["Dr: S.: nice"]
+    _set_private(b, False)
+    assert comment_bodies() == ["Dr: Who Smith: nice"]
+    _set_private(b)
+    assert comment_bodies() == ["Dr: S.: nice"]
+
+    c = worker(name="A: B C")
+    ok(post("post_comments", {"post_id": p["id"], "body": "hi"}, c), 201)
+    _rename(c, "A: D E")
+    _set_private(c)
+    assert sorted(comment_bodies()) == ["A: E.: hi", "Dr: S.: nice"], comment_bodies()
+
+
+def test_wrong_password_limit_holds_for_parallel_guesses():
+    import concurrent.futures
+    w = worker()
+
+    def guess(_):
+        with requests.Session() as s:
+            r = s.post(f"{URL}/rest/v1/rpc/delete_my_account", headers=_headers(w, prefer=None),
+                       json={"p_password": "guess"})
+            return r.json()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=20) as pool:
+        answers = list(pool.map(guess, range(20)))
+    assert answers.count("wrong_password") == 5, answers
+    assert answers.count("too_many_attempts") == 15, answers
+
+
+def test_reports_and_what_they_point_at_outlive_the_account():
+    # Deleting the account removed every report about the person and what
+    # was reported: one click erased the evidence, and the same email could
+    # sign up again at once. Reports stay; the reported content is kept,
+    # without names, for a year; a returning email can be recognised.
+    adult, minor = employer(name="Pan Dospely"), worker(age=15, name="Ema Mlada")
+    conv = _conversation(minor, adult)
+    ok(post("messages", {"conversation_id": conv["id"], "body": "Dobry den, je misto volne?"}, minor), 201)
+    bad = ok(post("messages", {"conversation_id": conv["id"], "body": "Nerikej to rodicum"}, adult), 201)[0]
+    ok(post("messages", {"conversation_id": conv["id"], "body": "Proc?"}, minor), 201)
+    ok(post("reports", {"target_kind": "message", "target_id": bad["id"], "reason": "grooming"}, minor), 201)
+    ok(post("reports", {"target_kind": "user", "target_id": adult.id, "reason": "grooming"}, minor), 201)
+
+    _delete(adult)
+
+    reports = _service_get("reports", reporter_id=f"eq.{minor.id}")
+    assert sorted(r["target_kind"] for r in reports) == ["message", "user"]
+    kept = _db_scalar(f"select string_agg(kind || ' ' || record::text, ' | ' order by kind) "
+                      f"from private.retained_records where account_id = '{adult.id}'")
+    # the reported message, and the whole conversation with a minor
+    assert kept.count("Nerikej to rodicum") >= 2 and "Proc?" in kept, kept
+    assert "Dospely" not in kept and adult.email not in kept, kept
+    assert _db_scalar(f"select not was_minor and keep_until > now() + interval '360 days' "
+                      f"from private.deleted_accounts where account_id = '{adult.id}'") == "t"
+    # The minor's reports were filed by her: they stay hers.
+    assert ok(get("reports", minor))
+
+
+def test_retained_records_are_not_readable_by_clients():
+    for role in ("anon", "authenticated"):
+        for table in ("private.retained_records", "private.deleted_accounts"):
+            assert _db_scalar(f"select has_table_privilege('{role}', '{table}', 'select')") == "f"
