@@ -169,7 +169,14 @@ Item {
                     property bool _chosen: false
                     // Focus went to another control: leave it there.
                     property bool _focusLeft: false
-                    onAboutToShow: { _chosen = false; _focusLeft = false; }
+                    onAboutToShow: {
+                        _chosen = false; _focusLeft = false;
+                        // Heard as a menu for this post opening, as the
+                        // account menu is (it was an unnamed dialog). A
+                        // Popup takes no Accessible properties; its item does.
+                        contentItem.parent.Accessible.role = Accessible.PopupMenu;
+                        contentItem.parent.Accessible.name = moreButton.accessibleName;
+                    }
                     onOpened: if (moreButton._viaKeyboard) focusItem(0)
                     onClosed: {
                         moreButton._viaKeyboard = false;

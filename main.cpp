@@ -352,6 +352,25 @@ bool smokeExposedDisabled(QObject* root, const char* name)
 #endif
 }
 
+// A popup menu is heard as a named menu opening, not an unnamed dialog.
+void smokeCheckPopupMenu(QObject* popup, const QString& where)
+{
+    auto* content = popup ? popup->property("contentItem").value<QQuickItem*>() : nullptr;
+    QAccessibleInterface* a11y = content && content->parentItem()
+                                 ? QAccessible::queryAccessibleInterface(content->parentItem()) : nullptr;
+    // Qt 6.4 keeps a popup's role at Dialog whatever it is given (as for the
+    // account menu); the name is what counts there.
+#if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
+    const bool menuRole = a11y && (a11y->role() == QAccessible::PopupMenu || a11y->role() == QAccessible::Dialog);
+#else
+    const bool menuRole = a11y && a11y->role() == QAccessible::PopupMenu;
+#endif
+    if (!menuRole || a11y->text(QAccessible::Name).trimmed().isEmpty())
+        smokeFail(qPrintable(QStringLiteral("%1: the menu opens as role %2 named \"%3\", not a named popup menu")
+                                 .arg(where).arg(a11y ? int(a11y->role()) : -1)
+                                 .arg(a11y ? a11y->text(QAccessible::Name) : QString())));
+}
+
 // The accessible interface of the one live item with this objectName.
 QAccessibleInterface* smokeA11y(QObject* root, const char* name)
 {
@@ -1173,6 +1192,7 @@ void runSmokeTest(QObject* root)
         for (QObject* r : smokeItems(root, "sortRow"))
             if (r->property("index").toInt() == 1) row = r;
         if (!row) { smokeFail("Find work: the sort menu didn't open"); return; }
+        smokeCheckPopupMenu(smokeFind(root, "sortMenu"), QStringLiteral("Find work: sort"));
         smokeClick(root, row);
     });
     steps->push_back([root] {
@@ -1675,6 +1695,7 @@ void runSmokeTest(QObject* root)
         if (!*menuCard) return;
         QObject* menu = (*menuCard)->findChild<QObject*>(QStringLiteral("postMenu"));
         if (!menu || !menu->property("opened").toBool()) { smokeFail("Community: Space on More actions didn't open the menu"); return; }
+        smokeCheckPopupMenu(menu, QStringLiteral("Community: More actions"));
         QQuickItem* first = postMenuFocus("Report");
         if (!first) { smokeFail("Community: the post menu opened from the keyboard doesn't focus its first item"); return; }
         smokeKey(root, Qt::Key_Down, first);

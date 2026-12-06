@@ -267,12 +267,20 @@ Item {
 
                             Popup {
                                 id: sortMenu
+                                objectName: "sortMenu"
                                 y: sortButton.height + 4
                                 x: sortButton.width - width
                                 padding: Theme.spacingXS
                                 focus: true
                                 closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                                 onOpened: if (sortButton._viaKeyboard) sortRows.itemAt(root._sortIndex).forceActiveFocus()
+                                // Heard as the sort menu opening, not an
+                                // unnamed dialog. A Popup takes no Accessible
+                                // properties; its item does.
+                                Component.onCompleted: {
+                                    contentItem.parent.Accessible.role = Accessible.PopupMenu
+                                    contentItem.parent.Accessible.name = "Sort jobs"
+                                }
                                 onClosed: if (sortButton._viaKeyboard) {
                                     sortButton._viaKeyboard = false
                                     sortButton.forceActiveFocus()
