@@ -323,13 +323,17 @@ Item {
                             Layout.fillWidth: true
                             labelText: "Email"
                             placeholder: "email@example.com"
+                            hint: ""   // an example address, not one to read out as typed
                             // The email is often filled in already (the last
                             // one used), so Return here signs in too, or moves
-                            // on to an empty password.
+                            // on to an empty password. With no email it says
+                            // so and stays here: it used to move on silently,
+                            // and Return there came back, round and round.
                             onAccepted: {
-                                if (root.isValid()) root.submit();
-                                else if (passwordInput.text.length === 0) passwordInput.field.forceActiveFocus(Qt.TabFocusReason);
-                                else root.submit();   // says what is missing
+                                if (emailInput.text.indexOf("@") >= 0 && passwordInput.text.length === 0)
+                                    passwordInput.field.forceActiveFocus(Qt.TabFocusReason);
+                                else
+                                    root.submit();   // signs in, or says what is missing
                             }
                         }
 

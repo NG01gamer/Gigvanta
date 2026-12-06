@@ -337,11 +337,13 @@ Item {
 
                     MwTextField {
                         id: emailInput
+                        objectName: "registerEmail"
                         onTextChanged: if (errorText.length > 0) errorText = root.emailError()
                         onAccepted: root.submit()
                         Layout.fillWidth: true
                         labelText: "Email"
                         placeholder: "email@example.com"
+                        hint: ""   // an example address, not one to read out as typed
                     }
 
                     MwTextField {

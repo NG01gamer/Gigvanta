@@ -1017,12 +1017,31 @@ void runSmokeTest(QObject* root)
         QAccessibleInterface* a11y = field ? QAccessible::queryAccessibleInterface(field) : nullptr;
         if (!a11y || a11y->text(QAccessible::Name) != QLatin1String("Email"))
             smokeFail("Sign in: the Email field isn't named by its label");
+        if (a11y && a11y->text(QAccessible::Description).contains(QLatin1String("example.com")))
+            smokeFail("Sign in: the Email field reads the example address as if it were typed");
         QObject* password = smokeFind(root, "loginPassword");
         auto* passwordField = password ? password->property("field").value<QQuickItem*>() : nullptr;
         QAccessibleInterface* p11y = passwordField ? QAccessible::queryAccessibleInterface(passwordField) : nullptr;
         if (!p11y || !p11y->text(QAccessible::Description).startsWith(QLatin1String("Password")))
             smokeFail("Sign in: the Password field doesn't say it is the password");
         smokeCheckAccessibility(root, QStringLiteral("Sign in"));
+        // Return in an empty Email field went on to Password and said
+        // nothing; Return there then went back: round and round.
+        if (email && password && field) {
+            email->setProperty("text", QString());
+            password->setProperty("text", QString());
+            field->forceActiveFocus(Qt::TabFocusReason);
+            smokeKey(root, Qt::Key_Return, field);
+        }
+    });
+    steps->push_back([root] {
+        QObject* email = smokeFind(root, "loginEmail");
+        auto* field = email ? email->property("field").value<QQuickItem*>() : nullptr;
+        QAccessibleInterface* error = smokeA11y(root, "loginError");
+        if (!error || !error->text(QAccessible::Name).contains(QLatin1String("email address")))
+            smokeFail(qPrintable(QStringLiteral("Sign in: Return in an empty Email field says \"%1\", not that the email is missing")
+                                     .arg(error ? error->text(QAccessible::Name) : QString())));
+        if (!field || !field->hasActiveFocus()) smokeFail("Sign in: Return in an empty Email field moved focus away from it");
         auto* link = qobject_cast<QQuickItem*>(smokeFind(root, "createAccountLink"));
         if (!link) { smokeFail("Sign in: no Create one link"); return; }
         link->forceActiveFocus(Qt::TabFocusReason);
@@ -1045,6 +1064,12 @@ void runSmokeTest(QObject* root)
         QAccessibleInterface* n11y = nameField ? QAccessible::queryAccessibleInterface(nameField) : nullptr;
         if (!n11y || n11y->text(QAccessible::Description).contains(QLatin1String("Eva")))
             smokeFail("Create account: Full name reads the example name as if it were typed");
+        QObject* regEmail = smokeFind(root, "registerEmail");
+        auto* emailField = regEmail ? regEmail->property("field").value<QQuickItem*>() : nullptr;
+        QAccessibleInterface* e11y = emailField ? QAccessible::queryAccessibleInterface(emailField) : nullptr;
+        if (!e11y || e11y->text(QAccessible::Name) != QLatin1String("Email")
+            || e11y->text(QAccessible::Description).contains(QLatin1String("example.com")))
+            smokeFail("Create account: Email isn't named by its label, or reads the example address as if it were typed");
         smokeCheckAccessibility(root, QStringLiteral("Create account"));
         // While Create account works, the button keeps focus (it went to
         // nothing a screen reader can read while the request ran).
