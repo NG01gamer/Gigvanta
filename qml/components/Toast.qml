@@ -27,10 +27,23 @@ Item {
     // Says `message` to a screen reader without showing anything: for news
     // that is already on screen for everyone else (a message that arrived in
     // the open conversation, your own message sent). A toast says it to both.
+    // Several at once (messages that came in with one sync) are said
+    // together, once: a screen reader reads the text when it gets to the
+    // announcement, after this returns, so each one replacing the last meant
+    // only the last was heard, as many times as there were.
     function announce(message) {
+        const m = String(message);
+        if (m.length === 0) return;
+        if (root._pending.length === 0) Qt.callLater(root._sayPending);
+        root._pending = root._pending.concat([m]);
+    }
+    property var _pending: []
+    function _sayPending() {
+        const text = root._pending.join(". ");
+        root._pending = [];
         liveRegion.visible = false;   // shown again, so it is read again
-        liveRegion.text = String(message);
-        liveRegion.visible = liveRegion.text.length > 0;
+        liveRegion.text = text;
+        liveRegion.visible = text.length > 0;
         liveRegionTimer.restart();
     }
 

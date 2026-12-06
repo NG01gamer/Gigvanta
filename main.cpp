@@ -822,13 +822,37 @@ void runSmokeTest(QObject* root)
             if (QAccessibleInterface* a11y = QAccessible::queryAccessibleInterface(b))
                 mine |= a11y->text(QAccessible::Name).startsWith(QLatin1String("You: Smoke screen reader hello"));
         if (!mine) smokeFail("Messages: your sent message isn't readable as \"You: ...\"");
-        // A message from the other person arrives in the open conversation.
+        // Messages from the other person arrive in the open conversation,
+        // two in one sync: each was announced in turn, all at once, so a
+        // screen reader read the last one twice and never the first.
         const int me = mw::AppContext::instance()->session()->currentUserId();
-        mw::Database::exec(QStringLiteral(
-            "INSERT INTO messages (conversation_id, sender_id, body, read, created_at) "
-            "SELECT id, CASE WHEN user_a = %1 THEN user_b ELSE user_a END, 'Smoke reply for screen readers', 0, "
-            "(SELECT MAX(created_at) + 1 FROM messages WHERE conversation_id = 1) FROM conversations WHERE id = 1").arg(me));
+        for (const char* body : { "Smoke first reply for screen readers", "Smoke reply for screen readers" })
+            mw::Database::exec(QStringLiteral(
+                "INSERT INTO messages (conversation_id, sender_id, body, read, created_at) "
+                "SELECT id, CASE WHEN user_a = %1 THEN user_b ELSE user_a END, '%2', 0, "
+                "(SELECT MAX(created_at) + 1 FROM messages WHERE conversation_id = 1) FROM conversations WHERE id = 1")
+                .arg(me).arg(QLatin1String(body)));
+        auto* region = qobject_cast<QQuickItem*>(smokeFind(root, "liveRegion"));
+        auto shown = std::make_shared<QStringList>();
+        auto watch = std::make_shared<QMetaObject::Connection>();
+        if (region) {
+            *watch = QObject::connect(region, &QQuickItem::visibleChanged, region, [region, shown] {
+                QAccessibleInterface* a11y = QAccessible::queryAccessibleInterface(region);
+                if (region->isVisible() && a11y) *shown << a11y->text(QAccessible::Name);
+            });
+        }
         mw::AppContext::instance()->refreshAll();
+        // What a screen reader reads is the name once it gets to it, after
+        // the sync: every time the announcer appeared, it must say both.
+        QTimer::singleShot(0, region, [region, shown, watch] {
+            QObject::disconnect(*watch);
+            QAccessibleInterface* a11y = QAccessible::queryAccessibleInterface(region);
+            const QString now = a11y ? a11y->text(QAccessible::Name) : QString();
+            if (shown->isEmpty() || !now.contains(QLatin1String("Smoke first reply")) || !now.contains(QLatin1String("Smoke reply for")))
+                smokeFail(qPrintable(QStringLiteral("Messages: two messages that came in together weren't both announced (\"%1\")").arg(now)));
+            if (shown->size() > 1)
+                smokeFail(qPrintable(QStringLiteral("Messages: two messages that came in together were announced %1 times over").arg(shown->size())));
+        });
     });
     for (int i = 0; i < 2; ++i) steps->push_back([] {});
     steps->push_back([root] {
