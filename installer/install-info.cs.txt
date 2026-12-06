@@ -1,0 +1,62 @@
+﻿Vítejte v aplikaci Gigvanta
+===========================
+
+Začněte v malém. Dojděte dál. Gigvanta propojuje mladé lidi
+v Praze s brigádami, doučováním a prací na volné noze.
+V aplikaci se nic neplatí.
+
+Gigvanta se dříve jmenovala MicroWork. Pokud máte MicroWork
+v tomto počítači nainstalovaný, Gigvanta ho nahradí. Vaše účty,
+nabídky, zprávy a nastavení z aplikace MicroWork zůstanou
+zachované: Gigvanta si je při prvním spuštění zkopíruje.
+
+Dva druhy účtů
+--------------
+Ukázkové účty fungují bez internetu. Ony i vše, co s nimi
+děláte, zůstávají v databázi v tomto počítači.
+
+Účet, který si vytvoříte sami, je online účet. Je uložený na
+serveru Gigvanta (provozovaném u služby Supabase)
+a synchronizuje se s kopií v tomto počítači, takže můžete
+spolupracovat s ostatními. Server ukládá váš e-mail, heslo (jako
+hash), jméno, rok narození, telefonní číslo, pokud ho přidáte,
+profil, nabídky, přihlášky, zprávy, hodnocení a příspěvky
+v komunitě.
+
+Váš e-mail, rok narození a telefonní číslo vidíte jen vy.
+Přihlášky a zprávy vidí jen lidé, kterých se týkají. Vaše jméno,
+profil, otevřené nabídky, hodnocení a příspěvky jsou veřejné na
+webu, a to i pro lidi, kteří nejsou přihlášení. Pracovníci si mohou
+v nastavení (Settings) zapnout soukromý profil (Private
+profile): pak se ukazuje jen jejich křestní jméno a iniciála
+a na webu Gigvanta se vůbec neobjeví.
+
+Zaměstnavatelé nejsou ověření. Scházejte se na veřejných místech
+a nikdy neplaťte za to, že se přihlásíte.
+
+Ukázková data
+-------------
+Při prvním spuštění Gigvanta vytvoří čtyři ukázkové účty a 30
+ukázkových nabídek v Praze. Všechny nabídky, hodnocení a výdělky
+v nich jsou smyšlené a jasně označené „Demo“.
+
+Chcete-li je vyzkoušet, vyberte jméno pod přihlašovacím
+formulářem: Eva Novak nebo Jakub Horak (pracovníci), Prague
+Language School nebo Cafe Novak (zaměstnavatelé).
+
+Vaše data
+---------
+Místní databáze, včetně kopie online účtu (online-<id>.db), je
+uložená ve složce:
+  %LOCALAPPDATA%\Gigvanta\Gigvanta
+
+MicroWork ji ukládal do %LOCALAPPDATA%\MicroWork\MicroWork. Tato
+složka zůstane po zkopírování do aplikace Gigvanta zachovaná
+jako záloha.
+
+Odinstalace tato data ponechá, pokud nezvolíte, že je chcete
+smazat. Váš online účet tím smazán není.
+
+Systémové požadavky
+-------------------
+Windows 10 nebo 11 (64bitové).

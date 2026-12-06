@@ -95,7 +95,7 @@ Var LegacyDir    ; MicroWork's install folder, when MicroWork is installed
 !define MUI_LICENSEPAGE_TEXT_TOP "$(InfoTop)"
 !define MUI_LICENSEPAGE_BUTTON "$(^NextBtn)"
 !define MUI_LICENSEPAGE_TEXT_BOTTOM " "
-!insertmacro MUI_PAGE_LICENSE "install-info.txt"
+!insertmacro MUI_PAGE_LICENSE $(InfoFile)
 
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
@@ -114,6 +114,9 @@ Var LegacyDir    ; MicroWork's install folder, when MicroWork is installed
 !insertmacro MUI_RESERVEFILE_LANGDLL
 
 ; ---- Strings --------------------------------------------------------------
+; The "Before you start" text (demo accounts, what is public, where data is kept).
+LicenseLangString InfoFile ${LANG_ENGLISH} "install-info.txt"
+LicenseLangString InfoFile ${LANG_CZECH}   "install-info.cs.txt"
 LangString WelcomeText ${LANG_ENGLISH} "This will install Gigvanta ${VERSION} on your computer.$\r$\n$\r$\nGigvanta connects young people in Prague with tutoring, pet sitting, event work and freelance gigs. Start small. Go further.$\r$\n$\r$\nGigvanta was called MicroWork. If MicroWork is installed, Gigvanta replaces it and keeps your accounts, jobs, messages and settings.$\r$\n$\r$\nClick Next to continue."
 LangString WelcomeText ${LANG_CZECH}   "Tento průvodce nainstaluje Gigvanta ${VERSION}.$\r$\n$\r$\nGigvanta propojuje mladé lidi v Praze s doučováním, hlídáním zvířat, brigádami na akcích a prací na volné noze. Začněte v malém. Dojděte dál.$\r$\n$\r$\nGigvanta se dříve jmenovala MicroWork. Pokud máte MicroWork nainstalovaný, Gigvanta ho nahradí a zachová vaše účty, nabídky, zprávy a nastavení.$\r$\n$\r$\nPokračujte kliknutím na Další."
 LangString InfoTitle    ${LANG_ENGLISH} "Before you start"
