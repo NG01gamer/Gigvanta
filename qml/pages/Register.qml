@@ -14,7 +14,8 @@ Item {
     property string role: "worker"
     signal gotoLogin()
 
-    readonly property int thisYear: new Date().getFullYear()
+    // Prague's year, as the server counts ages (not this computer's).
+    readonly property int thisYear: App.safety.currentYear()
     readonly property int minAge: App.settings.minAgeAllowed
 
     readonly property bool roomy: width >= 1280

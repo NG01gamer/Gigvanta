@@ -2167,6 +2167,29 @@ private slots:
         QCOMPARE(englishPay, QVariant(1500));
     }
 
+    // Age rules counted the computer's local year, and the server counted
+    // UTC's: from midnight to 1:00 on New Year's Day in Prague the app let a
+    // 15-year-old sign up and the server refused them. Both count the year
+    // in Prague.
+    void ageRulesCountPraguesYear()
+    {
+        const QTimeZone utc = QTimeZone::utc();
+        QCOMPARE(SafetyService::yearInPrague(QDateTime(QDate(2026, 12, 31), QTime(22, 59, 59), utc)), 2026);
+        QCOMPARE(SafetyService::yearInPrague(QDateTime(QDate(2026, 12, 31), QTime(23, 0), utc)), 2027);
+        QCOMPARE(SafetyService::yearInPrague(QDateTime(QDate(2027, 1, 1), QTime(0, 30), utc)), 2027);
+        QCOMPARE(SafetyService::yearInPrague(QDateTime(QDate(2026, 6, 30), QTime(22, 30), utc)), 2026);
+        // Los Angeles is still on New Year's Eve when Prague's year has turned.
+        const QTimeZone la("America/Los_Angeles");
+        if (la.isValid())
+            QCOMPARE(SafetyService::yearInPrague(QDateTime(QDate(2026, 12, 31), QTime(16, 0), la)), 2027);
+        const int year = SafetyService::yearInPrague(QDateTime::currentDateTimeUtc());
+        QCOMPARE(app->safety()->currentYear(), year);
+        const int worker = userId("worker1@demo.cz");
+        const int born = scalar(QStringLiteral("SELECT birth_year FROM profiles WHERE user_id=%1").arg(worker));
+        QVERIFY(born > 0);
+        QCOMPARE(SafetyService::ageOf(worker), year - born - 1);
+    }
+
     // Relative times ("4 min ago") are worked out when a row is read. Jobs
     // and notifications told their views once a minute that the times moved
     // on; an open chat, the inbox and the other lists kept "just now" for

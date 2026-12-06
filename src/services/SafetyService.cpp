@@ -8,6 +8,7 @@
 #include "services/ApplicationsService.h"
 
 #include <QDate>
+#include <QTimeZone>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QVariantMap>
@@ -226,6 +227,20 @@ bool SafetyService::blockedEitherWay(int a, int b)
     return q.exec() && q.next();
 }
 
+int SafetyService::yearInPrague(const QDateTime& at)
+{
+    // Without time zone data, UTC+1 stands in: Prague is on it all winter,
+    // so the year still turns over at the same moment.
+    static const QTimeZone prague = QTimeZone(QByteArrayLiteral("Europe/Prague")).isValid()
+        ? QTimeZone(QByteArrayLiteral("Europe/Prague")) : QTimeZone(3600);
+    return at.toTimeZone(prague).date().year();
+}
+
+int SafetyService::currentYear() const
+{
+    return yearInPrague(QDateTime::currentDateTimeUtc());
+}
+
 int SafetyService::ageOf(int userId)
 {
     QSqlQuery q = Database::prepared(QStringLiteral(
@@ -236,7 +251,7 @@ int SafetyService::ageOf(int userId)
     if (year <= 0) return -1;
     // Only the year is stored, so count conservatively: someone born in 2011
     // is treated as 14 throughout 2026, never as older than they might be.
-    return QDate::currentDate().year() - year - 1;
+    return yearInPrague(QDateTime::currentDateTimeUtc()) - year - 1;
 }
 
 int SafetyService::maxJobAgeFor(int userId, const QString& role)

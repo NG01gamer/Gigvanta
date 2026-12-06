@@ -40,7 +40,7 @@ removals set `deleted = true` so the change reaches other devices.
 
 Helper functions (`security definer`, `stable`):
 
-* `viewer_max_age()`: for a worker with a birth year, `extract(year from now()) - birth_year - 1`; otherwise 999.
+* `viewer_max_age()`: for a worker with a birth year, `private.prague_year() - birth_year - 1` (the calendar year in Prague, as the app counts it, not the database's UTC year); otherwise 999.
 * `is_blocked(a uuid, b uuid)`: a block exists in either direction (ignoring `deleted`).
 
 ### RLS summary
