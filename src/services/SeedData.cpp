@@ -554,6 +554,7 @@ void populateIfEmpty(AuthService* /*auth*/)
         qint64      linkJobIndex;  // -1 for none; ignored for "message"
         bool        read;
         qint64      offsetSecs;    // ignored for "message": sent with the message
+        qint64      actorId = 0;   // who it is from, for "new_application"
     };
     const NotifSeed notifs[] = {
         { worker1Id, "welcome",
@@ -571,7 +572,7 @@ void populateIfEmpty(AuthService* /*auth*/)
         { employer1Id, "new_application",
           "New application",
           "Eva Novák applied to your English tutoring — B2 conversation post.",
-          4, true, 1800 },
+          4, true, 1800, worker1Id },
         // Read: Café Novák has read Eva's message and replied to it, so
         // the bell agrees with Messages (nothing unread there).
         { employer2Id, "message",
@@ -582,8 +583,8 @@ void populateIfEmpty(AuthService* /*auth*/)
 
     for (const NotifSeed& n : notifs) {
         QSqlQuery q = Database::prepared(QStringLiteral(
-            "INSERT INTO notifications (user_id, kind, title, body, link_id, read, created_at) "
-            "VALUES (:uid, :kind, :title, :body, :linkId, :read, :createdAt)"));
+            "INSERT INTO notifications (user_id, kind, title, body, link_id, actor_id, read, created_at) "
+            "VALUES (:uid, :kind, :title, :body, :linkId, :actorId, :read, :createdAt)"));
         q.bindValue(QStringLiteral(":uid"),       n.userId);
         q.bindValue(QStringLiteral(":kind"),      QString::fromUtf8(n.kind));
         q.bindValue(QStringLiteral(":title"),     QString::fromUtf8(n.title));
@@ -592,6 +593,7 @@ void populateIfEmpty(AuthService* /*auth*/)
         qint64 linkId = n.linkJobIndex >= 0 ? jobIds.at(int(n.linkJobIndex)) : 0;
         if (qstrcmp(n.kind, "message") == 0) linkId = dogWalkConversationId > 0 ? dogWalkConversationId : 0;
         q.bindValue(QStringLiteral(":linkId"),    linkId);
+        q.bindValue(QStringLiteral(":actorId"),   n.actorId > 0 ? QVariant(n.actorId) : QVariant());
         q.bindValue(QStringLiteral(":read"),      n.read ? 1 : 0);
         // A "New message" notice comes with Eva's last message, before
         // Café Novák replied to it.

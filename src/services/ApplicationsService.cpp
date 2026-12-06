@@ -75,13 +75,13 @@ bool loadAppRow(int applicationId, AppRow& out, QString& err)
 }
 
 void pushTo(int userId, const QString& kind, const QString& title,
-            const QString& body, int linkId)
+            const QString& body, int linkId, int actorId = 0)
 {
     auto* app = AppContext::instance();
     if (!app) return;
     auto* notif = app->notifications();
     if (!notif) return;
-    notif->push(userId, kind, title, body, linkId);
+    notif->push(userId, kind, title, body, linkId, actorId);
 }
 
 } // namespace
@@ -195,7 +195,7 @@ bool ApplicationsService::apply(int jobId, const QString& coverMessage)
         }
         pushTo(employerId, QStringLiteral("application"), QStringLiteral("New application"),
                SafetyService::displayNameFor(workerId) + QStringLiteral(" applied again to ") + jobTitle,
-               jobId);
+               jobId, workerId);
         emit applicationCreated(reopened);
         emit applicationsChanged();
         return true;
@@ -222,7 +222,7 @@ bool ApplicationsService::apply(int jobId, const QString& coverMessage)
            QStringLiteral("application"),
            QStringLiteral("New application"),
            SafetyService::displayNameFor(workerId) + QStringLiteral(" applied to ") + jobTitle,
-           jobId);
+           jobId, workerId);
 
     emit applicationCreated(newId);
     emit applicationsChanged();
@@ -336,7 +336,7 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to, dou
         pushTo(row.employerId, QStringLiteral("application_withdrawn"), QStringLiteral("Application withdrawn"),
                SafetyService::displayNameFor(row.workerId)
                    + QStringLiteral(" withdrew their application to ") + row.jobTitle,
-               row.jobId);
+               row.jobId, row.workerId);
     } else if (to == QLatin1String("accepted")) {
         pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Accepted"),
                QStringLiteral("Your application to ") + row.jobTitle + QStringLiteral(" was accepted."),

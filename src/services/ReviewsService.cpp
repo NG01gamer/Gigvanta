@@ -115,7 +115,7 @@ void ReviewsService::addReview(int targetUserId, int jobId, int rating,
                         tr("You received a %1-star review from %2.")
                             .arg(rating)
                             .arg(SafetyService::displayNameFor(me)),
-                        jobId);
+                        jobId, me);
         }
     }
 }

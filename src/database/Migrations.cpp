@@ -390,6 +390,16 @@ static QStringList schemaV12()
     return s;
 }
 
+// v13: notifications.actor_id, the person an "applied", "withdrew" or
+// "rated you" notification is from, so blocking them hides it (and only it).
+// It was guessed from the application or review nearest in time, which
+// applying again after a withdrawal throws off. Older rows keep the guess
+// (NotificationsService::visibleSql). A user id; it only ever matches the
+// people in blocked_users, so it needs no foreign key.
+static const char* kSchemaV13 = R"SQL(
+ALTER TABLE notifications ADD COLUMN actor_id INTEGER
+)SQL";
+
 bool Migrations::applyStatements(int version, const char* sql)
 {
     return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
@@ -619,6 +629,13 @@ bool Migrations::migrate()
             return false;
         }
         current = 12;
+    }
+
+    if (current < 13) {
+        if (!applyStatements(13, kSchemaV13)) {
+            return false;
+        }
+        current = 13;
     }
 
     if (current != kCurrentVersion) {

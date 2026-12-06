@@ -1024,6 +1024,76 @@ private slots:
         QCOMPARE(notes, expected);
     }
 
+    // The employer's "applied"/"withdrew" notifications were put down to
+    // the applicant whose application was made or changed nearest in time.
+    // Applying again moves the application's time on, so a withdrawal
+    // shortly after someone else applied went with them: blocking the worker
+    // who withdrew left it showing, blocking the other applicant hid it.
+    // The server now says who each one is from.
+    void withdrawalBeforeApplyingAgainGoesWithTheWorker()
+    {
+        QVERIFY(need("refusedDecisionSaysWhatHappened"));   // Wanda
+        // Ema blocked this employer earlier (blockingIsEnforcedByTheServer).
+        const QString tomEmail = "tom." + runTag + "@example.com";
+        app->online()->signOut();
+        app->online()->createAccount("Tom Novy", tomEmail, password, "worker", QDate::currentDate().year() - 20);
+        QVERIFY(waitForAccount());
+        signIn(employerEmail);
+        const QString title = "Shelf restock " + runTag;
+        QVERIFY(app->jobs()->createJob({ { "title", title }, { "description", "Restocking" },
+                                         { "category", "Retail assistance" }, { "location", "Praha 3" },
+                                         { "paymentType", "fixed" }, { "payment", 300 },
+                                         { "duration", "1 day" } }) > 0);
+        QVERIFY(sync());
+
+        // Tom applies; a while later Wanda applies, and straight after Tom
+        // withdraws; a while later Tom applies again.
+        signIn(tomEmail);
+        QVERIFY(app->applications()->apply(jobIdByTitle(title), "Weekends suit me"));
+        QVERIFY(sync());
+        const int tomApp = scalar("SELECT id FROM applications WHERE job_id = " + QString::number(jobIdByTitle(title)));
+        QTest::qWait(3000);
+        signIn(wandaEmail);
+        QVERIFY(app->applications()->apply(jobIdByTitle(title), "I know the shop"));
+        QVERIFY(sync());
+        signIn(tomEmail);
+        app->applications()->withdraw(tomApp);
+        QVERIFY(sync());
+        QTest::qWait(3000);
+        QVERIFY(app->applications()->apply(jobIdByTitle(title), "Can come after all"));
+        QVERIFY(sync());
+
+        signIn(employerEmail);
+        QVERIFY(sync());
+        const int job = jobIdByTitle(title);
+        const int tom = scalar("SELECT worker_id FROM applications WHERE cover_message = 'Can come after all'");
+        const int wanda = scalar("SELECT worker_id FROM applications WHERE cover_message = 'I know the shop'");
+        QVERIFY(job > 0 && tom > 0 && wanda > 0 && tom != wanda);
+        auto shown = [&] {
+            app->notificationsModel()->refresh();
+            QStringList bodies;
+            for (int i = 0; i < app->notificationsModel()->rowCount(); ++i) {
+                const QVariantMap n = app->notificationsModel()->get(i);
+                if (n.value("linkId").toInt() == job) bodies << n.value("body").toString();
+            }
+            bodies.sort();
+            return bodies;
+        };
+        const QStringList toms{ QStringLiteral("Tom Novy applied again to \"%1\"").arg(title),
+                                QStringLiteral("Tom Novy applied to \"%1\"").arg(title),
+                                QStringLiteral("Tom Novy withdrew from \"%1\"").arg(title) };
+        const QStringList wandas{ QStringLiteral("Wanda Worker applied to \"%1\"").arg(title) };
+        QCOMPARE(shown(), QStringList(toms + wandas));
+
+        QVERIFY(app->safety()->block(tom));
+        QCOMPARE(shown(), wandas);
+        QVERIFY(app->safety()->unblock(tom));
+        QVERIFY(app->safety()->block(wanda));
+        QCOMPARE(shown(), toms);
+        QVERIFY(app->safety()->unblock(wanda));
+        QVERIFY(sync());
+    }
+
     // Raising the age past the only accepted worker frees the pay in the same
     // save (the app allows it when it knows the worker's age, as a copy
     // started offline can). The server refused the job and then took the

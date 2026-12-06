@@ -99,7 +99,8 @@ QString refTable(const QString& ref, const QString& targetKind, const QString& n
 bool nullableRef(const QString& table, const QString& col)
 {
     return (table == QLatin1String("conversations") && col == QLatin1String("job_id"))
-        || (table == QLatin1String("notifications") && col == QLatin1String("link_id"));
+        || (table == QLatin1String("notifications")
+            && (col == QLatin1String("link_id") || col == QLatin1String("actor_id")));
 }
 
 // Server-side unique keys: when an insert collides, the row already exists on
@@ -237,7 +238,10 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
             boolean("read", true), time("created_at"),
             // Pulled only: the job, the conversation for a message, or the
             // post for a comment (so after posts: it may arrive in the same pull).
-            { "link_id", "link_id", Type::Ref, "*notify", false, false } } },
+            { "link_id", "link_id", Type::Ref, "*notify", false, false },
+            // Who an "applied", "withdrew" or "rated you" is from (none for
+            // the other kinds, older rows, or a deleted account).
+            { "actor_id", "actor_id", Type::Ref, "users", false, false } } },
     };
     m_pairs = {
         { "saved_jobs", "saved_jobs", ref("user_id", "users"), ref("job_id", "jobs"), "saved_at", "user_id" },

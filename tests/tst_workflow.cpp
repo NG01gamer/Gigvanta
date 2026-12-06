@@ -1166,6 +1166,7 @@ private slots:
                  "DROP INDEX idx_reports_insert", "ALTER TABLE reports DROP COLUMN insert_id",
                  "DROP INDEX idx_posts_insert", "ALTER TABLE posts DROP COLUMN insert_id",
                  "DROP INDEX idx_post_comments_insert", "ALTER TABLE post_comments DROP COLUMN insert_id",
+                 "ALTER TABLE notifications DROP COLUMN actor_id",
                  "UPDATE jobs SET category = 'Social media' WHERE category = 'Social media management'",
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('jobs', '2026-12-01T00:00:00+00:00'), ('profiles', '2026-12-01T00:00:00+00:00'), "
@@ -1196,6 +1197,7 @@ private slots:
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM pragma_table_info('applications') WHERE name='hours'")), 1);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM pragma_table_info('profiles') WHERE name='hidden_categories'")), 1);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sqlite_master WHERE name='sync_base'")), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM pragma_table_info('notifications') WHERE name='actor_id'")), 1);
         QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key='sync_seed_base'")), 1);
 
         const auto fieldsOf = [](const QString& title) {
@@ -1819,9 +1821,12 @@ private slots:
         app->applications()->withdraw(appId);
         QCOMPARE(appStatus(appId), QStringLiteral("withdrawn"));
 
-        // A notification names only the job, so who it is from is worked out
-        // from the times: worker1 applied at t0 and withdrew at t0+20,
-        // worker2 applied at t0+10 (all within one second here).
+        // A notification from before they said who they are from (actor_id)
+        // names only the job, so who it is from is worked out from the
+        // times: worker1 applied at t0 and withdrew at t0+20, worker2
+        // applied at t0+10 (all within one second here).
+        QVERIFY(Database::exec(QStringLiteral("UPDATE notifications SET actor_id=NULL WHERE link_id=%1 AND user_id=%2")
+                                   .arg(job).arg(employer)).lastError().type() == QSqlError::NoError);
         const qint64 t0 = Database::now() + 3600;
         Database::exec(QStringLiteral("UPDATE applications SET created_at=%1, updated_at=%2 WHERE id=%3")
                            .arg(t0).arg(t0 + 20).arg(appId));
@@ -1898,6 +1903,91 @@ private slots:
         QCOMPARE(app->notifications()->unreadCount(), 6);
         app->notifications()->markAllRead();
         Database::exec(QStringLiteral("DELETE FROM reviews WHERE job_id=%1").arg(job));
+        Database::exec(QStringLiteral("DELETE FROM notifications WHERE link_id=%1 AND user_id=%2").arg(job).arg(employer));
+    }
+
+    // Who an "applied" or "withdrew" notification was from was guessed from
+    // the application nearest in time. Applying again reuses the application
+    // and moves its time on, so the withdrawal before it went with whoever
+    // else applied nearest: blocking the one who withdrew left it showing
+    // their name, and blocking the other person hid it. A notification now
+    // says who it is from.
+    void reappliedWorkersWithdrawalGoesWithThem()
+    {
+        loginAs("employer2");
+        const int employer = app->session()->currentUserId();
+        const int job = postJob("Withdrawn and back again");
+        QVERIFY(job > 0);
+        const int a = userId("worker1@demo.cz");
+        const int b = userId("worker2@demo.cz");
+        loginAs("worker1");
+        QVERIFY(app->applications()->apply(job, "First go"));
+        const int appA = scalar(QStringLiteral("SELECT id FROM applications WHERE job_id=%1 AND worker_id=%2").arg(job).arg(a));
+        loginAs("worker2");
+        QVERIFY(app->applications()->apply(job, "Me too"));
+        loginAs("worker1");
+        app->applications()->withdraw(appA);
+        QCOMPARE(appStatus(appA), QStringLiteral("withdrawn"));
+        QVERIFY(app->applications()->apply(job, "Back again"));
+        QCOMPARE(appStatus(appA), QStringLiteral("pending"));
+
+        // As it happens over a few minutes: worker1 applies at t0, worker2 at
+        // t0+10, worker1 withdraws at t0+12 and applies again at t0+50 (the
+        // application now says created t0, changed t0+50).
+        const qint64 t0 = Database::now() + 3600;
+        Database::exec(QStringLiteral("UPDATE applications SET created_at=%1, updated_at=%2 WHERE id=%3")
+                           .arg(t0).arg(t0 + 50).arg(appA));
+        Database::exec(QStringLiteral("UPDATE applications SET created_at=%1, updated_at=%1 WHERE job_id=%2 AND worker_id=%3")
+                           .arg(t0 + 10).arg(job).arg(b));
+        auto retime = [&](const QString& kind, const QString& body, qint64 at) {
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "UPDATE notifications SET created_at=:at WHERE user_id=:me AND link_id=:job AND kind=:kind "
+                "AND body LIKE :body"));
+            q.bindValue(QStringLiteral(":at"), at);
+            q.bindValue(QStringLiteral(":me"), employer);
+            q.bindValue(QStringLiteral(":job"), job);
+            q.bindValue(QStringLiteral(":kind"), kind);
+            q.bindValue(QStringLiteral(":body"), body);
+            QVERIFY(q.exec());
+            QCOMPARE(q.numRowsAffected(), 1);
+        };
+        const QString nameA = SafetyService::displayNameFor(a), nameB = SafetyService::displayNameFor(b);
+        retime(QStringLiteral("application"), nameA + QStringLiteral(" applied to %"), t0);
+        retime(QStringLiteral("application"), nameB + QStringLiteral(" applied to %"), t0 + 10);
+        retime(QStringLiteral("application_withdrawn"), nameA + QStringLiteral(" withdrew %"), t0 + 12);
+        retime(QStringLiteral("application"), nameA + QStringLiteral(" applied again %"), t0 + 50);
+
+        loginAs("employer2");
+        auto shown = [&] {
+            app->notificationsModel()->refresh();
+            QStringList bodies;
+            for (int i = 0; i < app->notificationsModel()->rowCount(); ++i) {
+                const QVariantMap n = app->notificationsModel()->get(i);
+                if (n.value("linkId").toInt() == job) bodies << n.value("body").toString();
+            }
+            return bodies;
+        };
+        auto from = [](const QStringList& bodies, const QString& name) {
+            int n = 0;
+            for (const QString& body : bodies) n += body.startsWith(name + QLatin1Char(' ')) ? 1 : 0;
+            return n;
+        };
+        QCOMPARE(shown().size(), 4);
+
+        QVERIFY(app->safety()->block(a));
+        QStringList bodies = shown();
+        QCOMPARE(from(bodies, nameA), 0);
+        QCOMPARE(from(bodies, nameB), 1);
+        QCOMPARE(bodies.size(), 1);
+        QVERIFY(app->safety()->unblock(a));
+
+        QVERIFY(app->safety()->block(b));
+        bodies = shown();
+        QCOMPARE(from(bodies, nameA), 3);   // applied, withdrew, applied again
+        QCOMPARE(bodies.size(), 3);
+        QVERIFY(app->safety()->unblock(b));
+
+        app->notifications()->markAllRead();
         Database::exec(QStringLiteral("DELETE FROM notifications WHERE link_id=%1 AND user_id=%2").arg(job).arg(employer));
     }
 

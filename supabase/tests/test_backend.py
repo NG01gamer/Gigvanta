@@ -1892,3 +1892,62 @@ def test_preview_cut_does_not_join_what_unicode_keeps_apart():
     ], 10)
     assert got == ["abcdefgh\u200D\u2026", "abcdefg\u0915\u094D\u2026", "abcdefgh\u0001\u2026",
                    "abcdefgh\u2026", "abcdefgh\u1000\u2026"]
+
+
+# ----------------------------------------------------------------------------
+# who a notification is from (20261210000001_notification_actor.sql)
+# ----------------------------------------------------------------------------
+
+def test_application_and_review_notifications_say_who_they_are_from():
+    # The app hides a blocked person's "applied", "withdrew" and "rated you".
+    # It guessed whose they were from the application nearest in time, and
+    # applying again after withdrawing moves that application's time on, so
+    # the withdrawal before it went with someone else.
+    e, a, b = employer(), worker(name="Adam Prvni"), worker(name="Bara Druha")
+    job = new_job(e)
+    app_a = ok(apply(a, job), 201)[0]
+    ok(apply(b, job), 201)
+    ok(set_status(a, app_a["id"], "withdrawn"))
+    ok(set_status(a, app_a["id"], "pending"))           # applied again
+    notes = [n for n in notifications(e) if n["link_id"] == job["id"]]
+    assert [(n["kind"], n["actor_id"]) for n in notes] == [
+        ("application", a.id), ("application", b.id), ("application_withdrawn", a.id), ("application", a.id)]
+
+    # What the employer does isn't put down to anyone: the worker knows
+    # whose job it is, and a moderator's step would not be the employer's.
+    for st in ("accepted", "in_progress", "completed"):
+        ok(set_status(e, app_a["id"], st))
+    assert all(n["actor_id"] is None for n in notifications(a))
+
+    ok(post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 5}, a), 201)
+    ok(post("reviews", {"job_id": job["id"], "target_id": a.id, "rating": 4}, e), 201)
+    assert _last_note(e, "review")["actor_id"] == a.id
+    assert _last_note(a, "review")["actor_id"] == e.id
+
+    # Only read can be changed by the recipient.
+    r = patch("notifications", {"actor_id": b.id}, e, params={"id": f"eq.{notes[2]['id']}"})
+    assert r.status_code in (401, 403), r.text
+    assert [n for n in notifications(e) if n["id"] == notes[2]["id"]][0]["actor_id"] == a.id
+    # Nor can a client write one.
+    r = post("notifications", {"user_id": e.id, "kind": "application", "title": "x", "actor_id": b.id}, a)
+    assert r.status_code in (401, 403), r.text
+
+
+def test_deleting_the_person_a_notification_is_from_keeps_it():
+    e, w = employer(), worker()
+    job = new_job(e)
+    ok(apply(w, job), 201)
+    note = [n for n in notifications(e) if n["link_id"] == job["id"]][0]
+    assert note["actor_id"] == w.id
+    _db_scalar(f"delete from auth.users where id = '{w.id}'")
+    kept = [n for n in notifications(e) if n["id"] == note["id"]]
+    assert kept and kept[0]["actor_id"] is None
+
+
+def test_notify_is_not_callable_by_clients():
+    for role in ("anon", "authenticated"):
+        fn = "private.notify(uuid, text, text, text, uuid, uuid)"
+        assert _db_scalar(f"select has_function_privilege('{role}', '{fn}', 'execute')") == "f"
+    # and the five-argument one it replaced is gone
+    assert _db_scalar("select count(*) from pg_proc p join pg_namespace s on s.oid = p.pronamespace "
+                      "where s.nspname = 'private' and p.proname = 'notify'") == "1"
