@@ -65,6 +65,64 @@ stricter rules:
     Category "Social media" is now "Social media management". Review comments
     <= 1000 characters, message bodies <= 4000.
 
+17. **Safety for young users** (`20261211000000_youth_safety.sql`, details in
+    `docs/ONLINE_DESIGN.md`, "Moderation" and "Young users"): adults can only
+    start a conversation with someone under 18 who applied to their job or
+    wrote first (`conversations.minor_adult` marks such conversations);
+    per-account rate limits (HTTP 429, `hint: rate_limit`) on new
+    conversations, messages, posts, comments and reports; three reporters of
+    an account or its messages stop it messaging anyone under 18; a hidden
+    job takes no hires and can't be reposted with the same title or
+    description; a block closes open applications between the two and no one
+    is hired across it. Refusals carry a `hint` (`minor_contact`,
+    `restricted`, `rate_limit`, `job_hidden`, `repost`, `blocked`).
+    `reports` gained `resolution` (`upheld`/`dismissed`) and `reviewed_at`,
+    set only by moderators. New notification kinds: `job_hidden`,
+    `account_restricted`, `report_reviewed`.
+
+## Moderation
+
+Reports are reviewed by an operator with the **service key** (never shipped
+in the app; it bypasses row-level security). Nothing below is reachable with
+the anon key or a user's token.
+
+* `GET /rest/v1/moderation_queue` — one row per reported item no moderator
+  has reviewed: `target_kind`, `target_id`, `reporters` (distinct people),
+  `first_reported`, `last_reported`, `reasons`, `acted_on` (hidden already,
+  or the account already limited), `account_id` (whose it is) and `content`
+  (the job's title and description, the post, comment or message, or the
+  person's name and bio). Filter it like any table, e.g.
+  `?order=reporters.desc` or `?account_id=eq.<uuid>`.
+* `GET /rest/v1/moderation_restrictions` — accounts that can't message
+  anyone under 18 now, with why (`reports` or `moderator`) and since when.
+* `POST /rest/v1/rpc/moderation_resolve` with
+  `{"p_target_kind": "job", "p_target_id": "<uuid>", "p_decision": "restore" | "uphold", "p_note": "optional"}`:
+  * `restore` — nothing wrong: a hidden job, post or comment is shown again
+    (a job takes applications and hires again), an account's limit is lifted
+    (for `user`/`message`), and the reports are marked `dismissed` so they no
+    longer count (for an account, all its open reports).
+  * `uphold` — the reports were right: the job, post or comment stays (or
+    becomes) hidden; for `user`/`message` the account (the message's sender)
+    can't message anyone under 18. Reports are marked `upheld`.
+
+  Either way every reporter of that item gets a `report_reviewed`
+  notification, and the call returns how many reports it reviewed.
+* `POST /rest/v1/rpc/moderation_reset_rate_limits` with `{"p_user": "<uuid>"}`
+  clears an account's rate-limit counters (e.g. after a mistake).
+
+Example (local stack):
+```bash
+eval "$(supabase/dev/stack.sh env)"
+curl -s "$SUPABASE_URL/rest/v1/moderation_queue?order=reporters.desc" \
+     -H "apikey: $SUPABASE_SERVICE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_KEY"
+curl -s -X POST "$SUPABASE_URL/rest/v1/rpc/moderation_resolve" \
+     -H "apikey: $SUPABASE_SERVICE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_KEY" \
+     -H "Content-Type: application/json" \
+     -d '{"p_target_kind":"job","p_target_id":"<uuid>","p_decision":"restore"}'
+```
+The rate limits live in `private.rate_limits` (kind, window, first-day and
+later limits); change them there in the SQL editor.
+
 ## Notes for the client author
 
 * **Headers:** every request: `apikey: <anon key>`. Signed-in requests:
@@ -99,8 +157,10 @@ stricter rules:
 * **Notifications** are created by triggers: `application` (to employer,
   `link_id` = job), `application_status` (to worker, `link_id` = job),
   `application_withdrawn` (to employer), `message` (to the other participant,
-  `link_id` = conversation), `review` (to the target, `link_id` = job).
-  Clients may only flip `read`.
+  `link_id` = conversation), `review` (to the target, `link_id` = job),
+  `job_hidden` (to the employer and pending/accepted applicants of a job
+  hidden after reports, `link_id` = job), `account_restricted` and
+  `report_reviewed` (no link). Clients may only flip `read`.
 * **Views:** `public_jobs` (job columns + `employer_name`, `employer_avatar_color`,
   `employer_rating`, `employer_review_count`) and `public_feed`
   (`author_name`, `author_avatar_color`, `body`, `like_count`, `comment_count`).

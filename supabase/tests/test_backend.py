@@ -1951,3 +1951,256 @@ def test_notify_is_not_callable_by_clients():
     # and the five-argument one it replaced is gone
     assert _db_scalar("select count(*) from pg_proc p join pg_namespace s on s.oid = p.pronamespace "
                       "where s.nspname = 'private' and p.proname = 'notify'") == "1"
+
+
+# ----------------------------------------------------------------------------
+# safety for young users (20261211000000_youth_safety.sql)
+# ----------------------------------------------------------------------------
+
+def _svc(method, path, body=None, params=None):
+    """A request with the service key: an operator, or the server itself."""
+    h = {"apikey": SERVICE, "Authorization": f"Bearer {SERVICE}", "Content-Type": "application/json",
+         "Prefer": "return=representation"}
+    return S.request(method, f"{URL}/rest/v1/{path}", headers=h, json=body, params=params)
+
+
+def start_chat(user, other, job=None):
+    a, b = sorted([user.id, other.id])
+    return post("conversations", {"user_a": a, "user_b": b, "job_id": job["id"] if job else None}, user)
+
+
+def say(user, conv, text="Ahoj"):
+    return post("messages", {"conversation_id": conv["id"], "body": text}, user)
+
+
+def hint(r):
+    try:
+        return r.json().get("hint")
+    except ValueError:
+        return None
+
+
+def test_adult_cannot_start_a_chat_with_a_minor():
+    e, kid = employer("Karel Dospely"), worker(15, "Ema Mala")
+    r = start_chat(e, kid)
+    assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+    adult = worker(20, "Petr Dospely")
+    r = start_chat(adult, kid)
+    assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+    # A private profile changes nothing about this.
+    assert ok(get("conversations", kid)) == []
+
+    # Between adults, and between two young people, nothing changes.
+    assert ok(start_chat(e, adult), 201)[0]["minor_adult"] is False
+    assert ok(start_chat(worker(16), kid), 201)[0]["minor_adult"] is False
+
+    # Applying to the adult's job is a reason to talk.
+    job = new_job(e)
+    ok(apply(kid, job), 201)
+    conv = ok(start_chat(e, kid, job), 201)[0]
+    assert conv["minor_adult"] is True
+    ok(say(e, conv, "Dekuji za prihlasku"), 201)
+    # The flag is the server's.
+    assert ok(patch("conversations", {"minor_adult": False}, e, params={"id": f"eq.{conv['id']}"}))[0]["minor_adult"] is True
+
+
+def test_a_withdrawn_application_is_no_reason_to_start_a_chat():
+    e, kid = employer(), worker(16)
+    job = new_job(e)
+    app = ok(apply(kid, job), 201)[0]
+    ok(set_status(kid, app["id"], "withdrawn"))
+    r = start_chat(e, kid, job)
+    assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+
+
+def test_a_minor_writing_first_lets_the_adult_answer():
+    e, kid = employer(), worker(15)
+    conv = ok(start_chat(kid, e), 201)[0]
+    assert conv["minor_adult"] is True
+    ok(say(kid, conv, "Dobry den, mam zajem o praci"), 201)
+    ok(say(e, conv, "Dobry den"), 201)
+    # ... and start a chat about one of the adult's jobs.
+    ok(start_chat(e, kid, new_job(e)), 201)
+    # Sending the same conversation again is still an upsert, not a refusal.
+    a, b = sorted([e.id, kid.id])
+    r = post("conversations", {"id": conv["id"], "user_a": a, "user_b": b, "job_id": None}, e,
+             prefer="return=representation,resolution=merge-duplicates")
+    assert r.status_code in (200, 201), r.text
+
+
+def test_existing_conversations_with_minors_keep_working():
+    e, kid = employer(), worker(15)
+    a, b = sorted([e.id, kid.id])
+    conv = ok(_svc("POST", "conversations", {"user_a": a, "user_b": b}), 201)[0]
+    assert conv["minor_adult"] is True
+    ok(say(e, conv), 201)
+    ok(say(kid, conv), 201)
+
+
+def test_messages_are_rate_limited_and_resending_is_free():
+    a, b = worker(20), worker(21)
+    conv = ok(start_chat(a, b), 201)[0]
+    sent = [ok(say(a, conv, f"spam {i}"), 201)[0] for i in range(15)]
+    r = say(a, conv, "one too many")
+    assert r.status_code == 429 and hint(r) == "rate_limit", r.text
+    # Sending one the server already has (a lost answer) isn't refused.
+    r = post("messages", {"id": sent[0]["id"], "conversation_id": conv["id"], "body": "spam 0"}, a,
+             prefer="return=representation,resolution=merge-duplicates")
+    assert r.status_code in (200, 201), r.text
+    # The other person isn't affected, nor reading.
+    ok(say(b, conv), 201)
+    ok(patch("messages", {"read": True}, b, params={"id": f"eq.{sent[1]['id']}"}))
+    # An operator can reset the limit.
+    assert _svc("POST", "rpc/moderation_reset_rate_limits", {"p_user": a.id}).status_code in (200, 204)
+    ok(say(a, conv, "after the reset"), 201)
+
+
+def test_posts_and_new_conversations_are_rate_limited():
+    spammer = worker(20)
+    for i in range(10):
+        ok(post("posts", {"body": f"KUP TO http://scam.example/{i}"}, spammer), 201)
+    r = post("posts", {"body": "KUP TO again"}, spammer)
+    assert r.status_code == 429 and hint(r) == "rate_limit", r.text
+    assert len(ok(get("public_feed", params={"author_id": f"eq.{spammer.id}"}))) == 10
+
+    e = employer()
+    for _ in range(10):
+        ok(start_chat(e, worker(20)), 201)
+    r = start_chat(e, worker(20))
+    assert r.status_code == 429 and hint(r) == "rate_limit", r.text
+
+
+def _report(user, kind, target, reason="Unsafe or unsuitable for young people"):
+    return ok(post("reports", {"target_kind": kind, "target_id": target, "reason": reason}, user), 201)[0]
+
+
+def test_reports_about_an_account_stop_it_messaging_minors():
+    e = employer("Karel Dospely")
+    kids, convs = [], []
+    job = new_job(e)
+    for _ in range(4):
+        kid = worker(15)
+        ok(apply(kid, job), 201)
+        conv = ok(start_chat(e, kid, job), 201)[0]
+        ok(say(e, conv, "napis mi na WhatsApp +420 777 123 456"), 201)
+        kids.append(kid)
+        convs.append(conv)
+    msg = ok(get("messages", kids[0], params={"conversation_id": f"eq.{convs[0]['id']}"}))[0]
+    # Reports by the account itself, or twice by one person, don't count.
+    _report(e, "user", e.id)
+    _report(kids[0], "user", e.id)
+    _report(kids[0], "message", msg["id"])
+    _report(kids[1], "user", e.id)
+    ok(say(e, convs[2]), 201)
+    assert [n for n in notifications(e) if n["kind"] == "account_restricted"] == []
+
+    _report(kids[2], "message", ok(get("messages", kids[2]))[0]["id"])
+    for conv in convs:
+        r = say(e, conv)
+        assert r.status_code == 403 and hint(r) == "restricted", r.text
+    assert [n["title"] for n in notifications(e) if n["kind"] == "account_restricted"] == ["Messaging limited"]
+    # Adults are still fine, and the young people can still write.
+    adult = worker(25)
+    ok(say(e, ok(start_chat(e, adult), 201)[0]), 201)
+    ok(say(kids[3], convs[3], "Dobry den"), 201)
+
+    # The operator sees why, and lifts it.
+    queue = ok(_svc("GET", "moderation_queue", params={"target_kind": "eq.user", "target_id": f"eq.{e.id}"}))
+    assert queue[0]["reporters"] == 3 and queue[0]["acted_on"] is True and queue[0]["account_id"] == e.id
+    limited = ok(_svc("GET", "moderation_restrictions", params={"user_id": f"eq.{e.id}"}))
+    assert limited[0]["reporters"] == 3
+    assert ok(_svc("POST", "rpc/moderation_resolve",
+                   {"p_target_kind": "user", "p_target_id": e.id, "p_decision": "restore"})) == 3
+    ok(say(e, convs[0]), 201)
+    assert ok(_svc("GET", "moderation_restrictions", params={"user_id": f"eq.{e.id}"})) == []
+    # Every open report about the account was reviewed, and its reporters told.
+    assert ok(_svc("GET", "moderation_queue", params={"account_id": f"eq.{e.id}"})) == []
+    assert [n["kind"] for n in notifications(kids[1])].count("report_reviewed") == 1
+    # A new report doesn't limit it again at once.
+    _report(kids[3], "user", e.id)
+    ok(say(e, convs[0]), 201)
+
+    # Upholding limits the account straight away.
+    assert ok(_svc("POST", "rpc/moderation_resolve",
+                   {"p_target_kind": "user", "p_target_id": e.id, "p_decision": "uphold"})) == 1
+    r = say(e, convs[0])
+    assert r.status_code == 403 and hint(r) == "restricted", r.text
+
+
+def test_clients_cannot_review_reports_or_reach_moderation():
+    w = worker()
+    rep = _report(w, "user", employer().id)
+    assert rep["resolution"] is None
+    r = post("reports", {"target_kind": "user", "target_id": employer().id, "reason": "x",
+                         "resolution": "dismissed", "reviewed_at": "2026-01-01T00:00:00Z"}, w)
+    assert ok(r, 201)[0]["resolution"] is None and r.json()[0]["reviewed_at"] is None
+    for u in (None, w):
+        assert get("moderation_queue", u).status_code in (401, 403, 404)
+        assert get("moderation_restrictions", u).status_code in (401, 403, 404)
+        for fn, body in (("moderation_resolve", {"p_target_kind": "user", "p_target_id": w.id, "p_decision": "uphold"}),
+                         ("moderation_reset_rate_limits", {"p_user": w.id})):
+            assert post(f"rpc/{fn}", body, u).status_code in (401, 403, 404)
+    assert _db_scalar("select has_function_privilege('authenticated', "
+                      "'public.moderation_resolve(text, uuid, text, text)', 'execute')") == "f"
+
+
+def test_a_hidden_job_takes_no_hires_and_cannot_be_posted_again():
+    e = employer()
+    job = new_job(e, title="Barman/ka - nalevani piva", description="Nalevani piva a panaku v baru")
+    kid, other = worker(15), worker(16)
+    app = ok(apply(kid, job), 201)[0]
+    app2 = ok(apply(other, job), 201)[0]
+    for _ in range(3):
+        _report(worker(), "job", job["id"], "Unsafe or unsuitable for young people")
+    assert ok(get("jobs", e, params={"id": f"eq.{job['id']}"}))[0]["hidden"] is True
+    assert [n["kind"] for n in notifications(e) if n["link_id"] == job["id"]][-1] == "job_hidden"
+    assert [n["title"] for n in notifications(kid) if n["kind"] == "job_hidden"] == ["Job on hold"]
+
+    for st in ("accepted", "in_progress", "completed"):
+        r = set_status(e, app["id"], st)
+        assert r.status_code == 403 and hint(r) == "job_hidden", r.text
+    assert ok(set_status(e, app2["id"], "rejected"))[0]["status"] == "rejected"
+    assert [n for n in notifications(kid) if n["title"] == "Application accepted"] == []
+
+    # The same title or description again, new or by editing another job, is refused.
+    for fields in ({"title": "BARMAN/KA nalevani piva!"}, {"description": "nalevani piva a panaku v baru"}):
+        r = post("jobs", dict({"title": "Venceni psa", "description": "Prochazka se psem", "category": "Pet sitting",
+                               "location": "Praha 10", "payment_type": "hourly", "payment": 150, "duration": "2 h",
+                               "min_age": 15}, **fields), e)
+        assert r.status_code == 403 and hint(r) == "repost", r.text
+    other_job = new_job(e, title="Venceni psa", description="Prochazka se psem")
+    r = patch("jobs", {"title": "Barman/ka - nalevani piva"}, e, params={"id": f"eq.{other_job['id']}"})
+    assert r.status_code == 403 and hint(r) == "repost", r.text
+    # Editing the hidden job itself is fine (it stays hidden).
+    ok(patch("jobs", {"description": "Jen nealko"}, e, params={"id": f"eq.{job['id']}"}))
+    # Another employer may use the words.
+    new_job(employer(), title="Barman/ka - nalevani piva")
+
+    # A moderator shows it again: hiring works.
+    assert ok(_svc("POST", "rpc/moderation_resolve",
+                   {"p_target_kind": "job", "p_target_id": job["id"], "p_decision": "restore"})) == 3
+    assert ok(set_status(e, app["id"], "accepted"))[0]["status"] == "accepted"
+    # Dismissed reports don't count towards hiding it again.
+    _report(worker(), "job", job["id"])
+    assert ok(get("jobs", e, params={"id": f"eq.{job['id']}"}))[0]["hidden"] is False
+
+
+@pytest.mark.parametrize("worker_blocks", [True, False], ids=["worker_blocks", "employer_blocks"])
+def test_a_block_closes_applications_and_refuses_hiring_across_it(worker_blocks):
+    e, kid = employer(), worker(15)
+    job = new_job(e, title="Test job MOD7")
+    app = ok(apply(kid, job), 201)[0]
+    before_kid, before_e = len(notifications(kid)), len(notifications(e))
+    blocker, blocked = (kid, e) if worker_blocks else (e, kid)
+    ok(post("blocked_users", {"blocked_id": blocked.id}, blocker), 201)
+    status = ok(_svc("GET", "applications", params={"id": f"eq.{app['id']}"}))[0]["status"]
+    assert status == ("withdrawn" if worker_blocks else "rejected")
+    # Closed quietly: nobody hears about it from the person they blocked.
+    assert len(notifications(kid)) == before_kid and len(notifications(e)) == before_e
+
+    # Even if it were open again (another device's old state), it can't go ahead.
+    ok(_svc("PATCH", "applications", {"status": "pending"}, params={"id": f"eq.{app['id']}"}))
+    for st in ("accepted", "in_progress", "completed"):
+        r = set_status(e, app["id"], st)
+        assert r.status_code == 403 and hint(r) == "blocked", r.text
+    assert [n for n in notifications(kid) if n["title"] == "Application accepted"] == []
