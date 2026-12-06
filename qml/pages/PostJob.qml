@@ -69,9 +69,13 @@ Item {
     }
 
     // The field shows whole crowns; an untouched field keeps the job's exact
-    // pay, so saving other changes never counts as a pay cut.
+    // pay, so saving other changes never counts as a pay cut. Read with the
+    // locale its validator accepts digit groups in ("1 500" in Czech):
+    // parseFloat stopped at the group and published 1 Kč. Anything else is
+    // 0, which the pay check marks.
     function _payment() {
-        var typed = parseFloat(paymentField.text)
+        var typed = App.wholeNumber(paymentField.text)
+        if (typed === undefined) return 0
         return root.editing && root.job.payment && typed === Math.round(root.job.payment) ? root.job.payment : typed
     }
 
@@ -111,6 +115,9 @@ Item {
     // moves focus to the first one. Returns true when there is nothing to fix.
     function _markErrors(fields) {
         var errors = App.jobs.fieldErrors(fields)
+        // Text that isn't a whole number ("1,5") reads as 0: say what's wrong with it.
+        if (errors.payment && paymentField.text.trim() !== "" && App.wholeNumber(paymentField.text) === undefined)
+            errors.payment = "Enter the pay in whole crowns, for example 1500"
         var marked = [[titleField, "title"], [descField, "description"], [skillsField, "skills"],
                       [paymentField, "payment"], [durationField, "duration"]]
         var first = null
@@ -449,6 +456,7 @@ Item {
 
                     MwTextField {
                         id: paymentField
+                        objectName: "paymentField"
                         Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
                         Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: root.paymentType === "Hourly" ? "Pay per hour (Kč)" : "Pay for the whole job (Kč)"

@@ -49,6 +49,14 @@ QString moneyShort(double amountCzk)
     return num + gap + QLatin1String(units[u].name) + gap + QStringLiteral("Kč");
 }
 
+int wholeNumber(const QString& typed, const QLocale& locale, bool* ok)
+{
+    bool good = false;
+    const int n = locale.toInt(typed, &good);
+    if (ok) *ok = good;
+    return good ? n : 0;
+}
+
 QString payment(const QString& type, double amount)
 {
     return money(amount, type == QStringLiteral("hourly") ? QStringLiteral("/h") : QString());

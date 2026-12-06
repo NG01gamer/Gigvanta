@@ -2128,6 +2128,44 @@ private slots:
         }
     }
 
+    // Post a job's pay field takes digit groups the way the system locale
+    // writes them ("1,500" in English, "1 500" in Czech), but the pay was
+    // read with parseFloat, which stops at the group: 1 Kč was published.
+    // Typed whole numbers are read with the locale the field checks with.
+    void typedWholeNumbersFollowTheLocale()
+    {
+        const QLocale english(QLocale::English, QLocale::UnitedStates);
+        const QLocale czech(QLocale::Czech, QLocale::CzechRepublic);
+        const QLocale german(QLocale::German, QLocale::Germany);
+        struct Case { QLocale locale; const char* typed; int value; };   // value 0: not a whole number
+        const Case cases[] = {
+            { english, "1,500", 1500 }, { english, "1500", 1500 }, { english, "2,008", 2008 },
+            { english, "1,5", 0 }, { english, "1.5", 0 }, { english, "", 0 }, { english, "abc", 0 },
+            { czech, "1 500", 1500 }, { czech, "1 500", 1500 }, { czech, "1500", 1500 },
+            { czech, "1,500", 0 }, { czech, "1,5", 0 },
+            { german, "1.500", 1500 }, { german, "1,5", 0 },
+            { QLocale::c(), "1,500", 1500 },
+        };
+        for (const Case& c : cases) {
+            bool ok = true;
+            const int n = fmt::wholeNumber(QString::fromUtf8(c.typed), c.locale, &ok);
+            QVERIFY2(ok == (c.value != 0) && (!ok || n == c.value),
+                     qPrintable(QStringLiteral("%1 \"%2\" read as %3 (ok %4)")
+                                    .arg(c.locale.name(), QString::fromUtf8(c.typed)).arg(n).arg(ok)));
+        }
+        // What the pages call: the default locale, as their validators use.
+        const QLocale before;
+        QLocale::setDefault(czech);
+        const QVariant czechPay = app->wholeNumber(QStringLiteral("1 500"));
+        const QVariant czechHalf = app->wholeNumber(QStringLiteral("1,5"));
+        QLocale::setDefault(english);
+        const QVariant englishPay = app->wholeNumber(QStringLiteral("1,500"));
+        QLocale::setDefault(before);
+        QCOMPARE(czechPay, QVariant(1500));
+        QVERIFY(!czechHalf.isValid());
+        QCOMPARE(englishPay, QVariant(1500));
+    }
+
     // A comment notification for a post older than the newest 200 (the
     // feed's first load) opened Community saying the post was gone, though
     // it was there. Whether a post is gone is asked of the database, and the

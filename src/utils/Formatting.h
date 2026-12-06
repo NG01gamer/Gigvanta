@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QLocale>
 #include <QString>
 #include <QTimeZone>
 #include <QStringList>
@@ -15,6 +16,12 @@ QString moneyShort(double amountCzk);
 
 // "hourly" / "fixed" + amount → user-visible "350 Kč/h" or "1 500 Kč".
 QString payment(const QString& type, double amount);
+
+// A whole number as typed in a field: digit groups as `locale` writes them
+// ("1,500" in English, "1 500" or "1\u00a0500" in Czech), so it agrees with
+// an IntValidator, which follows the same locale. `ok` is false for anything
+// else ("1,5", "", "abc"), and the result is then 0.
+int wholeNumber(const QString& typed, const QLocale& locale, bool* ok);
 
 // e.g. "2 h ago", "yesterday", "3 d ago", "5 Nov 2026". Under a day old it
 // counts minutes or hours; after that it counts calendar days in local time,

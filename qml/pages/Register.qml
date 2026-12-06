@@ -370,7 +370,9 @@ Item {
                             placeholder: String(root.thisYear - 18)
                             // A bare year would sound like a value already typed in.
                             hint: "Four digits, for example " + (root.thisYear - 18)
-                            validator: IntValidator { bottom: 1900; top: root.thisYear }
+                            // Digits only: an IntValidator also took digit groups
+                            // ("2,008" in English), which parseInt read as 2.
+                            validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
                         }
                         Text {
                             textFormat: Text.PlainText

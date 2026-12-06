@@ -40,6 +40,7 @@
 #include <QQuickWindow>
 #include <QMouseEvent>
 #include <QKeyEvent>
+#include <QLocale>
 #include <QSqlQuery>
 #include <QDate>
 #include <QDateTime>
@@ -132,6 +133,28 @@ void smokeKey(QObject* root, int key, QQuickItem* target = nullptr)
     QCoreApplication::sendEvent(receiver, &press);
     QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
     QCoreApplication::sendEvent(receiver, &release);
+}
+
+// Types `text` into a text field one key at a time, as a person would, so
+// its validator gets to refuse keys.
+void smokeType(QQuickItem* input, const QString& text)
+{
+    for (const QChar c : text) {
+        QKeyEvent press(QEvent::KeyPress, c.unicode(), Qt::NoModifier, QString(c));
+        QCoreApplication::sendEvent(input, &press);
+        QKeyEvent release(QEvent::KeyRelease, c.unicode(), Qt::NoModifier, QString(c));
+        QCoreApplication::sendEvent(input, &release);
+    }
+}
+
+// `n` as this system's locale writes it, with its digit groups (1500 is
+// "1,500" in English and in C, "1 500" in Czech): what an IntValidator lets
+// a person type.
+QString smokeGrouped(int n)
+{
+    QLocale locale;
+    locale.setNumberOptions({});
+    return locale.toString(n);
 }
 
 // Visual items with this objectName on the current page only (the page
@@ -720,6 +743,26 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->input()->setKeyboard(false);
         root->setProperty("showRegister", false);
         qobject_cast<QQuickWindow*>(root)->resize(*loginSize);
+    });
+
+    // Regression: Create account's year of birth took digit groups ("2,006"
+    // in English), which were read as the year 2. It takes digits only.
+    steps->push_back([root] { root->setProperty("showRegister", true); });
+    steps->push_back([root] {
+        QObject* birth = smokeFind(root, "registerBirth");
+        auto* input = birth ? birth->property("field").value<QQuickItem*>() : nullptr;
+        if (!input) { smokeFail("Create account: no Year of birth field"); return; }
+        const int year = QDate::currentDate().year() - 20;
+        const QString typed = smokeGrouped(year);
+        birth->setProperty("text", QString());
+        input->forceActiveFocus();
+        smokeType(input, typed);
+        const QString shown = birth->property("text").toString();
+        if (shown != QString::number(year))
+            smokeFail(qPrintable(QStringLiteral("Create account: typing \"%1\" as the year of birth left \"%2\", not \"%3\"")
+                                     .arg(typed, shown).arg(year)));
+        birth->setProperty("text", QString());
+        root->setProperty("showRegister", false);
     });
 
     // Regression: Return in the sign-in Email field did nothing; only the
@@ -2342,6 +2385,35 @@ void runSmokeTest(QObject* root)
                 smokeFail("Post a job: the Description text runs into its scroll bar");
         }
         if (desc) desc->setProperty("text", QString());
+    });
+
+    // Regression: pay typed with digit groups, as the field allows in the
+    // system's locale ("1,500" in English, "1 500" in Czech), was read with
+    // parseFloat and published as 1 Kč.
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "postJobPage");
+        QObject* pay = smokeFind(root, "paymentField");
+        auto* input = pay ? pay->property("field").value<QQuickItem*>() : nullptr;
+        if (!page || !input) { smokeFail("Post a job: no pay field"); return; }
+        const QString typed = smokeGrouped(1500);
+        pay->setProperty("text", QString());
+        input->forceActiveFocus();
+        smokeType(input, typed);
+        QVariant read;
+        QMetaObject::invokeMethod(page, "_payment", Q_RETURN_ARG(QVariant, read));
+        if (pay->property("text").toString() != typed)
+            smokeFail(qPrintable(QStringLiteral("Post a job: the pay field refused \"%1\", so the check proves nothing").arg(typed)));
+        else if (read.toDouble() != 1500)
+            smokeFail(qPrintable(QStringLiteral("Post a job: \"%1\" typed as the pay reads as %2, not 1500")
+                                     .arg(typed).arg(read.toDouble())));
+        // A decimal isn't whole crowns: marked as such, not as "greater than zero".
+        pay->setProperty("text", QStringLiteral("1") + QLocale().decimalPoint() + QStringLiteral("5"));
+        QMetaObject::invokeMethod(page, "_doSubmit", Q_ARG(QVariant, QStringLiteral("draft")));
+        if (!pay->property("errorText").toString().contains(QLatin1String("whole crowns")))
+            smokeFail(qPrintable(QStringLiteral("Post a job: pay \"%1\" is marked \"%2\"")
+                                     .arg(pay->property("text").toString(), pay->property("errorText").toString())));
+        for (const char* name : { "paymentField", "titleField", "descField", "scheduleField", "skillsField" })
+            if (QObject* f = smokeFind(root, name)) { f->setProperty("text", QString()); f->setProperty("errorText", QString()); }
     });
 
     // Regression: Home's payments, upcoming jobs and figures stayed stale
