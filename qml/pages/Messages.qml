@@ -42,6 +42,7 @@ Item {
     // The conversations model is shared: start each visit unfiltered. The
     // open conversation is listed even before its first message.
     Component.onCompleted: {
+        root._rowsConv = messagesModel.conversationId;   // loaded before the Connections below
         App.conversations.searchTerm = "";
         App.conversations.openId = root.activeConvId;
         Qt.callLater(root.focusComposer);
@@ -76,10 +77,43 @@ Item {
         function onUnsentKept(conversationId) { if (conversationId === root.activeConvId) root.restoreUnsent(); }
     }
 
-    // The newest message id shown in the open conversation (see the thread
-    // delegate's entrance).
-    property int _threadConv: -1
-    property int _threadMaxId: 0
+    // What a screen reader hears for a message: who wrote it, what, and when.
+    function spokenMessage(mine, body, when) {
+        return (mine ? "You" : root.activeOtherName) + ": " + body + (when ? ", " + when : "");
+    }
+
+    // Which messages were on screen before the thread's model last reloaded:
+    // a message not among them, in the same conversation, has just come in
+    // (or was just sent). Taken before the reload, so it doesn't matter
+    // whether the delegates are built before or after the reload is handled.
+    // Opening a conversation makes nothing new: every message in it was read
+    // out as if it had just arrived, one by one, as the thread was built.
+    property int _rowsConv: -1          // the conversation the model's rows are from
+    property int _shownConv: -1         // ... and the rows before the reload
+    property var _shownIds: ({})
+    Connections {
+        target: messagesModel
+        function onModelAboutToBeReset() {
+            const ids = {};
+            for (let i = 0; i < messagesModel.count; ++i) ids[messagesModel.get(i).id] = true;
+            root._shownIds = ids;
+            root._shownConv = root._rowsConv;
+        }
+        function onModelReset() {
+            root._rowsConv = messagesModel.conversationId;
+            if (root._rowsConv <= 0 || root._rowsConv !== root._shownConv) return;
+            // A message that arrives in the open conversation is read out;
+            // your own is announced by Send.
+            for (let i = 0; i < messagesModel.count; ++i) {
+                const m = messagesModel.get(i);
+                if (!m.mine && !root._shownIds[m.id] && typeof toast !== "undefined" && toast !== null)
+                    toast.announce(root.spokenMessage(false, m.body, m.createdAtDisplay));
+            }
+        }
+    }
+    function isNewMessage(id) {
+        return root._shownConv > 0 && root._shownConv === root._rowsConv && !root._shownIds[id];
+    }
 
     function openConversation(id) {
         root.activeConvId = id;          // the thread's model follows activeConvId
@@ -482,32 +516,21 @@ Item {
                         width: ListView.view.width
                         height: bubble.height + stamp.implicitHeight + 6
                         Accessible.role: Accessible.ListItem
-                        Accessible.name: (model.mine ? "You" : root.activeOtherName) + ": " + model.body
-                                         + (model.createdAtDisplay ? ", " + model.createdAtDisplay : "")
+                        Accessible.name: root.spokenMessage(model.mine, model.body, model.createdAtDisplay)
 
                         readonly property real maxBubble: Math.min(560, width * 0.72)
 
                         // Entrance: the thread fades in when the conversation
-                        // opens; after that only a message newer than every
-                        // one already shown (just sent or synced) fades in. A
-                        // model refresh rebuilds the delegates without replay.
+                        // opens; after that only a message that wasn't shown
+                        // before (just sent or synced) fades in. A model
+                        // refresh rebuilds the delegates without replay.
                         transform: Translate { id: msgRise }
                         Component.onCompleted: {
-                            const fresh = root._threadConv === root.activeConvId && model.id > root._threadMaxId;
-                            // A message that arrives in the open conversation is
-                            // read out; your own is announced by Send.
-                            if (fresh && !model.mine && typeof toast !== "undefined" && toast !== null)
-                                toast.announce(msgItem.Accessible.name);
-                            if (Theme.entering() || fresh) {
+                            if (Theme.entering() || root.isNewMessage(model.id)) {
                                 opacity = 0;
                                 msgRise.y = Theme.motionOffset;
                                 msgEnter.start();
                             }
-                            if (root._threadConv !== root.activeConvId) {
-                                root._threadConv = root.activeConvId;
-                                root._threadMaxId = 0;
-                            }
-                            root._threadMaxId = Math.max(root._threadMaxId, model.id);
                         }
                         ParallelAnimation {
                             id: msgEnter

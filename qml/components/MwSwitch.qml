@@ -9,6 +9,10 @@ Switch {
     id: control
 
     spacing: Theme.spacingMD
+    // Named by its label: Qt only names a switch from its text while
+    // accessibility is on, so one turned on later (a screen reader started
+    // after the page opened) heard an unnamed switch.
+    Accessible.name: text
     hoverEnabled: true
 
     indicator: Rectangle {

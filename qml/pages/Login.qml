@@ -364,7 +364,10 @@ Item {
                             text: App.online.working ? "Signing in…" : "Sign in"
                             icon: "arrow-right"
                             loading: App.online.working
-                            enabled: root.isValid()
+                            // Busy, not greyed out, while signing in: a disabled
+                            // button loses keyboard focus, and a screen reader
+                            // was left on nothing until the answer came.
+                            enabled: root.isValid() || App.online.working
                             onClicked: root.submit()
                         }
 

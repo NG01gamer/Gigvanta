@@ -239,7 +239,8 @@ Item {
                         PrimaryButton {
                             visible: App.online.active
                             text: App.online.syncing ? "Syncing…" : "Sync now"
-                            enabled: !App.online.syncing
+                            // Busy, not disabled, so it keeps keyboard focus.
+                            loading: App.online.syncing
                             onClicked: App.online.syncNow()
                         }
                         SecondaryButton {

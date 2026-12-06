@@ -149,6 +149,9 @@ Rectangle {
                     placeholderText: "Search jobs…"
                     Accessible.name: "Search jobs"
                     Accessible.searchEdit: true
+                    // Not the placeholder again after the name.
+                    property string accessibleDescription: ""
+                    AccessibleDescription { target: searchInput; text: "" }
                     color: Theme.text
                     placeholderTextColor: Theme.textFaint
                     font.family: Theme.fontFamily

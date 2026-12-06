@@ -24,6 +24,11 @@ Item {
     // Read after the name: the error while there is one, else a hint (by
     // default the placeholder, when the label already names the field).
     property string hint: labelText.length > 0 ? placeholder : ""
+    // What a screen reader reads after the name. Qt gives a password field
+    // no accessible name at all (so its text can't leak), so there the label
+    // leads the description instead.
+    readonly property string accessibleDescription: (password ? accessibleName + ". " : "")
+                                                    + (errorText.length > 0 ? errorText : hint)
 
     signal editingFinished()
     signal accepted()
@@ -96,11 +101,7 @@ Item {
                     Layout.fillHeight: true
                     placeholderText: root.placeholder
                     Accessible.name: root.accessibleName
-                    // Qt gives a password field no accessible name at all (so
-                    // its text can't leak), so there the label leads the
-                    // description instead.
-                    Accessible.description: (root.password ? root.accessibleName + ". " : "")
-                                            + (root.errorText.length > 0 ? root.errorText : root.hint)
+                    AccessibleDescription { target: field; text: root.accessibleDescription }
                     placeholderTextColor: Theme.textFaint
                     color: Theme.text
                     font.pixelSize: Theme.fontMD

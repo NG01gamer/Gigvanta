@@ -415,8 +415,9 @@ Item {
                         Layout.topMargin: Theme.spacingXS
                         text: App.online.working ? "Creating your account…" : "Create account"
                         icon: "arrow-right"
+                        // Busy (it ignores presses), not disabled: a disabled
+                        // button loses keyboard focus while the request runs.
                         loading: App.online.working
-                        enabled: !App.online.working
                         onClicked: root.submit()
                     }
 

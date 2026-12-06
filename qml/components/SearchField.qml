@@ -10,6 +10,8 @@ Item {
     property string placeholder: "Search opportunities…"
     // A screen reader's name for the field (the placeholder without its "…").
     property string accessibleName: placeholder.replace(/…$/, "")
+    // Nothing after the name: the placeholder already is the name.
+    readonly property string accessibleDescription: ""
 
     signal submitted(string term)
 
@@ -47,6 +49,7 @@ Item {
                 placeholderText: root.placeholder
                 Accessible.name: root.accessibleName
                 Accessible.searchEdit: true
+                AccessibleDescription { target: field; text: root.accessibleDescription }
                 placeholderTextColor: Theme.textFaint
                 color: Theme.text
                 font.pixelSize: Theme.fontMD

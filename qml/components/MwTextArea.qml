@@ -20,6 +20,8 @@ Item {
     // Read after the name: the error while there is one, else a hint (by
     // default the placeholder, when the label already names the field).
     property string hint: labelText.length > 0 ? placeholder : ""
+    // What a screen reader reads after the name.
+    readonly property string accessibleDescription: errorText.length > 0 ? errorText : hint
 
     signal editingFinished()
 
@@ -82,7 +84,7 @@ Item {
                     id: area
                     placeholderText: root.placeholder
                     Accessible.name: root.accessibleName
-                    Accessible.description: root.errorText.length > 0 ? root.errorText : root.hint
+                    AccessibleDescription { target: area; text: root.accessibleDescription }
                     placeholderTextColor: Theme.textFaint
                     color: Theme.text
                     font.pixelSize: Theme.fontMD
