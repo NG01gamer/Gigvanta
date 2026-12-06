@@ -1817,8 +1817,78 @@ def test_comment_preview_is_cut_between_whole_characters_with_an_ellipsis():
     assert _last_note(a, "comment")["body"] == "Ondrej Velky: Kratky"
 
 
-@pytest.mark.parametrize("fn", ["private.elide(text, integer)", "private.grapheme_joined(text, integer)",
-                                "private.grapheme_extends(integer)"])
+@pytest.mark.parametrize("fn", ["private.elide(text, integer)", "private.grapheme_kind(integer)"])
 def test_preview_helpers_are_not_callable_by_clients(fn):
     for role in ("anon", "authenticated"):
         assert _db_scalar(f"select has_function_privilege('{role}', '{fn}', 'execute')") == "f"
+
+
+def test_preview_character_table_is_not_readable_by_clients():
+    for role in ("anon", "authenticated"):
+        assert _db_scalar(f"select has_table_privilege('{role}', 'private.grapheme_breaks', 'select')") == "f"
+
+
+def _elide_all(texts, n):
+    """private.elide on each text, as the postgres role."""
+    arr = ", ".join("$q$" + t + "$q$" for t in texts)
+    out = _db_scalar(f"select string_agg(private.elide(t, {n}), chr(31) order by o) "
+                     f"from unnest(array[{arr}]) with ordinality as x(t, o)")
+    return out.split("\x1f")
+
+
+# Characters made of several code points. The first private.elide knew the
+# marks of only a few scripts: in the others it kept the letter and dropped its
+# vowel sign or the second half of a conjunct, which reads as another
+# syllable ("কি" became "ক"), where the app (fmt::elide) drops the whole
+# character.
+CLUSTERS = {
+    "bengali_vowel_sign": "\u0995\u09BF",
+    "bengali_conjunct": "\u0995\u09CD\u09B7",
+    "tamil_two_part_vowel": "\u0B95\u0BCA",
+    "telugu": "\u0C15\u0C3F",
+    "kannada": "\u0C95\u0CBF",
+    "malayalam": "\u0D15\u0D3F",
+    "gujarati": "\u0A95\u0ABF",
+    "gurmukhi": "\u0A15\u0A3F",
+    "sinhala": "\u0D9A\u0DCF",
+    "myanmar": "\u1000\u102D",
+    "khmer": "\u1780\u17B6",
+    "tibetan": "\u0F40\u0F71",
+    "lao": "\u0E81\u0EB1",
+    "ethiopic": "\u1200\u135F",
+    "mongolian_fvs": "\u1820\u180B",
+    "kana_dakuten": "\u304B\u3099",
+    "thai_sara_am": "\u0E01\u0E33",
+    "arabic_number_sign": "\u0600\u0661",
+    "devanagari_conjunct": "\u0915\u094D\u0937",
+    "devanagari_vowel_sign": "\u0915\u093F",
+    "hangul_jamo": "\u1100\u1161\u11A8",
+    "hangul_syllable_and_final": "\uAC00\u11A8",
+    "latin_accent": "e\u0301",
+    "family_emoji": FAMILY,
+    "keycap": "1\uFE0F\u20E3",
+    "flag": "\U0001F1E8\U0001F1FF",
+}
+
+
+@pytest.mark.parametrize("cluster", CLUSTERS.values(), ids=CLUSTERS.keys())
+def test_preview_cut_keeps_whole_characters_in_every_script(cluster):
+    size = _utf16_len(cluster)
+    starts = range(0, 10)
+    got = _elide_all(["a" * s + cluster + "b" * 20 for s in starts], 10)
+    for s, preview in zip(starts, got):
+        # Nine units before the "…": the character fits whole or goes whole.
+        kept = "a" * s + cluster + "b" * (9 - s - size) if s + size <= 9 else "a" * s
+        assert preview == kept + "\u2026", (s, preview)
+
+
+def test_preview_cut_does_not_join_what_unicode_keeps_apart():
+    got = _elide_all([
+        "abcdefgh\u200Dij",           # a joiner followed by a letter ends there
+        "abcdefg\u0915\u094Dxyz",     # a virama followed by a Latin letter
+        "abcdefgh\u0001\u0301ij",     # a control character takes no marks
+        "abcdefgh\r\nij",             # CR LF stays together
+        "abcdefgh\u1000\u102Cij",     # Myanmar aa is not a mark to UAX #29 (Qt joins it)
+    ], 10)
+    assert got == ["abcdefgh\u200D\u2026", "abcdefg\u0915\u094D\u2026", "abcdefgh\u0001\u2026",
+                   "abcdefgh\u2026", "abcdefgh\u1000\u2026"]
