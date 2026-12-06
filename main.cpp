@@ -40,6 +40,7 @@
 #include <QQuickWindow>
 #include <QMouseEvent>
 #include <QKeyEvent>
+#include <QLocale>
 #include <QSqlQuery>
 #include <QDate>
 #include <QDateTime>
@@ -132,6 +133,28 @@ void smokeKey(QObject* root, int key, QQuickItem* target = nullptr)
     QCoreApplication::sendEvent(receiver, &press);
     QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
     QCoreApplication::sendEvent(receiver, &release);
+}
+
+// Types `text` into a text field one key at a time, as a person would, so
+// its validator gets to refuse keys.
+void smokeType(QQuickItem* input, const QString& text)
+{
+    for (const QChar c : text) {
+        QKeyEvent press(QEvent::KeyPress, c.unicode(), Qt::NoModifier, QString(c));
+        QCoreApplication::sendEvent(input, &press);
+        QKeyEvent release(QEvent::KeyRelease, c.unicode(), Qt::NoModifier, QString(c));
+        QCoreApplication::sendEvent(input, &release);
+    }
+}
+
+// `n` as this system's locale writes it, with its digit groups (1500 is
+// "1,500" in English and in C, "1 500" in Czech): what an IntValidator lets
+// a person type.
+QString smokeGrouped(int n)
+{
+    QLocale locale;
+    locale.setNumberOptions({});
+    return locale.toString(n);
 }
 
 // Visual items with this objectName on the current page only (the page
@@ -779,6 +802,26 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->input()->setKeyboard(false);
         root->setProperty("showRegister", false);
         qobject_cast<QQuickWindow*>(root)->resize(*loginSize);
+    });
+
+    // Regression: Create account's year of birth took digit groups ("2,006"
+    // in English), which were read as the year 2. It takes digits only.
+    steps->push_back([root] { root->setProperty("showRegister", true); });
+    steps->push_back([root] {
+        QObject* birth = smokeFind(root, "registerBirth");
+        auto* input = birth ? birth->property("field").value<QQuickItem*>() : nullptr;
+        if (!input) { smokeFail("Create account: no Year of birth field"); return; }
+        const int year = QDate::currentDate().year() - 20;
+        const QString typed = smokeGrouped(year);
+        birth->setProperty("text", QString());
+        input->forceActiveFocus();
+        smokeType(input, typed);
+        const QString shown = birth->property("text").toString();
+        if (shown != QString::number(year))
+            smokeFail(qPrintable(QStringLiteral("Create account: typing \"%1\" as the year of birth left \"%2\", not \"%3\"")
+                                     .arg(typed, shown).arg(year)));
+        birth->setProperty("text", QString());
+        root->setProperty("showRegister", false);
     });
 
     // Regression: Return in the sign-in Email field did nothing; only the
@@ -1449,6 +1492,29 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->allJobs()->setProperty("searchTerm", QString());
     });
 
+    // Regression: Find work's pay filter read "1500 Kč", unlike the job cards'
+    // "1 500 Kč" beside it: it uses the app's money format too.
+    steps->push_back([] {
+        auto* jobs = mw::AppContext::instance()->allJobs();
+        jobs->setProperty("paymentType", QStringLiteral("fixed"));
+        jobs->setProperty("minPayment", 1500);
+    });
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "findWorkPage");
+        QObject* label = smokeFind(root, "minPayValue");
+        const QString money = mw::AppContext::instance()->applications()->formatMoney(1500);
+        QVariant summary;
+        if (!page || !label || !QMetaObject::invokeMethod(page, "_filterSummary", Q_RETURN_ARG(QVariant, summary)))
+            smokeFail("Find work: page or minimum pay not found");
+        else if (label->property("text").toString() != money
+                 || !summary.toString().contains(QStringLiteral("Fixed price from ") + money))
+            smokeFail(qPrintable(QStringLiteral("Find work: the minimum pay reads \"%1\" and \"%2\", not %3")
+                                     .arg(label->property("text").toString(), summary.toString(), money)));
+        auto* jobs = mw::AppContext::instance()->allJobs();
+        jobs->setProperty("minPayment", 0);
+        jobs->setProperty("paymentType", QString());
+    });
+
     // Regression: a category hidden in Settings was still offered, and
     // choosing it blamed "these filters" for the empty list.
     auto savedHidden = std::make_shared<QStringList>();
@@ -1484,6 +1550,31 @@ void runSmokeTest(QObject* root)
         if (!dialog->property("alreadyReported").toBool())
             smokeFail("Job detail: the report dialog doesn't say the job was already reported");
         QMetaObject::invokeMethod(dialog, "close");
+    });
+
+    // Regression: Home's activity chart counted an application made at 22:00
+    // yesterday as today's, and put every earlier one a day late. Each counts
+    // on the calendar day it was made.
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home"))); });
+    steps->push_back([root] {
+        QObject* home = smokeFind(root, "homePage");
+        if (!home) { smokeFail("Home: page not found"); return; }
+        const QDate today = QDate::currentDate();
+        const struct { QDateTime at; int daysAgo; } cases[] = {
+            { QDateTime(today, QTime(0, 0, 1)), 0 },
+            { QDateTime(today.addDays(-1), QTime(22, 0)), 1 },
+            { QDateTime(today.addDays(-1), QTime(0, 0, 1)), 1 },
+            { QDateTime(today.addDays(-3), QTime(12, 0)), 3 },
+            { QDateTime(today.addDays(-6), QTime(23, 59)), 6 },
+        };
+        for (const auto& c : cases) {
+            QVariant day;
+            QMetaObject::invokeMethod(home, "_dayBucket", Q_RETURN_ARG(QVariant, day),
+                                      Q_ARG(QVariant, double(c.at.toSecsSinceEpoch())));
+            if (day.toInt() != c.daysAgo)
+                smokeFail(qPrintable(QStringLiteral("Home: the activity chart puts %1 %2 days back, not %3")
+                                         .arg(c.at.toString(Qt::ISODate)).arg(day.toInt()).arg(c.daysAgo)));
+        }
     });
 
     // Regression: keyboard focus moving below the fold didn't scroll the page,
@@ -2401,6 +2492,35 @@ void runSmokeTest(QObject* root)
                 smokeFail("Post a job: the Description text runs into its scroll bar");
         }
         if (desc) desc->setProperty("text", QString());
+    });
+
+    // Regression: pay typed with digit groups, as the field allows in the
+    // system's locale ("1,500" in English, "1 500" in Czech), was read with
+    // parseFloat and published as 1 Kč.
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "postJobPage");
+        QObject* pay = smokeFind(root, "paymentField");
+        auto* input = pay ? pay->property("field").value<QQuickItem*>() : nullptr;
+        if (!page || !input) { smokeFail("Post a job: no pay field"); return; }
+        const QString typed = smokeGrouped(1500);
+        pay->setProperty("text", QString());
+        input->forceActiveFocus();
+        smokeType(input, typed);
+        QVariant read;
+        QMetaObject::invokeMethod(page, "_payment", Q_RETURN_ARG(QVariant, read));
+        if (pay->property("text").toString() != typed)
+            smokeFail(qPrintable(QStringLiteral("Post a job: the pay field refused \"%1\", so the check proves nothing").arg(typed)));
+        else if (read.toDouble() != 1500)
+            smokeFail(qPrintable(QStringLiteral("Post a job: \"%1\" typed as the pay reads as %2, not 1500")
+                                     .arg(typed).arg(read.toDouble())));
+        // A decimal isn't whole crowns: marked as such, not as "greater than zero".
+        pay->setProperty("text", QStringLiteral("1") + QLocale().decimalPoint() + QStringLiteral("5"));
+        QMetaObject::invokeMethod(page, "_doSubmit", Q_ARG(QVariant, QStringLiteral("draft")));
+        if (!pay->property("errorText").toString().contains(QLatin1String("whole crowns")))
+            smokeFail(qPrintable(QStringLiteral("Post a job: pay \"%1\" is marked \"%2\"")
+                                     .arg(pay->property("text").toString(), pay->property("errorText").toString())));
+        for (const char* name : { "paymentField", "titleField", "descField", "scheduleField", "skillsField" })
+            if (QObject* f = smokeFind(root, name)) { f->setProperty("text", QString()); f->setProperty("errorText", QString()); }
     });
 
     // Regression: Home's payments, upcoming jobs and figures stayed stale

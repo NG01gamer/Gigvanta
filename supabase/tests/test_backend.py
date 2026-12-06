@@ -15,6 +15,7 @@ import os
 import subprocess
 import time
 import uuid
+import zoneinfo
 
 import pytest
 import requests
@@ -35,7 +36,8 @@ def _load_env():
 
 
 URL, ANON, SERVICE = _load_env()
-YEAR = datetime.datetime.now(datetime.timezone.utc).year
+# Age rules count the year in Prague (private.prague_year), as the app does.
+YEAR = datetime.datetime.now(zoneinfo.ZoneInfo("Europe/Prague")).year
 PASSWORD = "Test-password-123"
 S = requests.Session()
 
@@ -2736,3 +2738,36 @@ def test_retained_records_are_not_readable_by_clients():
     for role in ("anon", "authenticated"):
         for table in ("private.retained_records", "private.deleted_accounts"):
             assert _db_scalar(f"select has_table_privilege('{role}', '{table}', 'select')") == "f"
+
+
+# ----------------------------------------------------------------------------
+# age rules count Prague's year (20261211020000_prague_year.sql)
+# ----------------------------------------------------------------------------
+
+def test_prague_year_turns_over_at_midnight_in_prague():
+    assert _db_scalar("select private.prague_year('2026-12-31 22:59:59+00')") == "2026"
+    assert _db_scalar("select private.prague_year('2026-12-31 23:00:00+00')") == "2027"
+    assert _db_scalar("select private.prague_year(timestamptz '2027-01-01 00:30 Europe/Prague')") == "2027"
+    assert _db_scalar("select private.prague_year(timestamptz '2026-12-31 16:00 America/Los_Angeles')") == "2027"
+    assert _db_scalar("select private.prague_year() = extract(year from now() at time zone 'Europe/Prague')") == "t"
+
+
+def test_no_age_rule_counts_the_utc_year():
+    # The database runs in UTC: from midnight to 1:00 on 1 January in Prague
+    # it still counted the old year, and refused 15-year-olds the app let
+    # sign up. Every age rule counts Prague's year, as the app does.
+    for fn in ("public.viewer_max_age()", "private.worker_max_age(uuid)",
+               "private.handle_new_user()", "private.private_details_guard()"):
+        body = _db_scalar(f"select prosrc from pg_proc where oid = '{fn}'::regprocedure")
+        assert "private.prague_year()" in body and "from now())" not in body, fn
+
+
+def test_prague_year_is_usable_by_the_guards_but_not_anonymously():
+    fn = "private.prague_year(timestamptz)"
+    assert _db_scalar(f"select has_function_privilege('anon', '{fn}', 'execute')") == "f"
+    # private_details_guard runs as the signed-in user.
+    assert _db_scalar(f"select has_function_privilege('authenticated', '{fn}', 'execute')") == "t"
+    w = worker(age=20)
+    ok(patch("private_details", {"birth_year": YEAR - 20}, w, params={"user_id": f"eq.{w.id}"}))
+    assert patch("private_details", {"birth_year": YEAR - 15}, w,
+                 params={"user_id": f"eq.{w.id}"}).status_code == 403  # 14 by Prague's year

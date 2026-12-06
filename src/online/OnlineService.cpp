@@ -12,7 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QClipboard>
-#include <QDate>
+#include <QDateTime>
 #include <QGuiApplication>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -173,7 +173,7 @@ void OnlineService::createAccount(const QString& fullName, const QString& email,
     if (!available() || m_working) return;
     // The server enforces these too, but only says "Database error" when it
     // refuses, so check here to give a clear reason.
-    const int thisYear = QDate::currentDate().year();
+    const int thisYear = SafetyService::yearInPrague(QDateTime::currentDateTimeUtc());   // as the server counts
     if (fullName.trimmed().size() < 2) { emit accountCreationFailed(tr("Enter your full name.")); return; }
     if (password.size() < 8) { emit accountCreationFailed(tr("Use at least 8 characters for your password.")); return; }
     if (role == QLatin1String("worker") && (birthYear <= 0 || thisYear - birthYear - 1 < 15)) {

@@ -14,7 +14,8 @@ Item {
     property string role: "worker"
     signal gotoLogin()
 
-    readonly property int thisYear: new Date().getFullYear()
+    // Prague's year, as the server counts ages (not this computer's).
+    readonly property int thisYear: App.safety.currentYear()
     readonly property int minAge: App.settings.minAgeAllowed
 
     readonly property bool roomy: width >= 1280
@@ -370,7 +371,9 @@ Item {
                             placeholder: String(root.thisYear - 18)
                             // A bare year would sound like a value already typed in.
                             hint: "Four digits, for example " + (root.thisYear - 18)
-                            validator: IntValidator { bottom: 1900; top: root.thisYear }
+                            // Digits only: an IntValidator also took digit groups
+                            // ("2,008" in English), which parseInt read as 2.
+                            validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
                         }
                         Text {
                             textFormat: Text.PlainText

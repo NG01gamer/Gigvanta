@@ -25,6 +25,7 @@
 #include "models/FeedListModel.h"
 #include "models/FirstRowsModel.h"
 #include "models/MessagesListModel.h"
+#include "models/SavedJobsListModel.h"
 #include "models/ReviewsListModel.h"
 #include "database/Database.h"
 #include "database/Migrations.h"
@@ -2149,6 +2150,121 @@ private slots:
             const qint64 nextDay = QDateTime(autumn.addDays(1), QTime(0, 5), prague).toSecsSinceEpoch();
             QCOMPARE(fmt::relativeTime(early, nextDay, prague), QStringLiteral("yesterday"));
         }
+    }
+
+    // Post a job's pay field takes digit groups the way the system locale
+    // writes them ("1,500" in English, "1 500" in Czech), but the pay was
+    // read with parseFloat, which stops at the group: 1 Kč was published.
+    // Typed whole numbers are read with the locale the field checks with.
+    void typedWholeNumbersFollowTheLocale()
+    {
+        const QLocale english(QLocale::English, QLocale::UnitedStates);
+        const QLocale czech(QLocale::Czech, QLocale::CzechRepublic);
+        const QLocale german(QLocale::German, QLocale::Germany);
+        struct Case { QLocale locale; const char* typed; int value; };   // value 0: not a whole number
+        const Case cases[] = {
+            { english, "1,500", 1500 }, { english, "1500", 1500 }, { english, "2,008", 2008 },
+            { english, "1,5", 0 }, { english, "1.5", 0 }, { english, "", 0 }, { english, "abc", 0 },
+            { czech, "1 500", 1500 }, { czech, "1 500", 1500 }, { czech, "1500", 1500 },
+            { czech, "1,500", 0 }, { czech, "1,5", 0 },
+            { german, "1.500", 1500 }, { german, "1,5", 0 },
+            { QLocale::c(), "1,500", 1500 },
+        };
+        for (const Case& c : cases) {
+            bool ok = true;
+            const int n = fmt::wholeNumber(QString::fromUtf8(c.typed), c.locale, &ok);
+            QVERIFY2(ok == (c.value != 0) && (!ok || n == c.value),
+                     qPrintable(QStringLiteral("%1 \"%2\" read as %3 (ok %4)")
+                                    .arg(c.locale.name(), QString::fromUtf8(c.typed)).arg(n).arg(ok)));
+        }
+        // What the pages call: the default locale, as their validators use.
+        const QLocale before;
+        QLocale::setDefault(czech);
+        const QVariant czechPay = app->wholeNumber(QStringLiteral("1 500"));
+        const QVariant czechHalf = app->wholeNumber(QStringLiteral("1,5"));
+        QLocale::setDefault(english);
+        const QVariant englishPay = app->wholeNumber(QStringLiteral("1,500"));
+        QLocale::setDefault(before);
+        QCOMPARE(czechPay, QVariant(1500));
+        QVERIFY(!czechHalf.isValid());
+        QCOMPARE(englishPay, QVariant(1500));
+    }
+
+    // Age rules counted the computer's local year, and the server counted
+    // UTC's: from midnight to 1:00 on New Year's Day in Prague the app let a
+    // 15-year-old sign up and the server refused them. Both count the year
+    // in Prague.
+    void ageRulesCountPraguesYear()
+    {
+        const QTimeZone utc = QTimeZone::utc();
+        QCOMPARE(SafetyService::yearInPrague(QDateTime(QDate(2026, 12, 31), QTime(22, 59, 59), utc)), 2026);
+        QCOMPARE(SafetyService::yearInPrague(QDateTime(QDate(2026, 12, 31), QTime(23, 0), utc)), 2027);
+        QCOMPARE(SafetyService::yearInPrague(QDateTime(QDate(2027, 1, 1), QTime(0, 30), utc)), 2027);
+        QCOMPARE(SafetyService::yearInPrague(QDateTime(QDate(2026, 6, 30), QTime(22, 30), utc)), 2026);
+        // Los Angeles is still on New Year's Eve when Prague's year has turned.
+        const QTimeZone la("America/Los_Angeles");
+        if (la.isValid())
+            QCOMPARE(SafetyService::yearInPrague(QDateTime(QDate(2026, 12, 31), QTime(16, 0), la)), 2027);
+        const int year = SafetyService::yearInPrague(QDateTime::currentDateTimeUtc());
+        QCOMPARE(app->safety()->currentYear(), year);
+        const int worker = userId("worker1@demo.cz");
+        const int born = scalar(QStringLiteral("SELECT birth_year FROM profiles WHERE user_id=%1").arg(worker));
+        QVERIFY(born > 0);
+        QCOMPARE(SafetyService::ageOf(worker), year - born - 1);
+    }
+
+    // Relative times ("4 min ago") are worked out when a row is read. Jobs
+    // and notifications told their views once a minute that the times moved
+    // on; an open chat, the inbox and the other lists kept "just now" for
+    // hours.
+    void everyListsTimesMoveOn()
+    {
+        loginAs("worker1");
+        const int employer1 = userId("employer1@demo.cz");
+        const int conv = app->messaging()->openConversation(employer1, 0);
+        QVERIFY(conv > 0);
+        QVERIFY(app->messaging()->sendMessage(conv, QStringLiteral("Times move on")));
+        MessagesListModel pane;
+        pane.setConversationId(conv);
+        pane.refresh();
+        ReviewsListModel reviews;
+        reviews.setTargetUserId(employer1);
+        reviews.refresh();
+        const int postId = scalar(QStringLiteral("SELECT post_id FROM post_comments ORDER BY id LIMIT 1"));
+        QVERIFY(postId > 0);
+        CommentsListModel comments;
+        comments.setPostId(postId);
+        comments.refresh();
+        if (app->savedJobs()->rowCount() == 0)
+            app->saved()->toggle(scalar(QStringLiteral("SELECT id FROM jobs WHERE status='open' ORDER BY id LIMIT 1")));
+        app->feed()->refresh();
+
+        struct Case { const char* name; QAbstractItemModel* model; QList<int> roles; };
+        const auto check = [](const Case& c) {
+            QVERIFY2(c.model->rowCount() > 0, c.name);
+            auto* ages = c.model->findChild<QTimer*>(QStringLiteral("ageTimer"));
+            QVERIFY2(ages && ages->isActive() && ages->interval() <= 60 * 1000, c.name);
+            QSignalSpy reset(c.model, &QAbstractItemModel::modelReset);
+            QSignalSpy changed(c.model, &QAbstractItemModel::dataChanged);
+            ages->start(10);   // a minute, sooner
+            QTRY_VERIFY2(changed.count() >= 1, c.name);
+            ages->start(60 * 1000);
+            QCOMPARE(changed.first().at(0).toModelIndex().row(), 0);
+            QCOMPARE(changed.first().at(1).toModelIndex().row(), c.model->rowCount() - 1);
+            QCOMPARE(changed.first().at(2).value<QList<int>>(), c.roles);
+            QCOMPARE(reset.count(), 0);
+        };
+        check({ "messages", &pane, { MessagesListModel::CreatedAtDisplayRole } });
+        check({ "conversations", app->conversations(), { ConversationsListModel::LastMessageDisplayRole } });
+        check({ "my applications", app->myApplications(),
+                { ApplicationsListModel::CreatedAtDisplayRole, ApplicationsListModel::UpdatedAtDisplayRole } });
+        check({ "saved jobs", app->savedJobs(), { SavedJobsListModel::CreatedAtDisplayRole } });
+        check({ "feed", app->feed(), { FeedListModel::CreatedAtDisplayRole } });
+        check({ "comments", &comments, { CommentsListModel::CreatedAtDisplayRole } });
+        check({ "reviews", &reviews, { ReviewsListModel::CreatedAtDisplayRole } });
+        loginAs("employer1");
+        check({ "received applications", app->receivedApps(),
+                { ApplicationsListModel::CreatedAtDisplayRole, ApplicationsListModel::UpdatedAtDisplayRole } });
     }
 
     // A comment notification for a post older than the newest 200 (the

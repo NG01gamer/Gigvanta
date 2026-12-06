@@ -278,6 +278,13 @@ QString AppContext::initials(const QString& fullName, int max) const
     return fmt::initials(fullName, max);
 }
 
+QVariant AppContext::wholeNumber(const QString& typed) const
+{
+    bool ok = false;
+    const int n = fmt::wholeNumber(typed, QLocale(), &ok);
+    return ok ? QVariant(n) : QVariant();
+}
+
 void AppContext::refreshAll()
 {
     // A message that arrives (by sync) in the conversation open on screen is

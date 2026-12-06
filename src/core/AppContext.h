@@ -104,6 +104,11 @@ public:
     // Avatar initials for a name (fmt::initials): whole letters, at most `max`.
     Q_INVOKABLE QString initials(const QString& fullName, int max = 2) const;
 
+    // A whole number typed in a field (fmt::wholeNumber) with the locale its
+    // IntValidator uses: "1 500" in Czech is 1500, never 1. Undefined in QML
+    // when the text isn't one.
+    Q_INVOKABLE QVariant wholeNumber(const QString& typed) const;
+
     JobsListModel*            allJobs() const { return m_allJobs; }
     JobsListModel*            myPostedJobs() const { return m_myPostedJobs; }
     JobsListModel*            recommended() const { return m_recommended; }

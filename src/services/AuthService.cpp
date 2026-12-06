@@ -9,7 +9,6 @@
 #include "utils/Formatting.h"
 #include "utils/PasswordHasher.h"
 
-#include <QDate>
 #include <QDateTime>
 #include <QRegularExpression>
 #include <QSqlDatabase>
@@ -66,7 +65,7 @@ void AuthService::registerUser(const QString& fullName, const QString& email,
         emit registerFailed(QStringLiteral("Please choose a role."));
         return;
     }
-    const int thisYear = QDate::currentDate().year();
+    const int thisYear = SafetyService::yearInPrague(QDateTime::currentDateTimeUtc());   // as the server counts
     if (role == QLatin1String("worker")) {
         if (birthYear < thisYear - 100 || birthYear > thisYear) {
             emit registerFailed(QStringLiteral("Please enter your year of birth."));

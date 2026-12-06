@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
@@ -52,6 +53,12 @@ public:
 
     // Shared rules -----------------------------------------------------------
     static bool blockedEitherWay(int a, int b);
+    // The year age rules count in: Prague's calendar year at `at`, as the
+    // server counts it (private.prague_year), so the app never allows what
+    // the server refuses around New Year.
+    static int yearInPrague(const QDateTime& at);
+    // yearInPrague() now, for QML (Create account's year of birth).
+    Q_INVOKABLE int currentYear() const;
     // Lowest possible age from profiles.birth_year (year only), or -1 when unknown.
     static int ageOf(int userId);
     // Highest job min_age this user may see/apply to: their age for workers

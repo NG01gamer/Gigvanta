@@ -2,6 +2,7 @@
 
 #include "core/Session.h"
 #include "database/Database.h"
+#include "models/AgeRefresh.h"
 #include "services/SafetyService.h"
 #include "services/SavedJobsService.h"
 #include "utils/Formatting.h"
@@ -37,6 +38,7 @@ SavedJobsListModel::SavedJobsListModel(Session* session, SavedJobsService* svc,
         connect(m_svc, &SavedJobsService::changed,
                 this, &SavedJobsListModel::refresh);
     }
+    refreshAgesEveryMinute(this, { CreatedAtDisplayRole });
     refresh();
 }
 

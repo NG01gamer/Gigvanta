@@ -2,6 +2,7 @@
 
 #include "core/Session.h"
 #include "database/Database.h"
+#include "models/AgeRefresh.h"
 #include "services/SafetyService.h"
 #include "services/ApplicationsService.h"
 #include "utils/Formatting.h"
@@ -27,6 +28,7 @@ ApplicationsListModel::ApplicationsListModel(Mode mode,
         connect(m_svc, &ApplicationsService::applicationsChanged,
                 this, &ApplicationsListModel::refresh);
     }
+    refreshAgesEveryMinute(this, { CreatedAtDisplayRole, UpdatedAtDisplayRole });
     refresh();
 }
 

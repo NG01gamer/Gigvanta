@@ -18,9 +18,14 @@ Item {
     // -------- Buckets for the activity chart --------
     function _dayBucket(unixSecs) {
         // Returns offset in days from today (0 = today, 6 = six days ago). -1 if out of range.
+        // Calendar days between the two local dates: anything since midnight
+        // is today, anything yesterday is 1 (rounded, as a day the clocks
+        // change on is 23 or 25 hours long).
         var now = new Date();
-        var midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
-        var diff = Math.floor((midnight - unixSecs) / 86400);
+        var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        var then = new Date(unixSecs * 1000);
+        var thatDay = new Date(then.getFullYear(), then.getMonth(), then.getDate());
+        var diff = Math.round((today.getTime() - thatDay.getTime()) / 86400000);
         if (diff < 0) diff = 0;
         return diff;
     }
