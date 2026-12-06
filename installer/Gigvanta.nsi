@@ -78,6 +78,12 @@ Var LegacyDir    ; MicroWork's install folder, when MicroWork is installed
 !define MUI_HEADERIMAGE_UNBITMAP "header.bmp"
 !define MUI_ABORTWARNING
 !define MUI_COMPONENTSPAGE_NODESC
+; Remember the language chosen at install, so the uninstaller uses it instead
+; of asking again. The installer still asks (with it preselected).
+!define MUI_LANGDLL_REGISTRY_ROOT HKCU
+!define MUI_LANGDLL_REGISTRY_KEY "${UNINST_KEY}"
+!define MUI_LANGDLL_REGISTRY_VALUENAME "Language"
+!define MUI_LANGDLL_ALWAYSSHOW
 
 ; ---- Pages ----------------------------------------------------------------
 !define MUI_WELCOMEPAGE_TEXT "$(WelcomeText)"
@@ -304,6 +310,8 @@ Section "$(SecApp)" SecMain
   ; Shortcuts open the launcher, which installs updates before starting Gigvanta.
   CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\${LAUNCHER}" "" "$INSTDIR\${APP_EXE}" 0
   WriteRegDWORD HKCU "${UNINST_KEY}" "DesktopShortcut" 0
+  ; Also written here because silent installs skip the page that saves it.
+  WriteRegStr HKCU "${UNINST_KEY}" "Language" "$LANGUAGE"
 
   ; gigvanta:// links ("Open in Gigvanta" on the website), and microwork://
   ; links shared before the rename, open the launcher.
