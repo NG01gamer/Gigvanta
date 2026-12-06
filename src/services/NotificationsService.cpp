@@ -116,12 +116,34 @@ void NotificationsService::markConversationRead(int conversationId)
     emit unreadCountChanged();
 }
 
+QString NotificationsService::visibleSql()
+{
+    // Who a notification is from, where the app can tell: the other person
+    // in a message's conversation, the employer of the job a job or
+    // application notification is about (the account's own job for an
+    // employer, which never matches a block). Comments are not written
+    // across a block in the first place.
+    return QStringLiteral(
+        "NOT EXISTS (SELECT 1 FROM blocked_users b "
+        "  WHERE (b.blocker_id = :me OR b.blocked_id = :me) "
+        "    AND (CASE WHEN b.blocker_id = :me THEN b.blocked_id ELSE b.blocker_id END) = "
+        "        (CASE "
+        "           WHEN n.kind = 'message' THEN "
+        "             (SELECT CASE WHEN c.user_a = :me THEN c.user_b ELSE c.user_a END "
+        "              FROM conversations c WHERE c.id = n.link_id) "
+        "           WHEN n.kind IN ('application', 'application_status', 'application_withdrawn', "
+        "                           'new_application', 'job', 'job_closed', 'job_removed', 'review') THEN "
+        "             (SELECT j.employer_id FROM jobs j WHERE j.id = n.link_id) "
+        "         END))");
+}
+
 int NotificationsService::unreadCount() const
 {
     if (!m_session || !m_session->loggedIn()) return 0;
 
+    // As the list shows them (NotificationsListModel).
     QSqlQuery q = Database::prepared(QStringLiteral(
-        "SELECT COUNT(*) FROM notifications WHERE user_id=:me AND read=0"));
+        "SELECT COUNT(*) FROM notifications n WHERE n.user_id=:me AND n.read=0 AND ") + visibleSql());
     q.bindValue(QStringLiteral(":me"), m_session->currentUserId());
 
     if (!q.exec()) {

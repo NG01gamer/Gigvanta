@@ -118,12 +118,13 @@ void NotificationsListModel::refresh()
     }
 
     // Newest first. Times are whole seconds, so rows written in the same
-    // second (a pay change, then closing a job) go by the order they came in.
+    // second (a pay change, then closing a job) go by the order they came
+    // in. What a block hides elsewhere is left out (see visibleSql()).
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT id, user_id, kind, title, body, link_id, read, created_at "
-        "FROM notifications "
-        "WHERE user_id=:me "
-        "ORDER BY created_at DESC, id DESC"));
+        "FROM notifications n "
+        "WHERE n.user_id=:me AND ") + NotificationsService::visibleSql() + QStringLiteral(
+        " ORDER BY n.created_at DESC, n.id DESC"));
     q.bindValue(QStringLiteral(":me"), me);
 
     if (!q.exec()) {

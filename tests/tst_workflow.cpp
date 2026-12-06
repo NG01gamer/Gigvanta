@@ -1750,6 +1750,53 @@ private slots:
         app->notifications()->markAllRead();
     }
 
+    // After blocking someone, the bell still counted their unread "New
+    // message" and the list showed its text, while Messages hid the
+    // conversation; opening it led to an empty inbox. What blocking hides
+    // in Messages and job lists is left out of the notifications too, and
+    // comes back on unblocking.
+    void blockedPeoplesNotificationsAreLeftOut()
+    {
+        loginAs("worker1");
+        const int me = app->session()->currentUserId();
+        const int employer = userId("employer2@demo.cz");
+        const int conv = app->messaging()->openConversation(employer, 0);
+        const int job = scalar(QStringLiteral("SELECT id FROM jobs WHERE employer_id=%1 LIMIT 1").arg(employer));
+        QVERIFY(conv > 0 && job > 0);
+        app->notifications()->markAllRead();
+        auto notify = [&](const QString& kind, int linkId) {
+            QVERIFY(Database::exec(QStringLiteral(
+                "INSERT INTO notifications(user_id, kind, title, body, link_id, read, created_at) "
+                "VALUES(%1, '%2', 'From them', 'Hidden text', %3, 0, %4)")
+                .arg(me).arg(kind).arg(linkId).arg(Database::now())).lastError().type() == QSqlError::NoError);
+        };
+        notify(QStringLiteral("message"), conv);
+        notify(QStringLiteral("job"), job);
+        app->notificationsModel()->refresh();
+        QCOMPARE(app->notifications()->unreadCount(), 2);
+        auto shown = [&] {
+            int n = 0;
+            for (int i = 0; i < app->notificationsModel()->rowCount(); ++i)
+                if (app->notificationsModel()->get(i).value("title").toString() == QLatin1String("From them")) ++n;
+            return n;
+        };
+        QCOMPARE(shown(), 2);
+
+        QSignalSpy bell(app->notifications(), &NotificationsService::unreadCountChanged);
+        QVERIFY(app->safety()->block(employer));
+        QVERIFY(bell.count() >= 1);
+        QCOMPARE(app->notifications()->unreadCount(), 0);
+        QCOMPARE(shown(), 0);
+
+        bell.clear();
+        QVERIFY(app->safety()->unblock(employer));
+        QVERIFY(bell.count() >= 1);
+        QCOMPARE(app->notifications()->unreadCount(), 2);
+        QCOMPARE(shown(), 2);
+        app->notifications()->markAllRead();
+        Database::exec(QStringLiteral("DELETE FROM notifications WHERE title='From them'"));
+    }
+
     // Times ("4 min ago") were worked out when the list was built, so an
     // open Notifications page kept them while they went out of date.
     void notificationTimesMoveOn()

@@ -169,6 +169,9 @@ AppContext::AppContext(QObject* parent)
         m_receivedApps->refresh();
         m_conversations->refresh();
         emit m_messaging->unreadCountChanged();
+        // A blocked person's notifications are left out (and come back).
+        m_notifications_model->refresh();
+        emit m_notifications->unreadCountChanged();
     });
     QObject::connect(m_settings, &Settings::prohibitedCategoriesChanged, this, [this] {
         m_allJobs->refresh();
