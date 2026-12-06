@@ -134,6 +134,7 @@ Item {
                 font.weight: Font.Bold
                 font.letterSpacing: Theme.tracking(Theme.fontXL)
                 Accessible.role: Accessible.Heading
+                Accessible.name: text
             }
             TextButton {
                 text: "Reset filters"

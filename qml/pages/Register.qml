@@ -47,6 +47,8 @@ Item {
         return "";
     }
 
+    function focusStart() { nameInput.field.forceActiveFocus(Qt.OtherFocusReason); }
+
     function validate() {
         formError.text = "";
         nameInput.errorText = nameError();
@@ -64,6 +66,10 @@ Item {
             const fields = [nameInput, emailInput, passwordInput, birthInput];
             for (let i = 0; i < fields.length; ++i) {
                 if (fields[i].errorText !== "") {
+                    // Read out with the field; said on its own when focus
+                    // is in that field already and so doesn't move.
+                    if (fields[i].field.activeFocus && typeof toast !== "undefined" && toast !== null)
+                        toast.announce(fields[i].errorText);
                     fields[i].field.forceActiveFocus(Qt.TabFocusReason);
                     break;
                 }
@@ -80,11 +86,11 @@ Item {
 
     Connections {
         target: App.auth
-        function onRegisterFailed(reason) { formError.text = reason; }
+        function onRegisterFailed(reason) { formError.text = ""; formError.text = reason; }
     }
     Connections {
         target: App.online
-        function onAccountCreationFailed(reason) { formError.text = reason; }
+        function onAccountCreationFailed(reason) { formError.text = ""; formError.text = reason; }
         function onConfirmEmail(email) {
             formError.color = Theme.success;
             formError.text = "Almost done: open the link we sent to " + email + ", then sign in.";
@@ -200,6 +206,7 @@ Item {
                     lineHeight: Math.round(root.statementSize * 1.06)
                     wrapMode: Text.Wrap
                     Accessible.role: Accessible.Heading
+                    Accessible.name: text
                 }
 
                 Divider {
@@ -282,6 +289,7 @@ Item {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         Accessible.role: Accessible.Heading
+                        Accessible.name: text
                     }
 
                     ColumnLayout {
@@ -324,6 +332,7 @@ Item {
                         Layout.fillWidth: true
                         labelText: root.role === "worker" ? "Full name" : "Name or organisation"
                         placeholder: root.role === "worker" ? "Eva Nováková" : "Café Letná"
+                        hint: ""   // an example name, not a hint worth reading out
                     }
 
                     MwTextField {
@@ -354,8 +363,11 @@ Item {
                             onTextChanged: if (errorText.length > 0) errorText = root.birthError()
                             onAccepted: root.submit()
                             Layout.fillWidth: true
+                            objectName: "registerBirth"
                             labelText: "Year of birth"
                             placeholder: String(root.thisYear - 18)
+                            // A bare year would sound like a value already typed in.
+                            hint: "Four digits, for example " + (root.thisYear - 18)
                             validator: IntValidator { bottom: 1900; top: root.thisYear }
                         }
                         Text {
@@ -373,6 +385,9 @@ Item {
                         textFormat: Text.PlainText
                         id: formError
                         Layout.fillWidth: true
+                        // Read out as it appears (cleared first, so a repeat is read too).
+                        Accessible.role: Accessible.AlertMessage
+                        Accessible.name: text
                         visible: text.length > 0
                         color: Theme.danger
                         font.pixelSize: Theme.fontSM
@@ -400,8 +415,9 @@ Item {
                         Layout.topMargin: Theme.spacingXS
                         text: App.online.working ? "Creating your account…" : "Create account"
                         icon: "arrow-right"
+                        // Busy (it ignores presses), not disabled: a disabled
+                        // button loses keyboard focus while the request runs.
                         loading: App.online.working
-                        enabled: !App.online.working
                         onClicked: root.submit()
                     }
 
@@ -415,7 +431,9 @@ Item {
                             font.family: Theme.fontFamily
                         }
                         TextButton {
+                            objectName: "signInLink"
                             text: "Sign in"
+                            link: true
                             fontSize: Theme.fontSM
                             onClicked: root.gotoLogin()
                         }

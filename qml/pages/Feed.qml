@@ -139,7 +139,9 @@ Item {
                             }
                             MwTextArea {
                                 id: composer
+                                objectName: "postComposer"
                                 Layout.fillWidth: true
+                                accessibleName: "Write a post"
                                 minLines: 3
                                 placeholder: App.session.currentUserRole === "employer"
                                              ? "Announce upcoming work, thank your helpers or share news"
@@ -160,10 +162,20 @@ Item {
                                 font.pixelSize: Theme.fontXS
                             }
                             PrimaryButton {
+                                objectName: "postButton"
                                 text: "Post"
                                 icon: "arrow-right"
                                 enabled: composer.text.trim().length > 0 && composer.text.length <= 1000
-                                onClicked: if (App.posts.createPost(composer.text) > 0) composer.text = ""
+                                onClicked: {
+                                    if (App.posts.createPost(composer.text) <= 0) return;
+                                    // The emptied box turns Post off; from the keyboard,
+                                    // focus goes back to the box for the next post (it
+                                    // stayed on the disabled button).
+                                    const fromKeys = activeFocus;
+                                    composer.text = "";
+                                    if (fromKeys) composer.area.forceActiveFocus(Qt.TabFocusReason);
+                                    toast.show("Posted to Community", "success");
+                                }
                             }
                         }
                     }

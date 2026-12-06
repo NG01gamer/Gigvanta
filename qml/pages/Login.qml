@@ -34,16 +34,41 @@ Item {
     readonly property int formTop: Theme.spacing3XL + Theme.spacingSM
     readonly property int statementSize: root.roomy ? Theme.fontDisplay : Theme.fontHero
 
+    // The first field still to fill in: the password when the email is
+    // filled in already (the last one used).
+    function focusStart() {
+        (emailInput.text.indexOf("@") >= 0 ? passwordInput : emailInput).field.forceActiveFocus(Qt.OtherFocusReason);
+    }
+
     function isValid() {
         return emailInput.text.indexOf("@") >= 0 && passwordInput.text.length >= 4 && !App.online.working;
     }
 
     function submit() {
-        if (!isValid()) return;
+        if (!isValid()) {
+            // Return in a field with something missing used to do nothing at
+            // all; say what is missing (read out as it appears).
+            if (App.online.working) return;
+            if (emailInput.text.indexOf("@") < 0) {
+                root.showError("Enter the email address you signed up with.");
+                emailInput.field.forceActiveFocus(Qt.TabFocusReason);
+            } else {
+                root.showError("Enter your password. It has at least 4 characters.");
+                passwordInput.field.forceActiveFocus(Qt.TabFocusReason);
+            }
+            return;
+        }
         formError.text = "";
         App.settings.lastEmail = emailInput.text;
         if (root.online) App.online.signIn(emailInput.text, passwordInput.text);
         else App.auth.login(emailInput.text, passwordInput.text);
+    }
+
+    // Shown under the fields and read out by a screen reader, also when the
+    // same message comes again.
+    function showError(message) {
+        formError.text = "";
+        formError.text = message;
     }
 
     Connections {
@@ -54,7 +79,7 @@ Item {
     }
     Connections {
         target: App.online
-        function onSignInFailed(reason) { formError.text = reason; }
+        function onSignInFailed(reason) { root.showError(reason); }
     }
 
     // Fades and rises its item into place once, `step` beats after the page
@@ -164,6 +189,7 @@ Item {
                     lineHeight: Math.round(root.statementSize * 1.06)
                     wrapMode: Text.Wrap
                     Accessible.role: Accessible.Heading
+                    Accessible.name: text
                 }
 
                 Text {
@@ -276,6 +302,7 @@ Item {
                                 font.weight: Font.Bold
                                 font.letterSpacing: Theme.tracking(Theme.fontXXL)
                                 Accessible.role: Accessible.Heading
+                                Accessible.name: text
                             }
                             Text {
                                 textFormat: Text.PlainText
@@ -302,6 +329,7 @@ Item {
                             onAccepted: {
                                 if (root.isValid()) root.submit();
                                 else if (passwordInput.text.length === 0) passwordInput.field.forceActiveFocus(Qt.TabFocusReason);
+                                else root.submit();   // says what is missing
                             }
                         }
 
@@ -318,7 +346,10 @@ Item {
                         Text {
                             textFormat: Text.PlainText
                             id: formError
+                            objectName: "loginError"
                             Layout.fillWidth: true
+                            Accessible.role: Accessible.AlertMessage
+                            Accessible.name: text
                             visible: text.length > 0
                             color: Theme.danger
                             font.pixelSize: Theme.fontSM
@@ -329,10 +360,14 @@ Item {
                         PrimaryButton {
                             Layout.fillWidth: true
                             Layout.topMargin: Theme.spacingXS
+                            objectName: "signInButton"
                             text: App.online.working ? "Signing in…" : "Sign in"
                             icon: "arrow-right"
                             loading: App.online.working
-                            enabled: root.isValid()
+                            // Busy, not greyed out, while signing in: a disabled
+                            // button loses keyboard focus, and a screen reader
+                            // was left on nothing until the answer came.
+                            enabled: root.isValid() || App.online.working
                             onClicked: root.submit()
                         }
 
@@ -348,7 +383,9 @@ Item {
                             }
                             TextButton {
                                 id: registerLink
+                                objectName: "createAccountLink"
                                 text: "Create one"
+                                link: true
                                 fontSize: Theme.fontSM
                                 onClicked: root.gotoRegister()
                             }

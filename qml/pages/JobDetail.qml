@@ -272,6 +272,7 @@ Item {
 
         TextButton {
             text: "Back"
+            link: true
             icon: "arrow-left"
             onClicked: root.back()
         }
@@ -307,6 +308,7 @@ Item {
             TextButton {
                 Layout.topMargin: Theme.spacingLG
                 text: "Back"
+                link: true
                 icon: "arrow-left"
                 onClicked: root.back()
             }
@@ -383,6 +385,7 @@ Item {
                                 lineHeight: Math.round(titleSize * Theme.lineHeightHeading)
                                 wrapMode: Text.Wrap
                                 Accessible.role: Accessible.Heading
+                                Accessible.name: text
                             }
                         }
 

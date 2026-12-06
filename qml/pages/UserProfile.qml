@@ -186,6 +186,7 @@ Item {
 
             TextButton {
                 text: "Back"
+                link: true
                 icon: "arrow-left"
                 onClicked: root.back()
             }
@@ -235,6 +236,7 @@ Item {
                         lineHeight: Theme.lineHeightHeading
                         elide: Text.ElideRight
                         Accessible.role: Accessible.Heading
+                        Accessible.name: text
                     }
                     MetaLine {
                         id: headerMeta

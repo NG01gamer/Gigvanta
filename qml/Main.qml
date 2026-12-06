@@ -398,6 +398,15 @@ ApplicationWindow {
                 authLoader.active = false;
                 root.navigate("home");
                 clickShield.start();
+                // Signed in from the keyboard, focus goes to Home's first
+                // control (it was left on nothing, so a screen reader said
+                // nothing about the new page).
+                if (App.input.keyboard && !root._pageFocusPage) {
+                    root._pageFocusPage = contentStack.currentItem;
+                    root._pageFocusBack = null;
+                    root._pageFocusOpener = null;
+                    Qt.callLater(root._focusNewPage);
+                }
             }
         }
     }
@@ -418,6 +427,13 @@ ApplicationWindow {
     }
 
     // ---------- Auth layer ----------
+    // The Sign in or Create account form that just opened (at start, after
+    // signing out, or from the link between them) takes focus in its first
+    // field to fill in. Focus used to stay on the hidden app, or on the
+    // form's Loader, so a screen reader said nothing about the new form.
+    function _focusAuthForm(loader) {
+        if (loader && loader.item && loader.active && !App.session.loggedIn) loader.item.focusStart();
+    }
     Loader {
         id: authLoader
         anchors.fill: parent
@@ -441,6 +457,7 @@ ApplicationWindow {
                         if (App.settings.lastEmail && item.emailField)
                             item.emailField.text = App.settings.lastEmail;
                         item.gotoRegister.connect(function() { root.showRegister = true; });
+                        Qt.callLater(root._focusAuthForm, loginPage);
                     }
                 }
             }
@@ -454,6 +471,7 @@ ApplicationWindow {
                 onLoaded: {
                     if (item) {
                         item.gotoLogin.connect(function() { root.showRegister = false; });
+                        Qt.callLater(root._focusAuthForm, registerPage);
                     }
                 }
             }
@@ -465,6 +483,10 @@ ApplicationWindow {
         id: appLayer
         anchors.fill: parent
         visible: App.session.loggedIn
+        // Hidden is not enough: focus stayed on the account menu button after
+        // signing out, and Return opened the menu over the Sign in screen.
+        // Disabled, nothing in it keeps focus or takes keys.
+        enabled: App.session.loggedIn
 
         Sidebar {
             id: sidebar

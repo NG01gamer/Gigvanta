@@ -194,6 +194,7 @@ Item {
                 font.weight: Font.Bold
                 font.letterSpacing: Theme.tracking(Theme.fontXL)
                 Accessible.role: Accessible.Heading
+                Accessible.name: text
             }
             Text {
                 textFormat: Text.PlainText
@@ -474,6 +475,9 @@ Item {
                                                 visible: jobRow.applicants > 0
                                                 text: jobRow.applicants === 1 ? "1 applicant"
                                                                               : jobRow.applicants + " applicants"
+                                                accessibleName: text + " for " + jobRow.title
+                                                Accessible.checkable: true
+                                                Accessible.checked: jobRow.isExpanded
                                                 icon: jobRow.isExpanded ? "chevron-down" : "chevron-right"
                                                 onClicked: root.toggle(jobRow.jobId, jobRow.isExpanded)
                                             }
@@ -494,10 +498,12 @@ Item {
                                                 visible: jobRow.status === "draft"
                                                 compact: true
                                                 text: "Publish"
+                                                accessibleName: "Publish " + jobRow.title
                                                 onClicked: root.setStatus(jobRow.jobId, "open", "Job published")
                                             }
                                             TextButton {
                                                 text: "Edit"
+                                                accessibleName: "Edit " + jobRow.title
                                                 onClicked: root.navigate("editJob:" + jobRow.jobId)
                                             }
                                             TextButton {
@@ -505,6 +511,7 @@ Item {
                                                 readonly property int jobId: jobRow.jobId
                                                 visible: jobRow.status === "open"
                                                 text: "Close"
+                                                accessibleName: "Close " + jobRow.title
                                                 onClicked: root.setStatus(jobRow.jobId, "closed",
                                                                           "Job closed. It no longer takes applications.")
                                             }
@@ -513,6 +520,7 @@ Item {
                                                 readonly property int jobId: jobRow.jobId
                                                 visible: jobRow.status === "closed"
                                                 text: "Reopen"
+                                                accessibleName: "Reopen " + jobRow.title
                                                 onClicked: root.setStatus(jobRow.jobId, "open", "Job reopened")
                                             }
                                             // Jobs with work under way or done keep their reviews, so
@@ -520,6 +528,7 @@ Item {
                                             TextButton {
                                                 visible: !jobRow.hasWork
                                                 text: "Delete"
+                                                accessibleName: "Delete " + jobRow.title
                                                 danger: true
                                                 onClicked: deleteDialog.openFor(jobRow.jobId, jobRow.title, jobRow.applicants)
                                             }
@@ -656,6 +665,7 @@ Item {
                                                     jobId: appRow.jobId
                                                     workerId: appRow.workerId
                                                     workerName: appRow.workerName
+                                                    jobTitle: jobRow.title
                                                     status: appRow.status
                                                     onNavigate: function(page) { root.navigate(page); }
                                                     onReviewRequested: function(workerId, jobId, name) { reviewDialog.openFor(workerId, jobId, name); }

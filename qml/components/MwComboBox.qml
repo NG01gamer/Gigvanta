@@ -45,6 +45,9 @@ Item {
             font.family: Theme.fontFamily
 
             onActivated: (idx) => root.activated(idx)
+            // Named by its label ("Category"), as Qt names a combo box by its
+            // current value; the value is still read as the value.
+            Accessible.name: root.labelText.length > 0 ? root.labelText : cb.displayText
 
             contentItem: Text {
                 textFormat: Text.PlainText

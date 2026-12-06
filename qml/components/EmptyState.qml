@@ -97,6 +97,6 @@ Item {
     }
     Component {
         id: textAction
-        TextButton { text: root.actionText; trailingIcon: "arrow-right"; onClicked: root.actionClicked() }
+        TextButton { text: root.actionText; link: true; trailingIcon: "arrow-right"; onClicked: root.actionClicked() }
     }
 }

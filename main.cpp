@@ -34,6 +34,7 @@
 #include "models/JobsListModel.h"
 
 #include <QAccessible>
+#include <QHash>
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -249,6 +250,113 @@ void smokeCheckFocusRings(QObject* root, const QString& where)
         for (QQuickItem* child : item->childItems()) walk(child);
     };
     walk(window->contentItem());
+}
+
+// Regression: screen readers heard "heading" with no text, unnamed text
+// fields (the placeholder became the description), buttons drawn disabled
+// but exposed as enabled, and a list of identical names ("Delete",
+// "Accept", "Like") for controls on different rows. On the screen shown:
+// every heading and every control Tab reaches has an accessible name, no
+// two buttons on the page share one, and an item's real enabled state is
+// the one drawn.
+void smokeCheckAccessibility(QObject* root, const QString& where)
+{
+    auto* window = qobject_cast<QQuickWindow*>(root);
+    if (!window) return;
+    QHash<QString, int> buttonNames;
+    auto* stack = qobject_cast<QQuickItem*>(smokeFind(root, "contentStack"));
+    auto* page = stack ? stack->property("currentItem").value<QQuickItem*>() : nullptr;
+    std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+        if (!item->isVisible()) return;
+        const QByteArray cls(item->metaObject()->className());
+        // A component of ours that declares its own `enabled` (MouseArea's
+        // is Qt's own and does disable it).
+        const QVariant enabled = item->property("enabled");
+        if (cls.contains("_QML") && !item->inherits("QQuickMouseArea") && enabled.isValid()
+            && enabled.toBool() != item->isEnabled())
+            smokeFail(qPrintable(QStringLiteral("%1: %2 \"%3\" shadows Item.enabled, so it is exposed as enabled while drawn disabled")
+                                     .arg(where, QString::fromLatin1(cls), item->property("text").toString())));
+        if (QAccessibleInterface* a11y = QAccessible::queryAccessibleInterface(item)) {
+            const QString name = a11y->text(QAccessible::Name).trimmed();
+            const QAccessible::Role role = a11y->role();
+            const bool control = item->activeFocusOnTab() && item->isEnabled();
+            // A text field reads what our component says (label, hint or
+            // error), not what Qt put there when accessibility came on (its
+            // placeholder: an example like "2008" read as if typed).
+            if (role == QAccessible::EditableText) {
+                QObject* owner = item;
+                while (owner && !owner->property("accessibleDescription").isValid()) owner = owner->parent();
+                if (owner && a11y->text(QAccessible::Description) != owner->property("accessibleDescription").toString())
+                    smokeFail(qPrintable(QStringLiteral("%1: the field \"%2\" is described to screen readers as \"%3\", not \"%4\"")
+                                             .arg(where, name, a11y->text(QAccessible::Description),
+                                                  owner->property("accessibleDescription").toString())));
+            }
+            // Qt names no password field; its label leads the description.
+            const bool password = role == QAccessible::EditableText && a11y->state().passwordEdit
+                                  && !a11y->text(QAccessible::Description).trimmed().isEmpty();
+            if (name.isEmpty() && !password && (role == QAccessible::Heading || role == QAccessible::EditableText
+                                                || role == QAccessible::ComboBox || control))
+                smokeFail(qPrintable(QStringLiteral("%1: a %2 (%3 %4) has no accessible name")
+                                         .arg(where, role == QAccessible::Heading ? QStringLiteral("heading")
+                                                                                  : QStringLiteral("control"),
+                                              QString::fromLatin1(cls), item->objectName())));
+            // Links with one name go to one place; buttons act on their row.
+            // Two posts alike in every word can't be told apart by anyone.
+            if (control && !name.isEmpty() && role == QAccessible::Button && page && page->isAncestorOf(item)) {
+                QString key = name;
+                for (QQuickItem* p = item->parentItem(); p; p = p->parentItem())
+                    if (p->objectName() == QLatin1String("postCard")) { key += QLatin1Char('#') + p->property("postId").toString(); break; }
+                ++buttonNames[key];
+            }
+        }
+        for (QQuickItem* child : item->childItems()) walk(child);
+    };
+    walk(window->contentItem());
+    for (auto it = buttonNames.cbegin(); it != buttonNames.cend(); ++it)
+        if (it.value() > 1)
+            smokeFail(qPrintable(QStringLiteral("%1: %2 buttons are all called \"%3\"").arg(where).arg(it.value())
+                                     .arg(it.key().section(QLatin1Char('#'), 0, 0))));
+}
+
+// The messages of the toasts on screen.
+QStringList smokeToasts(QObject* root)
+{
+    QStringList out;
+    for (QObject* o : smokeItems(root, nullptr))
+        if (o->property("rowMessage").isValid()) out << o->property("rowMessage").toString();
+    return out;
+}
+
+// What the screen-reader-only announcer last said, while it says it.
+QString smokeAnnounced(QObject* root)
+{
+    auto* region = qobject_cast<QQuickItem*>(smokeFind(root, "liveRegion"));
+    QAccessibleInterface* a11y = region ? QAccessible::queryAccessibleInterface(region) : nullptr;
+    if (!region || !region->isVisible() || !a11y || a11y->role() != QAccessible::AlertMessage) return {};
+    return a11y->text(QAccessible::Name);
+}
+
+// Whether the one live item with this objectName is disabled, and exposed
+// as disabled. Qt before 6.5 doesn't report a Qt Quick item's disabled state
+// to screen readers at all; there only the item itself is checked.
+bool smokeExposedDisabled(QObject* root, const char* name)
+{
+    const auto items = smokeItems(root, name);
+    auto* item = items.isEmpty() ? nullptr : qobject_cast<QQuickItem*>(items.constLast());
+    if (!item || item->isEnabled() || item->hasActiveFocus()) return false;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    QAccessibleInterface* a11y = QAccessible::queryAccessibleInterface(item);
+    return a11y && a11y->state().disabled && !a11y->state().focused;
+#else
+    return true;
+#endif
+}
+
+// The accessible interface of the one live item with this objectName.
+QAccessibleInterface* smokeA11y(QObject* root, const char* name)
+{
+    const auto items = smokeItems(root, name);
+    return items.isEmpty() ? nullptr : QAccessible::queryAccessibleInterface(items.constLast());
 }
 
 // Regression: on Qt 6.4 a layout could keep the sizes from its first pass
@@ -659,8 +767,244 @@ void runSmokeTest(QObject* root)
             smokeCheckFocusRings(root, page);
             smokeCheckLayouts(root, page);
             smokeCheckIconTips(root, page);
+            smokeCheckAccessibility(root, page);
         });
     }
+
+    // Screen-reader and keyboard regressions (lane K review).
+    // A conversation's messages were missing from the accessibility tree,
+    // nothing said a message was sent or had come in, and focus stayed on
+    // the disabled Send button.
+    // Opening a conversation read out its messages from the other person as
+    // if each had just come in: end it with one from them first.
+    steps->push_back([root] {
+        const int me = mw::AppContext::instance()->session()->currentUserId();
+        mw::Database::exec(QStringLiteral(
+            "INSERT INTO messages (conversation_id, sender_id, body, read, created_at) "
+            "SELECT id, CASE WHEN user_a = %1 THEN user_b ELSE user_a END, 'Smoke earlier reply', 1, "
+            "(SELECT MAX(created_at) + 1 FROM messages WHERE conversation_id = 1) FROM conversations WHERE id = 1").arg(me));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("messages:1")));
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        const auto bubbles = smokePageItems(root, "messageBubble");
+        if (bubbles.isEmpty()) smokeFail("Messages: the demo conversation shows no messages, so the check proves nothing");
+        // Opening a conversation reads nothing out: none of it just arrived.
+        if (!smokeAnnounced(root).isEmpty())
+            smokeFail(qPrintable(QStringLiteral("Messages: opening a conversation announced \"%1\" as if it had just come in")
+                                     .arg(smokeAnnounced(root))));
+        for (QObject* b : bubbles) {
+            QAccessibleInterface* a11y = QAccessible::queryAccessibleInterface(b);
+            if (!a11y || a11y->role() != QAccessible::ListItem || !a11y->text(QAccessible::Name).contains(QLatin1String(": "))) {
+                smokeFail("Messages: a message isn't readable by a screen reader (no list item with sender and text)");
+                break;
+            }
+        }
+        QObject* box = smokeFind(root, "composerInput");
+        auto* send = qobject_cast<QQuickItem*>(smokeFind(root, "sendButton"));
+        if (!box || !send) { smokeFail("Messages: no message box or Send button"); return; }
+        box->setProperty("text", QStringLiteral("Smoke screen reader hello"));
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        send->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, send);
+    });
+    steps->push_back([root] {
+        if (smokeAnnounced(root) != QLatin1String("Message sent"))
+            smokeFail("Messages: sending isn't announced to screen readers");
+        QObject* box = smokeFind(root, "composerInput");
+        auto* field = box ? box->property("field").value<QQuickItem*>() : nullptr;
+        if (!field || !field->hasActiveFocus())
+            smokeFail("Messages: after sending from the keyboard, focus isn't back in the message box");
+        if (!smokeExposedDisabled(root, "sendButton"))
+            smokeFail("Messages: the greyed-out Send button is exposed as enabled");
+        bool mine = false;
+        for (QObject* b : smokePageItems(root, "messageBubble"))
+            if (QAccessibleInterface* a11y = QAccessible::queryAccessibleInterface(b))
+                mine |= a11y->text(QAccessible::Name).startsWith(QLatin1String("You: Smoke screen reader hello"));
+        if (!mine) smokeFail("Messages: your sent message isn't readable as \"You: ...\"");
+        // A message from the other person arrives in the open conversation.
+        const int me = mw::AppContext::instance()->session()->currentUserId();
+        mw::Database::exec(QStringLiteral(
+            "INSERT INTO messages (conversation_id, sender_id, body, read, created_at) "
+            "SELECT id, CASE WHEN user_a = %1 THEN user_b ELSE user_a END, 'Smoke reply for screen readers', 0, "
+            "(SELECT MAX(created_at) + 1 FROM messages WHERE conversation_id = 1) FROM conversations WHERE id = 1").arg(me));
+        mw::AppContext::instance()->refreshAll();
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        if (!smokeAnnounced(root).contains(QLatin1String("Smoke reply for screen readers")))
+            smokeFail(qPrintable(QStringLiteral("Messages: a message that came in wasn't announced (\"%1\")").arg(smokeAnnounced(root))));
+        mw::AppContext::instance()->input()->setKeyboard(false);
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed")));
+    });
+    // Community posts' text was missing from the accessibility tree; after
+    // Post, focus stayed on the now disabled button and nothing was said.
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        const auto cards = smokePageItems(root, "postCard");
+        if (cards.isEmpty()) { smokeFail("Community: no posts"); return; }
+        auto* body = cards.constFirst()->findChild<QQuickItem*>(QStringLiteral("postBody"));
+        QAccessibleInterface* a11y = body ? QAccessible::queryAccessibleInterface(body) : nullptr;
+        const QString text = cards.constFirst()->property("body").toString().section(QLatin1Char(' '), -1);
+        if (!a11y || !a11y->text(QAccessible::Name).contains(text))
+            smokeFail("Community: a post's text isn't readable by a screen reader");
+        QObject* composer = smokeFind(root, "postComposer");
+        auto* post = qobject_cast<QQuickItem*>(smokeFind(root, "postButton"));
+        if (!composer || !post) { smokeFail("Community: no post box or Post button"); return; }
+        composer->setProperty("text", QStringLiteral("Smoke post for screen readers"));
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        post->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, post);
+    });
+    steps->push_back([root] {
+        QObject* composer = smokeFind(root, "postComposer");
+        auto* area = composer ? composer->property("area").value<QQuickItem*>() : nullptr;
+        if (!area || !area->hasActiveFocus())
+            smokeFail("Community: after posting from the keyboard, focus isn't back in the post box");
+        if (!smokeExposedDisabled(root, "postButton"))
+            smokeFail("Community: the greyed-out Post button is exposed as enabled, or keeps focus");
+        if (!smokeToasts(root).contains(QStringLiteral("Posted to Community")))
+            smokeFail("Community: posting doesn't say it worked");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+    });
+    // A confirmation's body was not exposed, and the dialog popup had no name.
+    steps->push_back([root] {
+        QMetaObject::invokeMethod(root, "showNotice", Q_ARG(QVariant, QStringLiteral("Smoke dialog title")),
+                                  Q_ARG(QVariant, QStringLiteral("What confirming does.")));
+    });
+    steps->push_back([root] {
+        QObject* dialog = smokeFind(root, "noticeDialog");
+        auto* content = dialog ? dialog->property("contentItem").value<QQuickItem*>() : nullptr;
+        QAccessibleInterface* frame = content ? QAccessible::queryAccessibleInterface(content) : nullptr;
+        QAccessibleInterface* popup = content && content->parentItem()
+                                      ? QAccessible::queryAccessibleInterface(content->parentItem()) : nullptr;
+        if (!popup || popup->role() != QAccessible::Dialog || popup->text(QAccessible::Name) != QLatin1String("Smoke dialog title"))
+            smokeFail("Dialogs: the popup a screen reader hears open isn't a dialog named by its title");
+        if (!popup || popup->text(QAccessible::Description) != QLatin1String("What confirming does."))
+            smokeFail("Dialogs: the body isn't the dialog's accessible description");
+        // One dialog, read once: the frame inside isn't a second one.
+        if (frame && (frame->role() == QAccessible::Dialog || !frame->text(QAccessible::Name).isEmpty()))
+            smokeFail("Dialogs: the frame inside the popup is a second dialog, so its title and body are read twice");
+        if (dialog) QMetaObject::invokeMethod(dialog, "close");
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    // The account menu stayed open after Tab left it, over every page after.
+    steps->push_back([root] {
+        auto* avatar = qobject_cast<QQuickItem*>(smokeFind(root, "avatarButton"));
+        if (!avatar) { smokeFail("Account menu: no avatar button"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        avatar->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, avatar);
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        QObject* menu = smokeFind(root, "accountMenu");
+        if (!menu || !menu->property("opened").toBool()) { smokeFail("Account menu: Return on the avatar didn't open it"); return; }
+        // Tab past the last item: focus goes on to the sidebar.
+        const auto home = smokeItems(root, "sidebarRow_home");
+        if (!home.isEmpty()) qobject_cast<QQuickItem*>(home.constFirst())->forceActiveFocus(Qt::TabFocusReason);
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        QObject* menu = smokeFind(root, "accountMenu");
+        if (!menu || menu->property("visible").toBool()) smokeFail("Account menu: it stays open after focus left it");
+        auto* avatar = qobject_cast<QQuickItem*>(smokeFind(root, "avatarButton"));
+        if (!avatar) return;
+        avatar->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, avatar);
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    // After Sign out from the keyboard, focus stayed on the hidden account
+    // menu button and Return opened the menu over the Sign in screen.
+    steps->push_back([root] {
+        auto* item = qobject_cast<QQuickItem*>(smokeFind(root, "signOutMenuItem"));
+        if (!item) { smokeFail("Account menu: no Sign out item"); return; }
+        item->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, item);
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        if (mw::AppContext::instance()->session()->loggedIn()) { smokeFail("Account menu: Sign out didn't sign out"); return; }
+        QQuickItem* focused = qobject_cast<QQuickWindow*>(root)->activeFocusItem();
+        QObject* password = smokeFind(root, "loginPassword");
+        if (!focused || !password || focused != password->property("field").value<QQuickItem*>())
+            smokeFail("Sign out: focus isn't in the Sign in form's empty password field");
+        auto* avatar = qobject_cast<QQuickItem*>(smokeFind(root, "avatarButton"));
+        if (avatar && avatar->hasActiveFocus()) smokeFail("Sign out: focus stayed on the hidden account menu button");
+        // Return now: with no password, Sign in says so (it did nothing).
+        if (focused) smokeKey(root, Qt::Key_Return, focused);
+    });
+    steps->push_back([root] {
+        QObject* menu = smokeFind(root, "accountMenu");
+        if (menu && menu->property("visible").toBool()) smokeFail("Sign out: Return opened the account menu over Sign in");
+        QAccessibleInterface* error = smokeA11y(root, "loginError");
+        if (!error || error->role() != QAccessible::AlertMessage || error->text(QAccessible::Name).isEmpty())
+            smokeFail("Sign in: Return without a password gives no message a screen reader reads");
+        if (!smokeExposedDisabled(root, "signInButton")) smokeFail("Sign in: the greyed-out Sign in button is exposed as enabled");
+        QObject* email = smokeFind(root, "loginEmail");
+        auto* field = email ? email->property("field").value<QQuickItem*>() : nullptr;
+        QAccessibleInterface* a11y = field ? QAccessible::queryAccessibleInterface(field) : nullptr;
+        if (!a11y || a11y->text(QAccessible::Name) != QLatin1String("Email"))
+            smokeFail("Sign in: the Email field isn't named by its label");
+        QObject* password = smokeFind(root, "loginPassword");
+        auto* passwordField = password ? password->property("field").value<QQuickItem*>() : nullptr;
+        QAccessibleInterface* p11y = passwordField ? QAccessible::queryAccessibleInterface(passwordField) : nullptr;
+        if (!p11y || !p11y->text(QAccessible::Description).startsWith(QLatin1String("Password")))
+            smokeFail("Sign in: the Password field doesn't say it is the password");
+        smokeCheckAccessibility(root, QStringLiteral("Sign in"));
+        auto* link = qobject_cast<QQuickItem*>(smokeFind(root, "createAccountLink"));
+        if (!link) { smokeFail("Sign in: no Create one link"); return; }
+        link->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, link);
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    // Create one left focus on the form's Loader, so nothing was announced.
+    steps->push_back([root] {
+        QQuickItem* focused = qobject_cast<QQuickWindow*>(root)->activeFocusItem();
+        QObject* name = smokeFind(root, "registerName");
+        if (!focused || !name || focused != name->property("field").value<QQuickItem*>())
+            smokeFail("Create account: opening it from Sign in didn't put focus in its first field");
+        QObject* birth = smokeFind(root, "registerBirth");
+        auto* field = birth ? birth->property("field").value<QQuickItem*>() : nullptr;
+        QAccessibleInterface* a11y = field ? QAccessible::queryAccessibleInterface(field) : nullptr;
+        if (!a11y || a11y->text(QAccessible::Name) != QLatin1String("Year of birth")
+            || !a11y->text(QAccessible::Description).startsWith(QLatin1String("Four digits")))
+            smokeFail("Create account: Year of birth isn't named by its label, or reads a bare year as its hint");
+        auto* nameField = name ? name->property("field").value<QQuickItem*>() : nullptr;
+        QAccessibleInterface* n11y = nameField ? QAccessible::queryAccessibleInterface(nameField) : nullptr;
+        if (!n11y || n11y->text(QAccessible::Description).contains(QLatin1String("Eva")))
+            smokeFail("Create account: Full name reads the example name as if it were typed");
+        smokeCheckAccessibility(root, QStringLiteral("Create account"));
+        // While Create account works, the button keeps focus (it went to
+        // nothing a screen reader can read while the request ran).
+        auto* submit = qobject_cast<QQuickItem*>(smokeFind(root, "registerSubmit"));
+        if (submit) {
+            submit->forceActiveFocus(Qt::TabFocusReason);
+            submit->setProperty("loading", true);
+            QAccessibleInterface* s11y = QAccessible::queryAccessibleInterface(submit);
+            if (!submit->hasActiveFocus() || !s11y || s11y->state().disabled)
+                smokeFail("Create account: while it works, the button loses focus or reads as unavailable");
+            submit->setProperty("loading", false);
+        }
+        auto* link = qobject_cast<QQuickItem*>(smokeFind(root, "signInLink"));
+        if (!link) { smokeFail("Create account: no Sign in link"); return; }
+        link->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Return, link);
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, auth] {
+        QQuickItem* focused = qobject_cast<QQuickWindow*>(root)->activeFocusItem();
+        QObject* password = smokeFind(root, "loginPassword");
+        if (!focused || !password || focused != password->property("field").value<QQuickItem*>())
+            smokeFail("Sign in: coming back from Create account didn't put focus in the form");
+        auth->loginAsDemo(QStringLiteral("worker1"));
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    // Signing in from the keyboard left focus on nothing.
+    steps->push_back([root] {
+        if (!smokeFocusedInPage(root)) smokeFail("Sign in: from the keyboard, focus didn't move to the first control on Home");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+    });
 
     // Regression: dialogs only dimmed the page, so the sidebar and top bar
     // stayed clickable and Tab/Escape went to the page behind them. A dialog
@@ -1553,6 +1897,8 @@ void runSmokeTest(QObject* root)
             smokeFail("Settings: Space on Unblock didn't unblock");
         if (!smokeFocusedInPage(root))
             smokeFail("Settings: unblocking from the keyboard dropped focus off the page");
+        if (!smokeToasts(root).join(QLatin1Char('|')).contains(QLatin1String("Unblocked")))
+            smokeFail("Settings: Unblock doesn't say it worked");
         mw::AppContext::instance()->input()->setKeyboard(false);
     });
 
@@ -1752,8 +2098,32 @@ void runSmokeTest(QObject* root)
             smokeCheckFocusRings(root, page);
             smokeCheckLayouts(root, page);
             smokeCheckIconTips(root, page);
+            smokeCheckAccessibility(root, page);
         });
     }
+
+    // Regression: Publish on an empty form marked the fields in red, but a
+    // screen reader heard only an empty field: the error is now the focused
+    // field's accessible description.
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("post"))); });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "postJobPage");
+        if (!page) { smokeFail("Post a job: no page"); return; }
+        QMetaObject::invokeMethod(page, "_doSubmit", Q_ARG(QVariant, QStringLiteral("open")));
+        QObject* title = smokeFind(root, "titleField");
+        auto* field = title ? title->property("field").value<QQuickItem*>() : nullptr;
+        QAccessibleInterface* a11y = field ? QAccessible::queryAccessibleInterface(field) : nullptr;
+        const QString error = title ? title->property("errorText").toString() : QString();
+        if (error.isEmpty() || !field->hasActiveFocus()) smokeFail("Post a job: an empty form didn't mark and focus Title");
+        else if (!a11y || a11y->text(QAccessible::Name) != title->property("labelText").toString()
+                 || a11y->text(QAccessible::Description) != error)
+            smokeFail(qPrintable(QStringLiteral("Post a job: the focused Title field reads \"%1\" / \"%2\", not its label and error")
+                                     .arg(a11y ? a11y->text(QAccessible::Name) : QString(),
+                                          a11y ? a11y->text(QAccessible::Description) : QString())));
+        for (const char* name : { "titleField", "descField", "scheduleField" })
+            if (QObject* f = smokeFind(root, name)) f->setProperty("errorText", QString());
+    });
 
     // Regression: Edit job showed seeded demo text with its raw "(Demo) "
     // prefix (saved back as the employer's own words), and no sidebar item
@@ -2031,6 +2401,26 @@ void runSmokeTest(QObject* root)
         if (!q.exec() || !q.next()) { smokeFail("My jobs: application vanished"); return; }
         QMetaObject::invokeMethod(dialog, "openFor", Q_ARG(QVariant, q.value(0)), Q_ARG(QVariant, q.value(1)),
                                   Q_ARG(QVariant, QStringLiteral("Worker")));
+        // Regression: the star rating was a slider with no value to screen
+        // readers, and Up, Down, Home and End did nothing.
+        auto* stars = dialog->findChild<QQuickItem*>(QStringLiteral("ratingStars"));
+        QAccessibleInterface* a11y = stars ? QAccessible::queryAccessibleInterface(stars) : nullptr;
+        QAccessibleValueInterface* value = a11y ? a11y->valueInterface() : nullptr;
+        if (!value || a11y->role() != QAccessible::Slider || value->currentValue().toInt() != 5
+            || value->minimumValue().toInt() != 1 || value->maximumValue().toInt() != 5) {
+            smokeFail("Review: the rating has no value from 1 to 5 for screen readers");
+        } else {
+            const std::pair<int, int> keys[] = { { Qt::Key_Left, 4 }, { Qt::Key_Down, 3 }, { Qt::Key_Up, 4 },
+                                                 { Qt::Key_Home, 1 }, { Qt::Key_End, 5 } };
+            for (const auto& [key, expected] : keys) {
+                smokeKey(root, key, stars);
+                if (value->currentValue().toInt() != expected) {
+                    smokeFail(qPrintable(QStringLiteral("Review: a rating key left the value at %1, not %2")
+                                             .arg(value->currentValue().toInt()).arg(expected)));
+                    break;
+                }
+            }
+        }
         QMetaObject::invokeMethod(dialog, "accepted");
     });
     steps->push_back([reviewApp] {
@@ -2064,6 +2454,10 @@ void runSmokeTest(QObject* root)
         if (!focused) smokeFail("My jobs: Start job from the keyboard dropped focus off the page");
         else if (focused->objectName() != QLatin1String("confirmCompletionButton"))
             smokeFail("My jobs: after Start job, focus isn't on Confirm completion");
+        // Regression: the step only changed the row, so a screen reader
+        // heard nothing; it is said in a toast (an alert).
+        if (!smokeToasts(root).join(QLatin1Char('|')).contains(QLatin1String("Job started with")))
+            smokeFail("My jobs: Start job doesn't say it worked");
         QQuickItem* close = nullptr;
         for (QObject* b : smokePageItems(root, "closeJobButton")) { close = qobject_cast<QQuickItem*>(b); break; }
         if (!close) { smokeFail("My jobs: no Close button"); return; }
@@ -2313,6 +2707,11 @@ void runSmokeTest(QObject* root)
     timer->setInterval(400);
     QObject::connect(timer, &QTimer::timeout, root, [steps, index, timer] {
         if (*index >= steps->size()) { timer->stop(); return; }
+        // As when a screen reader starts (Orca, NVDA): Qt Quick controls
+        // change their accessible properties then (a text field makes its
+        // placeholder its description), so every check sees what a screen
+        // reader gets, not only what the QML bindings say.
+        QAccessible::setActive(true);
         (*steps)[(*index)++]();
     });
     timer->start();

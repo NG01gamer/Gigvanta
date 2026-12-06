@@ -14,6 +14,7 @@ MwDialog {
     property int jobId: 0
     property string targetName: ""
     property int rating: 5
+    readonly property var _ratingWords: ["", "poor", "fair", "good", "very good", "excellent"]
     property bool _waiting: false
 
     title: targetName.length > 0 ? "Review " + targetName : "Leave a review"
@@ -73,12 +74,28 @@ MwDialog {
             id: starsBox
             implicitWidth: stars.implicitWidth
             implicitHeight: stars.implicitHeight
+            objectName: "ratingStars"
             activeFocusOnTab: true
+            // A slider from 1 to 5 to screen readers: Qt reads these three
+            // properties as its value, and a change of `value` is announced.
+            readonly property int value: root.rating
+            readonly property int minimumValue: 1
+            readonly property int maximumValue: 5
+            readonly property int stepSize: 1
+            function setRating(n) { root.rating = Math.max(minimumValue, Math.min(maximumValue, n)); }
             Accessible.role: Accessible.Slider
             Accessible.name: "Rating"
-            Accessible.description: root.rating + " of 5"
-            Keys.onLeftPressed: root.rating = Math.max(1, root.rating - 1)
-            Keys.onRightPressed: root.rating = Math.min(5, root.rating + 1)
+            Accessible.description: root.rating + " of 5, " + root._ratingWords[root.rating]
+            Accessible.onIncreaseAction: setRating(root.rating + 1)
+            Accessible.onDecreaseAction: setRating(root.rating - 1)
+            Keys.onLeftPressed: setRating(root.rating - 1)
+            Keys.onRightPressed: setRating(root.rating + 1)
+            Keys.onDownPressed: setRating(root.rating - 1)
+            Keys.onUpPressed: setRating(root.rating + 1)
+            Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Home) { setRating(minimumValue); event.accepted = true; }
+                else if (event.key === Qt.Key_End) { setRating(maximumValue); event.accepted = true; }
+            }
 
             FocusRing { target: starsBox; targetRadius: Theme.radiusSM }
 
@@ -126,7 +143,7 @@ MwDialog {
         Text {
             textFormat: Text.PlainText
             Layout.alignment: Qt.AlignVCenter
-            text: root.rating + " of 5, " + ["", "poor", "fair", "good", "very good", "excellent"][root.rating]
+            text: root.rating + " of 5, " + root._ratingWords[root.rating]
             color: Theme.textMuted
             font.pixelSize: Theme.fontSM
             font.family: Theme.fontFamily

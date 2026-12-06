@@ -14,17 +14,19 @@ Item {
     property string icon: ""       // name in Icons.qml
     property bool iconFilled: false
     property bool selected: false
-    property bool enabled: true
     property bool compact: false
+    // What a screen reader calls it; name the target where the label repeats.
+    property string accessibleName: text
 
     signal clicked()
 
     implicitHeight: compact ? Theme.controlHeightCompact : Theme.controlHeight
     implicitWidth: contentRow.implicitWidth + (compact ? Theme.spacingLG : Theme.spacingXL) * 2
 
-    activeFocusOnTab: enabled
+    activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: text
+    Accessible.name: accessibleName
+    Accessible.onPressAction: _activate()
     Accessible.checked: selected
     Keys.onReturnPressed: _activate()
     Keys.onEnterPressed: _activate()

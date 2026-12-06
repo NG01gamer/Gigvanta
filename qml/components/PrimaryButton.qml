@@ -15,9 +15,10 @@ Item {
     property string text: ""
     property string icon: ""       // name in Icons.qml
     property bool loading: false
-    property bool enabled: true
     property bool compact: false
     property bool destructive: false
+    // What a screen reader calls it; name the target where the label repeats.
+    property string accessibleName: text
 
     signal clicked()
 
@@ -31,9 +32,10 @@ Item {
     implicitWidth: Math.max(contentRow.implicitWidth + (compact ? Theme.spacingLG : Theme.spacingXL) * 2,
                             compact ? 64 : 88)
 
-    activeFocusOnTab: enabled
+    activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: text
+    Accessible.name: accessibleName
+    Accessible.onPressAction: _activate()
     Keys.onReturnPressed: _activate()
     Keys.onEnterPressed: _activate()
     Keys.onSpacePressed: _activate()

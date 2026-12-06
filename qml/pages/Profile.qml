@@ -254,6 +254,7 @@ Item {
                         lineHeight: Theme.lineHeightHeading
                         elide: Text.ElideRight
                         Accessible.role: Accessible.Heading
+                        Accessible.name: text
                     }
 
                     MetaLine {

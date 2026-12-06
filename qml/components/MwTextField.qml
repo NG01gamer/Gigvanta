@@ -18,6 +18,17 @@ Item {
     property alias readOnly: field.readOnly
     property alias field: field
     property alias validator: field.validator
+    // What a screen reader calls the field: its visible label, else (a
+    // field with no label, like the message box) its placeholder.
+    property string accessibleName: labelText.length > 0 ? labelText : placeholder
+    // Read after the name: the error while there is one, else a hint (by
+    // default the placeholder, when the label already names the field).
+    property string hint: labelText.length > 0 ? placeholder : ""
+    // What a screen reader reads after the name. Qt gives a password field
+    // no accessible name at all (so its text can't leak), so there the label
+    // leads the description instead.
+    readonly property string accessibleDescription: (password ? accessibleName + ". " : "")
+                                                    + (errorText.length > 0 ? errorText : hint)
 
     signal editingFinished()
     signal accepted()
@@ -89,6 +100,8 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     placeholderText: root.placeholder
+                    Accessible.name: root.accessibleName
+                    AccessibleDescription { target: field; text: root.accessibleDescription }
                     placeholderTextColor: Theme.textFaint
                     color: Theme.text
                     font.pixelSize: Theme.fontMD
