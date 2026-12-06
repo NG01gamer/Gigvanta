@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QTimeZone>
 #include <QStringList>
 
 namespace mw::fmt {
@@ -17,8 +18,11 @@ QString payment(const QString& type, double amount);
 
 // e.g. "2 h ago", "yesterday", "3 d ago", "5 Nov 2026". Under a day old it
 // counts minutes or hours; after that it counts calendar days in local time,
-// so "yesterday" is only ever the day before today.
+// so "yesterday" is only ever the day before today (a 25-hour day, when
+// the clocks go back, stays in hours to its end).
 QString relativeTime(qint64 unixSecs);
+// The same, as of `nowSecs`, by the calendar in `zone`.
+QString relativeTime(qint64 unixSecs, qint64 nowSecs, const QTimeZone& zone);
 
 // e.g. "25 Nov 2026, 09:14".
 QString absoluteTime(qint64 unixSecs);

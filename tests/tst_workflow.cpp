@@ -4,6 +4,7 @@
 // private profiles).
 
 #include <QDate>
+#include <QTimeZone>
 #include <QDir>
 #include <QSignalSpy>
 #include <QSettings>
@@ -1952,16 +1953,36 @@ private slots:
     // notification said "yesterday". It is the previous calendar day only.
     void yesterdayIsThePreviousCalendarDay()
     {
-        const QDate today = QDate::currentDate();
+        // From a fixed "now", so the answer doesn't depend on when the
+        // suite runs (just after midnight, "early yesterday" was under a day
+        // ago and came out "23 h ago").
+        const QTimeZone utc = QTimeZone::utc();
+        const QDate today(2026, 3, 18);
+        const qint64 now = QDateTime(today, QTime(0, 0, 10), utc).toSecsSinceEpoch();
+        auto at = [&](int daysBack, QTime time) {
+            return QDateTime(today.addDays(-daysBack), time, utc).toSecsSinceEpoch();
+        };
         // Late on the day before yesterday: under 48 hours ago, but two days.
-        const qint64 dayBefore = QDateTime(today.addDays(-2), QTime(23, 59, 59)).toSecsSinceEpoch();
-        QCOMPARE(fmt::relativeTime(dayBefore), QStringLiteral("2 d ago"));
+        QCOMPARE(fmt::relativeTime(at(2, QTime(23, 59, 59)), now, utc), QStringLiteral("2 d ago"));
         // Early yesterday, over a day ago.
-        const qint64 yesterday = QDateTime(today.addDays(-1), QTime(0, 0, 30)).toSecsSinceEpoch();
-        QCOMPARE(fmt::relativeTime(yesterday), QStringLiteral("yesterday"));
-        const qint64 week = QDateTime(today.addDays(-7), QTime(23, 59, 59)).toSecsSinceEpoch();
-        QCOMPARE(fmt::relativeTime(week), QStringLiteral("7 d ago"));
+        QCOMPARE(fmt::relativeTime(at(1, QTime(0, 0, 5)), now, utc), QStringLiteral("yesterday"));
+        // Late yesterday, minutes ago.
+        QCOMPARE(fmt::relativeTime(at(1, QTime(23, 58, 0)), now, utc), QStringLiteral("2 min ago"));
+        QCOMPARE(fmt::relativeTime(at(7, QTime(23, 59, 59)), now, utc), QStringLiteral("7 d ago"));
         QCOMPARE(fmt::relativeTime(QDateTime::currentSecsSinceEpoch() - 2 * 3600), QStringLiteral("2 h ago"));
+
+        // The day the clocks go back has 25 hours: just after midnight to
+        // just before the next one is over 24 hours, but the same day.
+        const QTimeZone prague("Europe/Prague");
+        if (prague.isValid()) {
+            const QDate autumn(2025, 10, 26);
+            const qint64 early = QDateTime(autumn, QTime(0, 10), prague).toSecsSinceEpoch();
+            const qint64 late = QDateTime(autumn, QTime(23, 30), prague).toSecsSinceEpoch();
+            QVERIFY(late - early > 24 * 3600);
+            QCOMPARE(fmt::relativeTime(early, late, prague), QStringLiteral("24 h ago"));
+            const qint64 nextDay = QDateTime(autumn.addDays(1), QTime(0, 5), prague).toSecsSinceEpoch();
+            QCOMPARE(fmt::relativeTime(early, nextDay, prague), QStringLiteral("yesterday"));
+        }
     }
 
     // A comment notification for a post older than the newest 200 (the
