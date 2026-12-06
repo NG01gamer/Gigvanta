@@ -26,7 +26,20 @@ NotificationsListModel::NotificationsListModel(Session* session,
         connect(m_svc, &NotificationsService::changed,
                 this, &NotificationsListModel::refresh);
     }
+    // Times ("4 min ago") are worked out when a row is read; without this an
+    // open Notifications page kept them while they went out of date.
+    m_ages = new QTimer(this);
+    m_ages->setObjectName(QStringLiteral("ageTimer"));
+    m_ages->setInterval(60 * 1000);
+    connect(m_ages, &QTimer::timeout, this, &NotificationsListModel::refreshAges);
+    m_ages->start();
     refresh();
+}
+
+void NotificationsListModel::refreshAges()
+{
+    if (!m_rows.isEmpty())
+        emit dataChanged(index(0), index(m_rows.size() - 1), { CreatedAtDisplayRole });
 }
 
 int NotificationsListModel::rowCount(const QModelIndex& parent) const

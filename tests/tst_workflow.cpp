@@ -1750,6 +1750,31 @@ private slots:
         app->notifications()->markAllRead();
     }
 
+    // Times ("4 min ago") were worked out when the list was built, so an
+    // open Notifications page kept them while they went out of date.
+    void notificationTimesMoveOn()
+    {
+        loginAs("worker1");
+        app->notifications()->push(app->session()->currentUserId(), QStringLiteral("welcome"), QStringLiteral("Aging"), QString());
+        NotificationsListModel* m = app->notificationsModel();
+        QVERIFY(m->rowCount() > 0);
+        auto* ages = m->findChild<QTimer*>(QStringLiteral("ageTimer"));
+        QVERIFY(ages);
+        QVERIFY(ages->isActive());
+        QVERIFY(ages->interval() <= 60 * 1000);
+        QSignalSpy reset(m, &QAbstractItemModel::modelReset);
+        QSignalSpy changed(m, &QAbstractItemModel::dataChanged);
+        ages->start(10);   // a minute, sooner
+        QTRY_VERIFY(changed.count() >= 1);
+        ages->start(60 * 1000);
+        QCOMPARE(changed.first().at(0).toModelIndex().row(), 0);
+        QCOMPARE(changed.first().at(1).toModelIndex().row(), m->rowCount() - 1);
+        QCOMPARE(changed.first().at(2).value<QList<int>>(), QList<int>{ NotificationsListModel::CreatedAtDisplayRole });
+        QCOMPARE(reset.count(), 0);
+        Database::exec(QStringLiteral("DELETE FROM notifications WHERE title='Aging'"));
+        m->refresh();
+    }
+
     // Created times are whole seconds, and rows from the same second (an
     // employer's pay change, then closing a job, then a message) came out
     // oldest first. The list is strictly newest first.
