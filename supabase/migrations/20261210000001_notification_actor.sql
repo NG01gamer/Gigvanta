@@ -20,6 +20,10 @@
 alter table public.notifications
   add column if not exists actor_id uuid references public.profiles (id) on delete set null;
 
+-- Like every other foreign key: deleting an account looks its notifications
+-- up by this column instead of scanning them all.
+create index if not exists notifications_actor_idx on public.notifications (actor_id);
+
 -- The same function with the person it is from at the end (the old
 -- five-argument one would make calls without it ambiguous).
 drop function if exists private.notify(uuid, text, text, text, uuid);
