@@ -164,7 +164,7 @@ QString NotificationsService::visibleSql()
         "                      WHERE r2.job_id = n.link_id AND r2.target_id = :me)) "
         "      OR EXISTS (SELECT 1 FROM jobs j "
         "          WHERE j.id = n.link_id AND j.employer_id = %5 "
-        "            AND (n.kind IN ('application_status', 'job', 'job_closed', 'job_removed') "
+        "            AND (n.kind IN ('application_status', 'job', 'job_closed', 'job_removed', 'job_hidden') "
         "                 OR (n.kind = 'review' AND n.actor_id IS NULL "
         "                     AND NOT EXISTS (SELECT 1 FROM reviews r3 "
         "                       WHERE r3.job_id = n.link_id AND r3.target_id = :me))))))")

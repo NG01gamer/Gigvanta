@@ -147,14 +147,9 @@ bool ApplicationsService::apply(int jobId, const QString& coverMessage)
         emit applicationFailed(QStringLiteral("This job is only open to people aged %1 or over.").arg(minAge));
         return false;
     }
-    {
-        auto rq = Database::prepared(QStringLiteral(
-            "SELECT COUNT(DISTINCT reporter_id) FROM reports WHERE target_kind='job' AND target_id=:id"));
-        rq.bindValue(QStringLiteral(":id"), jobId);
-        if (rq.exec() && rq.next() && rq.value(0).toInt() >= SafetyService::kAutoHideReports) {
-            emit applicationFailed(QStringLiteral("This job is under review and isn't accepting applications."));
-            return false;
-        }
+    if (SafetyService::jobHiddenByReports(jobId)) {
+        emit applicationFailed(QStringLiteral("This job was hidden after reports and isn't taking applications."));
+        return false;
     }
     if (SafetyService::blockedEitherWay(workerId, employerId)) {
         emit applicationFailed(QStringLiteral("You can't apply to jobs from this employer."));
@@ -280,6 +275,18 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to, dou
         emit applicationFailed(QStringLiteral("This job is only open to people aged %1 or over, and %2 is younger.")
                                    .arg(row.minAge).arg(SafetyService::displayNameFor(row.workerId)));
         return false;
+    }
+    // Nobody is hired for a job hidden after reports, or across a block
+    // (the server refuses both too: private.applications_safety_guard).
+    if (to == QLatin1String("accepted") || to == QLatin1String("in_progress")) {
+        if (SafetyService::blockedEitherWay(row.workerId, row.employerId)) {
+            emit applicationFailed(SafetyService::refusalText(QStringLiteral("blocked")));
+            return false;
+        }
+        if (SafetyService::jobHiddenByReports(row.jobId)) {
+            emit applicationFailed(SafetyService::refusalText(QStringLiteral("job_hidden")));
+            return false;
+        }
     }
     // An hourly job is paid for the hours worked, which the employer enters
     // when confirming completion (two decimals, as the server stores them).

@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-// Report a job, user or message. Call openFor("job", id, "this job").
+// Report a job, user, message, post or comment. Call openFor("job", id, "this job").
 MwDialog {
     id: dialog
     objectName: "reportDialog"
@@ -37,11 +37,32 @@ MwDialog {
     }
 
     title: alreadyReported ? "You've already reported " + subject : "Report " + subject
+    // Exactly what a report does (SafetyService, and online the server's
+    // 20261211000000_youth_safety.sql). Offline (the demo) there are no
+    // moderators: reports only act on this computer.
+    readonly property bool _online: App.online.active
+    readonly property string _effect: {
+        switch (targetKind) {
+        case "job":
+            return "When three different people report a job, it is hidden from everyone at once and can't take "
+                   + "applications or hires" + (_online ? " until a Gigvanta moderator has reviewed it." : ".");
+        case "post":
+        case "comment":
+            return "When three different people report it, it is hidden from everyone"
+                   + (_online ? " until a Gigvanta moderator has reviewed it." : ".");
+        case "message":
+            return "The message is hidden from you straight away. When three different people report someone or their "
+                   + "messages, that account can't message anyone under 18"
+                   + (_online ? " until a Gigvanta moderator has reviewed the reports." : ".");
+        default:
+            return "When three different people report someone or their messages, that account can't message "
+                   + "anyone under 18" + (_online ? " until a Gigvanta moderator has reviewed the reports." : ".")
+                   + " To stop them contacting you now, block them.";
+        }
+    }
     body: alreadyReported
           ? "Thanks, your report is stored with your account. Each person can report something once."
-          : targetKind === "job"
-          ? "Reports are stored with your account. A job reported by three different people is hidden until it has been reviewed."
-          : "Reports are stored with your account."
+          : (_online ? "Your report goes to Gigvanta's moderators. " : "Your report is saved on this computer. ") + _effect
     confirmText: alreadyReported ? "OK" : "Send report"
     cancelText: alreadyReported ? "" : "Cancel"
     danger: !alreadyReported

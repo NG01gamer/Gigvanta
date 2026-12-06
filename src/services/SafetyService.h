@@ -23,9 +23,13 @@ class SafetyService : public QObject
     Q_PROPERTY(QVariantList blockedUsers READ blockedUsers NOTIFY changed)
 
 public:
-    // A job reported by this many different people is hidden from everyone
-    // until it is reviewed.
+    // A job, post or comment reported by this many different people is
+    // hidden from everyone (online, until a moderator has reviewed it).
     static constexpr int kAutoHideReports = 3;
+    // An account reported (itself or messages it sent) by this many
+    // different people can't message anyone under 18 (online, until a
+    // moderator lifts it): private.contact_refusal on the server.
+    static constexpr int kRestrictReports = 3;
 
     explicit SafetyService(Session* session, QObject* parent = nullptr);
 
@@ -53,6 +57,31 @@ public:
     // Highest job min_age this user may see/apply to: their age for workers
     // with a known birth year, otherwise no limit.
     static int maxJobAgeFor(int userId, const QString& role);
+    // Under 18 by the birth year this copy knows (others' birth years are
+    // known offline only; online the server decides).
+    static bool isMinor(int userId);
+    // Why `sender` may not write to `other`, as the server's
+    // private.contact_refusal decides it: "minor_contact" (an adult starting
+    // a conversation with someone under 18 who neither applied to one of
+    // their jobs nor wrote to them first), "restricted" (an account limited
+    // after reports writing to someone under 18), or empty.
+    static QString contactRefusal(int sender, int other, bool newConversation);
+    // Different people who reported this account or a message it sent.
+    static int accountReporters(int userId);
+    // Hidden after reports: this copy's own report count, or the server's flag.
+    static bool jobHiddenByReports(int jobId);
+    // True when this employer has another job (not `exceptJobId`) hidden
+    // after reports with the same title or description, letters and digits
+    // compared case-insensitively: the server refuses such a repost too
+    // (private.jobs_repost_guard).
+    static bool repostsHiddenJob(int employerId, int exceptJobId, const QString& title, const QString& description);
+    // What to tell someone a safety rule stopped, by the server's hint
+    // (minor_contact, restricted, rate_limit, job_hidden, repost, blocked);
+    // empty for any other hint.
+    static QString refusalText(const QString& hint);
+    // A phone number, an email address or a link in a message: the app warns
+    // about these in conversations between an adult and someone under 18.
+    Q_INVOKABLE static bool hasContactDetails(const QString& text);
     // SQL fragment ("AND …") that hides jobs the viewer mustn't see: from a
     // blocked employer, reported by the viewer, auto-hidden after
     // kAutoHideReports reports, above the viewer's age, or in a category the

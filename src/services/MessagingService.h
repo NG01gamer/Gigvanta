@@ -28,7 +28,9 @@ public:
 
     // Creates (or finds) the canonical conversation between the current user
     // and `otherUserId`, optionally tied to a specific job. Returns the row id
-    // or 0 on failure. Emits messagesChanged() when a new conversation is
+    // or 0 on failure. An adult can't start one with someone under 18 unless
+    // that person applied to one of their jobs or wrote to them first
+    // (SafetyService::contactRefusal); existing conversations keep working. Emits messagesChanged() when a new conversation is
     // created.
     Q_INVOKABLE int  openConversation(int otherUserId, int jobId = 0);
 
@@ -37,6 +39,12 @@ public:
     // notification to the OTHER user.
     // True when the message was saved; otherwise messagingFailed(reason).
     Q_INVOKABLE bool sendMessage(int conversationId, const QString& body);
+
+    // Whether this conversation is between someone under 18 and an adult:
+    // "youAreMinor" (the signed-in person is the one under 18),
+    // "otherIsMinor", or empty. The thread shows a safety note then, and
+    // warns about phone numbers, emails and links.
+    Q_INVOKABLE QString safetyNote(int conversationId) const;
 
     // Marks every message the OTHER user sent in this conversation as read.
     Q_INVOKABLE void markRead(int conversationId);

@@ -100,9 +100,27 @@ private:
     int postJob(const QString& title, int minAge = 15, const QString& category = QStringLiteral("Tutoring"))
     {
         return app->jobs()->createJob({
-            { "title", title }, { "description", "Test job" }, { "category", category },
+            // Each its own description: an employer can't repeat that of a
+            // job hidden after reports.
+            { "title", title }, { "description", "Test job: " + title }, { "category", category },
             { "location", "Praha 2" }, { "paymentType", "hourly" }, { "payment", 300 },
             { "duration", "2 h" }, { "remote", false }, { "skills", "testing" }, { "minAge", minAge } });
+    }
+
+    // Registers a local account (logged in afterwards) and returns its id.
+    int newAccount(const QString& name, const QString& email, const QString& role, int birthYear)
+    {
+        app->auth()->logout();
+        app->auth()->registerUser(name, email, QStringLiteral("longenough"), role, birthYear);
+        return app->session()->currentUserId() > 0 && app->session()->currentUserId() == userId(email)
+                   ? userId(email) : 0;
+    }
+
+    void loginEmail(const QString& email)
+    {
+        app->auth()->logout();
+        app->auth()->login(email, QStringLiteral("longenough"));
+        QCOMPARE(app->session()->currentUserId(), userId(email));
     }
 
 private slots:
@@ -1167,6 +1185,7 @@ private slots:
                  "DROP INDEX idx_posts_insert", "ALTER TABLE posts DROP COLUMN insert_id",
                  "DROP INDEX idx_post_comments_insert", "ALTER TABLE post_comments DROP COLUMN insert_id",
                  "ALTER TABLE notifications DROP COLUMN actor_id",
+                 "ALTER TABLE conversations DROP COLUMN minor_adult",
                  "UPDATE jobs SET category = 'Social media' WHERE category = 'Social media management'",
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('jobs', '2026-12-01T00:00:00+00:00'), ('profiles', '2026-12-01T00:00:00+00:00'), "
@@ -3456,6 +3475,195 @@ private slots:
         loginAs("worker1");
         QVERIFY(app->session()->demoAccount());
         app->auth()->logout();
+    }
+
+    // An adult opened a private chat with any 15-year-old and sent contact
+    // details. They can start one only when the young person applied to one
+    // of their jobs or wrote to them first; chats that exist keep working.
+    void adultsStartChatsWithMinorsOnlyForAReason()
+    {
+        const int year = QDate::currentDate().year();
+        const int kid = newAccount("Kája Malá", "kaja@test.cz", "worker", year - 16);   // 15
+        QVERIFY(kid > 0);
+        const int karel = newAccount("Karel Dospělý", "karel@test.cz", "employer", 0);
+        QVERIFY(karel > 0);
+
+        QSignalSpy failed(app->messaging(), &MessagingService::messagingFailed);
+        QCOMPARE(app->messaging()->openConversation(kid, 0), 0);
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(failed.first().at(0).toString().contains("under 18"));
+        loginAs("worker1");   // an adult worker: the same
+        QCOMPARE(app->messaging()->openConversation(kid, 0), 0);
+        loginAs("worker2");   // 16: young people among themselves are free to talk
+        QVERIFY(app->messaging()->openConversation(kid, 0) > 0);
+
+        // An application is a reason.
+        loginEmail("karel@test.cz");
+        const int job = postJob("Leaflets in Vinohrady");
+        QVERIFY(job > 0);
+        loginEmail("kaja@test.cz");
+        QSignalSpy applied(app->applications(), &ApplicationsService::applicationCreated);
+        app->applications()->apply(job, "I'd like to help");
+        QCOMPARE(applied.count(), 1);
+        loginEmail("karel@test.cz");
+        const int jobConv = app->messaging()->openConversation(kid, job);
+        QVERIFY(jobConv > 0);
+        QVERIFY(app->messaging()->sendMessage(jobConv, "Thanks for applying!"));
+
+        // So is writing first.
+        const int employer2 = userId("employer2@demo.cz");
+        loginEmail("kaja@test.cz");
+        const int general = app->messaging()->openConversation(employer2, 0);
+        QVERIFY(general > 0);
+        QVERIFY(app->messaging()->sendMessage(general, "Hello, is the café job still free?"));
+        loginAs("employer2");
+        QCOMPARE(app->messaging()->openConversation(kid, 0), general);
+        QVERIFY(app->messaging()->sendMessage(general, "Yes, it is."));
+        QVERIFY(app->messaging()->openConversation(kid, jobIdByTitle("Dog walking in Letná park")) > 0);
+    }
+
+    // Minors got no safety note in chats with adults, and nothing pointed
+    // out a phone number, email or link in them.
+    void chatsBetweenMinorsAndAdultsCarryASafetyNote()
+    {
+        const int kid = userId("kaja@test.cz");
+        const int karel = userId("karel@test.cz");
+        QVERIFY(kid > 0 && karel > 0);
+        const int conv = scalar(QStringLiteral("SELECT id FROM conversations WHERE job_id IS NOT NULL AND "
+                                               "((user_a=%1 AND user_b=%2) OR (user_a=%2 AND user_b=%1))").arg(kid).arg(karel));
+        QVERIFY(conv > 0);
+        loginEmail("kaja@test.cz");
+        QCOMPARE(app->messaging()->safetyNote(conv), QStringLiteral("youAreMinor"));
+        const int peers = scalar(QStringLiteral("SELECT id FROM conversations WHERE (user_a=%1 AND user_b=%2) "
+                                                "OR (user_a=%2 AND user_b=%1)").arg(kid).arg(userId("worker2@demo.cz")));
+        QVERIFY(peers > 0);
+        QCOMPARE(app->messaging()->safetyNote(peers), QString());
+        loginEmail("karel@test.cz");
+        QCOMPARE(app->messaging()->safetyNote(conv), QStringLiteral("otherIsMinor"));
+        loginAs("employer1");   // not theirs
+        QCOMPARE(app->messaging()->safetyNote(conv), QString());
+
+        for (const char* yes : { "napis mi na WhatsApp +420 777 123 456", "Call 777123456", "karel@example.com",
+                                 "see www.example.cz", "https://scam.example/x", "t.me/karel" })
+            QVERIFY2(SafetyService::hasContactDetails(QString::fromUtf8(yes)), yes);
+        for (const char* no : { "It pays 150 Kč an hour, 2 h on 12. 12. 2026", "Meet at the café at 10:30",
+                                "I'm 15 and live in Praha 10" })
+            QVERIFY2(!SafetyService::hasContactDetails(QString::fromUtf8(no)), no);
+    }
+
+    // Reports about users and messages did nothing. Three different people
+    // reporting an account (or messages it sent) stop it messaging anyone
+    // under 18; a reported message is hidden from its reporter at once.
+    void reportsAboutAnAccountStopItMessagingMinors()
+    {
+        const int year = QDate::currentDate().year();
+        const int boss = newAccount("Bořek Šéf", "borek@test.cz", "employer", 0);
+        QVERIFY(boss > 0);
+        const int job = postJob("Flyers at Anděl");
+        QList<int> kids, convs;
+        for (int i = 0; i < 3; ++i) {
+            const QString email = QStringLiteral("kid%1@test.cz").arg(i);
+            kids << newAccount(QStringLiteral("Kid Number%1").arg(i), email, "worker", year - 17);
+            app->applications()->apply(job, "Me please");
+            loginEmail("borek@test.cz");
+            convs << app->messaging()->openConversation(kids.last(), job);
+            QVERIFY(convs.last() > 0);
+            QVERIFY(app->messaging()->sendMessage(convs.last(), "Write me on WhatsApp +420 777 000 111"));
+        }
+        const int adultConv = app->messaging()->openConversation(userId("worker1@demo.cz"), 0);
+        QVERIFY(adultConv > 0);
+
+        // The first message is reported: hidden from its reporter, not from its sender.
+        loginEmail("kid0@test.cz");
+        const int msg = scalar(QStringLiteral("SELECT id FROM messages WHERE conversation_id=%1").arg(convs[0]));
+        MessagesListModel thread(app->session(), app->messaging());
+        thread.setConversationId(convs[0]);
+        QCOMPARE(thread.get(0).value("reported").toBool(), false);
+        QVERIFY(app->safety()->report("message", msg, "Unsafe or unsuitable for young people", ""));
+        QCOMPARE(thread.get(0).value("reported").toBool(), true);
+        QVERIFY(!thread.get(0).value("body").toString().contains("WhatsApp"));
+        loginEmail("kid1@test.cz");
+        QVERIFY(app->safety()->report("user", boss, "Unsafe or unsuitable for young people", ""));
+        loginEmail("borek@test.cz");
+        thread.setConversationId(convs[0]);
+        QVERIFY(thread.get(0).value("body").toString().contains("WhatsApp"));
+        QVERIFY(app->messaging()->sendMessage(convs[2], "Still there?"));   // two reporters: not yet
+
+        loginEmail("kid2@test.cz");
+        QVERIFY(app->safety()->report("user", boss, "Scam, or asks me to pay money", ""));
+        loginEmail("borek@test.cz");
+        QSignalSpy failed(app->messaging(), &MessagingService::messagingFailed);
+        for (int conv : convs) QVERIFY(!app->messaging()->sendMessage(conv, "Hello?"));
+        QCOMPARE(failed.count(), 3);
+        QVERIFY(failed.first().at(0).toString().contains("reported"));
+        QVERIFY(app->messaging()->sendMessage(adultConv, "Adults are fine"));
+        // Nor a new chat with someone under 18 who applied.
+        const int kid3 = newAccount("Kid Number3", "kid3@test.cz", "worker", year - 17);
+        app->applications()->apply(job, "Me too");
+        loginEmail("borek@test.cz");
+        QCOMPARE(app->messaging()->openConversation(kid3, job), 0);
+        // The young people can still write.
+        loginEmail("kid1@test.cz");
+        QVERIFY(app->messaging()->sendMessage(convs[1], "No thanks."));
+    }
+
+    // A job hidden after reports could still hire a 15-year-old, and its
+    // employer could post it again at once.
+    void hiddenJobsTakeNoHiresOrReposts()
+    {
+        const int year = QDate::currentDate().year();
+        int jobId = 0;
+        const int appId = applyToNewJob("Bar help, pouring beer", &jobId);
+        QVERIFY(appId > 0);
+        for (int i = 0; i < 3; ++i) {
+            newAccount(QStringLiteral("Reporter Person%1").arg(i), QStringLiteral("rep%1@test.cz").arg(i), "worker", year - 30);
+            QVERIFY(app->safety()->report("job", jobId, "Unsafe or unsuitable for young people", ""));
+        }
+        QVERIFY(SafetyService::jobHiddenByReports(jobId));
+        QSignalSpy refused(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->apply(jobId, "hi");
+        QCOMPARE(refused.count(), 1);
+        QVERIFY(refused.first().at(0).toString().contains("hidden after reports"));
+
+        loginAs("employer1");
+        app->applications()->acceptApplication(appId);
+        QCOMPARE(refused.count(), 2);
+        QVERIFY(refused.last().at(0).toString().contains("hidden after reports"));
+        QCOMPARE(appStatus(appId), QStringLiteral("pending"));
+        app->applications()->rejectApplication(appId);   // declining is fine
+        QCOMPARE(appStatus(appId), QStringLiteral("rejected"));
+
+        QSignalSpy jobFailed(app->jobs(), &JobsService::jobFailed);
+        QCOMPARE(postJob("BAR help - pouring beer!"), -1);
+        QVERIFY(jobFailed.last().at(0).toString().contains("hidden after reports"));
+        const int other = postJob("Tutoring maths");
+        QVERIFY(other > 0);
+        app->jobs()->updateJob(other, { { "title", "Bar help, pouring beer" } });
+        QCOMPARE(jobFailed.count(), 2);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1 AND title='Tutoring maths'").arg(other)), 1);
+        loginAs("employer2");   // another employer may use the words
+        QVERIFY(postJob("Bar help, pouring beer") > 0);
+    }
+
+    // Blocking didn't stop hiring across it where an application was still
+    // open (an older copy, another device).
+    void nobodyIsHiredAcrossABlock()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Moving boxes in Karlín", &jobId);
+        QVERIFY(appId > 0);
+        QVERIFY(app->safety()->block(userId("employer1@demo.cz")));
+        QCOMPARE(appStatus(appId), QStringLiteral("withdrawn"));
+        QVERIFY(Database::exec(QStringLiteral("UPDATE applications SET status='pending' WHERE id=%1").arg(appId))
+                    .lastError().type() == QSqlError::NoError);
+        loginAs("employer1");
+        QSignalSpy refused(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->acceptApplication(appId);
+        QCOMPARE(refused.count(), 1);
+        QVERIFY(refused.last().at(0).toString().contains("blocked"));
+        QCOMPARE(appStatus(appId), QStringLiteral("pending"));
+        loginAs("worker1");
+        QVERIFY(app->safety()->unblock(userId("employer1@demo.cz")));
     }
 };
 

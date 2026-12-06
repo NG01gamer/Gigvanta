@@ -61,7 +61,15 @@ int MessagingService::openConversation(int otherUserId, int jobId)
         }
     }
 
-    // None found — insert a fresh one.
+    // None found. Starting one with someone under 18 is up to the safety
+    // rules (online, the server applies them too: private.contact_refusal).
+    const QString refusal = SafetyService::contactRefusal(me, otherUserId, true);
+    if (!refusal.isEmpty()) {
+        emit messagingFailed(SafetyService::refusalText(refusal));
+        return 0;
+    }
+
+    // Insert a fresh one.
     auto ins = Database::prepared(QStringLiteral(
         "INSERT INTO conversations (user_a, user_b, job_id, last_message_at) "
         "VALUES (:ua, :ub, :job, :now)"));
@@ -130,6 +138,11 @@ bool MessagingService::sendMessage(int conversationId, const QString& body)
     }
     if (SafetyService::blockedEitherWay(me, otherUserId)) {
         emit messagingFailed(QStringLiteral("You can't message this user."));
+        return false;
+    }
+    const QString refusal = SafetyService::contactRefusal(me, otherUserId, false);
+    if (!refusal.isEmpty()) {
+        emit messagingFailed(SafetyService::refusalText(refusal));
         return false;
     }
 
@@ -217,6 +230,29 @@ void MessagingService::markRead(int conversationId)
     if (auto* ctx = AppContext::instance()) {
         if (auto* notif = ctx->notifications()) notif->markConversationRead(conversationId);
     }
+}
+
+QString MessagingService::safetyNote(int conversationId) const
+{
+    const int me = m_session ? m_session->currentUserId() : 0;
+    if (me <= 0 || conversationId <= 0) return {};
+    auto q = Database::prepared(QStringLiteral(
+        "SELECT c.user_a, c.user_b, c.minor_adult, "
+        "       (SELECT u.remote_id IS NOT NULL FROM users u "
+        "         WHERE u.id = CASE WHEN c.user_a = :me THEN c.user_b ELSE c.user_a END) "
+        "FROM conversations c WHERE c.id = :id AND (c.user_a = :me OR c.user_b = :me)"));
+    q.bindValue(QStringLiteral(":id"), conversationId);
+    q.bindValue(QStringLiteral(":me"), me);
+    if (!q.exec() || !q.next()) return {};
+    const int other = q.value(0).toInt() == me ? q.value(1).toInt() : q.value(0).toInt();
+    const bool meMinor = SafetyService::isMinor(me);
+    // Offline both ages are known (no birth year: an adult, as on the
+    // server). Online the other person's isn't: the server's flag says one
+    // of the two is under 18 and the other isn't.
+    const bool online = q.value(3).toInt() != 0;
+    const bool mixed = online ? q.value(2).toInt() != 0 : meMinor != SafetyService::isMinor(other);
+    if (!mixed) return {};
+    return meMinor ? QStringLiteral("youAreMinor") : QStringLiteral("otherIsMinor");
 }
 
 QString MessagingService::unsentKey(int conversationId) const

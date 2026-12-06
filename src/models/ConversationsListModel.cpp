@@ -176,7 +176,11 @@ void ConversationsListModel::refresh()
         "       COALESCE(c.job_id, 0) AS jid, "
         "       COALESCE(j.title, '') AS job_title, "
         "       c.last_message_at, "
-        "       (SELECT m.body FROM messages m "
+        // A message the signed-in person reported is hidden from them here too.
+        "       (SELECT CASE WHEN EXISTS(SELECT 1 FROM reports r WHERE r.target_kind = 'message' "
+        "                                AND r.target_id = m.id AND r.reporter_id = :me) "
+        "                    THEN 'You reported this message, so it''s hidden.' ELSE m.body END "
+        "          FROM messages m "
         "          WHERE m.conversation_id = c.id "
         "          ORDER BY m.created_at DESC LIMIT 1) AS last_body, "
         "       (SELECT COUNT(*) FROM messages m2 "

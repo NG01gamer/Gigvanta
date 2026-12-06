@@ -173,6 +173,10 @@ private:
     QHash<QString, QHash<QString, QString>> m_seen;
     // Jobs too long for the server whose owner has been told so (local ids).
     QSet<int> m_toldTooLong;
+    // The server's per-account rate limit (HTTP 429) stopped a push this run;
+    // the person has been told, once until a run gets everything through.
+    bool m_rateLimitedThisRun = false;
+    bool m_toldRateLimit = false;
     quint64 m_run = 0;   // bumped to abandon the run under way (setLocalUserId)
     QDateTime m_lastSynced;
     QString m_lastError;

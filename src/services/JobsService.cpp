@@ -246,6 +246,10 @@ int JobsService::createJob(const QVariantMap& fields)
         emit jobFailed(tr("A new job can only be published or saved as a draft."));
         return -1;
     }
+    if (SafetyService::repostsHiddenJob(m_session->currentUserId(), 0, title, description)) {
+        emit jobFailed(SafetyService::refusalText(QStringLiteral("repost")));
+        return -1;
+    }
 
     QSqlQuery q = Database::prepared(QStringLiteral(
         "INSERT INTO jobs(employer_id, title, description, category, location, "
@@ -311,6 +315,19 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
     if (fields.contains(QStringLiteral("status")) && !jobStatuses().contains(text("status"))) {
         emit jobFailed(tr("A job can only be open, closed or a draft."));
         return;
+    }
+
+    if (fields.contains(QStringLiteral("title")) || fields.contains(QStringLiteral("description"))) {
+        QSqlQuery cur = Database::prepared(QStringLiteral("SELECT title, description FROM jobs WHERE id = :id"));
+        cur.bindValue(QStringLiteral(":id"), jobId);
+        if (cur.exec() && cur.next()
+            && SafetyService::repostsHiddenJob(m_session->currentUserId(), jobId,
+                                               fields.contains(QStringLiteral("title")) ? text("title") : cur.value(0).toString(),
+                                               fields.contains(QStringLiteral("description")) ? text("description")
+                                                                                              : cur.value(1).toString())) {
+            emit jobFailed(SafetyService::refusalText(QStringLiteral("repost")));
+            return;
+        }
     }
 
     // Once someone is accepted, their pay is agreed: it can go up, not down,

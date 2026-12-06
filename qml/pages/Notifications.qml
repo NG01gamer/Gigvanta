@@ -26,6 +26,7 @@ Item {
         case "new_application":
         case "job":
         case "job_closed":
+        case "job_hidden":
             return linkId > 0 ? "jobDetail:" + linkId : "";
         case "review":
             // A review is always about the person notified; their received
@@ -70,6 +71,11 @@ Item {
         case "post": return "users";
         case "comment": return "message-square";
         case "welcome": return "house";
+        // Moderation: a job hidden after reports, an account's messaging
+        // limited, a report reviewed.
+        case "job_hidden":
+        case "account_restricted": return "circle-alert";
+        case "report_reviewed": return "flag";
         default: return "bell";
         }
     }
