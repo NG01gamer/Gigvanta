@@ -2757,7 +2757,8 @@ def test_no_age_rule_counts_the_utc_year():
     # it still counted the old year, and refused 15-year-olds the app let
     # sign up. Every age rule counts Prague's year, as the app does.
     for fn in ("public.viewer_max_age()", "private.worker_max_age(uuid)",
-               "private.handle_new_user()", "private.private_details_guard()"):
+               "private.handle_new_user()", "private.private_details_guard()",
+               "private.is_minor(uuid)", "private.is_minor_sender(uuid)", "private.may_be_minor(uuid)"):
         body = _db_scalar(f"select prosrc from pg_proc where oid = '{fn}'::regprocedure")
         assert "private.prague_year()" in body and "from now())" not in body, fn
 

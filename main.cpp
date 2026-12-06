@@ -4,6 +4,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
+#include <QQmlProperty>
 #include <QtQml/qqml.h>
 #include <QQuickStyle>
 #include <QDir>
@@ -473,11 +474,17 @@ void smokeCheckLayouts(QObject* root, const QString& where)
         // column: under a status badge or the pay figure, across the next
         // column or off the window. A layout or a line of parts (Flow) must
         // hold its items across as well as down. (A list that bleeds out the
-        // same on both sides, for its hover tint, is meant to.)
+        // same on both sides, for its hover tint, is meant to, and so is one
+        // given a negative Layout.rightMargin on purpose: a dialog's scrolling
+        // area reaches into the card's padding for its scroll bar.)
         if ((item->inherits("QQuickLayout") || item->inherits("QQuickFlow")) && item->width() > 0) {
             for (QQuickItem* child : item->childItems()) {
                 if (!child->isVisible() || child->width() <= 0 || child->height() <= 0) continue;
-                const qreal bleed = qMax<qreal>(0, -child->x());
+                qreal bleed = qMax<qreal>(0, -child->x());
+                if (child->x() + child->width() > item->width() + bleed + 1.5 && item->inherits("QQuickLayout")) {
+                    const QQmlProperty rightMargin(child, QStringLiteral("Layout.rightMargin"), qmlContext(child));
+                    if (rightMargin.isValid()) bleed = qMax(bleed, -rightMargin.read().toReal());
+                }
                 if (child->x() + child->width() > item->width() + bleed + 1.5) {
                     smokeFail(qPrintable(QStringLiteral("%1: %2 runs out of its %3 (width %4)")
                                              .arg(where, describe(child), describe(item)).arg(item->width())));
