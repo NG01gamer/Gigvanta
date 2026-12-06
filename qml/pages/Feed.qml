@@ -47,6 +47,15 @@ Item {
             }
         }
     }
+    // The post asked for is gone (deleted, hidden after reports, or from
+    // someone blocked): the page says so instead of silently opening at the
+    // top, as a job that is no longer listed does.
+    readonly property bool focusPostMissing: {
+        if (root.focusPostId <= 0) return false;
+        for (let i = 0; i < App.feed.count; ++i)
+            if (App.feed.get(i).id === root.focusPostId) return false;
+        return true;
+    }
     Component.onCompleted: if (root.focusPostId > 0) root._showPost(root.focusPostId)
     onFocusPostIdChanged: if (root.focusPostId > 0) root._showPost(root.focusPostId)
 
@@ -115,6 +124,16 @@ Item {
                 spacing: 0
 
                 Item { Layout.preferredHeight: Theme.spacingXXL }
+
+                EmptyState {
+                    objectName: "postUnavailable"
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: Theme.spacingLG
+                    visible: root.focusPostMissing
+                    icon: "ban"
+                    title: "This post is no longer available"
+                    body: "The person who wrote it may have deleted it, or it has been hidden."
+                }
 
                 // Composer: the only box on this page.
                 Card {

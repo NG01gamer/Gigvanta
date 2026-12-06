@@ -1187,6 +1187,22 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->input()->setKeyboard(false);
     });
 
+    // Regression: a comment notification for a post that was deleted since
+    // opened Community at the top, with nothing said. The page says the post
+    // is no longer available; it says nothing for a post that is there.
+    steps->push_back([root] {
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed:post:999999")));
+    });
+    steps->push_back([root, commentedPost] {
+        if (smokePageItems(root, "postUnavailable").isEmpty())
+            smokeFail("Community: opening a deleted post's notification doesn't say the post is gone");
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed:post:%1").arg(*commentedPost)));
+    });
+    steps->push_back([root] {
+        if (!smokePageItems(root, "postUnavailable").isEmpty())
+            smokeFail("Community: a post that is there is said to be gone");
+    });
+
     // Regression: a post's "More actions" menu couldn't be used from the
     // keyboard: its items never took focus, Escape didn't close it, and it
     // stayed open while Tab went on through the page.
