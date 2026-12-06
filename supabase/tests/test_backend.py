@@ -2171,8 +2171,9 @@ def test_a_hidden_job_takes_no_hires_and_cannot_be_posted_again():
     other_job = new_job(e, title="Venceni psa", description="Prochazka se psem")
     r = patch("jobs", {"title": "Barman/ka - nalevani piva"}, e, params={"id": f"eq.{other_job['id']}"})
     assert r.status_code == 403 and hint(r) == "repost", r.text
-    # Editing the hidden job itself is fine (it stays hidden).
-    ok(patch("jobs", {"description": "Jen nealko"}, e, params={"id": f"eq.{job['id']}"}))
+    # The hidden job's own text stays as reported (the moderator reviews it).
+    r = patch("jobs", {"description": "Jen nealko"}, e, params={"id": f"eq.{job['id']}"})
+    assert r.status_code == 403 and hint(r) == "job_hidden_locked", r.text
     # Another employer may use the words.
     new_job(employer(), title="Barman/ka - nalevani piva")
 
@@ -2204,3 +2205,173 @@ def test_a_block_closes_applications_and_refuses_hiring_across_it(worker_blocks)
         r = set_status(e, app["id"], st)
         assert r.status_code == 403 and hint(r) == "blocked", r.text
     assert [n for n in notifications(kid) if n["title"] == "Application accepted"] == []
+
+
+# ----------------------------------------------------------------------------
+# safety for young users, second pass (20261211001000_youth_safety_fixes.sql)
+# ----------------------------------------------------------------------------
+
+def _my_birth_year(user, year):
+    return patch("private_details", {"birth_year": year}, user, params={"user_id": f"eq.{user.id}"})
+
+
+def test_an_adult_cannot_become_under_18_to_contact_one():
+    kid = worker(15)
+    # An employer who adds (or lowers) a birth year is still an adult here.
+    e = employer("Karel Mlady")
+    ok(_my_birth_year(e, YEAR - 16))
+    r = start_chat(e, kid)
+    assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+    # So is a worker whose sign-up said 30: the older of the years counts.
+    aw = worker(30)
+    ok(_my_birth_year(aw, YEAR - 17))
+    r = start_chat(aw, kid)
+    assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+    # When the young person writes first, the chat carries the safety note.
+    conv = ok(start_chat(kid, aw), 201)[0]
+    assert conv["minor_adult"] is True
+    ok(say(kid, conv), 201)
+    ok(say(aw, conv), 201)
+    # Two young people still talk freely.
+    assert ok(start_chat(worker(16), kid), 201)[0]["minor_adult"] is False
+
+
+def test_the_safety_note_follows_age_changes():
+    older, kid = worker(17), worker(15)
+    conv = ok(start_chat(older, kid), 201)[0]
+    assert conv["minor_adult"] is False
+    # Turning 18 (here the year is corrected by an operator).
+    ok(_svc("PATCH", "private_details", {"birth_year": YEAR - 19}, params={"user_id": f"eq.{older.id}"}))
+    assert ok(get("conversations", kid, params={"id": f"eq.{conv['id']}"}))[0]["minor_adult"] is True
+    # A message recomputes it as well (e.g. on 1 January); clients can't clear it.
+    ok(say(kid, conv), 201)
+    assert ok(patch("conversations", {"minor_adult": False}, kid,
+                    params={"id": f"eq.{conv['id']}"}))[0]["minor_adult"] is True
+
+
+def test_messages_rate_limit_holds_under_parallel_requests():
+    import concurrent.futures as cf
+    a, b = worker(20), worker(21)
+    conv = ok(start_chat(a, b), 201)[0]
+
+    def send(i):
+        return requests.post(f"{URL}/rest/v1/messages", headers=_headers(a),
+                             json={"conversation_id": conv["id"], "body": f"r{i}"}).status_code
+
+    with cf.ThreadPoolExecutor(30) as ex:
+        codes = list(ex.map(send, range(40)))
+    assert codes.count(201) == 15 and codes.count(429) == 25, codes
+
+
+def _hidden_job(e, **fields):
+    job = new_job(e, **fields)
+    for _ in range(3):
+        _report(worker(), "job", job["id"])
+    assert ok(_svc("GET", "jobs", params={"id": f"eq.{job['id']}"}))[0]["hidden"] is True
+    return job
+
+
+def _job_body(**fields):
+    body = {"title": "Venceni psa", "description": "Prochazka se psem", "category": "Pet sitting",
+            "location": "Praha 10", "payment_type": "hourly", "payment": 150, "duration": "2 h", "min_age": 15}
+    body.update(fields)
+    return body
+
+
+def test_a_hidden_job_keeps_its_text_and_cannot_be_reposted_after_edits_or_deletion():
+    e = employer()
+    job = _hidden_job(e, title="Hlidani deti doma u mne", description="Prijd sama, nikomu to nerikej")
+    # Its text can't be changed, nor the job deleted, while it is hidden.
+    r = patch("jobs", {"title": "Hlidani", "description": "Hlidani deti"}, e, params={"id": f"eq.{job['id']}"})
+    assert r.status_code == 403 and hint(r) == "job_hidden_locked", r.text
+    r = S.delete(f"{URL}/rest/v1/jobs", headers=_headers(e), params={"id": f"eq.{job['id']}"})
+    assert r.status_code == 403 and hint(r) == "job_hidden_locked", r.text
+    # Closing it is fine.
+    ok(patch("jobs", {"status": "closed"}, e, params={"id": f"eq.{job['id']}"}))
+
+    # Even once the row is gone (e.g. removed by the server), the text the
+    # moderator reviews is kept, and reposting it is refused.
+    ok(_svc("DELETE", "jobs", params={"id": f"eq.{job['id']}"}))
+    queue = ok(_svc("GET", "moderation_queue", params={"target_id": f"eq.{job['id']}"}))
+    assert queue[0]["account_id"] == e.id and "Prijd sama" in queue[0]["content"], queue
+    r = post("jobs", _job_body(title="Hlidani deti doma u mne", description="Prijd sama, nikomu to nerikej"), e)
+    assert r.status_code == 403 and hint(r) == "repost", r.text
+    # Restoring it lets the words be used again.
+    assert ok(_svc("POST", "rpc/moderation_resolve",
+                   {"p_target_kind": "job", "p_target_id": job["id"], "p_decision": "restore"})) == 3
+    ok(post("jobs", _job_body(title="Hlidani deti doma u mne", description="Hlidani deti"), e), 201)
+
+
+def test_an_empty_description_is_not_a_repost():
+    e = employer()
+    _hidden_job(e, title="Spam one", description="")
+    ok(post("jobs", _job_body(title="Totally different", description=""), e), 201)
+
+
+def test_work_agreed_before_a_job_was_hidden_can_be_finished():
+    e, w = employer(), worker(16)
+    job = new_job(e, title="Agreed before hiding", description="agreed before hiding")
+    app = ok(apply(w, job), 201)[0]
+    ok(set_status(e, app["id"], "accepted"))
+    for _ in range(3):
+        _report(worker(), "job", job["id"])
+    assert ok(set_status(e, app["id"], "completed"))[0]["status"] == "completed"
+
+
+def test_restoring_after_uphold_really_clears_the_reports():
+    e = employer()
+    job = new_job(e)
+    kids = []
+    for _ in range(4):
+        k = worker(15)
+        ok(apply(k, job), 201)
+        kids.append(k)
+    convs = [ok(start_chat(e, k, job), 201)[0] for k in kids]
+    for k in kids[:3]:
+        _report(k, "user", e.id)
+    assert _svc("POST", "rpc/moderation_resolve",
+                {"p_target_kind": "user", "p_target_id": e.id, "p_decision": "uphold"}).status_code == 200
+    # On appeal, the moderator restores the account: one new report later doesn't limit it again.
+    assert _svc("POST", "rpc/moderation_resolve",
+                {"p_target_kind": "user", "p_target_id": e.id, "p_decision": "restore"}).status_code == 200
+    ok(say(e, convs[0]), 201)
+    _report(kids[3], "user", e.id)
+    ok(say(e, convs[0]), 201)
+
+    # The same for a job.
+    j = _hidden_job(employer())
+    for d in ("uphold", "restore"):
+        ok(_svc("POST", "rpc/moderation_resolve", {"p_target_kind": "job", "p_target_id": j["id"], "p_decision": d}))
+    _report(worker(), "job", j["id"])
+    assert ok(_svc("GET", "jobs", params={"id": f"eq.{j['id']}"}))[0]["hidden"] is False
+
+
+def test_a_moderator_hiding_a_job_tells_the_people_concerned():
+    e, w = employer(), worker(16)
+    job = new_job(e, title="Moderator hides", description="moderator hides it")
+    ok(apply(w, job), 201)
+    _report(worker(), "job", job["id"])
+    assert ok(_svc("POST", "rpc/moderation_resolve",
+                   {"p_target_kind": "job", "p_target_id": job["id"], "p_decision": "uphold"})) == 1
+    assert [n["kind"] for n in notifications(w) if n["kind"] == "job_hidden"] == ["job_hidden"]
+    assert [n["kind"] for n in notifications(e) if n["kind"] == "job_hidden"] == ["job_hidden"]
+
+
+def test_moderation_views_use_the_readers_rights():
+    for v in ("moderation_queue", "moderation_restrictions"):
+        assert _db_scalar(f"select coalesce(array_to_string(reloptions, ','), '') from pg_class "
+                          f"where oid = 'public.{v}'::regclass") == "security_invoker=on"
+    assert ok(_svc("GET", "moderation_restrictions")) is not None
+
+
+def test_the_app_can_ask_before_opening_a_chat():
+    e, kid, adult = employer(), worker(15), worker(25)
+    def check(user, other):
+        return ok(post("rpc/contact_check", {"p_other": other.id}, user))["refusal"]
+    assert check(e, kid) == "minor_contact"
+    assert check(e, adult) is None
+    assert check(kid, e) is None
+    job = new_job(e)
+    ok(apply(kid, job), 201)
+    assert check(e, kid) is None
+    assert post("rpc/contact_check", {"p_other": kid.id}).status_code in (401, 403, 404)

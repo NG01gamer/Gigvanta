@@ -79,10 +79,17 @@ hide a job, post or comment (`private.reports_auto_hide`). Hidden content is
 gone for `anon` and for every other signed-in user; its author still reads the
 row with `hidden = true`, and the app hides it locally too (as in offline
 mode, where the local report count does the same). A hidden job takes no new
-applications and no hires (accepting, starting), its employer and its pending
-or accepted applicants are notified (`job_hidden`), and the employer can't
-publish the same title or description again (letters and digits compared,
-any case) while it is hidden. Reports about a person (`user`) or a message
+applications and no hires (accepting, starting); work agreed before it was
+hidden (an accepted or started worker) can still be marked completed, so the
+worker is paid. Its employer and its pending or accepted applicants are
+notified (`job_hidden`) whenever a job is hidden, by reports or by a
+moderator. While it is hidden the employer can't change its title or
+description or delete it (`hint: job_hidden_locked`; closing it is fine), and
+can't publish the same title or description again (letters and digits
+compared, any case; empty text never matches). What the job said when it was
+hidden is kept in `private.hidden_jobs`, which survives the job's row: the
+moderator reviews that text, and reposts are checked against it until a
+moderator restores the job. Reports about a person (`user`) or a message
 count together: 3 distinct reporters stop that account from messaging anyone
 under 18, in new or existing conversations, and the account is notified
 (`account_restricted`). A message is hidden from the person who reported it
@@ -90,20 +97,31 @@ straight away (in the app; the server keeps it as evidence). Moderators
 review everything with the service key (`moderation_queue`,
 `moderation_restrictions`, `moderation_resolve()`; supabase/README.md), and
 reporters are told the outcome (`report_reviewed`). Reports a moderator
-dismissed no longer count.
+dismissed no longer count; restoring after an earlier uphold (an appeal)
+dismisses the upheld ones too, so one new report doesn't act again at once.
 
 **Young users.** "Under 18" is counted as everywhere else on the server,
 from the birth year only and conservatively (`year - birth_year - 1 < 18`);
 an account with no birth year (an employer may leave it out) counts as an
-adult. Rules (`20261211000000_youth_safety.sql`, mirrored offline by
+adult. A client may correct its birth year to a later one, so for **writing
+to** someone under 18 an account counts as under 18 only if it is a worker
+and every birth year it has given says so (the oldest is kept in
+`private.birth_year_floor`; an operator's correction replaces it). Employers
+always count as adults there. Rules (`20261211000000_youth_safety.sql` and
+`20261211001000_youth_safety_fixes.sql`, mirrored offline by
 `SafetyService::contactRefusal`):
 
 * An adult can't **start** a conversation with someone under 18 unless that
   person has an application (not withdrawn) to one of the adult's jobs, or
   has already written to the adult. Conversations that exist keep working;
   young people may start conversations with anyone, and with each other.
+* Online the app asks `rpc/contact_check` (`{"p_other": uuid}` →
+  `{"refusal": hint or null}`) before opening a new chat from someone's
+  profile, so nobody types into a chat the server will refuse.
 * `conversations.minor_adult` (server-set) marks a conversation between
-  someone under 18 and an adult. The app shows a safety note in it (Report
+  someone under 18 and an adult. It is recomputed whenever the conversation
+  changes (every message touches it) and whenever either person's birth
+  year changes, so a birthday on 1 January shows by the next message. The app shows a safety note in it (Report
   and Block are in the thread's header, and each message from the other
   person has its own Report), and points out phone numbers, email addresses
   and links: under the adult's messages to the young person, and in the
@@ -119,13 +137,15 @@ adult. Rules (`20261211000000_youth_safety.sql`, mirrored offline by
   | comments | 30 / hour | 60 / hour |
   | reports | 15 / hour | 30 / hour |
 
+  Each account's requests of one kind are counted one at a time (an
+  advisory lock), so parallel requests can't all slip under a limit.
   Over a limit the insert answers HTTP 429 (`hint: rate_limit`). The app
   keeps the row and the rest of that table unsent, says so once, and sends
   them in later syncs as the limit allows: a backlog written offline goes
   out a bit at a time instead of being refused.
 * Refusals carry a `hint` the app turns into its own message:
-  `minor_contact`, `restricted`, `rate_limit`, `job_hidden`, `repost`,
-  `blocked`.
+  `minor_contact`, `restricted`, `rate_limit`, `job_hidden`,
+  `job_hidden_locked`, `repost`, `blocked`.
 * **Blocks** close the applications between the two people that haven't
   started (the blocker's own withdrawn, the other person's declined) on the
   server too, without notifications, and an application can't be accepted
