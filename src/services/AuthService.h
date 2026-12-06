@@ -33,7 +33,8 @@ public:
     Q_INVOKABLE void logout();
     // Signs in to an account kept in this computer's offline database (one
     // made without a server, e.g. in MicroWork 1.0.0). Returns false, and
-    // says nothing, when the email and password don't match one.
+    // says nothing, when the email and password don't match one, and for
+    // the demo accounts, which loginAsDemo opens.
     bool loginLocalAccount(const QString& email, const QString& password);
 
     // demoKey: "worker1" | "worker2" | "employer1" | "employer2"

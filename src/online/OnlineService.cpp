@@ -136,6 +136,16 @@ void OnlineService::signIn(const QString& email, const QString& password)
             setWorking(false);
             const bool unknownHere = r.status == 0
                                      || r.error.contains(QLatin1String("Invalid login"), Qt::CaseInsensitive);
+            // The demo accounts have their own buttons on the sign-in page
+            // and aren't accounts kept from MicroWork: opening one from here
+            // and calling it "kept only on this computer, as in MicroWork"
+            // misled, so say where they are instead.
+            if (unknownHere && Session::isDemoEmail(email)) {
+                emit signInFailed(tr("%1 is a demo account with sample data. To explore with it, choose it "
+                                     "under “Or explore offline with a demo account” below.")
+                                      .arg(email.trimmed().toLower()));
+                return;
+            }
             if (unknownHere && m_localSignIn && m_localSignIn(email, password)) {
                 emit signedInLocally();
                 return;

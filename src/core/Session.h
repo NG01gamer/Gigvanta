@@ -23,6 +23,12 @@ class Session : public QObject
     // The signed-in user's stored avatar colour, so their avatar matches
     // what other people see on posts and their profile.
     Q_PROPERTY(QString currentUserAvatarColor READ currentUserAvatarColor NOTIFY changed)
+    // Signed in to one of the seeded demo accounts (sample data). Any other
+    // account is a real one: online, or kept only on this computer (made
+    // without a server, as in MicroWork 1.0). The demo accounts live in the
+    // demo copy (gigvanta.db) only: an online account registered with a
+    // demo address (the server allows it) has its own copy and is real.
+    Q_PROPERTY(bool    demoAccount       READ demoAccount       NOTIFY changed)
 
 public:
     explicit Session(QObject* parent = nullptr);
@@ -36,6 +42,10 @@ public:
     QString currentUserEmail() const { return m_email; }
     QString currentUserRole() const  { return m_role; }
     QString currentUserAvatarColor() const;
+    bool    demoAccount() const;
+
+    // One of the four seeded demo accounts (worker1@demo.cz, ...).
+    static bool isDemoEmail(const QString& email);
 
 signals:
     void changed();

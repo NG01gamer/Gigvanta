@@ -160,6 +160,34 @@ QQuickItem* smokeFocusedInPage(QObject* root)
     return focused;
 }
 
+// Presses a "Show more" button from the keyboard and remembers the rows
+// (objectName `rowName`) built before it.
+void smokeShowMoreFromKeyboard(QObject* root, QObject* button, const char* rowName,
+                               QList<QPointer<QObject>>& before)
+{
+    before.clear();
+    for (QObject* row : smokePageItems(root, rowName)) before << row;
+    auto* more = qobject_cast<QQuickItem*>(button);
+    if (!more) { smokeFail("smokeShowMoreFromKeyboard: no button"); return; }
+    mw::AppContext::instance()->input()->setKeyboard(true);
+    more->forceActiveFocus(Qt::TabFocusReason);
+    smokeKey(root, Qt::Key_Space, more);
+}
+
+// Whether keyboard focus is on a Tab stop (so its focus ring shows) inside
+// a row that "Show more" just built.
+bool smokeFocusInNewRow(QObject* root, const char* rowName, const QList<QPointer<QObject>>& before)
+{
+    QQuickItem* focused = smokeFocusedInPage(root);
+    if (!focused) return false;
+    for (QObject* o : smokePageItems(root, rowName)) {
+        auto* row = qobject_cast<QQuickItem*>(o);
+        if (row && (row == focused || row->isAncestorOf(focused)))
+            return !before.contains(QPointer<QObject>(row));
+    }
+    return false;
+}
+
 // Regression: icon-only buttons (a job's star, a post's menu, like and
 // comment, the search field's clear, Report and Block in Messages) had no
 // tooltip, so only a screen reader could tell what they do. Every icon-only
@@ -1608,6 +1636,114 @@ void runSmokeTest(QObject* root)
         mw::AppContext::instance()->input()->setKeyboard(false);
     });
 
+    // Regression: Saved jobs, My applications and Community built a row for
+    // every saved job, application and post at once, so a few hundred froze
+    // the window as Find work and My jobs did. Each builds one page with a
+    // "Show more" button under it, and a new post on Community keeps the
+    // cards already built (an open comment thread stays open).
+    auto bulkJobsFrom = std::make_shared<int>(0);
+    steps->push_back([root, bulkJobsFrom] {
+        *bulkJobsFrom = smokeScalar(QStringLiteral("SELECT COALESCE(MAX(id), 0) + 1 FROM jobs"));
+        const QString worker = QStringLiteral("(SELECT id FROM users WHERE email = 'worker1@demo.cz')");
+        const QString employer = QStringLiteral("(SELECT id FROM users WHERE email = 'employer2@demo.cz')");
+        mw::Database::exec(QStringLiteral(
+            "WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 70) "
+            "INSERT INTO jobs(employer_id, title, description, category, location, payment_type, payment, "
+            "                 duration, status, created_at) "
+            "SELECT %1, 'Smoke paged job ' || v, 'A job in a long list.', 'Gardening', 'Praha', 'hourly', 150, "
+            "       'Two hours', 'open', 1000 + v FROM n").arg(employer));
+        mw::Database::exec(QStringLiteral(
+            "INSERT INTO saved_jobs(user_id, job_id, saved_at) SELECT %1, id, 2000 + id FROM jobs "
+            "WHERE title LIKE 'Smoke paged job %'").arg(worker));
+        mw::Database::exec(QStringLiteral(
+            "INSERT INTO applications(job_id, worker_id, cover_message, status, created_at, updated_at) "
+            "SELECT id, %1, '', CASE WHEN id % 2 = 0 THEN 'pending' ELSE 'rejected' END, 3000 + id, 3000 + id "
+            "FROM jobs WHERE title LIKE 'Smoke paged job %'").arg(worker));
+        mw::Database::exec(QStringLiteral(
+            "WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 70) "
+            "INSERT INTO posts(author_id, body, created_at) SELECT %1, 'Smoke paged post ' || v, 1000 + v FROM n")
+                               .arg(employer));
+        mw::AppContext::instance()->refreshAll();
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("saved")));
+    });
+    // Pressed from the keyboard, each "Show more" moves focus to a Tab stop
+    // in the first row it added: on Community it went to the post card
+    // itself, which can't take Tab focus, so no focus ring showed anywhere.
+    auto rowsBefore = std::make_shared<QList<QPointer<QObject>>>();
+    steps->push_back([root, rowsBefore] {
+        const int cards = smokePageItems(root, "jobCard").size();
+        if (cards == 0 || cards > 25)
+            smokeFail(qPrintable(QStringLiteral("Saved jobs: %1 cards built at once").arg(cards)));
+        QObject* more = smokePageItems(root, "showMoreSaved").value(0);
+        if (!more) { smokeFail("Saved jobs: no Show more jobs button under a long list"); return; }
+        smokeShowMoreFromKeyboard(root, more, "jobCard", *rowsBefore);
+    });
+    steps->push_back([root, rowsBefore] {
+        const int cards = smokePageItems(root, "jobCard").size();
+        if (cards <= 25 || cards > 45)
+            smokeFail(qPrintable(QStringLiteral("Saved jobs: Show more jobs left %1 cards").arg(cards)));
+        if (!smokeFocusInNewRow(root, "jobCard", *rowsBefore))
+            smokeFail("Saved jobs: after Show more jobs from the keyboard, focus isn't on a new job");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("applications")));
+    });
+    auto appRows = std::make_shared<int>(0);
+    steps->push_back([root, appRows, rowsBefore] {
+        *appRows = smokePageItems(root, "applicationRow").size();
+        // Active and Finished build one page each.
+        if (*appRows == 0 || *appRows > 45)
+            smokeFail(qPrintable(QStringLiteral("My applications: %1 rows built at once").arg(*appRows)));
+        QObject* more = smokePageItems(root, "showMoreApplications").value(0);
+        if (!more) { smokeFail("My applications: no Show more applications button under a long group"); return; }
+        smokeShowMoreFromKeyboard(root, more, "applicationRow", *rowsBefore);
+    });
+    steps->push_back([root, appRows, rowsBefore] {
+        const int rows = smokePageItems(root, "applicationRow").size();
+        if (rows <= *appRows || rows > *appRows + 20)
+            smokeFail(qPrintable(QStringLiteral("My applications: Show more applications went from %1 rows to %2")
+                                     .arg(*appRows).arg(rows)));
+        if (!smokeFocusInNewRow(root, "applicationRow", *rowsBefore))
+            smokeFail("My applications: after Show more applications from the keyboard, focus isn't on a new row");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed")));
+    });
+    auto firstPost = std::make_shared<QPointer<QObject>>();
+    steps->push_back([root, firstPost, rowsBefore] {
+        const auto cards = smokePageItems(root, "postCard");
+        if (cards.isEmpty() || cards.size() > 25)
+            smokeFail(qPrintable(QStringLiteral("Community: %1 post cards built at once").arg(cards.size())));
+        *firstPost = cards.value(0);
+        QObject* more = smokePageItems(root, "showMorePosts").value(0);
+        if (!more) { smokeFail("Community: no Show more posts button under a long feed"); return; }
+        smokeShowMoreFromKeyboard(root, more, "postCard", *rowsBefore);
+    });
+    steps->push_back([root, firstPost, rowsBefore] {
+        const int cards = smokePageItems(root, "postCard").size();
+        if (cards <= 25 || cards > 45)
+            smokeFail(qPrintable(QStringLiteral("Community: Show more posts left %1 cards").arg(cards)));
+        if (!smokeFocusInNewRow(root, "postCard", *rowsBefore))
+            smokeFail("Community: after Show more posts from the keyboard, focus isn't on a new post");
+        mw::AppContext::instance()->input()->setKeyboard(false);
+        if (*firstPost) (*firstPost)->setProperty("showComments", true);
+        mw::AppContext::instance()->posts()->createPost(QStringLiteral("Smoke paged post, the newest"));
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});   // slow runners
+    steps->push_back([root, firstPost, bulkJobsFrom] {
+        if (!*firstPost) smokeFail("Community: a new post built the cards already listed again");
+        else if (!(*firstPost)->property("showComments").toBool())
+            smokeFail("Community: a new post closed the comment thread open below it");
+        const auto cards = smokePageItems(root, "postCard");
+        QObject* top = cards.value(0);
+        if (!top || !top->property("body").toString().contains(QLatin1String("the newest")))
+            smokeFail("Community: the new post isn't at the top");
+        mw::Database::exec(QStringLiteral("DELETE FROM posts WHERE body LIKE 'Smoke paged post%'"));
+        mw::Database::exec(QStringLiteral("DELETE FROM jobs WHERE id >= %1 AND title LIKE 'Smoke paged job %'")
+                               .arg(*bulkJobsFrom));
+        mw::AppContext::instance()->refreshAll();
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("home")));
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+
     steps->push_back([auth] { auth->logout(); });
     steps->push_back([auth] { auth->loginAsDemo(QStringLiteral("employer1")); });
     for (const QString& page : employerPages) {
@@ -2242,22 +2378,33 @@ int main(int argc, char* argv[])
         // database and exercises first-run migration + seeding every time.
         QStandardPaths::setTestModeEnabled(true);
         QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).removeRecursively();
-    } else {
-        // First start after the rename: bring the person's MicroWork data,
-        // settings and online session along (copied; the original is kept).
-        // What happened is told in the window (see below), not only logged.
-        legacyNotice = mw::legacy::noticeFor(mw::legacy::migrateFromMicroWork());
     }
 
     // Make sure the per-user data directory exists; Database uses it.
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     QDir().mkpath(dataDir);
 
+    // Windows starting at the same moment take turns from here until the
+    // database is open, so one never opens gigvanta.db while another is
+    // copying MicroWork's data in or setting databases aside. A window waits
+    // for as long as such a copy may be running (see takeStartLock).
+    QLockFile startLock(QDir(dataDir).filePath(QStringLiteral("gigvanta-start.lock")));
+    mw::legacy::takeStartLock(startLock, smokeTest ? QString() : mw::legacy::legacyDataDir(), dataDir);
+
     // Held while running so the launcher won't try to install an update over
     // files that are in use. Several windows may run; only the first holds it.
+    // Taken before the migration below and held from then on, so no other
+    // window can open the databases the migration sets aside.
     QLockFile runningLock(QDir(dataDir).filePath(QStringLiteral("gigvanta.lock")));
     runningLock.setStaleLockTime(0);
     runningLock.tryLock(0);
+
+    if (!smokeTest) {
+        // First start after the rename: bring the person's MicroWork data,
+        // settings and online session along (copied; the original is kept).
+        // What happened is told in the window (see below), not only logged.
+        legacyNotice = mw::legacy::noticeFor(mw::legacy::migrateFromMicroWork(&runningLock));
+    }
 
     // A gigvanta:// (or legacy microwork://) link opened while Gigvanta already
     // runs goes to that window.
@@ -2273,6 +2420,7 @@ int main(int argc, char* argv[])
         qCritical("Gigvanta: failed to open local database");
         return 1;
     }
+    startLock.unlock();   // the next window may start now
 
     QQmlApplicationEngine engine;
     mw::installLocalOnlyNetwork(engine);   // other people's text can never make us contact a server

@@ -11,6 +11,18 @@ Item {
 
     readonly property int _gutter: Theme.gutter(root.width)
 
+    // Cards built: one page, and a page more for each "Show more jobs". A
+    // card for every saved job froze the window with a few hundred.
+    readonly property int pageSize: 20
+    property int shownLimit: pageSize
+    function showMore() {
+        const first = shownSaved.count;
+        root.shownLimit += root.pageSize;
+        if (App.input.keyboard && savedRepeater.count > first)
+            savedRepeater.itemAt(first).forceActiveFocus(Qt.TabFocusReason);
+    }
+    FirstRowsModel { id: shownSaved; source: App.savedJobs; limit: root.shownLimit }
+
     // Unsaving removes the row, and from the keyboard focus would fall on
     // the control now in its place: the next job's star, which a second
     // Space would unsave without asking. Focus goes to the card that took
@@ -105,7 +117,7 @@ Item {
 
                 Repeater {
                     id: savedRepeater
-                    model: App.savedJobs
+                    model: shownSaved
                     delegate: JobCard {
                         Layout.fillWidth: true
                         showDescription: width >= 640 && root.width >= 900
@@ -116,6 +128,27 @@ Item {
                         onApplyRequested: {
                             applyDialog.openFor(jobData.id, jobData.title)
                         }
+                    }
+                }
+
+                // How many are listed, and one more page of them.
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: Theme.spacingXL
+                    spacing: Theme.spacingMD
+                    visible: shownSaved.count < App.savedJobs.count
+
+                    Text {
+                        textFormat: Text.PlainText
+                        text: "Showing " + shownSaved.count + " of " + App.savedJobs.count + " saved jobs"
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSM
+                        font.family: Theme.fontFamily
+                    }
+                    SecondaryButton {
+                        objectName: "showMoreSaved"
+                        text: "Show more jobs"
+                        onClicked: root.showMore()
                     }
                 }
                 Item { Layout.preferredHeight: Theme.spacingXXL }

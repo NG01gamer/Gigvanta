@@ -53,15 +53,25 @@ Item {
     // One pass over the (filtered) model, split into work that is still
     // moving and work that has ended.
     readonly property var activeStatuses: ["pending", "accepted", "in_progress"]
-    readonly property var grouped: {
-        var out = { active: [], finished: [] };
+    // The groups hold ids, and each row reads its application from
+    // appsById: a refresh that changes one application (or nothing) updates
+    // the rows in place instead of building every row again.
+    readonly property var _byGroup: {
+        var out = { byId: {}, active: [], finished: [] };
         if (root._appsTick < 0) return out;   // a bare read would be compiled away
         for (var i = 0; i < App.myApplications.count; ++i) {
             var a = App.myApplications.get(i);
-            (activeStatuses.indexOf(a.status) >= 0 ? out.active : out.finished).push(a);
+            out.byId[a.id] = a;
+            (activeStatuses.indexOf(a.status) >= 0 ? out.active : out.finished).push(a.id);
         }
         return out;
     }
+    readonly property var appsById: _byGroup.byId
+    readonly property var grouped: ({ active: _byGroup.active, finished: _byGroup.finished })
+    // Rows built per group: one page, and a page more for each "Show more
+    // applications". A row for every application froze the window with a
+    // few hundred.
+    readonly property int pageSize: 20
     readonly property var groups: [
         { key: "active",   title: "Active",   hint: "Waiting on the employer, or work you have agreed to do." },
         { key: "finished", title: "Finished", hint: "Completed, rejected or withdrawn." }
@@ -229,6 +239,13 @@ Item {
                     required property var modelData
                     required property int index
                     readonly property var rows: root.grouped[modelData.key] || []
+                    property int shownLimit: root.pageSize
+                    // Another status tab starts again from one page.
+                    Connections {
+                        target: root
+                        function onCurrentFilterChanged() { group.shownLimit = root.pageSize; }
+                    }
+                    readonly property var shownRows: rows.length > shownLimit ? rows.slice(0, shownLimit) : rows
 
                     Layout.fillWidth: true
                     readonly property bool first: index === 0 || root.grouped.active.length === 0
@@ -245,23 +262,28 @@ Item {
                     }
 
                     Repeater {
-                        model: group.rows
+                        id: groupRows
+                        // Ids only: rows stay put while their applications change.
+                        model: group.shownRows
 
                         delegate: Item {
                             id: appRow
+                            objectName: "applicationRow"
                             required property var modelData
-                            readonly property int appId: modelData.id
-                            readonly property string jobTitle: modelData.jobTitle
-                            readonly property string employerName: modelData.employerName
-                            readonly property string employerColor: modelData.employerAvatarColor || ""
-                            readonly property string status: modelData.status
-                            readonly property string paymentDisplay: modelData.paymentDisplay
-                            readonly property string paymentType: modelData.paymentType || ""
-                            readonly property string createdAtDisplay: modelData.createdAtDisplay
-                            readonly property int employerId: modelData.employerId
-                            readonly property int jobId: modelData.jobId
-                            readonly property bool isDemo: modelData.isDemo
-                            readonly property bool jobClosed: modelData.jobStatus === "closed"
+                            readonly property int appId: modelData
+                            readonly property var app: root.appsById[appId] || ({})
+                            readonly property string jobTitle: app.jobTitle || ""
+                            readonly property string employerName: app.employerName || ""
+                            readonly property string employerColor: app.employerAvatarColor || ""
+                            readonly property string status: app.status || ""
+                            readonly property string paymentDisplay: app.paymentDisplay || ""
+                            readonly property string paymentType: app.paymentType || ""
+                            readonly property string createdAtDisplay: app.createdAtDisplay || ""
+                            readonly property int employerId: app.employerId || 0
+                            readonly property int jobId: app.jobId || 0
+                            readonly property bool isDemo: !!app.isDemo
+                            readonly property bool jobClosed: app.jobStatus === "closed"
+                            function focusTitle() { titleMouse.forceActiveFocus(Qt.TabFocusReason); }
                             readonly property bool talking: status === "accepted" || status === "in_progress"
                             readonly property bool reviewable: status === "completed"
                                                                && root.canReview(employerId, jobId)
@@ -411,6 +433,38 @@ Item {
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
+                            }
+                        }
+                    }
+
+                    // How many of the group are listed, and one more page.
+                    Item {
+                        width: group.width
+                        visible: group.shownRows.length < group.rows.length
+                        implicitHeight: visible ? moreColumn.implicitHeight + Theme.spacingXL : 0
+                        Column {
+                            id: moreColumn
+                            anchors.bottom: parent.bottom
+                            spacing: Theme.spacingMD
+                            Text {
+                                textFormat: Text.PlainText
+                                text: "Showing " + group.shownRows.length + " of " + group.rows.length + " applications"
+                                color: Theme.textMuted
+                                font.pixelSize: Theme.fontSM
+                                font.family: Theme.fontFamily
+                            }
+                            SecondaryButton {
+                                objectName: "showMoreApplications"
+                                text: "Show more applications"
+                                Accessible.description: group.modelData.title
+                                onClicked: {
+                                    // From the keyboard, focus moves on to the
+                                    // first application just added.
+                                    const first = group.shownRows.length;
+                                    group.shownLimit += root.pageSize;
+                                    const row = groupRows.itemAt(first);
+                                    if (App.input.keyboard && row) row.focusTitle();
+                                }
                             }
                         }
                     }

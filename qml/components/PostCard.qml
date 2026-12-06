@@ -33,6 +33,10 @@ Item {
 
     property bool showComments: false
 
+    // Keyboard focus to the post's first Tab stop (the author's name), as
+    // when Tab reaches the post.
+    function focusStart() { authorArea.forceActiveFocus(Qt.TabFocusReason); }
+
     // Body and comments stay at a readable measure however wide the column is.
     readonly property int _measure: Math.min(width, 680)
     readonly property int _indent: 44   // avatar 32 + 12 gap

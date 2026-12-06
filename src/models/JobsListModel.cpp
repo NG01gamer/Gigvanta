@@ -47,7 +47,20 @@ JobsListModel::JobsListModel(Mode mode, Session* session, JobsService* svc,
         connect(m_svc, &JobsService::jobsChanged,
                 this, &JobsListModel::refresh);
     }
+    // Ages are worked out when a row is read; without this a list that
+    // stayed the same (Home's Recently published) kept "Just now" for hours.
+    m_ages = new QTimer(this);
+    m_ages->setObjectName(QStringLiteral("ageTimer"));
+    m_ages->setInterval(60 * 1000);
+    connect(m_ages, &QTimer::timeout, this, &JobsListModel::refreshAges);
+    m_ages->start();
     refresh();
+}
+
+void JobsListModel::refreshAges()
+{
+    if (!m_rows.isEmpty())
+        emit dataChanged(index(0), index(m_rows.size() - 1), { CreatedAtDisplayRole });
 }
 
 int JobsListModel::rowCount(const QModelIndex& parent) const
@@ -400,7 +413,10 @@ void JobsListModel::refresh()
     // Nothing changed (a sync or another account's action that didn't touch
     // these jobs): keep the rows, so the cards on screen aren't all built
     // again. That rebuild froze a long list on every sync.
-    if (rows == m_rows) return;
+    if (rows == m_rows) {
+        refreshAges();   // the rows stay, but their ages move on
+        return;
+    }
 
     beginResetModel();
     m_rows = std::move(rows);

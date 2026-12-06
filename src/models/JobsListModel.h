@@ -3,6 +3,7 @@
 #include <QAbstractListModel>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QVariantMap>
 #include <QVector>
 #include <QtQml/qqmlregistration.h>
@@ -118,6 +119,10 @@ public:
     Q_INVOKABLE void showMore();
     // Rows per category name, over every row (Home's open jobs per category).
     Q_INVOKABLE QVariantMap countByCategory() const;
+    // Tells views that every row's age ("5 min ago") moved on, without
+    // building rows again. A timer calls it once a minute; so does a refresh
+    // that found the rows unchanged.
+    void refreshAges();
 
 signals:
     void filterChanged();
@@ -147,6 +152,7 @@ private:
     int     m_shownLimit = kPageSize;
 
     QVector<Job> m_rows;
+    QTimer* m_ages = nullptr;   // refreshAges() once a minute
 };
 
 } // namespace mw

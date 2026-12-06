@@ -13,9 +13,11 @@ namespace mw {
 // froze the window. A limit of 0 or less shows every row.
 //
 // Row numbers are the source's, so a delegate's `index` still works with the
-// source's get(). Raising the limit adds rows below the ones already built;
-// a change in the source rebuilds the rows on show (most sources reset), and
-// a data change in them passes through as one.
+// source's get(). Raising the limit adds rows below the ones already built.
+// A source reset resets this too; rows the source adds or removes are added
+// or removed here (rows pushed past the limit leave, rows below move up into
+// view), so the other rows keep their delegates; a data change in the rows
+// on show passes through as one.
 class FirstRowsModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -46,9 +48,13 @@ signals:
 private:
     int shownFor(int limit) const;
     void sourceChangedRows();
+    void sourceInserted(const QModelIndex& parent, int first, int last);
+    void sourceRemoved(const QModelIndex& parent, int first, int last);
+    void fillTo(int target);
 
     QPointer<QAbstractItemModel> m_source;
     int m_limit = 0;
+    int m_shown = 0;   // rows on show; follows the source's changes one by one
     bool m_resetting = false;
 };
 

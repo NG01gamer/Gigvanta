@@ -11,6 +11,7 @@
 #include <QSqlQuery>
 #include <limits>
 #include <QStandardPaths>
+#include <QStringListModel>
 #include <QtTest>
 
 #include "core/AppContext.h"
@@ -2906,8 +2907,122 @@ private slots:
 
         jobs->setProperty("searchTerm", QString());
         QVERIFY(jobs->countByCategory().value(QStringLiteral("Gardening")).toInt() >= 50);
+
+        // Ages ("5 min ago") are worked out when a row is read. A list whose
+        // rows stay the same (Home's Recently published) still tells its
+        // views once a minute, and on each refresh, that every age moved on,
+        // without building the rows again.
+        auto* ages = jobs->findChild<QTimer*>(QStringLiteral("ageTimer"));
+        QVERIFY(ages);
+        QVERIFY(ages->isActive());
+        QVERIFY(ages->interval() <= 60 * 1000);
+        QSignalSpy changed(&shown, &QAbstractItemModel::dataChanged);
+        const int resets = reset.count();
+        jobs->refresh();
+        QCOMPARE(reset.count(), resets);
+        QVERIFY(!changed.isEmpty());
+        QCOMPARE(changed.last().at(2).value<QList<int>>(), QList<int>{ JobsListModel::CreatedAtDisplayRole });
+        QCOMPARE(changed.last().at(0).toModelIndex().row(), 0);
+        QCOMPARE(changed.last().at(1).toModelIndex().row(), shown.rowCount() - 1);
+        changed.clear();
+        ages->start(10);   // a minute, sooner
+        QTRY_VERIFY(changed.count() >= 1);
+        ages->start(60 * 1000);
+        QCOMPARE(changed.first().at(2).value<QList<int>>(), QList<int>{ JobsListModel::CreatedAtDisplayRole });
+        QCOMPARE(reset.count(), resets);
         Database::exec(QStringLiteral("DELETE FROM jobs WHERE title LIKE 'Paging test job %'"));
         jobs->refresh();
+    }
+
+    // Community gives its posts to a FirstRowsModel too, and its model adds
+    // and removes posts one by one so an open comment thread survives a new
+    // post. Rows added or removed pass through as such; the rows that stay
+    // keep their delegates (no reset), and the first `limit` rows always
+    // match the source's.
+    void firstRowsFollowAddedAndRemovedRows()
+    {
+        QStringList items;
+        for (int i = 0; i < 30; ++i) items << QStringLiteral("row %1").arg(i);
+        QStringListModel source(items);
+        FirstRowsModel shown;
+        shown.setSource(&source);
+        shown.setLimit(10);
+        QSignalSpy reset(&shown, &QAbstractItemModel::modelReset);
+        QSignalSpy inserted(&shown, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removed(&shown, &QAbstractItemModel::rowsRemoved);
+        auto matches = [&] {
+            const int expected = shown.limit() > 0 ? qMin(shown.limit(), source.rowCount()) : source.rowCount();
+            if (shown.rowCount() != expected) return false;
+            for (int i = 0; i < shown.rowCount(); ++i)
+                if (shown.data(shown.index(i), Qt::DisplayRole) != source.data(source.index(i), Qt::DisplayRole))
+                    return false;
+            return true;
+        };
+
+        source.insertRows(0, 1);                       // a new post on top
+        source.setData(source.index(0), QStringLiteral("new"));
+        QVERIFY(matches());
+        QCOMPARE(inserted.count(), 1);
+        QCOMPARE(removed.count(), 1);                  // the tenth row moved out of view
+        source.removeRows(3, 2);                       // two posts deleted
+        QVERIFY(matches());
+        QCOMPARE(inserted.count(), 2);                 // rows below moved up into view
+        source.insertRows(20, 3);                      // far below: nothing on show changes
+        QVERIFY(matches());
+        QCOMPARE(inserted.count() + removed.count(), 4);
+        source.insertRows(8, 5);                       // partly past the limit
+        QVERIFY(matches());
+        source.removeRows(0, source.rowCount() - 4);   // fewer than the limit left
+        QVERIFY(matches());
+        QCOMPARE(shown.rowCount(), 4);
+        shown.setLimit(0);                             // every row
+        source.insertRows(2, 3);
+        QVERIFY(matches());
+        QCOMPARE(shown.rowCount(), 7);
+        QCOMPARE(reset.count(), 0);
+    }
+
+    // Settings and Home called every account that wasn't online "Demo mode"
+    // with demo figures, including a real one kept only on this computer
+    // (made without a server, as in MicroWork 1.0). Only the seeded demo
+    // accounts are the demo.
+    void demoAndLocalAccountsAreToldApart()
+    {
+        loginAs("employer2");
+        QVERIFY(app->session()->demoAccount());
+        app->auth()->logout();
+        QVERIFY(!app->session()->demoAccount());
+
+        QSignalSpy registered(app->auth(), &AuthService::registerSucceeded);
+        app->auth()->registerUser("Lena Local", "lena.local@test.cz", "correct horse", "worker",
+                                  QDate::currentDate().year() - 17);
+        QCOMPARE(registered.count(), 1);
+        QVERIFY(app->session()->loggedIn());
+        QVERIFY(!app->session()->demoAccount());
+        app->auth()->logout();
+
+        // The local sign-in leaves the demo accounts to their own buttons.
+        QVERIFY(!app->auth()->loginLocalAccount("worker1@demo.cz", "demo1234"));
+        QVERIFY(!app->session()->loggedIn());
+        QVERIFY(app->auth()->loginLocalAccount("lena.local@test.cz", "correct horse"));
+        QVERIFY(!app->session()->demoAccount());
+        app->auth()->logout();
+        QVERIFY(Session::isDemoEmail(" Employer1@Demo.cz "));
+        QVERIFY(!Session::isDemoEmail("someone@demo.cz"));
+
+        // The server lets anyone register worker1@demo.cz. That online
+        // account (its own copy, not the demo data) showed "demo figures, no
+        // real payments" on Home. Only the demo copy holds the demo accounts.
+        app->switchDatabase(QStringLiteral("online-tst-demo-email.db"), false);
+        app->session()->setCurrentUser(1, QStringLiteral("Someone"), QStringLiteral("worker1@demo.cz"),
+                                       QStringLiteral("worker"));
+        QVERIFY(app->session()->loggedIn());
+        QVERIFY(!app->session()->demoAccount());
+        app->session()->clear();
+        app->switchDatabase(QString::fromLatin1(Database::kDemoFile), false);
+        loginAs("worker1");
+        QVERIFY(app->session()->demoAccount());
+        app->auth()->logout();
     }
 };
 
