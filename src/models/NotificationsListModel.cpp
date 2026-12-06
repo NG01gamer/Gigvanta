@@ -104,11 +104,13 @@ void NotificationsListModel::refresh()
         return;
     }
 
+    // Newest first. Times are whole seconds, so rows written in the same
+    // second (a pay change, then closing a job) go by the order they came in.
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT id, user_id, kind, title, body, link_id, read, created_at "
         "FROM notifications "
         "WHERE user_id=:me "
-        "ORDER BY created_at DESC"));
+        "ORDER BY created_at DESC, id DESC"));
     q.bindValue(QStringLiteral(":me"), me);
 
     if (!q.exec()) {

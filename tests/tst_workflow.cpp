@@ -1750,6 +1750,29 @@ private slots:
         app->notifications()->markAllRead();
     }
 
+    // Created times are whole seconds, and rows from the same second (an
+    // employer's pay change, then closing a job, then a message) came out
+    // oldest first. The list is strictly newest first.
+    void notificationsFromOneSecondAreNewestFirst()
+    {
+        loginAs("worker1");
+        const int me = app->session()->currentUserId();
+        const qint64 t = Database::now() + 3600;   // above everything else
+        for (const char* title : { "Same second 1", "Same second 2", "Same second 3" }) {
+            QVERIFY(Database::exec(QStringLiteral(
+                "INSERT INTO notifications(user_id, kind, title, body, link_id, read, created_at) "
+                "VALUES(%1, 'job', '%2', '', 0, 1, %3)").arg(me).arg(QLatin1String(title)).arg(t))
+                        .lastError().type() == QSqlError::NoError);
+        }
+        NotificationsListModel* m = app->notificationsModel();
+        m->refresh();
+        QCOMPARE(m->get(0).value("title").toString(), QStringLiteral("Same second 3"));
+        QCOMPARE(m->get(1).value("title").toString(), QStringLiteral("Same second 2"));
+        QCOMPARE(m->get(2).value("title").toString(), QStringLiteral("Same second 1"));
+        Database::exec(QStringLiteral("DELETE FROM notifications WHERE title LIKE 'Same second %'"));
+        m->refresh();
+    }
+
     // "yesterday" meant 24 to 48 hours ago, so on Sunday morning Friday's
     // notification said "yesterday". It is the previous calendar day only.
     void yesterdayIsThePreviousCalendarDay()
