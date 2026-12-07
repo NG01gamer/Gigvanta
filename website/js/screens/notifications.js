@@ -3,7 +3,7 @@
 // marks it read. Notifications from people I blocked are left out.
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
-import { hashAvailable, navigateFrom } from '../core/router.js';
+import { hashAvailable, navigate } from '../core/router.js';
 import { relativeTime, dateTimeText } from '../core/format.js';
 import { notificationText } from '../core/notifText.js';
 import { errorMessage } from '../core/refusals.js';
@@ -73,7 +73,8 @@ export async function render({ signal }) {
     const titleText = [!n.read ? el('span', { class: 'visually-hidden' }, `${t('notif.unreadMark')}: `) : null, text.title];
     const head = href
       ? el('a', { class: 'notif-link', attrs: { href },
-                  on: { click: (e) => { e.preventDefault(); open(n, href); } } }, ...titleText)
+                  on: { click: (e) => open(e, n, href), auxclick: (e) => { if (e.button === 1) open(e, n, href); } } },
+           ...titleText)
       : el('span', { class: 'notif-title' }, ...titleText);
     return el('li', { class: `notif${n.read ? '' : ' notif-unread'}` },
       el('h2', { class: 'notif-head' }, head),
@@ -95,15 +96,22 @@ export async function render({ signal }) {
     mount(body, [listEl, moreWrap]);
   }
 
-  async function open(n, href) {
-    const from = location.hash;
+  /**
+   * Opening a row goes to its target at once and marks it read meanwhile, so a
+   * slow network never holds the tap up. A click that opens a new tab or window
+   * (Ctrl/Cmd, Shift, the middle button) is left to the browser; it marks the
+   * row read too.
+   */
+  function open(e, n, href) {
     if (!n.read) {
       n.read = true;
-      try { await markRead(n.id); } catch (err) { n.read = false; console.warn('could not mark read', err); }
-      refreshCounts().catch(() => {});
+      markRead(n.id)
+        .catch((err) => { n.read = false; console.warn('could not mark read', err); })
+        .then(() => refreshCounts().catch(() => {}));
     }
-    // A tap elsewhere while it was being marked read wins.
-    navigateFrom(from, href, { signal });
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    navigate(href);
   }
 
   markAll.addEventListener('click', async () => {

@@ -1,5 +1,5 @@
 // The bell, the notifications list in the reader's language, and Mark all read.
-import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, serviceRest } from './fixtures.mjs';
 
 test.describe('in czech', () => {
   test.use({ locale: 'cs-CZ' });
@@ -69,29 +69,46 @@ test.describe('counters poll', () => {
   });
 });
 
-test('a tap elsewhere while a notification is being marked read wins', async ({ page, tag }) => {
+test('a notification opens at once on a slow network and is marked read meanwhile', async ({ page, context, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
   const worker = await signUpApi({ role: 'worker', age: 18, name: `Petr ${tag}` });
   const job = await newJobApi(employer, { title: `Pomalé ${tag}` });
   const app = await applyApi(worker, job);
   await setStatusApi(employer, app.id, 'accepted');
+  await setStatusApi(employer, app.id, 'completed');
   await signInPage(page, worker);
   let release;
   const held = new Promise((r) => { release = r; });
-  let marked = false;
-  await page.route('**/rest/v1/notifications**', async (route) => {
+  let marked = 0;
+  await context.route('**/rest/v1/notifications**', async (route) => {
     if (route.request().method() !== 'PATCH') return route.continue();
-    await held; // a slow network
-    marked = true;
+    await held; // a hung network
+    marked += 1;
     return route.continue();
   });
   await page.goto('/#/notifications');
-  await page.locator('.notif-list > li a').first().click();
+  const links = page.locator('.notif-list > li a');
+  await expect(links).toHaveCount(2);
+
+  // A Ctrl/Cmd-click opens the target in a new tab and leaves this one here.
+  const opened = context.waitForEvent('page');
+  await links.nth(1).click({ modifiers: ['ControlOrMeta'] });
+  const tab = await opened;
+  await expect(tab).toHaveURL(new RegExp(`#/job/${job.id}$`));
+  await expect(page).toHaveURL(/#\/notifications$/);
+  await tab.close();
+
+  // A plain tap goes at once, whatever the PATCH is doing.
+  await links.first().click();
+  await expect(page).toHaveURL(new RegExp(`#/job/${job.id}$`));
+  await expect(page.getByRole('heading', { level: 1, name: `Pomalé ${tag}` })).toBeVisible();
+  // A tap elsewhere is never overtaken once the PATCH settles.
   await page.goto('/#/jobs');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   release();
-  await expect.poll(() => marked).toBe(true);
+  await expect.poll(() => marked).toBe(2);
   await page.waitForTimeout(500);
   await expect(page).toHaveURL(/#\/jobs$/);
+  expect(await serviceRest('GET', `notifications?select=read&user_id=eq.${worker.id}`))
+    .toEqual([{ read: true }, { read: true }]);
 });
-
