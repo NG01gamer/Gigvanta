@@ -66,6 +66,7 @@ export async function render({ params, signal }) {
   let reported = ctx.reportedIds.has(job.id);
   const isOpen = !job.status || job.status === 'open';
   const jobHref = href('job', { id: job.id });
+  const minAge = Number(job.min_age) || 15;
   const shareLink = `${siteUrlFrom(location.href)}#job-${job.id}`;
 
   // --- Apply and Save, drawn into a slot at the top and one at the bottom ---------
@@ -78,6 +79,11 @@ export async function render({ params, signal }) {
     const live = app && app.status !== 'withdrawn';
     if (live) return state(t(`job.applyState.${app.status}`));
     if (!isOpen) return state(t('job.notTaking'));
+    // As the app does: a worker under the job's minimum age gets the reason, not an Apply
+    // the server would refuse. (They only see such a job when they applied before it changed.)
+    if (isWorker && me && me.age !== null && me.age < minAge) {
+      return el('p', { class: 'age-notice' }, t('job.ageNotice', { age: minAge }));
+    }
     const label = t('job.applyFor', { title: job.title });
     if (!signedIn) {
       return el('a', { class: 'btn btn-primary btn-lg', attrs: { href: href('signIn', {}, { next: jobHref }), 'aria-label': label } },
@@ -186,7 +192,6 @@ export async function render({ params, signal }) {
   drawSimilar();
 
   // --- The page --------------------------------------------------------------------
-  const minAge = Number(job.min_age) || 15;
   const reviews = Number(job.employer_review_count) || 0;
   const page = el('section', { class: 'wrap screen job-page' },
     el('header', { class: 'job-head' },
