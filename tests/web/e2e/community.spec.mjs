@@ -45,8 +45,11 @@ test.describe('the author waits for the bell', () => {
     await expect(card).toBeVisible();
     await expect(other.page.getByRole('textbox', { name: 'Write a post' }))
       .toHaveAttribute('placeholder', 'Announce upcoming work, thank your helpers or share news');
+    await expect(card.getByRole('button', { name: 'Like', exact: true })).toHaveAttribute('aria-pressed', 'false');
     await card.getByRole('button', { name: 'Like', exact: true }).click();
-    await expect(card.getByRole('button', { name: 'Unlike', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    // One fixed name with a pressed state, so a screen reader hears "Like, pressed" (never "Unlike, pressed").
+    await expect(card.getByRole('button', { name: 'Like', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(card.getByRole('button', { name: /unlike/i })).toHaveCount(0);
     await expect(card.locator('.like-count')).toHaveText('1 like');
 
     await card.getByRole('button', { name: /^Show comments/ }).click();
@@ -68,7 +71,7 @@ test.describe('the author waits for the bell', () => {
     await expect(card.getByRole('button', { name: 'Reported', exact: true })).toBeVisible();
     // Reloaded, the report, the like and the comment count are remembered.
     await other.page.reload();
-    await expect(card.getByRole('button', { name: 'Unlike', exact: true })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Like', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(card.getByRole('button', { name: /^Show comments \(1\)$/ })).toBeVisible();
     await card.getByRole('button', { name: 'More actions' }).click();
     await expect(card.getByRole('button', { name: 'Reported', exact: true })).toBeVisible();
@@ -133,8 +136,9 @@ test('delete your own post and comment, and unlike', async ({ page, tag }) => {
   const card = page.getByRole('article').first();
   await card.getByRole('button', { name: 'Like', exact: true }).click();
   await expect(card.locator('.like-count')).toHaveText('1 like');
-  await card.getByRole('button', { name: 'Unlike', exact: true }).click();
+  await card.getByRole('button', { name: 'Like', exact: true }).click();
   await expect(card.locator('.like-count')).toHaveText('0 likes');
+  await expect(card.getByRole('button', { name: 'Like', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await expect(card.getByRole('button', { name: 'Like', exact: true })).toBeFocused();
 
   // Own comment: Delete. Theirs: Report.

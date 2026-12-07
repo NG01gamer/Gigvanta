@@ -93,6 +93,7 @@
 .job-employer-name { display: flex; align-items: center; gap: 10px; font-weight: 600; min-width: 0; }
 .save-icon { color: var(--accent-text); }
 .save-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-text); }
+.like-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-text); color: var(--accent-text); }
 
 /* Profile ------------------------------------------------------------------------- */
 .profile-page { display: grid; gap: 28px; }

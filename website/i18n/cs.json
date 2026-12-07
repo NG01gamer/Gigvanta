@@ -988,7 +988,6 @@
   "feed.role.worker": "Brigádník",
   "feed.role.employer": "Zaměstnavatel",
   "feed.like": "Líbí se mi",
-  "feed.unlike": "Zrušit lajk",
   "feed.likes": {
     "one": "{count} lajk",
     "few": "{count} lajky",

@@ -944,7 +944,6 @@
   "feed.role.worker": "Worker",
   "feed.role.employer": "Employer",
   "feed.like": "Like",
-  "feed.unlike": "Unlike",
   "feed.likes": {
     "one": "{count} like",
     "other": "{count} likes"

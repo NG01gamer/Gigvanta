@@ -76,11 +76,9 @@ function postCard(post, view, { expanded = false, onRemoved, onBlocked }) {
   showLikes();
   let likeBtn = null;
   if (view.signedIn) {
-    likeBtn = el('button', { class: 'btn btn-sm like-btn', attrs: { type: 'button' } });
-    const showLike = () => {
-      likeBtn.textContent = t(post.liked ? 'feed.unlike' : 'feed.like');
-      likeBtn.setAttribute('aria-pressed', String(post.liked));
-    };
+    // One fixed label with a pressed state ("Like, pressed"), as the save star does.
+    likeBtn = el('button', { class: 'btn btn-sm like-btn', attrs: { type: 'button' } }, t('feed.like'));
+    const showLike = () => { likeBtn.setAttribute('aria-pressed', String(!!post.liked)); };
     showLike();
     likeBtn.addEventListener('click', async () => {
       if (likeBtn.getAttribute('aria-busy') === 'true') return;
