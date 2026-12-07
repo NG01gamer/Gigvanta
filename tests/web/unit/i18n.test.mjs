@@ -220,3 +220,12 @@ test('in czech, two sentences read naturally', () => {
   // One "a" in a list of three, not two.
   assert.match(cs['safety.note.adult'], /Držte se tématu práce, zůstaňte na Gigvantě a neptejte se/);
 });
+
+test('in czech, the block dialog never guesses whether the person is a man or a woman', () => {
+  // The title names them ("Zablokovat: Bára …?"), so "jeho" / "ho" right after it reads wrong for a woman.
+  const cs = load('cs');
+  for (const k of ['block.body.job', 'block.body.feed', 'block.body.chat']) {
+    assert.doesNotMatch(cs[k], /(^|\s)(jeho|ho|jí|ji|její|on|ona)(\s|[.,]|$)/i, k);
+    assert.match(cs[k], /Zablokování můžete zrušit v Nastavení\.$/, k);
+  }
+});
