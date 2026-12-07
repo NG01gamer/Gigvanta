@@ -1370,6 +1370,13 @@ Server first (Tasks 23–26). Each migration is additive and passes the backward
 13. **Application spam:** applications have no rate limit (SC §11.10), and browser sign-up makes mass applying easier. Choose whether to add an `application` rate-limit kind (for example 30 a day for new accounts and 100 for established ones) in a new additive migration (M4, `20261214000300_application_limits.sql`, using `private.rate_limit('application')` in an insert trigger on `applications`, with a pytest case and a check that the 1.0/1.1 apps show a 429 on apply as a normal error). The builder does this only on the owner's yes.
 14. **CAPTCHA on sign-up:** minors use the platform, and browser sign-up opens it to bots. GoTrue supports Cloudflare Turnstile or hCaptcha (Authentication → Bot and Abuse Protection). If the owner turns it on, the sign-up and sign-in forms need the widget, and the CSP needs the provider's origins in `script-src`, `frame-src` and `connect-src` (a later task; it also changes the "no third-party script" rule). The owner chooses yes or no before sign-up opens.
 
+### Owner answers (2026-12-07)
+
+- Item 2: **vykání everywhere** (decided).
+- Item 12: the site stays on `ng01gamer.github.io/Gigvanta/` for now; the owner will add a custom domain later and accepts that no other GitHub Pages site may be published on the `ng01gamer` account until then. Keep everything domain-independent (relative URLs, the website address read from one place) so the move is a settings change.
+- Item 13: **yes**, add the application rate limit (30 a day for new accounts, 100 for established ones) in M4 as outlined.
+- Item 14: the owner already chose **Cloudflare Turnstile** (see `docs/superpowers/plans/2026-12-07-turnstile-bot-check.md`; the desktop app and `website/check.html` support it, it is still off in Supabase). The web sign-up, sign-in and password-reset forms must therefore render the Turnstile widget (site key from the same `gigvanta:turnstile-site-key` meta that `check.html` uses, defaulting to `0x4AAAAAAGj-uq3ev_WnPgAk`) and send `gotrue_meta_security.captcha_token`, with `https://challenges.cloudflare.com` added to `script-src`, `frame-src` and `connect-src` only. This belongs to Task 7 (M1). Tests use Cloudflare's test keys and stub the widget.
+
 ## Summary of milestones
 
 | Milestone | Tasks | Server change | Ships when |
