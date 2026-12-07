@@ -21,7 +21,7 @@
   "form.cancel": "Cancel",
   "home.heroStart": "Start small.",
   "home.heroGo": "Go further.",
-  "home.lede": "Gigvanta is for small jobs in Prague: tutoring, dog walking, help at events. Find work or hire someone, then apply and chat in one place.",
+  "home.lede": "Small jobs in Prague for young people from 15: tutoring, dog walking, help at events. Find work, apply and follow your application here in the browser.",
   "home.findWork": "Find work",
   "error.notFoundTitle": "Page not found",
   "error.notFoundBody": "This address doesn't lead anywhere on Gigvanta. The link may be old or mistyped.",
@@ -379,5 +379,93 @@
   "profile.experience": "Experience",
   "profile.openJobs": "Open jobs",
   "profile.noOpenJobs": "No open jobs right now",
-  "profile.noOpenJobsBody": "Check again later."
+  "profile.noOpenJobsBody": "Check again later.",
+  "home.searchButton": "Search",
+  "home.howItWorks": "How it works",
+  "home.liveMarker": "Right now",
+  "home.liveTitle": "Newest jobs",
+  "home.liveLede": "Posted by people and companies in Prague. Meet in public places and never pay to apply.",
+  "home.liveEmpty": "No open jobs right now. Have a look again soon.",
+  "home.liveFailed": "The newest jobs couldn't load. Check your connection, or open Find work.",
+  "home.seeAll": "See all jobs",
+  "home.youngMarker": "From 15",
+  "home.youngTitle": "For young people",
+  "home.youngLede": "Your first job doesn't have to be a big one. Start with a few hours and build from there.",
+  "home.young1": "Search by category, Prague district and pay, and see only jobs open to your age.",
+  "home.young2": "Apply with a short note, and see when the employer replies.",
+  "home.young3": "Save jobs to look at later, from your phone or your computer.",
+  "home.young4": "Not sure what you're allowed to do at 15, 16 or 17? Read our short guide first.",
+  "home.guideLink": "Working at 15–17",
+  "home.employersMarker": "Hiring",
+  "home.employersTitle": "For employers",
+  "home.employersLede": "Families, shops and small firms find help for a few hours, a day or longer.",
+  "home.employers1": "Post a job with hourly or fixed pay, a place and a minimum age.",
+  "home.employers2": "See who applied, accept or decline, and mark the work as done.",
+  "home.employers3": "Every job shows whether its employer is verified, so people know who they work for.",
+  "home.employersApp": "To post a job, use the Gigvanta app for now.",
+  "home.employersAppLink": "Get the app",
+  "home.parentsMarker": "Safety",
+  "home.parentsTitle": "For parents",
+  "home.parentsLede": "Many people on Gigvanta are under 18. These rules hold on the server, whatever app or browser is used.",
+  "home.parents1": "An adult can only write to someone under 18 who applied to their job or wrote to them first.",
+  "home.parents2": "Anyone can report a job, a person or a message, and block people. Reports go to Gigvanta's moderators.",
+  "home.parents3": "Each job has a minimum age, and people under it don't see the job or can't apply.",
+  "home.parents4": "Employers can be verified, and every job shows whether they are.",
+  "home.whatMarker": "What it does",
+  "home.whatTitle": "One app, two sides.",
+  "home.whatLede": "Pick worker or employer when you sign up. Pay is agreed directly between you; Gigvanta never handles money.",
+  "home.whatWorkTitle": "Looking for work",
+  "home.whatWork1": "Search by category, Prague district and minimum pay.",
+  "home.whatWork2": "Apply with a short note and follow each application.",
+  "home.whatWork3": "Message the employer and collect reviews.",
+  "home.whatWorkAlt": "A worker's home screen in the Gigvanta app: applications, upcoming jobs and recommended jobs.",
+  "home.whatHireTitle": "Hiring",
+  "home.whatHire1": "Post a job with hourly or fixed pay in a minute.",
+  "home.whatHire2": "Accept or decline applicants in one list.",
+  "home.whatHire3": "Confirm the work is done and leave a review.",
+  "home.whatHireAlt": "An employer's overview in the Gigvanta app with active jobs and the latest applicants to accept or decline.",
+  "home.faqMarker": "Questions",
+  "home.faqTitle": "Good to know",
+  "home.faq.free.q": "Is Gigvanta free?",
+  "home.faq.free.a": [
+    "Yes. No fees, subscriptions or in-app purchases, and Gigvanta never asks for card details. You agree on pay directly with the person you work for."
+  ],
+  "home.faq.browser.q": "Can I use Gigvanta in a browser?",
+  "home.faq.browser.a": [
+    "Yes, right here, on a phone or a computer. You can find work, apply and save jobs without installing anything; the desktop app is optional.",
+    "More of the app comes to the website step by step. Until then, employers post jobs in the app for Windows or macOS."
+  ],
+  "home.faq.browser.link": "Find work",
+  "home.faq.file.q": "Which file do I need for the app?",
+  "home.faq.file.a": [
+    "On Windows, Gigvanta-Setup.exe. On a Mac, Gigvanta-macOS.dmg. The download section already picks the right one for the computer you're on. The portable ZIP is only for Windows computers where you can't install programs."
+  ],
+  "home.faq.file.link": "Download the app",
+  "home.faq.warning.q": "Why does Windows or my Mac warn me?",
+  "home.faq.warning.a": [
+    "Gigvanta isn't signed with a paid certificate yet, so Windows SmartScreen and macOS ask before opening it the first time. On Windows click More info, then Run anyway. On a Mac Control-click the app in Applications and choose Open (on macOS 15: System Settings → Privacy & Security → Open Anyway). You can compare the file with the published SHA-256 checksums first."
+  ],
+  "home.faq.update.q": "How do I update the app?",
+  "home.faq.update.a": [
+    "You don't need to. Each time you open Gigvanta it checks for a new version, verifies it and installs it, keeping your data. If you're offline it just opens. The portable ZIP is the exception: download the new ZIP from this page. The website is always up to date."
+  ],
+  "home.faq.real.q": "Are the jobs real?",
+  "home.faq.real.a": [
+    "Jobs are posted by people and companies with an account. Meet in public places, tell someone at home where you're going, and never pay to apply. If something looks wrong, report the job; Gigvanta's moderators look at every report."
+  ],
+  "home.faq.employer.q": "How do I know who an employer is?",
+  "home.faq.employer.a": [
+    "Every job shows whether its employer is verified. Open the employer's profile to see their other jobs, how long they've been on Gigvanta and what others wrote about them."
+  ],
+  "home.faq.data.q": "Where is my data, and what is public?",
+  "home.faq.data.a": [
+    "Your account is stored on Gigvanta's server. Your name, profile, reviews, open jobs and posts are public; your email, year of birth, applications and messages never are. Workers can choose a private profile that shows only their first name and initial. You can download your data and delete your account at any time."
+  ],
+  "home.faq.data.link": "How Gigvanta handles your data",
+  "home.downloadMarker": "For your computer",
+  "home.downloadTitle": "The Gigvanta app",
+  "home.downloadLede": "Free for Windows and macOS. It keeps itself up to date.",
+  "home.downloadLink": "Download the app",
+  "home.closingTitle": "Ready when you are.",
+  "home.closingBody": "Find your first job in Prague today."
 }

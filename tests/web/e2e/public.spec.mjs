@@ -170,3 +170,58 @@ test('a missing profile says so', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: "This profile isn't available" })).toBeVisible();
   await expect(page.locator('main').getByRole('link', { name: 'Find work' })).toHaveAttribute('href', '#/jobs');
 });
+
+test('front page search and newest jobs @desktop', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Rodina ${tag}` });
+  // Enough jobs for a full row of 6 even on a fresh stack.
+  for (let i = 0; i < 4; i += 1) await newJobApi(employer, { title: `Leták ${i} ${tag}` });
+  await newJobApi(employer, { title: `Úklid zahrady ${tag}`, category: 'Gardening' });
+  await newJobApi(employer, { title: `Hlídání psa ${tag}`, category: 'Pet sitting' });
+  await page.goto('/');
+  for (const id of ['hero', 'live', 'young', 'employers', 'parents', 'what', 'faq', 'download']) {
+    await expect(page.locator(`main #${id}`)).toHaveCount(1);
+  }
+  const ids = await page.locator('main section[id]').evaluateAll((s) => s.map((x) => x.id));
+  expect(ids.slice(0, 8)).toEqual(['hero', 'live', 'young', 'employers', 'parents', 'what', 'faq', 'download']);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Start small\.\s*Go further\./);
+
+  const live = page.locator('#live');
+  await expect(live.getByRole('article')).toHaveCount(6);
+  const titles = await live.getByRole('article').getByRole('heading').allInnerTexts();
+  const dog = titles.indexOf(`Hlídání psa ${tag}`);
+  const garden = titles.indexOf(`Úklid zahrady ${tag}`);
+  expect(dog).toBeGreaterThanOrEqual(0);
+  expect(garden).toBeGreaterThan(dog);
+  await expect(live.getByRole('link', { name: 'See all jobs' })).toHaveAttribute('href', '#/jobs');
+
+  // M1: nobody can post a job on the website yet; the employer section points to the app.
+  await expect(page.getByRole('link', { name: /post a job/i })).toHaveCount(0);
+  await expect(page.locator('a[href^="#/post-job"]')).toHaveCount(0);
+  await expect(page.locator('#employers').getByText('To post a job, use the Gigvanta app for now.')).toBeVisible();
+  await expect(page.locator('#employers a[href="#/download"]')).toHaveCount(1);
+
+  const text = (await page.locator('body').innerText()).replaceAll('Not verified yet', '');
+  expect(text).not.toMatch(/not verified|MicroWork|build it yourself/i);
+
+  const search = page.locator('#hero').getByRole('searchbox', { name: 'Search jobs' });
+  await search.fill(`zahrad ${tag}`);
+  await search.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#/jobs\\?q=zahrad\\+${tag}$`));
+  await expect(cards(page, tag)).toHaveCount(1);
+  await expect(cards(page, tag).getByRole('heading')).toHaveText(`Úklid zahrady ${tag}`);
+
+  await page.goto('/#faq');
+  await expect(page).toHaveURL(/#\/$/);
+  await expect(page.locator('#faq')).toBeInViewport();
+});
+
+test('front page: how it works scrolls and the FAQ answers browser use', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#hero').getByRole('link', { name: 'How it works' }).click();
+  await expect(page.locator('#what')).toBeInViewport();
+  expect(new URL(page.url()).hash).not.toContain('what');
+  const q = page.locator('#faq summary', { hasText: 'Can I use Gigvanta in a browser?' });
+  await q.click();
+  await expect(page.locator('#faq details[open]').getByText(/desktop app is optional/)).toBeVisible();
+  await expect(page.locator('#faq summary', { hasText: 'How do I know who an employer is?' })).toHaveCount(1);
+});

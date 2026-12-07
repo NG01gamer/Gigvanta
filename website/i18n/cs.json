@@ -21,7 +21,7 @@
   "form.cancel": "Zrušit",
   "home.heroStart": "Začněte v malém.",
   "home.heroGo": "Dojděte dál.",
-  "home.lede": "Gigvanta je pro drobné brigády v Praze: doučování, venčení psů, pomoc na akcích. Najděte si práci nebo někoho, kdo vám pomůže. Přihlášky i domluva jsou pak na jednom místě.",
+  "home.lede": "Drobné brigády v Praze pro mladé od 15 let: doučování, venčení psů, pomoc na akcích. Najděte si práci, přihlaste se a sledujte, jak to vypadá, přímo v prohlížeči.",
   "home.findWork": "Najít práci",
   "error.notFoundTitle": "Stránka nenalezena",
   "error.notFoundBody": "Tahle adresa na Gigvantě nikam nevede. Odkaz je možná starý nebo v něm je překlep.",
@@ -395,5 +395,93 @@
   "profile.experience": "Zkušenosti",
   "profile.openJobs": "Otevřené nabídky",
   "profile.noOpenJobs": "Teď tu nejsou žádné otevřené nabídky",
-  "profile.noOpenJobsBody": "Podívejte se sem později."
+  "profile.noOpenJobsBody": "Podívejte se sem později.",
+  "home.searchButton": "Hledat",
+  "home.howItWorks": "Jak to funguje",
+  "home.liveMarker": "Právě teď",
+  "home.liveTitle": "Nejnovější nabídky",
+  "home.liveLede": "Nabídky od lidí a firem v Praze. Scházejte se na veřejných místech a za přihlášku nikdy neplaťte.",
+  "home.liveEmpty": "Zrovna tu není žádná otevřená nabídka. Podívejte se brzy znovu.",
+  "home.liveFailed": "Nejnovější nabídky se nepodařilo načíst. Zkontrolujte připojení, nebo otevřete Najít práci.",
+  "home.seeAll": "Zobrazit všechny nabídky",
+  "home.youngMarker": "Od 15 let",
+  "home.youngTitle": "Pro mladé",
+  "home.youngLede": "První brigáda nemusí být velká. Začněte pár hodinami a pokračujte dál.",
+  "home.young1": "Hledejte podle kategorie, pražské části a odměny a uvidíte jen nabídky pro svůj věk.",
+  "home.young2": "Přihlaste se krátkou zprávou a uvidíte, kdy zaměstnavatel odpoví.",
+  "home.young3": "Ukládejte si nabídky na později, v telefonu i v počítači.",
+  "home.young4": "Nevíte, co smíte v 15, 16 nebo 17 letech? Přečtěte si nejdřív našeho krátkého průvodce.",
+  "home.guideLink": "Práce v 15–17 letech",
+  "home.employersMarker": "Hledáte pomoc",
+  "home.employersTitle": "Pro zaměstnavatele",
+  "home.employersLede": "Rodiny, obchody i malé firmy tu najdou pomoc na pár hodin, den nebo déle.",
+  "home.employers1": "Zadejte nabídku s hodinovou nebo pevnou odměnou, místem a minimálním věkem.",
+  "home.employers2": "Podívejte se, kdo se přihlásil, přijměte nebo odmítněte a označte práci jako hotovou.",
+  "home.employers3": "U každé nabídky je vidět, zda je zaměstnavatel ověřený, takže lidé vědí, pro koho pracují.",
+  "home.employersApp": "Nabídku zatím zadáte v aplikaci Gigvanta.",
+  "home.employersAppLink": "Stáhnout aplikaci",
+  "home.parentsMarker": "Bezpečnost",
+  "home.parentsTitle": "Pro rodiče",
+  "home.parentsLede": "Mnoho lidí na Gigvantě je mladších 18 let. Tato pravidla platí na serveru, ať se použije jakákoli aplikace nebo prohlížeč.",
+  "home.parents1": "Dospělý může psát nezletilému jen tehdy, když se nezletilý přihlásil na jeho nabídku nebo mu napsal první.",
+  "home.parents2": "Každý může nahlásit nabídku, člověka nebo zprávu a lidi blokovat. Nahlášení posuzují moderátoři Gigvanty.",
+  "home.parents3": "Každá nabídka má minimální věk a mladší ji nevidí nebo se na ni nemohou přihlásit.",
+  "home.parents4": "Zaměstnavatelé se mohou ověřit a u každé nabídky je vidět, zda ověření jsou.",
+  "home.whatMarker": "Co umí",
+  "home.whatTitle": "Jedna aplikace, dvě strany.",
+  "home.whatLede": "Při registraci si vyberete, zda hledáte práci, nebo pomoc. Odměnu si domluvíte přímo mezi sebou; Gigvanta s penězi nikdy nepracuje.",
+  "home.whatWorkTitle": "Hledáte práci",
+  "home.whatWork1": "Hledejte podle kategorie, pražské části a minimální odměny.",
+  "home.whatWork2": "Přihlaste se krátkou zprávou a sledujte každou přihlášku.",
+  "home.whatWork3": "Pište si se zaměstnavatelem a sbírejte hodnocení.",
+  "home.whatWorkAlt": "Úvodní obrazovka uchazeče v aplikaci Gigvanta: přihlášky, nadcházející brigády a doporučené nabídky.",
+  "home.whatHireTitle": "Hledáte pomoc",
+  "home.whatHire1": "Zadejte nabídku s hodinovou nebo pevnou odměnou za minutu.",
+  "home.whatHire2": "Přijímejte nebo odmítejte uchazeče v jednom seznamu.",
+  "home.whatHire3": "Potvrďte hotovou práci a napište hodnocení.",
+  "home.whatHireAlt": "Přehled zaměstnavatele v aplikaci Gigvanta s aktivními nabídkami a posledními uchazeči k přijetí nebo odmítnutí.",
+  "home.faqMarker": "Otázky",
+  "home.faqTitle": "Dobré vědět",
+  "home.faq.free.q": "Je Gigvanta zdarma?",
+  "home.faq.free.a": [
+    "Ano. Žádné poplatky, předplatné ani nákupy v aplikaci a Gigvanta po vás nikdy nebude chtít údaje o kartě. Odměnu si domlouváte přímo s tím, pro koho pracujete."
+  ],
+  "home.faq.browser.q": "Můžu Gigvantu používat v prohlížeči?",
+  "home.faq.browser.a": [
+    "Ano, přímo tady, v telefonu i v počítači. Práci najdete, přihlásíte se a nabídky si uložíte bez instalace; aplikace do počítače je jen možnost navíc.",
+    "Další části aplikace přibývají na web postupně. Do té doby zaměstnavatelé zadávají nabídky v aplikaci pro Windows nebo macOS."
+  ],
+  "home.faq.browser.link": "Najít práci",
+  "home.faq.file.q": "Který soubor aplikace potřebuji?",
+  "home.faq.file.a": [
+    "Ve Windows Gigvanta-Setup.exe, na Macu Gigvanta-macOS.dmg. Sekce ke stažení sama vybere ten správný pro počítač, na kterém jste. Přenosný ZIP je jen pro počítače s Windows, kam nemůžete instalovat programy."
+  ],
+  "home.faq.file.link": "Stáhnout aplikaci",
+  "home.faq.warning.q": "Proč mě Windows nebo Mac varuje?",
+  "home.faq.warning.a": [
+    "Gigvanta zatím není podepsaná placeným certifikátem, takže se Windows SmartScreen i macOS při prvním spuštění zeptají. Ve Windows klikněte na Další informace a pak na Přesto spustit. Na Macu klikněte na aplikaci ve složce Aplikace se stisknutým Controlem a zvolte Otevřít (v macOS 15: Nastavení systému → Soukromí a zabezpečení → Přesto otevřít). Soubor můžete předem porovnat se zveřejněnými kontrolními součty SHA-256."
+  ],
+  "home.faq.update.q": "Jak aplikaci aktualizuji?",
+  "home.faq.update.a": [
+    "Nemusíte. Gigvanta při každém spuštění zkontroluje novou verzi, ověří ji a nainstaluje, vaše data zůstanou. Bez internetu se prostě otevře. Výjimkou je přenosný ZIP: novou verzi si stáhněte z této stránky. Web je vždy aktuální."
+  ],
+  "home.faq.real.q": "Jsou nabídky skutečné?",
+  "home.faq.real.a": [
+    "Nabídky zadávají lidé a firmy s účtem. Scházejte se na veřejných místech, řekněte doma, kam jdete, a za přihlášku nikdy neplaťte. Když vám něco nesedí, nabídku nahlaste; moderátoři Gigvanty se podívají na každé nahlášení."
+  ],
+  "home.faq.employer.q": "Jak poznám, kdo je zaměstnavatel?",
+  "home.faq.employer.a": [
+    "U každé nabídky je vidět, zda je zaměstnavatel ověřený. Na jeho profilu uvidíte jeho další nabídky, jak dlouho je na Gigvantě a co o něm napsali ostatní."
+  ],
+  "home.faq.data.q": "Kde jsou moje údaje a co je veřejné?",
+  "home.faq.data.a": [
+    "Váš účet je uložený na serveru Gigvanty. Jméno, profil, hodnocení, otevřené nabídky a příspěvky jsou veřejné; e-mail, rok narození, přihlášky a zprávy nikdy. Uchazeči si mohou zapnout soukromý profil, který ukazuje jen křestní jméno a iniciálu. Svá data si můžete kdykoli stáhnout a účet smazat."
+  ],
+  "home.faq.data.link": "Jak Gigvanta zachází s vašimi údaji",
+  "home.downloadMarker": "Do počítače",
+  "home.downloadTitle": "Aplikace Gigvanta",
+  "home.downloadLede": "Zdarma pro Windows a macOS. Aktualizuje se sama.",
+  "home.downloadLink": "Stáhnout aplikaci",
+  "home.closingTitle": "Až budete připraveni.",
+  "home.closingBody": "Najděte si svou první brigádu v Praze ještě dnes."
 }
