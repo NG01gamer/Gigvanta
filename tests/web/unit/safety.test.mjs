@@ -48,3 +48,11 @@ test('contact warnings for received messages and the composer', () => {
   assert.equal(contactWarningKey('composer', { age: 15 }), 'safety.contact.composer.minor');
   assert.equal(contactWarningKey('composer', { role: 'employer' }), 'safety.contact.composer.adult');
 });
+
+test('when the viewer\'s profile could not be loaded, the wording does not guess their age', () => {
+  // A 16-year-old whose profile failed to load must not get the adult wording.
+  assert.equal(safetyNoteKey({ minor_adult: true }, null), 'safety.note.unknown');
+  assert.equal(safetyNoteKey({ minor_adult: false }, null), null);
+  assert.equal(contactWarningKey('received', null), 'safety.contact.received.unknown');
+  assert.equal(contactWarningKey('composer', undefined), 'safety.contact.composer.unknown');
+});

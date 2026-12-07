@@ -787,10 +787,13 @@
   "msg.sent": "Zpráva odeslána",
   "safety.note.minor": "Píšete si s dospělým. Držte se tématu práce a zůstaňte na Gigvantě: nesdílejte svou adresu, fotky ani jiné aplikace, nikdy nic neplaťte, scházejte se jen na veřejných místech a řekněte o tom rodiči nebo jinému dospělému, kterému věříte. Pokud vám něco nesedí, použijte Nahlásit nebo Zablokovat výše.",
   "safety.note.adult": "Píšete si s někým mladším 18 let. Držte se tématu práce a zůstaňte na Gigvantě a neptejte se na telefon, adresu, fotky ani jiné aplikace. Účet, který nahlásí víc lidí, nemůže psát nikomu mladšímu 18 let.",
+  "safety.note.unknown": "Jeden z vás je mladší 18 let. Držte se tématu práce a zůstaňte na Gigvantě: nesdílejte adresy, telefonní čísla, fotky ani jiné aplikace, nikdy nic neplaťte a scházejte se jen na veřejných místech. Pokud vám něco nesedí, použijte Nahlásit nebo Zablokovat výše.",
   "safety.contact.received.minor": "Tato zpráva obsahuje kontaktní údaje nebo odkaz. Pište si dál tady na Gigvantě a nahlaste ji, pokud vás někdo láká do jiné aplikace nebo na schůzku o samotě.",
   "safety.contact.received.adult": "Tato zpráva obsahuje kontaktní údaje nebo odkaz. S lidmi mladšími 18 let si prosím pište jen na Gigvantě.",
+  "safety.contact.received.unknown": "Tato zpráva obsahuje kontaktní údaje nebo odkaz. Jeden z vás je mladší 18 let, proto si prosím pište dál tady na Gigvantě, a pokud vám něco nesedí, zprávu nahlaste.",
   "safety.contact.composer.minor": "Pozor: zpráva obsahuje telefonní číslo, e-mail nebo odkaz. Pište si raději dál na Gigvantě a své kontakty dospělému nedávejte.",
   "safety.contact.composer.adult": "Pozor: zpráva obsahuje telefonní číslo, e-mail nebo odkaz. S lidmi mladšími 18 let si prosím pište jen na Gigvantě.",
+  "safety.contact.composer.unknown": "Pozor: zpráva obsahuje telefonní číslo, e-mail nebo odkaz. Jeden z vás je mladší 18 let, proto si prosím pište dál na Gigvantě.",
   "block.body.chat": "Nebudete si moct navzájem psát a jeho nabídky už neuvidíte. Odblokovat ho můžete v Nastavení.",
   "profile.message": "Napsat zprávu",
   "nav.messagesUnread": {

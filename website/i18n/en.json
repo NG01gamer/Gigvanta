@@ -759,10 +759,13 @@
   "msg.sent": "Message sent",
   "safety.note.minor": "You're chatting with an adult. Keep it about the job and on Gigvanta: don't share your address, photos or other apps, never pay anything, meet only in public, and tell a parent or another adult you trust. If anything feels wrong, use Report or Block above.",
   "safety.note.adult": "You're chatting with someone under 18. Keep it about the job and on Gigvanta, and don't ask for their phone, address, photos or other apps. An account several people report can't message anyone under 18.",
+  "safety.note.unknown": "One of you is under 18. Keep it about the job and on Gigvanta: don't share addresses, phone numbers, photos or other apps, never pay anything, and meet only in public. If anything feels wrong, use Report or Block above.",
   "safety.contact.received.minor": "This message has contact details or a link. Keep talking here on Gigvanta, and report it if someone asks you to move to another app or meet alone.",
   "safety.contact.received.adult": "This message has contact details or a link. Please keep chats with people under 18 on Gigvanta.",
+  "safety.contact.received.unknown": "This message has contact details or a link. One of you is under 18, so please keep talking here on Gigvanta, and report it if something feels wrong.",
   "safety.contact.composer.minor": "Careful: this has a phone number, email or link. Keep chatting on Gigvanta rather than sharing your contact details with an adult.",
   "safety.contact.composer.adult": "Careful: this has a phone number, email or link. Please keep chats with people under 18 on Gigvanta.",
+  "safety.contact.composer.unknown": "Careful: this has a phone number, email or link. One of you is under 18, so please keep chatting on Gigvanta.",
   "block.body.chat": "Neither of you will be able to send messages, and their jobs will be hidden from you. You can unblock them in Settings.",
   "profile.message": "Message",
   "nav.messagesUnread": {

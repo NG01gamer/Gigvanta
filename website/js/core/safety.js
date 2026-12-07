@@ -32,17 +32,22 @@ export function viewerIsMinor(me) {
   return age !== null && age < 18;
 }
 
+/** 'minor' | 'adult', or 'unknown' when the viewer's profile could not be loaded (never guess an adult). */
+function side(me) {
+  if (!me) return 'unknown';
+  return viewerIsMinor(me) ? 'minor' : 'adult';
+}
+
 /**
  * The note at the top of a chat between someone under 18 and an adult
  * (conversations.minor_adult, set by the server): which side is looking.
  */
 export function safetyNoteKey(conversation, me) {
   if (!conversation || !conversation.minor_adult) return null;
-  return viewerIsMinor(me) ? 'safety.note.minor' : 'safety.note.adult';
+  return `safety.note.${side(me)}`;
 }
 
 /** The warning under a received message, or in the composer, with contact details (minor_adult chats only). */
 export function contactWarningKey(where, me) {
-  const side = viewerIsMinor(me) ? 'minor' : 'adult';
-  return `safety.contact.${where === 'composer' ? 'composer' : 'received'}.${side}`;
+  return `safety.contact.${where === 'composer' ? 'composer' : 'received'}.${side(me)}`;
 }
