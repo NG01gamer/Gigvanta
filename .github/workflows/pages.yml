@@ -11,7 +11,7 @@ name: Website
 on:
   push:
     branches: [main, master]
-    paths: ['website/**', '.github/workflows/pages.yml']
+    paths: ['website/**', 'tests/web/**', '.github/workflows/pages.yml']
   workflow_run:
     workflows: ['Build & release']
     types: [completed]
@@ -27,7 +27,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The bot-check page the app opens (website/check.html), in a real Chromium with
+  # Cloudflare's script stubbed out. A broken page is never published.
+  check-page:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Bot-check page tests
+        run: node --test tests/web/check.spec.js
+
   deploy:
+    needs: check-page
     # After "Build & release": only when it succeeded for a release tag.
     if: >-
       github.event_name != 'workflow_run' ||
@@ -67,6 +88,28 @@ jobs:
           s = s.replace(old, '<meta property="og:image" content="%s">\n<meta property="og:url" content="%s">'
                         % (html.escape(site + 'img/find.webp', quote=True), html.escape(site, quote=True)))
           open(p, 'w', encoding='utf-8').write(s)
+          PY
+      # Cloudflare Turnstile site key for the bot-check page. check.html already
+      # carries the owner's public key; a non-empty repository variable
+      # TURNSTILE_SITE_KEY replaces it (an empty or missing one keeps it).
+      - name: Set the bot-check site key
+        env:
+          TS_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import html, os, re
+          key = os.environ.get('TS_KEY', '').strip()
+          p = 'website/check.html'
+          s = open(p, encoding='utf-8').read()
+          pattern = r'<meta name="gigvanta:turnstile-site-key" content="[^"]*">'
+          assert len(re.findall(pattern, s)) == 1, pattern
+          if key:
+              s = re.sub(pattern, lambda m: '<meta name="gigvanta:turnstile-site-key" content="%s">'
+                         % html.escape(key, quote=True), s)
+              open(p, 'w', encoding='utf-8').write(s)
+              print('Site key from TURNSTILE_SITE_KEY')
+          else:
+              print('TURNSTILE_SITE_KEY not set: keeping the key in check.html')
           PY
       - uses: actions/upload-pages-artifact@v3
         with:

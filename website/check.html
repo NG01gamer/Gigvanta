@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Only this site and Cloudflare's Turnstile may run code or show frames here. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Gigvanta bot check</title>
+<!-- Cloudflare Turnstile site key. Public by design (the secret lives only in
+     Supabase Auth). The Pages workflow replaces it with the repository variable
+     TURNSTILE_SITE_KEY when that is set. Empty = the page says the check isn't
+     set up. -->
+<meta name="gigvanta:turnstile-site-key" content="0x4AAAAAAGj-uq3ev_WnPgAk">
+<link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<style>
+/* The page the desktop app opens when Supabase Auth asks for Cloudflare's bot
+   check. Same tokens and fonts as index.html. */
+@font-face { font-family: "Space Grotesk"; src: url("fonts/SpaceGrotesk-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+0000-024F, U+0259, U+02B0-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2200-22FF, U+25A0-27BF, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter"; src: url("fonts/Inter-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0000-024F, U+0259, U+02B0-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2200-22FF, U+25A0-27BF, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter"; src: url("fonts/Inter-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; unicode-range: U+0000-024F, U+0259, U+02B0-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2200-22FF, U+25A0-27BF, U+FEFF, U+FFFD; }
+
+:root {
+  --bg: #111310; --surface: #292D27; --surface-alt: #32372F; --line: #2E332C; --line-strong: #767D70;
+  --fg: #F2F3EC; --muted: #ABB1A4; --accent: #C5F653; --accent-hover: #D4FA7C; --accent-ink: #111310;
+  --accent-edge: transparent; --accent-text: #C5F653; --danger: #FF9C8A;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --gutter-l: max(16px, env(safe-area-inset-left, 0px));
+  --gutter-r: max(16px, env(safe-area-inset-right, 0px));
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #F5F5EF; --surface: #FFFFFF; --surface-alt: #ECECE4; --line: #E2E2D9; --line-strong: #878B7E;
+    --fg: #111310; --muted: #50564C; --accent-hover: #B9EE3C; --accent-edge: #9CC52F; --accent-text: #4A6400;
+    --danger: #A3271B;
+    color-scheme: light;
+  }
+}
+* { box-sizing: border-box; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+body {
+  margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--fg); font: 400 1rem/1.6 var(--font-body); -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent-text); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; border-radius: 3px; }
+header { padding: 20px var(--gutter-r) 0 var(--gutter-l); }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none;
+  font: 700 1.375rem/1 var(--font-display); letter-spacing: -0.03em; }
+.brand img { width: 28px; height: 28px; border-radius: 7px; }
+.brand .dot { color: var(--accent-text); }
+main { flex: 1; display: flex; align-items: center; justify-content: center;
+  padding: 32px var(--gutter-r) 48px var(--gutter-l); }
+.card { width: 100%; max-width: 460px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 16px; padding: 28px clamp(16px, 5vw, 32px); }
+h1 { font: 700 clamp(1.5rem, 6vw, 2rem)/1.1 var(--font-display); letter-spacing: -0.03em; margin: 0 0 12px; }
+p { margin: 0; }
+.lede { color: var(--muted); }
+#widget { margin-top: 24px; min-height: 65px; }
+#widget:empty { display: none; }
+#status { margin-top: 20px; color: var(--muted); }
+#status:empty { display: none; }
+#problem { margin-top: 20px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--danger); color: var(--fg); }
+#problem::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 10px; border-radius: 50%;
+  background: var(--danger); vertical-align: 1px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; margin-top: 20px;
+  min-height: 44px; padding: 0 18px; border-radius: 999px;
+  font: 600 0.9375rem/1 var(--font-body); cursor: pointer;
+  border: 1px solid var(--accent-edge); background: var(--accent); color: var(--accent-ink);
+  transition: background-color .15s var(--ease), transform .15s var(--ease);
+}
+.btn:hover { background: var(--accent-hover); transform: translateY(-1px); }
+.btn:active { transform: none; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="./" aria-label="Gigvanta home"><img src="img/logo.svg" alt="" width="28" height="28"><span>gigvanta<span class="dot">.</span></span></a>
+</header>
+<main>
+  <section class="card" aria-labelledby="title">
+    <h1 id="title">Check that you're not a bot</h1>
+    <p class="lede" id="lede">Gigvanta asks for this when you sign in. It takes a few seconds.</p>
+    <div id="widget"></div>
+    <p id="status" role="status" aria-live="polite"></p>
+    <p id="problem" role="alert" hidden></p>
+    <button type="button" class="btn" id="again" hidden>Try again</button>
+    <noscript><p id="noscript">Turn on JavaScript for this page to do the check.
+      / Pro ověření zapněte na této stránce JavaScript.</p></noscript>
+  </section>
+</main>
+<script src="check.js"></script>
+</body>
+</html>
