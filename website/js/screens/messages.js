@@ -103,7 +103,7 @@ function inboxPane({ openId = null, signal, headingLevel = 2, poll = true }) {
     if (loadError) {
       const m = errorMessage(loadError, 'generic');
       mount(list, empty({ title: t(loadError.status === 0 || loadError.status === 401 ? m.key : 'msg.loadFailed'),
-                          level: headingLevel + 1, action: { label: t('form.retry'), href: href('messages') } }));
+                          level: headingLevel + 1, action: { label: t('form.retry'), href: href('messages'), retry: true } }));
       return;
     }
     if (!rows) { mount(list, el('p', { class: 'muted', attrs: { 'aria-busy': 'true' } }, t('msg.loading'))); return; }
@@ -214,7 +214,7 @@ async function threadPane(id, { signal, onRead = () => {} }) {
     const node = el('section', { class: 'thread-pane' },
       el('p', {}, el('a', { class: 'back-link', attrs: { href: href('messages') } }, `← ${t('msg.back')}`)),
       empty({ title: t(info ? 'msg.loadFailed' : 'msg.unavailable'), body: info ? null : t('msg.unavailableBody'), level: 1,
-              action: info ? { label: t('form.retry'), href: href('messages', { id }) } : null }));
+              action: info ? { label: t('form.retry'), href: href('messages', { id }), retry: true } : null }));
     return { node, title: t('msg.unavailable') };
   }
 
@@ -450,7 +450,7 @@ export async function render({ params, signal }) {
     const m = errorMessage(err, 'generic');
     return el('section', { class: 'wrap screen' },
       empty({ title: t(err.status === 0 || err.status === 401 ? m.key : 'msg.loadFailed'), level: 1,
-              action: { label: t('form.retry'), href: href('messages', { id: params.id }) } }));
+              action: { label: t('form.retry'), href: href('messages', { id: params.id }), retry: true } }));
   }
   // Beside the conversation on a wide screen only; a phone shows one at a time.
   side = wide() ? inboxPane({ openId: params.id, signal, headingLevel: 2 }) : null;

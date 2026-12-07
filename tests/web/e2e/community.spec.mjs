@@ -1,6 +1,6 @@
 // The Community feed (Task 19, UI §5.21): posts, comments, likes, reports,
 // deleting your own, blocking an author, and the read-only view signed out.
-import { test, expect, signUpApi, signInPage, postApi, commentApi, serviceRest, stubThirdParties }
+import { test, expect, signUpApi, signInPage, postApi, commentApi, newJobApi, serviceRest, stubThirdParties }
   from './fixtures.mjs';
 
 const postCard = (page, text) => page.getByRole('article').filter({ has: page.locator('.post-body', { hasText: text }) });
@@ -167,6 +167,38 @@ test('delete your own post and comment, and unlike', async ({ page, tag }) => {
   await expect(postCard(page, `Můj příspěvek ${tag}`)).toHaveCount(0);
   const rows = await serviceRest('GET', `posts?select=deleted,body&id=eq.${mine.id}`);
   expect(rows[0].deleted).toBe(true);
+});
+
+test("links to the page you are on leave what you typed alone", async ({ page, tag }) => {
+  const me = await signUpApi({ role: 'worker', age: 20, name: `Anna ${tag}` });
+  const author = await signUpApi({ role: 'employer', age: null, name: `Bara ${tag}` });
+  const post = await postApi(author, `Hledám pomoc ${tag}`);
+  await commentApi(author, post, `První komentář ${tag}`);
+
+  await signInPage(page, me);
+  await page.goto(`/#/community/${post.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: `Post by Bara ${tag}` })).toBeVisible();
+  const box = page.getByRole('textbox', { name: 'Write a comment' });
+  await box.fill('My half-written comment');
+  // The post's time links to this very page.
+  const time = page.locator(`main .post-time a[href="#/community/${post.id}"]`);
+  await time.click();
+  await expect(page).toHaveURL(new RegExp(`#/community/${post.id}$`));
+  await page.waitForTimeout(300);
+  await expect(box).toHaveValue('My half-written comment');
+  await expect(box).toBeAttached();
+
+  // On the employer's profile, the name on each of their job cards links to that
+  // same profile: nothing is drawn again and focus stays on the link.
+  await newJobApi(author);
+  await page.goto(`/#/profile/${author.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: `Bara ${tag}` })).toBeVisible();
+  const self = page.locator(`main .job-card a[href="#/profile/${author.id}"]`).first();
+  await expect(self).toBeVisible();
+  await self.focus();
+  await self.click();
+  await page.waitForTimeout(300);
+  await expect(self).toBeFocused();
 });
 
 test('blocking an author hides their posts, and your own hidden post is flagged', async ({ page, tag }) => {

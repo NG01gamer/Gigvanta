@@ -349,14 +349,17 @@ export function startRouter(routes, ctx) {
   }
 
   const onHash = () => { go(); };
-  // A link to the address the page is already on (Try again on a screen that
-  // couldn't load) fires no hashchange: draw the screen again, from the top, with
-  // focus on its heading. Clicks that open a new tab or window are the browser's,
-  // and a link marked as the current page (the nav's "you are here") does nothing.
+  // A Try again link (marked data-retry) on a screen that couldn't load points at
+  // the address the page is already on, which fires no hashchange: draw the
+  // screen again, from the top, with focus on its heading. Any other link to this
+  // address (a post's own time, a name on that person's profile) does nothing, so
+  // what the person typed stays. Clicks that open a new tab or window are the
+  // browser's, and a link marked as the current page (the nav's "you are here")
+  // does nothing.
   const onClick = (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = e.target && typeof e.target.closest === 'function' ? e.target.closest('a[href]') : null;
-    if (!a || a.hasAttribute('download') || a.hasAttribute('aria-current')) return;
+    if (!a || !a.hasAttribute('data-retry') || a.hasAttribute('download') || a.hasAttribute('aria-current')) return;
     if (a.target && a.target !== '_self') return;
     if (a.getAttribute('href') !== location.hash || !state || !state.route) return;
     e.preventDefault();

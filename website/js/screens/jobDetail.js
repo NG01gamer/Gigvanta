@@ -51,7 +51,7 @@ export async function render({ params, signal }) {
     const m = errorMessage(err, 'generic');
     return el('section', { class: 'wrap screen' },
       empty({ title: t(err.status === 0 || err.code === 'offline_site' ? m.key : 'job.load'), level: 1,
-              action: { label: t('form.retry'), href: href('job', { id: params.id }) } }));
+              action: { label: t('form.retry'), href: href('job', { id: params.id }), retry: true } }));
   }
   const ctx = await cardContext({ signal, onChange: () => drawSimilar() });
   const { signedIn, me, isWorker } = ctx;

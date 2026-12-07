@@ -35,7 +35,7 @@ export async function render({ query, signal }) {
     const m = errorMessage(err, 'generic');
     return el('section', { class: 'wrap screen' },
       empty({ title: t(err.status === 0 || err.status === 401 ? m.key : 'error.screen'), level: 1,
-              action: { label: t('form.retry'), href: '#/applications' } }));
+              action: { label: t('form.retry'), href: '#/applications', retry: true } }));
   }
 
   const asked = query && query.get('status');

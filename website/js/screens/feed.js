@@ -325,7 +325,7 @@ function loadError(err, again) {
   const m = errorMessage(err, 'generic');
   return el('section', { class: 'wrap screen' },
     empty({ title: t(err.status === 0 || err.status === 401 ? m.key : 'error.screen'), level: 1,
-            action: { label: t('form.retry'), href: again } }));
+            action: { label: t('form.retry'), href: again, retry: true } }));
 }
 
 /** One post with its comments open. */

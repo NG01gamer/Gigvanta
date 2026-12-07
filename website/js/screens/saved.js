@@ -25,7 +25,7 @@ export async function render({ signal }) {
     const m = errorMessage(err, 'generic');
     return el('section', { class: 'wrap screen' },
       empty({ title: t(err.status === 0 || err.status === 401 ? m.key : 'error.screen'), level: 1,
-              action: { label: t('form.retry'), href: href('saved') } }));
+              action: { label: t('form.retry'), href: href('saved'), retry: true } }));
   }
   // Jobs in a hidden category, or that this person reported, are left out, as everywhere else.
   jobs = jobs.filter((j) => j.unlisted || (!ctx.hidden.has(j.category) && !ctx.reportedIds.has(j.id)));

@@ -78,7 +78,7 @@ async function build({ params, signal, redraw }) {
     const m = errorMessage(err, 'generic');
     return el('section', { class: 'wrap screen' },
       empty({ title: t(err.status === 0 || err.code === 'offline_site' ? m.key : 'error.screen'), level: 1,
-              action: { label: t('form.retry'), href: href('profile', { id: params.id }) } }));
+              action: { label: t('form.retry'), href: href('profile', { id: params.id }), retry: true } }));
   }
   if (!profile) return unavailable();
   const employer = profile.role === 'employer';

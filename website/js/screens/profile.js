@@ -128,7 +128,7 @@ export async function render({ signal }) {
     const m = errorMessage(err, 'generic');
     return el('section', { class: 'wrap screen' },
       empty({ title: t(err.status === 0 || err.status === 401 ? m.key : 'error.screen'), level: 1,
-              action: { label: t('form.retry'), href: '#/me' } }));
+              action: { label: t('form.retry'), href: '#/me', retry: true } }));
   }
   const page = el('section', { class: 'wrap screen profile-page own-profile' });
   const n = ++seq;

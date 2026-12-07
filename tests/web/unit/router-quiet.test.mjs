@@ -140,27 +140,31 @@ test('a follow-up navigation (after a slow request) only goes ahead while the pe
   r.stop();
 });
 
-test('a link to the address the page is on draws the screen again', async () => {
+test('a Try again link to the address the page is on draws the screen again', async () => {
   const b = fakeBrowser('#/messages');
   const log = [];
   const { routes } = screens(log);
   const r = startRouter(routes, { mount: () => null });
   await tick();
   assert.deepEqual(log, ['messages']);
+  const retry = { 'data-retry': '' };
   // Try again on a screen that couldn't load: no hashchange comes, the router draws it.
-  assert.equal(b.click('#/messages'), true);
+  assert.equal(b.click('#/messages', { attrs: retry }), true);
   await tick();
   assert.deepEqual(log, ['messages', 'messages']);
+  // Any other link to this address (a post's own time link, a name on a profile)
+  // does nothing, so what the person typed stays.
+  assert.equal(b.click('#/messages'), false);
   // Left to the browser: new tab or window, another address, a "you are here" link.
-  assert.equal(b.click('#/messages', { ctrlKey: true }), false);
-  assert.equal(b.click('#/messages', { metaKey: true }), false);
-  assert.equal(b.click('#/messages', { shiftKey: true }), false);
-  assert.equal(b.click('#/messages', { button: 1 }), false);
-  assert.equal(b.click('#/messages', { attrs: { target: '_blank' } }), false);
-  assert.equal(b.click('#/messages', { attrs: { 'aria-current': 'page' } }), false);
-  assert.equal(b.click('#/jobs'), false);
+  assert.equal(b.click('#/messages', { ctrlKey: true, attrs: retry }), false);
+  assert.equal(b.click('#/messages', { metaKey: true, attrs: retry }), false);
+  assert.equal(b.click('#/messages', { shiftKey: true, attrs: retry }), false);
+  assert.equal(b.click('#/messages', { button: 1, attrs: retry }), false);
+  assert.equal(b.click('#/messages', { attrs: { ...retry, target: '_blank' } }), false);
+  assert.equal(b.click('#/messages', { attrs: { ...retry, 'aria-current': 'page' } }), false);
+  assert.equal(b.click('#/jobs', { attrs: retry }), false);
   await tick();
   assert.deepEqual(log, ['messages', 'messages']);
   r.stop();
-  assert.equal(b.click('#/messages'), false, 'stopped: no listener');
+  assert.equal(b.click('#/messages', { attrs: retry }), false, 'stopped: no listener');
 });

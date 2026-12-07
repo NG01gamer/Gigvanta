@@ -153,7 +153,7 @@ export async function render({ signal }) {
   }
   if (!me) {
     return el('section', { class: 'wrap screen' },
-      empty({ title: t('error.screen'), level: 1, action: { label: t('form.retry'), href: '#/settings' } }));
+      empty({ title: t('error.screen'), level: 1, action: { label: t('form.retry'), href: '#/settings', retry: true } }));
   }
   let blocked = null;
   try { blocked = await blockedPeople({ signal }); } catch (err) { if (signal && signal.aborted) throw err; }

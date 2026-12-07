@@ -186,7 +186,7 @@ export async function render({ query, signal }) {
       const key = loadError.status === 0 || loadError.code === 'offline_site' ? m.key : 'jobs.loadFailed';
       count.textContent = '';
       summary.textContent = '';
-      mount(list, empty({ title: t(key), action: el('a', { class: 'btn', attrs: { href: address() } }, t('form.retry')) }));
+      mount(list, empty({ title: t(key), action: el('a', { class: 'btn', attrs: { href: address(), 'data-retry': '' } }, t('form.retry')) }));
       clear(more);
       return;
     }
