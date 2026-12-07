@@ -181,9 +181,13 @@ Client endpoints (base = project URL, header `apikey: <anon key>`):
   `POST /auth/v1/token?grant_type=refresh_token` · `POST /auth/v1/logout`
 * `GET/POST/PATCH /rest/v1/<table>` with `Authorization: Bearer <access token>`,
   `Prefer: return=representation`, upserts with `Prefer: resolution=merge-duplicates`.
-* Settings: `PUT /auth/v1/user` (`{password}` or `{email}`, after checking the
-  current password with a password grant whose session is ended at once).
-  A changed email may wait for confirmation (`new_email` in the reply).
+* Settings: `PUT /auth/v1/user` (`{password}` or `{email}`), right after
+  signing in again with the current password (a password grant); the app
+  carries on in that new session and ends the one it replaces. The server
+  checks the password that way, and with secure password change on it lets
+  only a session signed in less than a day ago change the password
+  (supabase/README.md). A changed email waits for the links sent to both
+  addresses (`new_email` in the reply).
 * Forgotten password (Sign in): `POST /auth/v1/recover {email}`, then
   `POST /auth/v1/verify {type: "recovery", email, token}` with the code from
   the email, then `PUT /auth/v1/user {password}`; this signs in.
@@ -193,14 +197,18 @@ Client endpoints (base = project URL, header `apikey: <anon key>`):
 
 Settings > Delete account asks for the password and the word DELETE. The
 server (`public.delete_my_account`) checks the password (five wrong ones in
-15 minutes lock it for a while, also when tried in parallel) and then, at
-once:
+15 minutes lock it for a while, also when tried in parallel). For a day after
+the password changed it refuses: GoTrue lets a session signed in less than a
+day ago set a new password without the old one, so a stolen session could
+otherwise set one and use it to confirm the deletion; the day leaves the
+owner time to take the account back with a password reset. Then, at once,
+it:
 
 * deletes the auth user (email, password, sessions) and, by the foreign keys,
   the profile and private details (full name, year of birth, phone, hidden
   categories), jobs posted with every application to them, applications made,
   conversations with all their messages (also the other person's), reviews
-  written and received, saved jobs, blocks, reports filed, posts, comments,
+  written and received, saved jobs, blocks, posts, comments,
   likes, notifications received, and the payment records of the applications
   that go;
 * in other people's notifications *from* the person (`actor_id`; older ones
@@ -214,12 +222,23 @@ platform, and legal claims). A one-click deletion must not erase what a
 moderator needs about someone who was reported, nor a minor's only copy of
 a conversation with an adult:
 
-* **reports about the person or anything they wrote** stay in `reports` as
-  they are (they have no foreign key to the account), and a copy of what was
-  reported (the message, post, comment or job; for a reported profile, the
-  profile without its name) is kept in `private.retained_records`;
-* **reports the person filed** are copied there too (the rows go with the
-  account);
+* **everything reported that goes with the account, whoever wrote it**:
+  reports have no foreign key to what they are about, so they stay in
+  `reports`, and a copy of each reported row the deletion removes is kept in
+  `private.retained_records` (a trigger on jobs, posts, comments, messages
+  and profiles copies it during the deletion, so no cascade path is missed).
+  That is what the person wrote, and also other people's reported rows that
+  go with it: the other person's messages in the person's conversations,
+  comments on the person's posts. Otherwise a minor who reported an adult's
+  message and then deleted their account would erase the evidence, and an
+  abuser could erase a reported comment by deleting the second account that
+  owned the post. For a reported profile, the copy has no name;
+* **reports the person filed** stay in `reports`, without the reporter's id
+  (`reporter_id` becomes empty), and still count as one reporter; a copy
+  with the old id is kept in `private.retained_records`. The moderation
+  queue still shows them, with the kept copy of the reported row when it is
+  gone and the account that wrote it, and a moderator's decision acts on
+  them (upholding a report about a deleted message limits its sender);
 * **an adult's conversations with someone who may be under 18** (by the
   conservative age) are copied there with all their messages, since the
   minor's copy goes with the conversation; a minor deleting their own account
@@ -233,9 +252,10 @@ a conversation with an adult:
 
 Retained records hold no names, emails or years of birth (texts people wrote
 are kept as written). Only the operator reads them, in the database (the
-`private` schema is not served by the API), and they are
-removed one year after the deletion (each later deletion first removes what
-is past `keep_until`). Nothing else is kept: no grace period, no archive. Only
+`private` schema is not served by the API) and through `moderation_queue`,
+and they are removed one year after the deletion (each later deletion first
+removes what is past `keep_until`), but not while a report about a kept row
+is still open. Nothing else is kept: no grace period, no archive. Only
 the hosting provider's own backups hold a copy until they roll over.
 Applicants to a deleted employer's open jobs are told the job was removed.
 The app signs out and removes this computer's copy of the account

@@ -108,6 +108,18 @@ stricter rules:
     moderation views use `security_invoker`; new `rpc/contact_check` for the
     app to ask before opening a chat.
 
+19. **Deleting an account keeps what was reported, and waits a day after a
+    password change** (`20261212000100_account_deletion_keeps_reports.sql`):
+    every reported job, post, comment, message or profile the deletion
+    removes, whoever wrote it (e.g. the other person's messages in the
+    deleted person's chats, comments on their posts), is copied into
+    `private.retained_records` first; reports the person filed stay in
+    `reports` with `reporter_id` empty (it may now be null) and still count.
+    `moderation_queue` shows the kept copy (`content`, `account_id`) when the
+    row is gone, and `moderation_resolve` acts on it. `rpc/delete_my_account`
+    also answers `"password_changed_recently"` for a day after the account's
+    password changed (`private.password_changes`).
+
 ## Moderation
 
 Reports are reviewed by an operator with the **service key** (never shipped
@@ -199,7 +211,9 @@ later limits); change them there in the SQL editor.
   ones that name a person carry `actor_id`, and their text changes when that
   person's name does. Clients may only flip `read`.
 * **Account:** change the password or email with `PUT /auth/v1/user`
-  (`{password}` / `{email}`); a forgotten password with `POST /auth/v1/recover
+  (`{password}` / `{email}`), from a session signed in with the password
+  less than a day ago (the app signs in again right before; see "Secure
+  password change" below); a forgotten password with `POST /auth/v1/recover
   {email}`, then `POST /auth/v1/verify {type: "recovery", email, token}` (the
   code from the email) and `PUT /auth/v1/user {password}`. Deleting and
   exporting: `rpc/delete_my_account`, `rpc/export_my_data` (above).
@@ -224,9 +238,25 @@ later limits); change them there in the SQL editor.
    the app with your new password. If you didn't ask for it, ignore this email.</p>`.
    Sending email needs SMTP (Supabase's built-in sender is rate-limited; use a
    custom SMTP in production).
-5. *Change email*: with **Secure email change** on (the default), a new email
-   only takes effect once the link sent to it (and to the old address) is
-   opened; the app says so. Off, it changes at once. Either works.
+5. *Authentication → Sign In / Providers → Email → **Secure email change***:
+   keep it **on** (the default). A new email then only takes effect once the
+   links sent to it and to the old address are opened; the app says so. Off,
+   anyone holding a signed-in session (a stolen token) could move the
+   account to their own email and take it over.
+6. *Authentication → Sign In / Providers → Email → **Secure password
+   change***: turn it **on** (`secure_password_change` in `config.toml`,
+   `GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION` in
+   `dev/stack.sh`). Then `PUT /auth/v1/user {password}` is refused
+   (`reauthentication_needed`) from a session signed in more than 24 hours
+   ago, unless it carries a code from `POST /auth/v1/reauthenticate`. The app
+   signs in again with the current password right before changing it, so it
+   always has a fresh session. This is all GoTrue offers: a session signed
+   in less than a day ago can still change the password without the old one
+   (GoTrue, checked up to v2.180, has no setting that requires the current
+   password). So the database adds its own check: `delete_my_account`
+   refuses for a day after a password change, which leaves the owner time to
+   take the account back with "Forgot your password?" (a new password ends
+   every other session).
 
 ## 2. Apply the migrations
 

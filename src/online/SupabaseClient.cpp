@@ -141,30 +141,48 @@ void SupabaseClient::signOut()
     emit sessionChanged();
 }
 
-void SupabaseClient::checkPassword(const QString& password, Callback done)
+void SupabaseClient::signInAgain(const QString& password, Callback done)
 {
+    // After any refresh still on its way, so that it can't bring back the
+    // session this one replaces.
+    withFreshToken([=, this, gen = m_generation](bool ok) {
+        if (gen != m_generation) return;
+        if (!ok) {
+            Reply r;
+            r.error = tr("You're signed out. Sign in again first.");
+            done(r);
+            return;
+        }
+        QUrl url = m_base;
+        url.setPath(m_base.path() + QStringLiteral("/auth/v1/token"));
+        url.setQuery(QStringLiteral("grant_type=password"));
+        send("POST", url, QJsonDocument(QJsonObject{ { "email", m_email }, { "password", password } }), {}, false,
+             [this, done, gen](const Reply& r) {
+                 if (gen != m_generation) return;
+                 if (r.ok() && r.json.object().contains(QStringLiteral("access_token"))) {
+                     const QString previous = m_accessToken;
+                     storeSession(r.json.object());
+                     endSession(previous);
+                 }
+                 done(r);
+             });
+    });
+}
+
+void SupabaseClient::endSession(const QString& accessToken)
+{
+    if (accessToken.isEmpty()) return;
+    // scope=local: that session only, not the person's other computers.
     QUrl url = m_base;
-    url.setPath(m_base.path() + QStringLiteral("/auth/v1/token"));
-    url.setQuery(QStringLiteral("grant_type=password"));
-    send("POST", url, QJsonDocument(QJsonObject{ { "email", m_email }, { "password", password } }), {}, false,
-         [this, done, gen = m_generation](const Reply& r) {
-             if (gen != m_generation) return;
-             const QString token = r.json.object().value(QStringLiteral("access_token")).toString();
-             if (r.ok() && !token.isEmpty()) {
-                 // End the session the check opened (this one only).
-                 QUrl out = m_base;
-                 out.setPath(m_base.path() + QStringLiteral("/auth/v1/logout"));
-                 out.setQuery(QStringLiteral("scope=local"));
-                 QNetworkRequest req(out);
-                 req.setTransferTimeout(kTimeoutMs);
-                 req.setRawHeader("apikey", m_anonKey.toUtf8());
-                 req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
-                 req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-                 QNetworkReply* reply = m_net->post(req, QByteArray());
-                 connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
-             }
-             done(r);
-         });
+    url.setPath(m_base.path() + QStringLiteral("/auth/v1/logout"));
+    url.setQuery(QStringLiteral("scope=local"));
+    QNetworkRequest req(url);
+    req.setTransferTimeout(kTimeoutMs);
+    req.setRawHeader("apikey", m_anonKey.toUtf8());
+    req.setRawHeader("Authorization", "Bearer " + accessToken.toUtf8());
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    QNetworkReply* reply = m_net->post(req, QByteArray());
+    connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
 }
 
 void SupabaseClient::updateUser(const QJsonObject& changes, Callback done)

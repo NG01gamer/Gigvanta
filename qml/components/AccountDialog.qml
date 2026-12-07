@@ -42,8 +42,9 @@ MwDialog {
              ? "Your profile, jobs, applications, messages, reviews, posts and everything else in your account are "
                + "deleted from Gigvanta's server straight away, and from this computer. This can't be undone. "
                + "Download your data first if you want a copy. People you were in touch with see \"Former member\" "
-               + "instead of your name. Reports, what was reported, and an adult's chats with under-18s are kept "
-               + "without your name for a year, so moderators can keep people safe."
+               + "instead of your name. Reports you made or that were made about you, anything reported (also "
+               + "what others wrote in your chats and under your posts), and an adult's chats with under-18s are "
+               + "kept without your name for a year, so moderators can keep people safe."
              : "Your profile, jobs, applications, messages, reviews and posts are deleted from this computer. "
                + "This can't be undone. Download your data first if you want a copy.")
     confirmText: _waiting ? "Please wait…"

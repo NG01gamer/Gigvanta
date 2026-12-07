@@ -2871,3 +2871,160 @@ def test_may_be_minor_counts_the_oldest_birth_year_given():
     kept = _db_scalar(f"select string_agg(record::text, ' | ') from private.retained_records "
                       f"where account_id = '{aw.id}' and kind = 'conversation_with_minor'")
     assert "Nikomu nerikej" in kept, kept
+
+
+# ----------------------------------------------------------------------------
+# deleting an account keeps every reported thing it takes with it
+# (20261212000100_account_deletion_keeps_reports.sql)
+# ----------------------------------------------------------------------------
+
+def _kept(text):
+    return _db_scalar(f"select coalesce(string_agg(kind || ' ' || account_id, ' | '), '') "
+                      f"from private.retained_records where record::text like '%{text}%'")
+
+
+def _queue(kind, target):
+    return ok(_svc("GET", "moderation_queue", params={"target_kind": f"eq.{kind}", "target_id": f"eq.{target}"}))
+
+
+def test_a_minor_deleting_their_account_keeps_the_message_they_reported():
+    # The minor reported an adult's message and then deleted the account:
+    # the conversation went with it, and so did the message and the
+    # minor's report. Moderators were left with nothing.
+    tag = uuid.uuid4().hex[:8]
+    minor, adult = worker(age=16, name="Mina Mlada"), employer("Pan Dospely")
+    conv = _conversation(minor, adult)
+    ok(say(minor, conv, "Ahoj"), 201)
+    bad = ok(say(adult, conv, f"Nerikej rodicum {tag}"), 201)[0]
+    _report(minor, "message", bad["id"], "grooming")
+
+    _delete(minor)
+
+    assert _service_get("messages", id=f"eq.{bad['id']}") == []
+    assert f"reported_message {minor.id}" in _kept(tag)
+    # The report stays, no longer linked to the deleted account.
+    reports = _service_get("reports", target_id=f"eq.{bad['id']}")
+    assert [(r["reporter_id"], r["reason"]) for r in reports] == [(None, "grooming")], reports
+    queue = _queue("message", bad["id"])
+    assert len(queue) == 1 and queue[0]["reporters"] == 1, queue
+    assert tag in queue[0]["content"] and queue[0]["account_id"] == adult.id, queue
+    # And moderators can act on it: upholding limits the adult.
+    assert ok(_svc("POST", "rpc/moderation_resolve",
+                   {"p_target_kind": "message", "p_target_id": bad["id"], "p_decision": "uphold"})) == 1
+    assert _db_scalar(f"select private.is_restricted('{adult.id}')") == "t"
+    assert _queue("message", bad["id"]) == []
+
+
+def test_deleting_an_account_keeps_reported_comments_others_wrote_on_its_posts():
+    tag = uuid.uuid4().hex[:8]
+    poster, abuser, reporter = worker(age=16), worker(age=30), worker(age=20)
+    p = ok(post("posts", {"body": f"my post {tag}"}, poster), 201)[0]
+    c = ok(post("post_comments", {"post_id": p["id"], "body": f"ABUSE {tag}"}, abuser), 201)[0]
+    _report(reporter, "comment", c["id"], "abuse")
+
+    _delete(poster)
+
+    assert _service_get("post_comments", id=f"eq.{c['id']}") == []
+    assert f"reported_comment {poster.id}" in _kept(f"ABUSE {tag}")
+    # The poster's own post wasn't reported, so nothing of it is kept.
+    assert _kept(f"my post {tag}") == ""
+    queue = _queue("comment", c["id"])
+    assert len(queue) == 1 and f"ABUSE {tag}" in queue[0]["content"] and queue[0]["account_id"] == abuser.id, queue
+    assert ok(_svc("POST", "rpc/moderation_resolve",
+                   {"p_target_kind": "comment", "p_target_id": c["id"], "p_decision": "uphold"})) == 1
+    assert "report_reviewed" in [n["kind"] for n in notifications(reporter)]
+
+
+def test_deleting_an_alt_account_does_not_destroy_evidence_against_the_main_one():
+    # Comment from the main account on a post of a second account, get
+    # reported, delete the second account: the comment went with the post.
+    tag = uuid.uuid4().hex[:8]
+    main, alt, kid = worker(age=30), worker(age=30), worker(age=15)
+    p = ok(post("posts", {"body": "alt post"}, alt), 201)[0]
+    c = ok(post("post_comments", {"post_id": p["id"], "body": f"Napis mi {tag}"}, main), 201)[0]
+    conv = _conversation(kid, alt)
+    ok(say(kid, conv, "Ahoj"), 201)
+    m = ok(say(alt, conv, f"Posli fotku {tag}"), 201)[0]
+    _report(kid, "comment", c["id"])
+    _report(kid, "message", m["id"])
+
+    _delete(alt)
+
+    assert "reported_comment" in _kept(f"Napis mi {tag}")
+    assert "reported_message" in _kept(f"Posli fotku {tag}")
+    queue = _queue("comment", c["id"])
+    assert len(queue) == 1 and queue[0]["account_id"] == main.id and tag in queue[0]["content"], queue
+    queue = _queue("message", m["id"])
+    assert len(queue) == 1 and queue[0]["account_id"] == alt.id and tag in queue[0]["content"], queue
+    # Upholding a report about an account that is gone is still possible.
+    assert ok(_svc("POST", "rpc/moderation_resolve",
+                   {"p_target_kind": "message", "p_target_id": m["id"], "p_decision": "uphold"})) == 1
+
+
+def test_reports_a_deleted_account_filed_about_others_stay_in_the_queue():
+    tag = uuid.uuid4().hex[:8]
+    e, kids = employer("Karel Spatny"), [worker(15) for _ in range(3)]
+    job = new_job(e, title=f"Job {tag}")
+    _report(kids[0], "user", e.id, "first")
+    _report(kids[0], "job", job["id"], "bad job")
+    _report(kids[1], "user", e.id, "second")
+    _delete(kids[0])
+    assert sorted(r["reason"] for r in _service_get("reports", target_id=f"eq.{e.id}")) == ["first", "second"]
+    queue = _queue("user", e.id)
+    assert queue[0]["reporters"] == 2 and queue[0]["reasons"] == ["first", "second"], queue
+    assert _queue("job", job["id"])[0]["reporters"] == 1
+    # The deleted reporter still counts towards limiting the account.
+    _report(kids[2], "user", e.id, "third")
+    assert _db_scalar(f"select private.is_restricted('{e.id}')") == "t"
+    # Reviewing tells the reporters still here, and no one else.
+    assert ok(_svc("POST", "rpc/moderation_resolve",
+                   {"p_target_kind": "user", "p_target_id": e.id, "p_decision": "uphold"})) == 3
+    assert "report_reviewed" in [n["kind"] for n in notifications(kids[1])]
+
+
+# ----------------------------------------------------------------------------
+# a session alone can't change the password and then delete the account
+# ----------------------------------------------------------------------------
+
+def _session_id(user):
+    import base64, json
+    payload = user.token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["session_id"]
+
+
+def _change_password(user, new):
+    return S.put(f"{URL}/auth/v1/user", headers=_headers(user, prefer=None), json={"password": new})
+
+
+def test_a_session_older_than_a_day_cannot_change_the_password():
+    w = worker(age=16)
+    _db_scalar(f"update auth.sessions set created_at = now() - interval '25 hours' where id = '{_session_id(w)}'")
+    r = _change_password(w, "Attacker-pass-1")
+    assert r.status_code == 400 and r.json().get("error_code") == "reauthentication_needed", r.text
+    assert _can_sign_in(w)
+    # Signing in again with the password makes a fresh session that may.
+    fresh = ok(S.post(f"{URL}/auth/v1/token?grant_type=password", headers=_headers(prefer=None),
+                      json={"email": w.email, "password": PASSWORD}))
+    w2 = User(w.email, w.data, fresh["access_token"], w.id)
+    ok(_change_password(w2, "Owner-pass-12345"))
+
+
+def test_deleting_right_after_a_password_change_waits_a_day():
+    # With only an access token, the password can be changed (GoTrue allows
+    # it in a session less than a day old) and the new one then "confirmed"
+    # the deletion. An account can't be deleted for a day after its
+    # password changed, so the owner can still get it back.
+    w = worker(age=16)
+    ok(_change_password(w, "Attacker-pass-1"))
+    assert ok(rpc("delete_my_account", {"p_password": "Attacker-pass-1"}, w)) == "password_changed_recently"
+    assert len(_service_get("profiles", id=f"eq.{w.id}")) == 1
+    # A wrong password is still counted as one.
+    assert ok(rpc("delete_my_account", {"p_password": "guess"}, w)) == "wrong_password"
+    _db_scalar(f"update private.password_changes set changed_at = now() - interval '25 hours' "
+               f"where user_id = '{w.id}'")
+    assert ok(rpc("delete_my_account", {"p_password": "Attacker-pass-1"}, w)) == "deleted"
+
+
+def test_a_new_account_can_be_deleted_at_once():
+    w = worker()
+    _delete(w)

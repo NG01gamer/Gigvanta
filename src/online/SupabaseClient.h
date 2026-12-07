@@ -48,10 +48,12 @@ public:
     // late reply can't reach whatever account or copy is open next.
     void signOut();
 
-    // Whether `password` is the signed-in person's, asked of the server
-    // without touching this session: the check signs in once and ends that
-    // second session straight away. done(reply): ok() when it is.
-    void checkPassword(const QString& password, Callback done);
+    // Signs the signed-in person in again with `password` (so the server
+    // checks it), and carries on in that new session, ending the one it
+    // replaces. The server lets only a recent sign-in change the password
+    // (secure password change), so this goes right before updateUser.
+    // done(reply): ok() when the password is right.
+    void signInAgain(const QString& password, Callback done);
     // PUT /auth/v1/user for the signed-in person, e.g. {"password": ...} or
     // {"email": ...}. The reply is the user; their email is kept as the
     // server now has it (a changed email may wait for confirmation, in
@@ -78,6 +80,7 @@ signals:
 private:
     void authCall(const QString& path, const QJsonObject& body, Callback done);
     void storeSession(const QJsonObject& session);
+    void endSession(const QString& accessToken);
     void withFreshToken(std::function<void(bool)> then);
     void send(const QByteArray& method, const QUrl& url, const QJsonDocument& body,
               const QString& prefer, bool authed, Callback done, const Headers& headers = {});

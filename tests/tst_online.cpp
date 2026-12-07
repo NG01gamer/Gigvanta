@@ -210,6 +210,30 @@ class TestOnline : public QObject
         return QJsonDocument::fromJson(data).array();
     }
     bool haveServiceKey() { return !qEnvironmentVariableIsEmpty("MW_SUPABASE_SERVICE_KEY"); }
+    // Every synced table's row count and latest updated_at, as the person
+    // whose access token this is sees them: the same twice means nothing
+    // they can see was written in between.
+    QString serverState(const QByteArray& token)
+    {
+        QString state;
+        for (const char* table : { "profiles", "private_details", "jobs", "applications", "conversations",
+                                   "messages", "reviews", "transactions", "reports", "posts", "post_comments",
+                                   "notifications", "saved_jobs", "blocked_users", "post_likes" }) {
+            QUrl url(qEnvironmentVariable("MW_SUPABASE_URL") + "/rest/v1/" + table);
+            url.setQuery("select=updated_at&order=updated_at.desc&limit=1");
+            QNetworkRequest req(url);
+            req.setRawHeader("apikey", qgetenv("MW_SUPABASE_ANON_KEY"));
+            req.setRawHeader("Authorization", "Bearer " + token);
+            req.setRawHeader("Prefer", "count=exact");
+            QNetworkReply* reply = net.get(req);
+            QSignalSpy done(reply, &QNetworkReply::finished);
+            if (!reply->isFinished()) done.wait(20000);
+            state += QString::fromLatin1(table) + QLatin1Char(' ') + QString::fromLatin1(reply->rawHeader("Content-Range"))
+                     + QLatin1Char(' ') + QString::fromUtf8(reply->readAll()) + QLatin1Char('\n');
+            reply->deleteLater();
+        }
+        return state;
+    }
     // Many rows in one statement, as a migration or a moderation job writes
     // them: they all get the same updated_at.
     bool serverInsertMany(const QString& table, const QJsonArray& rows)
@@ -1971,23 +1995,53 @@ private slots:
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the server");
         QVERIFY(need("burstOfChangesIsPulledInFull"));
         signIn(workerEmail);
-        QVERIFY(sync());
-        QSignalSpy changed(app->online()->engine(), &SyncEngine::changed);
-        QVERIFY(sync());
-        QVERIFY(sync());
-        QCOMPARE(changed.count(), 0);
+        // Anyone's write to what this worker can see (open jobs, posts,
+        // profiles) is a change for it too, and others may be using the test
+        // server meanwhile. So each round notes what the worker sees on the
+        // server before and after, and a round in which that moved is tried
+        // again: a round in which it didn't must change nothing.
+        const QByteArray token = auth("token?grant_type=password", { { "email", workerEmail }, { "password", password } })
+                                     .value("access_token").toString().toUtf8();
+        QVERIFY(!token.isEmpty());
+        constexpr int kRounds = 10;
+        const char* busy = "What the worker sees on the server kept changing: someone else is using it";
+        int changes = -1;
+        for (int round = 0; round < kRounds && changes < 0; ++round) {
+            if (round > 0) QTest::qWait(500);
+            const QString seen = serverState(token);
+            QVERIFY(sync());
+            QSignalSpy changed(app->online()->engine(), &SyncEngine::changed);
+            QVERIFY(sync());
+            QVERIFY(sync());
+            if (serverState(token) == seen) changes = int(changed.count());
+            else qInfo("Someone else wrote to what the worker sees: again");
+        }
+        if (changes < 0) QSKIP(busy);
+        QCOMPARE(changes, 0);
 
-        // A real change still counts.
+        // A real change counts, once.
         const QString tag = "Burst " + runTag + " 7";
         QSqlQuery q("SELECT remote_id FROM notifications WHERE title = '" + tag + "'", Database::db());
         QVERIFY(q.next());
         const QString rid = q.value(0).toString();
-        server("PATCH", "notifications", "id=eq." + rid, { { "read", true } });
-        QVERIFY(sync());
-        QCOMPARE(changed.count(), 1);
-        QCOMPARE(localCount("SELECT read FROM notifications WHERE remote_id = '" + rid + "'"), 1);
-        QVERIFY(sync());
-        QCOMPARE(changed.count(), 1);
+        QList<int> counted;
+        for (int round = 0; round < kRounds && counted.isEmpty(); ++round) {
+            if (round > 0) QTest::qWait(500);
+            const bool read = round % 2 == 0;
+            // Listening from before the change: the app's own periodic sync
+            // may pull it while the test is still looking at the server.
+            QSignalSpy changed(app->online()->engine(), &SyncEngine::changed);
+            server("PATCH", "notifications", "id=eq." + rid, { { "read", read } });
+            const QString seen = serverState(token);
+            QVERIFY(sync());
+            const int afterOne = int(changed.count());
+            QCOMPARE(localCount("SELECT read FROM notifications WHERE remote_id = '" + rid + "'"), read ? 1 : 0);
+            QVERIFY(sync());
+            if (serverState(token) == seen) counted = { afterOne, int(changed.count()) };
+            else qInfo("Someone else wrote to what the worker sees: again");
+        }
+        if (counted.isEmpty()) QSKIP(busy);
+        QCOMPARE(counted, QList<int>({ 1, 1 }));
         // Nor is it read again once the server's clock is past it: the
         // pull keeps how far back the server's rows are complete.
         QSqlQuery settled("SELECT settled FROM sync_state WHERE table_name = 'notifications'", Database::db());
@@ -2742,11 +2796,25 @@ private slots:
         auto r = accountCall([&] { app->account()->changePassword("not my password", "a new password 1"); });
         QVERIFY2(!r.first && r.second.at(0) == "password", qPrintable(r.second.join(" / ")));
         QVERIFY2(r.second.at(1).contains("current password"), qPrintable(r.second.at(1)));
+        const QString before = QSettings().value("online/refreshToken").toString();
+        QVERIFY(!before.isEmpty());
         r = accountCall([&] { app->account()->changePassword(password, "a new password 1"); });
         QVERIFY2(r.first && r.second.at(0) == "password", qPrintable(r.second.join(" / ")));
         // Still signed in here, and still syncing.
         QVERIFY(app->online()->active());
         QVERIFY(sync());
+        // In a new session: the server lets only a recent sign-in change the
+        // password, so the change signed in again first and ended the old one.
+        const QString after = QSettings().value("online/refreshToken").toString();
+        QVERIFY(!after.isEmpty() && after != before);
+        int refreshed = 0;
+        auth("token?grant_type=refresh_token", { { "refresh_token", before } }, {}, &refreshed);
+        QCOMPARE(refreshed, 400);
+        // Deleting the account waits a day after a password change.
+        r = accountCall([&] { app->account()->deleteAccount("a new password 1"); });
+        QVERIFY2(!r.first && r.second.at(0) == "delete" && r.second.at(1).contains("a day"),
+                 qPrintable(r.second.join(" / ")));
+        QVERIFY(app->online()->active());
         // The new password signs in; the old one doesn't.
         int status = 0;
         auth("token?grant_type=password", { { "email", email }, { "password", password } }, {}, &status);

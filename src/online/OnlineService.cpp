@@ -462,7 +462,7 @@ void OnlineService::changePassword(const QString& current, const QString& next, 
         done(false, tr("Choose a password different from the one you have now."));
         return;
     }
-    m_client->checkPassword(current, [this, next, done](const SupabaseClient::Reply& r) {
+    m_client->signInAgain(current, [this, next, done](const SupabaseClient::Reply& r) {
         if (!r.ok()) {
             done(false, r.status == 0 || r.status >= 500 || r.status == 429 ? friendlyAuthError(r.status, r.error)
                                                                               : tr("Your current password isn't right."));
@@ -492,7 +492,7 @@ void OnlineService::changeEmail(const QString& email, const QString& password, D
         done(false, tr("That's the email you have now."));
         return;
     }
-    m_client->checkPassword(password, [this, wanted, done](const SupabaseClient::Reply& r) {
+    m_client->signInAgain(password, [this, wanted, done](const SupabaseClient::Reply& r) {
         if (!r.ok()) {
             done(false, r.status == 0 || r.status >= 500 || r.status == 429 ? friendlyAuthError(r.status, r.error)
                                                                               : tr("Your password isn't right."));
@@ -547,6 +547,11 @@ void OnlineService::deleteAccount(const QString& password, Done done)
         }
         if (result == QLatin1String("too_many_attempts")) {
             done(false, tr("Too many wrong passwords. Wait 15 minutes, then try again."));
+            return;
+        }
+        if (result == QLatin1String("password_changed_recently")) {
+            done(false, tr("Your password was changed less than a day ago. To keep your account safe, it can "
+                           "be deleted a day after that change. Try again tomorrow."));
             return;
         }
         if (result != QLatin1String("deleted")) {

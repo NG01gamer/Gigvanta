@@ -31,6 +31,11 @@ minimum_password_length = 8
 [auth.email]
 enable_signup = true
 double_confirm_changes = true
+# Changing the password needs a sign-in less than a day old (or a
+# reauthentication code); the app signs in again with the current password
+# right before the change. Same as "Secure password change" in the
+# dashboard (supabase/README.md).
+secure_password_change = true
 # MVP: no email confirmation, so sign-up returns a session immediately.
 # Production should consider enabling this (see README).
 enable_confirmations = false
