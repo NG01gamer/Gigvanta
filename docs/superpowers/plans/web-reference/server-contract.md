@@ -1,0 +1,426 @@
+# Gigvanta server contract for a browser client (anon key + user session)
+
+Source of truth: every file in `supabase/migrations/` (28 files, 20261202000000 .. 20261213000400, read in order,
+later definitions win), `supabase/README.md`, `supabase/config.toml`, `supabase/dev/stack.sh`, `supabase/dev/gateway.py`,
+`supabase/tests/test_backend.py`, and the desktop client (`src/online/SupabaseClient.*`, `SyncEngine.*`,
+`OnlineService.*`, `src/services/SafetyService.cpp`, `qml/pages/Messages.qml`).
+Production facts marked **[prod, checked 2026-12-07]** come from read-only calls with the public anon key to
+`https://sdgsjpczhbdfxgtkvayw.supabase.co` (the URL/key the Pages workflow already ships).
+
+---------------------------------------------------------------------------------------------------------
+
+## 0. Headline facts the web build must respect
+
+1. **Email confirmation is ON in production** [prod: `/auth/v1/settings` -> `"mailer_autoconfirm": false`,
+   `disable_signup: false`, email is the only provider, anonymous sign-in off]. `config.toml` and the README say
+   "off for the MVP", but production already confirms. So `POST /auth/v1/signup` returns a user **without a
+   session**; the web must show a "check your email" step. The profile + private_details rows are created at
+   sign-up anyway (trigger on `auth.users` insert). Sign-in before confirming fails with "Email not confirmed".
+   Confirmation links land on the project's Site URL: the owner must add the Pages URL to Site URL / redirect URLs.
+   The local stack auto-confirms (`GOTRUE_MAILER_AUTOCONFIRM=true`) so local tests get a session at once.
+2. **`X-Gigvanta-Refusal` is NOT readable cross-origin**, locally or in production.
+   - Local gateway: `Access-Control-Expose-Headers: content-range, content-location` (fixed).
+   - Production [prod]: `access-control-expose-headers: Content-Encoding, Content-Location, Content-Range,
+     Content-Type, Date, Location, Server, Transfer-Encoding, Range-Unit` (PostgREST's list). No custom header.
+   - So: call `rpc/contact_check` before starting a chat (as the spec says). If a conversation insert still
+     returns **403 with body `[]`** (no JSON hint), treat it as a contact refusal and, if you need the reason,
+     ask `contact_check` again (note: that may count against the `contact_check` limit).
+3. **`X-Written-Ago` must not be sent by the web.** Local gateway preflight allows only
+   `authorization, apikey, content-type, prefer, range, x-client-info, accept-profile, content-profile`; a custom
+   header breaks the preflight there. Production reflects any requested header [prod]. Without the header the
+   server dates posts/comments/messages `now()` (correct for an online client).
+4. **No Storage locally, Storage present in production.** Local stack = Postgres + GoTrue + PostgREST + a Python
+   gateway mapping only `/auth/v1` and `/rest/v1` (everything else 404 "no Route matched"). No `/storage/v1`, no
+   `/realtime/v1`, no `/functions/v1`, no mail server. Production answers `GET /storage/v1/bucket` with `200 []`
+   (Storage service exists, **no buckets yet**). The verification design's private bucket needs: a migration
+   creating the bucket + `storage.objects` policies, and a storage-api container + gateway route in
+   `stack.sh`/`gateway.py` for local tests (or the web tests skip upload).
+5. **No Realtime use.** No table is in a `supabase_realtime` publication in any migration; the app polls every
+   20 s. Web: poll (messages/notifications) while visible.
+6. **Notification text is English, written by the server.** Kinds + `actor_id` + `link_id` let the web compose
+   its own text, but some kinds carry facts only inside the English body (see section 6).
+7. Production schema is at least at the youth-safety level (`rpc/contact_check` exists: anon gets
+   `42501 permission denied for function contact_check`; `public_jobs.duration_kind` readable). Whether every
+   2026-12-13 migration is deployed was not verifiable anonymously; main must be pushed before the web ships.
+
+---------------------------------------------------------------------------------------------------------
+
+## 1. Transport, headers, error shapes
+
+- Base: `<SUPABASE_URL>/auth/v1/*` (GoTrue) and `/rest/v1/*` (PostgREST). Every request: `apikey: <anon>`.
+  Signed in: `Authorization: Bearer <access_token>` (without it the gateway adds `Bearer <apikey>` = anon role).
+  Writes: `Content-Type: application/json`, `Prefer: return=representation` (or `return=minimal`).
+- Counts: `Prefer: count=exact` + `Content-Range` (exposed in both environments). Max rows per request 1000.
+- CORS: local `Access-Control-Allow-Origin: *`; production `*` on preflight and the request Origin echoed on GET.
+- PostgREST error body: `{code, message, details, hint}`. GoTrue: `{code|error_code, msg|error_description|message}`.
+- Status mapping used by the server:
+  - `42501` (RLS / guard / safety raise) -> **403** for authenticated (401 for anon).
+  - `PT429` (rate limit) -> **429**, `hint: "rate_limit"`, `details: <kind>`.
+  - `23505` unique violation -> **409** (also "this id is already in use").
+  - `23514` CHECK violation -> **400**. `22023` (sign-up meta) -> GoTrue **500** "Database error saving new user".
+  - PATCH whose row RLS hides / doesn't match -> **200 `[]`** (nothing changed, no error).
+  - Refused new conversation -> **403, body `[]`**, reason only in `X-Gigvanta-Refusal` (unreadable, see 0.2).
+- No DELETE anywhere except `jobs` (own, deletable ones). Soft delete via `deleted=true`, `status`.
+- Every table has `created_at`, `updated_at`; `updated_at` always server-set (`clock_timestamp()`);
+  `created_at` kept on update (exception: a job going draft -> open gets `created_at = now()`).
+- Upserts: `Prefer: resolution=merge-duplicates` (+ `?on_conflict=` for composite/unique keys).
+- The app generates uuid v4 ids client-side and upserts by id; the web may do the same or let the default run.
+- A client can never change a row's id/key (403, `hint: id_fixed`, see 5).
+
+---------------------------------------------------------------------------------------------------------
+
+## 2. Auth (GoTrue)
+
+| Call | Body / notes |
+|---|---|
+| `POST /auth/v1/signup` | `{email, password, data: {full_name, role, birth_year}}`. `full_name` 1..100 chars after trim (required); `role` `worker`/`employer` (lowercased); `birth_year` 4-digit string/number, 1900..Prague year; **workers must give it and be >= 15** by `prague_year - birth_year - 1`; employers may omit. Invalid -> 500 "Database error saving new user" (validate first; app wording: "Enter your full name.", "Use at least 8 characters for your password.", "You need to be at least 15 to join Gigvanta as a worker."). App sends `birth_year` as an int, only when > 0. No birth *date* exists anywhere: ages are year-only, conservative, Prague calendar year. |
+| `POST /auth/v1/token?grant_type=password` | `{email, password}` -> session. |
+| `POST /auth/v1/token?grant_type=refresh_token` | `{refresh_token}`. JWT expiry 3600 s; refresh-token rotation on. App refreshes 60 s before expiry; a 4xx on refresh = signed out. |
+| `POST /auth/v1/logout?scope=local` | ends this session only (without `scope=local` every device is signed out). |
+| `POST /auth/v1/recover` | `{email}`; answers the same whether or not the account exists. Email must contain a 6-digit `{{ .Token }}` (owner template). |
+| `POST /auth/v1/verify` | `{type:"recovery", email, token}` -> session; then `PUT /auth/v1/user {password}`. |
+| `PUT /auth/v1/user` | `{password}` or `{email}`. **Secure password change on**: a session > 24 h old gets 400 `error_code: reauthentication_needed`; the app signs in again with the current password right before (and logs out the replaced session with `scope=local`). **Secure email change on** (`double_confirm_changes`): the new email only takes effect after links to old and new address; response user has `new_email`. Duplicate email -> error containing "already been registered"/"email_exists". |
+
+- Password: minimum 8 (config.toml/stack.sh; production value not visible anonymously, assume 8).
+  Leaked-password protection: optional owner setting.
+- Auth preflight in production allows `apikey, content-type, x-client-info` (reflects what is asked).
+- App error wording (OnlineService::friendlyAuthError): status 0 "Can't reach Gigvanta. Check your internet
+  connection."; "Invalid login" -> "That email and password don't match an account."; "already registered" ->
+  "There's already an account with that email. Sign in instead."; "Email not confirmed" -> "Confirm your email
+  address first: open the link we sent you."; "Password should be" -> "Choose a longer password (at least 8
+  characters)."; >= 500 -> "Gigvanta couldn't create the account. Check your details and try again.".
+  Recovery: "If %1 has a Gigvanta account, we've sent it an email with a code. It can take a minute or two to
+  arrive."; bad code: "That code isn't right or has expired. Ask for a new one."
+- GoTrue's own rate limits (emails/hour etc.) apply in production; built-in mailer is heavily limited -> custom
+  SMTP is an owner action, now urgent because confirmations are on.
+
+---------------------------------------------------------------------------------------------------------
+
+## 3. Tables and views (final state)
+
+Legend: A = anon, U = authenticated. U has **table-level** grants (so every column, incl. ones added later);
+A has **column-level** SELECT only (a new column is invisible to anon until granted by name).
+
+### profiles
+Columns: `id` (= auth uid), `display_name` (server-computed: full name, or "First L." when private; client
+value ignored), `role` (`worker|employer`, immutable), `avatar_color` (<=32, random at sign-up), `bio` (<=2000),
+`skills` (<=1000), `location` (<=200, free text), `private_profile` bool, `experience` (<=2000), `created_at`, `updated_at`.
+- Grants: A select (all listed columns); U select/insert/update.
+- RLS: A sees only `not private_profile`; U sees all. U insert/update own row only (`id = uid`).
+- Rules: id/role can't change (403; id -> `hint id_fixed`). Changing display name (via full_name or private
+  toggle) rewrites the name in every notification this person caused (section 6).
+
+### private_details (owner only, never readable by anyone else)
+`user_id` (PK), `full_name` (1..100 trimmed), `birth_year` (1900..2100, nullable), `phone` (<=32),
+`blocks_changed_at` (server only), `unblocked_by_others_at` (server only), `hidden_categories text[]`
+(NULL = never chosen; <=50 entries of <=100 chars, else 400/23514), `created_at`, `updated_at`.
+- U select/insert/update own (`user_id = uid`).
+- birth_year: may be filled if empty; afterwards only moved **later** (younger), never earlier or to null
+  (403 "birth_year can only be corrected to a later year"); never in the future, workers never under 15
+  (403 "workers must be at least 15 years old"). The oldest year ever given is kept in
+  `private.birth_year_floor` and is what counts for "may write to minors as a minor".
+- Changing full_name recomputes `profiles.display_name`.
+
+### jobs
+`id`, `employer_id` (default uid; immutable), `title` (1..200 trimmed), `description` (<=10000),
+`category` (CHECK, new/edited rows: one of `Tutoring, Programming, Graphic design, Pet sitting, Gardening,
+Photography, Event assistance, Retail assistance, Social media management, Freelancing, Household assistance`;
+legacy "Social media" renamed on the way in), `location` (CHECK `^Praha ([1-9]|10)$` on new/edited rows, so even
+remote jobs need a district), `payment_type` (`hourly|fixed`), `payment` numeric(12,2) > 0, `duration` (<=100
+free text), `duration_kind` (`hours|day|days|ongoing`, default hours), `experience_level`
+(`none|some|experienced`, default none), `remote` bool, `skills` (<=1000), `status` (`open|closed|draft`),
+`min_age` 15..21 (default 15), `hidden` (moderation only; silently kept), `created_at`, `updated_at`.
+- A: select columns id, employer_id, title, description, category, location, payment_type, payment, duration,
+  remote, skills, status, min_age, hidden, created_at, updated_at, duration_kind, experience_level.
+  RLS A: `status='open' and not hidden` and employer profile not private.
+- U select: own jobs always; others if not blocked either way AND ((open, not hidden,
+  `min_age <= viewer_max_age()`) OR caller has an application to it (any status)).
+- U insert: `employer_id = uid` and caller role = employer. U update: own.
+- U **delete**: own and `job_deletable` (no application in_progress/completed, no reviews). Pending/accepted
+  applicants get `job_removed` (link_id NULL); job conversations detached (job_id -> NULL) unless that would
+  collide with the pair's general chat (then cascaded away).
+- Triggers / rules on update:
+  - pay lock: once someone is accepted/in_progress, `payment` can't go down nor `payment_type` change
+    (403, message contains "pay can't go down"); an accepted worker whose place the same save cancels by a
+    raised min_age doesn't hold the lock.
+  - raising `min_age` rejects pending/accepted applications of workers now under it (notified, see 6).
+  - pay change notifies pending/accepted/in_progress applicants (`job`, "Pay changed").
+  - open -> closed notifies pending applicants (`job_closed`); their applications stay pending.
+  - draft -> open sets created_at = now.
+  - hidden job: title/description can't change and job can't be deleted (403 `hint: job_hidden_locked`);
+    closing is fine.
+  - repost guard (insert or title/description change): if any non-restored hidden job of this employer has the
+    same title key or description key (letters+digits, lowercased; empty never matches) -> 403 `hint: repost`.
+  - new id that other people reported -> 409 `23505` "this id is already in use".
+
+### public_jobs (view, security_invoker) — A and U select
+`id, employer_id, employer_name, employer_avatar_color, employer_rating (avg, 2 dp), employer_review_count,
+title, description, category, location, payment_type, payment, duration, remote, skills, min_age, created_at,
+updated_at, duration_kind, experience_level`, where `status='open' and not hidden`. Caller's RLS applies to jobs
+and profiles, so for U it also applies the age filter and blocks. No `status`/`hidden` columns.
+
+### applications
+`id`, `job_id`, `worker_id` (default uid), `cover_message` (<=2000), `status`
+(`pending|accepted|rejected|in_progress|completed|withdrawn`), `hours` numeric(6,2) (0 < h <= 1000, null),
+`created_at`, `updated_at`. Unique (job_id, worker_id).
+- U select: worker or the job's employer. U insert: `worker_id = uid`, status pending, role worker, job open
+  for viewer (open, not hidden, age OK, not own, not blocked) — else 403 RLS. Insert with hours -> 403.
+- U update by either party; state machine (403 otherwise):
+  - worker: pending|accepted -> withdrawn; withdrawn -> pending (re-apply, only if job still open for them,
+    else "this job is no longer accepting applications"); cover_message editable while pending or when re-applying.
+  - employer: pending -> accepted|in_progress|completed|rejected; accepted -> in_progress|completed|rejected;
+    in_progress -> completed (forward jumps allowed; the app moves one step at a time).
+  - `hours` only set by employer in the same update that moves to completed; never changed after.
+  - Same status again = no-op.
+- Extra refusals on status -> accepted / in_progress / (pending -> completed):
+  under job's min_age -> 403 "this worker is under the job's minimum age of N";
+  block either way -> 403 `hint: blocked`; hidden job -> 403 `hint: job_hidden`.
+  accepted|in_progress -> completed is still allowed on a hidden job.
+- On completed: `transactions` row (amount = rate x hours for hourly with hours, else payment).
+- Notifications: see 6. No rate limit on applications.
+
+### transactions (U select only, rows from trigger)
+`id, application_id (unique), amount numeric(12,2), completed_at, created_at, updated_at`. Visible to the
+worker or employer of the application.
+
+### conversations
+`id`, `user_a`, `user_b` (**must have user_a < user_b**), `job_id` (nullable), `last_message_at` (server bumps),
+`minor_adult` bool (server-only, recomputed on every change and on any birth-year change), timestamps.
+Unique (user_a, user_b, job_id) NULLS NOT DISTINCT -> one general chat per pair + one per job.
+- U select/update: participants. U insert: participant and not blocked.
+- Safety on insert (from client, new pair+job only; an existing row just conflicts -> 409):
+  - caller counted as minor sender (worker whose oldest birth year says < 18): only `conversation` limit counted.
+  - else: `contact_check` and `conversation` limits checked first (429 `rate_limit`); then contact refusal
+    (`restricted`, `minor_reply_needed`, `minor_contact`) -> **403, body `[]`, header X-Gigvanta-Refusal**,
+    nothing inserted, counted under `contact_check`; else counted under `conversation`.
+- participants/job immutable (403); id `id_fixed`.
+
+### messages
+`id`, `conversation_id`, `sender_id` (default uid), `body` (1..4000), `read` bool, timestamps.
+- U select: participants. U insert: `sender_id = uid`, participant, not blocked. U update: participants, but only
+  `read` may change, and only the recipient's change sticks (sender's is silently ignored).
+- Insert safety (new id only): contact refusal for existing chats (`restricted`, `minor_reply_needed`;
+  never `minor_contact`) -> 403 raised error with `hint`; then `message` rate limit (429).
+- created_at: now (or X-Written-Ago, not for web), never before the conversation or the sender's last message.
+- Insert bumps `last_message_at` and notifies the other side (`message`).
+
+### reviews
+`id, job_id, reviewer_id (default uid), target_id, rating 1..5, comment (<=1000 new rows), timestamps`.
+Unique (job_id, reviewer_id, target_id). No update. A select: only when both profiles are public. U select all.
+U insert: as self, not self-review, only the two sides of a **completed** application for that job, not
+across a block. Re-push: `Prefer: resolution=ignore-duplicates` or treat 409 as done. Notifies target (`review`).
+
+### saved_jobs (pair table)
+PK (user_id, job_id); `deleted` toggles. U select/insert/update own. Upsert with
+`on_conflict=user_id,job_id` + `resolution=merge-duplicates`. Key can't change (`id_fixed`).
+
+### blocked_users (pair table)
+PK (blocker_id, blocked_id), `deleted` (true = unblocked), check blocker<>blocked. U own rows only (the blocked
+person can't see it). Effects: new block (or re-block) closes not-started applications between the two
+(blocker's own -> withdrawn, the other's -> rejected) **without notifications**; blocks hide jobs/posts/comments
+both ways, stop new messages, conversations, reviews, comment notifications, hiring. Unblock stamps
+`blocks_changed_at` (blocker) / `unblocked_by_others_at` (blocked) in private_details (pull-again signal).
+
+### reports
+`id`, `reporter_id` (default uid; nullable — set null when reporter deletes account), `target_kind`
+(`job|user|message|post|comment`), `target_id`, `reason` (<=1000), `resolution` (`upheld|dismissed`, server),
+`reviewed_at` (server), `former_reporter_id` (server), `own` bool (server), `created_at` (server), `updated_at`.
+Unique (reporter_id, target_kind, target_id). U select own, insert own; no update.
+- Re-push: `on_conflict=reporter_id,target_kind,target_id` + `resolution=ignore-duplicates`, or 409 = done.
+- Rate limit `report` (429). A report on one's own content: accepted, `own=true`, closed at once (dismissed),
+  counts for nothing.
+- Effects: 3 distinct reporters (by email key, not owner, not dismissed) -> job/post/comment `hidden=true`
+  (job: employer + pending/accepted applicants get `job_hidden`); reports on a user or their messages ->
+  account restricted from messaging under-18s (`account_restricted` notification). Reporter's text snapshot
+  kept for moderators. Reporters get `report_reviewed` when a moderator decides.
+- App shows "already reported" from its own report rows (`reports_select_own`).
+
+### notifications
+`id, user_id, kind, title (<=200), body (<=500), link_id, actor_id (nullable, FK profiles on delete set null),
+read, created_at, updated_at`. U select/update own; **only `read` may change** (403 otherwise). Created by
+triggers only. Mark all read: `PATCH notifications?user_id=eq.<me>&read=eq.false {read:true}`.
+
+### posts / post_comments / post_likes (community)
+- posts: `id, author_id (default uid), body 1..1000, deleted, hidden (moderation), timestamps`.
+- post_comments: `id, post_id, author_id, body 1..500, deleted, hidden, timestamps`; created_at >= post's.
+- post_likes: PK (post_id, user_id), `deleted` toggle.
+- A select: non-deleted, non-hidden, author public (comments: also post visible); likes non-deleted.
+  A column grants: posts (id, author_id, body, deleted, hidden, created_at, updated_at); comments
+  (id, post_id, author_id, body, deleted, hidden, created_at, updated_at); likes (post_id, user_id, deleted,
+  created_at, updated_at).
+- U select: own always (incl. deleted/hidden), others' unless hidden or blocked either way; likes all.
+- U insert own; comment/like only on a visible post (not deleted, not hidden, not blocked). Insert with
+  `deleted=true` -> 403. Soft delete scrubs body to `[deleted]`, final. author/post_id immutable, hidden kept.
+- Rate limits `post`, `comment`. Comment notifies post author (`comment`), not self, not deleted post, not across a block.
+- Hidden after 3 reporters; author still sees own hidden rows (flag).
+
+### public_feed (view, security_invoker) — A and U select
+`id, author_id, author_name, author_avatar_color, body, created_at, updated_at, like_count, comment_count`
+(non-deleted, non-hidden posts; counts exclude deleted/hidden comments).
+
+### Service-only (never from the web today)
+Views `moderation_queue`, `moderation_restrictions`; RPCs `moderation_resolve(p_target_kind, p_target_id,
+p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`; everything in schema
+`private` (not exposed by the API).
+
+---------------------------------------------------------------------------------------------------------
+
+## 4. RPCs callable by authenticated (none by anon)
+
+| RPC | Returns / raises |
+|---|---|
+| `POST rpc/contact_check {p_other uuid}` (volatile) | `{"refusal": null | "minor_contact" | "minor_reply_needed" | "restricted"}`. Not signed in -> 42501. Caller a minor sender -> always null, not counted. Existing general chat with them -> refusal for sending a message (not counted). Only a job chat with them -> checks `contact_check` + `conversation` limits without counting (429 `rate_limit` possible) and answers. Otherwise counts one `contact_check` (429 over limit). App: on 429 shows "You're starting a lot of chats in a short time. Wait a little and try again." unless it already has the general chat. |
+| `POST rpc/delete_my_account {p_password}` | JSON string: `"deleted"`, `"wrong_password"`, `"too_many_attempts"` (5 wrong in 15 min; slow on purpose), `"password_changed_recently"` (within 1 day of any password change). App wording: "That password isn't right." / "Too many wrong passwords. Wait 15 minutes, then try again." / "Your password was changed less than a day ago. To keep your account safe, it can be deleted a day after that change. Try again tomorrow." / "Your account and everything in it has been deleted." Then sign out locally. Other people's notifications from the person say "Former member". Reported content, reports filed, adult–minor chats kept one year for moderators. |
+| `POST rpc/export_my_data {}` | One JSON object: `format: "gigvanta-export-1"`, `exported_at`, `account` {id, email, new_email, created_at, last_sign_in_at}, `profile`, `private_details`, `jobs`, `applications`, `conversations`, `messages`, `reviews_written`, `reviews_received`, `transactions`, `saved_jobs`, `blocked_users`, `reports`, `posts`, `post_comments`, `post_likes`, `notifications`. (Must be extended for verification data.) |
+| `POST rpc/viewer_max_age {}` | int: workers with birth year -> `prague_year - birth_year - 1`; everyone else 999 (employers see 18+ jobs but can't apply). |
+| `POST rpc/is_blocked {a, b}` | bool, only answers for pairs including the caller (else false). |
+
+---------------------------------------------------------------------------------------------------------
+
+## 5. Refusal hints: where raised, and the app's wording (SafetyService::refusalText)
+
+| hint | Raised by | HTTP | App wording |
+|---|---|---|---|
+| `minor_contact` | conversation insert (header only), contact_check | 403 (`[]` body) / 200 JSON | "To keep young people safe, adults can only start a chat with someone under 18 who applied to one of their jobs or wrote to them first." |
+| `minor_reply_needed` | conversation insert (header), message insert (raised), contact_check | 403 / 200 JSON | "Your year of birth was corrected, so you now count as an adult here. To keep young people safe, you can write to this person again once they write to you." |
+| `restricted` | conversation insert (header), message insert to a minor (raised), contact_check | 403 / 200 JSON | "Several people reported this account, so it can't message anyone under 18 until a Gigvanta moderator has reviewed the reports." |
+| `rate_limit` | posts, post_comments, reports, messages, conversations inserts; contact_check | 429, `details` = kind | App (sync queue): "You're sending a lot in a short time. The rest waits here and goes out later, as the limit allows." Server message: "You're sending a lot in a short time. Wait a little and it will go through." (Web has no queue: use the server's wording.) |
+| `contact_rate_limit` | app-side label for 429 from contact_check | 429 | "You're starting a lot of chats in a short time. Wait a little and try again." |
+| `job_hidden` | application status -> accepted/in_progress/(pending->completed) on a hidden job | 403 | "This job was hidden after reports. Nobody can be hired for it until a moderator has reviewed it." |
+| `job_hidden_locked` | edit title/description or delete a hidden job | 403 | "This job was hidden after reports. It can't be edited or deleted until a moderator has reviewed it, but you can close it." |
+| `repost` | job insert / title-description change matching a hidden job's text | 403 | "A job with this title or description was hidden after reports, so it can't be posted again until a moderator has reviewed it." |
+| `blocked` | application status -> accepted/in_progress across a block | 403 | "One of you has blocked the other, so this application can't go ahead." |
+| `id_fixed` | any client UPDATE changing id / pair key (jobs, applications, conversations, messages, posts, post_comments, notifications, profiles, private_details.user_id, post_likes, saved_jobs, blocked_users) | 403 | none in the app (it never changes ids); web: generic "couldn't be saved". |
+
+Refusals recognised by message (no hint):
+- `this worker is under the job's minimum age of N` -> app: `"<title>" is only open to people aged N or over,
+  and <name> is younger, so your decision wasn't saved.`
+- `pay can't go down or change between hourly and fixed once someone is accepted` -> app: `Your changes to
+  "<title>" weren't saved: you've accepted someone for this job, so its pay can't go down or change between
+  hourly and fixed. You can still raise it.`
+- `this id is already in use` (409 23505).
+- state-machine 403s (`employer cannot change status from X to Y`, `workers can only withdraw ...`,
+  `this job is no longer accepting applications`, `hours can only be set ...`, `cover_message can only be edited ...`).
+- RLS insert refusals: 403 "new row violates row-level security policy ..." (e.g. applying to a closed/over-age/
+  blocked job; app: "Your application couldn't be sent. The job may no longer be available.").
+- Generic app fallbacks per table: messages "Your message couldn't be delivered. Its text is back in the message
+  box."; jobs "Your job couldn't be published."; posts "Your post couldn't be published."; comments "Your comment
+  couldn't be published."; reviews "Your review couldn't be saved."; conversations "That conversation couldn't be
+  started."; other "A change couldn't be saved online and was undone."
+
+Client-side safety UI (no server data needed beyond `minor_adult` and own birth year):
+- Safety note in a `minor_adult` chat. You are the minor: "You're chatting with an adult. Keep it about the job and
+  on Gigvanta: don't share your address, photos or other apps, never pay anything, meet only in public, and tell a
+  parent or another adult you trust. If anything feels wrong, use Report or Block above." You are the adult:
+  "You're chatting with someone under 18. Keep it about the job and on Gigvanta, and don't ask for their phone,
+  address, photos or other apps. An account several people report can't message anyone under 18."
+- Contact-details warning (regexes in SafetyService::hasContactDetails: email, links/common TLDs, 9+ digit
+  phone runs) shown under such messages and in the composer.
+
+---------------------------------------------------------------------------------------------------------
+
+## 6. Notifications written by the server (kind, to whom, link_id, actor_id, English text)
+
+| kind | to | link_id | actor | title / body |
+|---|---|---|---|---|
+| `application` | employer | job | worker | "New application" / `<name> applied to "<title>"` or `applied again to` |
+| `application_withdrawn` | employer | job | worker | "Application withdrawn" / `<name> withdrew from "<title>"` |
+| `application_status` | worker | job | — | "Application accepted" / "Application rejected" / "Job started" / "Job completed" / "Place cancelled" (`The employer cancelled your place on <title>.`, or age-raise variant) / "Application closed" (age raise) ; body `"<title>": <status>` |
+| `job` | pending/accepted/in_progress applicants | job | — | "Pay changed" / `The pay for "<title>" is now 1 500 Kč/h.` (Czech number format, narrow nbsp) |
+| `job_closed` | pending applicants | job | — | "Job closed" / long sentence |
+| `job_removed` | pending/accepted applicants | **NULL** | — | "Job removed" / `"<title>" was removed by the employer, so your application was closed.` |
+| `job_hidden` | employer; pending/accepted applicants | job | — | "Job hidden after reports" / "Job on hold" |
+| `message` | other participant | conversation | sender | `New message from <name>` / preview elided to 120 UTF-16 units with "…" |
+| `comment` | post author | post | commenter | "New comment on your post" / `<name>: <comment elided to 80>` |
+| `review` | target | job | reviewer | "New review" / `<name> rated you N/5 for "<title>"` |
+| `account_restricted` | restricted account | NULL | — | "Messaging limited" |
+| `report_reviewed` | each reporter of an open report | NULL | — | "Your report was reviewed" / upheld vs no rule broken |
+
+Names follow renames/private toggles; a deleted actor shows "Former member" and actor_id NULL. To localise, the
+web needs the job title (fetch by link_id; for `job_removed` the job is gone: only the English body has it),
+the new pay (only in the body), the rating (only in body), the age (only in body), and the upheld/dismissed
+outcome of `report_reviewed` (only in body). Blocked notifications are filtered client-side by actor_id.
+
+---------------------------------------------------------------------------------------------------------
+
+## 7. Rate limits (`private.rate_limits`; "new" = profile created < 24 h ago)
+
+| kind | window | new | established |
+|---|---|---|---|
+| conversation | 1 h / 1 day | 10 / 20 | 30 / 100 |
+| message | 1 min / 1 h | 15 / 150 | 30 / 400 |
+| post | 1 h | 10 | 20 |
+| comment | 1 h | 30 | 60 |
+| report | 1 h | 15 | 30 |
+| contact_check | 1 h / 1 day | 10 / 20 | 30 / 100 |
+
+Only new rows count (re-sending an existing id is free). Not limited: applications, jobs, reviews, likes,
+saved jobs, blocks, profile edits. GoTrue's own auth limits apply separately.
+
+---------------------------------------------------------------------------------------------------------
+
+## 8. Age rules (server, all year-only, Prague calendar year)
+
+- age = `prague_year - birth_year - 1` (conservative). Workers >= 15 at sign-up and on any birth-year change.
+- Jobs: `min_age` 15..21; viewer sees/applies only if `min_age <= viewer_max_age()`; employers count 999.
+- Minor (for being protected) = any account whose current birth year gives < 18. Minor *sender* (may write to
+  minors freely) = worker whose **oldest** given birth year gives < 18; employers and no-birth-year accounts are adults.
+- `minor_adult` on a conversation = one side minor and the other not a minor sender.
+
+---------------------------------------------------------------------------------------------------------
+
+## 9. Pull patterns the app uses (useful for the web)
+
+- Incremental: `GET /rest/v1/<t>?select=*&updated_at=gt.<cursor-5s>&order=updated_at.asc&limit=500`
+  (URL-encode `+00:00`). Soft-deleted rows come back to U so they can be removed. Rows that become invisible
+  (new block, hidden, closed) simply stop appearing.
+- Unread counts: `Prefer: count=exact` + `limit=0`, read `Content-Range` (exposed).
+- Messages read: `PATCH messages?conversation_id=eq.<c>&sender_id=neq.<me>&read=eq.false {read:true}`.
+
+---------------------------------------------------------------------------------------------------------
+
+## 10. Local stack vs production
+
+| | Local (`stack.sh` + `gateway.py`) | Production |
+|---|---|---|
+| Services | Postgres 15.8, GoTrue v2.164.0, PostgREST v12.2.3, Python gateway | Full Supabase (Kong, Storage present, Realtime present but unused) |
+| Routes | `/auth/v1`, `/rest/v1` only | + `/storage/v1`, `/realtime/v1`, `/functions/v1` |
+| apikey | anon or service dev JWT (fixed public dev secret) | anon JWT in pages.yml |
+| Email confirm | off (autoconfirm) | **on** |
+| Mail | none (recover/verify/email change can't be tested end to end) | built-in sender unless custom SMTP |
+| Site URL / redirects | `http://127.0.0.1:3000`, allow list `*` | owner must add Pages URL |
+| CORS allow headers | fixed list (no `x-written-ago`) | reflects requested headers |
+| CORS expose | content-range, content-location | PostgREST list (no custom headers) |
+| Secure password change | on | on per README (not visible anonymously) |
+
+---------------------------------------------------------------------------------------------------------
+
+## 11. What the web (and the approved spec) needs that the server lacks
+
+1. **Verification (all new):** `verification` state per employer (`unverified|pending|verified|rejected` +
+   reason), kind (`company|person`), company name + IČO, optional business email/website, legal name as checked,
+   "18+ confirmed", decided_at/by; client can request (-> pending) and read own; only moderators decide;
+   edits of company name/IČO/legal name after verification -> back to pending; public read-only
+   `verification` + verified company name on profiles **and** `public_jobs` (+ explicit anon column grants);
+   upload rate limit kind; export_my_data / delete_my_account updates.
+2. **Private storage bucket** for ID photo + selfie: `storage.buckets` row (private, size limit, MIME
+   jpeg/png/pdf), `storage.objects` policies (uploader insert into own folder only, no client read, moderator
+   read through signed URLs), auto-delete on decision and after 30 days (needs a scheduled job: pg_cron or an
+   Edge Function — neither exists today), and local-stack support (storage-api container + gateway route) or
+   tests that skip it.
+3. **Moderators:** a `moderators` table and security-definer RPCs that check it (queue read incl. kept copies,
+   resolve restore/uphold, verification queue/decide, signed-URL issuing), refusing decisions about oneself, plus
+   a decision log. Today all moderation is service-key only.
+4. **Refusal reason for refused new chats** is unreadable from a browser (header not exposed); fine if
+   contact_check is called first, but a dedicated RPC or a JSON body would be cleaner.
+5. **Notification facts for localisation**: no structured params (job title, pay, age, rating, outcome);
+   `job_removed` has no link. A `data jsonb` column filled by the triggers would let the web translate fully.
+6. **Search**: no full-text index or search RPC; web uses PostgREST `ilike`/`or=` filters on `public_jobs`
+   (fine at current size). No "similar jobs" RPC.
+7. **Sign-up errors** are an opaque 500: the web must validate name/role/birth year/password itself.
+8. **Email confirmation already on + no custom SMTP known**: sign-up from the web will hit the built-in
+   mailer's tiny hourly limit; owner must set SMTP and the confirm/recovery templates (recovery needs `{{ .Token }}`).
+9. **No Realtime**: polling only (no publication); acceptable per spec.
+10. **Applications are not rate limited**; a public web sign-up makes that more reachable (consider a limit).
+11. Local gateway: if the web ever needs another header (e.g. `x-written-ago`, `range-unit`), add it to
+    `gateway.py` `_cors()`; also add `/storage/v1` routing for upload tests.

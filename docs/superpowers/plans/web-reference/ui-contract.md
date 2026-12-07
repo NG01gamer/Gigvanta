@@ -1,0 +1,917 @@
+# Gigvanta web app: UI/UX contract
+
+Built 2026-12-07 from the `web` worktree (branch web, at 8e55888).
+Sources: website/index.html (941 lines, read in full), .github/workflows/pages.yml,
+qml/themes/{Theme,Labels}.qml, qml/pages/*.qml, qml/components/*.qml, src/services,
+src/models, src/online/OnlineService.cpp, src/utils/Formatting.cpp and supabase/migrations.
+The approved spec (docs/superpowers/specs/2026-12-07-gigvanta-web-design.md) wins where
+this map and the spec differ. "App" below means the desktop app. Quoted text is the app's
+current English wording. The web must use the same wording in English and translate it
+into Czech. It must not copy wording or looks from the inspiration sites.
+
+---
+
+## 0. Headline findings (things the builder must know first)
+
+1. **There is no CSP meta tag today** (checked with Playwright: none in the DOM). The spec
+   asks for a strict one. It must allow `connect-src` to the Supabase URL and
+   `https://api.github.com` (download version check). `img-src 'self' data:`, fonts and
+   styles must be `'self'` only, and scripts must be `'self'` modules with no inline script.
+   The current page's inline `<script>` and `<style>` must move to files or get hashes.
+2. **Pages workflow coupling.** pages.yml rewrites `website/index.html` with Python and
+   **asserts these exact strings exist**:
+   `<meta name="gigvanta:supabase-url" content="">`,
+   `<meta name="gigvanta:supabase-anon-key" content="">` and
+   `<meta property="og:image" content="img/find.webp">`.
+   The workflow publishes the whole `website/` folder as-is: there is no build step and
+   the files are served by path. The trigger is a push to main/master on `website/**` or
+   the workflow itself, plus after "Build & release" on a `v*` tag, plus manual dispatch.
+   New JS/JSON files under `website/` need no workflow change. If the meta tags move to
+   another file, the workflow must change with them.
+3. **Share-link contract.** The app builds links as
+   `<MW_WEBSITE_URL without #>#job-<uuid>` and `#profile-<uuid>`
+   (OnlineService::shareLink). Links already pasted around use exactly these forms, so
+   the new `#/...` router must keep accepting `#job-<uuid>` and `#profile-<uuid>`
+   (case-insensitive UUID) and redirect or render them (for example `#/job/<uuid>`).
+   The app's deep links are `gigvanta://job/<uuid>` and `gigvanta://profile/<uuid>`.
+   The old `microwork://` scheme is still accepted but never shown.
+4. **The website and the app disagree in a few places today.** The web should follow the
+   app:
+   - relative time: app "just now / N min ago / N h ago / yesterday / N d ago / d MMM yyyy,
+     HH:mm"; website "today / yesterday / N days ago / d Mon yyyy";
+   - avatar colours: the app maps pre-brand colours (for example the server default
+     `#4F7CAC` becomes `#5F7480`). The website uses the raw hex;
+   - the website says "Accounts are not verified" in several places. Once verification
+     exists, these lines must become per-employer badges (spec).
+5. **Hidden categories live on the server** (`private_details.hidden_categories text[]`,
+   at most 50 entries of up to 100 characters). Filtering is done by the client
+   (app: SafetyService::jobVisibilityClause). The web must apply it everywhere jobs are
+   listed and on Apply.
+6. **No visible "MicroWork" and no "build it yourself"** anywhere in index.html now
+   (checked). Settings.qml:231 says "made without an online account" (fixed).
+7. Headless check (Playwright, chromium, python http.server on website/, Supabase mocked
+   with page.route). The site works. There are no console errors. On Windows the
+   "Windows" card is marked "Your computer". The live section stays hidden without
+   Supabase config, and `#job-` stays on home. With config, job and profile share pages
+   render, the title becomes "<job> · Gigvanta", focus moves to the h1, the missing-job
+   state works, and Back returns home. At 360 px the nav is hidden (`display:none`, no
+   menu), the header button reads "Install", the hero reads "Get it for your computer",
+   and there is no horizontal overflow. There is no skip link. `<html lang="en">` is fixed.
+
+---
+
+## 1. Visual identity to keep
+
+**Tokens** (Theme.qml = website :root; the dark theme is the default look).
+
+| token | dark | light | use |
+|---|---|---|---|
+| background / --bg | #111310 | #F5F5EF | page |
+| surface | #292D27 | #FFFFFF | cards, dialogs, menus, forms |
+| surfaceAlt | #32372F | #ECECE4 | hover on surface, input fill |
+| border / --line | #2E332C | #E2E2D9 | hairlines |
+| borderStrong | #767D70 | #878B7E | inputs, outlines |
+| text / --fg | #F2F3EC | #111310 | |
+| textMuted | #ABB1A4 | #50564C | |
+| textFaint | #9DA396 | #62675C | still at least 4.5:1 |
+| accent (lime) | #C5F653 | #C5F653 | **fills only**, with ink text #111310 on top |
+| accentHover | #D4FA7C | #B9EE3C | |
+| accentBorder | transparent | #9CC52F | 1 px edge on lime fills in light |
+| accentText | #C5F653 | #4A6400 (olive) | links, selected text, focus ring |
+| accentSoft | #232B15 | #E8F6C2 | selected row, own chat bubble |
+| success (mint) | #6FD9B4 | #187552 | never lime |
+| warning | #F4BD50 | #8C5B00 | in-progress dot |
+| danger (coral) | #FF8A7A | #C2362B | errors; dangerFill #CF3A3E / #C2362B with white text |
+| demo stamp | #F4BD50 | #8C5B00 | "DEMO" |
+| counter pill | lime + ink | ink + lime | unread counts |
+| toast | inverse surface (#F2F3EC / #111310) | | stripe: lime info, #6FD9B4 success, #FF8A7A danger |
+
+Status dot colours (Labels.statusColor): accepted = accentText; in_progress = warning;
+completed = success; rejected, cancelled and closed = danger; pending, open, withdrawn and
+draft = muted. The word always goes next to the dot, so colour is never the only cue.
+
+**Type.** Space Grotesk (500, 700) for headings, Inter (400, 600) for body. Latin-subset
+WOFF2 files are in website/fonts with a shared unicode-range (covers Czech diacritics:
+U+0000-024F). App scale: 12/13/14/16/22/32/44/60 px. Heading tracking: about -2.5% at
+display sizes. Body line height 1.5, headings 1.1. Sentence case everywhere. The only
+uppercase label is the DEMO stamp (letter-spacing 1.2 px). Pay figures use the heading
+face, bold, tabular numbers, with the unit small and muted.
+
+**Shape and space.** 4 px base (4/8/12/16/24/40/56/80). Radii: tags 3, buttons and
+inputs 8, cards and dialogs 12, hero 16. The website uses pill (999 px) buttons. Keep the
+website's look for the site and use the app's radii inside the web app, or choose one and
+use it consistently. Control height 40 (compact 32). On the web keep at least 44 px touch
+targets. Content max 1200, text columns max 720.
+
+**Motion.** 140, 180 and 220 ms, ease-out cubic, entrance offset 8 px. Everything goes to
+0 under reduce motion (website: `prefers-reduced-motion` already kills transitions).
+There are no loops except the spinner.
+
+**Logo and wordmark.**
+- Mark: two nested forward chevrons on a 512 grid, path
+  `M136 170 L202 170 L288 256 L202 342 L136 342 L222 256 Z M186 124 L252 124 L384 256 L252 388 L186 388 L318 256 Z`.
+- Tile version (website/img/logo.svg, favicon, apple-touch-icon): ink rect x/y 16,
+  480×480, rx 112, lime chevrons. The website header uses the tile (28 px, radius 7) plus
+  the word.
+- App lockup (Wordmark.qml): bare chevrons in accentText (lime on dark, olive on light)
+  plus "gigvanta." in Space Grotesk Bold, lowercase, tracking -2%, with **the period in
+  accentText**. Slogan "Start small. Go further." in muted text under it.
+- The rebrand audit notes the tile and bare-mark inconsistency. On the web, use the
+  tile in the header and favicon, as the site does now.
+- Chevron motif `#chev` (16×16 double chevron) as a list marker or section marker, used
+  sparingly.
+- The spelling is always "Gigvanta" in prose and "gigvanta." in the wordmark.
+
+**Imagery.** website/img/{find,home,ehome}.webp plus light variants, switched with
+`<picture media="(prefers-color-scheme: light)">`. Theme: the website follows the OS.
+The spec asks for a manual theme switch on the web. The switch needs to override the
+`@media` rules, for example with `data-theme` on html.
+
+---
+
+## 2. Current website (index.html) structure
+
+- Head: meta charset and viewport (`viewport-fit=cover`); title "Gigvanta"; description;
+  meta `gigvanta:repo` (empty = derived from `*.github.io` host + first path segment);
+  `gigvanta:supabase-url` and `gigvanta:supabase-anon-key` (empty, filled by the
+  workflow); favicon and apple-touch-icon; og:title "Gigvanta: start small, go further",
+  og:description, og:image (made absolute, og:url added by the workflow). Inline
+  `<style>` (about 270 lines) with :root tokens and an `@media (prefers-color-scheme: light)`
+  override.
+- Body:
+  - SVG sprite (`#chev`, `#dl`).
+  - Sticky `header.site-header`: brand link, `nav.site-nav` (How to install, What it does,
+    Questions; hidden under 760 px), "Download" CTA (`data-header-cta`).
+  - `main#top` with these sections:
+    - hero: h1 "Start small. / Go further." (second line in accentText); lede; big
+      download button; "Free · version x · requirements"; other-OS link;
+    - `#install`: two `os-card`s with 3 numbered steps each. The current computer's card
+      is marked with `.is-yours` and the "Your computer" pill. Below: portable ZIP and
+      the reassure row;
+    - `#live` (hidden until data): "Newest on Gigvanta", 6 jobs and 4 posts;
+    - `#what`: "One app, two sides." with worker and employer lists plus screenshots;
+    - `#faq`: 6 `<details>` items;
+    - closing CTA.
+  - `main#detail` (hidden, `aria-live=polite`): back link "← Gigvanta home" and
+    `#detail-body`. Exactly one of the two `<main>` elements is visible.
+  - footer: brand, slogan line, version, Releases link.
+- Script (an IIFE, no libraries):
+  - **Downloads:** works out the repo and detects the OS (Mac, Windows, or handheld:
+    Android/iPhone/iPad/Mobile or a touch Mac). It links `[data-asset]` to
+    `github.com/<repo>/releases/latest/download/{Gigvanta-Setup.exe, Gigvanta-Portable.zip,
+    Gigvanta-macOS.dmg, SHA256SUMS.txt}`. It reads the GitHub `releases/latest` API. If any
+    file is missing from that release, every download button points to `/releases` and
+    the static "latest version" text stays. Otherwise it fills in "version X" and the
+    setup size in MB.
+  - **Live data:** anon REST with `apikey` and `Authorization: Bearer anon` on
+    `public_jobs?select=*&order=created_at.desc&limit=6` and `public_feed?...limit=4`.
+  - **Share pages:** `#job-<uuid>` loads `public_jobs?id=eq.<uuid>`. `#profile-<uuid>` loads
+    `profiles` (id, display_name, role, avatar_color, bio, skills, location, created_at),
+    plus `public_jobs` by employer, `reviews?select=rating`, and `public_feed` by author
+    (limit 5).
+  - **States:** "This job isn't available" / "This profile isn't available" with "It may
+    have been filled, removed, or made private." If loading fails: "Couldn't load this
+    page" with "Check your connection and try again." and a "Try again" button. A
+    secondary button reads "See the latest jobs" when the live list exists, otherwise "Go
+    to the Gigvanta home page".
+  - **Buttons:** on a desktop OS, "Open in Gigvanta" (`gigvanta://kind/id`), "Download
+    Gigvanta" and "Copy link". Elsewhere, "Get Gigvanta for your computer" and "Copy
+    link". Copy link falls back to `prompt()` and shows "Link copied" for 2 s.
+  - **Router:** `routeGen` drops answers that arrive late. It remembers the home scroll
+    position, hash and focus, and puts them back on return. It sets
+    `history.scrollRestoration='manual'`. Focus goes to the back link and then to the
+    h1, but only if the user has not moved focus. Jumps skip smooth scrolling.
+  - **Helpers to port:** `el()` sets textContent only. `payFigure` formats with
+    `Intl.NumberFormat('cs-CZ')` and adds `Kč/h` or `Kč fixed`. `place()`.
+    `durationText()` gives "Ongoing (Sat+Sun)". `avatar()` / `discColors()` pick white
+    or ink initials for 4.5:1 contrast. Demo handling: a "(Demo)" prefix is stripped and
+    a DEMO tag is shown.
+- **Accessibility present:** focus-visible outline 2 px accentText, `scroll-padding-top`
+  72 px, reduced motion, alt texts, labelled os-cards, 44 px buttons, `<details>` FAQ,
+  and an `aria-live` detail region.
+- **Accessibility missing:** skip link, mobile menu, lang switching, a manual theme
+  switch.
+
+---
+
+## 3. Fixed lists and formats
+
+**Categories** (exact stored values, the server CHECK `jobs_category_canonical`, in this
+order): Tutoring, Programming, Graphic design, Pet sitting, Gardening, Photography,
+Event assistance, Retail assistance, **Social media management**, Freelancing, Household
+assistance. URL keys from CategoriesListModel: tutoring, programming, graphic-design,
+pet-sitting, gardening, photography, event-assistance, retail-assistance, social-media,
+freelancing, household-assistance. The stored value stays English; the web translates
+only the label.
+
+**Districts:** "Praha 1" … "Praha 10" (CHECK `^Praha ([1-9]|10)$`, not valid for older
+rows, so show unknown values as they are). The filter starts with "Any location".
+Profiles have a free-text location (at most 80 characters in the app, 200 on the server,
+placeholder "Praha 2").
+
+**Duration kind** (`duration_kind`): hours "A few hours", day "One day", days "Several
+days", ongoing "Ongoing". Free-text `duration` ("Schedule details", at most 100). Shown
+as "Kind (schedule)", or either one alone.
+
+**Experience** (`experience_level`): none "No experience needed", some "Some
+experience", experienced "Experienced".
+
+**Minimum age:** form choices "15+ (anyone)", "16+", "18+ (alcohol, late evenings)" give
+15/16/18 (the server allows 15–21). Cards show "Age N+" only when N > 15. The detail page
+always shows "Age N+".
+
+**Pay:** `payment_type` hourly|fixed, `payment` > 0 (numeric 12,2). Format: Czech
+grouping with **U+202F narrow no-break space**, no decimals when whole, then " Kč" plus
+"/h" for hourly. PayFigure splits this into the number plus a unit, "Kč/h" or "Kč fixed".
+Short form for big totals: "12,3 tis. Kč", "mil.", "mld.". Post-job input takes whole
+crowns: "Enter the pay in whole crowns, for example 1500".
+
+**Place** (Labels.placeParts):
+- district + remote: "Praha 2 · Remote possible" (job page: "Can be done remotely");
+- district only: "Praha 2";
+- no district: "Remote", or "In person" when the job is not remote.
+
+**Relative time** (fmt::relativeTime), by calendar day in local time: "just now"
+(< 60 s), "N min ago", "N h ago" (still today), "yesterday", "N d ago" (< 14 days), then
+"d MMM yyyy, HH:mm". "Member since MMMM yyyy". Lines like "Posted …", "Draft created …",
+"Applied …" and "Updated …" use it.
+
+**Application status labels:** Pending, Accepted, In progress, Completed, Rejected,
+Withdrawn.
+
+**Demo content:** text starting "(Demo)" shows the DEMO stamp, and the prefix is hidden.
+Demo accounts are app-only. The web only shows the stamp on seeded rows.
+
+**Names:** a private profile shows "First L." (server `display_name`). A deleted account
+shows "Former member". A review without a name shows "Anonymous".
+
+**Age arithmetic:** only the birth year is stored. Age = Prague year − birth year − 1
+(conservative), with the year counted in Europe/Prague. "We count your age as of 1
+January". Workers see and apply only to jobs with `min_age` ≤ their age (server:
+`viewer_max_age`). Employers count as adults towards minors.
+
+---
+
+## 4. Limits (client check, then the server)
+
+| field | app limit | server | message |
+|---|---|---|---|
+| full name | 2–80 | 1–100 | "Enter your full name" / "Keep your name to 80 characters or fewer (N over)." |
+| email | `^[^\s@]+@[^\s@]+\.[^\s@]+$` | | "Enter a valid email address" |
+| password | ≥ 8 (sign-in accepts ≥ 4) | | "Use at least 8 characters" |
+| birth year (worker) | thisYear−100 … thisYear, age ≥ 15 | 1900–2100 | "Enter the year you were born, e.g. 2008" / "You need to be at least 15 to join as a worker" |
+| bio | 1000 | 2000 | "Keep your bio to 1000 characters or fewer (N over)." |
+| experience | 2000 | 2000 | "Keep this to 2000 characters or fewer (N over)." |
+| skills (profile) | ≤ 15 items, each ≤ 40, deduplicated | 1000 | "List at most 15 skills." / "Keep each skill to 40 characters or fewer." |
+| phone | `^[+0-9 ()-]{0,20}$` | 32 | "Use digits, spaces, +, - and brackets (up to 20)." |
+| job title | 1–120 | 1–200 | "Enter a title." / "Keep the title to 120 characters or fewer." |
+| description | required, ≤ 5000 | 10000 | "Describe the job." |
+| category, location | required | canonical | "Choose a category." / "Choose a location." |
+| payment | > 0, whole Kč | > 0 | "Enter a payment greater than zero." |
+| duration kind | required | enum | "Choose how long the job takes." |
+| schedule | required, ≤ 100 | 100 | "Enter the schedule, e.g. 2 h / week, Saturday morning." |
+| job skills | ≤ 1000 total | 1000 | "Keep the skills to 1000 characters or fewer in all." |
+| experience level | required | enum | "Choose the experience level." |
+| min age | 15/16/18 | 15–21 | "Minimum age must be between 15 and 21." |
+| cover message | ≤ 2000, optional | 2000 | "Keep it to 2000 characters or fewer (N over)." plus a live "N characters left" counter |
+| message | 1–4000 | 1–4000 | "Messages can be up to 4000 characters (N over)." / "Write a message first." |
+| post | 1–1000 | 1–1000 | "Posts can be up to 1000 characters." |
+| comment | 1–500 | 1–500 | "Comments can be up to 500 characters." |
+| review | rating 1–5, comment ≤ 1000 | same | "Keep your review under 1000 characters." |
+| report details | ≤ 1000, reason required | reason ≤ 1000 | "Keep the details to 1000 characters or fewer (N now)." Stored as "Reason: details". |
+| hours worked | > 0, ≤ 1000, 2 decimals | | "Enter hours up to 1000, with at most 2 decimals, like 3.5" |
+| hidden categories | | ≤ 50 × 100 | |
+
+Server rate limits (new account under 1 day old / established), refused with 429 and
+hint `rate_limit`:
+
+| kind | per | new | established |
+|---|---|---|---|
+| message | 1 min | 15 | 30 |
+| message | 1 h | 150 | 400 |
+| conversation | 1 h | 10 | 30 |
+| conversation | 1 day | 20 | 100 |
+| contact_check | 1 h | 10 | 30 |
+| contact_check | 1 day | 20 | 100 |
+| post | 1 h | 10 | 20 |
+| comment | 1 h | 30 | 60 |
+| report | 1 h | 15 | 30 |
+
+Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts", with
+"Showing N of M …").
+
+---
+
+## 5. Screens
+
+### 5.1 Navigation
+- **App sidebar order:** Home, Find work, Community, Post a job*, My jobs*, My
+  applications†, Saved jobs†, Messages (unread counter), Profile, Settings.
+  (\* employers only, † workers only.)
+- **Top bar:** page title, "Search jobs…" (Enter opens Find work with the term),
+  notifications bell ("Notifications, N unread") and the account menu (Profile, Settings,
+  Sign out).
+- Use "Sign in" / "Sign out" everywhere.
+- **Web:** a phone needs a bottom bar or menu. Signed out: Find work, Sign in, Create
+  account, language, theme.
+
+### 5.2 Sign in
+- Fields "Email" and "Password" (placeholder "Your password"). Link "Forgot your
+  password?". Button "Sign in" ("Signing in…"). Then "No account yet?" with "Create one".
+- Pre-checks: "Enter the email address you signed up with." / "Enter your password. It
+  has at least 4 characters."
+- Server errors (friendlyAuthError):
+  - "Can't reach Gigvanta. Check your internet connection."
+  - "That email and password don't match an account."
+  - "Confirm your email address first: open the link we sent you."
+- Brand side: "Prague · short-term work", "Small jobs that\nlead somewhere.", "Tutoring,
+  dog walking, help at events. Paid work for students and young people, posted by people
+  nearby." The demo-account panel is app-only.
+
+### 5.3 Create account
+- Heading "Create your account". Choice "I want to": **Find work** / **Hire people**
+  (role worker / employer).
+- Name label: "Full name" (placeholder "Eva Nováková") or "Name or organisation" ("Café
+  Letná").
+- "Email". "Password" ("At least 8 characters").
+- "Year of birth", for workers only. Hint "Four digits, for example <thisYear−18>". Note
+  "Workers must be at least 15. We count your age as of 1 January and show only jobs
+  you're allowed to do."
+- Brand side: "Join as a worker" / "Join as an employer". Worker: "Find small jobs in
+  Prague, apply and message the people who post them." Employer: "Post a small job in
+  Prague and message the people who apply."
+  - Line: "Gigvanta doesn't handle payments or check employers. You agree on pay directly
+    with each other." **This must change once verification ships.**
+- Public notice. Worker: "Your account is stored online. Your name, profile, reviews and
+  posts are public on the web, also to people who aren't signed in. To show only your
+  first name and initial and stay off the website, turn on Private profile in Settings."
+  The employer version adds "open jobs" and drops the last sentence.
+- Button "Create account" ("Creating your account…"). "Already have an account?" with
+  "Sign in".
+- On submit, focus goes to the first invalid field.
+- Signup: `POST /auth/v1/signup` with data `{full_name, role, birth_year}`. A trigger
+  creates the profile and private_details.
+- With email confirmation on: "Almost done: open the link we sent to <email>, then sign
+  in." (shown in success colour).
+- Errors:
+  - "There's already an account with that email. Sign in instead."
+  - "Choose a longer password (at least 8 characters)."
+  - "Gigvanta couldn't create the account. Check your details and try again." (5xx)
+
+### 5.4 Forgot password (dialog, two steps)
+- Step 1: "Reset your password". Body "Enter the email you signed up with. We'll email
+  you a code to choose a new password." Button "Send code".
+  - Result: "If <email> has a Gigvanta account, we've sent it an email with a code. It
+    can take a minute or two to arrive." plus " Enter the code from it and your new
+    password."
+- Step 2: "Choose a new password". Fields "Code from the email", "New password", "New
+  password again" ("The two passwords aren't the same."). Link "Didn't get it? Send a new
+  code". Button "Set password and sign in" ("Please wait…").
+- Flow: `/auth/v1/recover`, then `/verify {type: recovery, token}`, then `PUT
+  /auth/v1/user`.
+- Errors: "Enter the code from the email." / "That code isn't right or has expired. Ask
+  for a new one."
+- Done: "Password changed. You're signed in."
+
+### 5.5 Find work (no sign-in needed on the web)
+- Filter panel "Filters" with "Reset filters":
+  - search "Search jobs…" (accent- and case-insensitive, NFKD fold, matches title,
+    description, skills and employer name);
+  - "Category": pills, starting with "All categories". Hidden categories are not shown;
+  - "Location": select "Any location" plus Praha 1–10;
+  - "Remote only" switch;
+  - "Duration": "Any duration" plus the 4 kinds;
+  - "Experience": "Any experience" plus 3;
+  - "Pay": "Any pay" / "Hourly rate" / "Fixed price". When a type is chosen, a slider
+    appears: "Minimum hourly rate" (0–600, step 50, "N Kč/h") or "Minimum price"
+    (0–6000, step 250).
+- A district and "Remote only" combine (AND).
+- Results header: count "N open job(s)". Active-filter summary joined with " · ", for
+  example "Remote only", "Hourly rate from 200 Kč/h", or "No filters".
+- "Sort": "Newest first" / "Highest pay" / "Lowest pay". Pay sorts group by type with the
+  hint "Hourly rates first, then fixed prices". Jobs without pay go last; ties go
+  newest-first.
+- Empty state: "No jobs match these filters" / "Remove a filter or search for a shorter
+  word." with "Reset filters". If the selected category is hidden: "You've hidden
+  <Category>" / "Jobs in this category are hidden in Settings > Hidden categories." with
+  "Open Settings".
+- Visibility (signed in): no blocked employer (either direction), nothing the user
+  reported, nothing auto-hidden (3 reporters or `hidden`), `min_age` ≤ the user's age,
+  no hidden categories. Anonymous users see `public_jobs` (open, not hidden, no private
+  employers).
+- Spec additions: "suitable for my age", a "one-off" chip (duration_kind hours|day), and
+  the verified badge.
+
+### 5.6 Job card
+- Category; title; employer avatar and name (links to the profile); rating (or "No
+  ratings yet"); description excerpt.
+- Meta: place · duration · "Age N+" (when > 15). Skills: up to 5, then "+N more".
+- Pay figure on the right.
+- Save star: tooltip "Save job" / "Remove from saved jobs". Workers only.
+- "Apply" (accessible name "Apply for <title>"), "Applied", or the "Closed" badge.
+  Employers see no Apply button.
+
+### 5.7 Job detail
+- Eyebrow: category (" · Demonstration listing" on demo jobs). Title. Pay figure, labelled
+  "Hourly rate" / "Fixed price".
+- Meta: place (long form), duration, experience, "Age N+", "Posted <ago>" (or "Draft
+  created"). The "Draft" or "Closed" badge where it applies.
+- Employer: name link, "★ x.x", or "no ratings yet".
+- Sections: "About this job"; "Skills"; "Employer reputation" (average "from N
+  review(s)", or "No reviews yet. Reviews appear after a finished job.", with an "All
+  reviews" link) plus review snippets.
+- Primary button: "Apply". If already applied it reads "Already applied" / "Application
+  accepted" / "Job in progress" / "Job completed" / "Application not accepted". On a
+  closed job: "Not taking applications".
+- Other buttons: "Save" / "Saved" (non-employers); "Message employer"; "Copy link"
+  (toast: "Link copied. Paste it anywhere to share this job."); "Report job" (then
+  "Reported"); "Block employer".
+- The job's owner sees "Edit job" and "See applicants".
+- Unavailable states:
+  - "This job isn't available": "It may have an age limit, be in a category you hid in
+    Settings, come from someone you blocked, or have been hidden after reports."
+  - "This job is no longer listed": "The employer may have closed or removed it."
+  - Both offer "Browse jobs".
+- Block dialog: "Block <name>?" / "You won't see their jobs, and neither of you will be
+  able to message the other. You can unblock them in Settings." Button "Block".
+- Spec additions: facts block, Apply and Save at top and bottom, share (WhatsApp),
+  similar jobs, verified badge, and a safety tip on Apply when the employer is
+  unverified.
+
+### 5.8 Apply dialog
+- Title "Apply for <title>". Body "Introduce yourself and say why you're a fit."
+- Field "Cover message" (placeholder "Hi there, I'd like to help with your project
+  because…"), at most 2000 with the counter.
+- Buttons "Send application" / "Cancel".
+- Insert: `applications` with status `pending`. The server checks worker role, job open
+  for the viewer, and safety rules.
+- Refusals:
+  - "This job is no longer accepting applications."
+  - "You've hidden this kind of job in Settings."
+  - "This job is only open to people aged N or over."
+  - "This job was hidden after reports and isn't taking applications."
+  - "You can't apply to jobs from this employer."
+  - "You have already applied to this job."
+  - "Couldn't send your application. Please try again."
+
+### 5.9 Application states and transitions (server: private.applications_guard)
+- States: pending → accepted → in_progress → completed. Also rejected (from pending or
+  accepted) and withdrawn.
+- The worker may withdraw from pending or accepted. The app UI only offers Withdraw on
+  pending.
+- The employer moves forward only. The server also accepts forward jumps such as
+  pending→completed; the web should take one step at a time, as the app does.
+- A new row must be `pending`. `job_id` and `worker_id` never change. The cover message
+  can be edited while pending.
+- Accepting or starting is refused when the worker is now too young, when either side
+  has blocked the other ("One of you has blocked the other, so this application can't go
+  ahead."), or when the job is hidden after reports.
+- Client-side refusals:
+  - "Only new applications can be accepted."
+  - "This application can no longer be declined."
+  - "Accept the application before starting the job."
+  - "Start the job before confirming it's complete."
+  - "You can only withdraw before the job has started."
+  - "This job is only open to people aged N or over, and <name> is younger."
+- Completing an hourly job needs `hours`. The payment = rate × hours goes into a
+  transactions row (server trigger). Blocking someone closes not-started applications
+  both ways (worker side: withdrawn; employer side: rejected).
+
+### 5.10 My applications (workers)
+- Filter tabs: All, Pending, Accepted, In progress, Completed, Rejected, Withdrawn.
+- Groups: "Active" ("Waiting on the employer, or work you have agreed to do.") and
+  "Finished" ("Completed, rejected or withdrawn.").
+- Row: job title link, status badge, "<employer> · Applied <ago>", "Job closed" badge
+  (pending on a closed job).
+- Actions: "Message employer" (accepted or in progress), "Leave review" or ✓
+  "Reviewed" (completed), "Withdraw" (pending).
+- Withdraw dialog: "Withdraw your application?" / "The employer is told you withdrew
+  from “<job>”. You can apply again while the job is open." Button "Withdraw" (danger).
+- Empty: "No applications yet" / "Browse open jobs and apply to get started." with "Find
+  work". Or "Nothing with this status" / "Pick another status, or show all your
+  applications." with "Show all".
+- The spec adds a progress timeline (applied → accepted → started → completed, or
+  withdrawn/declined).
+
+### 5.11 Saved jobs (workers)
+- Count "N saved job(s)". Hint "Click a star again to remove a job from this list." (on
+  the web, "Tap or click").
+- Empty: "Nothing saved yet" / "Click the star on a job to keep it here for later." with
+  "Find work".
+- Rows in `saved_jobs` are soft-deleted.
+
+### 5.12 Post a job (employers)
+- Intro text varies:
+  - new: "Workers see the title, pay and district first, so make those specific. You can
+    save a draft and publish it later.";
+  - editing a draft: "This draft stays private until you publish it. …";
+  - editing a closed job: "This job is closed, so it's hidden from Find work. Your
+    changes show there once you reopen it.";
+  - editing an open job: "Changes show up in Find work as soon as you save them."
+- Group **The job:**
+  - "Title" (placeholder "e.g. Math tutoring for high-school students");
+  - "Description" ("What needs doing, when, and anything a worker should bring");
+  - "Category";
+  - "Location" (Praha 1–10);
+  - "Skills (optional, comma-separated)" ("e.g. math, patience, czech").
+- Group **Pay and time:**
+  - "Payment type" Hourly | Fixed;
+  - "Pay per hour (Kč)" or "Pay for the whole job (Kč)" ("e.g. 350");
+  - "How long is the job?" (the 4 kinds);
+  - "Schedule details" ("e.g. 2 h / week, Saturday morning").
+- Group **Who can apply:**
+  - "Experience level";
+  - "Minimum age";
+  - "Can be done remotely" switch.
+- Buttons:
+  - new: "Publish job" / "Save as draft";
+  - editing: "Publish job" (for a draft) or "Save changes", "Save draft", "Cancel".
+- Side panel "From post to paid", 4 steps:
+  1. Publish: "The job shows up in Find work straight away. A draft stays private until
+     you publish it."
+  2. Choose who does it: "Applications arrive in My jobs. Accept the person who fits and
+     message them to agree the details."
+  3. Start the job: "Mark it started when the work begins. You can keep messaging each
+     other."
+  4. Confirm and review: "Confirming completion records the payment, which you pay the
+     worker directly. Then you review each other."
+- Edit warnings:
+  - Pay locked once someone is accepted: "You've accepted someone for this job, so the
+    pay they agreed to can only go up. They'll be told about a raise." Server and service:
+    "…its pay can't go down or change between hourly and fixed. You can still raise it."
+  - Raising the minimum age above applicants' ages gives a red note that counts the
+    closed applications and cancelled places, for example "2 people who applied are
+    younger than this. Saving closes 2 applications and tells them why."
+- Toasts: "Job published" / "Draft saved. You can publish it from My jobs." / "Changes
+  saved".
+- On errors, mark every field and move focus to the first.
+- Server hints: `repost` and `job_hidden_locked` (see §7).
+
+### 5.13 My jobs (employers)
+- Header text: "Edit your jobs, see who applied and move each job from accepted to
+  done." Button "Post a job".
+- Summary: N "open", N "draft(s)", N "waiting on you", N "accepted or under way".
+- Groups:
+  - "Open": "Visible to workers and taking applications.";
+  - "Drafts": "Only you can see these until you publish them.";
+  - "Closed": "Hidden from Find work. Reopen a job to take new applications."
+- Job row: title link, "Posted <ago>" (or "Draft created"), applicants list or "No
+  applicants yet" ("Publish this job to start receiving applications." for drafts).
+- Row actions: "Publish" (draft), "Edit", "Close" (open; toast "Job closed. It no longer
+  takes applications."), "Reopen" (closed; "Job reopened"), "Delete".
+- Delete dialog: "Delete “<title>”?" Body: "This also removes its N applications.
+  Conversations about it are kept, except with anyone you already have a conversation
+  with that isn't about a job. This can't be undone. If you only want to stop new
+  applications, close the job instead." Button "Delete job". Refused with work under
+  way: "This job has work under way or finished, so it can't be deleted. Close it
+  instead."
+- Applicant row (ApplicantActions): avatar, name link, status, "Updated <ago>".
+  Buttons by status:
+  - pending: "Accept" (toast "Accepted <name>. They'll be told.") and "Reject";
+  - accepted: "Start job" ("Job started with <name>."), "Reject" and "Message";
+  - in_progress: "Confirm completion" and "Message";
+  - completed: "Review worker" or ✓ "Reviewed".
+- Reject dialog: "Decline <name>?" Pending: "<name> will be told their application for
+  “<job>” was declined. This can't be undone." Accepted: "<name> was accepted for “<job>”.
+  They will be told you cancelled their place. This can't be undone." Button "Decline"
+  (danger). Toast "Declined <name>. They'll be told."
+- Complete dialog: "Confirm the job is complete?" Hourly: "Enter the hours <name> worked
+  on “<job>”. The payment recorded is <rate> × hours." with the "Hours worked" field
+  (placeholder "e.g. 3.5") and a live "Payment" total. Fixed: "This records the payment
+  of <price> for “<job>”. It can't be undone." Button "Confirm completion". Toast
+  "Completion confirmed and the payment recorded."
+- Empty: "You haven't posted any jobs yet" / "Post a job and the applications will show
+  up here."
+- The spec adds verification status and a request button here.
+
+### 5.14 Messages
+- Inbox: "Inbox", "Search conversations", rows (avatar, name, "About <job>", last
+  message or "No messages yet", unread badge).
+- Empty states:
+  - "No conversations yet. When you message someone about a job, it shows up here."
+  - "No conversations match “q”."
+  - "No conversations to show. Conversations with people you've blocked are hidden until
+    you unblock them." with a link to "Blocked users in Settings".
+- No conversation open: "No conversation open" / "Pick a conversation from the inbox to
+  read and reply."
+- Thread header: name (links to the profile), "About <job>", "Report", "Block".
+- Composer: "Write a message", "Send" (screen readers hear "Message sent"). An unsent
+  draft is kept. A refused message goes back into the box.
+- Conversations are unique per pair plus an optional job (`user_a < user_b`).
+- Starting a chat from a profile calls `rpc/contact_check {p_other}` first. A 429 gives
+  `contact_rate_limit` unless a chat already exists. Otherwise the result is
+  `{refusal}` → §7 text shown as a danger toast.
+- **Safety note** (`conversations.minor_adult`; the viewer is the minor or the adult):
+  - minor: "You're chatting with an adult. Keep it about the job and on Gigvanta: don't
+    share your address, photos or other apps, never pay anything, meet only in public,
+    and tell a parent or another adult you trust. If anything feels wrong, use Report or
+    Block above."
+  - adult: "You're chatting with someone under 18. Keep it about the job and on
+    Gigvanta, and don't ask for their phone, address, photos or other apps. An account
+    several people report can't message anyone under 18."
+- **Contact-detail warnings** (only in minor_adult chats):
+  - under a received message that is not reported:
+    - minor: "This message has contact details or a link. Keep talking here on Gigvanta,
+      and report it if someone asks you to move to another app or meet alone."
+    - adult: "This message has contact details or a link. Please keep chats with people
+      under 18 on Gigvanta."
+  - in the composer:
+    - minor: "Careful: this has a phone number, email or link. Keep chatting on Gigvanta
+      rather than sharing your contact details with an adult."
+    - adult: "Careful: this has a phone number, email or link. Please keep chats with
+      people under 18 on Gigvanta."
+- Detector (SafetyService::hasContactDetails, port it exactly):
+  - email `[\w.%+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}`;
+  - link `(https?://|www\.)\S+|\b[\w-]+\.(com|cz|sk|eu|net|org|info|io|me|app|link|ly|gg|to)\b`
+    (case-insensitive);
+  - phone `\+?\d[\d\s().-]{7,}\d` whose match holds 9 or more digits.
+- A per-message "Report" appears on the other person's messages. A reported message is
+  hidden from the reporter.
+- Block dialog: "Block <name>?" / "Neither of you will be able to send messages, and
+  their jobs will be hidden from you. You can unblock them in Settings."
+- Server: no realtime. Poll about every 20 s (the app syncs every 20 s). Message
+  failures: "You can't message this user."
+
+### 5.15 Notifications
+- Header: "All caught up." or "N unread", plus "Mark all read".
+- Empty: "No notifications yet" / "When someone applies, replies or reviews your work,
+  it shows up here." Unread rows are tinted (accentSoft).
+- Kinds, server titles and click targets:
+
+| kind | server title(s) | opens |
+|---|---|---|
+| application | New application | the job |
+| application_status | Accepted / Rejected / Place cancelled / Application closed / Job in progress / Job completed | the job |
+| application_withdrawn | Application withdrawn | the job |
+| job | Pay changed | the job |
+| job_closed | Job closed | the job |
+| job_hidden | Job hidden after reports / Job on hold | the job |
+| job_removed | Job removed | My applications |
+| message | New message from <name> | the conversation, or Messages |
+| comment | New comment on your post | feed post |
+| review | New review | own profile |
+| account_restricted | Messaging limited | |
+| report_reviewed | Your report was reviewed | |
+
+  The spec asks the web to write each text itself from `kind`, `actor_id`, `link_id` and
+  the job. Example app bodies: "Your application to <job> was accepted.", "The employer
+  cancelled your place on <job>.", "<name> withdrew their application to <job>", "The pay
+  for "<job>" is now <pay>.", ""<job>" is now only open to people aged N or over, so your
+  place was cancelled.", ""<job>" was removed by the employer, so your application was
+  closed.", "You received a N-star review from <name>." Names follow `actor_id` (private
+  profiles become "First L.").
+
+### 5.16 Profile (own)
+- Header: avatar, name, role, location, "Member since …", "Sign out", "Edit profile".
+- Stats: average rating (or "no ratings yet"), N review(s), N completed job(s), N open
+  job(s) (employer).
+- Sections:
+  - "About" (empty: "Add a short bio so employers know what you're good at." / employer:
+    "Add a short description so workers know who you are.");
+  - "Skills" ("No skills added yet. Use Edit profile to list what you can do.");
+  - "Experience" ("Add past jobs, volunteering or anything else you've done.");
+  - "Reviews" (empty worker: "Finish a job to receive your first rating from an
+    employer."; employer: "Reviews from workers you have hired will appear here."). Each
+    review: name or "Anonymous", stars, "For <job>";
+  - "Jobs you have posted" with "Manage in My jobs" (empty: "No posted jobs" / "Post your
+    first job and it will show up here.");
+  - "Details": Email, Phone, Location ("Not set"). Note "Your email and phone are not
+    shown on your public profile."
+- Edit dialog "Edit profile". Body: "Shown to employers when you apply." / "Shown to
+  workers who view your jobs and messages." Fields:
+  - Full name / Name or organisation;
+  - Bio ("What you're studying, what you enjoy, when you're free" / "What you do and what
+    kind of help you hire for");
+  - Skills (comma-separated, "maths, english, dog walking");
+  - Experience ("Past jobs, volunteering, school projects…");
+  - Location ("Praha 2");
+  - Phone ("+420 777 123 456").
+  Button "Save". Error "Couldn't save your profile. Please try again."
+- Full name and phone live in `private_details`. bio, skills, location and experience
+  live in `profiles`. `display_name` is computed by the server.
+
+### 5.17 Profile (someone else)
+- Avatar, name, role, "Member since", "Copy link" ("Link copied."), "Message" (after
+  contact_check), "Report" / "Reported", "Block".
+- Stats: average rating, reviews, completed jobs, open jobs.
+- Sections: About ("No bio yet."), Skills, Experience.
+- Tabs, for an employer: "Open jobs", "Reviews", "Posts". For a worker: "Reviews",
+  "Posts".
+- Empty states:
+  - "No open jobs right now" / "Follow along in Community to hear about new work.";
+  - "No reviews yet" / "<name> hasn't been reviewed yet.";
+  - "No posts yet" / "<name> hasn't posted in Community."
+- Unavailable: "This profile isn't available" / "Profile not found". Body "You've
+  blocked <name>." with an "Unblock" button, or "You can't view this person's profile."
+- The spec adds the verification badge and, for a company, the verified company name.
+
+### 5.18 Reviews
+- Dialog "Review <name>" (or "Leave a review"). Body "Your rating and comment appear on
+  their public profile." Prompt "How did it go?". 5 stars, with words poor, fair, good,
+  very good, excellent.
+- Field "Comment (optional)" ("What went well? Anything others should know?").
+- Button "Submit review". Toast "Review posted. Thank you."
+- Rules: only the two sides of a completed application, once per job and target, no
+  self-review, not across a block.
+- Messages:
+  - "You can review someone once you've completed a job together."
+  - "You've already reviewed this job."
+  - "You can't review someone you've blocked or who has blocked you."
+- Averages leave out reviewers blocked in either direction.
+
+### 5.19 Reports (ReportDialog)
+- Targets: job, user, message, post, comment. Title "Report <subject>", or "You've
+  already reported <subject>".
+- Reasons (radio):
+  - "Scam, or asks me to pay money"
+  - "Unsafe or unsuitable for young people"
+  - "Inappropriate or offensive"
+  - "Pay or details are misleading"
+  - "Something else"
+- Field "Details (optional)" ("What happened?"). Buttons "Send report" / "Cancel".
+  Already reported: "OK".
+- Body: "Your report goes to Gigvanta's moderators. " plus the effect:
+  - job: "When three different people report a job, it is hidden from job search at once
+    (its employer and the people who already applied still see it). It takes no new
+    applications or hires, and its employer can't edit or delete it until a Gigvanta
+    moderator has reviewed it. Work already agreed can still be finished."
+  - post or comment: "When three different people report it, it is hidden from everyone
+    but its author until a Gigvanta moderator has reviewed it."
+  - message: "The message is hidden from you straight away. When three different people
+    report someone or their messages, that account can't message anyone under 18 until a
+    Gigvanta moderator has reviewed the reports."
+  - user: the same as message, plus " To stop them contacting you now, block them."
+- Already reported: "Thanks, your report is stored with your account. Each person can
+  report something once."
+- Each person can report a thing once. "Choose a reason for the report."
+
+### 5.20 Blocks
+- Rows in `blocked_users`. The effect works both ways: their jobs are hidden, neither can
+  message the other, conversations are hidden, and not-started applications close.
+- Settings › "Blocked users" ("People you've chosen not to hear from."). Empty: "You
+  haven't blocked anyone. You can block someone from a job page, a profile or a
+  conversation." Otherwise: "Blocked users can't message you, and their jobs are hidden
+  from you." with an "Unblock" button. Toast "Unblocked <name>. You'll see their jobs and
+  messages again."
+- Block from the Community feed: "You won't see their posts, jobs or messages, and they
+  can't message you. You can unblock them in Settings."
+
+### 5.21 Community feed
+- Composer placeholder: worker "Say when you're free, ask a question or share a tip";
+  employer "Announce upcoming work, thank your helpers or share news". Button "Post".
+  Toast "Posted to Community".
+- "Latest posts". Empty: "No posts yet" / "Posts from workers and employers show up here.
+  Write the first one above."
+- Post card: avatar, name, "Employer/Worker · <ago>", body, Like / Unlike, comments
+  toggle ("Show comments" / "Hide comments"), a "More actions" menu (Delete own, Report,
+  Block author).
+- Comments: "No comments yet.", "Write a comment", "Reply" (toast "Comment added"),
+  Delete own or Report others.
+- "House rules":
+  - "Everyone signed in to Gigvanta can read what you post here."
+  - "Keep it about work: when you're free, questions, thanks, tips."
+  - "Don't post phone numbers, addresses or payment details. Use Messages for that."
+  - "Use the menu on a post to report it or block its author."
+- Delete dialogs: "Delete this post?" / "It will be removed from the community feed.";
+  "Delete this comment?" / "It will be removed from the post."
+- Missing post: "This post is no longer available" / "The person who wrote it may have
+  deleted it, or it has been hidden."
+
+### 5.22 Settings
+- **Online account:** "Signed in as <email>." Sync status is app-only. "Sign out".
+- **Password** ("Change the password you sign in with."): dialog "Change password" with
+  "Current password", "New password" and "New password again" ("The two new passwords
+  aren't the same."). Body "Other computers signed in to your account will have to sign
+  in again with the new password." It signs in again first.
+  - Errors: "Your current password isn't right." / "Choose a password different from the
+    one you have now."
+  - Success: "Password changed. Other computers signed in to your account have to sign in
+    again with the new one."
+- **Email:** "You sign in with <email>." Dialog "Change email" with "New email"
+  ("email@example.com") and "Your password". Body "You sign in with your email. Gigvanta
+  may send a link to the new address to confirm it first."
+  - Results: "Your email is now X. Use it to sign in." or "Almost done: open the link we
+    sent to X (and, if asked, the one sent to your current email). Until then, sign in
+    with your current email."
+  - Errors: "That's the email you have now." / "There's already an account with that
+    email." / "Your password isn't right."
+- **Download my data:** "A file with your account, profile, jobs, applications,
+  messages, reviews, posts and notifications (JSON)…". Button "Download" ("Preparing…").
+  Calls `rpc/export_my_data`. On the web this becomes a Blob download. Error "Gigvanta
+  couldn't put your data together. Try again later."
+- **Delete account:** "Deletes your account and everything in it from Gigvanta, for
+  good." Dialog "Delete your account?" with "Your password" and "Type DELETE to confirm"
+  (case-insensitive).
+  - Long body: everything deleted straight away; "Former member" shown instead of the
+    name; reports and anything reported, plus an adult's chats with under-18s, kept
+    without the name for at least a year. Button "Delete account" (danger).
+  - Calls `rpc/delete_my_account {p_password}`, which returns `"deleted"`,
+    `"wrong_password"` ("That password isn't right."), `"too_many_attempts"` ("Too many
+    wrong passwords. Wait 15 minutes, then try again.") or `"password_changed_recently"`
+    ("Your password was changed less than a day ago. To keep your account safe, it can
+    be deleted a day after that change. Try again tomorrow.").
+  - Done: "Your account and everything in it has been deleted."
+- **Appearance:**
+  - "Theme": "Dark or light…" (web: add "System");
+  - "Reduce motion" (web: follow the OS, optional override).
+- **Safety:**
+  - "Private profile" (workers): "Off: anyone on the web can see your full name, profile,
+    reviews and posts. On: everyone sees only your first name and initial, for example
+    Eva N., and you're left off the Gigvanta website." Stored in `profiles.private_profile`.
+  - The "Minimum age to join as a worker" setting is **app-only (per computer)**. Leave
+    it out on the web; the server enforces 15+.
+  - "Hidden categories" (workers): "None hidden" / "N hidden". "You won't see or be able
+    to apply to jobs in the categories you select, including ones you saved." Toggle tags
+    with accessible name "Hide <cat>".
+  - "Blocked users" (§5.20).
+- **About:** version (app), "Visit the website".
+- **Web additions (spec):** language, blocked people, verification.
+
+### 5.23 Home (signed-in dashboard; the web may make it simpler)
+- "<Weekday d Month> · Worker/Employer". "Hi, <first name>" (employers see the full
+  name). Worker: "Small jobs around Prague that fit around school." with "Find work" /
+  "My applications". Employer: "Post a job and pick from the people who apply." with
+  "Post a job" / "My jobs".
+- Stats:
+  - worker: applications, completed, upcoming, average rating;
+  - employer: active jobs, new applicants, average rating ("from workers");
+  - both: earned/paid this month, "paid directly, not through Gigvanta".
+- Lists: "Latest applications" (employer, with accept/decline), "Upcoming jobs"
+  ("Nothing scheduled"), "Recommended for you" (worker: open, not applied, visible, 6
+  newest), "Recently published", "Categories" (counts of open jobs), "Earnings" /
+  "Payments" (6-month bars from `transactions`; "Gigvanta doesn't handle money; employers
+  pay workers directly."), "Applications sent/received, last 7 days".
+
+---
+
+## 6. Global UI behaviour to carry over
+
+- **Toasts:** info, success and danger. They stack, are announced to screen readers, and
+  stay about 4 s. Errors from services show as danger toasts.
+- **Dialogs (MwDialog):** title, body, confirm/cancel, `danger` style (coral fill,
+  white text), error text above the buttons, "Please wait…" while busy, `closeOnAccept`
+  off for flows that can fail.
+- **Fields:** label above, placeholder, hint below, error below in danger colour. An
+  error re-checks as you type. Focus goes to the first error. A live counter shows on
+  long fields.
+- **Empty states:** a title, one sentence, then one text or primary action.
+- **Accessibility:**
+  - the accessible names in the app are specific ("Apply for <title>", "Report message
+    from <name>: <text>", "Notifications, 3 unread"). Reuse them as `aria-label`s;
+  - focus ring 2 px accentText;
+  - reduced motion;
+  - 4.5:1 contrast on all text (tokens pre-checked in Theme.qml comments).
+- **Text from users** is always inserted as text, never HTML (website `el()` pattern).
+
+---
+
+## 7. Server refusal hints and their wording (SafetyService::refusalText)
+
+| hint | where | text |
+|---|---|---|
+| minor_contact | new chat, adult to under-18 | "To keep young people safe, adults can only start a chat with someone under 18 who applied to one of their jobs or wrote to them first." |
+| minor_reply_needed | chat after a birth-year correction | "Your year of birth was corrected, so you now count as an adult here. To keep young people safe, you can write to this person again once they write to you." |
+| restricted | messaging under-18s after 3 reporters | "Several people reported this account, so it can't message anyone under 18 until a Gigvanta moderator has reviewed the reports." |
+| rate_limit (429) | any counted action | app (queued sync): "You're sending a lot in a short time. The rest waits here and goes out later, as the limit allows." The server's own message is "You're sending a lot in a short time. Wait a little and it will go through." **The web has no queue, so use a "wait a little and try again" wording.** |
+| contact_rate_limit (429 on contact_check) | starting chats | "You're starting a lot of chats in a short time. Wait a little and try again." |
+| job_hidden | hiring on a hidden job | "This job was hidden after reports. Nobody can be hired for it until a moderator has reviewed it." |
+| job_hidden_locked | editing or deleting a hidden job | "This job was hidden after reports. It can't be edited or deleted until a moderator has reviewed it, but you can close it." |
+| repost | posting text like a hidden job | "A job with this title or description was hidden after reports, so it can't be posted again until a moderator has reviewed it." |
+| blocked | application step across a block | "One of you has blocked the other, so this application can't go ahead." |
+| id_fixed | changing a row's id | internal, never shown. Give a generic "Couldn't save. Please try again." |
+
+Errors are PostgREST JSON `{code, message, hint, details}`. The code is 42501 for
+refusals and PT429, which returns HTTP 429. A new-chat refusal can also come as HTTP 403
+with the `X-Gigvanta-Refusal` header, which may not be readable cross-origin. Ask
+`contact_check` first.
+
+Generic network error: "Can't reach Gigvanta. Check your internet connection." Session
+expired: "Your online session has ended. Sign in again…" Share link not visible: "That
+link isn't available to you."
+
+---
+
+## 8. Trust and safety wording on today's website (to replace or keep)
+
+- "Accounts are not verified: meet in public and never pay to apply." (live section)
+- "Employers are not verified: meet in public and never pay to apply." (job share page)
+- "Profiles are not verified. Meet in public and never pay to apply."
+- footer "Items marked DEMO are sample data; employers are not verified."
+- FAQ "Are the jobs real?" and "Where is my data, and what is public?". This long answer
+  also states the public/private split, which stays true. The web adds the ID-document
+  wording from the spec.
+
+The spec replaces these with the badges "Verified company" / "Verified person" / "Not
+verified yet" (a neutral warning with a one-line explanation). When applying to an
+unverified employer, show a short safety tip: meet in public, never pay to apply, tell a
+parent.
+
+---
+
+## 9. App-only things the web leaves out (spec)
+
+Offline mode and sync status ("Sync now", "Synced N min ago"), demo accounts, the
+"Switch demo account" menu and DEMO ribbon accounts, local-only accounts, carrying 1.0
+data over, auto-update, the per-computer minimum-age setting, "Reset preferences" (on the
+web: theme and language only, kept in localStorage), and the "Show in folder" dialog
+after an export.
