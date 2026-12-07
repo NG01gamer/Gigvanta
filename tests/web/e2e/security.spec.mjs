@@ -1,6 +1,7 @@
 // M1 hardening: user text stays text, nothing scrolls sideways at 360 px, no
 // serious accessibility problems, and the CSP really is enforced.
-import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, axeCheck, stubThirdParties, saveJobApi } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, axeCheck, stubThirdParties, saveJobApi,
+         conversationApi, messageApi } from './fixtures.mjs';
 
 /** Every screen the checks below visit. `:job` and `:employer` are filled in with
  *  seeded ids. M2–M4 append their screens. */
@@ -10,17 +11,23 @@ export const SCREENS_TO_CHECK = [
   // M2: signed out these lead to sign-in; signed in the worker has an accepted
   // application (a timeline) and its notification.
   '#/applications', '#/notifications', '#/saved',
+  // The worker's chat with the employer about the job (an adult–minor chat with
+  // a contact warning), and the inbox.
+  '#/messages', '#/messages/:conv',
 ];
 
 /** The worker's accepted application, so My applications and the notifications
  *  have rows, and the job saved, so Saved jobs has one. */
-async function acceptedApplication(employer, worker, job) {
+async function acceptedApplication(employer, worker, job, text = 'Zavolejte mi na 777 123 456') {
   const app = await applyApi(worker, job);
   await setStatusApi(employer, app.id, 'accepted');
   await saveJobApi(worker, job);
+  const conv = await conversationApi(employer, worker, job);
+  await messageApi(employer, conv, text);
+  return conv;
 }
 
-const fill = (hash, ids) => hash.replace(':job', ids.job).replace(':employer', ids.employer);
+const fill = (hash, ids) => hash.replace(':job', ids.job).replace(':employer', ids.employer).replace(':conv', ids.conv);
 
 /** Waits for the screen to settle: its h1 is drawn and nothing says "Loading". */
 async function openScreen(page, hash) {
@@ -51,7 +58,7 @@ test('user text is never markup', async ({ page, tag }) => {
 
   // M2: the worker's applications and notifications carry the same text.
   const worker = await signUpApi({ role: 'worker', age: 17, name: `<i>Eva</i> ${tag}` });
-  await acceptedApplication(employer, worker, job);
+  await acceptedApplication(employer, worker, job, `<b>Ahoj</b><img src=x onerror=alert(3)> ${tag}`);
   await signInPage(page, worker);
   await page.goto('/#/applications');
   await expect(page.getByRole('article', { name: title })).toContainText(`<b>Boss</b> ${tag}`);
@@ -59,6 +66,13 @@ test('user text is never markup', async ({ page, tag }) => {
   await expect(page.locator('.notif-list')).toContainText(title);
   await page.goto('/#/saved');
   await expect(page.getByRole('article', { name: title })).toContainText(`<b>Boss</b> ${tag}`);
+  await page.goto('/#/messages');
+  await expect(page.locator('.inbox-list')).toContainText(`<b>Boss</b> ${tag}`);
+  await expect(page.locator('.inbox-list')).toContainText(`<b>Ahoj</b><img src=x onerror=alert(3)> ${tag}`);
+  await page.locator('.inbox-list a').first().click();
+  await expect(page.getByRole('heading', { level: 1, name: `<b>Boss</b> ${tag}` })).toBeVisible();
+  await expect(page.locator('.thread-list')).toContainText(`<b>Ahoj</b><img src=x onerror=alert(3)> ${tag}`);
+  await expect(page.locator('.thread-about')).toContainText(title);
 
   expect(await page.evaluate(() => document.querySelectorAll('img[src="x"], main b, main script').length)).toBe(0);
   expect(dialogs).toEqual([]);
@@ -96,9 +110,9 @@ test.describe('long Czech text on a phone', () => {
     const employer = await signUpApi({ role: 'employer', age: null, name: long(100, 'Žluťoučký') });
     const title = long(200 - tag.length, 'Příležitostnápráce') + tag;
     const job = await newJobApi(employer, { title, skills: long(80, 'dovednost'), description: long(400, 'Popisbezmezer') });
-    const ids = { job: job.id, employer: employer.id };
     const worker = await signUpApi({ role: 'worker', age: 16, name: long(100, 'Přemysloslav') });
-    await acceptedApplication(employer, worker, job);
+    const conv = await acceptedApplication(employer, worker, job, `${long(300, 'Zprávabezmezer')} 777123456`);
+    const ids = { job: job.id, employer: employer.id, conv: conv.id };
     const problems = [];
     for (const who of ['signed out', 'signed in']) {
       if (who === 'signed in') await signInPage(page, worker);
@@ -117,8 +131,8 @@ test('no serious accessibility problems', async ({ browser, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null, name: `Rodina ${tag}` });
   const job = await newJobApi(employer, { title: `Hlídání psa ${tag}` });
   const worker = await signUpApi({ role: 'worker', age: 16, name: `Eliška ${tag}` });
-  await acceptedApplication(employer, worker, job);
-  const ids = { job: job.id, employer: employer.id };
+  const conv = await acceptedApplication(employer, worker, job);
+  const ids = { job: job.id, employer: employer.id, conv: conv.id };
   const problems = [];
   for (const theme of ['light', 'dark']) {
     const context = await browser.newContext({ bypassCSP: true, viewport: { width: 360, height: 740 }, locale: 'en-US' });

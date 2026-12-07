@@ -52,6 +52,7 @@ const ROUTES = {
   forgot: { load: () => import('./screens/forgot.js'), title: 'auth.forgot.title' },
   applications: { load: () => import('./screens/applications.js'), title: 'applications.title', guard: 'worker' },
   saved: { load: () => import('./screens/saved.js'), title: 'saved.title', guard: 'worker' },
+  messages: { load: () => import('./screens/messages.js'), title: 'msg.title', guard: 'signedIn' },
   notifications: { load: () => import('./screens/notifications.js'), title: 'notif.title', guard: 'signedIn' },
   notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
 };

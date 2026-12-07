@@ -2,7 +2,7 @@
 // the employer with their badge, sharing, Report, Block and similar jobs.
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
-import { href, navigate } from '../core/router.js';
+import { href, navigate, routeAvailable } from '../core/router.js';
 import { categoryLabel, placeText, durationText, relativeTime } from '../core/format.js';
 import { similarJobs } from '../core/jobFilter.js';
 import { errorMessage } from '../core/refusals.js';
@@ -18,6 +18,7 @@ import { openBlockDialog } from '../ui/blockDialog.js';
 import { empty } from '../ui/empty.js';
 import { computerKind } from '../api/releases.js';
 import { toast } from '../ui/toast.js';
+import { messageButton } from '../ui/messageButton.js';
 
 const STAR = 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9L12 3.5Z';
 
@@ -214,7 +215,9 @@ export async function render({ params, signal }) {
           avatar(job.employer_name, job.employer_avatar_color, 44),
           el('a', { attrs: { href: href('profile', { id: job.employer_id }) } }, job.employer_name || '')),
         el('p', { class: 'muted' }, reviews ? `${ratingText(job)} · ${t('job.reviews', { count: reviews })}` : t('job.noRatings')),
-        verificationBadge(job.employer_verification, job.verified_company_name))),
+        verificationBadge(job.employer_verification, job.verified_company_name),
+        isWorker && !own && routeAvailable('messages')
+          ? messageButton({ otherId: job.employer_id, jobId: job.id, label: t('applications.message') }) : null)),
     similarSection);
   page.dataset.screenTitle = job.title;
   return page;

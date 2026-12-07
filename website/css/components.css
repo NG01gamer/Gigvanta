@@ -296,6 +296,7 @@ select.input { appearance: auto; }
 }
 .bottom-bar .count-badge { top: 2px; right: calc(50% - 22px); }
 .count-badge[hidden] { display: none; }
+.count-badge[data-count]::after { content: attr(data-count); }
 
 /* The "Me" button and sheet in the bottom bar */
 .nav-me { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; width: 100%; }

@@ -1,10 +1,10 @@
 // My applications (#/applications?status=, workers, UI §5.10): filter tabs with
 // counts, "Active" and "Finished" groups, each row with its progress timeline,
 // and the row's actions: Withdraw (pending), Message employer (accepted or in
-// progress, once Messages is built), Leave review / Reviewed (completed).
+// progress), Leave review / Reviewed (completed).
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
-import { href, replaceQuietly, routeAvailable, navigate } from '../core/router.js';
+import { href, replaceQuietly, routeAvailable } from '../core/router.js';
 import { relativeTime, dateTimeText } from '../core/format.js';
 import { errorMessage } from '../core/refusals.js';
 import { myApplications, withdraw } from '../api/applications.js';
@@ -15,6 +15,7 @@ import { openReviewDialog } from '../ui/reviewDialog.js';
 import { openDialog } from '../ui/dialog.js';
 import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
+import { startChat } from '../ui/messageButton.js';
 
 const STATUSES = ['pending', 'accepted', 'in_progress', 'completed', 'rejected', 'withdrawn'];
 const ACTIVE = new Set(['pending', 'accepted', 'in_progress']);
@@ -177,16 +178,8 @@ export async function render({ query, signal }) {
     redrawAt(a);
   }
 
-  async function messageEmployer(a) {
-    try {
-      const m = await import('../api/messages.js');
-      const r = await m.openConversation(a.job.employer_id, a.job.id);
-      if (r && r.conversationId) navigate(href('messages', { id: r.conversationId }));
-      else if (r && r.refusalKey) toast(t(r.refusalKey), 'danger');
-    } catch (err) {
-      const m = errorMessage(err, 'conversation');
-      toast(t(m.key, m.params), 'danger');
-    }
+  function messageEmployer(a) {
+    return startChat(a.job.employer_id, a.job.id);
   }
 
   draw();

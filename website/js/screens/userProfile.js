@@ -1,9 +1,9 @@
-// Someone's public profile (#/profile/<id>), read-only in M1: who they are, the
-// employer badge and an employer's open jobs. Messages, reviews, Report and Block
-// come with Tasks 16 and 17.
+// Someone's public profile (#/profile/<id>): who they are, the employer badge,
+// "Message" (Task 16) and an employer's open jobs. Reviews, Report and Block
+// come with Task 17.
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
-import { href } from '../core/router.js';
+import { href, routeAvailable } from '../core/router.js';
 import { memberSince } from '../core/format.js';
 import { errorMessage } from '../core/refusals.js';
 import { getProfile } from '../api/profiles.js';
@@ -13,6 +13,8 @@ import { verificationBadge } from '../ui/badges.js';
 import { jobCard, skillTags } from '../ui/jobCard.js';
 import { cardContext, visibleJobs } from '../ui/jobActions.js';
 import { empty } from '../ui/empty.js';
+import { messageButton } from '../ui/messageButton.js';
+import { getSession } from '../api/auth.js';
 
 function unavailable() {
   const node = el('section', { class: 'wrap screen' },
@@ -52,6 +54,8 @@ export async function render({ params, signal }) {
     jobsSection = el('section', { class: 'profile-jobs' }, el('h2', {}, t('profile.openJobs')), list);
   }
 
+  const session = getSession();
+  const canMessage = !!session && session.user.id !== profile.id && routeAvailable('messages');
   const facts = [t(`profile.role.${employer ? 'employer' : 'worker'}`), memberSince(profile.created_at),
                  profile.location ? String(profile.location) : ''].filter(Boolean);
   const page = el('section', { class: 'wrap screen profile-page' },
@@ -60,7 +64,9 @@ export async function render({ params, signal }) {
       el('div', { class: 'profile-titles' },
         el('h1', { attrs: { tabindex: '-1' } }, name),
         el('ul', { class: 'profile-facts muted' }, ...facts.map((x) => el('li', {}, x))),
-        employer ? verificationBadge(profile.verification, profile.verified_company_name) : null)),
+        employer ? verificationBadge(profile.verification, profile.verified_company_name) : null,
+        canMessage ? el('div', { class: 'profile-actions' },
+          messageButton({ otherId: profile.id, label: t('profile.message'), className: 'btn btn-primary' })) : null)),
     el('section', { class: 'profile-about' },
       el('h2', {}, t('profile.about')),
       el('p', { class: profile.bio ? 'prewrap' : 'muted' }, profile.bio || t('profile.noBio'))),

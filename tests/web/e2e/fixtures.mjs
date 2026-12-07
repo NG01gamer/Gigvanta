@@ -139,6 +139,21 @@ export async function saveJobApi(worker, job, saved = true) {
     prefer: 'resolution=merge-duplicates,return=minimal' });
 }
 
+/** A conversation between two users (pair ordered as the server wants), made by `user`. */
+export async function conversationApi(user, other, job = null) {
+  const [a, b] = [user.id, other.id].sort();
+  const rows = await call('POST', restUrl('conversations'), {
+    token: user.token, body: { user_a: a, user_b: b, job_id: job ? job.id : null }, prefer: 'return=representation' });
+  return rows[0];
+}
+
+/** A message from `user` in a conversation. */
+export async function messageApi(user, conv, body) {
+  const rows = await call('POST', restUrl('messages'), {
+    token: user.token, body: { conversation_id: conv.id, body }, prefer: 'return=representation' });
+  return rows[0];
+}
+
 /** REST with the service key. Tests only: the website never holds it. */
 export async function serviceRest(method, path, body) {
   return call(method, restUrl(path), { key: stackEnv().SUPABASE_SERVICE_KEY, body,

@@ -152,7 +152,9 @@ function bell() {
 function showCount(node, n, key) {
   if (!node) return;
   const count = Math.max(0, Number(n) || 0);
-  node.gvBadge.textContent = count > 99 ? '99+' : String(count);
+  // The number is drawn by CSS from data-count, so the visible text of a
+  // labelled link stays its label ("Messages") and matches its accessible name.
+  node.gvBadge.dataset.count = count > 99 ? '99+' : String(count);
   node.gvBadge.hidden = count === 0;
   node.setAttribute('aria-label', t(key, { count }));
 }
