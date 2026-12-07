@@ -31,6 +31,7 @@ test('email link fragments are cleaned and never stored', async ({ page }) => {
 test('back restores the scroll position', async ({ page }) => {
   await page.goto('/#/nope');
   await page.goto('/#/');
+  await expect(page.locator('main .hero')).toBeVisible();
   // The body stays across screens (only <main> is replaced), so the page stays tall.
   await page.evaluate(() => { document.body.style.paddingBottom = '3000px'; window.scrollTo(0, 400); });
   await page.evaluate(() => { location.hash = '#/nope'; });
