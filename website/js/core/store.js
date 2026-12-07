@@ -21,7 +21,15 @@ export function subscribe(key, cb) {
   return () => listeners[key].delete(cb);
 }
 
-export function getMe() { return me; }
+/**
+ * The signed-in person, or null. Only ever the account signed in now: after a
+ * switch to another account (another tab, a confirm link, a recovery code) the
+ * previous account's profile is never given out, even before the new one loads.
+ */
+export function getMe() {
+  const s = getSession();
+  return me && s && me.id === s.user.id ? me : null;
+}
 
 export function getCounts() { return counts; }
 
@@ -68,13 +76,24 @@ export async function loadMe() {
     clearMe();
     return null;
   }
-  const [p, d] = await Promise.all([
-    rest('GET', 'profiles', { query: { select: '*', id: `eq.${s.user.id}` } }),
-    rest('GET', 'private_details', { query: { select: '*', user_id: `eq.${s.user.id}` } }),
-  ]);
+  let p;
+  let d;
+  try {
+    [p, d] = await Promise.all([
+      rest('GET', 'profiles', { query: { select: '*', id: `eq.${s.user.id}` } }),
+      rest('GET', 'private_details', { query: { select: '*', user_id: `eq.${s.user.id}` } }),
+    ]);
+  } catch (err) {
+    // A failed reload keeps the same person's profile; another account's goes.
+    if (me && me.id !== getSession()?.user.id) {
+      me = null;
+      emit('me', null);
+    }
+    throw err;
+  }
   const profile = Array.isArray(p.data) ? p.data[0] : null;
   const details = Array.isArray(d.data) ? d.data[0] : null;
-  if (getSession()?.user.id !== s.user.id) return me; // signed out or switched while loading
+  if (getSession()?.user.id !== s.user.id) return getMe(); // signed out or switched while loading
   me = profile ? toMe(s, profile, details) : null;
   emit('me', me);
   return me;

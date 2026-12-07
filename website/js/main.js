@@ -69,6 +69,32 @@ function wrongRole(role) {
             action: { label: t('error.toJobs'), href: '#/jobs' }, level: 1 }));
 }
 
+/**
+ * A screen for one role while the signed-in person's profile couldn't be loaded:
+ * Try again loads it and draws the screen again.
+ */
+function retryNode() {
+  const retry = el('button', { class: 'btn', attrs: { type: 'button' } }, t('form.retry'));
+  retry.addEventListener('click', async () => {
+    retry.disabled = true;
+    try { await loadMe(); } catch (err) { console.warn('could not load the signed-in profile', err); }
+    setAccount(accountOf());
+    if (router) router.refresh();
+  });
+  return el('section', { class: 'wrap screen' }, empty({ title: t('error.screen'), action: retry, level: 1 }));
+}
+
+/**
+ * Who the guards see: null when signed out, the signed-in person's profile, or
+ * {role: null} while it couldn't be loaded (a signed-in person is never sent to
+ * Sign in, nor shown another account's role).
+ */
+function routeUser() {
+  const s = auth.getSession();
+  if (!s) return null;
+  return getMe() || { id: s.user.id, role: null, isModerator: false };
+}
+
 function errorNode() {
   return el('section', { class: 'wrap screen' },
     empty({ title: t('error.screen'), action: { label: t('error.goHome'), href: '#/' }, level: 1 }));
@@ -175,10 +201,11 @@ async function boot() {
   // email link can sign in while the first screen is still on its way.
   auth.onSessionChange(async (s, { userChanged }) => {
     if (!userChanged) return;
+    // The previous account's profile goes first, so nothing (a chat's safety
+    // wording, a role check) uses it while the new one loads or fails to.
+    clearMe();
     if (s) {
       try { await loadMe(); } catch (err) { console.warn('could not load the signed-in profile', err); }
-    } else {
-      clearMe();
     }
     setAccount(accountOf());
     followCounts();
@@ -190,10 +217,11 @@ async function boot() {
       setActiveNav(NAV_OF[route.name] || route.name);
       if (auth.getSession()) refreshCounts().catch(() => {});
     },
-    getUser: () => getMe(),
+    getUser: routeUser,
     handleAuth,
     wrongRole,
     errorNode,
+    retryNode,
   });
   onLangChange(() => {
     renderFrame();

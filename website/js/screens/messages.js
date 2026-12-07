@@ -220,9 +220,11 @@ async function threadPane(id, { signal, onRead = () => {} }) {
 
   const n = ++seq;
   const myId = getSession().user.id;
-  // The safety note depends on the viewer's age: make sure it is known. If the profile
-  // can't be loaded, the note and warnings use wording that fits either side.
-  const me = getMe() || await loadMe().catch(() => null);
+  // The safety note depends on the viewer's age: make sure it is known, and that it
+  // is this account's (never one signed in here before). If the profile can't be
+  // loaded, the note and warnings use wording that fits either side.
+  const loaded = getMe() || await loadMe().catch(() => null);
+  const me = loaded && loaded.id === myId ? loaded : null;
   const conv = info.conversation;
   const other = info.other;
   const otherId = api.otherOf(conv, myId);

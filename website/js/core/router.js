@@ -137,8 +137,10 @@ export function safeNext(next) {
 
 /**
  * What a guard says for this user: null (show the screen), {redirect: hash},
- * {wrongRole: 'worker'|'employer'} or {notFound: true}.
- * user: null when signed out, else {role, isModerator}.
+ * {wrongRole: 'worker'|'employer'}, {notFound: true} or {retry: true} (a screen
+ * for one role while the signed-in person's profile couldn't be loaded).
+ * user: null when signed out, else {role, isModerator}; role is null while the
+ * profile is unknown.
  */
 export function guardDecision(guard, user, hash, query) {
   if (!guard) return null;
@@ -148,6 +150,7 @@ export function guardDecision(guard, user, hash, query) {
   }
   if (guard === 'moderator') return user && user.isModerator ? null : { notFound: true };
   if (!user) return { redirect: href('signIn', {}, { next: hash || '#/' }) };
+  if ((guard === 'worker' || guard === 'employer') && !user.role) return { retry: true };
   if ((guard === 'worker' || guard === 'employer') && user.role !== guard) return { wrongRole: guard };
   return null;
 }
@@ -203,9 +206,11 @@ export function currentRoute() { return state ? state.route : null; }
  * ctx: {
  *   mount(node)               puts a screen into <main> and returns <main>,
  *   onRoute?(route)           after each route change (the nav's current link),
- *   getUser?()                null when signed out, else {role, isModerator},
+ *   getUser?()                null when signed out, else {role, isModerator} (role null
+ *                             while the profile couldn't be loaded),
  *   handleAuth?({code, fragment}) -> Promise<string|undefined>  the hash to land on,
  *   wrongRole?(role) -> Node, errorNode?(err) -> Node,
+ *   retryNode?() -> Node      a role's screen while the profile is unknown,
  * }
  */
 export function startRouter(routes, ctx) {
@@ -241,7 +246,9 @@ export function startRouter(routes, ctx) {
     if (decision && decision.redirect) { firstRender = isFirst; navigate(decision.redirect, { replace: true }); return; }
     if (decision && decision.notFound) def = routes.notFound;
     try {
-      if (decision && decision.wrongRole) {
+      if (decision && decision.retry) {
+        node = ctx.retryNode ? ctx.retryNode() : ctx.errorNode(new Error('profile unknown'));
+      } else if (decision && decision.wrongRole) {
         node = ctx.wrongRole(decision.wrongRole);
       } else {
         const mod = await def.load();

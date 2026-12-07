@@ -90,6 +90,16 @@ test('guards send people to the right place', () => {
   assert.equal(guardDecision('signedOut', null, '#/sign-in', new URLSearchParams()), null);
 });
 
+test("signed in but the profile couldn't be loaded: never sent to Sign in or told the wrong role", () => {
+  const unknown = { id: 'u', role: null, isModerator: false };
+  const q = new URLSearchParams();
+  assert.equal(guardDecision('signedIn', unknown, '#/messages', q), null);
+  assert.deepEqual(guardDecision('worker', unknown, '#/saved', q), { retry: true });
+  assert.deepEqual(guardDecision('employer', unknown, '#/my-jobs', q), { retry: true });
+  assert.deepEqual(guardDecision('signedOut', unknown, '#/sign-in', q), { redirect: '#/jobs' });
+  assert.deepEqual(guardDecision('moderator', unknown, '#/moderation', q), { notFound: true });
+});
+
 test('next only accepts this site\'s own screens', () => {
   assert.equal(safeNext('#/saved'), '#/saved');
   assert.equal(safeNext('#/jobs?q=pes'), '#/jobs?q=pes');
