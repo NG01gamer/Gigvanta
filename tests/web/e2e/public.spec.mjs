@@ -53,9 +53,14 @@ test('find work filters, sorts and keeps filters in the link', async ({ page, ta
     `Doučování matiky ${tag}`, `Hlídání psa ${tag}`, `Úklid zahrady ${tag}`]);
   await expect(page.getByText('Hourly rates first, then fixed prices')).toBeVisible();
   for (const card of await cards(page, tag).all()) {
-    await expect(card.getByText('Not verified yet')).toBeVisible();
+    await expect(card.getByText('Not verified yet', { exact: true })).toBeVisible();
     await expect(card.getByText(/Posted just now/)).toBeVisible();
   }
+  // The badge adds no Tab stop of its own; its explanation goes with the job link.
+  const first = cards(page, tag).first();
+  await expect(first.locator('.badge-unverified')).not.toHaveAttribute('tabindex', /.*/);
+  expect(await first.locator('[tabindex="0"]').count()).toBe(0);
+  await expect(first.locator('.job-link')).toHaveAccessibleDescription("Not verified yet. Gigvanta hasn't checked who this employer is yet.");
 });
 
 test('find work: category, place, pay, one-off and nothing found', async ({ page, tag }) => {

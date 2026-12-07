@@ -87,11 +87,17 @@ export function jobCard(job, { savedIds = new Set(), myStatusByJob = new Map(), 
       on: { click: () => onApply(job) } }, t('job.apply'));
   }
 
+  // The badge's explanation travels with the job link rather than adding a Tab stop per card.
+  const badge = verificationBadge(job.employer_verification, job.verified_company_name,
+                                  { explain: 'tooltip', describeId: `${id}-why` });
+  const link = el('a', { class: 'job-link', attrs: { href: jobHref } }, job.title);
+  if (badge.querySelector(`#${id}-why`)) link.setAttribute('aria-describedby', `${id}-why`);
+
   return el('article', { class: 'job-card', attrs: { 'aria-labelledby': id } },
     el('div', { class: 'job-card-head' },
       el('div', { class: 'job-card-titles' },
         el('p', { class: 'eyebrow' }, categoryLabel(job.category)),
-        el('h3', { attrs: { id } }, el('a', { class: 'job-link', attrs: { href: jobHref } }, job.title))),
+        el('h3', { attrs: { id } }, link)),
       payFigure(job)),
     el('p', { class: 'job-employer' },
       avatar(job.employer_name, job.employer_avatar_color, 24),
@@ -101,7 +107,7 @@ export function jobCard(job, { savedIds = new Set(), myStatusByJob = new Map(), 
     el('p', { class: 'job-meta' }, meta.join(' · ')),
     skillTags(job.skills),
     el('div', { class: 'job-card-foot' },
-      verificationBadge(job.employer_verification, job.verified_company_name, { explain: 'tooltip' }),
+      badge,
       el('div', { class: 'job-card-actions' },
         canSave && onToggleSave ? saveStar(savedIds.has(job.id), (next) => onToggleSave(job, next)) : null,
         action)));

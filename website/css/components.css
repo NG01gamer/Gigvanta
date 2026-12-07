@@ -249,7 +249,7 @@ select.input { appearance: auto; }
   font-size: .8125rem; font-weight: 400; visibility: hidden; opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.badge-wrap:hover .tip, .badge-wrap:focus-within .tip { visibility: visible; opacity: 1; }
+.badge-wrap:hover .tip, .job-card:has(.job-link:focus-visible) .badge-wrap .tip { visibility: visible; opacity: 1; }
 .status { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: .875rem; }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
 .status-accepted .status-dot { background: var(--accent-text); }

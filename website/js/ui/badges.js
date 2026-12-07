@@ -3,16 +3,17 @@
 import { el } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 
-let seq = 0;
 const APP = ['pending', 'accepted', 'in_progress', 'completed', 'rejected', 'withdrawn'];
 const JOB = ['open', 'closed', 'draft'];
 
 /**
- * verificationBadge(kind, companyName?, {explain = 'text'|'tooltip'}) -> Node.
+ * verificationBadge(kind, companyName?, {explain = 'text'|'tooltip', describeId?}) -> Node.
  * kind 'company' | 'person'; anything else (M1: always) reads "Not verified yet".
- * The explanation is visible text in detail views and a tooltip on cards.
+ * The explanation is visible text in detail views. On cards it is a tooltip on
+ * hover and, so the badge adds no Tab stop per card, a hidden text with the id
+ * `describeId` that the card's link names in aria-describedby.
  */
-export function verificationBadge(kind, companyName, { explain = 'text' } = {}) {
+export function verificationBadge(kind, companyName, { explain = 'text', describeId = null } = {}) {
   if (kind === 'company') {
     const name = String(companyName || '').trim();
     return el('span', { class: 'badge badge-verified' },
@@ -21,10 +22,11 @@ export function verificationBadge(kind, companyName, { explain = 'text' } = {}) 
   if (kind === 'person') return el('span', { class: 'badge badge-verified' }, t('verify.badge.person'));
   const why = t('verify.badge.unverifiedWhy');
   if (explain === 'tooltip') {
-    const id = `vtip-${++seq}`;
     return el('span', { class: 'badge-wrap' },
-      el('span', { class: 'badge badge-unverified', attrs: { tabindex: '0', 'aria-describedby': id } }, t('verify.badge.unverified')),
-      el('span', { class: 'tip', attrs: { role: 'tooltip', id } }, why));
+      el('span', { class: 'badge badge-unverified' }, t('verify.badge.unverified')),
+      el('span', { class: 'tip', attrs: { 'aria-hidden': 'true' } }, why),
+      describeId ? el('span', { class: 'visually-hidden', attrs: { id: describeId } },
+        `${t('verify.badge.unverified')}. ${why}`) : null);
   }
   return el('span', { class: 'badge-block' },
     el('span', { class: 'badge badge-unverified' }, t('verify.badge.unverified')),
