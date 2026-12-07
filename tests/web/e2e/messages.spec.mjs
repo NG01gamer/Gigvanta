@@ -102,7 +102,32 @@ test('signing out in one tab forgets the drafts in the other open tabs', async (
   await expect(other).not.toHaveURL(/#\/settings/);
   await expect.poll(() => drafts(page)).toEqual([]);
   await expect(page).toHaveURL(/#\/sign-in/);
-  expect(await page.evaluate(() => localStorage.getItem('gv.signedOut'))).toBeNull();
+  await other.close();
+});
+
+test('a tab that was on another site during a sign-out elsewhere forgets its drafts when it comes back', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 16, name: `Eva ${tag}` });
+  const conv = await conversationApi(worker, employer);
+  await signInPage(page, worker);
+  await page.goto(`/#/messages/${conv.id}`);
+  await composer(page).fill('secret draft text');
+  const drafts = (p) => p.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('gv.draft.')));
+  expect(await drafts(page)).toHaveLength(1);
+  // Another site: this tab hears nothing from the sign-out below.
+  await page.goto(page.url().replace('127.0.0.1', 'localhost'));
+  const other = await page.context().newPage();
+  await other.goto('/#/settings');
+  await other.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(other).not.toHaveURL(/#\/settings/);
+  await page.goBack();
+  await expect(page).toHaveURL(/127\.0\.0\.1/);
+  await expect.poll(() => drafts(page)).toEqual([]);
+  await expect(page).toHaveURL(/#\/sign-in/); // signed out here too: the chat and its box are gone
+  // The same person signing in again finds no draft either.
+  await signInPage(page, worker);
+  await page.goto(`/#/messages/${conv.id}`);
+  await expect(composer(page)).toHaveValue('');
   await other.close();
 });
 

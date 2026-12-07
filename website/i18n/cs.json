@@ -552,7 +552,7 @@
   ],
   "privacy.browser.title": "V tomto prohlížeči",
   "privacy.browser.body": [
-    "Web si ukládá několik věcí jen v tomto prohlížeči: přihlášení (gv.session), jazyk (gv.lang), vzhled (gv.theme), věk zvolený v Najít práci (gv.ageFilter), krátkodobý kód pro potvrzení e-mailu (gv.pkce), seznam verzí aplikace (gv.releases) a neodeslané koncepty. Odhlášením se přihlášení smaže.",
+    "Web si ukládá několik věcí jen v tomto prohlížeči: přihlášení (gv.session), jazyk (gv.lang), vzhled (gv.theme), věk zvolený v Najít práci (gv.ageFilter), krátkodobý kód pro potvrzení e-mailu (gv.pkce), seznam verzí aplikace (gv.releases), neodeslané koncepty a náhodnou značku posledního odhlášení (gv.lastSignOut), podle které koncepty smažou i vaše ostatní karty. Odhlášením se přihlášení i koncepty smažou.",
     "Nejsou tu žádné reklamy ani sledovací nástroje. Kontrolu, že nejste robot, při přihlášení a registraci zajišťuje Cloudflare Turnstile a sekce ke stažení se GitHubu ptá na nejnovější verzi aplikace."
   ],
   "privacy.contact.title": "Kontakt",

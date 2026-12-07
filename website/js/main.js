@@ -12,6 +12,7 @@ import { empty } from './ui/empty.js';
 import { configure, rest } from './api/http.js';
 import * as auth from './api/auth.js';
 import { loadMe, getMe, clearMe, refreshCounts, subscribe } from './core/store.js';
+import { dropStaleDrafts } from './core/drafts.js';
 
 // Shown before any text is loaded, so these two live here.
 const OPEN_IN_TAB = { cs: 'Otevřít Gigvantu na vlastní kartě', en: 'Open Gigvanta in its own tab' };
@@ -185,6 +186,14 @@ async function boot() {
   configure({ url: config.supabaseUrl, anonKey: config.anonKey, getToken: (o) => auth.accessToken(o) });
   auth.configureAuth({ siteUrl: config.siteUrl });
   applyTheme();
+  // Someone signed out (in another tab) while this tab was on another site: its
+  // chat drafts go now, and again when the page comes back from the back-forward
+  // cache, together with the session it may still think it has.
+  dropStaleDrafts();
+  window.addEventListener('pageshow', (e) => {
+    dropStaleDrafts();
+    if (e.persisted) auth.recheckSession();
+  });
   await initLang();
   setAvailableRoutes(Object.keys(ROUTES));
   renderFrame();

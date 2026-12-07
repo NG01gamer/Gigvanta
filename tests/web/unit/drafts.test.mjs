@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
 import { acceptSession, signOut, onSessionChange } from '../../../website/js/api/auth.js';
 import { deleteMyAccount } from '../../../website/js/api/account.js';
-import { readDraft, writeDraft, clearDrafts } from '../../../website/js/core/drafts.js';
+import { readDraft, writeDraft, clearDrafts, dropStaleDrafts } from '../../../website/js/core/drafts.js';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -74,43 +74,79 @@ test('deleting the account forgets every draft in this tab', async () => {
   assert.equal(mem.size, 0);
 });
 
-test('signing out in another tab forgets this tab\'s drafts; an expired session keeps them', async () => {
-  const local = new Map();
-  const handlers = [];
-  globalThis.localStorage = fakeStorage(local);
-  globalThis.addEventListener = (type, fn) => { if (type === 'storage') handlers.push(fn); };
-  try {
-    const off = onSessionChange(() => {});
-    const fromOtherTab = (key, newValue) => { for (const h of handlers) h({ key, newValue }); };
-    signInAs(A);
-    writeDraft(A, CONV, 'call me 777123456');
+function withLocalStorage(fn) {
+  return async () => {
+    const local = new Map();
+    const handlers = [];
+    globalThis.localStorage = fakeStorage(local);
+    globalThis.addEventListener = (type, h) => { if (type === 'storage') handlers.push(h); };
+    try {
+      await fn({ local, fromOtherTab: (key, newValue) => { for (const h of handlers) h({ key, newValue }); } });
+    } finally {
+      delete globalThis.localStorage;
+      delete globalThis.addEventListener;
+    }
+  };
+}
 
-    // The other tab's refresh was refused (the session ran out): this person's draft stays for next time.
-    local.delete('gv.session');
-    fromOtherTab('gv.session', null);
-    assert.equal(readDraft(A, CONV), 'call me 777123456');
+test('signing out in another tab forgets this tab\'s drafts; an expired session keeps them', withLocalStorage(async ({ local, fromOtherTab }) => {
+  const off = onSessionChange(() => {});
+  signInAs(A);
+  writeDraft(A, CONV, 'call me 777123456');
 
-    // The other tab signed out on purpose: it leaves a marker, and this tab forgets its drafts too.
-    signInAs(A);
-    let marker = null;
-    const setItem = globalThis.localStorage.setItem;
-    globalThis.localStorage.setItem = (k, v) => { if (k === 'gv.signedOut') marker = v; setItem(k, v); };
-    await signOut();
-    assert.ok(marker, 'signing out tells the other tabs');
-    assert.equal(local.has('gv.signedOut'), false, 'the marker is not left behind');
-    writeDraft(A, CONV, 'call me 777123456');
-    fromOtherTab('gv.signedOut', marker);
-    assert.equal(readDraft(A, CONV), '');
-    // Its removal is no sign-out.
-    writeDraft(A, CONV, 'again');
-    fromOtherTab('gv.signedOut', null);
-    assert.equal(readDraft(A, CONV), 'again');
-    off();
-  } finally {
-    delete globalThis.localStorage;
-    delete globalThis.addEventListener;
-  }
-});
+  // The other tab's refresh was refused (the session ran out): this person's draft stays for next time.
+  local.delete('gv.session');
+  fromOtherTab('gv.session', null);
+  assert.equal(readDraft(A, CONV), 'call me 777123456');
+
+  // The other tab signed out on purpose: its sign-out mark changes, and this tab forgets its drafts too.
+  signInAs(A);
+  const mine = new Map(mem);
+  await signOut();
+  const mark = local.get('gv.lastSignOut');
+  assert.ok(mark, 'signing out leaves a mark every tab can see, now or later');
+  // Back to this tab's own sessionStorage, as it was: the other tab signed out, not this one.
+  mem.clear();
+  for (const [k, v] of mine) mem.set(k, v);
+  assert.equal(mem.size, 1);
+  fromOtherTab('gv.lastSignOut', mark);
+  assert.equal(readDraft(A, CONV), '');
+  assert.equal([...mem.keys()].some((k) => k.startsWith('gv.draft.')), false);
+  // New drafts after that are kept.
+  writeDraft(A, CONV, 'again');
+  assert.equal(readDraft(A, CONV), 'again');
+  off();
+}));
+
+test('a tab that was away during a sign-out elsewhere forgets its drafts when it comes back', withLocalStorage(async ({ local }) => {
+  signInAs(A);
+  writeDraft(A, CONV, 'secret draft text');
+  // Another tab signs out while this one is on another site (no storage event reaches it).
+  local.set('gv.lastSignOut', 'another-tab-sign-out');
+  local.delete('gv.session');
+  // Back on the site: on boot or pageshow, or on the next read.
+  dropStaleDrafts();
+  assert.equal([...mem.keys()].some((k) => k.startsWith('gv.draft.')), false);
+  assert.equal(readDraft(A, CONV), '');
+}));
+
+test('readDraft alone never gives out a draft written before a sign-out', withLocalStorage(async ({ local }) => {
+  signInAs(A);
+  writeDraft(A, CONV, 'secret draft text');
+  local.set('gv.lastSignOut', 'another-tab-sign-out');
+  signInAs(A); // the same person signs in again later
+  assert.equal(readDraft(A, CONV), '');
+}));
+
+test('drafts from before any sign-out mark stay until a sign-out happens', withLocalStorage(async ({ local }) => {
+  signInAs(A);
+  writeDraft(A, CONV, 'hello');
+  dropStaleDrafts();
+  assert.equal(readDraft(A, CONV), 'hello');
+  local.delete('gv.session'); // expired, not signed out
+  dropStaleDrafts();
+  assert.equal(readDraft(A, CONV), 'hello');
+}));
 
 test('the site works without storage', () => {
   globalThis.sessionStorage = undefined;

@@ -14,14 +14,10 @@
 //
 // Nothing here touches document or window at import time (node --test imports it).
 import { authRequest, ApiError } from './http.js';
-import { clearDrafts } from '../core/drafts.js';
+import { markSignedOut, dropStaleDrafts, SIGN_OUT_MARK_KEY } from '../core/drafts.js';
 
 const KEY = 'gv.session';
 const PKCE_KEY = 'gv.pkce';
-// Set and removed at once by signOut(): other tabs see it in their storage event and
-// forget their chat drafts too. A session that just ran out leaves no marker, so its
-// drafts stay for when the same person signs in again.
-const SIGNED_OUT_KEY = 'gv.signedOut';
 const LOCK = 'gv-auth-refresh';
 const REFRESH_MARGIN_S = 60;
 const PKCE_TTL_MS = 24 * 3600 * 1000;
@@ -77,6 +73,14 @@ function emitIfChanged() {
   notify(last ? JSON.parse(last) : null, s);
 }
 
+/**
+ * Reads the stored session again and tells the listeners if another tab changed
+ * it while this page couldn't hear (a page restored from the back-forward cache).
+ */
+export function recheckSession() {
+  emitIfChanged();
+}
+
 function saveSession(s) {
   const before = readSession();
   memory = s;
@@ -110,7 +114,8 @@ export function onSessionChange(cb) {
   if (!storageListening && typeof globalThis.addEventListener === 'function') {
     storageListening = true;
     globalThis.addEventListener('storage', (e) => {
-      if (e.key === SIGNED_OUT_KEY && e.newValue) clearDrafts();
+      // Signed out in another tab: forget this tab's chat drafts too (core/drafts.js).
+      if (e.key === SIGN_OUT_MARK_KEY || e.key === null) dropStaleDrafts();
       if (e.key === KEY || e.key === null) emitIfChanged();
     });
   }
@@ -273,7 +278,8 @@ export async function signIn(email, password, { captchaToken } = {}) {
 
 /**
  * Forgets the session in every tab at once, and the unsent chat drafts in every
- * tab (this one directly, the others through the gv.signedOut marker), then ends
+ * tab (this one directly, the others through the sign-out mark, also when they
+ * come back to the site later; see core/drafts.js), then ends
  * it on the server (scope=local). Every way of signing out (the header,
  * Settings, the Me sheet, deleting the account) comes through here.
  * The server call waits for a refresh that is on its way; that refresh sees the
@@ -281,9 +287,7 @@ export async function signIn(email, password, { captchaToken } = {}) {
  */
 export async function signOut() {
   const s = readSession();
-  clearDrafts();
-  writeRaw(SIGNED_OUT_KEY, `${Date.now()}.${Math.random().toString(36).slice(2)}`);
-  writeRaw(SIGNED_OUT_KEY, null);
+  markSignedOut();
   saveSession(null);
   if (s) await withLock(() => endSession(s.accessToken));
 }

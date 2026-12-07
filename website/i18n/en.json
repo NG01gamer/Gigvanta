@@ -536,7 +536,7 @@
   ],
   "privacy.browser.title": "In this browser",
   "privacy.browser.body": [
-    "The website keeps a few things in this browser only: your sign-in (gv.session), your language (gv.lang), your theme (gv.theme), the age you chose on Find work (gv.ageFilter), a short-lived code for confirming your email (gv.pkce), the list of app versions (gv.releases) and unsent drafts. Signing out removes your sign-in.",
+    "The website keeps a few things in this browser only: your sign-in (gv.session), your language (gv.lang), your theme (gv.theme), the age you chose on Find work (gv.ageFilter), a short-lived code for confirming your email (gv.pkce), the list of app versions (gv.releases), unsent drafts and a random mark of your last sign-out (gv.lastSignOut), which tells your other tabs to forget their drafts too. Signing out removes your sign-in and your drafts.",
     "There are no ads and no trackers. The check that you're not a bot on the sign-in and sign-up forms comes from Cloudflare Turnstile, and the download section asks GitHub which app version is the newest."
   ],
   "privacy.contact.title": "Contact",
