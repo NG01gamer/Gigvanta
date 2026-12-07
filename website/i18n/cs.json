@@ -729,5 +729,17 @@
   "review.submit": "Odeslat hodnocení",
   "review.posted": "Hodnocení je odeslané. Děkujeme.",
   "review.err.rating": "Vyberte hodnocení od 1 do 5 hvězdiček.",
-  "review.err.blocked": "Nemůžete hodnotit někoho, koho jste zablokovali nebo kdo zablokoval vás."
+  "review.err.blocked": "Nemůžete hodnotit někoho, koho jste zablokovali nebo kdo zablokoval vás.",
+  "saved.title": "Uložené nabídky",
+  "saved.count": {
+    "one": "{count} uložená nabídka",
+    "few": "{count} uložené nabídky",
+    "many": "{count} uložené nabídky",
+    "other": "{count} uložených nabídek"
+  },
+  "saved.hint": "Nabídku z tohoto seznamu odeberete dalším klepnutím nebo kliknutím na hvězdičku.",
+  "saved.empty": "Zatím nic uloženého",
+  "saved.emptyBody": "Klepněte nebo klikněte na hvězdičku u nabídky a najdete ji tu později.",
+  "saved.unlisted": "Už není zveřejněná",
+  "saved.more": "Zobrazit další uložené nabídky"
 }

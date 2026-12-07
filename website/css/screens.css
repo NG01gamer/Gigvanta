@@ -174,3 +174,8 @@
 .app-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .app-job-link { color: var(--fg); text-decoration: none; }
 .app-job-link:hover { text-decoration: underline; }
+
+/* Saved jobs (Task 15) */
+.saved-count { font: 600 1.125rem/1.4 var(--font-body); margin: 0 0 4px; }
+.saved-screen > .muted { margin: 0 0 20px; }
+.saved-gone .job-card-foot { justify-content: space-between; }

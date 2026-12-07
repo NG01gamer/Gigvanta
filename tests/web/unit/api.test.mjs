@@ -6,7 +6,7 @@ import { acceptSession, signOut } from '../../../website/js/api/auth.js';
 import { listOpenJobs, getJob, invalidateJobs } from '../../../website/js/api/jobs.js';
 import { myApplicationFor, apply, myStatusByJob, myApplications, withdraw } from '../../../website/js/api/applications.js';
 import { reviewsFor, myReviewKeys, leaveReview } from '../../../website/js/api/reviews.js';
-import { savedJobIds, setSaved } from '../../../website/js/api/saved.js';
+import { savedJobIds, setSaved, savedJobs } from '../../../website/js/api/saved.js';
 import { myReportedIds, report, REPORT_REASONS } from '../../../website/js/api/reports.js';
 import { block, unblock, blockedUsers } from '../../../website/js/api/blocks.js';
 import { getProfile, PROFILE_COLUMNS } from '../../../website/js/api/profiles.js';
@@ -121,6 +121,30 @@ test('saving upserts the pair with deleted as the switch', async () => {
   reply(201, null);
   await setSaved(JOB, false);
   assert.equal(calls[2].body.deleted, true);
+});
+
+test('saved jobs: open ones from public_jobs, the rest as no longer listed', async () => {
+  signIn();
+  const GONE = '44444444-4444-4444-8444-444444444444';
+  reply(200, [{ job_id: OTHER }, { job_id: JOB }, { job_id: GONE }]);
+  reply(200, [{ id: JOB, title: 'Open one' }]);
+  reply(200, [{ id: OTHER, title: 'Closed one', status: 'closed' }]);
+  const list = await savedJobs();
+  assert.equal(path(calls[0]), `/rest/v1/saved_jobs?select=job_id,updated_at&user_id=eq.${ME}&deleted=is.false&order=updated_at.desc`);
+  assert.equal(path(calls[1]), `/rest/v1/public_jobs?select=*&id=in.(${OTHER},${JOB},${GONE})`);
+  assert.equal(path(calls[2]), `/rest/v1/jobs?select=id,title,status&id=in.(${OTHER},${GONE})`);
+  assert.deepEqual(list, [
+    { id: OTHER, title: 'Closed one', status: 'closed', unlisted: true },
+    { id: JOB, title: 'Open one' },
+    { id: GONE, unlisted: true },
+  ]);
+});
+
+test('no saved jobs asks nothing more', async () => {
+  signIn();
+  reply(200, []);
+  assert.deepEqual(await savedJobs(), []);
+  assert.equal(calls.length, 1);
 });
 
 test('a report stores the English reason and its details, once per person', async () => {

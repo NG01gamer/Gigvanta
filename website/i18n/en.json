@@ -705,5 +705,15 @@
   "review.submit": "Submit review",
   "review.posted": "Review posted. Thank you.",
   "review.err.rating": "Choose a rating from 1 to 5 stars.",
-  "review.err.blocked": "You can't review someone you've blocked or who has blocked you."
+  "review.err.blocked": "You can't review someone you've blocked or who has blocked you.",
+  "saved.title": "Saved jobs",
+  "saved.count": {
+    "one": "{count} saved job",
+    "other": "{count} saved jobs"
+  },
+  "saved.hint": "Tap or click the star again to remove a job from this list.",
+  "saved.empty": "Nothing saved yet",
+  "saved.emptyBody": "Tap or click the star on a job to keep it here for later.",
+  "saved.unlisted": "No longer listed",
+  "saved.more": "Show more saved jobs"
 }

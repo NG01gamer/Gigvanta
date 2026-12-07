@@ -132,6 +132,13 @@ export async function setStatusApi(user, appId, status, hours) {
   return rows[0];
 }
 
+/** Saves (or with saved = false un-saves) a job for a worker, as the star does. */
+export async function saveJobApi(worker, job, saved = true) {
+  await call('POST', restUrl('saved_jobs?on_conflict=user_id,job_id'), {
+    token: worker.token, body: { user_id: worker.id, job_id: job.id, deleted: !saved },
+    prefer: 'resolution=merge-duplicates,return=minimal' });
+}
+
 /** REST with the service key. Tests only: the website never holds it. */
 export async function serviceRest(method, path, body) {
   return call(method, restUrl(path), { key: stackEnv().SUPABASE_SERVICE_KEY, body,

@@ -1,6 +1,6 @@
 // M1 hardening: user text stays text, nothing scrolls sideways at 360 px, no
 // serious accessibility problems, and the CSP really is enforced.
-import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, axeCheck, stubThirdParties } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, axeCheck, stubThirdParties, saveJobApi } from './fixtures.mjs';
 
 /** Every screen the checks below visit. `:job` and `:employer` are filled in with
  *  seeded ids. M2–M4 append their screens. */
@@ -9,13 +9,15 @@ export const SCREENS_TO_CHECK = [
   '#/sign-in', '#/sign-up', '#/forgot',
   // M2: signed out these lead to sign-in; signed in the worker has an accepted
   // application (a timeline) and its notification.
-  '#/applications', '#/notifications',
+  '#/applications', '#/notifications', '#/saved',
 ];
 
-/** The worker's accepted application, so My applications and the notifications have rows. */
+/** The worker's accepted application, so My applications and the notifications
+ *  have rows, and the job saved, so Saved jobs has one. */
 async function acceptedApplication(employer, worker, job) {
   const app = await applyApi(worker, job);
   await setStatusApi(employer, app.id, 'accepted');
+  await saveJobApi(worker, job);
 }
 
 const fill = (hash, ids) => hash.replace(':job', ids.job).replace(':employer', ids.employer);
@@ -55,6 +57,8 @@ test('user text is never markup', async ({ page, tag }) => {
   await expect(page.getByRole('article', { name: title })).toContainText(`<b>Boss</b> ${tag}`);
   await page.goto('/#/notifications');
   await expect(page.locator('.notif-list')).toContainText(title);
+  await page.goto('/#/saved');
+  await expect(page.getByRole('article', { name: title })).toContainText(`<b>Boss</b> ${tag}`);
 
   expect(await page.evaluate(() => document.querySelectorAll('img[src="x"], main b, main script').length)).toBe(0);
   expect(dialogs).toEqual([]);

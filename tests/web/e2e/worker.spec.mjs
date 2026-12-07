@@ -1,5 +1,5 @@
 // Screens for people looking for work: My applications (Task 14) and Saved jobs (Task 15).
-import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, serviceRest } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, serviceRest, saveJobApi } from './fixtures.mjs';
 
 test('applications timeline, saved jobs, withdraw and review', async ({ page, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
@@ -115,5 +115,74 @@ test('no applications shows how to start, and an empty status offers all', async
 test('employers are told the page is for people looking for work', async ({ page }) => {
   await signInPage(page, await signUpApi({ role: 'employer', age: null }));
   await page.goto('/#/applications');
+  await expect(page.getByRole('heading', { level: 1, name: 'This page is for people looking for work' })).toBeVisible();
+});
+
+// --- Task 15: Saved jobs -----------------------------------------------------
+
+test('saved jobs list and unsave', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 17 });
+  const first = await newJobApi(employer, { title: `Venčení psa ${tag}` });
+  const second = await newJobApi(employer, { title: `Doučování angličtiny ${tag}` });
+  await saveJobApi(worker, first);
+  await saveJobApi(worker, second);
+
+  await signInPage(page, worker);
+  await page.goto('/#/saved');
+  await expect(page.getByRole('heading', { level: 1, name: 'Saved jobs' })).toBeVisible();
+  await expect(page.getByText('2 saved jobs')).toBeVisible();
+  await expect(page.getByText('Tap or click the star again to remove a job from this list.')).toBeVisible();
+  const one = page.getByRole('article', { name: `Venčení psa ${tag}` });
+  const two = page.getByRole('article', { name: `Doučování angličtiny ${tag}` });
+  await expect(one).toBeVisible();
+  await expect(two).toBeVisible();
+
+  // The star takes a job off the list, and it stays off after a reload.
+  await one.getByRole('button', { name: 'Remove from saved jobs' }).click();
+  await expect(page.getByText('1 saved job', { exact: true })).toBeVisible();
+  await expect(one).toHaveCount(0);
+  expect(await serviceRest('GET', `saved_jobs?select=deleted&user_id=eq.${worker.id}&job_id=eq.${first.id}`))
+    .toEqual([{ deleted: true }]);
+  await page.reload();
+  await expect(page.getByText('1 saved job', { exact: true })).toBeVisible();
+  await expect(one).toHaveCount(0);
+
+  // With all removed: the empty state leads to Find work.
+  await two.getByRole('button', { name: 'Remove from saved jobs' }).click();
+  await expect(page.getByRole('heading', { name: 'Nothing saved yet' })).toBeVisible();
+  await expect(page.locator('main').getByRole('link', { name: 'Find work' })).toHaveAttribute('href', '#/jobs');
+});
+
+test('a saved job that closed shows as no longer listed and can be removed', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 18 });
+  const open = await newJobApi(employer, { title: `Sekání trávy ${tag}` });
+  const closed = await newJobApi(employer, { title: `Hlídání koček ${tag}` });
+  const appliedClosed = await newJobApi(employer, { title: `Úklid sklepa ${tag}` });
+  await applyApi(worker, appliedClosed);
+  for (const j of [open, closed, appliedClosed]) await saveJobApi(worker, j);
+  for (const j of [closed, appliedClosed]) await serviceRest('PATCH', `jobs?id=eq.${j.id}`, { status: 'closed' });
+
+  await signInPage(page, worker);
+  await page.goto('/#/saved');
+  await expect(page.getByText('3 saved jobs')).toBeVisible();
+  await expect(page.getByRole('article', { name: `Sekání trávy ${tag}` })).toBeVisible();
+  // Applied to it, so its title can still be read.
+  const known = page.getByRole('article', { name: `Úklid sklepa ${tag}` });
+  await expect(known).toContainText('No longer listed');
+  // Not applied: the closed job can't be read any more, only that it was saved.
+  const unknown = page.locator('article.saved-gone').filter({ hasNotText: `Úklid sklepa ${tag}` });
+  await expect(unknown).toHaveCount(1);
+  await expect(unknown).toContainText('This job is no longer listed');
+  await unknown.getByRole('button', { name: 'Remove from saved jobs' }).click();
+  await expect(page.getByText('2 saved jobs')).toBeVisible();
+  expect(await serviceRest('GET', `saved_jobs?select=deleted&user_id=eq.${worker.id}&job_id=eq.${closed.id}`))
+    .toEqual([{ deleted: true }]);
+});
+
+test('employers are told saved jobs are for people looking for work', async ({ page }) => {
+  await signInPage(page, await signUpApi({ role: 'employer', age: null }));
+  await page.goto('/#/saved');
   await expect(page.getByRole('heading', { level: 1, name: 'This page is for people looking for work' })).toBeVisible();
 });
