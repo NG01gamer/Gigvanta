@@ -200,6 +200,10 @@ export function startRouter(routes, ctx) {
 
   async function render(route, { keepScroll = false, scrollTo = null, restore = null } = {}) {
     const my = ++gen;
+    // Only the page's very first screen keeps focus where the browser put it, even
+    // when the visitor leaves it before it finished loading.
+    const isFirst = firstRender;
+    firstRender = false;
     if (controller) controller.abort();
     controller = new AbortController();
     const { signal } = controller;
@@ -209,7 +213,7 @@ export function startRouter(routes, ctx) {
     let node = null;
     const decision = guardDecision(def.guard, ctx.getUser ? ctx.getUser() : null,
                                    location.hash || '#/', route.query);
-    if (decision && decision.redirect) { navigate(decision.redirect, { replace: true }); return; }
+    if (decision && decision.redirect) { firstRender = isFirst; navigate(decision.redirect, { replace: true }); return; }
     if (decision && decision.notFound) def = routes.notFound;
     try {
       if (decision && decision.wrongRole) {
@@ -246,14 +250,13 @@ export function startRouter(routes, ctx) {
     // Focus the new screen's heading unless the user moved focus while it loaded.
     const active = document.activeElement;
     const userMoved = active && active !== focusBefore && active !== document.body && main && !main.contains(active);
-    if (!firstRender && !keepScroll && !userMoved) {
+    if (!isFirst && !keepScroll && !userMoved) {
       const h1 = main && main.querySelector('h1');
       if (h1) {
         if (!h1.hasAttribute('tabindex')) h1.setAttribute('tabindex', '-1');
         h1.focus({ preventScroll: true });
       }
     }
-    firstRender = false;
   }
 
   async function handleAuthLinks() {

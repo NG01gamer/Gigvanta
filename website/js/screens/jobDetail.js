@@ -16,15 +16,15 @@ import { cardContext, visibleJobs } from '../ui/jobActions.js';
 import { openReportDialog } from '../ui/reportDialog.js';
 import { openBlockDialog } from '../ui/blockDialog.js';
 import { empty } from '../ui/empty.js';
+import { computerKind } from '../api/releases.js';
 import { toast } from '../ui/toast.js';
 
 const STAR = 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9L12 3.5Z';
 
 /** gigvanta:// links only open where the app is installed: Windows and macOS, not phones or tablets. */
 export function canOpenApp(ua = navigator.userAgent || '', platform = navigator.platform || '', touch = navigator.maxTouchPoints || 0) {
-  const isMac = /Mac/i.test(platform) || /Macintosh/i.test(ua);
-  const isTouchDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (/Mac/i.test(platform) && touch > 1);
-  return !isTouchDevice && (isMac || /Win/i.test(platform) || /Windows/i.test(ua));
+  const kind = computerKind(ua, platform, touch);
+  return kind === 'windows' || kind === 'mac';
 }
 
 function unavailable(signedIn) {

@@ -7,6 +7,7 @@ import { href, navigate } from '../core/router.js';
 import { listOpenJobs } from '../api/jobs.js';
 import { jobCard } from '../ui/jobCard.js';
 import { cardContext, visibleJobs } from '../ui/jobActions.js';
+import { renderDownloadSection } from './download.js';
 
 const NEWEST = 6;
 const CHEV = 'M5 6l6 6-6 6M12 6l6 6-6 6';
@@ -144,12 +145,6 @@ function faq() {
           link ? el('p', {}, el('a', { attrs: { href: link.href } }, t(link.key))) : null)))));
 }
 
-/** Until the download section exists: a pointer to #/download. */
-function downloadTeaser() {
-  return section('download', t('home.downloadMarker'), t('home.downloadTitle'), t('home.downloadLede'),
-    el('p', {}, el('a', { class: 'btn', attrs: { href: href('download') } }, t('home.downloadLink'))));
-}
-
 function closing() {
   return el('section', { class: 'sec closing-sec', attrs: { 'aria-labelledby': 'home-closing-title' } },
     el('div', { class: 'wrap closing' },
@@ -178,7 +173,7 @@ export async function render({ signal } = {}) {
       el('p', {}, el('a', { class: 'btn', attrs: { href: href('guide') } }, t('home.guideLink')))),
     what(),
     faq(),
-    downloadTeaser(),
+    renderDownloadSection({ signal }),
     closing());
 
   // The site's own theme choice changes which screenshots fit.

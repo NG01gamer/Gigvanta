@@ -41,6 +41,7 @@ let router = null;
 const ROUTES = {
   home: { load: () => import('./screens/home.js'), title: 'nav.home' },
   guide: { load: () => import('./screens/guide.js'), title: 'guide.title' },
+  download: { load: () => import('./screens/download.js'), title: 'download.title' },
   privacy: { load: () => import('./screens/privacy.js'), title: 'privacy.title' },
   jobs: { load: () => import('./screens/findWork.js'), title: 'jobs.title' },
   job: { load: () => import('./screens/jobDetail.js'), title: 'jobs.title' },

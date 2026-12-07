@@ -7,7 +7,8 @@ SUPABASE_URL and SUPABASE_ANON_KEY come from the environment, otherwise from
 `supabase/dev/stack.sh env`. In the served index.html only, this fills the two
 Supabase meta tags (escaped the same way as .github/workflows/pages.yml) and
 replaces the CSP's `https://*.supabase.co` with the local origin, and sets the
-Turnstile site key to Cloudflare's always-passing test key. With
+Turnstile site key to Cloudflare's always-passing test key, and sets
+gigvanta:repo to NG01gamer/Gigvanta (the download tests route GitHub's API). With
 --signup-open it adds <meta name="gigvanta:signup-open" content="1">, which the
 site honours only on 127.0.0.1. Everything else is served unchanged.
 
@@ -29,6 +30,7 @@ REPO = os.path.abspath(os.path.join(HERE, '..', '..'))
 CSP_TOKEN = 'https://*.supabase.co'
 TS_PATTERN = r'<meta name="gigvanta:turnstile-site-key" content="[^"]*">'
 TS_TEST_KEY = '1x00000000000000000000AA'
+TEST_REPO = 'NG01gamer/Gigvanta'
 
 FRAME_PAGE = b"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Frame test</title>
@@ -71,6 +73,10 @@ def rewrite_index(text, sb_url, sb_key, signup_open):
     if ts:
         assert len(ts) == 1, TS_PATTERN
         text = re.sub(TS_PATTERN, '<meta name="gigvanta:turnstile-site-key" content="%s">' % TS_TEST_KEY, text)
+    # The releases come from the real repository; tests route api.github.com.
+    repo_tag = '<meta name="gigvanta:repo" content="">'
+    if repo_tag in text:
+        text = text.replace(repo_tag, '<meta name="gigvanta:repo" content="%s">' % TEST_REPO, 1)
     if signup_open:
         anchor = '<meta name="gigvanta:supabase-url"'
         text = text.replace(anchor, '<meta name="gigvanta:signup-open" content="1">\n' + anchor, 1)

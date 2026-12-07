@@ -9,6 +9,7 @@
 import { test as base, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const STACK = fileURLToPath(new URL('../../../supabase/dev/stack.sh', import.meta.url));
@@ -182,6 +183,10 @@ const TURNSTILE_STUB = `(() => {
   if (cb && typeof window[cb] === 'function') window[cb]();
 })();`;
 
+// GitHub's releases list, so the download section never reaches GitHub from a
+// test. A test that routes api.github.com on its page itself wins over this.
+const RELEASES_FIXTURE = readFileSync(new URL('./data/releases-gigvanta.json', import.meta.url), 'utf8');
+
 export const test = base.extend({
   // test.use({ clock: true }) installs the fake clock before the first page.goto.
   clock: [false, { option: true }],
@@ -191,6 +196,9 @@ export const test = base.extend({
   page: async ({ page, clock }, use) => {
     await page.context().route('https://challenges.cloudflare.com/**', (route) =>
       route.fulfill({ status: 200, contentType: 'text/javascript', body: TURNSTILE_STUB }));
+    await page.context().route('https://api.github.com/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: RELEASES_FIXTURE,
+                      headers: { 'access-control-allow-origin': '*' } }));
     if (clock) await page.clock.install();
     await use(page);
   },
