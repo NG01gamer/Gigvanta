@@ -20,6 +20,9 @@ test('worker applies from the job page', async ({ page, tag }) => {
   await dialog.getByRole('button', { name: 'Send application' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Already applied' }).first()).toBeDisabled();
+  // Focus stays with the apply control, not lost to <body>.
+  await expect(page.getByRole('button', { name: 'Already applied' }).first()).toBeFocused();
+  expect(await page.evaluate(() => !!document.activeElement.closest('.job-actions'))).toBe(true);
   const rows = await serviceRest('GET', `applications?select=status,cover_message&job_id=eq.${job.id}&worker_id=eq.${worker.id}`);
   expect(rows).toEqual([{ status: 'pending', cover_message: 'Ráda pomůžu' }]);
 

@@ -72,12 +72,11 @@ export async function render({ params, signal }) {
 
   function applyControl() {
     if (signedIn && !isWorker) return null; // employers (and anyone without a worker profile)
+    // A state, not an action: aria-disabled keeps it focusable, so focus can land here after applying.
+    const state = (text) => el('button', { class: 'btn btn-lg apply-state', attrs: { type: 'button', 'aria-disabled': 'true' } }, text);
     const live = app && app.status !== 'withdrawn';
-    if (live) {
-      return el('button', { class: 'btn btn-lg', attrs: { type: 'button', disabled: true } },
-        t(`job.applyState.${app.status}`));
-    }
-    if (!isOpen) return el('button', { class: 'btn btn-lg', attrs: { type: 'button', disabled: true } }, t('job.notTaking'));
+    if (live) return state(t(`job.applyState.${app.status}`));
+    if (!isOpen) return state(t('job.notTaking'));
     const label = t('job.applyFor', { title: job.title });
     if (!signedIn) {
       return el('a', { class: 'btn btn-primary btn-lg', attrs: { href: href('signIn', {}, { next: jobHref }), 'aria-label': label } },
@@ -88,7 +87,10 @@ export async function render({ params, signal }) {
         const from = e.currentTarget;
         if (await ctx.onApply(job)) {
           app = { status: ctx.myStatusByJob.get(job.id) || 'pending' };
+          const i = slots.findIndex((s) => s.contains(from));
           drawActions();
+          const again = slots[Math.max(i, 0)].querySelector('.apply-state, button, a');
+          if (again) again.focus();
         } else if (from.isConnected) from.focus();
       } } }, t('job.apply'));
   }
