@@ -79,9 +79,10 @@ Item {
         }
         var year = root.role === "worker" ? parseInt(birthInput.text, 10) : 0;
         formError.text = "";
-        if (App.online.available)
+        if (App.online.available) {
+            root._signingUp = true;
             App.online.createAccount(nameInput.text, emailInput.text, passwordInput.text, root.role, year);
-        else
+        } else
             App.auth.registerUser(nameInput.text, emailInput.text, passwordInput.text, root.role, year);
     }
 
@@ -89,9 +90,12 @@ Item {
         target: App.auth
         function onRegisterFailed(reason) { formError.text = ""; formError.text = reason; }
     }
+    // Sent from this form and not answered yet.
+    property bool _signingUp: false
     Connections {
         target: App.online
-        function onAccountCreationFailed(reason) { formError.text = ""; formError.text = reason; }
+        function onChanged() { if (!App.online.working) root._signingUp = false; }
+        function onAccountCreationFailed(reason) { root._signingUp = false; formError.text = ""; formError.text = reason; }
         function onConfirmEmail(email) {
             formError.color = Theme.success;
             formError.text = "Almost done: open the link we sent to " + email + ", then sign in.";
@@ -414,13 +418,20 @@ Item {
                         wrapMode: Text.Wrap
                     }
 
-                    HumanCheckNotice { objectName: "registerHumanCheck" }
+                    HumanCheckNotice {
+                        objectName: "registerHumanCheck"
+                        // Only for this form's own sign-up (a sign-in's check
+                        // is Sign in's).
+                        waiting: root._signingUp
+                        returnFocus: registerSubmit
+                    }
 
                     PrimaryButton {
+                        id: registerSubmit
                         objectName: "registerSubmit"
                         Layout.fillWidth: true
-                        // Off while the bot check waits in the browser.
-                        enabled: !App.online.humanCheckPending
+                        // Off while this sign-up's bot check waits in the browser.
+                        enabled: !(root._signingUp && App.online.humanCheckPending)
                         Layout.topMargin: Theme.spacingXS
                         text: App.online.working ? "Creating your account…" : "Create account"
                         icon: "arrow-right"

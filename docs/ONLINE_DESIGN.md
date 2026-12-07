@@ -254,6 +254,20 @@ without an answer end it with a message. Refresh, verify, logout and
 (`website/check.html`, or the repository variable `TURNSTILE_SITE_KEY`); the
 secret exists only in the Supabase dashboard.
 
+The listener (`HumanCheck`) takes only `GET /turnstile` as sent (no decoded
+path), with `Host: 127.0.0.1:<p>` (a page that points its own name at
+127.0.0.1, DNS rebinding, sends its name), the right state and a token;
+anything else is a 400/404 and changes nothing. It keeps at most 16
+connections open (the oldest is dropped) and drops one that sends nothing
+for 10 seconds. Closing the dialog that asked for the check cancels it. As
+with any RFC 8252 loopback redirect, the state is in the URL handed to the
+browser, so another program of another user on the same computer can read
+it (`/proc/<pid>/cmdline`) and send a bogus token first; the only effect is
+that the check fails and the person tries again. It can't get the real
+token, which only goes to the app's own port. The check page refuses to run
+inside another site's frame (a meta CSP can't say `frame-ancestors`, and
+GitHub Pages sends no headers).
+
 ### Deleting an account
 
 Settings > Delete account asks for the password and the word DELETE. The

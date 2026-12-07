@@ -602,6 +602,30 @@ void runSmokeTest(QObject* root)
     for (int i = 0; i < 2; ++i) steps->push_back([] {});
     steps->push_back([root] { smokeCheckLayouts(root, QStringLiteral("new worker's profile")); });
 
+    // Cloudflare's bot check, passed in the browser when the server asks for
+    // it (steps below): no browser opens here and no server is asked: the
+    // check is started on its own, with a browser that "opens".
+    auto humanCheck = std::make_shared<QString>();
+    auto visibleItem = [](QObject* root, const char* name) -> QQuickItem* {
+        for (QObject* o : smokeItems(root, name))
+            if (auto* item = qobject_cast<QQuickItem*>(o); item && item->isVisible()) return item;
+        return nullptr;
+    };
+    auto startHumanCheck = [humanCheck] {
+        auto* online = mw::AppContext::instance()->online();
+        // A website to send the browser to (an offline build has none).
+        if (online->websiteUrl().isEmpty()) qputenv("MW_WEBSITE_URL", "https://example.invalid/");
+        online->setHumanCheckOpener([](const QUrl&) { return true; });
+        *humanCheck = QStringLiteral("waiting");
+        online->checkHuman([humanCheck](const QString& token, const QString& problem) {
+            *humanCheck = token.isEmpty() ? problem : QStringLiteral("passed");
+        });
+    };
+    auto endHumanChecks = [] {
+        mw::AppContext::instance()->online()->setHumanCheckOpener({});
+        if (qgetenv("MW_WEBSITE_URL") == "https://example.invalid/") qunsetenv("MW_WEBSITE_URL");
+    };
+
     // Regression: an account had no way to change its password or email,
     // download its data or be deleted. Settings has them for an account of
     // its own (not for the demo accounts), each asking for the password.
@@ -619,7 +643,7 @@ void runSmokeTest(QObject* root)
             QMetaObject::invokeMethod(buttons.first(), "clicked");
         });
         for (int i = 0; i < 3; ++i) steps->push_back([] {});
-        steps->push_back([root, mode] {
+        steps->push_back([root, mode, startHumanCheck] {
             QObject* dialog = smokeFind(root, "accountDialog");
             if (!dialog || !dialog->property("opened").toBool() || dialog->property("mode").toString() != QLatin1String(mode)) {
                 smokeFail(qPrintable(QStringLiteral("Settings: the %1 dialog didn't open").arg(QLatin1String(mode))));
@@ -628,8 +652,31 @@ void runSmokeTest(QObject* root)
             if (dialog->property("confirmEnabled").toBool())
                 smokeFail("Settings: an account dialog can be confirmed before its password is typed");
             smokeCheckLayouts(root, QStringLiteral("account dialog (%1)").arg(QLatin1String(mode)));
-            QMetaObject::invokeMethod(dialog, "close");
+            if (qstrcmp(mode, "password") != 0) { QMetaObject::invokeMethod(dialog, "close"); return; }
+            dialog->setProperty("_waiting", true);   // as if "Change password" had been pressed
+            startHumanCheck();
         });
+        if (qstrcmp(mode, "password") == 0) {
+            for (int i = 0; i < 2; ++i) steps->push_back([] {});
+            // Regression: closing the dialog (Cancel, Escape) while the bot
+            // check waited left it waiting, unseen, for 5 minutes; passing it
+            // in the browser then still changed the password.
+            steps->push_back([root, visibleItem] {
+                if (!visibleItem(root, "accountHumanCheck"))
+                    smokeFail("Settings: no notice in the account dialog while the bot check waits");
+                if (QObject* dialog = smokeFind(root, "accountDialog")) QMetaObject::invokeMethod(dialog, "close");
+            });
+            for (int i = 0; i < 2; ++i) steps->push_back([] {});
+            steps->push_back([root, humanCheck, endHumanChecks] {
+                if (mw::AppContext::instance()->online()->humanCheckPending() || *humanCheck != QLatin1String("cancelled"))
+                    smokeFail(qPrintable(QStringLiteral("Settings: closing the account dialog didn't end the bot check (%1)")
+                                             .arg(*humanCheck)));
+                QObject* dialog = smokeFind(root, "accountDialog");
+                if (dialog && dialog->property("_waiting").toBool())
+                    smokeFail("Settings: the closed account dialog still waits for its answer");
+                endHumanChecks();
+            });
+        }
         for (int i = 0; i < 2; ++i) steps->push_back([] {});
     }
 
@@ -744,25 +791,15 @@ void runSmokeTest(QObject* root)
     });
     for (int i = 0; i < 2; ++i) steps->push_back([] {});
 
-    // Cloudflare's bot check, passed in the browser when the server asks for
-    // it: while the app waits, the form says so, can't be sent again, and
-    // Cancel ends the wait. No browser opens here and no server is asked:
-    // the check is started on its own, with a browser that "opens".
-    auto humanCheck = std::make_shared<QString>();
-    auto visibleItem = [](QObject* root, const char* name) -> QQuickItem* {
-        for (QObject* o : smokeItems(root, name))
-            if (auto* item = qobject_cast<QQuickItem*>(o); item && item->isVisible()) return item;
-        return nullptr;
-    };
-    auto startHumanCheck = [humanCheck] {
-        auto* online = mw::AppContext::instance()->online();
-        // A website to send the browser to (an offline build has none).
-        if (online->websiteUrl().isEmpty()) qputenv("MW_WEBSITE_URL", "https://example.invalid/");
-        online->setHumanCheckOpener([](const QUrl&) { return true; });
-        *humanCheck = QStringLiteral("waiting");
-        online->checkHuman([humanCheck](const QString& token, const QString& problem) {
-            *humanCheck = token.isEmpty() ? problem : QStringLiteral("passed");
-        });
+    // The bot check on Sign in: while the app waits, the form says so, can't
+    // be sent again, and Cancel ends the wait.
+    // The control with keyboard focus, when it is one that can be seen and
+    // used (null when focus was left on nothing or on a hidden control).
+    auto usableFocus = [](QObject* root) -> QQuickItem* {
+        auto* window = qobject_cast<QQuickWindow*>(root);
+        QQuickItem* focused = window ? window->activeFocusItem() : nullptr;
+        if (!focused || !focused->isVisible() || !focused->isEnabled() || !focused->activeFocusOnTab()) return nullptr;
+        return focused;
     };
     steps->push_back(startHumanCheck);
     for (int i = 0; i < 2; ++i) steps->push_back([] {});
@@ -783,11 +820,34 @@ void runSmokeTest(QObject* root)
         if (cancel) smokeKey(root, Qt::Key_Space, cancel);
     });
     for (int i = 0; i < 2; ++i) steps->push_back([] {});
-    steps->push_back([root, visibleItem, humanCheck] {
+    steps->push_back([root, visibleItem, humanCheck, usableFocus] {
         if (mw::AppContext::instance()->online()->humanCheckPending() || *humanCheck != QLatin1String("cancelled"))
             smokeFail(qPrintable(QStringLiteral("Sign in: Cancel didn't end the bot check (%1)").arg(*humanCheck)));
         if (visibleItem(root, "loginHumanCheck")) smokeFail("Sign in: the bot-check notice stays after Cancel");
-        // The same in the password reset, which shows its own notice.
+        // Regression: focus stayed on the hidden Cancel button.
+        if (!usableFocus(root)) smokeFail("Sign in: after Cancel, keyboard focus is on a hidden or disabled control");
+    });
+
+    // Regression: a sign-in's check showed on Create account too, and
+    // turned its button off.
+    steps->push_back(startHumanCheck);
+    steps->push_back([root] { root->setProperty("showRegister", true); });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([root, visibleItem] {
+        if (!mw::AppContext::instance()->online()->humanCheckPending()) smokeFail("Bot check: not waiting");
+        if (visibleItem(root, "registerHumanCheck"))
+            smokeFail("Create account: shows the bot-check notice of a sign-in");
+        QObject* submit = smokeFind(root, "registerSubmit");
+        if (!submit || !submit->property("enabled").toBool())
+            smokeFail("Create account: a sign-in's bot check turns Create account off");
+        root->setProperty("showRegister", false);
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+
+    // The password reset shows its own notice. Opening it ends a sign-in's
+    // check: it used to leave "Send code" off with no notice and no Cancel.
+    steps->push_back([root] {
+        if (!mw::AppContext::instance()->online()->humanCheckPending()) smokeFail("Bot check: not waiting");
         QObject* dialog = smokeFind(root, "passwordResetDialog");
         if (!dialog) return;
         QMetaObject::invokeMethod(dialog, "openWith", Q_ARG(QVariant, QStringLiteral("smoke.bakery@example.com")));
@@ -796,6 +856,8 @@ void runSmokeTest(QObject* root)
     steps->push_back([root, startHumanCheck] {
         QObject* dialog = smokeFind(root, "passwordResetDialog");
         if (!dialog || !dialog->property("opened").toBool()) { smokeFail("Sign in: the password reset didn't open"); return; }
+        if (mw::AppContext::instance()->online()->humanCheckPending() || !dialog->property("confirmEnabled").toBool())
+            smokeFail("Password reset: opened while a sign-in's bot check waited, \"Send code\" is off");
         dialog->setProperty("_waiting", true);   // as if "Send code" had been pressed
         startHumanCheck();
     });
@@ -815,16 +877,34 @@ void runSmokeTest(QObject* root)
             smokeFail("Password reset: the bot-check notice has no Cancel");
     });
     for (int i = 0; i < 2; ++i) steps->push_back([] {});
-    steps->push_back([root, visibleItem, humanCheck] {
+    steps->push_back([root, visibleItem, humanCheck, usableFocus, startHumanCheck] {
         if (mw::AppContext::instance()->online()->humanCheckPending() || *humanCheck != QLatin1String("cancelled"))
             smokeFail("Password reset: Cancel didn't end the bot check");
         if (visibleItem(root, "resetHumanCheck")) smokeFail("Password reset: the bot-check notice stays after Cancel");
-        if (QObject* dialog = smokeFind(root, "passwordResetDialog")) {
-            dialog->setProperty("_waiting", false);
-            QMetaObject::invokeMethod(dialog, "close");
-        }
-        mw::AppContext::instance()->online()->setHumanCheckOpener({});
-        if (qgetenv("MW_WEBSITE_URL") == "https://example.invalid/") qunsetenv("MW_WEBSITE_URL");
+        if (!usableFocus(root)) smokeFail("Password reset: after Cancel, keyboard focus is on a hidden or disabled control");
+        // Closing the dialog (its Cancel, Escape) while the check waits
+        // ends the check: it used to wait on, unseen, and the Sign in form
+        // said to finish it in the browser.
+        QObject* dialog = smokeFind(root, "passwordResetDialog");
+        if (!dialog) return;
+        dialog->setProperty("_waiting", true);
+        startHumanCheck();
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, visibleItem] {
+        if (!visibleItem(root, "resetHumanCheck")) smokeFail("Password reset: no notice while the bot check waits");
+        if (QObject* dialog = smokeFind(root, "passwordResetDialog")) QMetaObject::invokeMethod(dialog, "close");
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([root, visibleItem, humanCheck, endHumanChecks] {
+        if (mw::AppContext::instance()->online()->humanCheckPending() || *humanCheck != QLatin1String("cancelled"))
+            smokeFail(qPrintable(QStringLiteral("Password reset: closing it didn't end the bot check (%1)").arg(*humanCheck)));
+        if (visibleItem(root, "loginHumanCheck"))
+            smokeFail("Password reset: after closing it, Sign in says to finish a bot check");
+        QObject* dialog = smokeFind(root, "passwordResetDialog");
+        if (dialog && (dialog->property("opened").toBool() || dialog->property("_waiting").toBool()))
+            smokeFail("Password reset: still open or waiting after close()");
+        endHumanChecks();
     });
     for (int i = 0; i < 2; ++i) steps->push_back([] {});
 

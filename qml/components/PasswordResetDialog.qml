@@ -16,6 +16,9 @@ MwDialog {
     property bool _waiting: false
 
     function openWith(email) {
+        // A sign-in's bot check still waiting ends here: "Send code" would
+        // stay off for it with no way to cancel it.
+        App.online.cancelHumanCheck();
         step = "email";
         sentTo = "";
         emailField.text = email || "";
@@ -36,6 +39,17 @@ MwDialog {
                                   ? emailField.text.indexOf("@") > 0
                                   : codeField.text.trim().length > 0 && newField.text.length >= 8
                                     && repeatField.text === newField.text)
+
+    // Closed (Cancel, Escape) while the bot check waits: the check ends with
+    // it, or it went on waiting unseen and could still go through later. On
+    // aboutToHide, before `opened` turns false: Sign in behind must not show
+    // the check as its own, even for a moment.
+    onAboutToHide: {
+        if (_waiting && App.online.humanCheckPending) {
+            App.online.cancelHumanCheck();
+            _waiting = false;
+        }
+    }
 
     onAccepted: {
         errorText = "";

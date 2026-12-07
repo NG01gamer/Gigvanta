@@ -19,6 +19,9 @@ MwDialog {
     signal succeeded(string message)
 
     function openFor(what) {
+        // A bot check still waiting for another request ends here: the
+        // button would stay off for it with no way to cancel it.
+        App.online.cancelHumanCheck();
         mode = what;
         currentField.text = "";
         newField.text = "";
@@ -59,6 +62,16 @@ MwDialog {
                     : mode === "email"
                     ? emailField.text.indexOf("@") > 0 && currentField.text.length > 0
                     : currentField.text.length > 0 && confirmField.text.trim().toUpperCase() === "DELETE")
+
+    // Closed (Cancel, Escape) while the bot check waits: the check ends with
+    // it, or it went on waiting unseen and could still change the password
+    // or email later. On aboutToHide, before `opened` turns false.
+    onAboutToHide: {
+        if (_waiting && App.online.humanCheckPending) {
+            App.online.cancelHumanCheck();
+            _waiting = false;
+        }
+    }
 
     onAccepted: {
         errorText = "";

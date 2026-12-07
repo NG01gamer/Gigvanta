@@ -376,9 +376,11 @@ Item {
                         HumanCheckNotice {
                             objectName: "loginHumanCheck"
                             waiting: !resetDialog.opened
+                            returnFocus: signInButton
                         }
 
                         PrimaryButton {
+                            id: signInButton
                             Layout.fillWidth: true
                             Layout.topMargin: Theme.spacingXS
                             objectName: "signInButton"
