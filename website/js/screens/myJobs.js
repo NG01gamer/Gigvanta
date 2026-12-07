@@ -109,7 +109,11 @@ export async function render(ctx) {
       pagedList(rows, row, { className: 'job-rows' }));
   }
 
+  // With no jobs the empty state's own button is the one "Post a job".
+  const postButton = el('a', { class: 'btn btn-primary', attrs: { href: href('postJob') } }, t('nav.postJob'));
+
   function draw() {
+    postButton.hidden = !jobs.length;
     if (!jobs.length) {
       mount(content, empty({ title: t('my_jobs.empty'), body: t('my_jobs.emptyBody'),
                              action: { label: t('nav.postJob'), href: href('postJob') } }));
@@ -185,6 +189,6 @@ export async function render(ctx) {
   return el('section', { class: 'wrap screen my-jobs' },
     el('div', { class: 'my-jobs-head' },
       el('div', {}, h1, el('p', { class: 'muted' }, t('my_jobs.intro'))),
-      el('a', { class: 'btn btn-primary', attrs: { href: href('postJob') } }, t('nav.postJob'))),
+      postButton),
     content);
 }

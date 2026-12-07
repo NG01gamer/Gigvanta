@@ -218,19 +218,22 @@ function messagesLink(iconPath) {
 /**
  * The person's own screens, in the order both navs show them. The bottom bar
  * (place 'bar') has icons and, being narrow, leaves Find work to workers; the
- * header (place 'header') keeps Find work for everyone, as when signed out, and
- * leaves Post a job to the button on My jobs (in Czech the header has no room).
+ * header (place 'header') keeps Find work for everyone, as when signed out, but
+ * for an employer only where there is room for it beside Post a job (1024 px up).
  */
 function ownLinks(place) {
   const bar = place === 'bar';
   const worker = account.role === 'worker';
   const employer = account.role === 'employer';
   const link = (route, hash, label, iconPath) => (routeAvailable(route) ? navLink(hash, label, route, bar ? iconPath : null) : null);
+  const findWork = worker || !bar ? link('jobs', '#/jobs', t('nav.findWork'), ICONS.search) : null;
+  // A narrow wide screen leaves an employer's Find work out too, so Post a job fits.
+  if (findWork && employer) findWork.classList.add('nav-link-roomy');
   return [
-    worker || !bar ? link('jobs', '#/jobs', t('nav.findWork'), ICONS.search) : null,
+    findWork,
     worker ? link('applications', '#/applications', t('nav.applications'), ICONS.list) : null,
     employer ? link('myJobs', '#/my-jobs', t('nav.myJobs'), ICONS.briefcase) : null,
-    employer && bar ? link('postJob', '#/post-job', t('nav.postJob'), ICONS.plus) : null,
+    employer ? link('postJob', '#/post-job', t('nav.postJob'), ICONS.plus) : null,
     routeAvailable('messages') ? messagesLink(bar ? ICONS.chat : null) : null,
     link('community', '#/community', t('nav.community'), ICONS.people),
   ];

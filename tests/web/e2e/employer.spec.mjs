@@ -102,6 +102,49 @@ test('post a draft, publish, edit and close a job', async ({ page, browser, tag 
   expect((await serviceRest('GET', `jobs?select=min_age&id=eq.${job.id}`))[0].min_age).toBe(18);
 });
 
+test('Enter in a one-line field saves like the main button; in the description it starts a new line', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Kavárna ${tag}` });
+  await signInPage(page, employer);
+  await page.goto('/#/post-job');
+  await expect(page.getByRole('heading', { level: 1, name: 'Post a job' })).toBeVisible();
+
+  // Nothing filled in: Enter runs the same checks as Publish job.
+  await page.getByLabel('Schedule details').press('Enter');
+  await expect(page.getByText('Enter a title.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Describe the job.', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Title', { exact: true })).toBeFocused();
+
+  const title = `Venčení psa ${tag}`;
+  await page.getByLabel('Title', { exact: true }).fill(title);
+  const desc = page.getByLabel('Description');
+  await desc.fill('První řádek');
+  await desc.press('Enter');
+  await desc.pressSequentially('druhý řádek');
+  await expect(desc).toHaveValue('První řádek\ndruhý řádek');
+  await expect(page).toHaveURL(/#\/post-job$/);
+  expect(await serviceRest('GET', `jobs?select=id&employer_id=eq.${employer.id}`)).toHaveLength(0);
+
+  await page.getByLabel('Category').selectOption({ label: 'Pet sitting' });
+  await page.getByLabel('Location').selectOption({ label: 'Praha 7' });
+  await page.getByLabel('Pay per hour (Kč)').fill('180');
+  await page.getByLabel('How long is the job?').selectOption({ label: 'A few hours' });
+  await page.getByLabel('Schedule details').fill('Sobota dopoledne');
+  await page.getByLabel('Schedule details').press('Enter');
+  await expect(page.getByText('Job published')).toBeVisible();
+  await expect(page).not.toHaveURL(/#\/post-job$/);
+  const jobs = await serviceRest('GET', `jobs?select=*&employer_id=eq.${employer.id}`);
+  expect(jobs).toHaveLength(1);
+  expect(jobs[0]).toMatchObject({ title, status: 'open', description: 'První řádek\ndruhý řádek' });
+
+  // Edit job: Enter saves the changes.
+  await page.goto(`/#/post-job/${jobs[0].id}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Edit job' })).toBeVisible();
+  await page.getByLabel('Pay per hour (Kč)').fill('200');
+  await page.getByLabel('Pay per hour (Kč)').press('Enter');
+  await expect(page.getByText('Changes saved', { exact: false })).toBeVisible();
+  expect((await serviceRest('GET', `jobs?select=payment&id=eq.${jobs[0].id}`))[0].payment).toBe(200);
+});
+
 test('another employer\'s job can\'t be edited, and a worker is told the page is for employers', async ({ page, tag }) => {
   const owner = await signUpApi({ role: 'employer', age: null });
   const job = await newJobApi(owner, { title: `Cizí ${tag}` });
@@ -262,6 +305,20 @@ test('no jobs yet points to Post a job', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'You haven\'t posted any jobs yet' })).toBeVisible();
   await expect(page.getByText('Post a job and the applications will show up here.')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Summary' })).toHaveCount(0);
+  await expect(page.locator('main').getByRole('link', { name: 'Post a job' })).toHaveCount(1);
+});
+
+test('deleting the last job leaves one Post a job on the screen', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null });
+  await newJobApi(employer, { title: `Jediná nabídka ${tag}` });
+  await signInPage(page, employer);
+  await page.goto('/#/my-jobs');
+  const main = page.locator('main');
+  await expect(main.getByRole('link', { name: 'Post a job' })).toHaveCount(1);
+  await main.getByRole('button', { name: `Delete Jediná nabídka ${tag}` }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete job' }).click();
+  await expect(page.getByRole('heading', { name: 'You haven\'t posted any jobs yet' })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'Post a job' })).toHaveCount(1);
 });
 
 // ---------------------------------------------------------------------------

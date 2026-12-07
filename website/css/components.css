@@ -317,13 +317,18 @@ a.menu-item { color: var(--fg); text-decoration: none; }
 }
 /* A narrow wide screen (760-1023 px): the header's nav keeps every link on one
    line; the logo, the avatar and Sign in give up their words first (the name
-   stays the account button's accessible name), and Create account waits on the
-   sign-in screen, as on phones. */
+   stays the account button's accessible name), Create account waits on the
+   sign-in screen, as on phones, and an employer's Find work makes room for Post
+   a job, as in the phone bar. Up to 1099 px the avatar still stands alone, so an
+   employer's five links leave the account more than an ellipsis. */
 @media (min-width: 760px) and (max-width: 1023px) {
   .header-row { gap: 12px 16px; }
   .site-nav { gap: 4px 12px; margin-left: 0; }
+  .site-nav .nav-link-roomy { display: none; }
   .header-tools .header-signup { display: none; }
   .site-header.signed-in .brand .wordmark { display: none; }
+}
+@media (min-width: 760px) and (max-width: 1099px) {
   .site-header.signed-in .account-btn { padding: 0 7px; min-width: 44px; justify-content: center; }
   .site-header.signed-in .account-btn .account-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }

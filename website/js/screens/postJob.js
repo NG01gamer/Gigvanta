@@ -171,8 +171,13 @@ export async function render({ params, signal }) {
   }
 
   const buttons = [];
+  // The main button is the form's submit button, so Enter in a one-line field
+  // presses it (the browser's own implicit submission): the same click, the same
+  // checks, and nothing while a save is under way. Enter in the description is a
+  // new line.
   const button = (label, primary, onClick) => {
-    const b = el('button', { class: `btn ${primary ? 'btn-primary' : ''}`.trim(), attrs: { type: 'button' } }, label);
+    const b = el('button', { class: `btn ${primary ? 'btn-primary' : ''}`.trim(),
+                             attrs: { type: primary ? 'submit' : 'button' } }, label);
     b.addEventListener('click', () => onClick(b, label));
     buttons.push(b);
     return b;
