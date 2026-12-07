@@ -330,8 +330,8 @@ export async function setPassword(pw) {
  * It is a password sign-in, so Auth checks the bot check token here too when the check is on.
  * userId: the account the person means; refused (401) before anything is sent
  * when another account is signed in now.
- * The new session replaces the old one only when the old one is still the stored
- * one once the answer is back. Signed out or replaced meanwhile (in another tab),
+ * The new session replaces the stored one when that is still the same account once
+ * the answer is back. Signed out or another account meanwhile (in another tab),
  * the change still goes through for the account it started for, and the new
  * session is ended afterwards: nobody is signed in again.
  */
@@ -343,16 +343,20 @@ async function withFreshSession(password, { captchaToken, userId }, change) {
   });
   const fresh = toSession(g);
   const now = readSession();
-  if (!now || now.refreshToken !== old.refreshToken) {
-    try {
-      return await change(fresh);
-    } finally {
-      await endSession(fresh.accessToken);
-    }
+  // Decided on the account, not on the refresh token: the same account refreshed
+  // meanwhile (another tab, a poll) still keeps the new session, because a
+  // password change ends every other session of the account.
+  if (now && now.user.id === old.user.id) {
+    saveSession(fresh);
+    await endSession(now.accessToken);
+    if (now.accessToken !== old.accessToken) await endSession(old.accessToken);
+    return change(fresh);
   }
-  saveSession(fresh);
-  await endSession(old.accessToken);
-  return change(fresh);
+  try {
+    return await change(fresh);
+  } finally {
+    await endSession(fresh.accessToken);
+  }
 }
 
 /** changePassword(current, next, {captchaToken?, userId?}) */

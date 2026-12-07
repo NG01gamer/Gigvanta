@@ -273,6 +273,29 @@ for (const [label, elsewhere, after] of [
   });
 }
 
+// The same account's session is refreshed (by another tab, or a poll here) while
+// the password check is on its way. GoTrue ends every other session when the
+// password changes, so the new session must be the one kept, or the person who
+// just changed their password would be signed out everywhere.
+test('a password change whose check comes back after the same account refreshed keeps the person signed in', async () => {
+  mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u1', 'a@b.cz'))));
+  let answer;
+  replies.push({ body: gotrue('u1', 'a@b.cz', 3), wait: new Promise((r) => { answer = r; }) },
+               { status: 204 }, { status: 204 }, { body: { id: 'u1', email: 'a@b.cz' } });
+  const done = auth.changePassword('pass-1', 'pass-2', { userId: 'u1' });
+  await new Promise((r) => setTimeout(r, 0));
+  mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u1', 'a@b.cz', 2)))); // rotated elsewhere
+  answer();
+  await done;
+  assert.equal(stored().user.id, 'u1');
+  assert.equal(stored().accessToken, 'at-u1-3', 'the new session is kept');
+  const ended = calls.filter((c) => /logout\?scope=local$/.test(c.url)).map((c) => c.auth).sort();
+  assert.deepEqual(ended, ['Bearer at-u1-1', 'Bearer at-u1-2'], 'the rotated and the old session are ended');
+  const put = calls.find((c) => c.method === 'PUT');
+  assert.equal(put.auth, 'Bearer at-u1-3');
+  assert.deepEqual(put.body, { password: 'pass-2' });
+});
+
 test('an email change that is done at once updates the stored address', async () => {
   mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u1', 'a@b.cz'))));
   replies.push({ body: gotrue('u1', 'a@b.cz', 2) }, { status: 204 }, { body: { id: 'u1', email: 'n@b.cz' } });
