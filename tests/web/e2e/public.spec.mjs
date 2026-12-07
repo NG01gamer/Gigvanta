@@ -175,14 +175,14 @@ test('job detail shows facts, share and similar jobs', async ({ page, tag }) => 
   await expect(page.getByRole('link', { name: `Rodina ${tag}` }).first()).toHaveAttribute('href', `#/profile/${employer.id}`);
 });
 
-test('copy link copies the old share form @desktop', async ({ page, context, tag }, testInfo) => {
+test('copy link copies the old share form @desktop', async ({ page, context, tag, baseURL }, testInfo) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const { dog } = await seed(tag);
   await page.goto(`/#/job/${dog.id}`);
   await page.getByRole('button', { name: 'Copy link' }).click();
   await expect(page.getByText('Link copied. Paste it anywhere to share this job.')).toBeVisible();
   const text = await page.evaluate(() => navigator.clipboard.readText());
-  expect(text).toBe(`http://127.0.0.1:8765/#job-${dog.id}`);
+  expect(text).toBe(`${baseURL}#job-${dog.id}`);
   // The app is for Windows and macOS; the desktop project's browser says it is Windows.
   if (testInfo.project.name === 'desktop') {
     await expect(page.getByRole('link', { name: 'Open in Gigvanta' })).toHaveAttribute('href', `gigvanta://job/${dog.id}`);

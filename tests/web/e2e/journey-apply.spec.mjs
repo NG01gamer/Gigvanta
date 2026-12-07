@@ -12,7 +12,7 @@ const fill = (s, params) => s.replace(/\{(\w+)\}/g, (_, k) => params[k]);
 
 test.use({ clock: true, locale: 'cs-CZ', viewport: { width: 360, height: 740 }, hasTouch: true });
 
-test('sign up → apply → chat → employer accepts @desktop', async ({ page, browser, tag }) => {
+test('sign up → apply → chat → employer accepts @desktop', async ({ page, browser, tag, baseURL }) => {
   test.setTimeout(120_000);
   // 1. An employer has posted a job.
   const employer = await signUpApi({ role: 'employer', age: null, name: `Kavárna Test ${tag}` });
@@ -61,7 +61,7 @@ test('sign up → apply → chat → employer accepts @desktop', async ({ page, 
 
   // 3. The employer, on a computer in English.
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en-US',
-                                         baseURL: 'http://127.0.0.1:8765/' });
+                                         baseURL });
   await stubThirdParties(ctx);
   const boss = await ctx.newPage();
   await boss.goto('/#/sign-in');

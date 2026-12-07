@@ -51,7 +51,7 @@ test('own profile edit', async ({ page, tag }) => {
   await expect(page.locator('.account-btn')).toContainText(`Eva Nová ${tag}`);
 });
 
-test('other profile shows reviews and blocks', async ({ page, tag, context }) => {
+test('other profile shows reviews and blocks', async ({ page, tag, context, baseURL }) => {
   const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
   const worker = await signUpApi({ role: 'worker', age: 19, name: `Petr ${tag}` });
   const viewer = await signUpApi({ role: 'employer', age: null, name: `Rodina ${tag}` });
@@ -81,7 +81,7 @@ test('other profile shows reviews and blocks', async ({ page, tag, context }) =>
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.getByRole('button', { name: 'Copy link' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Link copied.' })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`http://127.0.0.1:8765/#profile-${worker.id}`);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${baseURL}#profile-${worker.id}`);
 
   // Report, then the button says it was reported.
   await page.getByRole('button', { name: 'Report' }).click();

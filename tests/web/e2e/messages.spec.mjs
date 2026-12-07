@@ -152,14 +152,14 @@ test('a draft left by an expired session stays with its own account', async ({ p
 test.describe('the minor is watched with a fake clock', () => {
   test.use({ clock: true });
 
-  test('safety note and contact warning in an adult–minor chat', async ({ page, browser, tag }) => {
+  test('safety note and contact warning in an adult–minor chat', async ({ page, browser, tag, baseURL }) => {
     const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
     const minor = await signUpApi({ role: 'worker', age: 16, name: `Eva ${tag}` });
     const job = await newJobApi(employer, { title: `Hlídání psa ${tag}` });
     await applyApi(minor, job);
 
     // The employer starts the chat from the minor's profile (she applied, so it's allowed).
-    const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, baseURL: 'http://127.0.0.1:8765/' });
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, baseURL });
     await stubThirdParties(ctx);
     const boss = await ctx.newPage();
     await signInPage(boss, employer);
