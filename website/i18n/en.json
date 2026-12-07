@@ -973,7 +973,7 @@
   "feed.hiddenPost": "Hidden after reports. Only you can see it until a moderator has reviewed it.",
   "feed.hiddenComment": "Hidden after reports. Only you can see it until a moderator has reviewed it.",
   "feed.rules.title": "House rules",
-  "feed.rules.read": "Everyone signed in to Gigvanta can read what you post here.",
+  "feed.rules.read": "Anyone can read what you post here, even without an account. With a private profile, only people signed in to Gigvanta can.",
   "feed.rules.work": "Keep it about work: when you're free, questions, thanks, tips.",
   "feed.rules.private": "Don't post phone numbers, addresses or payment details. Use Messages for that.",
   "feed.rules.report": "Use the menu on a post to report it or block its author.",

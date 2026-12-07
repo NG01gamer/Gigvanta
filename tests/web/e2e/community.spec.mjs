@@ -99,6 +99,8 @@ test('signed out the feed is read-only, with one-post pages', async ({ page, tag
   await expect(page.getByRole('textbox', { name: 'Write a post' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Sign in to post' })).toHaveAttribute('href', '#/sign-in?next=%23%2Fcommunity');
   await expect(page.getByRole('heading', { name: 'House rules' })).toBeVisible();
+  // Signed out, this very post is readable, so the rules must not say "signed in only".
+  await expect(page.getByText('Anyone can read what you post here, even without an account.', { exact: false })).toBeVisible();
   const card = postCard(page, tag);
   await expect(card).toContainText('Employer ·');
   await expect(card.getByRole('button', { name: /like/i })).toHaveCount(0);

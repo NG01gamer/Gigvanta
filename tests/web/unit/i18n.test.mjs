@@ -123,3 +123,24 @@ test('the front page does not promise employer verification before it exists', (
   assert.equal(load('en')['home.parents4'], 'Every job shows whether its employer is verified.');
   assert.doesNotMatch(load('cs')['home.parents4'], /mohou ověřit/);
 });
+
+test('the Community house rules say who can really read a post', () => {
+  // Signed out, the web shows posts and comments of public profiles (public_feed is readable without an account).
+  const en = load('en')['feed.rules.read'];
+  const cs = load('cs')['feed.rules.read'];
+  assert.match(en, /^Anyone can read what you post here, even without an account\b/);
+  assert.match(en, /private profile, only people signed in to Gigvanta/);
+  assert.match(cs, /kdokoli, i bez účtu/);
+  assert.match(cs, /soukromý profil/);
+  assert.match(cs, /přihlášen/);
+});
+
+test('in czech, progress messages always speak as "we"', () => {
+  const cs = load('cs');
+  const singular = Object.entries(cs)
+    .filter(([, v]) => typeof v === 'string' && v.endsWith('…'))
+    .filter(([, v]) => /^\p{L}+(ám|ím|uji|uju)$/u.test(v.split(/\s/)[0]))
+    .map(([k, v]) => `${k}: ${v}`);
+  assert.deepEqual(singular, []);
+  assert.equal(cs['profile.toOwn'], 'Přejít na svůj profil');
+});
