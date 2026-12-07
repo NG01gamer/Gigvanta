@@ -16,10 +16,11 @@
   var TEXT = {
     en: {
       title: "Check that you're not a bot",
-      lede: 'Gigvanta asks for this when you sign in. It takes a few seconds.',
+      lede: 'Gigvanta asks for this when you sign in, sign up or reset your password. It takes a few seconds.',
       loading: 'Loading the check…',
       done: 'Done. Taking you back to Gigvanta…',
       badLink: "This link doesn't work. Go back to Gigvanta and sign in again to get a new one.",
+      framed: "Open this page on its own: it doesn't work inside another website.",
       noKey: "The bot check isn't set up on this website yet. Go back to Gigvanta and try again later.",
       noScript: "The check couldn't load. Check your internet connection, then try again.",
       failed: "The check didn't work. Try again.",
@@ -28,10 +29,11 @@
     },
     cs: {
       title: 'Ověření, že nejste robot',
-      lede: 'Gigvanta o to žádá při přihlášení. Zabere to pár vteřin.',
+      lede: 'Gigvanta o to žádá při přihlášení, registraci nebo obnově hesla. Zabere to pár vteřin.',
       loading: 'Načítá se ověření…',
       done: 'Hotovo. Vracíme vás do Gigvanty…',
       badLink: 'Tento odkaz nefunguje. Vraťte se do Gigvanty a přihlaste se znovu, dostanete nový.',
+      framed: 'Otevřete tuto stránku samostatně: uvnitř jiného webu nefunguje.',
       noKey: 'Ověření zatím na tomto webu není nastavené. Vraťte se do Gigvanty a zkuste to později.',
       noScript: 'Ověření se nepodařilo načíst. Zkontrolujte připojení k internetu a zkuste to znovu.',
       failed: 'Ověření se nepovedlo. Zkuste to znovu.',
@@ -65,6 +67,13 @@
     el('problem').hidden = true;
     el('problem').textContent = '';
     el('again').hidden = true;
+  }
+
+  // Inside another site's frame (the page can't forbid that itself: a meta
+  // CSP has no frame-ancestors) it does nothing.
+  if (window.top !== window.self) {
+    problem(t.framed, false);
+    return;
   }
 
   // The app's loopback port and its one-time secret, both strictly checked so

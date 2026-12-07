@@ -325,14 +325,17 @@ later limits); change them there in the SQL editor.
    password reset can ask for Cloudflare's bot check. Leave it **off** until
    the app that can pass it (1.1 or newer) has reached everyone, or older apps
    can no longer sign in. Then, in this order:
-   1. Cloudflare dashboard → *Turnstile* → *Add widget*: hostname = the
-      website's host (`<owner>.github.io`, or your own domain), mode
-      *Managed*. It gives a **site key** (public) and a **secret key**.
-   2. The site key is already in `website/check.html`
-      (`0x4AAAAAAGj-uq3ev_WnPgAk`). For a different widget, set the
-      repository variable `TURNSTILE_SITE_KEY` (*Settings → Secrets and
-      variables → Actions → Variables*); the Website workflow puts it into
-      the page, and an empty or missing variable keeps the one in the file.
+   1. The Turnstile widget already exists: its public **site key**
+      `0x4AAAAAAGj-uq3ev_WnPgAk` is in `website/check.html`. In the
+      Cloudflare dashboard → *Turnstile*, check that this widget is listed
+      with the website's host (`ng01gamer.github.io`, or your own domain)
+      and mode *Managed*, and copy its **secret key** for step 5. If it
+      isn't there (or to use another widget): *Add widget* with that host,
+      then set the repository variable `TURNSTILE_SITE_KEY` to the new site
+      key (*Settings → Secrets and variables → Actions → Variables*).
+   2. The Website workflow puts `TURNSTILE_SITE_KEY` into the page when it
+      is set; an empty or missing variable keeps the key in the file. (With
+      no key at all, the page says the check isn't set up.)
    3. Publish the site (*Actions → Website → Run workflow*) and open
       `<site>/check.html?port=50000&state=` followed by 64 `0`s: the check
       should show and, once passed, try to open `127.0.0.1:50000` (which

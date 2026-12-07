@@ -57,6 +57,13 @@ before(async () => {
   server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     let p = decodeURIComponent(url.pathname);
+    // /framer?src=<url>: another page with the given one in a frame.
+    if (p === '/framer') {
+      const src = url.searchParams.get('src').replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><iframe src="${src}" width="600" height="600"></iframe>`);
+      return;
+    }
     // /nokey/... serves the same files with the site key left empty, like a
     // Pages build whose key was blanked out.
     const noKey = p.startsWith('/nokey/');
@@ -236,5 +243,66 @@ test('fitsANarrowScreen', async () => {
   const { context, page } = await open(`?port=49152&state=${STATE}&lang=cs`, { mode: 'hold', width: 360 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.equal(overflow, 0);
+  await context.close();
+});
+
+// Turnstile's "flexible" widget is at least 300 px wide: the card leaves
+// that much room inside it on a 360 px phone.
+test('leavesRoomForTheWidgetOnANarrowScreen', async () => {
+  const { context, page } = await open(`?port=49152&state=${STATE}&lang=en`, { mode: 'hold', width: 360 });
+  await page.waitForFunction(() => (window.__rendered || []).length === 1);
+  const room = await page.evaluate(() => {
+    const card = document.querySelector('.card');
+    const st = getComputedStyle(card);
+    return card.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+  });
+  assert.ok(room >= 300, `only ${room}px for the widget`);
+  await context.close();
+});
+
+// The page is used for sign-up and password resets too, not only sign-in.
+test('saysWhenItIsAskedFor', async () => {
+  for (const [lang, words] of [['en', [/sign in/, /sign up/, /reset your password/]],
+                               ['cs', [/přihlášení/, /registraci/, /obnově hesla/]]]) {
+    const { context, page } = await open(`?port=49152&state=${STATE}&lang=${lang}`, { mode: 'hold' });
+    const lede = await page.locator('#lede').innerText();
+    for (const w of words) assert.match(lede, w, lang);
+    await context.close();
+  }
+});
+
+// Inside another site's frame the page does nothing: no check, no
+// navigation, only a note to open it on its own.
+test('refusesToRunInAFrame', async () => {
+  const context = await browser.newContext({ locale: 'en-US' });
+  const page = await context.newPage();
+  const scripts = [];
+  const hits = [];
+  await context.route('**/*', async (route) => {
+    const u = new URL(route.request().url());
+    if (u.host === 'challenges.cloudflare.com') {
+      scripts.push(u.href);
+      return route.fulfill({ status: 200, contentType: 'text/javascript', body: STUB });
+    }
+    if (u.hostname === '127.0.0.1' && u.pathname === '/turnstile') {
+      hits.push(u);
+      return route.fulfill({ status: 200, contentType: 'text/html', body: '<p>Gigvanta</p>' });
+    }
+    if (u.hostname === 'localhost') return route.continue();   // the framing page, below
+    if (u.origin === base) return route.continue();
+    return route.abort();
+  });
+  // From another origin (localhost, not 127.0.0.1), served by the test
+  // server: Chromium won't let a public page frame a local one at all.
+  await page.goto(`http://localhost:${new URL(base).port}/framer?src=` +
+                  encodeURIComponent(`${base}/check.html?port=49152&state=${STATE}&lang=en`));
+  const frame = page.frames().find((f) => f.url().includes('/check.html'));
+  assert.ok(frame, 'the frame loaded');
+  const alert = frame.getByRole('alert');
+  await alert.waitFor({ state: 'visible', timeout: 3000 });
+  assert.match(await alert.innerText(), /on its own/);
+  await page.waitForTimeout(300);
+  assert.equal(scripts.length, 0);
+  assert.equal(hits.length, 0);
   await context.close();
 });
