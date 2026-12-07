@@ -332,6 +332,9 @@ QString SafetyService::refusalText(const QString& hint)
     if (hint == QLatin1String("minor_contact"))
         return tr("To keep young people safe, adults can only start a chat with someone under 18 "
                   "who applied to one of their jobs or wrote to them first.");
+    if (hint == QLatin1String("minor_reply_needed"))
+        return tr("Your year of birth was corrected, so you now count as an adult here. To keep young people "
+                  "safe, you can write to this person again once they write to you.");
     if (hint == QLatin1String("restricted"))
         return tr("Several people reported this account, so it can't message anyone under 18 "
                   "until a Gigvanta moderator has reviewed the reports.");

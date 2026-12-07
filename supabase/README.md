@@ -124,14 +124,27 @@ stricter rules:
 20. **Reported text is kept as it was, and limits on age answers hold**
     (`20261212000200_report_evidence_and_limits.sql`): each report keeps
     the reported post, comment, job or bio as it was when filed
-    (`private.report_snapshots`), and `moderation_queue.content` shows the
-    first one; reporters are counted by email (`private.reporter_key`), so
+    (`private.report_snapshots`), shown in `moderation_queue.content` (see
+    21); reporters are counted by email (`private.reporter_key`), so
     a deleted account's reports count once with the same email signed up
     again, and they go once reviewed and the deleted account's year is
     over (`reports.former_reporter_id`); `contact_check` no longer counts a
     young person's calls or calls about an existing chat; new
     conversations also have a daily limit; `acted_on` is right for a hidden
     job deleted with its employer.
+
+21. **Every reported version is shown, and an account made older is written
+    to again** (`20261213000000_report_versions_and_age_corrections.sql`):
+    `moderation_queue.content` is the text now followed by every different
+    text an open report kept (with when it was first reported), and the new
+    `reported_versions` lists those; reports on one's own content are
+    accepted but count for nothing (no copy, not in the queue, not counted
+    for hiding or limiting); a report's copy of the text goes with the kept
+    copy of a deleted account's row; `contact_check` doesn't count calls
+    about someone the caller has any chat with (a job's too); when a change
+    of birth year (an operator's correction) makes an account count as an
+    adult for writing to young people, each young person it chats with must
+    write to it again first (`hint: minor_reply_needed`).
 
 ## Moderation
 
@@ -142,11 +155,14 @@ the anon key or a user's token.
 * `GET /rest/v1/moderation_queue` — one row per reported item no moderator
   has reviewed: `target_kind`, `target_id`, `reporters` (distinct people),
   `first_reported`, `last_reported`, `reasons`, `acted_on` (hidden already,
-  or the account already limited), `account_id` (whose it is) and `content`
-  (the text as it was when it was first reported, even if its author has
-  since edited or deleted it or the row has gone: the job's title and
-  description, the post, comment or message, or the person's name and the
-  bio then). Filter it like any table, e.g.
+  or the account already limited), `account_id` (whose it is), `content`
+  (the text now, or the kept copy if the row has gone: the job's title and
+  description, the post, comment or message, or the person's name and bio;
+  then, each under `--- As reported from <time> UTC:`, every different text
+  the open reports kept when they were filed, so an edit before or after
+  the reports hides nothing) and `reported_versions` (those texts as
+  `[{first_reported, text}]`, oldest first). Reports on one's own content
+  aren't in it. Filter it like any table, e.g.
   `?order=reporters.desc` or `?account_id=eq.<uuid>`.
 * `GET /rest/v1/moderation_restrictions` — accounts that can't message
   anyone under 18 now, with why (`reports` or `moderator`) and since when.

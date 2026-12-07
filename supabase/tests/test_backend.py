@@ -2114,7 +2114,8 @@ def test_reports_about_an_account_stop_it_messaging_minors():
 
     # The operator sees why, and lifts it.
     queue = ok(_svc("GET", "moderation_queue", params={"target_kind": "eq.user", "target_id": f"eq.{e.id}"}))
-    assert queue[0]["reporters"] == 3 and queue[0]["acted_on"] is True and queue[0]["account_id"] == e.id
+    # (the account's own report isn't one of the reporters)
+    assert queue[0]["reporters"] == 2 and queue[0]["acted_on"] is True and queue[0]["account_id"] == e.id
     limited = ok(_svc("GET", "moderation_restrictions", params={"user_id": f"eq.{e.id}"}))
     assert limited[0]["reporters"] == 3
     assert ok(_svc("POST", "rpc/moderation_resolve",
@@ -3188,3 +3189,169 @@ def test_a_hidden_job_deleted_with_its_employer_shows_as_acted_on():
     assert _service_get("jobs", id=f"eq.{job['id']}") == []
     queue = _queue("job", job["id"])
     assert queue[0]["acted_on"] is True and queue[0]["account_id"] == e.id, queue
+
+
+# ----------------------------------------------------------------------------
+# review fixes (20261213000000_report_versions_and_age_corrections.sql)
+# ----------------------------------------------------------------------------
+
+def _snapshots_of(kind, target):
+    return int(_db_scalar(f"select count(*) from public.reports r join private.report_snapshots s "
+                          f"on s.report_id = r.id where r.target_kind = '{kind}' and r.target_id = '{target}'"))
+
+
+def test_an_early_report_does_not_hide_later_text_from_moderators():
+    # The queue showed the text the OLDEST open report kept. A second
+    # account (or the author) reported a post while it was harmless, the
+    # author edited it into abuse, and the real reports that followed were
+    # reviewed against the harmless text.
+    tag = uuid.uuid4().hex[:8]
+    ab, alt = worker(30), worker(30)
+    p = ok(post("posts", {"body": f"Happy to help with garden work {tag}"}, ab), 201)[0]
+    _report(alt, "post", p["id"], "spam")
+    ok(patch("posts", {"body": f"kids DM me on snap, I pay {tag}"}, ab, params={"id": f"eq.{p['id']}"}))
+    for _ in range(3):
+        _report(worker(16), "post", p["id"], "grooming")
+    q = _queue("post", p["id"])[0]
+    assert f"kids DM me on snap, I pay {tag}" in q["content"], q
+    assert f"Happy to help with garden work {tag}" in q["content"], q
+    assert q["acted_on"] is True and q["reporters"] == 4, q
+    assert [v["text"] for v in q["reported_versions"]] == [f"Happy to help with garden work {tag}",
+                                                          f"kids DM me on snap, I pay {tag}"], q
+    # Edited back to harmless before review: the worst version still shows.
+    ok(patch("posts", {"body": f"garden {tag}"}, ab, params={"id": f"eq.{p['id']}"}))
+    assert f"kids DM me on snap, I pay {tag}" in _queue_content("post", p["id"])
+
+    # An honest report, then the job is made worse: both are shown.
+    e = employer()
+    job = new_job(e, title=f"Job {tag}", description=f"Bad {tag}")
+    _report(worker(16), "job", job["id"])
+    ok(patch("jobs", {"description": f"Worse {tag}"}, e, params={"id": f"eq.{job['id']}"}))
+    content = _queue_content("job", job["id"])
+    assert f"Bad {tag}" in content and f"Worse {tag}" in content, content
+
+    # A bio, likewise, under the person's name.
+    ok(patch("profiles", {"bio": f"nice bio {tag}"}, ab, params={"id": f"eq.{ab.id}"}))
+    _report(worker(), "user", ab.id)
+    ok(patch("profiles", {"bio": f"ABUSE BIO {tag}"}, ab, params={"id": f"eq.{ab.id}"}))
+    content = _queue_content("user", ab.id)
+    assert f"nice bio {tag}" in content and f"ABUSE BIO {tag}" in content, content
+
+
+def test_reports_on_your_own_content_count_for_nothing():
+    # The author could report their own comment, keep the harmless text as
+    # "what was reported" and count as one of the reporters.
+    tag = uuid.uuid4().hex[:8]
+    ab = worker(30)
+    p = ok(post("posts", {"body": f"post {tag}"}, ab), 201)[0]
+    c = ok(post("post_comments", {"post_id": p["id"], "body": f"fine {tag}"}, ab), 201)[0]
+    _report(ab, "comment", c["id"])   # accepted, as any report, ...
+    assert _snapshots_of("comment", c["id"]) == 0   # ... but nothing is kept
+    assert _queue("comment", c["id"]) == []         # and there is nothing to review
+    ok(patch("post_comments", {"body": f"ABUSE {tag}"}, ab, params={"id": f"eq.{c['id']}"}))
+    _report(worker(25), "comment", c["id"])
+    _report(worker(25), "comment", c["id"])
+    q = _queue("comment", c["id"])[0]
+    assert q["reporters"] == 2 and len(q["reasons"]) == 2, q
+    assert f"ABUSE {tag}" in q["content"] and f"fine {tag}" not in q["content"], q
+    # Nor does it count towards hiding, or towards limiting an account.
+    _report(ab, "post", p["id"])
+    _report(worker(25), "post", p["id"])
+    _report(worker(25), "post", p["id"])
+    assert _service_get("posts", id=f"eq.{p['id']}")[0]["hidden"] is False
+    assert _queue("post", p["id"])[0]["reporters"] == 2
+    e = employer()
+    job = new_job(e)
+    _report(e, "job", job["id"])
+    _report(e, "user", e.id)
+    assert _queue("job", job["id"]) == [] and _queue("user", e.id) == []
+
+
+def test_reported_text_of_a_deleted_account_goes_with_its_year():
+    # The kept copy went after the year, but each report's copy of the text
+    # (private.report_snapshots) stayed for as long as the report did.
+    tag = uuid.uuid4().hex[:8]
+    author, rep = worker(name="Author Gone"), worker()
+    p = ok(post("posts", {"body": f"secret text {tag}"}, author), 201)[0]
+    ok(patch("profiles", {"bio": f"bio {tag}"}, author, params={"id": f"eq.{author.id}"}))
+    _report(rep, "post", p["id"])
+    _report(rep, "user", author.id)
+    live = ok(post("posts", {"body": f"still here {tag}"}, rep), 201)[0]
+    _report(worker(), "post", live["id"])
+    _delete(author)
+    _db_scalar(f"update private.deleted_accounts set keep_until = now() - interval '1 day' "
+               f"where account_id = '{author.id}'")
+    _delete(worker())
+    # Still open: everything stays.
+    assert _snapshots_of("post", p["id"]) == 1 and _snapshots_of("user", author.id) == 1
+    for kind, target in (("post", p["id"]), ("user", author.id)):
+        ok(_svc("POST", "rpc/moderation_resolve", {"p_target_kind": kind, "p_target_id": target,
+                                                   "p_decision": "restore"}))
+    ok(_svc("POST", "rpc/moderation_resolve", {"p_target_kind": "post", "p_target_id": live["id"],
+                                               "p_decision": "restore"}))
+    _delete(worker())
+    assert _db_scalar(f"select count(*) from private.deleted_accounts where account_id = '{author.id}'") == "0"
+    assert _db_scalar(f"select count(*) from private.report_snapshots where content::text like '%{tag}%' "
+                      f"and content::text not like '%still here%'") == "0"
+    # A live account's reported text stays with its report.
+    assert _snapshots_of("post", live["id"]) == 1
+
+
+def test_contact_checks_about_someone_in_a_job_chat_are_not_counted():
+    e, kid = employer(), worker(15)
+    job = new_job(e)
+    ok(apply(kid, job), 201)
+    ok(start_chat(e, kid, job), 201)
+    for _ in range(12):
+        assert ok(post("rpc/contact_check", {"p_other": kid.id}, e))["refusal"] is None
+    assert _contact_events(e) == 0
+
+
+def _operator_sets_birth_year(user, year):
+    _db_scalar(f"update public.private_details set birth_year = {year} where user_id = '{user.id}'")
+
+
+def test_an_account_made_older_writes_to_young_people_only_once_they_write_again():
+    # A client can only make itself younger, but an operator's correction
+    # makes it older, and its chats stayed as they were: someone who signed
+    # up as 15 and chatted with other young people was then an adult in
+    # chats that no application, and no message to an adult, started.
+    tag = uuid.uuid4().hex[:8]
+    fake, kid, kid2, adult = worker(15), worker(15), worker(16), worker(30)
+    conv = _conversation(fake, kid)
+    ok(say(fake, conv, f"Ahoj {tag}"), 201)
+    ok(say(kid, conv, "Ahoj"), 201)
+    conv2 = _conversation(kid2, fake)
+    ok(say(kid2, conv2, "Ahoj"), 201)
+    conv3 = _conversation(fake, adult)
+    assert patch("private_details", {"birth_year": YEAR - 31}, fake,
+                 params={"user_id": f"eq.{fake.id}"}).status_code == 403
+
+    _operator_sets_birth_year(fake, YEAR - 31)
+
+    assert _service_get("conversations", id=f"eq.{conv['id']}")[0]["minor_adult"] is True
+    for c in (conv, conv2):
+        r = say(fake, c, "Jsem tu")
+        assert r.status_code == 403 and hint(r) == "minor_reply_needed", r.text
+    assert ok(post("rpc/contact_check", {"p_other": kid.id}, fake))["refusal"] == "minor_reply_needed"
+    ok(say(fake, conv3, "Hi"), 201)   # adults as before
+    # Once the young person writes again, that chat goes on.
+    ok(say(kid, conv, "Jsi tam?"), 201)
+    ok(say(fake, conv, "Ano"), 201)
+    assert ok(post("rpc/contact_check", {"p_other": kid.id}, fake))["refusal"] is None
+    r = say(fake, conv2, "Jsem tu")
+    assert r.status_code == 403 and hint(r) == "minor_reply_needed", r.text
+
+
+def test_turning_18_keeps_ones_chats_with_young_people():
+    # A birthday isn't a correction: the stored year stays and the age
+    # moves with the calendar. Moved back here as the calendar would,
+    # without telling the triggers.
+    teen, kid = worker(17), worker(15)
+    conv = _conversation(teen, kid)
+    ok(say(teen, conv), 201)
+    _db_scalar(f"set session_replication_role = replica; "
+               f"update public.private_details set birth_year = birth_year - 1 where user_id = '{teen.id}'; "
+               f"update private.birth_year_floor set birth_year = birth_year - 1 where user_id = '{teen.id}'")
+    assert _db_scalar(f"select private.is_minor_sender('{teen.id}')") == "f"
+    ok(say(teen, conv, "Uz je mi 18"), 201)

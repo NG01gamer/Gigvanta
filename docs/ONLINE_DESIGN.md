@@ -90,8 +90,15 @@ compared, any case; empty text never matches). What the job said when it was
 hidden is kept in `private.hidden_jobs`, which survives the job's row, and
 reposts are checked against it until a moderator restores the job. Every
 report keeps the reported job, post, comment or bio as it was when the
-report was filed (`private.report_snapshots`): the moderator reviews that
-text even if its author edited or deleted it afterwards. Reports about a person (`user`) or a message
+report was filed (`private.report_snapshots`). The moderator sees the text
+as it is now and, below it, every different text an open report kept, each
+with when it was first reported (`moderation_queue.content`, and
+`reported_versions`), so neither an edit after the reports nor an early
+report of a harmless version hides what was reported later. Reports on
+one's own job, post, comment, profile or message (by account or by email)
+are accepted but count for nothing: no text is kept for them, they aren't in
+the queue and they don't count towards hiding or limiting
+(`20261213000000_report_versions_and_age_corrections.sql`). Reports about a person (`user`) or a message
 count together: 3 distinct reporters stop that account from messaging anyone
 under 18, in new or existing conversations, and the account is notified
 (`account_restricted`). A message is hidden from the person who reported it
@@ -117,14 +124,25 @@ always count as adults there. Rules (`20261211000000_youth_safety.sql` and
   person has an application (not withdrawn) to one of the adult's jobs, or
   has already written to the adult. Conversations that exist keep working;
   young people may start conversations with anyone, and with each other.
+* A client can only correct its birth year to a later one, but an
+  operator's correction can make an account older. When a change of birth
+  year makes an account count as an adult for writing to young people,
+  every young person it has a chat with must write to it again (or apply to
+  one of its jobs) before it may write to them, in that chat or a new one
+  (`hint: minor_reply_needed`, also from `contact_check`;
+  `private.contact_reconfirm`). Otherwise someone who signed up as 15 and
+  chatted with other young people would become an adult in chats that no
+  application, and no message to an adult, started. A birthday changes no
+  stored year, so chats go on as they were. Offline the birth year can't
+  be changed after sign-up.
 * Online the app asks `rpc/contact_check` (`{"p_other": uuid}` →
   `{"refusal": hint or null}`) before opening a new chat from someone's
   profile, so nobody types into a chat the server will refuse. With a chat
   that already exists it answers what a message in it would (`restricted`
   after reports). Since it tells whether someone is under 18, each call
   counts (`contact_check` in the table below), except a young person's
-  (the answer is always null) and one about a chat that already exists
-  (its `minor_adult` already shows); over the limit it answers HTTP 429 and
+  (the answer is always null) and one about someone the caller already has
+  a chat with, a job's chat too (its `minor_adult` already shows); over the limit it answers HTTP 429 and
   the app says to wait a little, or opens the chat if it is already there
   (`20261212000200_report_evidence_and_limits.sql`).
 * A refused new conversation counts under `contact_check` too. Both that
@@ -250,7 +268,10 @@ a conversation with an adult:
   `private.retained_records`. Reporters are counted by email
   (`private.reporter_key`: a live account by its email now, a deleted one by
   the email it had), so someone who reports, deletes the account, signs up
-  again with the same email and reports again is still one reporter. These
+  again with the same email and reports again is still one reporter. The
+  threshold of 3 assumes one person, one email (as the sign-up limits do):
+  several addresses, or plus-addressed ones (`x+1@`, `x+2@`), are several
+  reporters. These
   reports go with the deleted account's row once its year is over and none
   of them is still open. The moderation
   queue still shows them, with the kept copy of the reported row when it is
@@ -273,6 +294,9 @@ are kept as written). Only the operator reads them, in the database (the
 and they are removed one year after the deletion (each later deletion first
 removes what is past `keep_until`), but not while a report about a kept row
 or a report the person filed is still open (those reports go then too).
+With a kept row go the copies of its text that reports about it kept
+(`private.report_snapshots`); the reports themselves (who reported, why)
+stay while their reporters' accounts do.
 Nothing else is kept: no grace period, no archive. Only the hosting
 provider's own backups hold a copy until they roll over.
 Applicants to a deleted employer's open jobs are told the job was removed.

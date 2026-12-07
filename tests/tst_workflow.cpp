@@ -3810,6 +3810,26 @@ private slots:
         QVERIFY(app->messaging()->sendMessage(conv, "Yes."));
     }
 
+    // Online, an operator's correction that makes an account an adult
+    // means each young person it chats with must write to it again first
+    // (the server's hint minor_reply_needed, which the app explains).
+    // Offline the birth year can't be changed after sign-up, so nobody
+    // becomes an adult in a chat except by a birthday, which keeps them.
+    void aBirthYearCantBeMadeEarlierAfterSignUp()
+    {
+        const int year = QDate::currentDate().year();
+        loginEmail("kaja@test.cz");
+        const int kaja = userId("kaja@test.cz");
+        const QString born = QStringLiteral("SELECT birth_year FROM profiles WHERE user_id=%1").arg(kaja);
+        const int before = scalar(born);
+        QVERIFY(before > year - 18);
+        QVERIFY(app->auth()->updateProfile({ { "birthYear", year - 31 }, { "bio", "Still me" } }));
+        QCOMPARE(scalar(born), before);
+        QVERIFY(SafetyService::isMinorSender(kaja));
+        QVERIFY2(SafetyService::refusalText(QStringLiteral("minor_reply_needed")).contains("write to you"),
+                 qPrintable(SafetyService::refusalText(QStringLiteral("minor_reply_needed"))));
+    }
+
     // An employer could rewrite or delete a job hidden after reports and
     // then post the original again. Its text now stays as reported (closing
     // it is fine), and empty text never counts as a repost.
