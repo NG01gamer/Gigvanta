@@ -270,6 +270,28 @@ test('on a wide screen the inbox stays beside the conversation, and Enter sends 
     .toEqual([{ body: `Dobrý den, mám čas ${tag}` }]);
 });
 
+test('opening an unread chat beside the inbox clears its row at once @desktop', async ({ page, tag }, info) => {
+  test.skip(info.project.name !== 'desktop', 'two panes need a wide screen');
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 20, name: `Petr ${tag}` });
+  const conv = await conversationApi(employer, worker);
+  await messageApi(employer, conv, `Dobrý den ${tag}`);
+  await signInPage(page, worker);
+  // Marking it read answers after the inbox has loaded (still with the unread count).
+  await page.route('**/rest/v1/messages?*', async (route) => {
+    if (route.request().method() === 'PATCH') await new Promise((r) => setTimeout(r, 800));
+    await route.continue().catch(() => {});
+  });
+  await page.goto(`/#/messages/${conv.id}`);
+  const row = page.locator('.inbox-list a[aria-current="page"]');
+  await expect(row).toContainText(`Firma ${tag}`);
+  await expect.poll(() => serviceRest('GET', `messages?select=read&conversation_id=eq.${conv.id}`)).toEqual([{ read: true }]);
+  // Well before the next inbox poll (20 s), the open chat's row is no longer unread.
+  await expect(row).not.toContainText('unread', { timeout: 3000 });
+  await expect(row).not.toHaveClass(/inbox-unread/);
+  await expect(row.locator('.count-badge')).toHaveCount(0);
+});
+
 test('a message over 4000 characters is refused before sending', async ({ page, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
   const worker = await signUpApi({ role: 'worker', age: 20 });

@@ -52,10 +52,16 @@ function wide() {
 // The inbox
 // ---------------------------------------------------------------------------
 
-/** inboxPane({openId, signal, level}) -> {node, ready: Promise} */
+/**
+ * inboxPane({openId, signal, level}) -> {node, ready: Promise, markedRead(conversationId)}
+ * markedRead: the open conversation beside it was just marked read, so its row drops
+ * the unread count now instead of at the next poll.
+ */
 function inboxPane({ openId = null, signal, headingLevel = 2, poll = true }) {
   const n = ++seq;
   let rows = null;
+  let loads = 0;
+  const readAt = new Map(); // conversation id -> how many loads had started when it was marked read
   let hiddenByBlocks = 0;
   let loadError = null;
   let q = '';
@@ -132,10 +138,19 @@ function inboxPane({ openId = null, signal, headingLevel = 2, poll = true }) {
 
   search.addEventListener('input', () => { q = search.value.trim(); shown = PAGE; draw(); });
 
+  function clearRead(list, startedAs) {
+    for (const r of list) {
+      // A load that started before the chat was marked read may still count it as unread.
+      if (r.unread && readAt.has(r.conversation.id) && startedAs <= readAt.get(r.conversation.id)) r.unread = 0;
+    }
+  }
+
   async function load() {
+    const mine = ++loads;
     try {
       const next = await api.inbox({ signal });
       if (signal && signal.aborted) return;
+      clearRead(next, mine);
       rows = next;
       hiddenByBlocks = next.hiddenByMyBlocks || 0;
       loadError = null;
@@ -144,7 +159,11 @@ function inboxPane({ openId = null, signal, headingLevel = 2, poll = true }) {
       if (rows) throw err; // keep what is shown; polling backs off
       loadError = err;
     }
-    // Redraw without taking focus from the search box or a row.
+    redraw();
+  }
+
+  /** Draws again without taking focus from the search box or a row. */
+  function redraw() {
     const active = document.activeElement;
     const keep = active && list.contains(active) && active.getAttribute('href');
     draw();
@@ -168,14 +187,23 @@ function inboxPane({ openId = null, signal, headingLevel = 2, poll = true }) {
     el('label', { class: 'visually-hidden', attrs: { for: searchId } }, t('msg.search')),
     search, status, list);
   draw();
-  return { node, ready };
+  return {
+    node,
+    ready,
+    markedRead(conversationId) {
+      readAt.set(conversationId, loads);
+      if (!rows) return;
+      clearRead(rows, loads);
+      redraw();
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
 // One conversation
 // ---------------------------------------------------------------------------
 
-async function threadPane(id, { signal }) {
+async function threadPane(id, { signal, onRead = () => {} }) {
   const [info, firstMessages, reportedMsgs, reportedUsers] = await Promise.all([
     api.conversation(id, { signal }),
     quiet(api.thread(id, { signal }), null),
@@ -298,6 +326,7 @@ async function threadPane(id, { signal }) {
     try {
       await api.markRead(id);
       for (const m of messages) if (m.sender_id !== myId) m.read = true;
+      onRead(id);
     } catch { /* the counter just stays; the next poll tries again */ }
     refreshCounts().catch(() => {});
   }
@@ -411,8 +440,9 @@ export async function render({ params, signal }) {
           empty({ title: t('msg.noneOpen'), body: t('msg.noneOpenBody') }))));
   }
   let thread;
+  let side = null;
   try {
-    thread = await threadPane(params.id, { signal });
+    thread = await threadPane(params.id, { signal, onRead: (id) => { if (side) side.markedRead(id); } });
   } catch (err) {
     if (signal && signal.aborted) throw err;
     const m = errorMessage(err, 'generic');
@@ -421,7 +451,7 @@ export async function render({ params, signal }) {
               action: { label: t('form.retry'), href: href('messages', { id: params.id }) } }));
   }
   // Beside the conversation on a wide screen only; a phone shows one at a time.
-  const side = wide() ? inboxPane({ openId: params.id, signal, headingLevel: 2 }) : null;
+  side = wide() ? inboxPane({ openId: params.id, signal, headingLevel: 2 }) : null;
   const page = el('section', { class: 'wrap screen messages-screen thread-open' },
     el('div', { class: 'msg-layout' }, side ? side.node : null, thread.node));
   page.dataset.screenTitle = thread.title;
