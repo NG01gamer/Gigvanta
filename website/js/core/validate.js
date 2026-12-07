@@ -1,0 +1,127 @@
+// Form checks. Each returns null when the value is fine, else {key, params?} for t().
+// They only give earlier, friendlier feedback: the server enforces every rule.
+// Lengths count characters (code points), as the server's char_length does.
+//
+// Nothing here touches document or window at import time (node --test imports it).
+import { CATEGORIES, DISTRICTS, DURATION_KINDS, EXPERIENCE_LEVELS, pragueYear } from './format.js';
+
+const len = (s) => [...String(s ?? '')].length;
+const str = (s) => String(s ?? '');
+const err = (key, params) => (params ? { key, params } : { key });
+const tooLong = (s, max, key) => (len(s) > max ? err(key, { count: len(s) - max }) : null);
+
+export function fullName(s) {
+  const v = str(s).trim();
+  if (len(v) < 2) return err('form.err.nameRequired');
+  return tooLong(v, 80, 'form.err.nameLong');
+}
+
+export function email(s) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str(s).trim()) ? null : err('form.err.email');
+}
+
+export function newPassword(s) {
+  return len(s) >= 8 ? null : err('form.err.passwordShort');
+}
+
+export function signInPassword(s) {
+  return len(s) >= 4 ? null : err('form.err.passwordRequired');
+}
+
+/** Workers must give a year and count as 15 or over (year-only, Prague year); employers may leave it out. */
+export function birthYear(s, role, now = new Date()) {
+  const v = str(s).trim();
+  if (!v) return role === 'worker' ? err('auth.err.birthYear') : null;
+  const year = pragueYear(now);
+  if (!/^\d{4}$/.test(v) || Number(v) < year - 100 || Number(v) > year) return err('auth.err.birthYear');
+  if (role === 'worker' && year - Number(v) - 1 < 15) return err('auth.err.tooYoung');
+  return null;
+}
+
+/** The post-a-job form (UI §4) -> {field: {key, params?}}; empty when all is fine. */
+export function jobFields(f) {
+  const out = {};
+  const set = (field, e) => { if (e) out[field] = e; };
+  const title = str(f.title).trim();
+  set('title', !title ? err('post_job.err.title') : tooLong(title, 120, 'post_job.err.titleLong'));
+  const desc = str(f.description).trim();
+  set('description', !desc ? err('post_job.err.description') : tooLong(desc, 5000, 'post_job.err.descriptionLong'));
+  set('category', CATEGORIES.includes(f.category) ? null : err('post_job.err.category'));
+  set('location', DISTRICTS.includes(f.location) ? null : err('post_job.err.location'));
+  set('payment_type', ['hourly', 'fixed'].includes(f.payment_type) ? null : err('post_job.err.paymentType'));
+  const pay = str(f.payment).trim();
+  if (!/^\d+$/.test(pay)) set('payment', /^\d+[.,]\d+$/.test(pay) ? err('post_job.err.paymentWhole') : err('post_job.err.payment'));
+  else if (Number(pay) <= 0) set('payment', err('post_job.err.payment'));
+  set('duration_kind', DURATION_KINDS.includes(f.duration_kind) ? null : err('post_job.err.durationKind'));
+  const schedule = str(f.duration).trim();
+  set('duration', !schedule ? err('post_job.err.schedule') : tooLong(schedule, 100, 'post_job.err.scheduleLong'));
+  set('skills', tooLong(str(f.skills), 1000, 'post_job.err.skillsLong'));
+  set('experience_level', EXPERIENCE_LEVELS.includes(f.experience_level) ? null : err('post_job.err.experience'));
+  set('min_age', [15, 16, 18].includes(Number(f.min_age)) ? null : err('post_job.err.minAge'));
+  return out;
+}
+
+export function coverMessage(s) {
+  return tooLong(s, 2000, 'apply.err.long');
+}
+
+export function messageBody(s) {
+  if (!str(s).trim()) return err('msg.err.empty');
+  return tooLong(s, 4000, 'msg.err.long');
+}
+
+export function postBody(s) {
+  if (!str(s).trim()) return err('feed.err.postEmpty');
+  return tooLong(s, 1000, 'feed.err.postLong');
+}
+
+export function commentBody(s) {
+  if (!str(s).trim()) return err('feed.err.commentEmpty');
+  return tooLong(s, 500, 'feed.err.commentLong');
+}
+
+export function reviewComment(s) {
+  return tooLong(s, 1000, 'review.err.long');
+}
+
+/** Hours worked: more than 0, up to 1000, at most 2 decimals ("3.5" or "3,5"). */
+export function hours(s) {
+  const v = str(s).trim();
+  const ok = /^\d{1,4}([.,]\d{1,2})?$/.test(v) && Number(v.replace(',', '.')) > 0
+    && Number(v.replace(',', '.')) <= 1000;
+  return ok ? null : err('applicants.err.hours');
+}
+
+/** Czech company number: 8 digits, the last one a mod-11 check digit. */
+export function ico(s) {
+  const v = str(s).replace(/\s+/g, '');
+  if (!/^\d{8}$/.test(v)) return err('verify.err.ico');
+  const d = [...v].map(Number);
+  const sum = d.slice(0, 7).reduce((acc, x, i) => acc + x * (8 - i), 0);
+  const r = sum % 11;
+  const c = r === 0 ? 1 : r === 1 ? 0 : 11 - r;
+  return c === d[7] ? null : err('verify.err.ico');
+}
+
+export function website(s) {
+  const v = str(s).trim();
+  if (!v) return null;
+  return /^https?:\/\/\S+$/i.test(v) && len(v) <= 200 ? null : err('verify.err.website');
+}
+
+export function phone(s) {
+  return /^[+0-9 ()-]{0,20}$/.test(str(s).trim()) ? null : err('profile.err.phone');
+}
+
+/** Profile skills, comma-separated: at most 15 (duplicates count once), each up to 40 characters. */
+export function skillsList(s) {
+  const seen = new Set();
+  const items = [];
+  for (const raw of str(s).split(',')) {
+    const v = raw.trim();
+    if (v && !seen.has(v.toLowerCase())) { seen.add(v.toLowerCase()); items.push(v); }
+  }
+  if (items.length > 15) return err('profile.err.skillsCount');
+  if (items.some((v) => len(v) > 40)) return err('profile.err.skillLong');
+  return null;
+}

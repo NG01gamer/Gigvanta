@@ -2,20 +2,9 @@
 // Gigvanta tones the desktop app uses (qml/components/Avatar.qml); the initials
 // are ink or white, whichever reaches 4.5:1 on the fill.
 import { el } from '../core/dom.js';
+import { brandColor } from '../core/format.js';
 
-// Task 5 moves this table to format.brandColor(); keys are lower-case #rrggbb.
-const LEGACY = {
-  '#7955f5': '#7A8B2E', '#4f7cf5': '#5F7480', '#2fbf71': '#6E8C78',
-  '#f5a623': '#B8862E', '#e5484d': '#B06F4F', '#b967ff': '#8A6A55',
-  '#20b4e8': '#4F7F7A', '#e17aa0': '#B0925A', '#58c7a3': '#5B7A3C',
-  '#4f7cac': '#5F7480',
-};
 const INK = '#111310';
-
-function brandColor(hex) {
-  const h = String(hex || '').toLowerCase();
-  return LEGACY[h] || hex;
-}
 
 function lum(rgb) {
   return rgb.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })

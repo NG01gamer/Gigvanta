@@ -1,0 +1,100 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as v from '../../../website/js/core/validate.js';
+import { loadStrings } from './helpers.mjs';
+
+const NOW = new Date('2026-12-07');
+const seen = new Set();
+const check = (r) => { if (r) seen.add(r.key); return r; };
+
+test('names, email and passwords', () => {
+  assert.equal(check(v.fullName('A')).key, 'form.err.nameRequired');
+  assert.equal(v.fullName('  Eva Malá  '), null);
+  assert.deepEqual(check(v.fullName('x'.repeat(83))), { key: 'form.err.nameLong', params: { count: 3 } });
+  assert.equal(check(v.email('eva@example')).key, 'form.err.email');
+  assert.equal(v.email(' eva@example.com '), null);
+  assert.equal(check(v.newPassword('1234567')).key, 'form.err.passwordShort');
+  assert.equal(v.newPassword('12345678'), null);
+  assert.equal(check(v.signInPassword('123')).key, 'form.err.passwordRequired');
+  assert.equal(v.signInPassword('1234'), null);
+});
+
+test('validate birth year', () => {
+  assert.deepEqual(check(v.birthYear('2012', 'worker', NOW)), { key: 'auth.err.tooYoung' });
+  assert.deepEqual(v.birthYear('2011', 'worker', NOW), { key: 'auth.err.tooYoung' });
+  assert.equal(v.birthYear('2010', 'worker', NOW), null);
+  assert.equal(v.birthYear('', 'employer'), null);
+  assert.equal(check(v.birthYear('', 'worker', NOW)).key, 'auth.err.birthYear');
+  assert.equal(v.birthYear('19x5', 'worker', NOW).key, 'auth.err.birthYear');
+  assert.equal(v.birthYear('1900', 'worker', NOW).key, 'auth.err.birthYear');
+  assert.equal(v.birthYear('2030', 'employer', NOW).key, 'auth.err.birthYear');
+  assert.equal(v.birthYear('1980', 'employer', NOW), null);
+});
+
+test('job fields', () => {
+  const ok = { title: 'Venčení psa', description: 'Procházka', category: 'Pet sitting', location: 'Praha 10',
+               payment_type: 'hourly', payment: '150', duration_kind: 'hours', duration: '2 h',
+               skills: 'psi', experience_level: 'none', min_age: 15 };
+  assert.deepEqual(v.jobFields(ok), {});
+  const bad = v.jobFields({ title: '', description: ' ', category: 'Nope', location: 'Praha 11', payment_type: 'x',
+                            payment: '12.5', duration_kind: '', duration: '', skills: 'x'.repeat(1001),
+                            experience_level: '', min_age: 14 });
+  assert.deepEqual(Object.keys(bad).sort(), ['category', 'description', 'duration', 'duration_kind',
+    'experience_level', 'location', 'min_age', 'payment', 'payment_type', 'skills', 'title']);
+  for (const e of Object.values(bad)) check(e);
+  check(v.jobFields({ ...ok, payment: '0' }).payment);
+  check(v.jobFields({ ...ok, title: 'x'.repeat(121) }).title);
+  check(v.jobFields({ ...ok, description: 'x'.repeat(5001) }).description);
+  check(v.jobFields({ ...ok, duration: 'x'.repeat(101) }).duration);
+  assert.equal(v.jobFields({ ...ok, payment: '1500' }).payment, undefined);
+  assert.equal(v.jobFields({ ...ok, min_age: '18' }).min_age, undefined);
+});
+
+test('texts', () => {
+  assert.equal(v.coverMessage(''), null);
+  assert.deepEqual(check(v.coverMessage('x'.repeat(2001))), { key: 'apply.err.long', params: { count: 1 } });
+  assert.equal(check(v.messageBody('  ')).key, 'msg.err.empty');
+  assert.equal(check(v.messageBody('x'.repeat(4001))).key, 'msg.err.long');
+  assert.equal(v.messageBody('ahoj'), null);
+  assert.equal(check(v.postBody('')).key, 'feed.err.postEmpty');
+  assert.equal(check(v.postBody('x'.repeat(1001))).key, 'feed.err.postLong');
+  assert.equal(check(v.commentBody('')).key, 'feed.err.commentEmpty');
+  assert.equal(check(v.commentBody('x'.repeat(501))).key, 'feed.err.commentLong');
+  assert.equal(v.commentBody('x'.repeat(500)), null);
+  assert.equal(check(v.reviewComment('x'.repeat(1001))).key, 'review.err.long');
+  assert.equal(v.reviewComment(''), null);
+  assert.equal(v.messageBody('😀'.repeat(4000)), null, 'characters, not UTF-16 units');
+});
+
+test('hours, IČO, website, phone and skills', () => {
+  assert.ok(check(v.hours('3.555')));
+  assert.equal(v.hours('3.5'), null);
+  assert.equal(v.hours('3,5'), null);
+  assert.ok(v.hours('0'));
+  assert.ok(v.hours('1000.01'));
+  assert.equal(v.hours('1000'), null);
+  assert.ok(v.hours('abc'));
+  assert.equal(v.ico('25596641'), null);
+  assert.ok(check(v.ico('25596642')));
+  assert.equal(v.ico('00000019'), null);
+  assert.ok(v.ico('1234567'));
+  assert.equal(v.website(''), null);
+  assert.equal(v.website('https://example.cz/firma'), null);
+  assert.ok(check(v.website('example.cz')));
+  assert.ok(v.website(`https://${'x'.repeat(200)}`));
+  assert.equal(v.phone('+420 777 123 456'), null);
+  assert.ok(check(v.phone('777-abc')));
+  assert.equal(v.skillsList('a, b, A'), null);
+  assert.ok(check(v.skillsList(Array.from({ length: 16 }, (_, i) => `s${i}`).join(','))));
+  assert.ok(check(v.skillsList('x'.repeat(41))));
+});
+
+test('every key a check gives has text in both languages', () => {
+  const en = loadStrings('en');
+  const cs = loadStrings('cs');
+  assert.ok(seen.size > 20);
+  for (const key of seen) {
+    assert.ok(key in en, `en: ${key}`);
+    assert.ok(key in cs, `cs: ${key}`);
+  }
+});

@@ -1,0 +1,138 @@
+// Find work's search, filters, sort and their place in the address (#/jobs?…).
+// The search folds accents and case like the app (NFKD, marks removed).
+//
+// Nothing here touches document or window at import time (node --test imports it).
+import { t } from './i18n.js';
+import {
+  CATEGORIES, DISTRICTS, DURATION_KINDS, EXPERIENCE_LEVELS, categorySlug, categoryFromSlug, categoryLabel,
+  payParts,
+} from './format.js';
+
+/** 'Hlídání PSA' -> 'hlidani psa' */
+export function fold(s) {
+  return String(s ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+const terms = (q) => fold(q).split(/\s+/).filter(Boolean);
+const ONE_OFF = ['hours', 'day'];
+
+/**
+ * f = {q, category (stored value), location ('Praha N'), remote, duration, oneOff, experience,
+ *      payType, minPay, maxAge}
+ * ctx = {hiddenCategories: Set, reportedJobIds: Set}
+ */
+export function filterJobs(jobs, f = {}, ctx = {}) {
+  const words = terms(f.q);
+  const hidden = ctx.hiddenCategories || new Set();
+  const reported = ctx.reportedJobIds || new Set();
+  return jobs.filter((j) => {
+    if (hidden.has(j.category) || reported.has(j.id)) return false;
+    if (f.category && j.category !== f.category) return false;
+    if (f.location && j.location !== f.location) return false;
+    if (f.remote && !j.remote) return false;
+    if (f.duration && j.duration_kind !== f.duration) return false;
+    if (f.oneOff && !ONE_OFF.includes(j.duration_kind)) return false;
+    if (f.experience && j.experience_level !== f.experience) return false;
+    if (f.payType && j.payment_type !== f.payType) return false;
+    if (f.minPay && !(Number(j.payment) >= f.minPay)) return false;
+    if (f.maxAge && (Number(j.min_age) || 15) > f.maxAge) return false;
+    if (words.length) {
+      const hay = fold([j.title, j.description, j.skills, j.employer_name].filter(Boolean).join('\n'));
+      if (!words.every((w) => hay.includes(w))) return false;
+    }
+    return true;
+  });
+}
+
+const time = (j) => {
+  const v = Date.parse(j.created_at);
+  return Number.isNaN(v) ? 0 : v;
+};
+const hasPay = (j) => (j.payment_type === 'hourly' || j.payment_type === 'fixed')
+  && j.payment !== null && j.payment !== undefined && Number.isFinite(Number(j.payment));
+// Pay sorts: hourly rates first, then fixed prices, then jobs without pay.
+const payGroup = (j) => (!hasPay(j) ? 2 : j.payment_type === 'hourly' ? 0 : 1);
+
+/** sortJobs(jobs, 'newest'|'pay_desc'|'pay_asc') -> a sorted copy. Ties go newest first. */
+export function sortJobs(jobs, how = 'newest') {
+  const out = [...jobs];
+  const newest = (a, b) => time(b) - time(a);
+  if (how === 'pay_desc' || how === 'pay_asc') {
+    const dir = how === 'pay_desc' ? -1 : 1;
+    out.sort((a, b) => (payGroup(a) - payGroup(b))
+      || (payGroup(a) < 2 ? dir * (Number(a.payment) - Number(b.payment)) : 0)
+      || newest(a, b));
+  } else {
+    out.sort(newest);
+  }
+  return out;
+}
+
+const positive = (v) => {
+  const n = Number(v);
+  return v !== null && v !== '' && Number.isFinite(n) && n > 0 ? n : null;
+};
+
+/** #/jobs?q=&cat=<slug>&loc=1..10&remote=1&dur=&oneoff=1&exp=&pay=hourly|fixed&min=&age= -> f */
+export function filtersFromQuery(q) {
+  const f = {};
+  const s = (q.get('q') || '').trim();
+  if (s) f.q = s;
+  const cat = categoryFromSlug(q.get('cat'));
+  if (cat) f.category = cat;
+  const loc = q.get('loc');
+  if (/^([1-9]|10)$/.test(loc || '')) f.location = `Praha ${loc}`;
+  if (q.get('remote') === '1') f.remote = true;
+  if (DURATION_KINDS.includes(q.get('dur'))) f.duration = q.get('dur');
+  if (q.get('oneoff') === '1') f.oneOff = true;
+  if (EXPERIENCE_LEVELS.includes(q.get('exp'))) f.experience = q.get('exp');
+  if (['hourly', 'fixed'].includes(q.get('pay'))) f.payType = q.get('pay');
+  const min = positive(q.get('min'));
+  if (min) f.minPay = min;
+  const age = q.get('age');
+  if (/^\d{2}$/.test(age || '') && Number(age) >= 15 && Number(age) <= 99) f.maxAge = Number(age);
+  return f;
+}
+
+/** f -> URLSearchParams, in a fixed order, leaving out what isn't set. */
+export function filtersToQuery(f = {}) {
+  const q = new URLSearchParams();
+  if (f.q && String(f.q).trim()) q.set('q', String(f.q).trim());
+  if (f.category && CATEGORIES.includes(f.category)) q.set('cat', categorySlug(f.category));
+  const d = DISTRICTS.indexOf(f.location);
+  if (d >= 0) q.set('loc', String(d + 1));
+  if (f.remote) q.set('remote', '1');
+  if (DURATION_KINDS.includes(f.duration)) q.set('dur', f.duration);
+  if (f.oneOff) q.set('oneoff', '1');
+  if (EXPERIENCE_LEVELS.includes(f.experience)) q.set('exp', f.experience);
+  if (f.payType === 'hourly' || f.payType === 'fixed') q.set('pay', f.payType);
+  if (positive(f.minPay)) q.set('min', String(f.minPay));
+  if (f.maxAge) q.set('age', String(f.maxAge));
+  return q;
+}
+
+/** "Remote only · Hourly rate from 200 Kč/h", or "No filters". */
+export function filterSummary(f = {}) {
+  const parts = [];
+  if (f.q && String(f.q).trim()) parts.push(t('jobs.sum.search', { q: String(f.q).trim() }));
+  if (f.category) parts.push(categoryLabel(f.category));
+  if (f.location) parts.push(f.location);
+  if (f.remote) parts.push(t('jobs.sum.remote'));
+  if (f.duration) parts.push(t(`duration.${f.duration}`));
+  if (f.oneOff) parts.push(t('jobs.sum.oneOff'));
+  if (f.experience) parts.push(t(`experience.${f.experience}`));
+  const amount = f.minPay ? payParts(f.minPay, f.payType || 'fixed').number : null;
+  if (f.payType === 'hourly') parts.push(amount ? t('jobs.sum.hourlyFrom', { amount }) : t('jobs.sum.hourly'));
+  else if (f.payType === 'fixed') parts.push(amount ? t('jobs.sum.fixedFrom', { amount }) : t('jobs.sum.fixed'));
+  else if (amount) parts.push(t('jobs.sum.payFrom', { amount }));
+  if (f.maxAge) parts.push(t('jobs.sum.age', { age: f.maxAge }));
+  return parts.length ? parts.join(' · ') : t('jobs.sum.none');
+}
+
+/** Up to n other jobs: same category first, then same district; newest first within each. */
+export function similarJobs(job, all, n = 4) {
+  const rank = (j) => (j.category === job.category ? 0 : j.location && j.location === job.location ? 1 : 2);
+  return sortJobs(all.filter((j) => j.id !== job.id && rank(j) < 2), 'newest')
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, n);
+}
