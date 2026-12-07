@@ -279,3 +279,44 @@
 .blocked-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; min-height: 44px; display: inline-flex; align-items: center; }
 .blocked-row .btn { flex: none; }
 .wrap-anywhere { overflow-wrap: anywhere; }
+
+/* Community ------------------------------------------------------------------------ */
+.feed-layout { display: grid; gap: 24px; min-width: 0; }
+.feed-main { display: grid; gap: 16px; align-content: start; min-width: 0; }
+@media (min-width: 900px) {
+  .feed-layout { grid-template-columns: minmax(0, 1fr) 300px; align-items: start; }
+  .house-rules { position: sticky; top: 88px; }
+}
+.feed-screen > h1, .feed-single > h1 { overflow-wrap: anywhere; }
+.feed-latest { font-size: 1.25rem; margin: 8px 0 0; }
+.post-composer { display: grid; gap: 8px; }
+.post-composer p { margin: 0; }
+.post-composer .btn { justify-self: start; }
+.post-input, .comment-input { width: 100%; min-width: 0; resize: vertical; min-height: 44px; }
+.post-composer .field-error, .comment-form .field-error { margin: 0; }
+.post-composer .field-error:empty, .comment-form .field-error:empty { display: none; }
+.post-composer-foot { display: flex; justify-content: flex-end; }
+.post-list { display: grid; gap: 12px; min-width: 0; }
+.post-card { display: grid; gap: 10px; min-width: 0; padding: 16px; }
+.post-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.post-byline { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.post-who { display: grid; min-width: 0; }
+.post-author { font-weight: 600; overflow-wrap: anywhere; color: var(--fg); }
+a.post-author { min-height: 44px; display: inline-flex; align-items: center; margin-block: -10px; }
+.post-time { margin: 0; overflow-wrap: anywhere; }
+.post-time a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -12px; color: inherit; }
+.post-body, .comment-body { margin: 0; overflow-wrap: anywhere; }
+.post-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.action-menu { flex: none; }
+.action-menu .menu-pop { min-width: 180px; max-width: calc(100vw - 32px); }
+.menu-item-danger { color: var(--danger); }
+.hidden-note { margin: 0; color: var(--warning); font-weight: 600; }
+.post-comments { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 12px; min-width: 0; }
+.post-comments > p:empty { display: none; }
+.comment-list { gap: 14px; margin: 0; }
+.comment { display: grid; gap: 4px; min-width: 0; }
+.comment-actions .btn-link { min-height: 44px; color: var(--muted); }
+.comment-form { display: grid; gap: 6px; }
+.comment-form .composer-row textarea { flex: 1 1 auto; }
+.house-rules h2 { font-size: 1.125rem; margin: 0 0 8px; }
+.house-rules ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }

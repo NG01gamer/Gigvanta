@@ -169,6 +169,19 @@ export async function blockApi(user, other) {
     prefer: 'resolution=merge-duplicates,return=minimal' });
 }
 
+/** A Community post by `user`. */
+export async function postApi(user, body) {
+  const rows = await call('POST', restUrl('posts'), { token: user.token, body: { body }, prefer: 'return=representation' });
+  return rows[0];
+}
+
+/** A comment by `user` on a post. */
+export async function commentApi(user, post, body) {
+  const rows = await call('POST', restUrl('post_comments'), {
+    token: user.token, body: { post_id: post.id, body }, prefer: 'return=representation' });
+  return rows[0];
+}
+
 /** REST with the service key. Tests only: the website never holds it. */
 export async function serviceRest(method, path, body) {
   return call(method, restUrl(path), { key: stackEnv().SUPABASE_SERVICE_KEY, body,

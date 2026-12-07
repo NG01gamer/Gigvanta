@@ -56,6 +56,7 @@ const ROUTES = {
   notifications: { load: () => import('./screens/notifications.js'), title: 'notif.title', guard: 'signedIn' },
   me: { load: () => import('./screens/profile.js'), title: 'nav.profile', guard: 'signedIn' },
   settings: { load: () => import('./screens/settings.js'), title: 'settings.title', guard: 'signedIn' },
+  community: { load: () => import('./screens/feed.js'), title: 'feed.title' },
   notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
 };
 
