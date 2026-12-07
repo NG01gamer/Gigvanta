@@ -39,3 +39,13 @@ secure_password_change = true
 # MVP: no email confirmation, so sign-up returns a session immediately.
 # Production should consider enabling this (see README).
 enable_confirmations = false
+
+# Cloudflare Turnstile bot check on sign-up, password sign-in and password
+# reset. Off until the owner switches it on (steps in supabase/README.md):
+# app releases from 1.1 pass it in the browser (website/check.html) when Auth
+# asks. The secret is never committed; locally `CAPTCHA=1 dev/stack.sh reset`
+# uses Cloudflare's always-pass test secret instead.
+[auth.captcha]
+enabled = false
+provider = "turnstile"
+secret = "env(TURNSTILE_SECRET)"

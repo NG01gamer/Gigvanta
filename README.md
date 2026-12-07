@@ -227,6 +227,10 @@ MW_SUPABASE_URL=$SUPABASE_URL MW_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY QT_QPA_PLA
   website shows it with **Open in Gigvanta** (`gigvanta://job/<id>`, and the
   old `microwork://`, both registered by the installers).
 * The website also lists the newest jobs and Community posts (as text, never HTML).
+* Cloudflare's bot check (Turnstile) can be switched on for sign-up, sign-in and
+  password reset; the app then passes it in the browser through the website's
+  `check.html`. It is off by default
+  ([supabase/README.md](supabase/README.md), step 1.7).
 
 Design: [`docs/ONLINE_DESIGN.md`](docs/ONLINE_DESIGN.md). Backend, migrations
 and setup: [`supabase/README.md`](supabase/README.md).

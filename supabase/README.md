@@ -321,6 +321,33 @@ later limits); change them there in the SQL editor.
    refuses for a day after a password change, which leaves the owner time to
    take the account back with "Forgot your password?" (a new password ends
    every other session).
+7. **Bot check (Cloudflare Turnstile), later.** Sign-up, password sign-in and
+   password reset can ask for Cloudflare's bot check. Leave it **off** until
+   the app that can pass it (1.1 or newer) has reached everyone, or older apps
+   can no longer sign in. Then, in this order:
+   1. Cloudflare dashboard → *Turnstile* → *Add widget*: hostname = the
+      website's host (`<owner>.github.io`, or your own domain), mode
+      *Managed*. It gives a **site key** (public) and a **secret key**.
+   2. The site key is already in `website/check.html`
+      (`0x4AAAAAAGj-uq3ev_WnPgAk`). For a different widget, set the
+      repository variable `TURNSTILE_SITE_KEY` (*Settings → Secrets and
+      variables → Actions → Variables*); the Website workflow puts it into
+      the page, and an empty or missing variable keeps the one in the file.
+   3. Publish the site (*Actions → Website → Run workflow*) and open
+      `<site>/check.html?port=50000&state=` followed by 64 `0`s: the check
+      should show and, once passed, try to open `127.0.0.1:50000` (which
+      fails in a normal browser: that is the app's part).
+   4. Release the app and wait until the updater has brought it to most
+      users (older apps show the server's refusal as an error).
+   5. Supabase → *Authentication → Attack Protection → Enable Captcha
+      protection*: provider **Turnstile by Cloudflare**, the **secret key**
+      from step 1, *Save*. The secret goes only there, never into the
+      repository. To switch it off again, untick it.
+
+   The app calls Auth as before; only when Auth refuses for the bot check
+   does it open `check.html` in the browser and repeat the request once with
+   the token (`gotrue_meta_security.captcha_token`). Refreshing a session is
+   never checked. In `config.toml` it is `[auth.captcha]`, off.
 
 ## 2. Apply the migrations
 
@@ -359,6 +386,7 @@ supabase/dev/stack.sh up      # starts db (54322), GoTrue, PostgREST, gateway (5
 supabase/dev/stack.sh env     # SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_KEY
 supabase/dev/stack.sh reset   # fresh database
 supabase/dev/stack.sh down
+CAPTCHA=1 supabase/dev/stack.sh reset   # the same with Cloudflare's bot check on (see below)
 
 python3 -m venv supabase/.venv && supabase/.venv/bin/pip install pytest requests
 supabase/.venv/bin/pytest -q supabase/tests
@@ -375,6 +403,18 @@ PostgREST, requires `apikey` = anon or service key, and adds
 `Authorization: Bearer <apikey>` when none is sent, like Kong. Email is
 auto-confirmed. Dev keys are signed with a fixed, public dev secret — never use
 them anywhere else. DB access: `psql postgres://postgres:postgres@127.0.0.1:54322/postgres`.
+
+`CAPTCHA=1` starts GoTrue with the Turnstile check on and Cloudflare's
+always-pass **test** secret (`1x0000000000000000000000000000000AA`); the app
+and `website/check.html?sitekey=1x00000000000000000000AA` then pass it with
+Cloudflare's always-pass test site key. Every other test expects the check
+off, so with `CAPTCHA=1` run only `CAPTCHA=1 pytest -q supabase/tests -k turnstile`
+(it is skipped otherwise), then `stack.sh reset` without it. GoTrue checks each
+token with `challenges.cloudflare.com`; when its container can't reach that
+host, the part with a token is skipped and says why. GoTrue 2.164 answers a
+call without a token with `500 {"msg": "captcha verification process
+failed"}` and a refused token with `400 {"error_code": "captcha_failed"}`; the
+app takes both as "do the check". `stack.sh status` shows whether it is on.
 
 ## 5. Demo data
 

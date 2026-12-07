@@ -3611,3 +3611,73 @@ def test_the_safety_rules_catch_up_on_what_was_there_before_them():
     # Running it again changes nothing.
     _db_scalar("select private.safety_rules_catch_up()")
     assert len([n for n in notifications(rogue) if n["kind"] == "account_restricted"]) == 1
+
+
+# ----------------------------------------------------------------------------
+# Cloudflare Turnstile (off by default; `CAPTCHA=1 stack.sh reset` turns it on)
+# ----------------------------------------------------------------------------
+
+# Cloudflare's test token: the always-pass test secret accepts it.
+TURNSTILE_TEST_TOKEN = "XXXX.DUMMY.TOKEN.XXXX"
+
+
+def _captcha_switched_on():
+    """CAPTCHA=1 in this shell, or the running Auth container was started with it."""
+    if os.environ.get("CAPTCHA") == "1":
+        return True
+    out = subprocess.run(["docker", "inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", "microwork-auth"],
+                         capture_output=True, text=True).stdout
+    return "GOTRUE_SECURITY_CAPTCHA_ENABLED=true" in out.splitlines()
+
+
+def _cloudflare_reachable_from_auth():
+    """GoTrue checks each token with challenges.cloudflare.com; can its container get there?"""
+    probe = subprocess.run(
+        ["docker", "exec", "microwork-auth", "wget", "-q", "-O", "/dev/null", "-T", "10",
+         "https://challenges.cloudflare.com/turnstile/v0/siteverify"], capture_output=True, text=True)
+    # Any HTTP answer (siteverify refuses a GET with 405) means the host is reachable.
+    reachable = probe.returncode == 0 or "server returned error" in probe.stderr
+    lines = [l for l in probe.stderr.strip().splitlines() if l.strip()]
+    return reachable, lines[-1] if lines else f"exit {probe.returncode}"
+
+
+@pytest.mark.skipif(not _captcha_switched_on(),
+                    reason="bot check is off; run `CAPTCHA=1 supabase/dev/stack.sh reset` then "
+                           "`CAPTCHA=1 pytest -k turnstile`")
+def test_turnstile_is_required_when_switched_on():
+    email = f"t-{uuid.uuid4().hex[:12]}@example.com"
+    body = {"email": email, "password": PASSWORD, "data": {"full_name": "Bot Check", "role": "employer"}}
+
+    # Without a token every guarded call is refused. GoTrue (v2.164) answers a
+    # missing token with a 500 "captcha verification process failed" and a
+    # refused one with 400 captcha_failed; the app treats both as "do the check"
+    # (SupabaseClient::needsHumanCheck).
+    def asks_for_the_check(r):
+        j = r.json()
+        return ((r.status_code == 400 and j.get("error_code") == "captcha_failed")
+                or (r.status_code == 500 and j.get("msg") == "captcha verification process failed"))
+
+    r = S.post(f"{URL}/auth/v1/signup", headers=_headers(prefer=None), json=body)
+    assert asks_for_the_check(r), r.text
+    r = S.post(f"{URL}/auth/v1/token?grant_type=password", headers=_headers(prefer=None),
+               json={"email": email, "password": PASSWORD})
+    assert asks_for_the_check(r), r.text
+    r = S.post(f"{URL}/auth/v1/recover", headers=_headers(prefer=None), json={"email": email})
+    assert asks_for_the_check(r), r.text
+    assert _db_scalar(f"select count(*) from auth.users where email = '{email}'") == "0"
+
+    reachable, why = _cloudflare_reachable_from_auth()
+    if not reachable:
+        pytest.skip(f"Auth's container can't reach challenges.cloudflare.com to check a token ({why})")
+
+    # With Cloudflare's always-pass test token, the same calls go through.
+    meta = {"gotrue_meta_security": {"captcha_token": TURNSTILE_TEST_TOKEN}}
+    r = S.post(f"{URL}/auth/v1/signup", headers=_headers(prefer=None), json={**body, **meta})
+    assert r.status_code == 200 and r.json().get("access_token"), r.text
+    r = S.post(f"{URL}/auth/v1/token?grant_type=password", headers=_headers(prefer=None),
+               json={"email": email, "password": PASSWORD, **meta})
+    assert r.status_code == 200 and r.json().get("access_token"), r.text
+    # Refreshing a session is never asked for a check.
+    r = S.post(f"{URL}/auth/v1/token?grant_type=refresh_token", headers=_headers(prefer=None),
+               json={"refresh_token": r.json()["refresh_token"]})
+    assert r.status_code == 200, r.text

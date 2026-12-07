@@ -8,6 +8,12 @@
 #   env    print SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_KEY
 #   status show container / gateway status
 #
+# CAPTCHA=1 with up/reset starts Auth with Cloudflare Turnstile switched on,
+# using Cloudflare's always-pass test secret (sign-up, password sign-in and
+# password reset then need a token; see supabase/README.md). Without it the
+# check is off, as in supabase/config.toml. `up` keeps a running Auth as it is,
+# so switch with `reset`.
+#
 # Images come from public.ecr.aws (Docker Hub is not needed); missing ones are pulled.
 set -euo pipefail
 
@@ -99,8 +105,17 @@ SQL
 start_auth() {
   if running "$AUTH"; then return; fi
   docker rm -f "$AUTH" >/dev/null 2>&1 || true
-  log "starting gotrue ($AUTH_IMAGE)"
+  local captcha=()
+  if [ "${CAPTCHA:-0}" = 1 ]; then
+    # Cloudflare's public test secret: every token passes (needs Cloudflare on the network).
+    captcha=(-e GOTRUE_SECURITY_CAPTCHA_ENABLED=true -e GOTRUE_SECURITY_CAPTCHA_PROVIDER=turnstile
+             -e GOTRUE_SECURITY_CAPTCHA_SECRET=1x0000000000000000000000000000000AA)
+    log "starting gotrue ($AUTH_IMAGE) with the Turnstile bot check ON (test secret)"
+  else
+    log "starting gotrue ($AUTH_IMAGE)"
+  fi
   docker run -d --name "$AUTH" --network "$NET" -p "127.0.0.1:$AUTH_PORT:9999" \
+    ${captcha[@]+"${captcha[@]}"} \
     -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 \
     -e API_EXTERNAL_URL="http://127.0.0.1:$GW_PORT/auth/v1" \
     -e GOTRUE_DB_DRIVER=postgres \
@@ -231,6 +246,10 @@ cmd_status() {
   for c in "$DB" "$AUTH" "$REST"; do
     printf '%-16s %s\n' "$c" "$(running "$c" && echo running || echo stopped)"
   done
+  if running "$AUTH"; then
+    printf '%-16s %s\n' captcha "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$AUTH" \
+      | grep -qx GOTRUE_SECURITY_CAPTCHA_ENABLED=true && echo on || echo off)"
+  fi
   printf '%-16s %s\n' gateway "$(gw_pid >/dev/null && echo running || echo stopped)"
 }
 

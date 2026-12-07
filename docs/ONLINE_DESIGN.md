@@ -235,6 +235,25 @@ Client endpoints (base = project URL, header `apikey: <anon key>`):
   the email, then `PUT /auth/v1/user {password}`; this signs in.
 * `rpc/delete_my_account {p_password}` and `rpc/export_my_data` (below).
 
+### Bot check (Cloudflare Turnstile)
+
+Off unless the owner switches on Supabase's CAPTCHA protection
+(supabase/README.md, step 1.7). Then sign-up, the password grant (sign-in and
+signing in again before a change) and `recover` need
+`gotrue_meta_security: {captcha_token}` in the body. The app sends none at
+first; when Auth refuses for that reason (`400 error_code captcha_failed`, a
+`captcha protection: ...` message, or GoTrue's `500 "captcha verification
+process failed"` for a missing token), it listens once on `127.0.0.1:<random
+port>`, opens `<website>/check.html?port=<p>&state=<64 hex>&lang=<cs|en>` in
+the browser, and the page sends the browser back to
+`http://127.0.0.1:<p>/turnstile?state=<s>&token=<t>` after Turnstile passes.
+The app repeats the same request once with the token; a second refusal, a
+cancel, a browser that won't open, no website URL in the build or 5 minutes
+without an answer end it with a message. Refresh, verify, logout and
+`PUT /auth/v1/user` are never checked. The site key is public
+(`website/check.html`, or the repository variable `TURNSTILE_SITE_KEY`); the
+secret exists only in the Supabase dashboard.
+
 ### Deleting an account
 
 Settings > Delete account asks for the password and the word DELETE. The
