@@ -32,7 +32,7 @@ MwDialog {
           : sentTo
     confirmText: _waiting ? "Please wait…" : step === "email" ? "Send code" : "Set password and sign in"
     closeOnAccept: false
-    confirmEnabled: !_waiting && (step === "email"
+    confirmEnabled: !_waiting && !App.online.humanCheckPending && (step === "email"
                                   ? emailField.text.indexOf("@") > 0
                                   : codeField.text.trim().length > 0 && newField.text.length >= 8
                                     && repeatField.text === newField.text)
@@ -65,6 +65,10 @@ MwDialog {
         }
     }
 
+    HumanCheckNotice {
+        objectName: "resetHumanCheck"
+        waiting: dialog._waiting
+    }
     MwTextField {
         id: emailField
         objectName: "resetEmail"

@@ -54,7 +54,7 @@ MwDialog {
                : "Delete account"
     danger: mode === "delete"
     closeOnAccept: false
-    confirmEnabled: !_waiting && (mode === "password"
+    confirmEnabled: !_waiting && !App.online.humanCheckPending && (mode === "password"
                     ? currentField.text.length > 0 && newField.text.length >= 8 && repeatField.text === newField.text
                     : mode === "email"
                     ? emailField.text.indexOf("@") > 0 && currentField.text.length > 0
@@ -84,6 +84,10 @@ MwDialog {
         }
     }
 
+    HumanCheckNotice {
+        objectName: "accountHumanCheck"
+        waiting: dialog._waiting
+    }
     MwTextField {
         id: emailField
         objectName: "accountNewEmail"

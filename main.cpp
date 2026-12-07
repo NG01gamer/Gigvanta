@@ -744,6 +744,90 @@ void runSmokeTest(QObject* root)
     });
     for (int i = 0; i < 2; ++i) steps->push_back([] {});
 
+    // Cloudflare's bot check, passed in the browser when the server asks for
+    // it: while the app waits, the form says so, can't be sent again, and
+    // Cancel ends the wait. No browser opens here and no server is asked:
+    // the check is started on its own, with a browser that "opens".
+    auto humanCheck = std::make_shared<QString>();
+    auto visibleItem = [](QObject* root, const char* name) -> QQuickItem* {
+        for (QObject* o : smokeItems(root, name))
+            if (auto* item = qobject_cast<QQuickItem*>(o); item && item->isVisible()) return item;
+        return nullptr;
+    };
+    auto startHumanCheck = [humanCheck] {
+        auto* online = mw::AppContext::instance()->online();
+        // A website to send the browser to (an offline build has none).
+        if (online->websiteUrl().isEmpty()) qputenv("MW_WEBSITE_URL", "https://example.invalid/");
+        online->setHumanCheckOpener([](const QUrl&) { return true; });
+        *humanCheck = QStringLiteral("waiting");
+        online->checkHuman([humanCheck](const QString& token, const QString& problem) {
+            *humanCheck = token.isEmpty() ? problem : QStringLiteral("passed");
+        });
+    };
+    steps->push_back(startHumanCheck);
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, visibleItem, humanCheck] {
+        if (!mw::AppContext::instance()->online()->humanCheckPending()) { smokeFail("Bot check: not waiting"); return; }
+        QQuickItem* notice = visibleItem(root, "loginHumanCheck");
+        if (!notice) { smokeFail("Sign in: no notice while the bot check waits in the browser"); return; }
+        QObject* text = notice->findChild<QObject*>(QStringLiteral("humanCheckText"));
+        if (!text || !text->property("text").toString().contains(QLatin1String("Finish the check in your browser")))
+            smokeFail("Sign in: the bot-check notice doesn't say to finish the check in the browser");
+        QObject* button = smokeFind(root, "signInButton");
+        if (!button || button->property("enabled").toBool())
+            smokeFail("Sign in: the form can be sent again while the bot check waits");
+        auto* cancel = notice->findChild<QQuickItem*>(QStringLiteral("humanCheckCancel"));
+        if (!cancel || !cancel->hasActiveFocus())
+            smokeFail("Sign in: the keyboard isn't on the bot check's Cancel");
+        smokeCheckLayouts(root, QStringLiteral("sign in, waiting for the bot check"));
+        if (cancel) smokeKey(root, Qt::Key_Space, cancel);
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, visibleItem, humanCheck] {
+        if (mw::AppContext::instance()->online()->humanCheckPending() || *humanCheck != QLatin1String("cancelled"))
+            smokeFail(qPrintable(QStringLiteral("Sign in: Cancel didn't end the bot check (%1)").arg(*humanCheck)));
+        if (visibleItem(root, "loginHumanCheck")) smokeFail("Sign in: the bot-check notice stays after Cancel");
+        // The same in the password reset, which shows its own notice.
+        QObject* dialog = smokeFind(root, "passwordResetDialog");
+        if (!dialog) return;
+        QMetaObject::invokeMethod(dialog, "openWith", Q_ARG(QVariant, QStringLiteral("smoke.bakery@example.com")));
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([root, startHumanCheck] {
+        QObject* dialog = smokeFind(root, "passwordResetDialog");
+        if (!dialog || !dialog->property("opened").toBool()) { smokeFail("Sign in: the password reset didn't open"); return; }
+        dialog->setProperty("_waiting", true);   // as if "Send code" had been pressed
+        startHumanCheck();
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, visibleItem] {
+        QObject* dialog = smokeFind(root, "passwordResetDialog");
+        QQuickItem* notice = visibleItem(root, "resetHumanCheck");
+        if (!notice) { smokeFail("Password reset: no notice while the bot check waits in the browser"); return; }
+        if (visibleItem(root, "loginHumanCheck"))
+            smokeFail("Password reset: the Sign in form behind it shows the bot-check notice too");
+        if (dialog && dialog->property("confirmEnabled").toBool())
+            smokeFail("Password reset: the code can be asked for again while the bot check waits");
+        smokeCheckLayouts(root, QStringLiteral("password reset, waiting for the bot check"));
+        if (auto* cancel = notice->findChild<QQuickItem*>(QStringLiteral("humanCheckCancel")))
+            smokeKey(root, Qt::Key_Space, cancel);
+        else
+            smokeFail("Password reset: the bot-check notice has no Cancel");
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, visibleItem, humanCheck] {
+        if (mw::AppContext::instance()->online()->humanCheckPending() || *humanCheck != QLatin1String("cancelled"))
+            smokeFail("Password reset: Cancel didn't end the bot check");
+        if (visibleItem(root, "resetHumanCheck")) smokeFail("Password reset: the bot-check notice stays after Cancel");
+        if (QObject* dialog = smokeFind(root, "passwordResetDialog")) {
+            dialog->setProperty("_waiting", false);
+            QMetaObject::invokeMethod(dialog, "close");
+        }
+        mw::AppContext::instance()->online()->setHumanCheckOpener({});
+        if (qgetenv("MW_WEBSITE_URL") == "https://example.invalid/") qunsetenv("MW_WEBSITE_URL");
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+
     // Regression: a MicroWork still running at start-up (its data waits) was
     // only mentioned on stderr. The start-up notice must open on screen.
     steps->push_back([root] {

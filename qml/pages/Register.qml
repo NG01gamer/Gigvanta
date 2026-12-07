@@ -414,9 +414,13 @@ Item {
                         wrapMode: Text.Wrap
                     }
 
+                    HumanCheckNotice { objectName: "registerHumanCheck" }
+
                     PrimaryButton {
                         objectName: "registerSubmit"
                         Layout.fillWidth: true
+                        // Off while the bot check waits in the browser.
+                        enabled: !App.online.humanCheckPending
                         Layout.topMargin: Theme.spacingXS
                         text: App.online.working ? "Creating your account…" : "Create account"
                         icon: "arrow-right"

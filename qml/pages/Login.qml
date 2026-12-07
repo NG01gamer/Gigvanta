@@ -373,6 +373,11 @@ Item {
                             wrapMode: Text.Wrap
                         }
 
+                        HumanCheckNotice {
+                            objectName: "loginHumanCheck"
+                            waiting: !resetDialog.opened
+                        }
+
                         PrimaryButton {
                             Layout.fillWidth: true
                             Layout.topMargin: Theme.spacingXS
@@ -383,7 +388,9 @@ Item {
                             // Busy, not greyed out, while signing in: a disabled
                             // button loses keyboard focus, and a screen reader
                             // was left on nothing until the answer came.
-                            enabled: root.isValid() || App.online.working
+                            // Off while the bot check waits in the browser:
+                            // its Cancel is the way out then.
+                            enabled: (root.isValid() || App.online.working) && !App.online.humanCheckPending
                             onClicked: root.submit()
                         }
 

@@ -38,9 +38,14 @@ public:
     QString email() const { return m_email; }
     QString refreshToken() const { return m_refreshToken; }
 
+    // signUp, signIn, signInAgain and recover take the pass of Cloudflare's
+    // bot check (Turnstile) when the server asks for one (needsHumanCheck);
+    // without a token they're sent as before.
+    //
     // metadata goes to raw_user_meta_data (full_name, role, birth_year).
-    void signUp(const QString& email, const QString& password, const QVariantMap& metadata, Callback done);
-    void signIn(const QString& email, const QString& password, Callback done);
+    void signUp(const QString& email, const QString& password, const QVariantMap& metadata, Callback done,
+                const QString& captchaToken = {});
+    void signIn(const QString& email, const QString& password, Callback done, const QString& captchaToken = {});
     // Restores a session from a stored refresh token.
     void resume(const QString& refreshToken, Callback done);
     // Ends this computer's session only (other devices stay signed in) and
@@ -53,14 +58,14 @@ public:
     // replaces. The server lets only a recent sign-in change the password
     // (secure password change), so this goes right before updateUser.
     // done(reply): ok() when the password is right.
-    void signInAgain(const QString& password, Callback done);
+    void signInAgain(const QString& password, Callback done, const QString& captchaToken = {});
     // PUT /auth/v1/user for the signed-in person, e.g. {"password": ...} or
     // {"email": ...}. The reply is the user; their email is kept as the
     // server now has it (a changed email may wait for confirmation, in
     // the user's "new_email").
     void updateUser(const QJsonObject& changes, Callback done);
     // Sends a password-reset email with a code (POST /auth/v1/recover).
-    void recover(const QString& email, Callback done);
+    void recover(const QString& email, Callback done, const QString& captchaToken = {});
     // Signs in with the code from that email (POST /auth/v1/verify).
     void verifyRecovery(const QString& email, const QString& code, Callback done);
 
@@ -72,6 +77,10 @@ public:
     void request(const QByteArray& method, const QString& table, const QString& query,
                  const QJsonDocument& body, const QString& prefer, Callback done, const Headers& headers = {});
     static QString enc(const QString& value);
+
+    // The server wants the bot check passed first (GoTrue's
+    // error_code "captcha_failed", or its "captcha protection: ..." message).
+    static bool needsHumanCheck(const Reply& reply);
 
 signals:
     // Tokens changed (sign-in, refresh) or were cleared (sign-out, revoked).

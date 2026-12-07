@@ -1,14 +1,17 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 #include <functional>
 
+#include "online/HumanCheck.h"
+#include "online/SupabaseClient.h"
+
 namespace mw {
 
 class Session;
-class SupabaseClient;
 class SyncEngine;
 
 // Online accounts: sign-in / sign-up against Supabase, the per-account local
@@ -32,6 +35,10 @@ class OnlineService : public QObject
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString email READ email NOTIFY changed)
     Q_PROPERTY(QString websiteUrl READ websiteUrl CONSTANT)
+    // Waiting for the person to pass Cloudflare's bot check in their
+    // browser (a sign-in, sign-up, password check or reset the server only
+    // takes with it). cancelHumanCheck() stops waiting.
+    Q_PROPERTY(bool humanCheckPending READ humanCheckPending NOTIFY humanCheckChanged)
 
 public:
     // switchDatabase(fileName, online) opens that local database and refreshes the UI.
@@ -46,6 +53,7 @@ public:
     QString status() const;
     QString email() const;
     QString websiteUrl() const;
+    bool humanCheckPending() const { return !m_humanCheck.isNull(); }
 
     Q_INVOKABLE void signIn(const QString& email, const QString& password);
     Q_INVOKABLE void createAccount(const QString& fullName, const QString& email, const QString& password,
@@ -54,6 +62,9 @@ public:
     Q_INVOKABLE void syncNow();
     // Local changes of the open account that haven't reached the server yet.
     Q_INVOKABLE int unsyncedChanges() const;
+    // Ends the wait for the bot check; the request waiting for it fails
+    // with humanCheckText("cancelled").
+    Q_INVOKABLE void cancelHumanCheck();
 
     // Copies a web link to a job ("job") or person ("user") to the clipboard.
     // Returns false when there's nothing shareable yet (offline/demo data, not synced).
@@ -108,6 +119,22 @@ public:
     using LocalSignIn = std::function<bool(const QString& email, const QString& password)>;
     void setLocalSignIn(LocalSignIn localSignIn) { m_localSignIn = std::move(localSignIn); }
 
+    // Cloudflare's bot check (see HumanCheck). The page is the website's
+    // check.html; without a website (MW_WEBSITE_URL) it can't be shown.
+    // checkHuman opens it in the browser and calls done(token, problem)
+    // once: the pass, or a reason ("no_site", "browser", "timeout",
+    // "cancelled", "listen") and no token. A new check cancels the one
+    // before. The auth calls use it when the server asks for the check.
+    using HumanCheckDone = std::function<void(const QString& token, const QString& problem)>;
+    void checkHuman(HumanCheckDone done);
+    // What to tell the person when the check didn't happen (a reason
+    // above), or "captcha_failed": the server refused the pass too.
+    static QString humanCheckText(const QString& reason);
+    // Tests and the smoke test: how the browser is opened, and how long the
+    // check waits (5 minutes).
+    void setHumanCheckOpener(HumanCheck::Opener opener) { m_humanCheckOpener = std::move(opener); }
+    void setHumanCheckTimeoutMs(int ms) { m_humanCheckTimeoutMs = ms; }
+
 signals:
     void changed();
     void signInFailed(QString reason);
@@ -121,8 +148,22 @@ signals:
     // signIn opened an account kept only on this computer (see setLocalSignIn).
     void signedInLocally();
     void contactChecked(int localUserId, QString refusal);
+    void humanCheckChanged();
 
 private:
+    // Runs attempt({}, ...); when the server asks for the bot check, has
+    // the person pass it and runs attempt(token, ...) once more. done gets
+    // the last reply; humanCheckProblem(reply) says when the check failed.
+    using AuthAttempt = std::function<void(const QString& captchaToken, SupabaseClient::Callback done)>;
+    void withHumanCheck(AuthAttempt attempt, SupabaseClient::Callback done);
+    // The text for a reply that ended in a failed bot check, else empty.
+    static QString humanCheckProblem(const SupabaseClient::Reply& reply);
+    QUrl humanCheckPage() const;
+    QPointer<HumanCheck> m_humanCheck;
+    HumanCheckDone m_humanCheckDone;
+    HumanCheck::Opener m_humanCheckOpener;
+    int m_humanCheckTimeoutMs = 5 * 60 * 1000;
+
     void enterAccount(bool firstTime, bool announce = true);
     int ensureLocalUser();
     void setWorking(bool on);

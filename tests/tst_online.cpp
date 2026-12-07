@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSqlError>
@@ -18,12 +19,14 @@
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QUrlQuery>
 #include <QtTest>
 
 #include "core/AppContext.h"
 #include "core/Settings.h"
 #include "models/ReviewsListModel.h"
 #include "database/Database.h"
+#include "online/OnlineService.h"
 #include "online/SupabaseClient.h"
 
 using namespace mw;
@@ -98,6 +101,83 @@ protected:
         });
         connect(in, &QTcpSocket::disconnected, out, &QTcpSocket::disconnectFromHost);
         connect(out, &QTcpSocket::disconnected, in, &QTcpSocket::disconnectFromHost);
+    }
+};
+
+// Plays Supabase Auth (and answers the rest of the API with nothing) for the
+// bot-check tests: no real server, and no Cloudflare. `captcha` says when
+// the sign-in calls are refused with GoTrue's captcha_failed: never, until
+// one carries gotrue_meta_security.captcha_token == "tok", or always.
+class FakeAuth : public QTcpServer
+{
+public:
+    enum class Captcha { Never, UntilToken, Always };
+    Captcha captcha = Captcha::Never;
+    struct Request { QByteArray method; QString path; QJsonObject body; };
+    QList<Request> requests;
+    const QString userId = QStringLiteral("0b6f7a5e-8a3c-4d0e-9a51-3f2b6c1d9e70");
+    QString email = QStringLiteral("bot.check@example.com");
+
+    // The sign-in calls the bot check is about, as they reached the server.
+    QList<Request> authCalls() const
+    {
+        QList<Request> out;
+        for (const Request& r : requests)
+            if (r.path.startsWith("/auth/v1/signup") || r.path.startsWith("/auth/v1/recover")
+                || r.path.startsWith("/auth/v1/token?grant_type=password"))
+                out << r;
+        return out;
+    }
+    static QString tokenOf(const Request& r)
+    {
+        return r.body.value("gotrue_meta_security").toObject().value("captcha_token").toString();
+    }
+
+protected:
+    void incomingConnection(qintptr fd) override
+    {
+        auto* socket = new QTcpSocket(this);
+        socket->setSocketDescriptor(fd);
+        connect(socket, &QTcpSocket::readyRead, this, [this, socket] {
+            QByteArray data = socket->property("buffer").toByteArray() + socket->readAll();
+            const qsizetype end = data.indexOf("\r\n\r\n");
+            if (end < 0) { socket->setProperty("buffer", data); return; }
+            const QByteArray head = data.left(end);
+            qsizetype length = 0;
+            for (const QByteArray& line : head.split('\n'))
+                if (line.toLower().startsWith("content-length:")) length = line.mid(15).trimmed().toLongLong();
+            if (data.size() < end + 4 + length) { socket->setProperty("buffer", data); return; }
+            socket->setProperty("buffer", QByteArray());
+            const QList<QByteArray> first = head.left(head.indexOf("\r\n")).split(' ');
+            Request req{ first.value(0), QString::fromLatin1(first.value(1)),
+                         QJsonDocument::fromJson(data.mid(end + 4, length)).object() };
+            requests << req;
+            const auto [status, body] = answer(req);
+            socket->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nContent-Type: application/json\r\n"
+                          "Content-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+            socket->disconnectFromHost();
+        });
+        connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+    }
+
+private:
+    QPair<int, QByteArray> answer(const Request& req)
+    {
+        const bool gated = req.path.startsWith("/auth/v1/signup") || req.path.startsWith("/auth/v1/recover")
+                           || req.path.startsWith("/auth/v1/token?grant_type=password");
+        const bool refused = gated && (captcha == Captcha::Always
+                                       || (captcha == Captcha::UntilToken && tokenOf(req) != "tok"));
+        if (refused)
+            return { 400, R"x({"code":400,"error_code":"captcha_failed","msg":"captcha protection: request disallowed (no captcha response)"})x" };
+        const QJsonObject user{ { "id", userId }, { "email", email }, { "aud", "authenticated" } };
+        const QJsonObject session{ { "access_token", "fake-access" }, { "token_type", "bearer" }, { "expires_in", 3600 },
+                                   { "refresh_token", "fake-refresh" }, { "user", user } };
+        if (req.path.startsWith("/auth/v1/token")) return { 200, QJsonDocument(session).toJson(QJsonDocument::Compact) };
+        if (req.path.startsWith("/auth/v1/signup")) return { 200, QJsonDocument(user).toJson(QJsonDocument::Compact) };
+        if (req.path.startsWith("/auth/v1/user")) return { 200, QJsonDocument(user).toJson(QJsonDocument::Compact) };
+        if (req.path.startsWith("/auth/v1/logout")) return { 204, {} };
+        if (req.path.startsWith("/auth/v1/")) return { 200, "{}" };
+        return { 200, "[]" };   // the rest of the API: nothing there
     }
 };
 
@@ -339,6 +419,51 @@ class TestOnline : public QObject
         if (failed.count() == 1 && done.isEmpty())
             return { false, { failed.first().at(0).toString(), failed.first().at(1).toString() } };
         return { false, { "none", QString::number(done.count() + failed.count()) } };
+    }
+
+    // ---- Cloudflare's bot check, against FakeAuth --------------------------------
+
+    // An OnlineService of its own on `fake`, with a website (unless
+    // `website` is empty) and a browser that `browse` plays: it gets the
+    // check page and returns whether the browser opened.
+    QNetworkAccessManager browserNet;
+    QList<QUrl> opened;
+    std::unique_ptr<OnlineService> serviceOn(FakeAuth& fake, std::function<bool(const QUrl&)> browse,
+                                             const QByteArray& website = "https://example.invalid/gigvanta/")
+    {
+        if (!fake.isListening() && !fake.listen(QHostAddress::LocalHost)) return {};
+        const QByteArray realUrl = qgetenv("MW_SUPABASE_URL");
+        qputenv("MW_SUPABASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(fake.serverPort()).toUtf8());
+        std::unique_ptr<OnlineService> svc(new OnlineService(app->session(), [this](const QString& file, bool online) {
+            app->switchDatabase(file, online);
+        }));
+        qputenv("MW_SUPABASE_URL", realUrl);
+        if (website.isEmpty()) qunsetenv("MW_WEBSITE_URL");
+        else qputenv("MW_WEBSITE_URL", website);
+        opened.clear();
+        svc->setHumanCheckOpener([this, browse](const QUrl& url) {
+            opened << url;
+            return browse(url);
+        });
+        return svc;
+    }
+    // The person passes the check: the page sends the browser back to the app.
+    std::function<bool(const QUrl&)> passingBrowser(const QString& token = "tok")
+    {
+        return [this, token](const QUrl& page) {
+            const QUrlQuery q(page);
+            QUrl back(QStringLiteral("http://127.0.0.1:%1/turnstile").arg(q.queryItemValue("port")));
+            back.setQuery(QStringLiteral("state=%1&token=%2").arg(q.queryItemValue("state"), token));
+            QTimer::singleShot(10, this, [this, back] {
+                QNetworkReply* reply = browserNet.get(QNetworkRequest(back));
+                connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+            });
+            return true;
+        };
+    }
+    void forgetBotCheckSetup()
+    {
+        qunsetenv("MW_WEBSITE_URL");
     }
 
 private slots:
@@ -2961,6 +3086,209 @@ private slots:
         auth("token?grant_type=password", { { "email", email }, { "password", "a fresh password 2" } }, {}, &status);
         QCOMPARE(status, 200);
         app->online()->signOut();
+    }
+
+    // ---- Cloudflare's bot check (FakeAuth plays the server) ----------------------
+
+    void aBotCheckIsAskedForOnlyWhenTheServerWantsOne()
+    {
+        FakeAuth fake;
+        auto svc = serviceOn(fake, passingBrowser());
+        QVERIFY(svc);
+        auto cleanup = qScopeGuard([&] { svc->signOut(); forgetBotCheckSetup(); });
+        QSignalSpy signedIn(svc.get(), &OnlineService::signedIn);
+        svc->signIn(fake.email, password);
+        QVERIFY(waitUntil([&] { return !svc->working(); }));
+        QCOMPARE(signedIn.count(), 1);
+        QCOMPARE(opened.size(), 0);
+        QCOMPARE(fake.authCalls().size(), 1);
+        QVERIFY(!fake.authCalls().first().body.contains("gotrue_meta_security"));
+        QVERIFY(!svc->humanCheckPending());
+    }
+
+    void signInRetriesOnceWithTheBotCheckPass()
+    {
+        FakeAuth fake;
+        fake.captcha = FakeAuth::Captcha::UntilToken;
+        auto svc = serviceOn(fake, passingBrowser());
+        QVERIFY(svc);
+        auto cleanup = qScopeGuard([&] { svc->signOut(); forgetBotCheckSetup(); });
+        QSignalSpy signedIn(svc.get(), &OnlineService::signedIn);
+        QSignalSpy failed(svc.get(), &OnlineService::signInFailed);
+        QSignalSpy pending(svc.get(), &OnlineService::humanCheckChanged);
+        svc->signIn(fake.email, password);
+        QVERIFY(waitUntil([&] { return !svc->working(); }));
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed.first().at(0).toString()));
+        QCOMPARE(signedIn.count(), 1);
+        QVERIFY(svc->client()->signedIn());
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(opened.first().path(), QStringLiteral("/gigvanta/check.html"));
+        QVERIFY(pending.count() >= 2);
+        QVERIFY(!svc->humanCheckPending());
+        const auto calls = fake.authCalls();
+        QCOMPARE(calls.size(), 2);
+        QCOMPARE(FakeAuth::tokenOf(calls.at(0)), QString());
+        QCOMPARE(FakeAuth::tokenOf(calls.at(1)), QStringLiteral("tok"));
+        // The same request again, only with the pass.
+        QCOMPARE(calls.at(1).path, calls.at(0).path);
+        QCOMPARE(calls.at(1).body.value("email"), calls.at(0).body.value("email"));
+        QCOMPARE(calls.at(1).body.value("password").toString(), password);
+    }
+
+    void theOtherAuthCallsRetryOnceWithTheBotCheckPass_data()
+    {
+        QTest::addColumn<QString>("call");
+        QTest::newRow("sign up") << "signUp";
+        QTest::newRow("password reset") << "recover";
+        QTest::newRow("password check (change password)") << "signInAgain";
+    }
+    void theOtherAuthCallsRetryOnceWithTheBotCheckPass()
+    {
+        QFETCH(QString, call);
+        FakeAuth fake;
+        auto svc = serviceOn(fake, passingBrowser());
+        QVERIFY(svc);
+        auto cleanup = qScopeGuard([&] { svc->signOut(); forgetBotCheckSetup(); });
+        if (call == "signInAgain") {
+            // Signed in before the server started asking for the check.
+            svc->signIn(fake.email, password);
+            QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+            fake.requests.clear();
+        }
+        fake.captcha = FakeAuth::Captcha::UntilToken;
+
+        bool finished = false, ok = false;
+        QString message;
+        auto done = [&](bool success, const QString& text) { finished = true; ok = success; message = text; };
+        QSignalSpy confirm(svc.get(), &OnlineService::confirmEmail);
+        QSignalSpy creationFailed(svc.get(), &OnlineService::accountCreationFailed);
+        if (call == "signUp") {
+            svc->createAccount("Bot Check", fake.email, password, "employer", 0);
+            QVERIFY(waitUntil([&] { return confirm.count() + creationFailed.count() > 0; }));
+            ok = confirm.count() == 1;
+            message = creationFailed.isEmpty() ? QString() : creationFailed.first().at(0).toString();
+        } else if (call == "recover") {
+            svc->sendPasswordReset(fake.email, done);
+            QVERIFY(waitUntil([&] { return finished; }));
+        } else {
+            svc->changePassword(password, "a new password 1", done);
+            QVERIFY(waitUntil([&] { return finished; }));
+        }
+        QVERIFY2(ok, qPrintable(message));
+        QCOMPARE(opened.size(), 1);
+        QVERIFY(!svc->humanCheckPending());
+        const auto calls = fake.authCalls();
+        QCOMPARE(calls.size(), 2);
+        QCOMPARE(FakeAuth::tokenOf(calls.at(0)), QString());
+        QCOMPARE(FakeAuth::tokenOf(calls.at(1)), QStringLiteral("tok"));
+        QCOMPARE(calls.at(1).path, calls.at(0).path);
+    }
+
+    void aSecondBotCheckFailureIsShownNotLooped()
+    {
+        FakeAuth fake;
+        fake.captcha = FakeAuth::Captcha::Always;
+        auto svc = serviceOn(fake, passingBrowser());
+        QVERIFY(svc);
+        auto cleanup = qScopeGuard([&] { svc->signOut(); forgetBotCheckSetup(); });
+        QSignalSpy failed(svc.get(), &OnlineService::signInFailed);
+        svc->signIn(fake.email, password);
+        QVERIFY(waitUntil([&] { return !svc->working(); }));
+        QTest::qWait(200);   // no second trip to the browser on its way
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.first().at(0).toString(), OnlineService::humanCheckText("captcha_failed"));
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(fake.authCalls().size(), 2);
+        QVERIFY(!svc->client()->signedIn());
+        QVERIFY(!svc->humanCheckPending());
+    }
+
+    void noWebsiteMeansNoBrowser()
+    {
+        FakeAuth fake;
+        fake.captcha = FakeAuth::Captcha::Always;
+        auto svc = serviceOn(fake, passingBrowser(), QByteArray());
+        QVERIFY(svc);
+        auto cleanup = qScopeGuard([&] { svc->signOut(); forgetBotCheckSetup(); });
+        if (!svc->websiteUrl().isEmpty()) QSKIP("This build has a website built in (MW_WEBSITE_URL)");
+        QSignalSpy failed(svc.get(), &OnlineService::signInFailed);
+        svc->signIn(fake.email, password);
+        QVERIFY(waitUntil([&] { return !svc->working(); }));
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.first().at(0).toString(), QStringLiteral("The bot check can't be shown in this build."));
+        QCOMPARE(opened.size(), 0);
+        QCOMPARE(fake.authCalls().size(), 1);
+        QVERIFY(!svc->humanCheckPending());
+    }
+
+    void cancellingTheBotCheckEndsTheSignIn()
+    {
+        FakeAuth fake;
+        fake.captcha = FakeAuth::Captcha::UntilToken;
+        // The browser opens, but the person never finishes the check.
+        auto svc = serviceOn(fake, [](const QUrl&) { return true; });
+        QVERIFY(svc);
+        auto cleanup = qScopeGuard([&] { svc->signOut(); forgetBotCheckSetup(); });
+        QSignalSpy failed(svc.get(), &OnlineService::signInFailed);
+        svc->signIn(fake.email, password);
+        QVERIFY(waitUntil([&] { return svc->humanCheckPending(); }));
+        QVERIFY(svc->working());
+        const QUrlQuery q(opened.value(0));
+        const QString port = q.queryItemValue("port");
+        svc->cancelHumanCheck();
+        QVERIFY(!svc->humanCheckPending());
+        QVERIFY(!svc->working());
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.first().at(0).toString(), OnlineService::humanCheckText("cancelled"));
+        QVERIFY(!svc->client()->signedIn());
+        QCOMPARE(fake.authCalls().size(), 1);
+        // The local port is closed: the pass arriving now changes nothing.
+        QNetworkReply* late = browserNet.get(QNetworkRequest(QUrl(
+            QStringLiteral("http://127.0.0.1:%1/turnstile?state=%2&token=tok").arg(port, q.queryItemValue("state")))));
+        QSignalSpy lateDone(late, &QNetworkReply::finished);
+        QVERIFY(lateDone.wait(5000));
+        QCOMPARE(late->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 0);
+        late->deleteLater();
+        QTest::qWait(100);
+        QCOMPARE(fake.authCalls().size(), 1);
+        QVERIFY(!svc->client()->signedIn());
+    }
+
+    void anUnfinishedBotCheckTimesOut()
+    {
+        FakeAuth fake;
+        fake.captcha = FakeAuth::Captcha::UntilToken;
+        auto svc = serviceOn(fake, [](const QUrl&) { return true; });
+        QVERIFY(svc);
+        auto cleanup = qScopeGuard([&] { svc->signOut(); forgetBotCheckSetup(); });
+        svc->setHumanCheckTimeoutMs(150);
+        bool finished = false, ok = true;
+        QString message;
+        svc->sendPasswordReset(fake.email, [&](bool success, const QString& text) {
+            finished = true; ok = success; message = text;
+        });
+        QVERIFY(waitUntil([&] { return finished; }, 5000));
+        QVERIFY(!ok);
+        QCOMPARE(message, OnlineService::humanCheckText("timeout"));
+        QVERIFY(!svc->humanCheckPending());
+        QCOMPARE(fake.authCalls().size(), 1);
+    }
+
+    void aBrowserThatWontOpenSaysSo()
+    {
+        FakeAuth fake;
+        fake.captcha = FakeAuth::Captcha::UntilToken;
+        auto svc = serviceOn(fake, [](const QUrl&) { return false; });
+        QVERIFY(svc);
+        auto cleanup = qScopeGuard([&] { svc->signOut(); forgetBotCheckSetup(); });
+        QSignalSpy failed(svc.get(), &OnlineService::signInFailed);
+        svc->signIn(fake.email, password);
+        QVERIFY(waitUntil([&] { return !svc->working(); }, 5000));
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.first().at(0).toString(), OnlineService::humanCheckText("browser"));
+        QCOMPARE(opened.size(), 1);
+        QVERIFY(!svc->humanCheckPending());
+        QCOMPARE(fake.authCalls().size(), 1);
     }
 
     // Private profile left the full name in the employer's notification

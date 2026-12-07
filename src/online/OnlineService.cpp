@@ -15,6 +15,7 @@
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QJsonObject>
+#include <QLocale>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSettings>
@@ -135,15 +136,112 @@ QString OnlineService::friendlyAuthError(int status, const QString& error) const
     return error;
 }
 
+// ---- Cloudflare's bot check ---------------------------------------------------
+
+QString OnlineService::humanCheckText(const QString& reason)
+{
+    if (reason == QLatin1String("no_site"))
+        return tr("The bot check can't be shown in this build.");
+    if (reason == QLatin1String("browser"))
+        return tr("Gigvanta couldn't open your web browser for the bot check. Make sure you have a default "
+                  "browser, then try again.");
+    if (reason == QLatin1String("timeout"))
+        return tr("The bot check wasn't finished in time. Try again.");
+    if (reason == QLatin1String("cancelled"))
+        return tr("You cancelled the bot check. Try again when you're ready.");
+    if (reason == QLatin1String("captcha_failed"))
+        return tr("Gigvanta couldn't confirm that you're not a bot. Try again.");
+    return tr("Gigvanta couldn't start the bot check on this computer. Try again.");
+}
+
+QUrl OnlineService::humanCheckPage() const
+{
+    QString site = websiteUrl().trimmed();
+    if (site.contains(QLatin1Char('#'))) site = site.section(QLatin1Char('#'), 0, 0);
+    if (site.contains(QLatin1Char('?'))) site = site.section(QLatin1Char('?'), 0, 0);
+    if (site.isEmpty()) return {};
+    QUrl base(site);
+    // ".../gigvanta" is a folder, ".../index.html" a page in one.
+    if (!base.path().endsWith(QLatin1Char('/')) && !base.path().section(QLatin1Char('/'), -1).contains(QLatin1Char('.')))
+        base.setPath(base.path() + QLatin1Char('/'));
+    const QUrl page = base.resolved(QUrl(QStringLiteral("check.html")));
+    return page.isValid() && !page.host().isEmpty() ? page : QUrl();
+}
+
+void OnlineService::checkHuman(HumanCheckDone done)
+{
+    if (m_humanCheck) cancelHumanCheck();   // only one check at a time
+    const QUrl page = humanCheckPage();
+    if (page.isEmpty()) {
+        done({}, QStringLiteral("no_site"));
+        return;
+    }
+    auto* check = new HumanCheck(this, m_humanCheckOpener);
+    check->setTimeoutMs(m_humanCheckTimeoutMs);
+    m_humanCheck = check;
+    m_humanCheckDone = std::move(done);
+    auto end = [this, check](const QString& token, const QString& problem) {
+        if (m_humanCheck != check) return;
+        m_humanCheck = nullptr;
+        check->deleteLater();
+        const HumanCheckDone finished = std::exchange(m_humanCheckDone, {});
+        emit humanCheckChanged();
+        if (finished) finished(token, problem);
+    };
+    connect(check, &HumanCheck::tokenReceived, this, [end](const QString& token) { end(token, {}); });
+    connect(check, &HumanCheck::failed, this, [end](const QString& reason) { end({}, reason); });
+    emit humanCheckChanged();
+    const QString lang = QLocale::system().language() == QLocale::Czech ? QStringLiteral("cs") : QStringLiteral("en");
+    check->start(page, lang);
+}
+
+void OnlineService::cancelHumanCheck()
+{
+    if (m_humanCheck) m_humanCheck->cancel();
+}
+
+void OnlineService::withHumanCheck(AuthAttempt attempt, SupabaseClient::Callback done)
+{
+    attempt({}, [this, attempt, done](const SupabaseClient::Reply& first) {
+        if (!SupabaseClient::needsHumanCheck(first)) { done(first); return; }
+        checkHuman([attempt, done, first](const QString& token, const QString& problem) {
+            if (!problem.isEmpty()) {
+                SupabaseClient::Reply r = first;
+                r.json = QJsonDocument(QJsonObject{ { "error_code", "human_check" }, { "reason", problem } });
+                r.error = humanCheckText(problem);
+                done(r);
+                return;
+            }
+            // Once: a second refusal is shown (humanCheckProblem), not
+            // another trip to the browser.
+            attempt(token, done);
+        });
+    });
+}
+
+QString OnlineService::humanCheckProblem(const SupabaseClient::Reply& r)
+{
+    if (r.ok()) return {};
+    if (r.json.object().value(QStringLiteral("error_code")).toString() == QLatin1String("human_check")) return r.error;
+    if (SupabaseClient::needsHumanCheck(r)) return humanCheckText(QStringLiteral("captcha_failed"));
+    return {};
+}
+
 // ---- Accounts -------------------------------------------------------------------
 
 void OnlineService::signIn(const QString& email, const QString& password)
 {
     if (!available() || m_working) return;
     setWorking(true);
-    m_client->signIn(email, password, [this, email, password](const SupabaseClient::Reply& r) {
+    withHumanCheck([this, email, password](const QString& token, SupabaseClient::Callback done) {
+        m_client->signIn(email, password, std::move(done), token);
+    }, [this, email, password](const SupabaseClient::Reply& r) {
         if (!r.ok()) {
             setWorking(false);
+            if (const QString why = humanCheckProblem(r); !why.isEmpty()) {
+                emit signInFailed(why);
+                return;
+            }
             const bool unknownHere = r.status == 0
                                      || r.error.contains(QLatin1String("Invalid login"), Qt::CaseInsensitive);
             // The demo accounts have their own buttons on the sign-in page
@@ -183,10 +281,13 @@ void OnlineService::createAccount(const QString& fullName, const QString& email,
     setWorking(true);
     QVariantMap meta{ { "full_name", fullName.trimmed() }, { "role", role } };
     if (birthYear > 0) meta.insert("birth_year", birthYear);
-    m_client->signUp(email, password, meta, [this, email](const SupabaseClient::Reply& r) {
+    withHumanCheck([this, email, password, meta](const QString& token, SupabaseClient::Callback done) {
+        m_client->signUp(email, password, meta, std::move(done), token);
+    }, [this, email](const SupabaseClient::Reply& r) {
         if (!r.ok()) {
             setWorking(false);
-            emit accountCreationFailed(friendlyAuthError(r.status, r.error));
+            const QString why = humanCheckProblem(r);
+            emit accountCreationFailed(why.isEmpty() ? friendlyAuthError(r.status, r.error) : why);
             return;
         }
         if (!m_client->signedIn()) {
@@ -390,6 +491,8 @@ void OnlineService::retryResume()
 
 void OnlineService::signOut()
 {
+    // A request waiting for the bot check ends with it (as cancelled).
+    cancelHumanCheck();
     stopWaitingForLink();
     stopWaitingForFirstSync();
     m_resumeToken.clear();
@@ -462,8 +565,11 @@ void OnlineService::changePassword(const QString& current, const QString& next, 
         done(false, tr("Choose a password different from the one you have now."));
         return;
     }
-    m_client->signInAgain(current, [this, next, done](const SupabaseClient::Reply& r) {
+    withHumanCheck([this, current](const QString& token, SupabaseClient::Callback then) {
+        m_client->signInAgain(current, std::move(then), token);
+    }, [this, next, done](const SupabaseClient::Reply& r) {
         if (!r.ok()) {
+            if (const QString why = humanCheckProblem(r); !why.isEmpty()) { done(false, why); return; }
             done(false, r.status == 0 || r.status >= 500 || r.status == 429 ? friendlyAuthError(r.status, r.error)
                                                                               : tr("Your current password isn't right."));
             return;
@@ -492,8 +598,11 @@ void OnlineService::changeEmail(const QString& email, const QString& password, D
         done(false, tr("That's the email you have now."));
         return;
     }
-    m_client->signInAgain(password, [this, wanted, done](const SupabaseClient::Reply& r) {
+    withHumanCheck([this, password](const QString& token, SupabaseClient::Callback then) {
+        m_client->signInAgain(password, std::move(then), token);
+    }, [this, wanted, done](const SupabaseClient::Reply& r) {
         if (!r.ok()) {
+            if (const QString why = humanCheckProblem(r); !why.isEmpty()) { done(false, why); return; }
             done(false, r.status == 0 || r.status >= 500 || r.status == 429 ? friendlyAuthError(r.status, r.error)
                                                                               : tr("Your password isn't right."));
             return;
@@ -604,8 +713,14 @@ void OnlineService::sendPasswordReset(const QString& email, Done done)
                        "offline with a demo account”.").arg(address));
         return;
     }
-    m_client->recover(address, [this, address, done](const SupabaseClient::Reply& r) {
-        if (!r.ok()) { done(false, friendlyAuthError(r.status, r.error)); return; }
+    withHumanCheck([this, address](const QString& token, SupabaseClient::Callback then) {
+        m_client->recover(address, std::move(then), token);
+    }, [this, address, done](const SupabaseClient::Reply& r) {
+        if (!r.ok()) {
+            const QString why = humanCheckProblem(r);
+            done(false, why.isEmpty() ? friendlyAuthError(r.status, r.error) : why);
+            return;
+        }
         // The server answers the same whether or not there is such an account.
         done(true, tr("If %1 has a Gigvanta account, we've sent it an email with a code. It can take a "
                       "minute or two to arrive.").arg(address));

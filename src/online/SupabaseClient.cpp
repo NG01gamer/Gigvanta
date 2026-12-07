@@ -12,6 +12,14 @@ namespace mw {
 namespace {
 constexpr int kTimeoutMs = 20000;
 constexpr qint64 kRefreshMarginSecs = 60;
+
+// GoTrue reads the bot-check pass from gotrue_meta_security.captcha_token.
+QJsonObject withCaptcha(QJsonObject body, const QString& captchaToken)
+{
+    if (!captchaToken.isEmpty())
+        body.insert(QStringLiteral("gotrue_meta_security"), QJsonObject{ { "captcha_token", captchaToken } });
+    return body;
+}
 }
 
 SupabaseClient::SupabaseClient(QUrl baseUrl, QString anonKey, QObject* parent)
@@ -100,18 +108,19 @@ void SupabaseClient::authCall(const QString& path, const QJsonObject& body, Call
 }
 
 void SupabaseClient::signUp(const QString& email, const QString& password, const QVariantMap& metadata,
-                            Callback done)
+                            Callback done, const QString& captchaToken)
 {
     authCall(QStringLiteral("signup"),
-             { { "email", email.trimmed() }, { "password", password },
-               { "data", QJsonObject::fromVariantMap(metadata) } },
+             withCaptcha({ { "email", email.trimmed() }, { "password", password },
+                           { "data", QJsonObject::fromVariantMap(metadata) } }, captchaToken),
              std::move(done));
 }
 
-void SupabaseClient::signIn(const QString& email, const QString& password, Callback done)
+void SupabaseClient::signIn(const QString& email, const QString& password, Callback done,
+                            const QString& captchaToken)
 {
     authCall(QStringLiteral("token?grant_type=password"),
-             { { "email", email.trimmed() }, { "password", password } }, std::move(done));
+             withCaptcha({ { "email", email.trimmed() }, { "password", password } }, captchaToken), std::move(done));
 }
 
 void SupabaseClient::resume(const QString& refreshToken, Callback done)
@@ -141,7 +150,7 @@ void SupabaseClient::signOut()
     emit sessionChanged();
 }
 
-void SupabaseClient::signInAgain(const QString& password, Callback done)
+void SupabaseClient::signInAgain(const QString& password, Callback done, const QString& captchaToken)
 {
     // After any refresh still on its way, so that it can't bring back the
     // session this one replaces.
@@ -156,7 +165,8 @@ void SupabaseClient::signInAgain(const QString& password, Callback done)
         QUrl url = m_base;
         url.setPath(m_base.path() + QStringLiteral("/auth/v1/token"));
         url.setQuery(QStringLiteral("grant_type=password"));
-        send("POST", url, QJsonDocument(QJsonObject{ { "email", m_email }, { "password", password } }), {}, false,
+        send("POST", url, QJsonDocument(withCaptcha({ { "email", m_email }, { "password", password } }, captchaToken)),
+             {}, false,
              [this, done, gen](const Reply& r) {
                  if (gen != m_generation) return;
                  if (r.ok() && r.json.object().contains(QStringLiteral("access_token"))) {
@@ -209,9 +219,9 @@ void SupabaseClient::updateUser(const QJsonObject& changes, Callback done)
     });
 }
 
-void SupabaseClient::recover(const QString& email, Callback done)
+void SupabaseClient::recover(const QString& email, Callback done, const QString& captchaToken)
 {
-    authCall(QStringLiteral("recover"), { { "email", email.trimmed() } }, std::move(done));
+    authCall(QStringLiteral("recover"), withCaptcha({ { "email", email.trimmed() } }, captchaToken), std::move(done));
 }
 
 void SupabaseClient::verifyRecovery(const QString& email, const QString& code, Callback done)
@@ -238,6 +248,14 @@ void SupabaseClient::withFreshToken(std::function<void(bool)> then)
         const auto waiting = std::exchange(m_waitingForRefresh, {});
         for (const auto& cb : waiting) cb(r.ok());
     });
+}
+
+bool SupabaseClient::needsHumanCheck(const Reply& reply)
+{
+    if (reply.status != 400 && reply.status != 401 && reply.status != 403) return false;
+    const QJsonObject o = reply.json.object();
+    if (o.value(QStringLiteral("error_code")).toString() == QLatin1String("captcha_failed")) return true;
+    return reply.error.startsWith(QLatin1String("captcha protection"), Qt::CaseInsensitive);
 }
 
 QString SupabaseClient::enc(const QString& value)
