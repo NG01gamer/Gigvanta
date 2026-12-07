@@ -144,3 +144,18 @@ test('in czech, progress messages always speak as "we"', () => {
   assert.deepEqual(singular, []);
   assert.equal(cs['profile.toOwn'], 'Přejít na svůj profil');
 });
+
+test('in czech, a name never follows a preposition (it would have to be declined)', () => {
+  // "Nová zpráva od Pan Novák" reads wrong; names stay in the nominative, so no
+  // preposition right before {name}. "uživatele {name}" and "Nahlásit: {name}" are fine.
+  const prep = /(^|[\s„(])(od|pro|s|se|k|ke|u|o|na|za|po|před|nad|pod|bez|ode)\s+\{(name|employer|worker|author)\}/i;
+  for (const [k, v] of Object.entries(load('cs'))) {
+    for (const text of typeof v === 'string' ? [v] : Object.values(v)) assert.doesNotMatch(text, prep, k);
+  }
+});
+
+test('in czech, "nabídka" is a job offer, never the menu on a post', () => {
+  const s = load('cs');
+  assert.doesNotMatch(s['feed.rules.report'], /nabíd/i);
+  assert.match(s['feed.rules.report'], new RegExp(s['feed.moreActions']));
+});
