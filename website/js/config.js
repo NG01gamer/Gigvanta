@@ -5,6 +5,9 @@
  *  email sending works (see the plan's M1 gate); then one commit flips it. */
 export const SIGNUP_OPEN = false;
 
+/** Where the app's releases and issues live when the page can't tell. */
+export const DEFAULT_REPO = 'NG01gamer/Gigvanta';
+
 function meta(name) {
   const m = document.querySelector(`meta[name="${name}"]`);
   const v = m ? m.getAttribute('content').trim() : '';

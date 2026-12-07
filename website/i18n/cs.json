@@ -483,5 +483,87 @@
   "home.downloadLede": "Zdarma pro Windows a macOS. Aktualizuje se sama.",
   "home.downloadLink": "Stáhnout aplikaci",
   "home.closingTitle": "Až budete připraveni.",
-  "home.closingBody": "Najděte si svou první brigádu v Praze ještě dnes."
+  "home.closingBody": "Najděte si svou první brigádu v Praze ještě dnes.",
+  "guide.title": "Práce v 15–17 letech",
+  "guide.lede": "Krátké shrnutí českých pravidel pro mladé, kteří chtějí letní brigádu nebo práci při škole.",
+  "guide.check.title": "Než se na to spolehnete",
+  "guide.check.body": [
+    "Toto je shrnutí, ne právní rada. Než se na něj spolehnete, ověřte si to na Úřadu práce."
+  ],
+  "guide.who.title": "Kdo smí pracovat",
+  "guide.who.body": [
+    "Pracovat můžete od 15 let a až po skončení povinné školní docházky. Smlouvu můžete podepsat dřív, ale práce smí začít až po jejím skončení.",
+    "Od 1. června 2025 smí ten, kdo ještě plní povinnou školní docházku, pracovat jen o letních prázdninách. Musí jít o lehkou práci, která neohrožuje zdraví, vzdělávání ani vývoj, a je k ní potřeba písemný souhlas rodiče nebo jiného zákonného zástupce."
+  ],
+  "guide.hours.title": "Jak dlouho",
+  "guide.hours.body": [
+    "Do 18 let: nejvýš 8 h za směnu a 40 h týdně, za všechny práce dohromady.",
+    "Při povinné školní docházce: nejvýš 7 h denně a 35 h týdně.",
+    "Žádné přesčasy."
+  ],
+  "guide.when.title": "Kdy",
+  "guide.when.body": [
+    "Žádná noční práce: ne mezi 22:00 a 06:00.",
+    "Při povinné školní docházce také ne mezi 20:00 a 22:00."
+  ],
+  "guide.what.title": "Co nesmíte",
+  "guide.what.body": [
+    "Žádnou nebezpečnou práci, nic s vysokým rizikem úrazu, nic s alkoholem a nic fyzicky příliš náročného.",
+    "Před 18. rokem nemůžete převzít hmotnou odpovědnost (za peníze nebo zboží), takže práce u pokladny většinou nepřipadá v úvahu."
+  ],
+  "guide.pay.title": "Odměna",
+  "guide.pay.body": [
+    "Od 1. ledna 2026 je minimální mzda 134,40 Kč za hodinu. Platí i pro vás."
+  ],
+  "guide.contracts.title": "Smlouvy",
+  "guide.contracts.body": [
+    "Na brigády se obvykle uzavírá DPP (dohoda o provedení práce), nejvýš na 300 h ročně u jednoho zaměstnavatele, nebo DPČ (dohoda o pracovní činnosti), v průměru nejvýš na 20 h týdně.",
+    "Limity pro pojištění a daně se mění, proto si před podpisem ověřte ty aktuální."
+  ],
+  "guide.food.title": "Práce s jídlem",
+  "guide.food.body": [
+    "Na práci s potravinami potřebujete zdravotní průkaz od svého lékaře."
+  ],
+  "guide.sources.title": "Zdroje",
+  "guide.sources.eures": "EURES: Životní a pracovní podmínky v Česku (anglicky)",
+  "guide.sources.mesec": "Měšec.cz: Žáci a studenti – kdo si může vydělávat na letní brigádě a kdo i během školního roku",
+  "guide.sources.jobs": "Poradna Jobs.cz: První brigáda v životě",
+  "guide.sources.up": "Úřad práce ČR",
+  "guide.lastChecked": "Naposledy ověřeno: {date}",
+  "privacy.title": "Jak Gigvanta zachází s vašimi údaji",
+  "privacy.lede": "Co o vás Gigvanta uchovává, kdo to vidí a co se stane, když účet smažete. Platí to pro web i pro aplikaci Gigvanta.",
+  "privacy.keep.title": "Co uchováváme",
+  "privacy.keep.body": [
+    "Kvůli vašemu účtu uchovává server Gigvanty (provozovaný u Supabase) váš e-mail, jméno, zda hledáte práci, nebo pomoc, rok narození (u uchazečů; zaměstnavatelé ho uvádět nemusí), profil a to, co na Gigvantě děláte: nabídky, přihlášky, zprávy, hodnocení a příspěvky.",
+    "Veřejný profil ukazuje jméno, text profilu, dovednosti, místo, hodnocení, otevřené nabídky a příspěvky, i lidem, kteří nejsou přihlášení. Uchazeči si mohou zvolit soukromý profil: ostatní pak vidí jen křestní jméno a iniciálu (třeba „Eva K.“) a nepřihlášení profil vůbec neuvidí.",
+    "E-mail, rok narození a telefon nikdy nikomu dalšímu neukazujeme. Přihlášku vidíte jen vy a zaměstnavatel a zprávy jen lidé v konverzaci, kromě toho, co někdo nahlásí (viz níže)."
+  ],
+  "privacy.chats.title": "Konverzace dospělého s nezletilým",
+  "privacy.chats.body": [
+    "Dospělý může psát nezletilému jen tehdy, když se nezletilý přihlásil na některou jeho nabídku nebo mu napsal první. Věk se počítá jen podle roku narození.",
+    "Každou zprávu je možné nahlásit. Moderátoři Gigvanty si nahlášenou zprávu mohou přečíst, aby o nahlášení rozhodli.",
+    "Když dospělý smaže svůj účet, jeho konverzace s někým, kdo může být mladší 18 let, se i se všemi zprávami uchovají nejvýš na rok, protože s konverzací zmizí i kopie mladšího. Číst je mohou jen moderátoři Gigvanty."
+  ],
+  "privacy.reports.title": "Nahlášení",
+  "privacy.reports.body": [
+    "Když nahlásíte nabídku, člověka, zprávu, příspěvek nebo komentář, moderátoři Gigvanty uvidí nahlášení i to, co jste nahlásili.",
+    "Nahlášený obsah se kvůli moderování uchovává nejvýš rok po smazání nahlášeného účtu a čtou ho jen moderátoři Gigvanty. Déle se uchová jen tehdy, když o něm ještě nebylo rozhodnuto. Uchované kopie neobsahují jména, e-maily ani roky narození; texty zůstávají, jak byly napsány."
+  ],
+  "privacy.delete.title": "Smazání účtu",
+  "privacy.delete.body": [
+    "Smazání účtu okamžitě odstraní: přihlášení (e-mail a heslo), profil a soukromé údaje (celé jméno, rok narození, telefon), vaše nabídky i s přihláškami na ně, přihlášky, které jste poslali, konverzace se všemi zprávami, hodnocení napsaná i obdržená, uložené nabídky, blokování, příspěvky, komentáře, lajky a oznámení. V oznámeních ostatních se vaše jméno změní na „Bývalý člen“.",
+    "Nejvýš na rok se uchová: vše nahlášené, co s účtem souvisí, nahlášení, která jste podali (bez vašeho jména), a konverzace dospělého s někým, kdo může být mladší 18 let. Gigvanta také uchová jednosměrný otisk vašeho e-mailu, aby moderátoři viděli, že nový účet měl dřív smazaný účet s nahlášeními.",
+    "Před smazáním účtu si můžete stáhnout všechna svá data jako soubor. Na webu to bude v Nastavení; do té doby použijte Stáhnout moje data v aplikaci Gigvanta."
+  ],
+  "privacy.browser.title": "V tomto prohlížeči",
+  "privacy.browser.body": [
+    "Web si ukládá několik věcí jen v tomto prohlížeči: přihlášení (gv.session), jazyk (gv.lang), vzhled (gv.theme), věk zvolený v Najít práci (gv.ageFilter), krátkodobý kód pro potvrzení e-mailu (gv.pkce), seznam verzí aplikace (gv.releases) a neodeslané koncepty. Odhlášením se přihlášení smaže.",
+    "Nejsou tu žádné reklamy ani sledovací nástroje. Kontrolu, že nejste robot, při přihlášení a registraci zajišťuje Cloudflare Turnstile a sekce ke stažení se GitHubu ptá na nejnovější verzi aplikace."
+  ],
+  "privacy.contact.title": "Kontakt",
+  "privacy.contact.body": [
+    "Máte otázku k svým údajům? Založte issue na stránce Gigvanty na GitHubu. Osobní údaje tam prosím nepište."
+  ],
+  "privacy.contact.link": "Gigvanta na GitHubu: issues",
+  "privacy.lastUpdated": "Naposledy upraveno: {date}"
 }

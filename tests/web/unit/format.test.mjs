@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { useStrings } from '../../../website/js/core/i18n.js';
 import {
   payParts, payText, placeText, durationText, relativeTime, memberSince, pragueYear, ageFromBirthYear,
-  brandColor, categorySlug, categoryLabel, CATEGORIES, DISTRICTS,
+  brandColor, categorySlug, categoryLabel, CATEGORIES, DISTRICTS, longDate,
 } from '../../../website/js/core/format.js';
 import { loadStrings } from './helpers.mjs';
 
@@ -103,4 +103,10 @@ test('categories', () => {
   cs();
   assert.notEqual(categoryLabel('Pet sitting'), 'Pet sitting');
   for (const c of CATEGORIES) assert.notEqual(categoryLabel(c), `category.${categorySlug(c)}`);
+});
+
+test('long dates for "last checked" lines', () => {
+  assert.equal(longDate('2026-12-07', 'en'), '7 December 2026');
+  assert.equal(longDate('2026-12-07', 'cs'), '7. prosince 2026');
+  assert.equal(longDate('nope', 'en'), '');
 });

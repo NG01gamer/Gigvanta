@@ -84,6 +84,13 @@ export function dateTimeText(iso, lang = getLang()) {
   }).format(d);
 }
 
+/** A calendar date ("2026-12-07") written out: "7 December 2026", "7. prosince 2026". */
+export function longDate(isoDate, lang = getLang()) {
+  const d = new Date(`${String(isoDate).slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat(locale(lang), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(d);
+}
+
 const dayNumber = (d) => Math.round(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 864e5);
 
 /** "just now", "5 min ago", "3 h ago" (today), "yesterday", "3 d ago" (< 14 days), then the date. */

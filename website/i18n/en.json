@@ -467,5 +467,87 @@
   "home.downloadLede": "Free for Windows and macOS. It keeps itself up to date.",
   "home.downloadLink": "Download the app",
   "home.closingTitle": "Ready when you are.",
-  "home.closingBody": "Find your first job in Prague today."
+  "home.closingBody": "Find your first job in Prague today.",
+  "guide.title": "Working at 15–17",
+  "guide.lede": "A short summary of the Czech rules for young people who want a summer or part-time job.",
+  "guide.check.title": "Check before you rely on it",
+  "guide.check.body": [
+    "This is a summary, not legal advice. Check with the Labour Office (Úřad práce) before you rely on it."
+  ],
+  "guide.who.title": "Who can work",
+  "guide.who.body": [
+    "You can work from 15, and only once compulsory school is over. You can sign a contract earlier, but the work can only start after school ends.",
+    "Since 1 June 2025, someone who is still in compulsory school may work only during the summer holidays. The work must be light, must not harm their health, education or development, and needs written consent from a parent or guardian."
+  ],
+  "guide.hours.title": "How long",
+  "guide.hours.body": [
+    "Under 18: at most 8 h a shift and 40 h a week, across all your jobs together.",
+    "While still in compulsory school: at most 7 h a day and 35 h a week.",
+    "No overtime."
+  ],
+  "guide.when.title": "When",
+  "guide.when.body": [
+    "No night work: not between 22:00 and 06:00.",
+    "While still in compulsory school, also not between 20:00 and 22:00."
+  ],
+  "guide.what.title": "What you can't do",
+  "guide.what.body": [
+    "No dangerous work, nothing with a high risk of injury, nothing with alcohol and nothing physically too hard.",
+    "Before 18 you can't take on material liability (being responsible for money or goods), so jobs at a cash register usually aren't possible."
+  ],
+  "guide.pay.title": "Pay",
+  "guide.pay.body": [
+    "From 1 January 2026 the minimum wage is 134.40 Kč an hour. It applies to you too."
+  ],
+  "guide.contracts.title": "Contracts",
+  "guide.contracts.body": [
+    "Short jobs usually use a DPP (dohoda o provedení práce), for up to 300 h a year with one employer, or a DPČ (dohoda o pracovní činnosti), for up to 20 h a week on average.",
+    "Insurance and tax limits change, so check the current ones before you sign."
+  ],
+  "guide.food.title": "Jobs with food",
+  "guide.food.body": [
+    "Working with food needs a health card (zdravotní průkaz) from your doctor."
+  ],
+  "guide.sources.title": "Sources",
+  "guide.sources.eures": "EURES: Living and working conditions in Czechia",
+  "guide.sources.mesec": "Měšec.cz: Who can earn money on a summer job, and who during the school year (in Czech)",
+  "guide.sources.jobs": "Jobs.cz advice: Your first summer job (in Czech)",
+  "guide.sources.up": "Úřad práce ČR: the Labour Office (in Czech)",
+  "guide.lastChecked": "Last checked: {date}",
+  "privacy.title": "How Gigvanta handles your data",
+  "privacy.lede": "What Gigvanta keeps about you, who can see it, and what happens when you delete your account. This applies to the website and to the Gigvanta app.",
+  "privacy.keep.title": "What we keep",
+  "privacy.keep.body": [
+    "To run your account, Gigvanta's server (hosted by Supabase) keeps your email address, your name, whether you look for work or hire, your year of birth (people looking for work; employers may leave it out), your profile, and what you do on Gigvanta: jobs, applications, messages, reviews and posts.",
+    "Your public profile shows your name, profile text, skills, location, reviews, open jobs and posts, also to people who aren't signed in. People looking for work can choose a private profile: others then see only the first name and initial (for example “Eva K.”), and the profile isn't shown to people who aren't signed in.",
+    "Your email address, year of birth and phone number are never shown to anyone else. An application is seen only by you and the employer, and messages only by the people in the conversation, except for what is reported (below)."
+  ],
+  "privacy.chats.title": "Chats between an adult and someone under 18",
+  "privacy.chats.body": [
+    "An adult can only write to someone under 18 who applied to one of their jobs or wrote to them first. Ages count by the year of birth only.",
+    "Anyone can report a message. Gigvanta's moderators may read a reported message to decide on the report.",
+    "If an adult deletes their account, their conversations with someone who may be under 18 are kept with all their messages for up to a year, because the younger person's copy goes with the conversation. Only Gigvanta's moderators can read them."
+  ],
+  "privacy.reports.title": "Reports",
+  "privacy.reports.body": [
+    "When you report a job, a person, a message, a post or a comment, Gigvanta's moderators see the report and what was reported.",
+    "Reported content is kept for up to a year after the reported account is deleted, for moderation, and only Gigvanta's moderators read it. It is kept longer only while a report about it is still open. Kept copies hold no names, email addresses or years of birth; texts stay as they were written."
+  ],
+  "privacy.delete.title": "Deleting your account",
+  "privacy.delete.body": [
+    "Deleting your account removes at once: your sign-in (email and password), your profile and private details (full name, year of birth, phone), the jobs you posted with their applications, the applications you made, your conversations with all their messages, the reviews you wrote and received, saved jobs, blocks, posts, comments, likes and notifications. In other people's notifications, your name becomes “Former member”.",
+    "What is kept, for up to a year: anything reported that goes with the account, the reports you filed (without your name), and an adult's conversations with someone who may be under 18. Gigvanta also keeps a one-way fingerprint of your email address, so moderators can see that a new account had a deleted one with reports.",
+    "Before you delete your account you can download all your data as a file. On the website this comes in Settings; until then, use Download my data in the Gigvanta app."
+  ],
+  "privacy.browser.title": "In this browser",
+  "privacy.browser.body": [
+    "The website keeps a few things in this browser only: your sign-in (gv.session), your language (gv.lang), your theme (gv.theme), the age you chose on Find work (gv.ageFilter), a short-lived code for confirming your email (gv.pkce), the list of app versions (gv.releases) and unsent drafts. Signing out removes your sign-in.",
+    "There are no ads and no trackers. The check that you're not a bot on the sign-in and sign-up forms comes from Cloudflare Turnstile, and the download section asks GitHub which app version is the newest."
+  ],
+  "privacy.contact.title": "Contact",
+  "privacy.contact.body": [
+    "Questions about your data? Open an issue on Gigvanta's GitHub page. Please don't post personal details there."
+  ],
+  "privacy.contact.link": "Gigvanta on GitHub: issues",
+  "privacy.lastUpdated": "Last updated: {date}"
 }
