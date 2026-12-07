@@ -3,7 +3,7 @@
 // marks it read. Notifications from people I blocked are left out.
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
-import { hashAvailable, navigate } from '../core/router.js';
+import { hashAvailable, navigateFrom } from '../core/router.js';
 import { relativeTime, dateTimeText } from '../core/format.js';
 import { notificationText } from '../core/notifText.js';
 import { errorMessage } from '../core/refusals.js';
@@ -96,12 +96,14 @@ export async function render({ signal }) {
   }
 
   async function open(n, href) {
+    const from = location.hash;
     if (!n.read) {
       n.read = true;
       try { await markRead(n.id); } catch (err) { n.read = false; console.warn('could not mark read', err); }
       refreshCounts().catch(() => {});
     }
-    navigate(href);
+    // A tap elsewhere while it was being marked read wins.
+    navigateFrom(from, href, { signal });
   }
 
   markAll.addEventListener('click', async () => {

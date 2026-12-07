@@ -174,6 +174,18 @@ export function navigate(hash, { replace = false } = {}) {
 }
 
 /**
+ * Goes to `hash` after something slow the person started on the screen at
+ * `from` (marking a notification read, opening a chat), but only while they are
+ * still there: once the address has moved on or the screen's render signal is
+ * aborted, their newer choice stays.
+ */
+export function navigateFrom(from, hash, { signal } = {}) {
+  if (signal && signal.aborted) return;
+  if (location.hash !== from) return;
+  navigate(hash);
+}
+
+/**
  * Changes the current address without drawing the screen again (Find work's
  * filters as they change). Back still leaves the screen in one step.
  * Nothing happens once the address has moved on from the one the router drew

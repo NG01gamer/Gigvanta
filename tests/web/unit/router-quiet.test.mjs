@@ -2,7 +2,7 @@
 // loading late must never write its own address over the one the person chose.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { startRouter, replaceQuietly } from '../../../website/js/core/router.js';
+import { startRouter, replaceQuietly, navigateFrom } from '../../../website/js/core/router.js';
 
 function fakeBrowser(start) {
   const listeners = new Map();
@@ -93,5 +93,36 @@ test('replaceQuietly still updates the address of the screen on show', async () 
   assert.equal(location.hash, '#/jobs?q=a&sort=newest');
   replaceQuietly('#/jobs?q=b');
   assert.equal(location.hash, '#/jobs?q=b');
+  r.stop();
+});
+
+test('a follow-up navigation (after a slow request) only goes ahead while the person is still there', async () => {
+  const b = fakeBrowser('#/notifications');
+  const routes = {
+    notFound: { load: async () => ({ render: async () => null }), title: '' },
+    notifications: { load: async () => ({ render: async () => null }), title: '' },
+    jobs: { load: async () => ({ render: async () => null }), title: '' },
+    job: { load: async () => ({ render: async () => null }), title: '' },
+  };
+  const r = startRouter(routes, { mount: () => null });
+  await tick();
+  const target = '#/job/3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+
+  // The person tapped a notification, then Find work while the notification was being marked read.
+  const from = location.hash;
+  b.setHash('#/jobs');
+  navigateFrom(from, target);
+  assert.equal(location.hash, '#/jobs', 'the newer choice stays');
+
+  // An aborted screen never navigates either.
+  await b.hashchange();
+  const c = new AbortController();
+  c.abort();
+  navigateFrom('#/jobs', target, { signal: c.signal });
+  assert.equal(location.hash, '#/jobs');
+
+  // Still on the same screen: it goes ahead.
+  navigateFrom('#/jobs', target);
+  assert.equal(location.hash, target);
   r.stop();
 });

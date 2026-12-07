@@ -3,17 +3,19 @@
 // say why when a chat may not start.
 import { el } from '../core/dom.js';
 import { t } from '../core/i18n.js';
-import { href, navigate } from '../core/router.js';
+import { href, navigateFrom } from '../core/router.js';
 import { errorMessage } from '../core/refusals.js';
 import { toast } from './toast.js';
 
 /** Opens the chat with otherId (about jobId) or shows the refusal. Returns true when it opened. */
 export async function startChat(otherId, jobId = null) {
+  const from = location.hash;
   try {
     const m = await import('../api/messages.js');
     const r = await m.openConversation(otherId, jobId);
     if (r && r.conversationId) {
-      navigate(href('messages', { id: r.conversationId }));
+      // Opens the chat only while the person is still on the screen they tapped on.
+      navigateFrom(from, href('messages', { id: r.conversationId }));
       return true;
     }
     toast(t((r && r.refusalKey) || 'error.conversation'), 'danger');

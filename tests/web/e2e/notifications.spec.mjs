@@ -68,3 +68,30 @@ test.describe('counters poll', () => {
     await expect(bell).toHaveAccessibleName('Notifications, 1 unread');
   });
 });
+
+test('a tap elsewhere while a notification is being marked read wins', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 18, name: `Petr ${tag}` });
+  const job = await newJobApi(employer, { title: `Pomalé ${tag}` });
+  const app = await applyApi(worker, job);
+  await setStatusApi(employer, app.id, 'accepted');
+  await signInPage(page, worker);
+  let release;
+  const held = new Promise((r) => { release = r; });
+  let marked = false;
+  await page.route('**/rest/v1/notifications**', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    await held; // a slow network
+    marked = true;
+    return route.continue();
+  });
+  await page.goto('/#/notifications');
+  await page.locator('.notif-list > li a').first().click();
+  await page.goto('/#/jobs');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  release();
+  await expect.poll(() => marked).toBe(true);
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/#\/jobs$/);
+});
+

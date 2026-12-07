@@ -352,3 +352,26 @@ test('an accepted application has Message employer, which reopens the same chat'
   const [a, b] = [employer.id, worker.id].sort();
   expect(await serviceRest('GET', `conversations?select=job_id&user_a=eq.${a}&user_b=eq.${b}`)).toEqual([{ job_id: job.id }]);
 });
+
+test('a tap elsewhere while a chat is being opened wins', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 20, name: `Petr ${tag}` });
+  await signInPage(page, employer);
+  let release;
+  const held = new Promise((r) => { release = r; });
+  let checked = false;
+  await page.route('**/rest/v1/rpc/contact_check', async (route) => {
+    await held; // a slow network
+    checked = true;
+    return route.continue();
+  });
+  await page.goto(`/#/profile/${worker.id}`);
+  await page.getByRole('button', { name: 'Message', exact: true }).click();
+  await page.goto('/#/jobs');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  release();
+  await expect.poll(() => checked).toBe(true);
+  await page.waitForTimeout(800);
+  await expect(page).toHaveURL(/#\/jobs$/);
+});
+
