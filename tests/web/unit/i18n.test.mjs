@@ -1,0 +1,109 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { detectLang, useStrings, t, getLang } from '../../../website/js/core/i18n.js';
+
+const SITE = fileURLToPath(new URL('../../../website/', import.meta.url));
+const load = (lang) => JSON.parse(readFileSync(join(SITE, 'i18n', `${lang}.json`), 'utf8'));
+
+test('detect prefers stored then czech browsers', () => {
+  assert.equal(detectLang(null, ['cs-CZ', 'en']), 'cs');
+  assert.equal(detectLang(null, ['sk']), 'cs');
+  assert.equal(detectLang(null, ['de', 'en-GB']), 'en');
+  assert.equal(detectLang('en', ['cs']), 'en');
+  assert.equal(detectLang('cs', ['en-US']), 'cs');
+  assert.equal(detectLang('xx', ['SK-sk']), 'cs');
+  assert.equal(detectLang(null, []), 'en');
+  assert.equal(detectLang(null, undefined), 'en');
+});
+
+test('czech plurals', () => {
+  useStrings('cs', { x: { one: '{count} den', few: '{count} dny', many: '{count} dne', other: '{count} dní' } });
+  assert.equal(getLang(), 'cs');
+  assert.equal(t('x', { count: 1 }), '1 den');
+  assert.equal(t('x', { count: 3 }), '3 dny');
+  assert.ok(['1,5 dne', '1.5 dne'].includes(t('x', { count: 1.5 })), t('x', { count: 1.5 }));
+  assert.equal(t('x', { count: 5 }), '5 dní');
+});
+
+test('english plurals and placeholders', () => {
+  useStrings('en', { y: { one: '{count} job by {name}', other: '{count} jobs by {name}' }, z: 'Hi {name}, {name}!' });
+  assert.equal(t('y', { count: 1, name: 'Eva' }), '1 job by Eva');
+  assert.equal(t('y', { count: 1200, name: 'Eva' }), '1,200 jobs by Eva');
+  assert.equal(t('z', { name: '<b>' }), 'Hi <b>, <b>!');
+  assert.equal(t('z'), 'Hi {name}, {name}!');
+});
+
+test('a missing key gives the key and a warning', () => {
+  useStrings('en', {});
+  const warn = console.warn;
+  const seen = [];
+  console.warn = (...a) => seen.push(a.join(' '));
+  try {
+    assert.equal(t('nope.missing'), 'nope.missing');
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(seen.length, 1);
+});
+
+// Flat dotted keys; values are strings, plural objects or arrays of paragraphs.
+function flatten(obj, prefix = '', out = {}) {
+  for (const [k, v] of Object.entries(obj)) {
+    const key = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === 'object' && !Array.isArray(v) && !('other' in v)) flatten(v, key, out);
+    else out[key] = v;
+  }
+  return out;
+}
+const placeholders = (v) => {
+  const text = typeof v === 'string' ? v : Array.isArray(v) ? v.join('\n') : Object.values(v).join('\n');
+  return [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort();
+};
+
+test('both languages have the same keys and placeholders', () => {
+  const cs = flatten(load('cs'));
+  const en = flatten(load('en'));
+  assert.deepEqual(Object.keys(cs).sort(), Object.keys(en).sort());
+  for (const [key, v] of Object.entries(en)) {
+    for (const [lang, val] of [['en', v], ['cs', cs[key]]]) {
+      if (typeof val === 'string') assert.ok(val.trim() !== '', `${lang} ${key} is empty`);
+      else if (Array.isArray(val)) {
+        assert.ok(val.length > 0, `${lang} ${key} is an empty list`);
+        for (const p of val) assert.ok(typeof p === 'string' && p.trim() !== '', `${lang} ${key} has an empty paragraph`);
+      } else {
+        assert.ok(val && typeof val.other === 'string', `${lang} ${key} plural has no "other"`);
+        for (const [form, s] of Object.entries(val)) {
+          assert.ok(['zero', 'one', 'two', 'few', 'many', 'other'].includes(form), `${lang} ${key}.${form}`);
+          assert.ok(typeof s === 'string' && s.trim() !== '', `${lang} ${key}.${form} is empty`);
+        }
+      }
+    }
+    assert.equal(typeof cs[key] === 'string', typeof v === 'string', `${key}: same kind of value`);
+    assert.deepEqual(placeholders(cs[key]), placeholders(v), `${key}: same placeholders`);
+  }
+});
+
+function jsFiles(dir) {
+  return readdirSync(dir).flatMap((f) => {
+    const p = join(dir, f);
+    return statSync(p).isDirectory() ? jsFiles(p) : p.endsWith('.js') ? [p] : [];
+  });
+}
+
+test('every literal key used in js exists', () => {
+  const en = flatten(load('en'));
+  const missing = [];
+  let used = 0;
+  for (const file of jsFiles(join(SITE, 'js'))) {
+    const src = readFileSync(file, 'utf8');
+    for (const m of src.matchAll(/(?<![\w.$])t\(\s*'([^']+)'/g)) {
+      used += 1;
+      if (!(m[1] in en)) missing.push(`${file.slice(SITE.length)}: ${m[1]}`);
+    }
+  }
+  assert.ok(used > 0, 'no t() calls found');
+  assert.deepEqual(missing, []);
+});
