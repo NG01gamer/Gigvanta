@@ -3566,3 +3566,48 @@ def test_a_row_keeps_its_id_and_key():
         assert denied(patch("notifications", {"id": str(uuid.uuid4())}, e, params={"id": f"eq.{n['id']}"}))
     # Ordinary edits still work.
     assert ok(patch("posts", {"body": "Hledam brigadu v Praze"}, w, params={"id": f"eq.{p['id']}"}))[0]["id"] == p["id"]
+
+
+def _as_old_schema(sql):
+    """Write rows the way production held them before the safety rules
+    (20261211000000): with this session's triggers off."""
+    _db_scalar(f"set session_replication_role = replica; {sql}")
+
+
+def test_the_safety_rules_catch_up_on_what_was_there_before_them():
+    # An account three people reported before the rule existed.
+    rogue, kid = employer("Rogue Employer"), worker(15)
+    job = new_job(rogue)
+    ok(apply(kid, job), 201)
+    conv = ok(start_chat(rogue, kid, job), 201)[0]
+    reporters = [worker(16), worker(17), worker(30)]
+    for r in reporters:
+        _as_old_schema("insert into public.reports (reporter_id, target_kind, target_id, reason) "
+                       f"values ('{r.id}', 'user', '{rogue.id}', 'old report')")
+    # One whose limit a moderator already lifted keeps it lifted.
+    lifted = employer("Lifted Employer")
+    for r in reporters:
+        _as_old_schema("insert into public.reports (reporter_id, target_kind, target_id, reason) "
+                       f"values ('{r.id}', 'user', '{lifted.id}', 'old report')")
+    _db_scalar("insert into private.account_restrictions (user_id, reason, lifted_at, note) "
+               f"values ('{lifted.id}', 'moderator', now(), 'reviewed')")
+    # A block made before blocks closed applications.
+    boss, applicant = employer("Old Blocker"), worker(16)
+    old_job = new_job(boss)
+    app = ok(apply(applicant, old_job), 201)[0]
+    _as_old_schema(f"insert into public.blocked_users (blocker_id, blocked_id) values ('{boss.id}', '{applicant.id}')")
+    assert ok(say(rogue, conv), 201)       # nothing caught up yet
+
+    _db_scalar("select private.safety_rules_catch_up()")
+
+    r = say(rogue, conv)
+    assert r.status_code == 403 and hint(r) == "restricted", r.text
+    assert [n["title"] for n in notifications(rogue) if n["kind"] == "account_restricted"] == ["Messaging limited"]
+    assert _db_scalar(f"select private.is_restricted('{lifted.id}')") == "f"
+    got = _db_scalar(f"select status from public.applications where id = '{app['id']}'")
+    assert got == "rejected", got
+    # The applicant isn't told "Application rejected" for a block they didn't see.
+    assert [n for n in notifications(applicant) if n["kind"] == "application_status"] == []
+    # Running it again changes nothing.
+    _db_scalar("select private.safety_rules_catch_up()")
+    assert len([n for n in notifications(rogue) if n["kind"] == "account_restricted"]) == 1

@@ -173,6 +173,13 @@ stricter rules:
     (403, `hint: id_fixed`). Moving a reported post, comment or message to
     a fresh id took it out of moderation.
 
+25. **The safety rules catch up once** (`20261213000400_safety_rules_catch_up.sql`):
+    accounts that already had three reporters before the rules existed are
+    limited from messaging anyone under 18 (and told so), unless a
+    moderator already reviewed them; blocks made before then close the open
+    applications between the two people, without notifications.
+    `private.safety_rules_catch_up()` can be run again safely.
+
 ## Moderation
 
 Reports are reviewed by an operator with the **service key** (never shipped

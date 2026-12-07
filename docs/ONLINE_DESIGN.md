@@ -106,7 +106,9 @@ dated by the server, and once an id has been reported nobody but the
 person whose text the reports kept can make a new job, post or comment
 with it (`20261213000200_own_report_backfill_and_reused_ids.sql`). No
 row ever moves to another id or key, so what was reported stays where the
-reports point (`20261213000300_rows_keep_their_ids.sql`). Reports about a person (`user`) or a message
+reports point (`20261213000300_rows_keep_their_ids.sql`). When these rules
+were deployed they were also applied once to the reports and blocks already
+there (`20261213000400_safety_rules_catch_up.sql`). Reports about a person (`user`) or a message
 count together: 3 distinct reporters stop that account from messaging anyone
 under 18, in new or existing conversations, and the account is notified
 (`account_restricted`). A message is hidden from the person who reported it
