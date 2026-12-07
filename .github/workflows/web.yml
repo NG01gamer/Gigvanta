@@ -1,0 +1,57 @@
+name: Website tests
+
+# Unit and browser tests for website/ against the local Supabase stack.
+# The site is published (pages.yml) only after this passes for a push to main.
+
+on:
+  push:
+    branches: [main, master]
+    paths: ['website/**', 'tests/web/**', 'supabase/**', '.github/workflows/web.yml']
+  pull_request:
+    paths: ['website/**', 'tests/web/**', 'supabase/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the local Supabase stack
+        run: |
+          supabase/dev/stack.sh up
+          supabase/dev/stack.sh env >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/web/package-lock.json
+      - name: Install Playwright and Chromium
+        working-directory: tests/web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Unit tests
+        run: node --test 'tests/web/unit/*.test.mjs'
+      - name: Bot-check page tests
+        run: node --test tests/web/check.spec.js
+      - name: Browser tests
+        working-directory: tests/web
+        run: npx playwright test
+      - name: Keep the report of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: tests/web/playwright-report
+          retention-days: 7
+      - name: Stop the local stack
+        if: always()
+        run: supabase/dev/stack.sh down

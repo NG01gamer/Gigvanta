@@ -3,17 +3,20 @@ name: Website
 # Publishes website/ to GitHub Pages.
 # One-time setup: repository Settings -> Pages -> Build and deployment -> Source: "GitHub Actions",
 # then Actions -> Website -> Run workflow. Run it again after changing SUPABASE_URL /
-# SUPABASE_ANON_KEY. A release republishes the site once "Build & release" has finished
-# for its tag, so the download buttons never point at files that aren't published yet
-# (between a website change on main and its release, the page itself falls back to the
-# files the latest release has).
+# SUPABASE_ANON_KEY.
+#
+# The site is published only after its tests passed: when "Website tests" (web.yml)
+# succeeded for a push to main, or when "Build & release" succeeded for a release tag,
+# so the download buttons never point at files that aren't published yet (between a
+# website change on main and its release, the page itself falls back to the files the
+# latest release has). Both of those workflows also run for pull requests, and a
+# workflow_run job runs in this repository with Pages rights, so the deploy job checks
+# that the run was a push from this repository: a fork's branch named main (or v1)
+# must never publish the fork's website/.
 
 on:
-  push:
-    branches: [main, master]
-    paths: ['website/**', 'tests/web/**', '.github/workflows/pages.yml']
   workflow_run:
-    workflows: ['Build & release']
+    workflows: ['Website tests', 'Build & release']
     types: [completed]
   workflow_dispatch:
 
@@ -31,12 +34,19 @@ jobs:
   # Cloudflare's script stubbed out. A broken page is never published.
   check-page:
     if: >-
-      github.event_name != 'workflow_run' ||
+      github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
-       startsWith(github.event.workflow_run.head_branch, 'v'))
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       ((github.event.workflow_run.name == 'Website tests' &&
+         (github.event.workflow_run.head_branch == 'main' || github.event.workflow_run.head_branch == 'master')) ||
+        (github.event.workflow_run.name == 'Build & release' &&
+         startsWith(github.event.workflow_run.head_branch, 'v'))))
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.name == 'Website tests' && github.event.workflow_run.head_sha || '' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -49,17 +59,26 @@ jobs:
 
   deploy:
     needs: check-page
-    # After "Build & release": only when it succeeded for a release tag.
+    # Only after a successful run of the tests for a push from this repository
+  # (see the comment at the top), or when started by hand.
     if: >-
-      github.event_name != 'workflow_run' ||
+      github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
-       startsWith(github.event.workflow_run.head_branch, 'v'))
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       ((github.event.workflow_run.name == 'Website tests' &&
+         (github.event.workflow_run.head_branch == 'main' || github.event.workflow_run.head_branch == 'master')) ||
+        (github.event.workflow_run.name == 'Build & release' &&
+         startsWith(github.event.workflow_run.head_branch, 'v'))))
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
+      # The tested commit after "Website tests"; the default branch otherwise.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.name == 'Website tests' && github.event.workflow_run.head_sha || '' }}
       - uses: actions/configure-pages@v5
         id: pages
       # Live jobs, posts and shared links: the same repository variables the app

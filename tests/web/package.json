@@ -1,0 +1,13 @@
+{
+  "name": "gigvanta-web-tests",
+  "private": true,
+  "description": "Browser and unit tests for website/ (test-only; nothing here is published).",
+  "scripts": {
+    "test": "playwright test",
+    "unit": "node --test 'unit/*.test.mjs'"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.63.0"
+  }
+}

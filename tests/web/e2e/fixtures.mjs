@@ -1,0 +1,185 @@
+// Shared Playwright fixtures and local-stack helpers for the website tests.
+//
+// `test` fails a test on any page error, any CSP violation and any app
+// console.error. Chromium's own "Failed to load resource:" lines are ignored,
+// because many tests trigger refused requests on purpose.
+//
+// Test data never collides: the stack is shared and never reset between runs,
+// so every row a test seeds carries its unique `tag`.
+import { test as base, expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const STACK = fileURLToPath(new URL('../../../supabase/dev/stack.sh', import.meta.url));
+export const PASSWORD = 'Test-password-123';
+
+// ---------------------------------------------------------------------------
+// The local stack
+// ---------------------------------------------------------------------------
+
+let envCache;
+export function stackEnv() {
+  if (envCache) return envCache;
+  const env = {
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+    SUPABASE_SERVICE_KEY: process.env.SUPABASE_SERVICE_KEY,
+  };
+  if (!Object.values(env).every(Boolean)) {
+    const out = execFileSync(STACK, ['env'], { encoding: 'utf8' });
+    for (const line of out.split('\n')) {
+      const i = line.indexOf('=');
+      const k = line.slice(0, i);
+      if (k in env && !env[k]) env[k] = line.slice(i + 1).trim();
+    }
+  }
+  env.SUPABASE_URL = (env.SUPABASE_URL || '').replace(/\/+$/, '');
+  envCache = env;
+  return env;
+}
+
+/** The current year in Prague; ages count the year only (age = year - birthYear - 1). */
+export function pragueYear() {
+  return Number(new Intl.DateTimeFormat('en', { timeZone: 'Europe/Prague', year: 'numeric' }).format(new Date()));
+}
+
+const rand6 = () => {
+  let s = '';
+  for (const b of randomBytes(6)) s += (b % 36).toString(36);
+  return s;
+};
+
+export const uniqueEmail = () => `t-${Date.now().toString(36)}-${rand6()}@example.com`;
+
+async function call(method, url, { token, key, body, prefer } = {}) {
+  const { SUPABASE_ANON_KEY } = stackEnv();
+  const headers = { apikey: key || SUPABASE_ANON_KEY, 'Content-Type': 'application/json' };
+  if (token || key) headers.Authorization = `Bearer ${token || key}`;
+  if (prefer) headers.Prefer = prefer;
+  const r = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (!r.ok) {
+    const err = new Error(`${method} ${url} -> ${r.status} ${text}`);
+    err.status = r.status;
+    err.body = data;
+    throw err;
+  }
+  return data;
+}
+
+const restUrl = (path) => `${stackEnv().SUPABASE_URL}/rest/v1/${path.replace(/^\/+/, '')}`;
+
+/** The session as the website stores it in localStorage['gv.session'] (js/api/auth.js, Task 6).
+ *  expiresAt is in seconds since the epoch, like GoTrue's expires_at. */
+export function toStoredSession(s) {
+  return {
+    accessToken: s.access_token,
+    refreshToken: s.refresh_token,
+    expiresAt: s.expires_at || Math.floor(Date.now() / 1000) + (s.expires_in || 3600),
+    user: { id: s.user.id, email: s.user.email },
+  };
+}
+
+/** A new account through GoTrue (the local stack confirms at once).
+ *  age: null gives no birth year (employers). */
+export async function signUpApi({ role = 'worker', age = 20, name } = {}) {
+  const email = uniqueEmail();
+  const data = { full_name: name || (role === 'employer' ? 'Test Employer' : 'Test Worker'), role };
+  if (age !== null && age !== undefined) data.birth_year = pragueYear() - age - 1;
+  const s = await call('POST', `${stackEnv().SUPABASE_URL}/auth/v1/signup`, {
+    body: { email, password: PASSWORD, data },
+  });
+  if (!s || !s.access_token) throw new Error('sign-up gave no session (is Confirm email off on the local stack?)');
+  return { id: s.user.id, email, password: PASSWORD, token: s.access_token, role, name: data.full_name,
+           session: s };
+}
+
+/** Puts the user's session where the website keeps it and reloads. */
+export async function signInPage(page, user) {
+  if (!/^https?:/.test(page.url())) await page.goto('/');
+  await page.evaluate((v) => localStorage.setItem('gv.session', v), JSON.stringify(toStoredSession(user.session)));
+  await page.reload();
+}
+
+/** The defaults are new_job_body() in supabase/tests/test_backend.py. */
+export function newJobBody(fields = {}) {
+  return { title: 'Venceni psa', description: 'Prochazka se psem ve Strasnicich', category: 'Pet sitting',
+           location: 'Praha 10', payment_type: 'hourly', payment: 150, duration: '2 h', remote: false,
+           skills: 'dogs', min_age: 15, ...fields };
+}
+
+export async function newJobApi(employer, fields = {}) {
+  const rows = await call('POST', restUrl('jobs'), { token: employer.token, body: newJobBody(fields),
+                                                     prefer: 'return=representation' });
+  return rows[0];
+}
+
+export async function applyApi(worker, job, msg = 'Rad pomuzu') {
+  const rows = await call('POST', restUrl('applications'), {
+    token: worker.token, body: { job_id: job.id, cover_message: msg }, prefer: 'return=representation' });
+  return rows[0];
+}
+
+export async function setStatusApi(user, appId, status, hours) {
+  const body = { status };
+  if (hours !== undefined) body.hours = hours;
+  const rows = await call('PATCH', restUrl(`applications?id=eq.${appId}`), {
+    token: user.token, body, prefer: 'return=representation' });
+  return rows[0];
+}
+
+/** REST with the service key. Tests only: the website never holds it. */
+export async function serviceRest(method, path, body) {
+  return call(method, restUrl(path), { key: stackEnv().SUPABASE_SERVICE_KEY, body,
+                                       prefer: method === 'GET' ? undefined : 'return=representation' });
+}
+
+/** Runs axe on the page. Use it in a context made with bypassCSP: true, because
+ *  axe's own DOM writes can trip require-trusted-types-for 'script'. */
+export async function axeCheck(page, { exclude = [] } = {}) {
+  const { default: AxeBuilder } = await import('@axe-core/playwright');
+  let b = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']);
+  for (const sel of exclude) b = b.exclude(sel);
+  const res = await b.analyze();
+  return res.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+}
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+
+const IGNORED_CONSOLE = /^Failed to load resource:/;
+
+export const test = base.extend({
+  // test.use({ clock: true }) installs the fake clock before the first page.goto.
+  clock: [false, { option: true }],
+
+  tag: async ({}, use) => { await use('t' + rand6()); },
+
+  page: async ({ page, clock }, use) => {
+    if (clock) await page.clock.install();
+    await use(page);
+  },
+
+  failOnPageProblems: [async ({ page }, use) => {
+    const problems = [];
+    page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+    page.on('console', (m) => {
+      if (m.type() === 'error' && !IGNORED_CONSOLE.test(m.text())) problems.push(`console.error: ${m.text()}`);
+      if (m.type() === 'warning' && m.text().startsWith('[gv-csp] ')) problems.push(`CSP violation: ${m.text().slice(8)}`);
+    });
+    await page.addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', (e) => {
+        console.warn('[gv-csp] ' + e.violatedDirective + ' blocked ' + (e.blockedURI || 'inline') +
+                     (e.sourceFile ? ' at ' + e.sourceFile + ':' + e.lineNumber : ''));
+      });
+    });
+    await use();
+    expect(problems, 'the page logged errors').toEqual([]);
+  }, { auto: true }],
+});
+
+export { expect };
