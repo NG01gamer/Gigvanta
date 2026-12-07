@@ -175,9 +175,9 @@ export function navigate(hash, { replace = false } = {}) {
 
 /**
  * Goes to `hash` after something slow the person started on the screen at
- * `from` (marking a notification read, opening a chat), but only while they are
- * still there: once the address has moved on or the screen's render signal is
- * aborted, their newer choice stays.
+ * `from` (opening a chat), but only while they are still there: once the
+ * address has moved on or the screen's render signal is aborted, their newer
+ * choice stays.
  */
 export function navigateFrom(from, hash, { signal } = {}) {
   if (signal && signal.aborted) return;
@@ -240,7 +240,9 @@ export function startRouter(routes, ctx) {
   };
   let currentKey = null;
 
-  async function render(route, { keepScroll = false, scrollTo = null, restore = null } = {}) {
+  // focus: put focus on the new screen's heading even when keeping the scroll
+  // position (Try again, which replaces the button that had focus).
+  async function render(route, { keepScroll = false, scrollTo = null, restore = null, focus = false } = {}) {
     const my = ++gen;
     // Only the page's very first screen keeps focus where the browser put it, even
     // when the visitor leaves it before it finished loading.
@@ -294,7 +296,7 @@ export function startRouter(routes, ctx) {
     // Focus the new screen's heading unless the user moved focus while it loaded.
     const active = document.activeElement;
     const userMoved = active && active !== focusBefore && active !== document.body && main && !main.contains(active);
-    if (!isFirst && !keepScroll && !userMoved) {
+    if (!isFirst && (!keepScroll || focus) && !userMoved) {
       const h1 = main && main.querySelector('h1');
       if (h1) {
         if (!h1.hasAttribute('tabindex')) h1.setAttribute('tabindex', '-1');
@@ -347,15 +349,33 @@ export function startRouter(routes, ctx) {
   }
 
   const onHash = () => { go(); };
+  // A link to the address the page is already on (Try again on a screen that
+  // couldn't load) fires no hashchange: draw the screen again, from the top, with
+  // focus on its heading. Clicks that open a new tab or window are the browser's,
+  // and a link marked as the current page (the nav's "you are here") does nothing.
+  const onClick = (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target && typeof e.target.closest === 'function' ? e.target.closest('a[href]') : null;
+    if (!a || a.hasAttribute('download') || a.hasAttribute('aria-current')) return;
+    if (a.target && a.target !== '_self') return;
+    if (a.getAttribute('href') !== location.hash || !state || !state.route) return;
+    e.preventDefault();
+    render(state.route);
+  };
   state = { route: null, hash: null, go };
   window.addEventListener('hashchange', onHash);
+  document.addEventListener('click', onClick);
   go();
 
   return {
-    /** Draws the current screen again (language change, sign-in), keeping the scroll position. */
-    refresh() { if (state && state.route) render(state.route, { keepScroll: true }); },
+    /**
+     * Draws the current screen again (language change, sign-in), keeping the scroll
+     * position. focus: true also puts focus on its heading (Try again).
+     */
+    refresh({ focus = false } = {}) { if (state && state.route) render(state.route, { keepScroll: true, focus }); },
     stop() {
       window.removeEventListener('hashchange', onHash);
+      document.removeEventListener('click', onClick);
       if (controller) controller.abort();
       state = null;
     },

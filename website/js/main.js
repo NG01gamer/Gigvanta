@@ -80,7 +80,9 @@ function retryNode() {
     retry.disabled = true;
     try { await loadMe(); } catch (err) { console.warn('could not load the signed-in profile', err); }
     setAccount(accountOf());
-    if (router) router.refresh();
+    // The button is gone once the screen is drawn again: focus goes to its heading,
+    // so the outcome (the screen, or this message again) is announced.
+    if (router) router.refresh({ focus: true });
   });
   return el('section', { class: 'wrap screen' }, empty({ title: t('error.screen'), action: retry, level: 1 }));
 }

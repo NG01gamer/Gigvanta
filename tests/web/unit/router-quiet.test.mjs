@@ -22,8 +22,21 @@ function fakeBrowser(start) {
     removeEventListener: (type) => listeners.delete(type),
     scrollTo() {}, scrollY: 0,
   };
-  globalThis.document = { activeElement: null, body: {}, title: '', getElementById: () => null };
+  const docListeners = new Map();
+  globalThis.document = { activeElement: null, body: {}, title: '', getElementById: () => null,
+    addEventListener: (type, fn) => docListeners.set(type, fn),
+    removeEventListener: (type) => docListeners.delete(type) };
   return {
+    /** A click on a link with this href (and attributes); returns true when the router took it. */
+    click(href, { attrs = {}, ...event } = {}) {
+      const a = { target: attrs.target || '', getAttribute: (k) => (k === 'href' ? href : attrs[k] ?? null),
+                  hasAttribute: (k) => k in attrs };
+      const e = { button: 0, defaultPrevented: false, ...event,
+                  target: { closest: () => a }, preventDefault() { this.defaultPrevented = true; } };
+      const fn = docListeners.get('click');
+      if (fn) fn(e);
+      return e.defaultPrevented;
+    },
     // The person (or a link) changes the address; the browser queues hashchange.
     setHash(h) { loc.hash = h; },
     hashchange() { return listeners.get('hashchange')(); },
@@ -108,7 +121,7 @@ test('a follow-up navigation (after a slow request) only goes ahead while the pe
   await tick();
   const target = '#/job/3f2504e0-4f89-11d3-9a0c-0305e82c3301';
 
-  // The person tapped a notification, then Find work while the notification was being marked read.
+  // The person tapped Message, then Find work while the chat was being opened.
   const from = location.hash;
   b.setHash('#/jobs');
   navigateFrom(from, target);
@@ -125,4 +138,29 @@ test('a follow-up navigation (after a slow request) only goes ahead while the pe
   navigateFrom('#/jobs', target);
   assert.equal(location.hash, target);
   r.stop();
+});
+
+test('a link to the address the page is on draws the screen again', async () => {
+  const b = fakeBrowser('#/messages');
+  const log = [];
+  const { routes } = screens(log);
+  const r = startRouter(routes, { mount: () => null });
+  await tick();
+  assert.deepEqual(log, ['messages']);
+  // Try again on a screen that couldn't load: no hashchange comes, the router draws it.
+  assert.equal(b.click('#/messages'), true);
+  await tick();
+  assert.deepEqual(log, ['messages', 'messages']);
+  // Left to the browser: new tab or window, another address, a "you are here" link.
+  assert.equal(b.click('#/messages', { ctrlKey: true }), false);
+  assert.equal(b.click('#/messages', { metaKey: true }), false);
+  assert.equal(b.click('#/messages', { shiftKey: true }), false);
+  assert.equal(b.click('#/messages', { button: 1 }), false);
+  assert.equal(b.click('#/messages', { attrs: { target: '_blank' } }), false);
+  assert.equal(b.click('#/messages', { attrs: { 'aria-current': 'page' } }), false);
+  assert.equal(b.click('#/jobs'), false);
+  await tick();
+  assert.deepEqual(log, ['messages', 'messages']);
+  r.stop();
+  assert.equal(b.click('#/messages'), false, 'stopped: no listener');
 });
