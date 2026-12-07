@@ -1,13 +1,22 @@
 // M1 hardening: user text stays text, nothing scrolls sideways at 360 px, no
 // serious accessibility problems, and the CSP really is enforced.
-import { test, expect, signUpApi, signInPage, newJobApi, axeCheck, stubThirdParties } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, axeCheck, stubThirdParties } from './fixtures.mjs';
 
 /** Every screen the checks below visit. `:job` and `:employer` are filled in with
  *  seeded ids. M2–M4 append their screens. */
 export const SCREENS_TO_CHECK = [
   '#/', '#/jobs', '#/job/:job', '#/profile/:employer', '#/guide', '#/privacy', '#/download',
   '#/sign-in', '#/sign-up', '#/forgot',
+  // M2: signed out these lead to sign-in; signed in the worker has an accepted
+  // application (a timeline) and its notification.
+  '#/applications', '#/notifications',
 ];
+
+/** The worker's accepted application, so My applications and the notifications have rows. */
+async function acceptedApplication(employer, worker, job) {
+  const app = await applyApi(worker, job);
+  await setStatusApi(employer, app.id, 'accepted');
+}
 
 const fill = (hash, ids) => hash.replace(':job', ids.job).replace(':employer', ids.employer);
 
@@ -36,6 +45,16 @@ test('user text is never markup', async ({ page, tag }) => {
 
   await page.goto(`/#/profile/${employer.id}`);
   await expect(page.getByRole('heading', { level: 1, name: `<b>Boss</b> ${tag}` })).toBeVisible();
+  expect(await page.evaluate(() => document.querySelectorAll('img[src="x"], main b, main script').length)).toBe(0);
+
+  // M2: the worker's applications and notifications carry the same text.
+  const worker = await signUpApi({ role: 'worker', age: 17, name: `<i>Eva</i> ${tag}` });
+  await acceptedApplication(employer, worker, job);
+  await signInPage(page, worker);
+  await page.goto('/#/applications');
+  await expect(page.getByRole('article', { name: title })).toContainText(`<b>Boss</b> ${tag}`);
+  await page.goto('/#/notifications');
+  await expect(page.locator('.notif-list')).toContainText(title);
 
   expect(await page.evaluate(() => document.querySelectorAll('img[src="x"], main b, main script').length)).toBe(0);
   expect(dialogs).toEqual([]);
@@ -75,6 +94,7 @@ test.describe('long Czech text on a phone', () => {
     const job = await newJobApi(employer, { title, skills: long(80, 'dovednost'), description: long(400, 'Popisbezmezer') });
     const ids = { job: job.id, employer: employer.id };
     const worker = await signUpApi({ role: 'worker', age: 16, name: long(100, 'Přemysloslav') });
+    await acceptedApplication(employer, worker, job);
     const problems = [];
     for (const who of ['signed out', 'signed in']) {
       if (who === 'signed in') await signInPage(page, worker);
@@ -93,6 +113,7 @@ test('no serious accessibility problems', async ({ browser, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null, name: `Rodina ${tag}` });
   const job = await newJobApi(employer, { title: `Hlídání psa ${tag}` });
   const worker = await signUpApi({ role: 'worker', age: 16, name: `Eliška ${tag}` });
+  await acceptedApplication(employer, worker, job);
   const ids = { job: job.id, employer: employer.id };
   const problems = [];
   for (const theme of ['light', 'dark']) {

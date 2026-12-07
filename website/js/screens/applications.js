@@ -1,0 +1,197 @@
+// My applications (#/applications?status=, workers, UI §5.10): filter tabs with
+// counts, "Active" and "Finished" groups, each row with its progress timeline,
+// and the row's actions: Withdraw (pending), Message employer (accepted or in
+// progress, once Messages is built), Leave review / Reviewed (completed).
+import { el, mount } from '../core/dom.js';
+import { t } from '../core/i18n.js';
+import { href, replaceQuietly, routeAvailable, navigate } from '../core/router.js';
+import { relativeTime, dateTimeText } from '../core/format.js';
+import { errorMessage } from '../core/refusals.js';
+import { myApplications, withdraw } from '../api/applications.js';
+import { myReviewKeys } from '../api/reviews.js';
+import { statusBadge } from '../ui/badges.js';
+import { applicationTimeline } from '../ui/timeline.js';
+import { openReviewDialog } from '../ui/reviewDialog.js';
+import { openDialog } from '../ui/dialog.js';
+import { empty } from '../ui/empty.js';
+import { toast } from '../ui/toast.js';
+
+const STATUSES = ['pending', 'accepted', 'in_progress', 'completed', 'rejected', 'withdrawn'];
+const ACTIVE = new Set(['pending', 'accepted', 'in_progress']);
+
+let seq = 0;
+
+export async function render({ query, signal }) {
+  let apps;
+  let reviewed = new Set();
+  try {
+    [apps, reviewed] = await Promise.all([
+      myApplications({ signal }),
+      myReviewKeys({ signal }).catch((err) => { if (err && err.name === 'AbortError') throw err; return new Set(); }),
+    ]);
+  } catch (err) {
+    if (signal && signal.aborted) throw err;
+    const m = errorMessage(err, 'generic');
+    return el('section', { class: 'wrap screen' },
+      empty({ title: t(err.status === 0 || err.status === 401 ? m.key : 'error.screen'), level: 1,
+              action: { label: t('form.retry'), href: '#/applications' } }));
+  }
+
+  const asked = query && query.get('status');
+  let filter = STATUSES.includes(asked) ? asked : 'all';
+  const n = ++seq;
+
+  const tabs = el('div', { class: 'pills app-tabs', attrs: { role: 'group', 'aria-label': t('applications.filterLabel') } });
+  const content = el('div', { class: 'app-content' });
+
+  function setFilter(next, { focusTab = false } = {}) {
+    filter = next;
+    replaceQuietly(href('applications', {}, next === 'all' ? null : { status: next }));
+    draw();
+    if (focusTab) {
+      const b = tabs.querySelector(`[data-status="${next}"]`);
+      if (b) b.focus();
+    }
+  }
+
+  function drawTabs() {
+    const count = (s) => (s === 'all' ? apps.length : apps.filter((a) => a.status === s).length);
+    mount(tabs, ['all', ...STATUSES].map((s) => el('button', {
+      class: 'pill', attrs: { type: 'button', 'data-status': s, 'aria-pressed': String(filter === s) },
+      on: { click: () => setFilter(s) },
+    }, t('applications.tab', { label: s === 'all' ? t('applications.all') : t(`app_status.${s}`), count: count(s) }))));
+  }
+
+  function actions(a) {
+    const job = a.job;
+    const out = [];
+    if (a.status === 'pending') {
+      out.push(el('button', { class: 'btn btn-sm', attrs: { type: 'button' }, on: { click: () => askWithdraw(a) } },
+        t('applications.withdraw')));
+    }
+    if ((a.status === 'accepted' || a.status === 'in_progress') && job && routeAvailable('messages')) {
+      out.push(el('button', { class: 'btn btn-sm', attrs: { type: 'button' }, on: { click: () => messageEmployer(a) } },
+        t('applications.message')));
+    }
+    if (a.status === 'completed' && job && job.employer_id) {
+      if (reviewed.has(`${job.id}:${job.employer_id}`)) {
+        out.push(el('span', { class: 'reviewed success' }, '✓ ', t('applications.reviewed')));
+      } else {
+        out.push(el('button', { class: 'btn btn-sm btn-primary', attrs: { type: 'button' }, on: { click: () => review(a) } },
+          t('applications.leaveReview')));
+      }
+    }
+    return out.length ? el('div', { class: 'app-actions' }, ...out) : null;
+  }
+
+  function row(a) {
+    const job = a.job;
+    const titleId = `app-${n}-${a.id}`;
+    const ago = relativeTime(a.created_at);
+    const title = job
+      ? el('a', { class: 'app-job-link', attrs: { href: href('job', { id: job.id }) } }, job.title)
+      : el('span', { class: 'muted' }, t('applications.jobGone'));
+    return el('li', {},
+      el('article', { class: 'app-row card', attrs: { 'aria-labelledby': titleId, 'data-app': a.id } },
+        el('div', { class: 'app-row-head' },
+          el('h3', { attrs: { id: titleId } }, title),
+          statusBadge(a.status)),
+        el('p', { class: 'muted small app-meta' },
+          job && job.employer_name
+            ? t('applications.meta', { employer: job.employer_name, ago })
+            : t('applications.metaNoEmployer', { ago }),
+          ' ', el('time', { class: 'visually-hidden', attrs: { datetime: a.created_at } }, `(${dateTimeText(a.created_at)})`)),
+        a.status === 'pending' && job && job.status === 'closed'
+          ? el('span', { class: 'badge badge-closed' }, t('applications.jobClosed')) : null,
+        applicationTimeline(a.status),
+        actions(a)));
+  }
+
+  function group(key, rows) {
+    if (!rows.length) return null;
+    const id = `app-${n}-${key}`;
+    return el('section', { class: 'app-group', attrs: { 'aria-labelledby': id } },
+      el('h2', { attrs: { id } }, t(`applications.${key}`)),
+      el('p', { class: 'muted' }, t(`applications.${key}Body`)),
+      el('ul', { class: 'app-list' }, ...rows.map(row)));
+  }
+
+  function draw() {
+    drawTabs();
+    if (!apps.length) {
+      mount(content, empty({ title: t('applications.empty'), body: t('applications.emptyBody'),
+                             action: { label: t('nav.findWork'), href: '#/jobs' } }));
+      return;
+    }
+    const shown = filter === 'all' ? apps : apps.filter((a) => a.status === filter);
+    if (!shown.length) {
+      const all = el('button', { class: 'btn', attrs: { type: 'button' },
+                                 on: { click: () => setFilter('all', { focusTab: true }) } }, t('applications.showAll'));
+      mount(content, empty({ title: t('applications.emptyStatus'), body: t('applications.emptyStatusBody'), action: all }));
+      return;
+    }
+    mount(content, [group('active', shown.filter((a) => ACTIVE.has(a.status))),
+                    group('finished', shown.filter((a) => !ACTIVE.has(a.status)))]);
+  }
+
+  /** After a change: draw again and put focus on that row's title. */
+  function redrawAt(a) {
+    draw();
+    const node = content.querySelector(`[data-app="${a.id}"] h3 a, [data-app="${a.id}"] h3`);
+    if (node) {
+      if (node.tagName === 'H3') node.setAttribute('tabindex', '-1');
+      node.focus();
+    }
+  }
+
+  async function askWithdraw(a) {
+    const ok = await openDialog({
+      title: t('applications.withdrawTitle'),
+      body: t('applications.withdrawBody', { job: a.job ? a.job.title : t('applications.jobGone') }),
+      confirmLabel: t('applications.withdraw'),
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const updated = await withdraw(a.id);
+          Object.assign(a, { status: updated.status || 'withdrawn', updated_at: updated.updated_at || a.updated_at });
+          return null;
+        } catch (err) {
+          const m = errorMessage(err, 'generic');
+          return t(m.key === 'error.generic' ? 'applications.err.withdraw' : m.key, m.params);
+        }
+      },
+    });
+    if (!ok) return;
+    // Newest change first, as the server orders them.
+    apps = [a, ...apps.filter((x) => x !== a)];
+    toast(t('applications.withdrawn'), 'success');
+    redrawAt(a);
+  }
+
+  async function review(a) {
+    const job = a.job;
+    const ok = await openReviewDialog({ jobId: job.id, targetId: job.employer_id, name: job.employer_name });
+    if (!ok) return;
+    reviewed.add(`${job.id}:${job.employer_id}`);
+    toast(t('review.posted'), 'success');
+    redrawAt(a);
+  }
+
+  async function messageEmployer(a) {
+    try {
+      const m = await import('../api/messages.js');
+      const r = await m.openConversation(a.job.employer_id, a.job.id);
+      if (r && r.conversationId) navigate(href('messages', { id: r.conversationId }));
+      else if (r && r.refusalKey) toast(t(r.refusalKey), 'danger');
+    } catch (err) {
+      const m = errorMessage(err, 'conversation');
+      toast(t(m.key, m.params), 'danger');
+    }
+  }
+
+  draw();
+  return el('section', { class: 'wrap screen applications-screen' },
+    el('h1', { attrs: { tabindex: '-1' } }, t('applications.title')),
+    tabs,
+    content);
+}

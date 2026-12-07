@@ -6,7 +6,7 @@ import { getMe } from '../core/store.js';
 import { errorMessage } from '../core/refusals.js';
 import { getSession } from '../api/auth.js';
 import { savedJobIds, setSaved } from '../api/saved.js';
-import { myApplications } from '../api/applications.js';
+import { myStatusByJob as loadStatusByJob } from '../api/applications.js';
 import { myReportedIds } from '../api/reports.js';
 import { invalidateJobs } from '../api/jobs.js';
 import { openApplyDialog } from './applyDialog.js';
@@ -29,7 +29,7 @@ export async function cardContext({ signal, onChange = () => {} } = {}) {
   const isWorker = !!(me && me.role === 'worker');
   const [savedIds, myStatusByJob, reportedIds] = await Promise.all([
     isWorker ? quiet(savedJobIds({ signal }), new Set()) : new Set(),
-    isWorker ? quiet(myApplications({ signal }), new Map()) : new Map(),
+    isWorker ? quiet(loadStatusByJob({ signal }), new Map()) : new Map(),
     signedIn ? quiet(myReportedIds('job', { signal }), new Set()) : new Set(),
   ]);
   const ctx = {

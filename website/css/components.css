@@ -309,3 +309,33 @@ a.menu-item { color: var(--fg); text-decoration: none; }
 @media (max-width: 419px) {
   .site-header.signed-in .brand .wordmark { display: none; }
 }
+
+/* Application progress -------------------------------------------------------- */
+.timeline { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 6px 0; }
+.timeline-step { display: flex; align-items: center; gap: 6px; font-size: .8125rem; color: var(--muted); min-width: 0; }
+.timeline-step + .timeline-step::before {
+  content: ""; width: 18px; height: 2px; margin: 0 6px; background: var(--line-strong); flex: none;
+}
+.timeline-done + .timeline-step::before { background: var(--accent-text); }
+.timeline-dot {
+  width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line-strong); flex: none; box-sizing: border-box;
+}
+.timeline-done .timeline-dot { background: var(--accent-text); border-color: var(--accent-text); }
+.timeline-done { color: var(--fg); }
+.timeline-current { color: var(--fg); font-weight: 600; }
+.timeline-current .timeline-dot { border-color: var(--accent-text); box-shadow: 0 0 0 3px var(--accent-soft); }
+.timeline-ended .timeline-current .timeline-dot { border-color: var(--muted); background: var(--muted); box-shadow: none; }
+
+/* Stars in the review dialog */
+.stars { display: flex; gap: 2px; }
+.star { position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-control); cursor: pointer; color: var(--line-strong); }
+.star-input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.star:hover { background: var(--surface-alt); }
+.star-icon { width: 30px; height: 30px; }
+.star-icon path { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.star-on { color: var(--accent-text); }
+.star-on .star-icon path { fill: currentColor; }
+.star:has(.star-input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.stars-word { min-height: 1.5em; margin: 0; }
+.badge-closed { color: var(--danger); border-color: var(--danger); justify-self: start; }
+.reviewed { display: inline-flex; align-items: center; min-height: 44px; }

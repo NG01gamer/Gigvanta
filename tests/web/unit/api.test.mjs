@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
 import { acceptSession, signOut } from '../../../website/js/api/auth.js';
 import { listOpenJobs, getJob, invalidateJobs } from '../../../website/js/api/jobs.js';
-import { myApplicationFor, apply, myApplications } from '../../../website/js/api/applications.js';
+import { myApplicationFor, apply, myStatusByJob, myApplications, withdraw } from '../../../website/js/api/applications.js';
+import { reviewsFor, myReviewKeys, leaveReview } from '../../../website/js/api/reviews.js';
 import { savedJobIds, setSaved } from '../../../website/js/api/saved.js';
 import { myReportedIds, report, REPORT_REASONS } from '../../../website/js/api/reports.js';
 import { block, unblock, blockedUsers } from '../../../website/js/api/blocks.js';
@@ -101,7 +102,7 @@ test('my application for a job, and all of mine by job', async () => {
   reply(200, [{ id: 'a1', job_id: JOB, status: 'accepted' }]);
   assert.equal((await myApplicationFor(JOB)).status, 'accepted');
   reply(200, [{ job_id: JOB, status: 'pending' }]);
-  const all = await myApplications();
+  const all = await myStatusByJob();
   assert.equal(all.get(JOB), 'pending');
   assert.equal(path(calls[1]), `/rest/v1/applications?select=job_id,status&worker_id=eq.${ME}`);
 });
@@ -158,4 +159,50 @@ test('a profile with an explicit column list, or null', async () => {
   assert.doesNotMatch(PROFILE_COLUMNS, /\*/);
   reply(200, []);
   assert.equal(await getProfile(OTHER), null);
+});
+
+test('my applications with their jobs and the employers\' names, newest change first', async () => {
+  signIn();
+  reply(200, [
+    { id: 'a1', job_id: JOB, status: 'pending', jobs: { id: JOB, title: 'Pes', employer_id: OTHER, status: 'open' } },
+    { id: 'a2', job_id: 'j-gone', status: 'withdrawn', jobs: null },
+  ]);
+  reply(200, [{ id: OTHER, display_name: 'Firma' }]);
+  const rows = await myApplications();
+  assert.equal(path(calls[0]),
+    `/rest/v1/applications?select=*,jobs(id,title,employer_id,status)&worker_id=eq.${ME}&order=updated_at.desc,created_at.desc`);
+  assert.equal(path(calls[1]), `/rest/v1/profiles?select=id,display_name&id=in.(${OTHER})`);
+  assert.deepEqual(rows[0].job, { id: JOB, title: 'Pes', employer_id: OTHER, employer_name: 'Firma', status: 'open' });
+  assert.equal(rows[1].job, null);
+  assert.ok(!('jobs' in rows[0]));
+});
+
+test('withdraw moves my application to withdrawn; nothing changed is an error', async () => {
+  signIn();
+  reply(200, [{ id: 'a1', status: 'withdrawn' }]);
+  assert.equal((await withdraw('a1')).status, 'withdrawn');
+  assert.equal(calls[0].method, 'PATCH');
+  assert.equal(path(calls[0]), '/rest/v1/applications?id=eq.a1');
+  assert.deepEqual(calls[0].body, { status: 'withdrawn' });
+  reply(200, []);
+  await assert.rejects(withdraw('a1'), (e) => e.status === 403);
+});
+
+test('reviews: for a person, my keys, and a 409 counts as done', async () => {
+  signIn();
+  reply(200, [{ id: 'r1', rating: 5 }]);
+  assert.equal((await reviewsFor(OTHER))[0].rating, 5);
+  assert.equal(path(calls[0]), `/rest/v1/reviews?select=*&target_id=eq.${OTHER}&order=created_at.desc`);
+  reply(200, [{ job_id: JOB, target_id: OTHER }]);
+  assert.deepEqual([...await myReviewKeys()], [`${JOB}:${OTHER}`]);
+  assert.equal(path(calls[1]), `/rest/v1/reviews?select=job_id,target_id&reviewer_id=eq.${ME}`);
+  reply(201, null);
+  await leaveReview({ jobId: JOB, targetId: OTHER, rating: 4, comment: '  Fajn  ' });
+  assert.equal(calls[2].method, 'POST');
+  assert.deepEqual(calls[2].body, { job_id: JOB, target_id: OTHER, rating: 4, comment: 'Fajn' });
+  reply(409, { code: '23505', message: 'duplicate key value violates unique constraint' });
+  await leaveReview({ jobId: JOB, targetId: OTHER, rating: 4, comment: '' });
+  assert.ok(!('comment' in calls[3].body), 'an empty comment is not sent');
+  reply(403, { code: '42501', message: 'new row violates row-level security policy' });
+  await assert.rejects(leaveReview({ jobId: JOB, targetId: OTHER, rating: 4 }), (e) => e.status === 403);
 });

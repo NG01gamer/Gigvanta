@@ -1,4 +1,4 @@
-// Applications (M1 part): mine for a job, mine by job, and applying.
+// Applications: mine for a job, mine by job, applying, my list with the jobs, and withdrawing.
 import { rest, ApiError } from './http.js';
 import { getSession } from './auth.js';
 
@@ -16,8 +16,8 @@ export async function myApplicationFor(jobId, { signal } = {}) {
   return Array.isArray(data) && data[0] ? data[0] : null;
 }
 
-/** myApplications() -> Map(jobId -> status) */
-export async function myApplications({ signal } = {}) {
+/** myStatusByJob() -> Map(jobId -> status) */
+export async function myStatusByJob({ signal } = {}) {
   const { data } = await rest('GET', 'applications', {
     query: { select: 'job_id,status', worker_id: `eq.${me()}` }, signal,
   });
@@ -42,4 +42,44 @@ export async function apply(jobId, cover) {
     body: { job_id: jobId, cover_message }, prefer: 'return=representation',
   });
   return Array.isArray(data) ? data[0] : data;
+}
+
+/**
+ * myApplications() -> (Application & {job: {id, title, employer_id, employer_name, status} | null})[]
+ * Newest change first. `job` is null when the job can't be read any more (hidden
+ * after reports); the employer's name comes from their profile.
+ */
+export async function myApplications({ signal } = {}) {
+  const { data } = await rest('GET', 'applications', {
+    query: { select: '*,jobs(id,title,employer_id,status)', worker_id: `eq.${me()}`,
+             order: 'updated_at.desc,created_at.desc' }, signal,
+  });
+  const rows = Array.isArray(data) ? data : [];
+  const employerIds = [...new Set(rows.map((a) => a.jobs && a.jobs.employer_id).filter(Boolean))];
+  let names = new Map();
+  if (employerIds.length) {
+    try {
+      const { data: people } = await rest('GET', 'profiles', {
+        query: { select: 'id,display_name', id: `in.(${employerIds.join(',')})` }, signal,
+      });
+      names = new Map((Array.isArray(people) ? people : []).map((p) => [p.id, p.display_name]));
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw err;
+      console.warn('could not load the employers\' names', err);
+    }
+  }
+  return rows.map(({ jobs, ...a }) => ({
+    ...a,
+    job: jobs ? { id: jobs.id, title: jobs.title, employer_id: jobs.employer_id,
+                  employer_name: names.get(jobs.employer_id) || '', status: jobs.status } : null,
+  }));
+}
+
+/** withdraw(appId) -> the application, now withdrawn. The server allows it from pending or accepted. */
+export async function withdraw(appId) {
+  const { data } = await rest('PATCH', 'applications', {
+    query: { id: `eq.${appId}` }, body: { status: 'withdrawn' }, prefer: 'return=representation',
+  });
+  if (!Array.isArray(data) || !data[0]) throw new ApiError({ status: 403, message: 'not changed' });
+  return data[0];
 }

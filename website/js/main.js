@@ -50,6 +50,7 @@ const ROUTES = {
   signIn: { load: () => import('./screens/signIn.js'), title: 'auth.signIn.title', guard: 'signedOut' },
   signUp: { load: () => import('./screens/signUp.js'), title: 'auth.signUp.title', guard: 'signedOut' },
   forgot: { load: () => import('./screens/forgot.js'), title: 'auth.forgot.title' },
+  applications: { load: () => import('./screens/applications.js'), title: 'applications.title', guard: 'worker' },
   notifications: { load: () => import('./screens/notifications.js'), title: 'notif.title', guard: 'signedIn' },
   notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
 };
