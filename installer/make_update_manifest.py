@@ -38,6 +38,7 @@ def main():
     ap.add_argument("--windows", required=True, type=pathlib.Path)
     ap.add_argument("--macos", type=pathlib.Path, help="zipped Gigvanta.app (ditto -c -k --keepParent)")
     ap.add_argument("--notes", default="")
+    ap.add_argument("--page", default="", help="website address (default: the GitHub Pages address)")
     args = ap.parse_args()
 
     if not re.fullmatch(r"\d+\.\d+\.\d+", args.version):
@@ -49,7 +50,7 @@ def main():
         "version": args.version,
         "published": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "notes": args.notes or f"https://github.com/{args.repo}/releases/tag/{args.tag}",
-        "page": f"https://{owner}.github.io/{name}/",
+        "page": args.page or f"https://{owner}.github.io/{name}/",
         "windows": asset(args.windows, base),
     }
     if args.macos and args.macos.exists():
