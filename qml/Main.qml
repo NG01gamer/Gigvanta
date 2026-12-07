@@ -594,7 +594,7 @@ ApplicationWindow {
         // An account made without a server (as in MicroWork 1.0.0): signed in
         // here ("Signed in as ..." comes from App.auth), but say it isn't online.
         function onSignedInLocally() {
-            toast.show("This account is kept only on this computer, as it was in MicroWork. "
+            toast.show("This account is kept only on this computer. "
                        + "It isn't an online account, so it works only here.", "info");
         }
     }

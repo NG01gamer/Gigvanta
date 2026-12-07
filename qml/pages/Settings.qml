@@ -229,7 +229,7 @@ Item {
                                 return "Signed in as " + App.online.email + ". " + App.online.status;
                             if (accountSection.kind === "local")
                                 return "Signed in as " + App.session.currentUserEmail + ". This account was made without "
-                                       + "an online account, as in MicroWork, so its jobs, messages and profile stay on "
+                                       + "an online account, so its jobs, messages and profile stay on "
                                        + "this computer and no one else sees them."
                                        + (App.online.available ? " To meet real people, sign out and create an online account." : "");
                             return "You're using sample data that stays on this computer. Sign out and create an account to see real jobs and people.";
