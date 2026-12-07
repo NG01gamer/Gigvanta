@@ -35,6 +35,8 @@ foreach(tst_file IN LISTS MW_TEST_SOURCES)
         # It also loads the launcher's splash (launcher/Launcher.qml).
         find_package(Qt6 REQUIRED COMPONENTS Quick)
         target_link_libraries(${tst_name} PRIVATE Qt6::Gui Qt6::Quick)
+    elseif(tst_name STREQUAL "tst_human_check")
+        target_sources(${tst_name} PRIVATE ${CMAKE_SOURCE_DIR}/src/online/HumanCheck.cpp)
     elseif(tst_name STREQUAL "tst_legacy_data")
         target_sources(${tst_name} PRIVATE ${CMAKE_SOURCE_DIR}/src/core/LegacyData.cpp)
     elseif(tst_name STREQUAL "tst_workflow" OR tst_name STREQUAL "tst_online" OR tst_name STREQUAL "tst_links")
