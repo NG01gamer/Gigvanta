@@ -116,14 +116,22 @@ export async function render({ signal }) {
     if (!n.read) {
       n.read = true;
       if (stays) redrawRow(n);
+      const before = allRead;
       markRead(n.id)
-        .catch((err) => { n.read = false; redrawRow(n); console.warn('could not mark read', err); })
+        .catch((err) => {
+          // A Mark all read that went through meanwhile marked this one read too.
+          if (allRead === before) { n.read = false; redrawRow(n); }
+          console.warn('could not mark read', err);
+        })
         .then(() => refreshCounts().catch(() => {}));
     }
     if (stays) return;
     e.preventDefault();
     navigate(href);
   }
+
+  /** How many times Mark all read went through on this screen. */
+  let allRead = 0;
 
   /** Draws one row again where it is (focus stays on its link) and the count above. */
   function redrawRow(n) {
@@ -143,6 +151,7 @@ export async function render({ signal }) {
     markAll.disabled = true;
     try {
       await markAllRead();
+      allRead += 1;
       for (const r of rows) r.read = true;
       draw();
       status.focus();

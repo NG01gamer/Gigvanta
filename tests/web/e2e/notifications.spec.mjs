@@ -149,3 +149,41 @@ test('a notification opened in a new tab shows as read here too, or unread again
   await expect(links.first()).toBeFocused();
   await expect(page.getByText('1 unread', { exact: true })).toBeVisible();
 });
+
+test('a failed mark-read that ends after Mark all read does not show the row unread again', async ({ page, context, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 18, name: `Petr ${tag}` });
+  const job = await newJobApi(employer, { title: `Pozdě ${tag}` });
+  const app = await applyApi(worker, job);
+  await setStatusApi(employer, app.id, 'accepted');
+  await setStatusApi(employer, app.id, 'completed');
+  await signInPage(page, worker);
+  await page.goto('/#/notifications');
+  const rows = page.locator('.notif-list > li');
+  const links = page.locator('.notif-list > li a');
+  await expect(page.locator('.notif-unread')).toHaveCount(2);
+
+  // Marking one row read is held, then fails; Mark all read goes through meanwhile.
+  let fail;
+  const held = new Promise((r) => { fail = r; });
+  let failed = false;
+  await context.route((url) => url.pathname.endsWith('/rest/v1/notifications') && url.searchParams.has('id'),
+    async (route) => {
+      if (route.request().method() !== 'PATCH') return route.continue();
+      await held;
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      failed = true;
+    });
+  const opened = context.waitForEvent('page');
+  await links.first().click({ modifiers: ['ControlOrMeta'] });
+  (await opened).close();
+  await expect(rows.first()).not.toHaveClass(/notif-unread/);
+
+  await page.getByRole('button', { name: 'Mark all read' }).click();
+  await expect(page.locator('.notif-unread')).toHaveCount(0);
+  fail();
+  await expect.poll(() => failed).toBe(true);
+  await page.waitForTimeout(300);
+  await expect(page.locator('.notif-unread')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Notifications, 0 unread' })).toBeVisible();
+});
