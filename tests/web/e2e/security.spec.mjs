@@ -1,7 +1,7 @@
 // M1 hardening: user text stays text, nothing scrolls sideways at 360 px, no
 // serious accessibility problems, and the CSP really is enforced.
 import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, axeCheck, stubThirdParties, saveJobApi,
-         conversationApi, messageApi } from './fixtures.mjs';
+         conversationApi, messageApi, postApi, commentApi } from './fixtures.mjs';
 
 /** Every screen the checks below visit. `:job` and `:employer` are filled in with
  *  seeded ids. M2–M4 append their screens. */
@@ -16,6 +16,8 @@ export const SCREENS_TO_CHECK = [
   '#/messages', '#/messages/:conv',
   // Your own profile, the worker's public profile and Settings.
   '#/me', '#/profile/:worker', '#/settings',
+  // The Community feed and one post with a comment (open on its own page).
+  '#/community', '#/community/:post',
 ];
 
 /** The worker's accepted application, so My applications and the notifications
@@ -30,7 +32,14 @@ async function acceptedApplication(employer, worker, job, text = 'Zavolejte mi n
 }
 
 const fill = (hash, ids) => hash.replace(':job', ids.job).replace(':employer', ids.employer).replace(':conv', ids.conv)
-  .replace(':worker', ids.worker);
+  .replace(':worker', ids.worker).replace(':post', ids.post);
+
+/** A Community post by the worker with a comment from the employer. */
+async function postWithComment(worker, employer, body, comment) {
+  const post = await postApi(worker, body);
+  await commentApi(employer, post, comment);
+  return post;
+}
 
 /** Waits for the screen to settle: its h1 is drawn and nothing says "Loading". */
 async function openScreen(page, hash) {
@@ -81,6 +90,17 @@ test('user text is never markup', async ({ page, tag }) => {
   await page.goto(`/#/profile/${employer.id}`);
   await expect(page.getByRole('heading', { level: 1, name: `<b>Boss</b> ${tag}` })).toBeVisible();
 
+  // Community posts and comments stay text too.
+  const postText = `<img src=x onerror=alert(4)><b>Post</b> ${tag}`;
+  const commentText = `<script>alert(5)</script><i>Komentář</i> ${tag}`;
+  const post = await postWithComment(worker, employer, postText, commentText);
+  await page.goto('/#/community');
+  await expect(page.getByText(postText)).toBeVisible();
+  await page.goto(`/#/community/${post.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: `Post by <i>Eva</i> ${tag}` })).toBeVisible();
+  await expect(page.getByText(postText)).toBeVisible();
+  await expect(page.locator('.comment-list')).toContainText(commentText);
+
   expect(await page.evaluate(() => document.querySelectorAll('img[src="x"], main b, main script').length)).toBe(0);
   expect(dialogs).toEqual([]);
 });
@@ -119,7 +139,9 @@ test.describe('long Czech text on a phone', () => {
     const job = await newJobApi(employer, { title, skills: long(80, 'dovednost'), description: long(400, 'Popisbezmezer') });
     const worker = await signUpApi({ role: 'worker', age: 16, name: long(100, 'Přemysloslav') });
     const conv = await acceptedApplication(employer, worker, job, `${long(300, 'Zprávabezmezer')} 777123456`);
-    const ids = { job: job.id, employer: employer.id, conv: conv.id, worker: worker.id };
+    const post = await postWithComment(worker, employer, `${long(1000 - tag.length - 1, 'Příspěvekbezmezer')} ${tag}`,
+                                       long(500, 'Komentářbezmezer'));
+    const ids = { job: job.id, employer: employer.id, conv: conv.id, worker: worker.id, post: post.id };
     const problems = [];
     for (const who of ['signed out', 'signed in']) {
       if (who === 'signed in') await signInPage(page, worker);
@@ -140,7 +162,8 @@ test('no serious accessibility problems', async ({ browser, tag }) => {
   const job = await newJobApi(employer, { title: `Hlídání psa ${tag}` });
   const worker = await signUpApi({ role: 'worker', age: 16, name: `Eliška ${tag}` });
   const conv = await acceptedApplication(employer, worker, job);
-  const ids = { job: job.id, employer: employer.id, conv: conv.id, worker: worker.id };
+  const post = await postWithComment(worker, employer, `Mám volno o víkendu ${tag}`, `Super ${tag}`);
+  const ids = { job: job.id, employer: employer.id, conv: conv.id, worker: worker.id, post: post.id };
   const problems = [];
   for (const theme of ['light', 'dark']) {
     const context = await browser.newContext({ bypassCSP: true, viewport: { width: 360, height: 740 }, locale: 'en-US' });
