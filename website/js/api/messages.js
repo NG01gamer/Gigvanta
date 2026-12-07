@@ -3,7 +3,7 @@
 // server's reason for refusing a new chat is in a header the browser can't read).
 import { rest, rpc, ApiError } from './http.js';
 import { getSession } from './auth.js';
-import { blockedUsers } from './blocks.js';
+import { blockedEitherWay, forgetBlocks } from './blocks.js';
 import { myReportedIds } from './reports.js';
 
 function me() {
@@ -34,38 +34,8 @@ export async function unreadCount({ signal } = {}) {
   return count || 0;
 }
 
-// Whether the other person blocked me can only be asked pair by pair
-// (rpc/is_blocked); the answers are kept for a few minutes, because the inbox
-// polls every 20 seconds.
-const BLOCK_TTL = 5 * 60 * 1000;
-const blockCache = new Map(); // `${me}:${other}` -> {blocked, at}
-
-/** Forgets what is known about blocks (after blocking or unblocking someone). */
-export function forgetBlocks() { blockCache.clear(); }
-
-async function blockedEitherWay(myId, others, { signal } = {}) {
-  const mine = new Set(await blockedUsers({ signal }));
-  const out = new Set();
-  const now = Date.now();
-  await Promise.all(others.map(async (o) => {
-    if (mine.has(o)) { out.add(o); return; }
-    const key = `${myId}:${o}`;
-    const hit = blockCache.get(key);
-    let blocked;
-    if (hit && now - hit.at < BLOCK_TTL) blocked = hit.blocked;
-    else {
-      try {
-        blocked = (await rpc('is_blocked', { a: myId, b: o }, { signal })) === true;
-        blockCache.set(key, { blocked, at: now });
-      } catch (err) {
-        if (isAbort(err)) throw err;
-        blocked = false;
-      }
-    }
-    if (blocked) out.add(o);
-  }));
-  return { blocked: out, mine };
-}
+// Blocks either way are shared with profiles (api/blocks.js).
+export { forgetBlocks };
 
 async function peopleAndJobs(people, jobs, { signal } = {}) {
   const quiet = (p) => p.then(rows).catch((err) => { if (isAbort(err)) throw err; return []; });

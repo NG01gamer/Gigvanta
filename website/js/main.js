@@ -11,7 +11,7 @@ import { startPoll } from './core/poll.js';
 import { empty } from './ui/empty.js';
 import { configure, rest } from './api/http.js';
 import * as auth from './api/auth.js';
-import { loadMe, getMe, clearMe, refreshCounts } from './core/store.js';
+import { loadMe, getMe, clearMe, refreshCounts, subscribe } from './core/store.js';
 
 // Shown before any text is loaded, so these two live here.
 const OPEN_IN_TAB = { cs: 'Otevřít Gigvantu na vlastní kartě', en: 'Open Gigvanta in its own tab' };
@@ -54,6 +54,7 @@ const ROUTES = {
   saved: { load: () => import('./screens/saved.js'), title: 'saved.title', guard: 'worker' },
   messages: { load: () => import('./screens/messages.js'), title: 'msg.title', guard: 'signedIn' },
   notifications: { load: () => import('./screens/notifications.js'), title: 'notif.title', guard: 'signedIn' },
+  me: { load: () => import('./screens/profile.js'), title: 'nav.profile', guard: 'signedIn' },
   notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
 };
 
@@ -167,6 +168,8 @@ async function boot() {
     setAccount(accountOf());
   }
   followCounts();
+  // A new name (Edit profile, Private profile) shows in the header at once.
+  subscribe('me', () => setAccount(accountOf()));
   // Signing in or out here or in another tab: reload who this is, then draw the
   // header and the screen again. Registered before the router starts, because an
   // email link can sign in while the first screen is still on its way.

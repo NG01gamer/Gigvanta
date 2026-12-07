@@ -1,11 +1,111 @@
-// Profiles (M1: one public profile). Anon has column-level grants only, so the
-// columns are always named; M4 appends the verification columns to the list.
-import { rest } from './http.js';
+// Profiles: someone's public profile, my own profile and private details, the
+// figures on a profile, and its reviews and posts. Anon has column-level grants
+// only, so the columns are always named; M4 appends the verification columns.
+import { rest, ApiError } from './http.js';
+import { getSession } from './auth.js';
+import { blockedEitherWay } from './blocks.js';
 
 export const PROFILE_COLUMNS = 'id,display_name,role,avatar_color,bio,skills,location,private_profile,experience,created_at';
+
+// What a person may change on their own rows (display_name is computed by the server).
+const PROFILE_FIELDS = ['bio', 'skills', 'location', 'experience', 'private_profile'];
+const PRIVATE_FIELDS = ['full_name', 'phone', 'hidden_categories'];
+
+const rows = (r) => (r && Array.isArray(r.data) ? r.data : []);
+const isAbort = (err) => err && err.name === 'AbortError';
+const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj && obj[k] !== undefined).map((k) => [k, obj[k]]));
+
+function me() {
+  const s = getSession();
+  if (!s) throw new ApiError({ status: 401, message: 'signed out' });
+  return s.user.id;
+}
 
 /** getProfile(id) -> Profile | null (signed out, a private or missing profile gives null). */
 export async function getProfile(id, { signal } = {}) {
   const { data } = await rest('GET', 'profiles', { query: { select: PROFILE_COLUMNS, id: `eq.${id}` }, signal });
   return Array.isArray(data) && data[0] ? data[0] : null;
+}
+
+/** getPrivateDetails() -> my private_details row (full name, birth year, phone, hidden categories) | null */
+export async function getPrivateDetails({ signal } = {}) {
+  return rows(await rest('GET', 'private_details', { query: { select: '*', user_id: `eq.${me()}` }, signal }))[0] || null;
+}
+
+/** A PATCH that RLS let through to no row changed nothing: say so. */
+function changed(r) {
+  const row = rows(r)[0];
+  if (!row) throw new ApiError({ status: 403, message: 'not changed' });
+  return row;
+}
+
+/** updateProfile(patch) -> the profile row. Only bio, skills, location, experience and private_profile are sent. */
+export async function updateProfile(patch) {
+  const body = pick(patch, PROFILE_FIELDS);
+  return changed(await rest('PATCH', 'profiles', { query: { id: `eq.${me()}` }, body, prefer: 'return=representation' }));
+}
+
+/** updatePrivateDetails(patch) -> the row. Only full_name, phone and hidden_categories are sent. */
+export async function updatePrivateDetails(patch) {
+  const body = pick(patch, PRIVATE_FIELDS);
+  return changed(await rest('PATCH', 'private_details', {
+    query: { user_id: `eq.${me()}` }, body, prefer: 'return=representation' }));
+}
+
+/**
+ * profileReviews(id) -> reviews of that person, newest first, each with
+ * reviewer_name (null when their profile can't be read: "Anonymous") and
+ * job_title (null when the job can't be read). Signed in, reviewers blocked
+ * either way are left out, as the app does.
+ */
+export async function profileReviews(id, { signal } = {}) {
+  let list = rows(await rest('GET', 'reviews', {
+    query: { select: 'id,job_id,reviewer_id,target_id,rating,comment,created_at', target_id: `eq.${id}`,
+             order: 'created_at.desc', limit: '1000' }, signal }));
+  const s = getSession();
+  if (s && list.length) {
+    const { blocked } = await blockedEitherWay(s.user.id, list.map((r) => r.reviewer_id), { signal });
+    list = list.filter((r) => !blocked.has(r.reviewer_id));
+  }
+  if (!list.length) return [];
+  const quiet = (p) => p.then(rows).catch((err) => { if (isAbort(err)) throw err; return []; });
+  const people = [...new Set(list.map((r) => r.reviewer_id))];
+  const jobs = [...new Set(list.map((r) => r.job_id))];
+  const [ps, js] = await Promise.all([
+    quiet(rest('GET', 'profiles', { query: { select: 'id,display_name', id: `in.(${people.join(',')})` }, signal })),
+    // Signed in, the jobs row also covers closed jobs the person may read; signed out only open ones.
+    quiet(rest('GET', s ? 'jobs' : 'public_jobs', { query: { select: 'id,title', id: `in.(${jobs.join(',')})` }, signal })),
+  ]);
+  const names = new Map(ps.map((p) => [p.id, p.display_name]));
+  const titles = new Map(js.map((j) => [j.id, j.title]));
+  return list.map((r) => ({ ...r, reviewer_name: names.get(r.reviewer_id) || null, job_title: titles.get(r.job_id) || null }));
+}
+
+/**
+ * profileStats({id, role}, {reviews}) -> {rating, reviewCount, completed, openJobs}
+ * rating and reviewCount come from the reviews shown (so they agree with the list);
+ * rating is null with no reviews. openJobs is for employers only (else null).
+ * completed counts the completed applications this viewer can see, as the app
+ * does; signed out it is null (none are readable).
+ */
+export async function profileStats(profile, { reviews = [], signal } = {}) {
+  const ratings = reviews.map((r) => Number(r.rating)).filter((n) => n >= 1 && n <= 5);
+  const rating = ratings.length ? Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 100) / 100 : null;
+  const employer = profile.role === 'employer';
+  const signedIn = !!getSession();
+  const count = async (path, query) => (await rest('GET', path, { query: { ...query, limit: '0' }, count: true, signal })).count || 0;
+  const [openJobs, completed] = await Promise.all([
+    employer ? count('public_jobs', { select: 'id', employer_id: `eq.${profile.id}` }) : null,
+    !signedIn ? null : employer
+      ? count('applications', { select: 'id,jobs!inner(employer_id)', status: 'eq.completed', 'jobs.employer_id': `eq.${profile.id}` })
+      : count('applications', { select: 'id', status: 'eq.completed', worker_id: `eq.${profile.id}` }),
+  ]);
+  return { rating, reviewCount: ratings.length, completed, openJobs };
+}
+
+/** profilePosts(id) -> that person's newest Community posts the viewer may see (up to 200). */
+export async function profilePosts(id, { signal } = {}) {
+  return rows(await rest('GET', 'posts', {
+    query: { select: 'id,author_id,body,created_at', author_id: `eq.${id}`, deleted: 'is.false', hidden: 'is.false',
+             order: 'created_at.desc', limit: '200' }, signal }));
 }

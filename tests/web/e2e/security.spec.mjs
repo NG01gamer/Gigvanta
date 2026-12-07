@@ -14,6 +14,8 @@ export const SCREENS_TO_CHECK = [
   // The worker's chat with the employer about the job (an adult–minor chat with
   // a contact warning), and the inbox.
   '#/messages', '#/messages/:conv',
+  // Your own profile, and the worker's profile seen by themselves.
+  '#/me', '#/profile/:worker',
 ];
 
 /** The worker's accepted application, so My applications and the notifications
@@ -27,7 +29,8 @@ async function acceptedApplication(employer, worker, job, text = 'Zavolejte mi n
   return conv;
 }
 
-const fill = (hash, ids) => hash.replace(':job', ids.job).replace(':employer', ids.employer).replace(':conv', ids.conv);
+const fill = (hash, ids) => hash.replace(':job', ids.job).replace(':employer', ids.employer).replace(':conv', ids.conv)
+  .replace(':worker', ids.worker);
 
 /** Waits for the screen to settle: its h1 is drawn and nothing says "Loading". */
 async function openScreen(page, hash) {
@@ -73,6 +76,10 @@ test('user text is never markup', async ({ page, tag }) => {
   await expect(page.getByRole('heading', { level: 1, name: `<b>Boss</b> ${tag}` })).toBeVisible();
   await expect(page.locator('.thread-list')).toContainText(`<b>Ahoj</b><img src=x onerror=alert(3)> ${tag}`);
   await expect(page.locator('.thread-about')).toContainText(title);
+  await page.goto('/#/me');
+  await expect(page.getByRole('heading', { level: 1, name: `<i>Eva</i> ${tag}` })).toBeVisible();
+  await page.goto(`/#/profile/${employer.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: `<b>Boss</b> ${tag}` })).toBeVisible();
 
   expect(await page.evaluate(() => document.querySelectorAll('img[src="x"], main b, main script').length)).toBe(0);
   expect(dialogs).toEqual([]);
@@ -112,7 +119,7 @@ test.describe('long Czech text on a phone', () => {
     const job = await newJobApi(employer, { title, skills: long(80, 'dovednost'), description: long(400, 'Popisbezmezer') });
     const worker = await signUpApi({ role: 'worker', age: 16, name: long(100, 'Přemysloslav') });
     const conv = await acceptedApplication(employer, worker, job, `${long(300, 'Zprávabezmezer')} 777123456`);
-    const ids = { job: job.id, employer: employer.id, conv: conv.id };
+    const ids = { job: job.id, employer: employer.id, conv: conv.id, worker: worker.id };
     const problems = [];
     for (const who of ['signed out', 'signed in']) {
       if (who === 'signed in') await signInPage(page, worker);
@@ -132,7 +139,7 @@ test('no serious accessibility problems', async ({ browser, tag }) => {
   const job = await newJobApi(employer, { title: `Hlídání psa ${tag}` });
   const worker = await signUpApi({ role: 'worker', age: 16, name: `Eliška ${tag}` });
   const conv = await acceptedApplication(employer, worker, job);
-  const ids = { job: job.id, employer: employer.id, conv: conv.id };
+  const ids = { job: job.id, employer: employer.id, conv: conv.id, worker: worker.id };
   const problems = [];
   for (const theme of ['light', 'dark']) {
     const context = await browser.newContext({ bypassCSP: true, viewport: { width: 360, height: 740 }, locale: 'en-US' });

@@ -1,0 +1,141 @@
+// api/profiles.js (own profile and private details, stats, reviews with names)
+// and api/blocks.js (blocked people with names, blocks either way).
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { configure } from '../../../website/js/api/http.js';
+import { acceptSession, signOut } from '../../../website/js/api/auth.js';
+import { getPrivateDetails, updateProfile, updatePrivateDetails, profileStats, profileReviews, profilePosts }
+  from '../../../website/js/api/profiles.js';
+import { blockedPeople, blockedEitherWay, forgetBlocks, block } from '../../../website/js/api/blocks.js';
+
+const ME = '11111111-1111-4111-8111-111111111111';
+const OTHER = '33333333-3333-4333-8333-333333333333';
+const R1 = '44444444-4444-4444-8444-444444444444';
+const R2 = '55555555-5555-4555-8555-555555555555';
+const JOB = '22222222-2222-4222-8222-222222222222';
+
+let calls = [];
+let routes = [];
+const on = (method, prefix, status, body) => routes.push({ method, prefix, status, body });
+const path = (c) => decodeURIComponent(c.url.replace('http://sb.test', ''));
+const sent = (method, prefix) => calls.filter((c) => c.method === method && path(c).startsWith(prefix));
+
+function signIn() {
+  acceptSession({ accessToken: 'at', refreshToken: 'rt', expiresAt: Math.floor(Date.now() / 1000) + 3600,
+                  user: { id: ME, email: 'me@example.com' } });
+}
+
+beforeEach(async () => {
+  calls = [];
+  routes = [];
+  forgetBlocks();
+  globalThis.fetch = async (url, init = {}) => {
+    const c = { url: String(url), method: init.method || 'GET', headers: init.headers || {},
+                body: init.body ? JSON.parse(init.body) : undefined };
+    calls.push(c);
+    const r = routes.find((x) => x.method === c.method && path(c).startsWith(x.prefix));
+    if (!r) return new Response('[]', { status: 200 });
+    const body = typeof r.body === 'function' ? r.body(c) : r.body;
+    const headers = r.headers || {};
+    return new Response(body === undefined ? '' : JSON.stringify(body), { status: r.status, headers });
+  };
+  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: async () => null });
+  await signOut();
+  calls = [];
+});
+
+test('private details: my own row', async () => {
+  signIn();
+  on('GET', '/rest/v1/private_details', 200, [{ user_id: ME, full_name: 'Eva Nová', phone: '' }]);
+  assert.deepEqual(await getPrivateDetails(), { user_id: ME, full_name: 'Eva Nová', phone: '' });
+  assert.equal(path(calls[0]), `/rest/v1/private_details?select=*&user_id=eq.${ME}`);
+});
+
+test('updateProfile sends only the profile fields a person may change', async () => {
+  signIn();
+  on('PATCH', '/rest/v1/profiles', 200, [{ id: ME, bio: 'Ahoj' }]);
+  const row = await updateProfile({ bio: 'Ahoj', skills: 'a, b', display_name: 'X', role: 'employer', private_profile: true });
+  assert.deepEqual(row, { id: ME, bio: 'Ahoj' });
+  const c = sent('PATCH', '/rest/v1/profiles')[0];
+  assert.equal(path(c), `/rest/v1/profiles?id=eq.${ME}`);
+  assert.deepEqual(c.body, { bio: 'Ahoj', skills: 'a, b', private_profile: true });
+});
+
+test('updatePrivateDetails sends only the full name, phone and hidden categories', async () => {
+  signIn();
+  on('PATCH', '/rest/v1/private_details', 200, [{ user_id: ME }]);
+  await updatePrivateDetails({ full_name: 'Eva', birth_year: 2000, hidden_categories: ['Pet sitting'] });
+  const c = sent('PATCH', '/rest/v1/private_details')[0];
+  assert.equal(path(c), `/rest/v1/private_details?user_id=eq.${ME}`);
+  assert.deepEqual(c.body, { full_name: 'Eva', hidden_categories: ['Pet sitting'] });
+});
+
+test('an update that changed nothing (RLS) is an error', async () => {
+  signIn();
+  on('PATCH', '/rest/v1/profiles', 200, []);
+  await assert.rejects(updateProfile({ bio: 'x' }), (e) => e.status === 403);
+});
+
+test('profile reviews: names and job titles, leaving out people blocked either way', async () => {
+  signIn();
+  on('GET', '/rest/v1/reviews', 200, [
+    { id: 'a', job_id: JOB, reviewer_id: R1, target_id: OTHER, rating: 4, comment: 'Dobrý', created_at: '2026-12-01T10:00:00Z' },
+    { id: 'b', job_id: JOB, reviewer_id: R2, target_id: OTHER, rating: 1, comment: 'Zlý', created_at: '2026-11-01T10:00:00Z' },
+  ]);
+  on('GET', '/rest/v1/blocked_users', 200, []);
+  on('POST', '/rest/v1/rpc/is_blocked', 200, (c) => c.body.b === R2);
+  on('GET', '/rest/v1/profiles', 200, [{ id: R1, display_name: 'Firma' }]);
+  on('GET', '/rest/v1/jobs', 200, [{ id: JOB, title: 'Stěhování' }]);
+  const list = await profileReviews(OTHER);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].reviewer_name, 'Firma');
+  assert.equal(list[0].job_title, 'Stěhování');
+  assert.ok(path(sent('GET', '/rest/v1/reviews')[0]).includes(`target_id=eq.${OTHER}`));
+});
+
+test('profile reviews signed out: no block checks, unknown names stay null', async () => {
+  on('GET', '/rest/v1/reviews', 200, [{ id: 'a', job_id: JOB, reviewer_id: R1, target_id: OTHER, rating: 5 }]);
+  const list = await profileReviews(OTHER);
+  assert.equal(list[0].reviewer_name, null);
+  assert.equal(sent('POST', '/rest/v1/rpc/is_blocked').length, 0);
+  assert.equal(sent('GET', '/rest/v1/blocked_users').length, 0);
+});
+
+test('profile stats: rating and count from the shown reviews, open jobs and completed jobs', async () => {
+  signIn();
+  routes.push({ method: 'GET', prefix: '/rest/v1/public_jobs', status: 200, body: [], headers: { 'content-range': '*/3' } });
+  routes.push({ method: 'GET', prefix: '/rest/v1/applications', status: 200, body: [], headers: { 'content-range': '*/2' } });
+  const stats = await profileStats({ id: OTHER, role: 'employer' }, { reviews: [{ rating: 4 }, { rating: 5 }] });
+  assert.deepEqual(stats, { rating: 4.5, reviewCount: 2, completed: 2, openJobs: 3 });
+  const apps = path(sent('GET', '/rest/v1/applications')[0]);
+  assert.ok(apps.includes('status=eq.completed') && apps.includes(`jobs.employer_id=eq.${OTHER}`), apps);
+});
+
+test('profile stats of a worker signed out: no completed count, no open jobs', async () => {
+  const stats = await profileStats({ id: OTHER, role: 'worker' }, { reviews: [] });
+  assert.deepEqual(stats, { rating: null, reviewCount: 0, completed: null, openJobs: null });
+  assert.equal(calls.length, 0);
+});
+
+test('profile posts: the newest visible posts', async () => {
+  on('GET', '/rest/v1/posts', 200, [{ id: 'p', body: 'Ahoj' }]);
+  assert.deepEqual(await profilePosts(OTHER), [{ id: 'p', body: 'Ahoj' }]);
+  const p = path(calls[0]);
+  assert.ok(p.includes(`author_id=eq.${OTHER}`) && p.includes('deleted=is.false') && p.includes('hidden=is.false'), p);
+});
+
+test('blocked people with names; blocking clears what is known about blocks', async () => {
+  signIn();
+  on('GET', '/rest/v1/blocked_users', 200, [{ blocked_id: OTHER, updated_at: '2026-12-01T00:00:00Z' }]);
+  on('GET', '/rest/v1/profiles', 200, [{ id: OTHER, display_name: 'Otravný', avatar_color: '#123456' }]);
+  assert.deepEqual(await blockedPeople(), [{ id: OTHER, name: 'Otravný', color: '#123456' }]);
+
+  routes = [];
+  on('POST', '/rest/v1/rpc/is_blocked', 200, true);
+  assert.deepEqual([...(await blockedEitherWay(ME, [R1])).blocked], [R1]);
+  await blockedEitherWay(ME, [R1]);
+  assert.equal(sent('POST', '/rest/v1/rpc/is_blocked').length, 1, 'cached');
+  await block(R2);
+  await blockedEitherWay(ME, [R1]);
+  assert.equal(sent('POST', '/rest/v1/rpc/is_blocked').length, 2, 'asked again after a block');
+});

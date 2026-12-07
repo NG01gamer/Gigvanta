@@ -100,6 +100,30 @@
 .profile-titles { display: grid; gap: 8px; min-width: 0; justify-items: start; }
 .profile-facts { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .profile-page h2 { font-size: 1.25rem; margin-bottom: 10px; }
+.profile-titles h1 { overflow-wrap: anywhere; }
+.profile-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.profile-stats { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 24px; font-weight: 600; }
+.profile-stats .stat-rating { color: var(--accent-text); }
+.profile-page section > p, .profile-page .prewrap { overflow-wrap: anywhere; }
+.profile-tabbed { display: grid; gap: 16px; }
+.plain-list { list-style: none; padding: 0; display: grid; gap: 12px; }
+.review-item { display: grid; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--line); min-width: 0; }
+.review-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.review-who { font-size: 1rem; margin: 0; overflow-wrap: anywhere; min-width: 0; }
+.review-stars { color: var(--accent-text); letter-spacing: 2px; }
+.review-stars-off { color: var(--muted); }
+.post-item { display: grid; gap: 6px; padding: 14px 16px; min-width: 0; }
+.post-item a { min-height: 44px; display: inline-flex; align-items: center; }
+.empty-inline h3 { font-size: 1rem; margin-bottom: 4px; }
+.posted-job { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; overflow-wrap: anywhere; }
+.posted-job a { min-height: 44px; display: inline-flex; align-items: center; }
+.details-list { display: grid; gap: 8px; margin: 0 0 8px; }
+.detail-row { display: grid; grid-template-columns: minmax(80px, 140px) 1fr; gap: 12px; min-width: 0; }
+.detail-row dt { font-weight: 600; }
+.detail-row dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
+@media (max-width: 480px) {
+  .profile-head { flex-direction: column; gap: 12px; }
+}
 
 /* Guide and privacy ------------------------------------------------------------------ */
 .doc { display: grid; gap: 28px; max-width: 760px; }

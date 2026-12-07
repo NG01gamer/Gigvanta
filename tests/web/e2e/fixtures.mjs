@@ -154,6 +154,21 @@ export async function messageApi(user, conv, body) {
   return rows[0];
 }
 
+/** A review by `user` of `target` for a job they completed together. */
+export async function reviewApi(user, job, target, rating, comment = '') {
+  const body = { job_id: job.id, target_id: target.id, rating };
+  if (comment) body.comment = comment;
+  const rows = await call('POST', restUrl('reviews'), { token: user.token, body, prefer: 'return=representation' });
+  return rows[0];
+}
+
+/** `user` blocks `other`, as the Block button does. */
+export async function blockApi(user, other) {
+  await call('POST', restUrl('blocked_users?on_conflict=blocker_id,blocked_id'), {
+    token: user.token, body: { blocker_id: user.id, blocked_id: other.id, deleted: false },
+    prefer: 'resolution=merge-duplicates,return=minimal' });
+}
+
 /** REST with the service key. Tests only: the website never holds it. */
 export async function serviceRest(method, path, body) {
   return call(method, restUrl(path), { key: stackEnv().SUPABASE_SERVICE_KEY, body,
