@@ -263,7 +263,11 @@ test('the bot check token goes with sign-in, sign-up and reset', async ({ page }
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect.poll(() => sent.token.captcha_token).not.toBe(first);
 
+  const renders = await page.evaluate(() => window.__turnstile.renders.length);
   await page.goto('/#/forgot');
+  // The form's own bot check is there and has given its token (pressing first rightly asks to wait).
+  await expect.poll(() => page.evaluate(() => window.__turnstile.renders.length)).toBeGreaterThan(renders);
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 0)));
   await page.getByLabel('Email').fill(user.email);
   await page.getByRole('button', { name: 'Send code' }).click();
   await expect(page.getByLabel('Code from the email')).toBeVisible();
