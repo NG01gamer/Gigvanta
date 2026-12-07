@@ -44,3 +44,10 @@ test('pages pins the CSP to the configured Supabase origin', () => {
   assert.match(s, /assert csp\[0\]\.count\('https:\/\/\*\.supabase\.co'\) == 1/);
   assert.match(s, /csp\[0\]\.replace\('https:\/\/\*\.supabase\.co'/);
 });
+
+test('pages sets the bot-check site key on both pages', () => {
+  const s = read('pages.yml');
+  const step = /- name: Set the bot-check site key[\s\S]*?PY\n/.exec(s);
+  assert.ok(step, 'no site key step');
+  assert.match(step[0], /for p in \('website\/check\.html', 'website\/index\.html'\)/);
+});

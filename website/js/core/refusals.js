@@ -18,6 +18,8 @@ const AUTH_PATTERNS = [
   [/Invalid login|invalid_credentials/i, 'auth.err.badLogin'],
   [/already (been )?registered|email_exists|user_already_exists/i, 'auth.err.exists'],
   [/Email not confirmed|email_not_confirmed/i, 'auth.err.notConfirmed'],
+  [/captcha/i, 'auth.err.captcha'],
+  [/same_password|should be different/i, 'auth.err.samePassword'],
   [/Password should be|weak_password/i, 'auth.err.shortPassword'],
   [/reauthentication_needed/i, 'auth.err.reauth'],
 ];

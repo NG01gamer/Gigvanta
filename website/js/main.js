@@ -3,7 +3,7 @@ import { el, clear } from './core/dom.js';
 import { applyTheme } from './core/theme.js';
 import { initLang, onLangChange, t, detectLang } from './core/i18n.js';
 import { readConfig } from './config.js';
-import { renderShell, setMain, setActiveNav } from './ui/shell.js';
+import { renderShell, setMain, setActiveNav, setAccount } from './ui/shell.js';
 import { setDialogTexts, openDialog } from './ui/dialog.js';
 import { toast } from './ui/toast.js';
 import { startRouter } from './core/router.js';
@@ -40,6 +40,9 @@ let router = null;
 // Screens are loaded when first opened. Later tasks add the rest of the table.
 const ROUTES = {
   home: { load: () => import('./screens/home.js'), title: 'nav.home' },
+  signIn: { load: () => import('./screens/signIn.js'), title: 'auth.signIn.title', guard: 'signedOut' },
+  signUp: { load: () => import('./screens/signUp.js'), title: 'auth.signUp.title', guard: 'signedOut' },
+  forgot: { load: () => import('./screens/forgot.js'), title: 'auth.forgot.title' },
   notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
 };
 
@@ -57,9 +60,23 @@ function errorNode() {
     empty({ title: t('error.screen'), action: { label: t('error.goHome'), href: '#/' }, level: 1 }));
 }
 
+/** What the header shows for the signed-in person, or null when signed out. */
+function accountOf() {
+  const s = auth.getSession();
+  if (!s) return null;
+  const me = getMe();
+  return me && me.id === s.user.id
+    ? { name: me.displayName || me.fullName || s.user.email, color: me.avatarColor }
+    : { name: s.user.email, color: null };
+}
+
+async function signOut() {
+  await auth.signOut();
+}
+
 function renderFrame() {
   setDialogTexts({ wait: t('form.wait'), cancel: t('form.cancel') });
-  renderShell({ signedIn: false });
+  renderShell({ account: accountOf(), onSignOut: signOut });
 }
 
 /** Email links: a PKCE confirm code, or a GoTrue fragment. Returns the hash to land on. */
@@ -119,16 +136,11 @@ async function boot() {
   testHooks();
   if (auth.getSession()) {
     try { await loadMe(); } catch (err) { console.warn('could not load the signed-in profile', err); }
+    setAccount(accountOf());
   }
-  router = startRouter(ROUTES, {
-    mount: (node) => setMain(node),
-    onRoute: (route) => setActiveNav(NAV_OF[route.name] || route.name),
-    getUser: () => getMe(),
-    handleAuth,
-    wrongRole,
-    errorNode,
-  });
-  // Signing in or out here or in another tab: reload who this is, then draw the screen again.
+  // Signing in or out here or in another tab: reload who this is, then draw the
+  // header and the screen again. Registered before the router starts, because an
+  // email link can sign in while the first screen is still on its way.
   auth.onSessionChange(async (s, { userChanged }) => {
     if (!userChanged) return;
     if (s) {
@@ -136,7 +148,16 @@ async function boot() {
     } else {
       clearMe();
     }
-    router.refresh();
+    setAccount(accountOf());
+    if (router) router.refresh();
+  });
+  router = startRouter(ROUTES, {
+    mount: (node) => setMain(node),
+    onRoute: (route) => setActiveNav(NAV_OF[route.name] || route.name),
+    getUser: () => getMe(),
+    handleAuth,
+    wrongRole,
+    errorNode,
   });
   onLangChange(() => {
     renderFrame();

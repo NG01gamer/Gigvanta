@@ -153,6 +153,35 @@ export async function axeCheck(page, { exclude = [] } = {}) {
 
 const IGNORED_CONSOLE = /^Failed to load resource:/;
 
+// A stand-in for Cloudflare Turnstile (tests never reach Cloudflare). It renders a
+// small box, "passes" at once with the token stub-token-<n>, and records each
+// render in window.__turnstile so tests can check the site key.
+export const TURNSTILE_TEST_KEY = '1x00000000000000000000AA';
+const TURNSTILE_STUB = `(() => {
+  const log = window.__turnstile = window.__turnstile || { renders: [], issued: 0 };
+  const widgets = new Map();
+  const give = (id) => { const w = widgets.get(id); if (!w) return; log.issued += 1; w.token = 'stub-token-' + log.issued;
+    setTimeout(() => w.opts.callback && w.opts.callback(w.token), 0); };
+  window.turnstile = {
+    render(el, opts) {
+      const box = typeof el === 'string' ? document.querySelector(el) : el;
+      const id = 'w' + (widgets.size + 1);
+      const mark = document.createElement('p');
+      mark.textContent = 'Bot check (test)';
+      box.appendChild(mark);
+      widgets.set(id, { opts, token: null });
+      log.renders.push({ sitekey: opts.sitekey, language: opts.language });
+      give(id);
+      return id;
+    },
+    reset(id) { const w = widgets.get(id); if (w) { w.token = null; give(id); } },
+    remove(id) { widgets.delete(id); },
+    getResponse(id) { const w = widgets.get(id); return w ? w.token : undefined; },
+  };
+  const cb = new URL(document.currentScript.src).searchParams.get('onload');
+  if (cb && typeof window[cb] === 'function') window[cb]();
+})();`;
+
 export const test = base.extend({
   // test.use({ clock: true }) installs the fake clock before the first page.goto.
   clock: [false, { option: true }],
@@ -160,6 +189,8 @@ export const test = base.extend({
   tag: async ({}, use) => { await use('t' + rand6()); },
 
   page: async ({ page, clock }, use) => {
+    await page.context().route('https://challenges.cloudflare.com/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/javascript', body: TURNSTILE_STUB }));
     if (clock) await page.clock.install();
     await use(page);
   },

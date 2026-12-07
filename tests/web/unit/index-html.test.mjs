@@ -17,9 +17,12 @@ test('index.html keeps the strings the publish workflow rewrites', () => {
   ]) assert.equal(count(s, needle), 1, needle);
 });
 
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; " +
-  "connect-src 'self' https://api.github.com https://*.supabase.co; object-src 'none'; base-uri 'self'; " +
-  "form-action 'self'; require-trusted-types-for 'script'";
+// Cloudflare Turnstile (the bot check on sign-in, sign-up and password reset) is the only
+// third-party origin, and only in script-src, frame-src and connect-src.
+const TURNSTILE = 'https://challenges.cloudflare.com';
+const CSP = `default-src 'self'; script-src 'self' ${TURNSTILE}; style-src 'self'; img-src 'self' data: blob:; ` +
+  `font-src 'self'; connect-src 'self' https://api.github.com https://*.supabase.co ${TURNSTILE}; ` +
+  `frame-src ${TURNSTILE}; object-src 'none'; base-uri 'self'; form-action 'self'; require-trusted-types-for 'script'`;
 
 test('csp is strict', () => {
   const s = html();
@@ -43,4 +46,14 @@ test('noscript keeps plain download links', () => {
   const m = /<noscript>([\s\S]*?)<\/noscript>/.exec(s);
   assert.ok(m, 'no <noscript> block');
   assert.match(m[1], /href="https:\/\/github\.com\/[^"]+\/releases\/latest"/);
+});
+
+test('the bot check site key is set, defaulting to the owner\'s public key', () => {
+  const s = html();
+  const tags = [...s.matchAll(/<meta name="gigvanta:turnstile-site-key" content="([^"]*)">/g)];
+  assert.equal(tags.length, 1);
+  assert.equal(tags[0][1], '0x4AAAAAAGj-uq3ev_WnPgAk');
+  // Same key as the desktop app's bot-check page.
+  const check = readFileSync(fileURLToPath(new URL('../../../website/check.html', import.meta.url)), 'utf8');
+  assert.match(check, /<meta name="gigvanta:turnstile-site-key" content="0x4AAAAAAGj-uq3ev_WnPgAk">/);
 });

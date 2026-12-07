@@ -12,3 +12,14 @@
 /* Any screen ------------------------------------------------------------------- */
 .screen { padding-block: 40px 64px; }
 .screen > h1 { margin-bottom: 12px; }
+
+/* Sign in, create account, reset password ---------------------------------------- */
+.auth { display: grid; gap: 40px; align-items: start; }
+@media (min-width: 900px) { .auth { grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 64px; } }
+.auth-main { display: grid; gap: 24px; min-width: 0; }
+.auth-form, .auth-steps { display: grid; gap: 18px; }
+.auth-submit { justify-self: start; }
+.auth-side { display: grid; gap: 12px; padding: 28px; border-radius: var(--r-hero, 16px); background: var(--surface); border: 1px solid var(--line); }
+.auth-side-title { font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2.25rem); }
+.auth-done { display: grid; gap: 16px; }
+@media (max-width: 899px) { .auth-side { order: 2; } }

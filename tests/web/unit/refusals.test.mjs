@@ -43,6 +43,15 @@ test('messages without a hint', () => {
     'auth wording only in the auth context');
 });
 
+test('the bot check and a reused password', () => {
+  assert.deepEqual(errorMessage(e({ status: 400, code: 'captcha_failed', message: 'captcha protection: request disallowed (invalid-input-response)' }), 'auth'),
+    { key: 'auth.err.captcha' });
+  assert.deepEqual(errorMessage(e({ status: 422, code: 'same_password', message: 'New password should be different from the old password.' }), 'auth'),
+    { key: 'auth.err.samePassword' });
+  assert.deepEqual(errorMessage(e({ status: 422, code: 'same_password', message: 'New password should be different from the old password.' }), 'account'),
+    { key: 'auth.err.samePassword' });
+});
+
 test('conflicts, sign-up failures and fallbacks', () => {
   assert.deepEqual(errorMessage(e({ status: 409 }), 'application'), { key: 'apply.already' });
   assert.deepEqual(errorMessage(e({ status: 409 }), 'review'), { key: 'review.already' });

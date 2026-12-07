@@ -117,9 +117,10 @@ jobs:
                         % (html.escape(site + 'img/find.webp', quote=True), html.escape(site, quote=True)))
           open(p, 'w', encoding='utf-8').write(s)
           PY
-      # Cloudflare Turnstile site key for the bot-check page. check.html already
-      # carries the owner's public key; a non-empty repository variable
-      # TURNSTILE_SITE_KEY replaces it (an empty or missing one keeps it).
+      # Cloudflare Turnstile site key for the bot check: the desktop app's page
+      # (check.html) and the website's sign-in forms (index.html). Both carry the
+      # owner's public key; a non-empty repository variable TURNSTILE_SITE_KEY
+      # replaces it (an empty or missing one keeps it).
       - name: Set the bot-check site key
         env:
           TS_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
@@ -127,17 +128,17 @@ jobs:
           python3 - <<'PY'
           import html, os, re
           key = os.environ.get('TS_KEY', '').strip()
-          p = 'website/check.html'
-          s = open(p, encoding='utf-8').read()
           pattern = r'<meta name="gigvanta:turnstile-site-key" content="[^"]*">'
-          assert len(re.findall(pattern, s)) == 1, pattern
-          if key:
-              s = re.sub(pattern, lambda m: '<meta name="gigvanta:turnstile-site-key" content="%s">'
-                         % html.escape(key, quote=True), s)
-              open(p, 'w', encoding='utf-8').write(s)
-              print('Site key from TURNSTILE_SITE_KEY')
-          else:
-              print('TURNSTILE_SITE_KEY not set: keeping the key in check.html')
+          for p in ('website/check.html', 'website/index.html'):
+              s = open(p, encoding='utf-8').read()
+              assert len(re.findall(pattern, s)) == 1, (p, pattern)
+              if key:
+                  s = re.sub(pattern, lambda m: '<meta name="gigvanta:turnstile-site-key" content="%s">'
+                             % html.escape(key, quote=True), s)
+                  open(p, 'w', encoding='utf-8').write(s)
+                  print('%s: site key from TURNSTILE_SITE_KEY' % p)
+              else:
+                  print('%s: TURNSTILE_SITE_KEY not set, keeping the key in the page' % p)
           PY
       - uses: actions/upload-pages-artifact@v3
         with:

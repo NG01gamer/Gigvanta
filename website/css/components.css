@@ -167,3 +167,35 @@ textarea.input { min-height: 120px; resize: vertical; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 20px; }
 .empty { display: grid; gap: 10px; justify-items: start; padding-block: 32px; max-width: 720px; }
 .empty-action { margin-top: 8px; }
+
+/* Account menu ----------------------------------------------------------------- */
+.account-btn {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 220px;
+  padding: 0 12px 0 6px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: transparent; color: var(--fg); cursor: pointer; font-weight: 600; font-size: .875rem;
+}
+.account-btn:hover { background: var(--surface-alt); }
+.account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 759px) {
+  .header-tools .header-signup { display: none; }
+  .account-btn { max-width: 132px; }
+}
+
+/* Forms ------------------------------------------------------------------------ */
+.form-error { color: var(--danger); font-weight: 600; }
+.success { color: var(--success); font-weight: 600; }
+.small { font-size: .875rem; }
+.stack { display: grid; gap: 16px; }
+.eyebrow { color: var(--muted); font-weight: 600; font-size: .875rem; }
+.choice-group { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.choice-group legend { padding: 0; margin-bottom: 6px; }
+.choice-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.choice {
+  position: relative; display: flex; align-items: center; justify-content: center; min-height: 44px;
+  padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-control);
+  cursor: pointer; font-weight: 600; text-align: center;
+}
+.choice input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.choice:has(input:checked) { background: var(--accent-soft); border-color: var(--accent-text); color: var(--accent-text); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+.bot-check-box { min-height: 65px; }

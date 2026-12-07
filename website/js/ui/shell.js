@@ -3,6 +3,8 @@
 import { el, icon, clear, mount } from '../core/dom.js';
 import { getTheme, setTheme, THEMES } from '../core/theme.js';
 import { t, getLang, setLang } from '../core/i18n.js';
+import { signupOpen } from '../config.js';
+import { avatar } from './avatar.js';
 
 const ICONS = {
   home: 'M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5',
@@ -14,8 +16,13 @@ const ICONS = {
 
 
 let mainEl = null;
-let closeThemeMenuOutside = null;
+let closers = [];
 let outsideListening = false;
+let account = null;      // {name, color} when signed in
+let onSignOut = null;
+let toolsEl = null;
+let bottomEl = null;
+let activeRoute = null;
 
 function wordmark() {
   return el('span', { class: 'wordmark' }, 'gigvanta', el('span', { class: 'dot' }, '.'));
@@ -27,30 +34,16 @@ function brand(size) {
     wordmark());
 }
 
-function themeMenu() {
-  const labels = { system: t('app.themeSystem'), dark: t('app.themeDark'), light: t('app.themeLight') };
-  const current = el('span', { class: 'visually-hidden' });
-  const button = el('button', {
-    class: 'icon-btn', attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'theme-menu' },
-  }, icon(ICONS.theme), el('span', { class: 'visually-hidden' }, t('app.theme')), current);
-  const options = THEMES.map((t) => el('button', {
-    class: 'menu-item', attrs: { type: 'button', 'data-theme-choice': t, 'aria-pressed': 'false' },
-    on: { click: () => { setTheme(t); sync(); close(true); } },
-  }, labels[t]));
-  const pop = el('div', { class: 'menu-pop', hidden: true, attrs: { id: 'theme-menu', role: 'group', 'aria-label': t('app.theme') } },
-    ...options);
+/**
+ * A button that opens a small pop-up group: Escape, a click outside or focus
+ * leaving it closes it. Returns {root, close}.
+ */
+function disclosure({ button, pop, onOpen }) {
   const root = el('div', { class: 'menu' }, button, pop);
-
-  function sync() {
-    const t = getTheme();
-    current.textContent = `: ${labels[t]}`;
-    for (const o of options) o.setAttribute('aria-pressed', String(o.dataset.themeChoice === t));
-  }
   function open() {
     pop.hidden = false;
     button.setAttribute('aria-expanded', 'true');
-    const sel = options.find((o) => o.getAttribute('aria-pressed') === 'true') || options[0];
-    sel.focus();
+    if (onOpen) onOpen();
   }
   function close(focusButton) {
     if (pop.hidden) return;
@@ -63,11 +56,51 @@ function themeMenu() {
     if (e.key === 'Escape' && !pop.hidden) { e.stopPropagation(); close(true); }
   });
   root.addEventListener('focusout', (e) => {
-    if (!root.contains(e.relatedTarget)) close(false);
+    if (e.relatedTarget && !root.contains(e.relatedTarget)) close(false);
   });
-  closeThemeMenuOutside = (target) => { if (!root.contains(target)) close(false); };
+  closers.push((target) => { if (!root.contains(target)) close(false); });
+  return { root, close };
+}
+
+function themeMenu() {
+  const labels = { system: t('app.themeSystem'), dark: t('app.themeDark'), light: t('app.themeLight') };
+  const current = el('span', { class: 'visually-hidden' });
+  const button = el('button', {
+    class: 'icon-btn', attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'theme-menu' },
+  }, icon(ICONS.theme), el('span', { class: 'visually-hidden' }, t('app.theme')), current);
+  let menu = null;
+  const options = THEMES.map((th) => el('button', {
+    class: 'menu-item', attrs: { type: 'button', 'data-theme-choice': th, 'aria-pressed': 'false' },
+    on: { click: () => { setTheme(th); sync(); menu.close(true); } },
+  }, labels[th]));
+  const pop = el('div', { class: 'menu-pop', hidden: true, attrs: { id: 'theme-menu', role: 'group', 'aria-label': t('app.theme') } },
+    ...options);
+
+  function sync() {
+    const th = getTheme();
+    current.textContent = `: ${labels[th]}`;
+    for (const o of options) o.setAttribute('aria-pressed', String(o.dataset.themeChoice === th));
+  }
+  menu = disclosure({ button, pop, onOpen: () => {
+    const sel = options.find((o) => o.getAttribute('aria-pressed') === 'true') || options[0];
+    sel.focus();
+  } });
   sync();
-  return root;
+  return menu.root;
+}
+
+/** The signed-in account: the avatar and name, opening a menu with Sign out. */
+function accountMenu(a) {
+  const button = el('button', {
+    class: 'account-btn', attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'account-menu' },
+  }, avatar(a.name, a.color, 28), el('span', { class: 'account-name' }, a.name));
+  let menu = null;
+  const signOut = el('button', { class: 'menu-item', attrs: { type: 'button' },
+    on: { click: () => { menu.close(false); if (onSignOut) onSignOut(); } } }, t('nav.signOut'));
+  const pop = el('div', { class: 'menu-pop', hidden: true, attrs: { id: 'account-menu', role: 'group', 'aria-label': t('nav.account') } },
+    signOut);
+  menu = disclosure({ button, pop, onOpen: () => signOut.focus() });
+  return menu.root;
 }
 
 /** Switches to the other language; its label is that language's own name. */
@@ -84,21 +117,44 @@ function navLink(href, label, route, iconPath) {
     iconPath ? icon(iconPath) : null, el('span', {}, label));
 }
 
+function headerTools(extraTools) {
+  const signedOut = account ? [] : [
+    signupOpen() ? el('a', { class: 'btn header-signup', attrs: { href: '#/sign-up', 'data-route': 'signUp' } },
+      t('nav.createAccount')) : null,
+    el('a', { class: 'btn btn-primary header-signin', attrs: { href: '#/sign-in', 'data-route': 'signIn' } },
+      t('nav.signIn')),
+  ];
+  return el('div', { class: 'header-tools' }, ...extraTools, langButton(), themeMenu(),
+    account ? accountMenu(account) : null, ...signedOut);
+}
+
+function bottomBar() {
+  return el('nav', { class: 'bottom-bar', attrs: { 'aria-label': t('nav.main') } },
+    navLink('#/', t('nav.home'), 'home', ICONS.home),
+    navLink('#/jobs', t('nav.findWork'), 'jobs', ICONS.search),
+    navLink('#/guide', t('nav.guide'), 'guide', ICONS.guide),
+    account ? null : navLink('#/sign-in', t('nav.signIn'), 'signIn', ICONS.user));
+}
+
+let extra = [];
+
 /**
- * Builds the frame into <body>. renderShell({signedIn: false}) -> {main}.
+ * Builds the frame into <body>.
+ * renderShell({account: {name, color} | null, onSignOut, extraTools}) -> {main}.
  * extraTools: more nodes for the header's tool area (before the language button).
  */
-export function renderShell({ signedIn = false, extraTools = [] } = {}) {
+export function renderShell({ account: a = null, onSignOut: so = null, extraTools = [] } = {}) {
+  account = a;
+  onSignOut = so;
+  extra = extraTools;
+  closers = [];
   const skip = el('a', { class: 'skip-link', attrs: { href: '#main' } }, t('app.skip'));
   skip.addEventListener('click', (e) => {
     e.preventDefault(); // keep the hash: it is the router's
     mainEl.focus();
   });
 
-  const signIn = signedIn ? null
-    : el('a', { class: 'btn btn-primary header-signin', attrs: { href: '#/sign-in', 'data-route': 'signIn' } },
-      t('nav.signIn'));
-
+  toolsEl = headerTools(extra);
   const header = el('header', { class: 'site-header' },
     el('div', { class: 'wrap header-row' },
       brand(28),
@@ -106,7 +162,7 @@ export function renderShell({ signedIn = false, extraTools = [] } = {}) {
         navLink('#/jobs', t('nav.findWork'), 'jobs'),
         navLink('#/guide', t('nav.guide'), 'guide'),
         navLink('#/download', t('nav.download'), 'download')),
-      el('div', { class: 'header-tools' }, ...extraTools, langButton(), themeMenu(), signIn)));
+      toolsEl));
 
   mainEl = el('main', { attrs: { id: 'main', tabindex: '-1' } });
 
@@ -119,25 +175,37 @@ export function renderShell({ signedIn = false, extraTools = [] } = {}) {
         el('a', { attrs: { href: '#/privacy' } }, t('nav.privacy')),
         el('a', { attrs: { href: '#/download' } }, t('nav.download')))));
 
-  const bottom = el('nav', { class: 'bottom-bar', attrs: { 'aria-label': t('nav.main') } },
-    navLink('#/', t('nav.home'), 'home', ICONS.home),
-    navLink('#/jobs', t('nav.findWork'), 'jobs', ICONS.search),
-    navLink('#/guide', t('nav.guide'), 'guide', ICONS.guide),
-    signedIn ? null : navLink('#/sign-in', t('nav.signIn'), 'signIn', ICONS.user));
+  bottomEl = bottomBar();
 
   if (!outsideListening) {
     outsideListening = true;
-    document.addEventListener('click', (e) => { if (closeThemeMenuOutside) closeThemeMenuOutside(e.target); });
+    document.addEventListener('click', (e) => { for (const c of closers) c(e.target); });
   }
 
   const body = document.body;
   clear(body);
-  body.append(skip, header, mainEl, footer, bottom);
+  body.append(skip, header, mainEl, footer, bottomEl);
+  if (activeRoute) setActiveNav(activeRoute);
   return { main: mainEl };
+}
+
+/** Signing in or out: redraws the header's tools and the bottom bar, keeping <main>. */
+export function setAccount(a) {
+  account = a;
+  if (!toolsEl) return;
+  closers = [];
+  const tools = headerTools(extra);
+  const bottom = bottomBar();
+  toolsEl.replaceWith(tools);
+  bottomEl.replaceWith(bottom);
+  toolsEl = tools;
+  bottomEl = bottom;
+  if (activeRoute) setActiveNav(activeRoute);
 }
 
 /** Marks the nav links of the current route (aria-current="page"). */
 export function setActiveNav(route) {
+  activeRoute = route;
   for (const a of document.querySelectorAll('[data-route]')) {
     if (a.dataset.route === route) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');

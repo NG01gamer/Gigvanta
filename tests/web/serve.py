@@ -6,7 +6,8 @@
 SUPABASE_URL and SUPABASE_ANON_KEY come from the environment, otherwise from
 `supabase/dev/stack.sh env`. In the served index.html only, this fills the two
 Supabase meta tags (escaped the same way as .github/workflows/pages.yml) and
-replaces the CSP's `https://*.supabase.co` with the local origin. With
+replaces the CSP's `https://*.supabase.co` with the local origin, and sets the
+Turnstile site key to Cloudflare's always-passing test key. With
 --signup-open it adds <meta name="gigvanta:signup-open" content="1">, which the
 site honours only on 127.0.0.1. Everything else is served unchanged.
 
@@ -16,6 +17,7 @@ Test-only routes (never part of website/):
 import argparse
 import html
 import os
+import re
 import subprocess
 import sys
 from functools import partial
@@ -25,6 +27,8 @@ from urllib.parse import urlsplit
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..'))
 CSP_TOKEN = 'https://*.supabase.co'
+TS_PATTERN = r'<meta name="gigvanta:turnstile-site-key" content="[^"]*">'
+TS_TEST_KEY = '1x00000000000000000000AA'
 
 FRAME_PAGE = b"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Frame test</title>
@@ -62,6 +66,11 @@ def rewrite_index(text, sb_url, sb_key, signup_open):
     if CSP_TOKEN in text:
         assert text.count(CSP_TOKEN) == 1, CSP_TOKEN
         text = text.replace(CSP_TOKEN, origin(sb_url))
+    # The bot check uses Cloudflare's always-passing test key; the tests stub the widget.
+    ts = re.findall(TS_PATTERN, text)
+    if ts:
+        assert len(ts) == 1, TS_PATTERN
+        text = re.sub(TS_PATTERN, '<meta name="gigvanta:turnstile-site-key" content="%s">' % TS_TEST_KEY, text)
     if signup_open:
         anchor = '<meta name="gigvanta:supabase-url"'
         text = text.replace(anchor, '<meta name="gigvanta:signup-open" content="1">\n' + anchor, 1)
