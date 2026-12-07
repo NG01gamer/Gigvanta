@@ -328,7 +328,7 @@ later limits); change them there in the SQL editor.
    1. The Turnstile widget already exists: its public **site key**
       `0x4AAAAAAGkrjC0I94Kq4QPs` is in `website/check.html`. In the
       Cloudflare dashboard → *Turnstile*, check that this widget is listed
-      with the website's host (`ng01gamer.github.io`, or your own domain)
+      with the website's host (`gigvanta.eu`)
       and mode *Managed*, and copy its **secret key** for step 5. If it
       isn't there (or to use another widget): *Add widget* with that host,
       then set the repository variable `TURNSTILE_SITE_KEY` to the new site

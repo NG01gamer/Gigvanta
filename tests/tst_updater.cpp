@@ -723,6 +723,8 @@ private slots:
         QCOMPARE(mac.url.fileName(), QStringLiteral("Gigvanta-macOS.zip"));
         QCOMPARE(mac.version, QStringLiteral("1.1.0"));
         QVERIFY(Updater::isAllowedUrl(mac.page));
+        // Without --page, the "new version" page is the website's address.
+        QCOMPARE(win.page, QUrl("https://gigvanta.eu/"));
     }
 };
 

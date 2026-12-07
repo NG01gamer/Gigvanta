@@ -9,7 +9,7 @@ project(gigvanta VERSION ${MW_VERSION} LANGUAGES CXX)
 # to be public; row-level security on the server protects the data.
 set(MW_SUPABASE_URL "" CACHE STRING "Supabase project URL, e.g. https://xyz.supabase.co")
 set(MW_SUPABASE_ANON_KEY "" CACHE STRING "Supabase anon (public) API key")
-set(MW_WEBSITE_URL "" CACHE STRING "Public website used for share links, e.g. https://owner.github.io/<repo>/")
+set(MW_WEBSITE_URL "" CACHE STRING "Public website used for share links, e.g. https://gigvanta.eu/")
 
 # ----------------------------------------------------------------------------
 # Qt / C++
