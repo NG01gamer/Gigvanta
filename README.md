@@ -323,8 +323,11 @@ without it nothing over https works).
 ## Upgrading from MicroWork 1.0.0 (technical)
 
 * **Finding the update.** The 1.0.0 launcher reads
-  `https://github.com/NG01gamer/Gigvanta/releases/latest/download/update.json`
-  and downloads whatever URL it names, so only the file names changed.
+  `https://github.com/NG01gamer/microwork/releases/latest/download/update.json`
+  (the repository's old name) and downloads whatever URL it names. GitHub
+  redirects the old name to this repository, so **never create a new
+  repository called `microwork`**: that would end the redirect and old copies
+  would stop finding updates.
 * **Windows.** It runs `Gigvanta-Setup.exe /S /UPDATE`. The installer finds
   MicroWork via its Installed-apps entry, waits for it to close, installs beside
   it (normally `%LOCALAPPDATA%\Programs\Gigvanta`), then removes MicroWork's program with its
