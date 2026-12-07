@@ -112,3 +112,40 @@ test('a notification opens at once on a slow network and is marked read meanwhil
   expect(await serviceRest('GET', `notifications?select=read&user_id=eq.${worker.id}`))
     .toEqual([{ read: true }, { read: true }]);
 });
+
+test('a notification opened in a new tab shows as read here too, or unread again if that failed', async ({ page, context, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 18, name: `Petr ${tag}` });
+  const job = await newJobApi(employer, { title: `Nová karta ${tag}` });
+  const app = await applyApi(worker, job);
+  await setStatusApi(employer, app.id, 'accepted');
+  await setStatusApi(employer, app.id, 'completed');
+  await signInPage(page, worker);
+  await page.goto('/#/notifications');
+  const rows = page.locator('.notif-list > li');
+  const links = page.locator('.notif-list > li a');
+  await expect(links).toHaveCount(2);
+  await expect(page.locator('.notif-unread')).toHaveCount(2);
+  await expect(page.getByText('2 unread', { exact: true })).toBeVisible();
+
+  const opened = context.waitForEvent('page');
+  await links.nth(1).click({ modifiers: ['ControlOrMeta'] });
+  (await opened).close();
+  await expect(page).toHaveURL(/#\/notifications$/);
+  await expect(rows.nth(1)).not.toHaveClass(/notif-unread/);
+  await expect(links.nth(1)).not.toContainText('Unread:');
+  await expect(links.nth(1)).toBeFocused();
+  await expect(page.getByText('1 unread', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Notifications, 1 unread' })).toBeVisible();
+
+  // The server says no: the row shows as unread again.
+  await context.route('**/rest/v1/notifications**', (route) => (route.request().method() === 'PATCH'
+    ? route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }) : route.continue()));
+  const again = context.waitForEvent('page');
+  await links.first().click({ modifiers: ['ControlOrMeta'] });
+  (await again).close();
+  await expect(rows.first()).toHaveClass(/notif-unread/);
+  await expect(links.first()).toContainText('Unread:');
+  await expect(links.first()).toBeFocused();
+  await expect(page.getByText('1 unread', { exact: true })).toBeVisible();
+});

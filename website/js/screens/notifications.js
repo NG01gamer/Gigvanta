@@ -52,7 +52,7 @@ export async function render({ signal }) {
     const m = errorMessage(err, 'generic');
     return el('section', { class: 'wrap screen' },
       empty({ title: t(err.status === 0 || err.status === 401 ? m.key : 'error.screen'), level: 1,
-              action: { label: t('form.retry'), href: '#/notifications' } }));
+              action: { label: t('form.retry'), href: '#/notifications', retry: true } }));
   }
 
   const status = el('p', { class: 'notif-status muted', attrs: { role: 'status' } });
@@ -65,6 +65,8 @@ export async function render({ signal }) {
   const visible = () => rows.filter((n) => !(n.actor_id && blocked.has(n.actor_id)));
   const unread = () => visible().filter((n) => !n.read).length;
 
+  const shown = new WeakMap(); // notification -> its <li> on show
+
   function rowNode(n) {
     const text = notificationText(n, facts.get(n.id) || {});
     const href = target(text.href);
@@ -76,17 +78,23 @@ export async function render({ signal }) {
                   on: { click: (e) => open(e, n, href), auxclick: (e) => { if (e.button === 1) open(e, n, href); } } },
            ...titleText)
       : el('span', { class: 'notif-title' }, ...titleText);
-    return el('li', { class: `notif${n.read ? '' : ' notif-unread'}` },
+    const li = el('li', { class: `notif${n.read ? '' : ' notif-unread'}` },
       el('h2', { class: 'notif-head' }, head),
       text.body ? el('p', { class: 'notif-text' }, text.body) : null,
       when);
+    shown.set(n, li);
+    return li;
+  }
+
+  function drawCount() {
+    const n = unread();
+    status.textContent = n ? t('notif.unread', { count: n }) : t('notif.allRead');
+    markAll.hidden = n === 0;
   }
 
   function draw() {
     const v = visible();
-    const n = unread();
-    status.textContent = n ? t('notif.unread', { count: n }) : t('notif.allRead');
-    markAll.hidden = n === 0;
+    drawCount();
     moreWrap.hidden = !more;
     if (!v.length && !more) {
       mount(body, empty({ title: t('notif.empty'), body: t('notif.emptyBody') }));
@@ -100,18 +108,35 @@ export async function render({ signal }) {
    * Opening a row goes to its target at once and marks it read meanwhile, so a
    * slow network never holds the tap up. A click that opens a new tab or window
    * (Ctrl/Cmd, Shift, the middle button) is left to the browser; it marks the
-   * row read too.
+   * row read too, and this list, which stays on show, says so at once (and
+   * shows it unread again if the server said no).
    */
   function open(e, n, href) {
+    const stays = e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
     if (!n.read) {
       n.read = true;
+      if (stays) redrawRow(n);
       markRead(n.id)
-        .catch((err) => { n.read = false; console.warn('could not mark read', err); })
+        .catch((err) => { n.read = false; redrawRow(n); console.warn('could not mark read', err); })
         .then(() => refreshCounts().catch(() => {}));
     }
-    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    if (stays) return;
     e.preventDefault();
     navigate(href);
+  }
+
+  /** Draws one row again where it is (focus stays on its link) and the count above. */
+  function redrawRow(n) {
+    const row = shown.get(n);
+    if (!row || !row.isConnected) return;
+    const hadFocus = row.contains(document.activeElement);
+    const fresh = rowNode(n);
+    row.replaceWith(fresh);
+    if (hadFocus) {
+      const link = fresh.querySelector('a');
+      if (link) link.focus();
+    }
+    drawCount();
   }
 
   markAll.addEventListener('click', async () => {
