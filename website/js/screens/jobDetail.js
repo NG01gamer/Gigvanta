@@ -27,12 +27,13 @@ export function canOpenApp(ua = navigator.userAgent || '', platform = navigator.
   return kind === 'windows' || kind === 'mac';
 }
 
+// The client can't tell why a job is missing. Signed out, only open jobs are
+// public, so the share-page wording fits; signed in, the app's reasons do.
 function unavailable(signedIn) {
-  const k = signedIn ? 'job.unavailable' : 'job.gone';
   const node = el('section', { class: 'wrap screen' },
-    empty({ title: t(`${k}.title`), body: t(`${k}.body`), level: 1,
-            action: { label: t('job.browse'), href: '#/jobs' } }));
-  node.dataset.screenTitle = t(`${k}.title`);
+    empty({ title: t('job.unavailable.title'), body: t(signedIn ? 'job.unavailable.body' : 'job.unavailable.publicBody'),
+            level: 1, action: { label: t('job.browse'), href: '#/jobs' } }));
+  node.dataset.screenTitle = t('job.unavailable.title');
   return node;
 }
 

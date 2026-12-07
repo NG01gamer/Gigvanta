@@ -151,7 +151,8 @@ test('copy link copies the old share form @desktop', async ({ page, context, tag
 
 test('a missing job says so and offers jobs', async ({ page }) => {
   await page.goto('/#/job/3f2504e0-4f89-11d3-9a0c-0305e82c3301');
-  await expect(page.getByRole('heading', { level: 1, name: 'This job is no longer listed' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: "This job isn't available" })).toBeVisible();
+  await expect(page.getByText('It may have been filled, removed, or made private.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Browse jobs' })).toHaveAttribute('href', '#/jobs');
 });
 

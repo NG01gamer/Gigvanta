@@ -187,6 +187,16 @@ const TURNSTILE_STUB = `(() => {
 // test. A test that routes api.github.com on its page itself wins over this.
 const RELEASES_FIXTURE = readFileSync(new URL('./data/releases-gigvanta.json', import.meta.url), 'utf8');
 
+/** Routes Cloudflare Turnstile and GitHub to the stand-ins above. The `page`
+ *  fixture does this for its own context; call it for a context a test makes. */
+export async function stubThirdParties(context) {
+  await context.route('https://challenges.cloudflare.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/javascript', body: TURNSTILE_STUB }));
+  await context.route('https://api.github.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: RELEASES_FIXTURE,
+                    headers: { 'access-control-allow-origin': '*' } }));
+}
+
 export const test = base.extend({
   // test.use({ clock: true }) installs the fake clock before the first page.goto.
   clock: [false, { option: true }],
@@ -194,11 +204,7 @@ export const test = base.extend({
   tag: async ({}, use) => { await use('t' + rand6()); },
 
   page: async ({ page, clock }, use) => {
-    await page.context().route('https://challenges.cloudflare.com/**', (route) =>
-      route.fulfill({ status: 200, contentType: 'text/javascript', body: TURNSTILE_STUB }));
-    await page.context().route('https://api.github.com/**', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: RELEASES_FIXTURE,
-                      headers: { 'access-control-allow-origin': '*' } }));
+    await stubThirdParties(page.context());
     if (clock) await page.clock.install();
     await use(page);
   },

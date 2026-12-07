@@ -1,0 +1,141 @@
+// M1 hardening: user text stays text, nothing scrolls sideways at 360 px, no
+// serious accessibility problems, and the CSP really is enforced.
+import { test, expect, signUpApi, signInPage, newJobApi, axeCheck, stubThirdParties } from './fixtures.mjs';
+
+/** Every screen the checks below visit. `:job` and `:employer` are filled in with
+ *  seeded ids. M2–M4 append their screens. */
+export const SCREENS_TO_CHECK = [
+  '#/', '#/jobs', '#/job/:job', '#/profile/:employer', '#/guide', '#/privacy', '#/download',
+  '#/sign-in', '#/sign-up', '#/forgot',
+];
+
+const fill = (hash, ids) => hash.replace(':job', ids.job).replace(':employer', ids.employer);
+
+/** Waits for the screen to settle: its h1 is drawn and nothing says "Loading". */
+async function openScreen(page, hash) {
+  await page.goto('/' + hash);
+  await expect(page.locator('main h1').first()).toBeVisible();
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+}
+
+test('user text is never markup', async ({ page, tag }) => {
+  const dialogs = [];
+  page.on('dialog', (d) => { dialogs.push(d.message()); d.dismiss(); });
+  const employer = await signUpApi({ role: 'employer', age: null, name: `<b>Boss</b> ${tag}` });
+  const title = `<img src=x onerror=alert(1)>Test ${tag}`;
+  const description = `<script>alert(2)</script> ${tag}`;
+  const job = await newJobApi(employer, { title, description });
+
+  await page.goto(`/#/job/${job.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+  await expect(page.getByText(description)).toBeVisible();
+  await expect(page.getByText(`<b>Boss</b> ${tag}`).first()).toBeVisible();
+
+  await page.goto(`/#/jobs?q=${tag}`);
+  await expect(page.getByRole('article').filter({ hasText: tag }).getByRole('heading', { name: title })).toBeVisible();
+
+  await page.goto(`/#/profile/${employer.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: `<b>Boss</b> ${tag}` })).toBeVisible();
+
+  expect(await page.evaluate(() => document.querySelectorAll('img[src="x"], main b, main script').length)).toBe(0);
+  expect(dialogs).toEqual([]);
+});
+
+/** Problems with the width of the screen now open: sideways scroll, a button
+ *  that sticks out of the viewport, or a squeezed header. */
+function widthProblems(page) {
+  return page.evaluate(() => {
+    const out = [];
+    const w = window.innerWidth;
+    if (document.documentElement.scrollWidth > w) out.push(`page is ${document.documentElement.scrollWidth} px wide`);
+    for (const b of document.querySelectorAll('button, [role="button"], a.button')) {
+      const r = b.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || getComputedStyle(b).visibility === 'hidden') continue;
+      if (r.left < -0.5 || r.right > w + 0.5) {
+        const name = (b.textContent || b.getAttribute('aria-label') || '').trim().slice(0, 40);
+        out.push(`button "${name}" spans ${Math.round(r.left)}–${Math.round(r.right)}`);
+      }
+    }
+    // The header's controls stay on one line (a squeezed label wraps letter by letter).
+    for (const b of document.querySelectorAll('.header-tools button, .header-tools a')) {
+      const r = b.getBoundingClientRect();
+      if (r.height > 48) out.push(`header control "${b.textContent.trim().slice(0, 20)}" is ${Math.round(r.height)} px tall`);
+    }
+    return out;
+  });
+}
+
+test.describe('long Czech text on a phone', () => {
+  test.use({ locale: 'cs-CZ', viewport: { width: 360, height: 740 } });
+
+  test('no sideways scroll', async ({ page, tag }) => {
+    const long = (n, word) => Array.from({ length: n }, (_, i) => word[i % word.length]).join('');
+    const employer = await signUpApi({ role: 'employer', age: null, name: long(100, 'Žluťoučký') });
+    const title = long(200 - tag.length, 'Příležitostnápráce') + tag;
+    const job = await newJobApi(employer, { title, skills: long(80, 'dovednost'), description: long(400, 'Popisbezmezer') });
+    const ids = { job: job.id, employer: employer.id };
+    const worker = await signUpApi({ role: 'worker', age: 16, name: long(100, 'Přemysloslav') });
+    const problems = [];
+    for (const who of ['signed out', 'signed in']) {
+      if (who === 'signed in') await signInPage(page, worker);
+      for (const hash of SCREENS_TO_CHECK.map((h) => fill(h, ids))) {
+        await openScreen(page, hash);
+        if (hash === '#/jobs') await expect(page.getByRole('heading', { name: title })).toBeVisible();
+        for (const f of await widthProblems(page)) problems.push(`${who} ${hash}: ${f}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+});
+
+test('no serious accessibility problems', async ({ browser, tag }) => {
+  test.setTimeout(240_000);
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Rodina ${tag}` });
+  const job = await newJobApi(employer, { title: `Hlídání psa ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 16, name: `Eliška ${tag}` });
+  const ids = { job: job.id, employer: employer.id };
+  const problems = [];
+  for (const theme of ['light', 'dark']) {
+    const context = await browser.newContext({ bypassCSP: true, viewport: { width: 360, height: 740 }, locale: 'en-US' });
+    await stubThirdParties(context);
+    await context.addInitScript((t) => { try { localStorage.setItem('gv.theme', t); } catch {} }, theme);
+    const page = await context.newPage();
+    for (const who of ['signed out', 'signed in']) {
+      if (who === 'signed in') await signInPage(page, worker);
+      for (const hash of SCREENS_TO_CHECK.map((h) => fill(h, ids))) {
+        await openScreen(page, hash);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        for (const v of await axeCheck(page)) {
+          const where = v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ');
+          problems.push(`${theme}, ${who} ${hash}: ${v.id} (${v.impact}) at ${where}`);
+        }
+      }
+    }
+    await context.close();
+  }
+  expect(problems).toEqual([]);
+});
+
+// Its own context: the blocked attempts log CSP and Trusted Types errors on
+// purpose, which the shared page fixture would count as failures.
+test('csp is enforced', async ({ browser }) => {
+  const context = await browser.newContext();
+  await stubThirdParties(context);
+  const page = await context.newPage();
+  await page.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => {
+    window.__violations = (window.__violations || []).concat(e.violatedDirective);
+  }));
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  // DevTools' own evaluate may run eval, so try it from a task of the page's own.
+  const evalResult = await page.evaluate(() => new Promise((done) => setTimeout(() => {
+    try { eval('1'); done('ran'); } catch { done('blocked'); }
+  }, 0)));
+  expect(evalResult).toBe('blocked');
+  expect(await page.evaluate(() => new Promise((done) => setTimeout(() => {
+    try { document.body.innerHTML = '<p>x</p>'; done('assigned'); } catch (e) { done(e.constructor.name); }
+  }, 0)))).toBe('TypeError');
+  // Both attempts were reported as policy violations, not silently ignored.
+  expect(await page.evaluate(() => window.__violations || [])).toContain('require-trusted-types-for');
+  await context.close();
+});
