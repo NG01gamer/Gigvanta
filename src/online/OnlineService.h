@@ -64,8 +64,9 @@ public:
     // person (local id): online the copy doesn't know other people's ages.
     // Answers with contactChecked(localUserId, why not), the reason empty
     // when it may (also offline, or when the server can't be asked: then
-    // the next sync decides, as before). The server counts every check;
-    // over its limit the reason says to wait.
+    // the next sync decides, as before). The server counts checks about
+    // new chats; over its limit the reason says to wait, unless a chat with
+    // the person is already here.
     Q_INVOKABLE void checkContact(int localUserId);
 
     // Handles gigvanta://job/<uuid> and gigvanta://profile/<uuid> (and the same
@@ -127,6 +128,7 @@ private:
     void setWorking(bool on);
     QString friendlyAuthError(int status, const QString& error) const;
     QString remoteIdFor(const QString& table, int localId) const;
+    bool hasChatWith(int localUserId) const;
     void askToSignInForLink();
     void stopWaitingForLink();
 

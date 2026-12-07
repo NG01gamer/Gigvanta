@@ -3028,3 +3028,163 @@ def test_deleting_right_after_a_password_change_waits_a_day():
 def test_a_new_account_can_be_deleted_at_once():
     w = worker()
     _delete(w)
+
+
+# ----------------------------------------------------------------------------
+# review fixes (20261212000200_report_evidence_and_limits.sql)
+# ----------------------------------------------------------------------------
+
+def test_contact_checks_that_reveal_nothing_are_not_counted():
+    # contact_check counted every call. A young person's answer is always
+    # "go ahead" (they may write to anyone), and in a chat that already
+    # exists the age shows anyway, yet both used up the limit: after ten
+    # clicks on Message the app wouldn't open the person's own chats.
+    kid, e, adult = worker(15), employer(), worker(30)
+    _conversation(kid, e)
+    for _ in range(12):
+        assert ok(post("rpc/contact_check", {"p_other": e.id}, kid))["refusal"] is None
+        assert ok(post("rpc/contact_check", {"p_other": adult.id}, kid))["refusal"] is None
+        assert ok(post("rpc/contact_check", {"p_other": kid.id}, e))["refusal"] is None
+    assert _contact_events(kid) == 0 and _contact_events(e) == 0
+    # A young person's new chats aren't counted under contact_check either.
+    ok(start_chat(kid, adult), 201)
+    assert _contact_events(kid) == 0
+    # Anyone else's checks still count.
+    other = worker(15)
+    for _ in range(10):
+        ok(post("rpc/contact_check", {"p_other": other.id}, e))
+    assert post("rpc/contact_check", {"p_other": other.id}, e).status_code == 429
+    # And the existing chat still answers.
+    assert ok(post("rpc/contact_check", {"p_other": kid.id}, e))["refusal"] is None
+
+
+def _backdate_events(user, kind, n, hours_ago=2):
+    _db_scalar(f"insert into private.rate_events (user_id, kind, at) "
+               f"select '{user.id}', '{kind}', now() - interval '{hours_ago} hours' from generate_series(1, {n})")
+
+
+def test_new_chats_have_a_daily_limit_too():
+    # Each new chat says whether the person is an adult. Refused ones (under
+    # 18) had a daily limit, accepted ones only an hourly one, so an
+    # account could screen about 30 adults an hour, all day.
+    e = employer()
+    _backdate_events(e, "conversation", 19)
+    ok(start_chat(e, worker(25)), 201)
+    r = start_chat(e, worker(25))
+    assert r.status_code == 429 and hint(r) == "rate_limit", r.text
+    # A refused one is still counted under contact_check, which is capped too:
+    # the day's started and refused chats both end in 429.
+    e2, kid = employer(), worker(15)
+    _backdate_events(e2, "contact_check", 19)
+    r = start_chat(e2, kid)
+    assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+    r = start_chat(e2, kid)
+    assert r.status_code == 429 and hint(r) == "rate_limit", r.text
+    assert int(_db_scalar("select count(*) from private.rate_limits where kind = 'conversation' "
+                          "and per = interval '1 day'")) == 1
+
+
+def _queue_content(kind, target):
+    queue = _queue(kind, target)
+    assert len(queue) == 1, queue
+    return queue[0]["content"]
+
+
+def test_reported_text_is_kept_as_it_was_when_reported():
+    # The author could edit or soft-delete what was reported, and the
+    # moderation queue then showed the new text.
+    tag = uuid.uuid4().hex[:8]
+    abuser, reporter = worker(30), worker(16)
+    p = ok(post("posts", {"body": f"POST ABUSE {tag}"}, abuser), 201)[0]
+    c = ok(post("post_comments", {"post_id": p["id"], "body": f"ABUSE {tag}"}, abuser), 201)[0]
+    ok(patch("profiles", {"bio": f"BIO ABUSE {tag}"}, abuser, params={"id": f"eq.{abuser.id}"}))
+    e = employer()
+    job = new_job(e, title=f"Job {tag}", description=f"JOB ABUSE {tag}")
+    _report(reporter, "comment", c["id"])
+    _report(reporter, "post", p["id"])
+    _report(reporter, "user", abuser.id)
+    _report(reporter, "job", job["id"])
+
+    ok(patch("post_comments", {"body": "nice post"}, abuser, params={"id": f"eq.{c['id']}"}))
+    ok(patch("posts", {"deleted": True}, abuser, params={"id": f"eq.{p['id']}"}))
+    ok(patch("profiles", {"bio": "friendly"}, abuser, params={"id": f"eq.{abuser.id}"}))
+    ok(patch("jobs", {"description": "harmless"}, e, params={"id": f"eq.{job['id']}"}))
+
+    assert f"ABUSE {tag}" in _queue_content("comment", c["id"])
+    assert f"POST ABUSE {tag}" in _queue_content("post", p["id"])
+    assert f"BIO ABUSE {tag}" in _queue_content("user", abuser.id)
+    assert f"JOB ABUSE {tag}" in _queue_content("job", job["id"])
+    # Kept where no client can read it.
+    assert "ABUSE" not in str(ok(get("reports", reporter)))
+    # Once reviewed, a new report keeps the text as it is then.
+    ok(_svc("POST", "rpc/moderation_resolve", {"p_target_kind": "comment", "p_target_id": c["id"],
+                                               "p_decision": "restore"}))
+    _report(worker(), "comment", c["id"])
+    assert "nice post" in _queue_content("comment", c["id"])
+
+
+def _signup_as(email, age=30):
+    _, data, r = signup_raw("Same Person", "worker", YEAR - age - 1, email=email)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    return User(email, data, body["access_token"], body["user"]["id"])
+
+
+def test_one_person_deleting_and_signing_up_again_counts_as_one_reporter():
+    # Reports a deleted account filed stay, and each one counted as its own
+    # reporter: report, delete, sign up again with the same email, three
+    # times, and anyone's post was hidden.
+    victim = worker(30)
+    p = ok(post("posts", {"body": "an ordinary post"}, victim), 201)[0]
+    email = f"t-{uuid.uuid4().hex[:12]}@example.com"
+    for i in range(3):
+        me = _signup_as(email)
+        _report(me, "post", p["id"], f"report {i}")
+        if i < 2:
+            _delete(me)
+    assert _service_get("posts", id=f"eq.{p['id']}")[0]["hidden"] is False
+    assert _queue("post", p["id"])[0]["reporters"] == 1
+
+    # One account reports three of someone's messages and deletes itself:
+    # the victim counted as reported by three people.
+    victim = worker(30)
+    email = f"t-{uuid.uuid4().hex[:12]}@example.com"
+    me = _signup_as(email)
+    conv = _conversation(me, victim)
+    for i in range(3):
+        m = ok(say(victim, conv, f"hello {i}"), 201)[0]
+        _report(me, "message", m["id"])
+    _delete(me)
+    assert _db_scalar(f"select private.account_reporters('{victim.id}')") == "1"
+    _report(_signup_as(email), "user", victim.id)
+    assert _db_scalar(f"select private.account_reporters('{victim.id}')") == "1"
+    assert _db_scalar(f"select private.is_restricted('{victim.id}')") == "f"
+
+
+def test_reports_of_a_deleted_account_go_once_reviewed_and_its_year_is_over():
+    tag = uuid.uuid4().hex[:8]
+    reporter, target = worker(), worker()
+    _report(reporter, "user", target.id, f"reason {tag}")
+    _delete(reporter)
+    # A client can't mark its own report as someone else's.
+    r = post("reports", {"target_kind": "user", "target_id": target.id, "reason": "x",
+                         "former_reporter_id": reporter.id}, worker())
+    assert r.status_code == 201 and r.json()[0]["former_reporter_id"] is None, r.text
+    _db_scalar(f"update private.deleted_accounts set keep_until = now() - interval '1 day' "
+               f"where account_id = '{reporter.id}'")
+    _delete(worker())   # the clean-up runs on every deletion
+    # Still open: kept.
+    assert [r["reason"] for r in _service_get("reports", reason=f"eq.reason {tag}")] == [f"reason {tag}"]
+    ok(_svc("POST", "rpc/moderation_resolve", {"p_target_kind": "user", "p_target_id": target.id,
+                                               "p_decision": "restore"}))
+    _delete(worker())
+    assert _service_get("reports", reason=f"eq.reason {tag}") == []
+
+
+def test_a_hidden_job_deleted_with_its_employer_shows_as_acted_on():
+    e = employer()
+    job = _hidden_job(e, title="Hidden then gone")
+    _delete(e)
+    assert _service_get("jobs", id=f"eq.{job['id']}") == []
+    queue = _queue("job", job["id"])
+    assert queue[0]["acted_on"] is True and queue[0]["account_id"] == e.id, queue

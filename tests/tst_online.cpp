@@ -2781,6 +2781,13 @@ private slots:
         // A new account: ten an hour.
         QCOMPARE(checked.count(), 11);
         QVERIFY2(last.contains("short time"), qPrintable(last));
+
+        // A chat that already exists here still opens: the limit is about
+        // starting new ones.
+        QVERIFY(app->messaging()->openConversation(other, 0) > 0);
+        app->online()->checkContact(other);
+        QVERIFY(waitUntil([&] { return checked.count() == 12; }));
+        QCOMPARE(checked.last().at(1).toString(), QString());
     }
 
     // ---- The account's own settings (Settings > Online account) ----------------

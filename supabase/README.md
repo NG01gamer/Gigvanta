@@ -114,11 +114,24 @@ stricter rules:
     removes, whoever wrote it (e.g. the other person's messages in the
     deleted person's chats, comments on their posts), is copied into
     `private.retained_records` first; reports the person filed stay in
-    `reports` with `reporter_id` empty (it may now be null) and still count.
+    `reports` with `reporter_id` empty (it may now be null) and still count
+    (once per person, see 20).
     `moderation_queue` shows the kept copy (`content`, `account_id`) when the
     row is gone, and `moderation_resolve` acts on it. `rpc/delete_my_account`
     also answers `"password_changed_recently"` for a day after the account's
     password changed (`private.password_changes`).
+
+20. **Reported text is kept as it was, and limits on age answers hold**
+    (`20261212000200_report_evidence_and_limits.sql`): each report keeps
+    the reported post, comment, job or bio as it was when filed
+    (`private.report_snapshots`), and `moderation_queue.content` shows the
+    first one; reporters are counted by email (`private.reporter_key`), so
+    a deleted account's reports count once with the same email signed up
+    again, and they go once reviewed and the deleted account's year is
+    over (`reports.former_reporter_id`); `contact_check` no longer counts a
+    young person's calls or calls about an existing chat; new
+    conversations also have a daily limit; `acted_on` is right for a hidden
+    job deleted with its employer.
 
 ## Moderation
 
@@ -130,9 +143,10 @@ the anon key or a user's token.
   has reviewed: `target_kind`, `target_id`, `reporters` (distinct people),
   `first_reported`, `last_reported`, `reasons`, `acted_on` (hidden already,
   or the account already limited), `account_id` (whose it is) and `content`
-  (the job's title and description as they were when it was hidden, even if
-  the job has since been removed; the post, comment or message; or the
-  person's name and bio). Filter it like any table, e.g.
+  (the text as it was when it was first reported, even if its author has
+  since edited or deleted it or the row has gone: the job's title and
+  description, the post, comment or message, or the person's name and the
+  bio then). Filter it like any table, e.g.
   `?order=reporters.desc` or `?account_id=eq.<uuid>`.
 * `GET /rest/v1/moderation_restrictions` — accounts that can't message
   anyone under 18 now, with why (`reports` or `moderator`) and since when.

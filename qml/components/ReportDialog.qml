@@ -51,7 +51,7 @@ MwDialog {
                    + " Work already agreed can still be finished.";
         case "post":
         case "comment":
-            return "When three different people report it, it is hidden from everyone"
+            return "When three different people report it, it is hidden from everyone but its author"
                    + (_online ? " until a Gigvanta moderator has reviewed it." : ".");
         case "message":
             return "The message is hidden from you straight away. When three different people report someone or their "

@@ -25,7 +25,8 @@ class SafetyService : public QObject
 
 public:
     // A job, post or comment reported by this many different people is
-    // hidden from everyone (online, until a moderator has reviewed it).
+    // hidden from everyone but its author (online, until a moderator has
+    // reviewed it).
     static constexpr int kAutoHideReports = 3;
     // An account reported (itself or messages it sent) by this many
     // different people can't message anyone under 18 (online, until a

@@ -336,7 +336,7 @@ QString SafetyService::refusalText(const QString& hint)
         return tr("Several people reported this account, so it can't message anyone under 18 "
                   "until a Gigvanta moderator has reviewed the reports.");
     if (hint == QLatin1String("rate_limit"))
-        return tr("You're sending a lot in a short time. The rest waits here and goes out in a minute or two.");
+        return tr("You're sending a lot in a short time. The rest waits here and goes out later, as the limit allows.");
     if (hint == QLatin1String("contact_rate_limit"))
         return tr("You're starting a lot of chats in a short time. Wait a little and try again.");
     if (hint == QLatin1String("job_hidden"))

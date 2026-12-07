@@ -87,9 +87,11 @@ moderator. While it is hidden the employer can't change its title or
 description or delete it (`hint: job_hidden_locked`; closing it is fine), and
 can't publish the same title or description again (letters and digits
 compared, any case; empty text never matches). What the job said when it was
-hidden is kept in `private.hidden_jobs`, which survives the job's row: the
-moderator reviews that text, and reposts are checked against it until a
-moderator restores the job. Reports about a person (`user`) or a message
+hidden is kept in `private.hidden_jobs`, which survives the job's row, and
+reposts are checked against it until a moderator restores the job. Every
+report keeps the reported job, post, comment or bio as it was when the
+report was filed (`private.report_snapshots`): the moderator reviews that
+text even if its author edited or deleted it afterwards. Reports about a person (`user`) or a message
 count together: 3 distinct reporters stop that account from messaging anyone
 under 18, in new or existing conversations, and the account is notified
 (`account_restricted`). A message is hidden from the person who reported it
@@ -119,9 +121,12 @@ always count as adults there. Rules (`20261211000000_youth_safety.sql` and
   `{"refusal": hint or null}`) before opening a new chat from someone's
   profile, so nobody types into a chat the server will refuse. With a chat
   that already exists it answers what a message in it would (`restricted`
-  after reports). Since it tells whether someone is under 18, every call
-  counts (`contact_check` in the table below); over the limit it answers
-  HTTP 429 and the app says to wait a little.
+  after reports). Since it tells whether someone is under 18, each call
+  counts (`contact_check` in the table below), except a young person's
+  (the answer is always null) and one about a chat that already exists
+  (its `minor_adult` already shows); over the limit it answers HTTP 429 and
+  the app says to wait a little, or opens the chat if it is already there
+  (`20261212000200_report_evidence_and_limits.sql`).
 * A refused new conversation counts under `contact_check` too. Both that
   limit and the one for new conversations are checked before the answer,
   so over either one every new conversation gets the same 429, whoever it is
@@ -141,13 +146,19 @@ always count as adults there. Rules (`20261211000000_youth_safety.sql` and
 
   | what | first day | later |
   |---|---|---|
-  | new conversations | 10 / hour | 30 / hour |
+  | new conversations | 10 / hour, 20 / day | 30 / hour, 100 / day |
   | `contact_check` and refused new conversations | 10 / hour, 20 / day | 30 / hour, 100 / day |
   | messages | 15 / minute, 150 / hour | 30 / minute, 400 / hour |
   | posts | 10 / hour | 20 / hour |
   | comments | 30 / hour | 60 / hour |
   | reports | 15 / hour | 30 / hour |
 
+  So an account gets at most 200 answers a day about whether someone is
+  under 18 (100 from checks and refused chats, 100 from started chats;
+  40 on its first day). The limits are per account, so they hold only as
+  long as accounts can't be made in bulk: in production, email
+  confirmation and GoTrue's sign-up rate limits are part of this
+  protection (the local dev stack has neither).
   Each account's requests of one kind are counted one at a time (an
   advisory lock), so parallel requests can't all slip under a limit.
   Over a limit the insert answers HTTP 429 (`hint: rate_limit`). The app
@@ -234,8 +245,14 @@ a conversation with an adult:
   abuser could erase a reported comment by deleting the second account that
   owned the post. For a reported profile, the copy has no name;
 * **reports the person filed** stay in `reports`, without the reporter's id
-  (`reporter_id` becomes empty), and still count as one reporter; a copy
-  with the old id is kept in `private.retained_records`. The moderation
+  (`reporter_id` becomes empty, `former_reporter_id` holds the deleted
+  account's pseudonym), and a copy with the old id is kept in
+  `private.retained_records`. Reporters are counted by email
+  (`private.reporter_key`: a live account by its email now, a deleted one by
+  the email it had), so someone who reports, deletes the account, signs up
+  again with the same email and reports again is still one reporter. These
+  reports go with the deleted account's row once its year is over and none
+  of them is still open. The moderation
   queue still shows them, with the kept copy of the reported row when it is
   gone and the account that wrote it, and a moderator's decision acts on
   them (upholding a report about a deleted message limits its sender);
@@ -255,8 +272,9 @@ are kept as written). Only the operator reads them, in the database (the
 `private` schema is not served by the API) and through `moderation_queue`,
 and they are removed one year after the deletion (each later deletion first
 removes what is past `keep_until`), but not while a report about a kept row
-is still open. Nothing else is kept: no grace period, no archive. Only
-the hosting provider's own backups hold a copy until they roll over.
+or a report the person filed is still open (those reports go then too).
+Nothing else is kept: no grace period, no archive. Only the hosting
+provider's own backups hold a copy until they roll over.
 Applicants to a deleted employer's open jobs are told the job was removed.
 The app signs out and removes this computer's copy of the account
 (`online-<uuid>.db`). Copies on other people's computers drop the deleted

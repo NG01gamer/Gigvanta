@@ -654,6 +654,16 @@ QString OnlineService::remoteIdFor(const QString& table, int localId) const
     return (q.exec() && q.next()) ? q.value(0).toString() : QString();
 }
 
+bool OnlineService::hasChatWith(int localUserId) const
+{
+    const int me = m_session->currentUserId();
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT 1 FROM conversations WHERE user_a = :a AND user_b = :b AND COALESCE(job_id, 0) = 0 LIMIT 1"));
+    q.bindValue(QStringLiteral(":a"), qMin(me, localUserId));
+    q.bindValue(QStringLiteral(":b"), qMax(me, localUserId));
+    return q.exec() && q.next();
+}
+
 void OnlineService::checkContact(int localUserId)
 {
     const QString rid = m_active && m_client->signedIn() ? remoteIdFor(QStringLiteral("users"), localUserId) : QString();
@@ -663,9 +673,11 @@ void OnlineService::checkContact(int localUserId)
     }
     m_client->request("POST", "rpc/contact_check", {}, QJsonDocument(QJsonObject{ { "p_other", rid } }), {},
                       [this, localUserId](const SupabaseClient::Reply& r) {
-        // Every check counts on the server: over its limit, say so. Any other
-        // failure (offline, say) leaves the server to decide when the chat syncs.
-        const QString hint = r.status == 429 ? QStringLiteral("contact_rate_limit")
+        // New chats are limited on the server: over the limit, say so, unless
+        // the chat is already here (the limit is about starting new ones).
+        // Any other failure (offline, say) leaves the server to decide when
+        // the chat syncs.
+        const QString hint = r.status == 429 ? (hasChatWith(localUserId) ? QString() : QStringLiteral("contact_rate_limit"))
                              : r.ok()        ? r.json.object().value(QStringLiteral("refusal")).toString()
                                              : QString();
         emit contactChecked(localUserId, SafetyService::refusalText(hint));
