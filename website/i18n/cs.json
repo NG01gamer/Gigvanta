@@ -705,7 +705,7 @@
   "applications.showAll": "Zobrazit vše",
   "review.title": "Ohodnoťte: {name}",
   "review.titleNoName": "Napsat hodnocení",
-  "review.body": "Vaše hodnocení a komentář se zobrazí na jejich veřejném profilu.",
+  "review.body": "Vaše hodnocení a komentář se zobrazí na veřejném profilu hodnoceného člověka.",
   "review.prompt": "Jak to šlo?",
   "review.star": {
     "one": "{count} hvězdička, {word}",
@@ -816,14 +816,14 @@
   "profile.completedCount": {
     "one": "{count} dokončená práce",
     "few": "{count} dokončené práce",
-    "many": "{count} dokončených prací",
-    "other": "{count} dokončené práce"
+    "many": "{count} dokončené práce",
+    "other": "{count} dokončených prací"
   },
   "profile.openJobCount": {
     "one": "{count} otevřená nabídka",
     "few": "{count} otevřené nabídky",
-    "many": "{count} otevřených nabídek",
-    "other": "{count} otevřené nabídky"
+    "many": "{count} otevřené nabídky",
+    "other": "{count} otevřených nabídek"
   },
   "profile.emptyBio.worker": "Přidejte krátký popis, ať zaměstnavatelé vědí, v čem jste dobří.",
   "profile.emptyBio.employer": "Přidejte krátký popis, ať lidé hledající práci vědí, kdo jste.",
@@ -941,8 +941,8 @@
   "settings.hiddenCount": {
     "one": "{count} skrytá",
     "few": "{count} skryté",
-    "many": "{count} skrytých",
-    "other": "{count} skryté"
+    "many": "{count} skryté",
+    "other": "{count} skrytých"
   },
   "settings.hiddenBody": "Nabídky ve vybraných kategoriích neuvidíte a nebudete se k nim moci přihlásit, ani k těm uloženým.",
   "settings.hide": "Skrýt: {category}",
@@ -1023,7 +1023,7 @@
   "feed.rules.title": "Pravidla komunity",
   "feed.rules.read": "Co sem napíšete, si může přečíst kdokoli, i bez účtu. Máte-li soukromý profil, jen ti, kdo jsou na Gigvantě přihlášení.",
   "feed.rules.work": "Pište o práci: kdy máte volno, dotazy, poděkování, tipy.",
-  "feed.rules.private": "Nepište sem telefonní čísla, adresy ani platební údaje. Na to jsou Zprávy.",
+  "feed.rules.private": "Nepište sem telefonní čísla, adresy ani platební údaje.",
   "feed.rules.report": "Přes tlačítko Další akce (⋯) u příspěvku ho můžete nahlásit nebo zablokovat autora.",
   "feed.missing.title": "Tento příspěvek už není k dispozici",
   "feed.missing.body": "Autor ho mohl smazat, nebo byl skryt.",

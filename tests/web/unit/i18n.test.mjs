@@ -159,3 +159,55 @@ test('in czech, "nabídka" is a job offer, never the menu on a post', () => {
   assert.doesNotMatch(s['feed.rules.report'], /nabíd/i);
   assert.match(s['feed.rules.report'], new RegExp(s['feed.moreActions']));
 });
+
+// Intl.PluralRules('cs') gives 'one' for 1, 'few' for 2–4, 'many' only for decimals
+// (1,5) and 'other' for 0 and 5 or more. Every Czech plural is rendered here, so a
+// swapped 'many' and 'other' can't come back unnoticed.
+const CS_PLURALS = {
+  'form.err.nameLong': ['(máte o 0 znaků víc)', '(máte o 1 znak víc)', '(máte o 2 znaky víc)', '(máte o 5 znaků víc)', '(máte o 1,5 znaku víc)'],
+  'apply.err.long': ['(máte o 0 znaků víc)', '(máte o 1 znak víc)', '(máte o 2 znaky víc)', '(máte o 5 znaků víc)', '(máte o 1,5 znaku víc)'],
+  'msg.err.long': ['(máte o 0 znaků víc)', '(máte o 1 znak víc)', '(máte o 2 znaky víc)', '(máte o 5 znaků víc)', '(máte o 1,5 znaku víc)'],
+  'jobs.count': ['0 volných nabídek', '1 volná nabídka', '2 volné nabídky', '5 volných nabídek', '1,5 volné nabídky'],
+  'jobs.showing': ['z 0 nabídek', 'z 1 nabídky', 'z 2 nabídek', 'z 5 nabídek', 'z 1,5 nabídky'],
+  'job.moreSkills': ['+0 dalších', '+1 další', '+2 další', '+5 dalších', '+1,5 další'],
+  'job.reviews': ['z 0 hodnocení', 'z 1 hodnocení', 'ze 2 hodnocení', 'z 5 hodnocení', 'z 1,5 hodnocení'],
+  'report.err.long': ['(teď 0)', '(teď 1)', '(teď 2)', '(teď 5)', '(teď 1,5)'],
+  'nav.notificationsUnread': ['Oznámení, 0 nepřečtených', 'Oznámení, 1 nepřečtené', 'Oznámení, 2 nepřečtená', 'Oznámení, 5 nepřečtených', 'Oznámení, 1,5 nepřečteného'],
+  'notif.unread': ['0 nepřečtených', '1 nepřečtené', '2 nepřečtená', '5 nepřečtených', '1,5 nepřečteného'],
+  'review.star': ['0 hvězdiček', '1 hvězdička', '2 hvězdičky', '5 hvězdiček', '1,5 hvězdičky'],
+  'saved.count': ['0 uložených nabídek', '1 uložená nabídka', '2 uložené nabídky', '5 uložených nabídek', '1,5 uložené nabídky'],
+  'msg.found': ['Nalezeno 0 konverzací', 'Nalezena 1 konverzace', 'Nalezeny 2 konverzace', 'Nalezeno 5 konverzací', 'Nalezeno 1,5 konverzace'],
+  'msg.unread': ['0 nepřečtených', '1 nepřečtená', '2 nepřečtené', '5 nepřečtených', '1,5 nepřečtené'],
+  'nav.messagesUnread': ['Zprávy, 0 nepřečtených', 'Zprávy, 1 nepřečtená', 'Zprávy, 2 nepřečtené', 'Zprávy, 5 nepřečtených', 'Zprávy, 1,5 nepřečtené'],
+  'profile.reviewCount': ['0 hodnocení', '1 hodnocení', '2 hodnocení', '5 hodnocení', '1,5 hodnocení'],
+  'profile.completedCount': ['0 dokončených prací', '1 dokončená práce', '2 dokončené práce', '5 dokončených prací', '1,5 dokončené práce'],
+  'profile.openJobCount': ['0 otevřených nabídek', '1 otevřená nabídka', '2 otevřené nabídky', '5 otevřených nabídek', '1,5 otevřené nabídky'],
+  'profile.err.bioLong': ['(o 0 víc)', '(o 1 víc)', '(o 2 víc)', '(o 5 víc)', '(o 1,5 víc)'],
+  'profile.err.experienceLong': ['(o 0 víc)', '(o 1 víc)', '(o 2 víc)', '(o 5 víc)', '(o 1,5 víc)'],
+  'profile.stars': ['0 z 5 hvězdiček', '1 z 5 hvězdiček', '2 z 5 hvězdiček', '5 z 5 hvězdiček', '1,5 z 5 hvězdiček'],
+  'settings.hiddenCount': ['0 skrytých', '1 skrytá', '2 skryté', '5 skrytých', '1,5 skryté'],
+  'feed.likes': ['0 lajků', '1 lajk', '2 lajky', '5 lajků', '1,5 lajku'],
+};
+
+test('every czech plural reads right for 0, 1, 2, 5 and 1,5', () => {
+  const cs = load('cs');
+  const plurals = Object.keys(cs).filter((k) => cs[k] && typeof cs[k] === 'object' && !Array.isArray(cs[k]));
+  assert.deepEqual(plurals.sort(), Object.keys(CS_PLURALS).sort(), 'add each new czech plural to CS_PLURALS');
+  useStrings('cs', cs);
+  for (const [key, expected] of Object.entries(CS_PLURALS)) {
+    [0, 1, 2, 5, 1.5].forEach((count, i) => {
+      const text = t(key, { count, shown: 3, word: 'skvělé' }).replace(/ /g, ' ');
+      assert.ok(text.includes(expected[i]), `${key} with ${count}: "${text}" should contain "${expected[i]}"`);
+    });
+  }
+});
+
+test('wording that must stay: one reviewed person, and no private details sent to Messages', () => {
+  const cs = load('cs');
+  const en = load('en');
+  // "Ohodnoťte: {name}" is one person; "jejich" would read as plural in Czech.
+  assert.doesNotMatch(cs['review.body'], /\bjejich\b/);
+  // Minors are told never to share their address or contacts in chat, so the
+  // Community rules don't send that kind of data to Messages either.
+  for (const s of [cs['feed.rules.private'], en['feed.rules.private']]) assert.doesNotMatch(s, /Zpráv|Messages/);
+});
