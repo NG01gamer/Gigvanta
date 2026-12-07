@@ -384,3 +384,20 @@ a.post-author { min-height: 44px; display: inline-flex; align-items: center; mar
 .badge-warning { color: var(--warning); border-color: var(--warning); }
 .job-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .btn-danger-quiet { color: var(--danger); }
+
+/* A job's applicants ----------------------------------------------------------------- */
+.applicants-title { display: grid; gap: 6px; min-width: 0; }
+.applicants-title h1 { margin: 0; overflow-wrap: anywhere; }
+.applicants-title .eyebrow, .applicants-title .pay { margin: 0; }
+.applicants-link { display: inline-flex; align-items: center; min-height: 44px; margin-block: -8px; }
+.applicants-content { display: grid; gap: 32px; min-width: 0; }
+.notice-warning { margin: 0 0 24px; padding: 12px 16px; border-left: 3px solid var(--warning); background: var(--surface); }
+.applicant { display: grid; gap: 10px; min-width: 0; padding: 16px; }
+.applicant-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; min-width: 0; }
+.applicant-who { flex: 1 1 160px; min-width: 0; }
+.applicant-who h3 { margin: 0; font-size: 1.0625rem; line-height: 1.4; overflow-wrap: anywhere; }
+.applicant-name { color: var(--fg); }
+.applicant-who p { margin: 4px 0 0; }
+.applicant-cover { margin: 0; padding-left: 12px; border-left: 2px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.applicant-error { margin: 0; }
+.payment-total { margin: 0; font-weight: 600; min-height: 1.5em; font-variant-numeric: tabular-nums; }

@@ -1,6 +1,7 @@
 // A modal dialog with a confirm and a cancel button, built on <dialog>.showModal().
 // onConfirm resolves to null (done: the dialog closes) or to an error string,
-// which is shown above the buttons while the dialog stays open.
+// which is shown above the buttons while the dialog stays open; focus then goes
+// to Confirm, unless onConfirm put it on a field of the dialog.
 //
 // A dialog belongs to the account that was signed in when it opened. When another
 // account signs in, or the person signs out (here or in another tab), it closes
@@ -68,7 +69,9 @@ export function openDialog({ title, body, confirmLabel, cancelLabel, danger = fa
       } else if (msg) {
         error.textContent = msg;
         error.hidden = false;
-        confirm.focus();
+        // A field that onConfirm put focus on (the one to fix) keeps it.
+        const a = document.activeElement;
+        if (!a || a === document.body || a === confirm || !dlg.contains(a)) confirm.focus();
       } else {
         finish(true);
       }

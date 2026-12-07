@@ -182,6 +182,12 @@ export async function commentApi(user, post, body) {
   return rows[0];
 }
 
+/** REST as `user` (their own token), e.g. to read what only they may see. */
+export async function restAs(user, method, path, body) {
+  return call(method, restUrl(path), { token: user.token, body,
+                                       prefer: method === 'GET' ? undefined : 'return=representation' });
+}
+
 /** REST with the service key. Tests only: the website never holds it. */
 export async function serviceRest(method, path, body) {
   return call(method, restUrl(path), { key: stackEnv().SUPABASE_SERVICE_KEY, body,

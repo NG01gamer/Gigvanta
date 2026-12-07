@@ -1,4 +1,5 @@
-// Applications: mine for a job, mine by job, applying, my list with the jobs, and withdrawing.
+// Applications: mine for a job, mine by job, applying, my list with the jobs and
+// withdrawing; for employers, a job's applicants and moving each one on a step.
 import { rest, ApiError } from './http.js';
 import { getSession } from './auth.js';
 
@@ -83,5 +84,76 @@ export async function withdraw(appId) {
     query: { id: `eq.${appId}` }, body: { status: 'withdrawn' }, prefer: 'return=representation', asUser,
   });
   if (!Array.isArray(data) || !data[0]) throw new ApiError({ status: 403, message: 'not changed' });
+  return data[0];
+}
+
+// ---------------------------------------------------------------------------
+// An employer's applicants
+// ---------------------------------------------------------------------------
+
+/**
+ * applicantsFor(jobId) -> (Application & {worker: {id, display_name, avatar_color}})[],
+ * the oldest application first. A worker whose profile is gone has an empty name.
+ */
+export async function applicantsFor(jobId, { signal } = {}) {
+  me();
+  const { data } = await rest('GET', 'applications', {
+    query: { select: '*', job_id: `eq.${jobId}`, order: 'created_at.asc' }, signal,
+  });
+  const rows = Array.isArray(data) ? data : [];
+  if (!rows.length) return [];
+  const ids = [...new Set(rows.map((a) => a.worker_id))];
+  const { data: people } = await rest('GET', 'profiles', {
+    query: { select: 'id,display_name,avatar_color', id: `in.(${ids.join(',')})` }, signal,
+  });
+  const byId = new Map((Array.isArray(people) ? people : []).map((p) => [p.id, p]));
+  return rows.map((a) => {
+    const p = byId.get(a.worker_id);
+    return { ...a, worker: { id: a.worker_id, display_name: p ? p.display_name || '' : '',
+                             avatar_color: p ? p.avatar_color || null : null } };
+  });
+}
+
+/**
+ * The steps an employer can take from each status, one at a time as the app
+ * does (the server also allows forward jumps, which the website never makes).
+ */
+export const NEXT_STEPS = Object.freeze({
+  pending: ['accepted', 'rejected'],
+  accepted: ['in_progress', 'rejected'],
+  in_progress: ['completed'],
+});
+
+const STEP_REFUSAL = {
+  accepted: 'applicants.err.onlyNew',
+  rejected: 'applicants.err.noDecline',
+  in_progress: 'applicants.err.acceptFirst',
+  completed: 'applicants.err.startFirst',
+};
+
+/** stepRefusal(from, to) -> null when the step is allowed, else the i18n key that says why not. */
+export function stepRefusal(from, to) {
+  if ((NEXT_STEPS[from] || []).includes(to)) return null;
+  return STEP_REFUSAL[to] || 'applicants.err.change';
+}
+
+/**
+ * setStatus(appId, status, {from, hours?}) -> the application after the step.
+ * Only changes it while it is still `from`, so a step pressed on an old list
+ * never jumps over what happened meanwhile; that comes back as code 'changed'.
+ * `hours` goes with completing (hourly jobs) and nowhere else.
+ */
+export async function setStatus(appId, status, { from, hours } = {}) {
+  const refusal = stepRefusal(from, status);
+  if (refusal) throw Object.assign(new ApiError({ status: 400, code: 'step', message: 'step not allowed' }), { key: refusal });
+  const asUser = me();
+  const body = { status };
+  if (status === 'completed' && hours !== undefined && hours !== null) body.hours = Number(hours);
+  const { data } = await rest('PATCH', 'applications', {
+    query: { id: `eq.${appId}`, status: `eq.${from}` }, body, prefer: 'return=representation', asUser,
+  });
+  if (!Array.isArray(data) || !data[0]) {
+    throw new ApiError({ status: 409, code: 'changed', message: 'changed meanwhile' });
+  }
   return data[0];
 }

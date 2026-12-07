@@ -9,7 +9,7 @@ import { acceptSession, signOut, getSession, accessToken } from '../../../websit
 import { exportMyData } from '../../../website/js/api/account.js';
 import { createPost, comment, deletePost, deleteComment, setLike } from '../../../website/js/api/feed.js';
 import { send } from '../../../website/js/api/messages.js';
-import { apply, withdraw } from '../../../website/js/api/applications.js';
+import { apply, withdraw, setStatus } from '../../../website/js/api/applications.js';
 import { updateProfile, updatePrivateDetails } from '../../../website/js/api/profiles.js';
 import { createJob, updateJob, setJobStatus, deleteJob } from '../../../website/js/api/jobs.js';
 
@@ -84,6 +84,9 @@ test('applying goes out as A only', async () => {
 });
 test('withdrawing goes out as A only', async () => {
   await neverAsB('withdraw', () => withdraw(X));
+});
+test('accepting, declining, starting or completing goes out as A only', async () => {
+  await neverAsB('setStatus', () => setStatus(X, 'completed', { from: 'in_progress', hours: 2 }));
 });
 
 test('profile and private details changes go out as A only', async () => {

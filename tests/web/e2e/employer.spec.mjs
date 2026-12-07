@@ -1,6 +1,6 @@
 // Screens for employers: Post a job (new and edit) and My jobs.
 import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, serviceRest, stubThirdParties,
-  stackEnv } from './fixtures.mjs';
+  stackEnv, restAs } from './fixtures.mjs';
 
 const nav = (page) => page.getByRole('navigation', { name: 'Main' }).filter({ visible: true });
 
@@ -246,4 +246,170 @@ test('no jobs yet points to Post a job', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'You haven\'t posted any jobs yet' })).toBeVisible();
   await expect(page.getByText('Post a job and the applications will show up here.')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Summary' })).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------------------
+// Applicants (#/my-jobs/<id>)
+// ---------------------------------------------------------------------------
+
+const applicant = (page, name) => page.getByRole('article', { name });
+const toastText = (page, text) => page.locator('.toast').filter({ hasText: text });
+
+test('hourly job completed with hours records the payment', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Kavárna ${tag}` });
+  const job = await newJobApi(employer, { title: `Doučování ${tag}`, payment_type: 'hourly', payment: 180 });
+  const name = `Petr ${tag}`;
+  const worker = await signUpApi({ role: 'worker', age: 19, name });
+  const app = await applyApi(worker, job, 'Matiku mám rád');
+
+  await signInPage(page, employer);
+  await page.goto('/#/my-jobs');
+  await page.getByRole('article', { name: `Doučování ${tag}` }).getByRole('link', { name: '1 applicant' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/my-jobs/${job.id}$`));
+  await expect(page.getByRole('heading', { level: 1, name: `Doučování ${tag}` })).toBeFocused();
+  await expect(page.getByRole('navigation', { name: 'Main' }).filter({ visible: true })
+    .getByRole('link', { name: 'My jobs' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: 'My jobs', exact: true }).first()).toBeVisible();
+  const row = applicant(page, name);
+  await expect(row).toContainText('Pending');
+  await expect(row).toContainText('Matiku mám rád');
+  await expect(row).toContainText(/Updated /);
+  await expect(row.getByRole('link', { name })).toHaveAttribute('href', `#/profile/${worker.id}`);
+
+  // Accept, then start: one step at a time, and each says what happened.
+  await row.getByRole('button', { name: `Accept ${name}` }).click();
+  await expect(toastText(page, `Accepted ${name}. They'll be told.`)).toBeVisible();
+  await expect(row).toContainText('Accepted');
+  await expect(row.getByRole('button', { name: `Accept ${name}` })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: `Message ${name}` })).toBeVisible();
+  await row.getByRole('button', { name: `Start job with ${name}` }).click();
+  await expect(toastText(page, `Job started with ${name}.`)).toBeVisible();
+  await expect(row).toContainText('In progress');
+  await expect(row.getByRole('button', { name: `Reject ${name}` })).toHaveCount(0);
+
+  // Complete: the hours are checked, and the payment is worked out as they're typed.
+  await row.getByRole('button', { name: `Confirm completion for ${name}` }).click();
+  const dlg = page.getByRole('dialog', { name: 'Confirm the job is complete?' });
+  await expect(dlg).toContainText(`Enter the hours ${name} worked on “Doučování ${tag}”. The payment recorded is 180 Kč/h × hours.`);
+  const hours = dlg.getByLabel('Hours worked');
+  await expect(hours).toHaveAttribute('placeholder', 'e.g. 3.5');
+  await dlg.getByRole('button', { name: 'Confirm completion' }).click();
+  await expect(dlg.getByText('Enter hours up to 1000, with at most 2 decimals, like 3.5.')).toBeVisible();
+  await expect(hours).toBeFocused();
+  await hours.fill('3.5');
+  await expect(dlg.locator('.payment-total')).toHaveText('Payment: 630 Kč');
+  await hours.fill('2,25');
+  await expect(dlg.locator('.payment-total')).toHaveText('Payment: 405 Kč');
+  await hours.fill('3.5');
+  await dlg.getByRole('button', { name: 'Confirm completion' }).click();
+  await expect(toastText(page, 'Completion confirmed and the payment recorded.')).toBeVisible();
+  await expect(dlg).toHaveCount(0);
+  await expect(row).toContainText('Completed');
+  await expect(row.getByRole('button', { name: `Review ${name}` })).toBeVisible();
+
+  const [tx] = await restAs(worker, 'GET', `transactions?select=amount&application_id=eq.${app.id}`);
+  expect(Number(tx.amount)).toBe(630);
+  expect(Number((await serviceRest('GET', `applications?select=hours&id=eq.${app.id}`))[0].hours)).toBe(3.5);
+
+  // Reviewing the worker from here.
+  await row.getByRole('button', { name: `Review ${name}` }).click();
+  const rev = page.getByRole('dialog', { name: `Review ${name}` });
+  await rev.locator('label.star').nth(4).click();
+  await rev.getByRole('button', { name: 'Submit review' }).click();
+  await expect(rev).toHaveCount(0);
+  await expect(row).toContainText('Reviewed');
+  await expect(row.getByRole('button', { name: `Review ${name}` })).toHaveCount(0);
+});
+
+test('accepting a worker who is now under age is explained', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null });
+  const job = await newJobApi(employer, { title: `Bar ${tag}`, min_age: 18 });
+  const name = `Ota ${tag}`;
+  const worker = await signUpApi({ role: 'worker', age: 19, name });
+  const app = await applyApi(worker, job);
+  await signInPage(page, employer);
+  await page.goto(`/#/my-jobs/${job.id}`);
+  await page.route('**/rest/v1/applications?**', (route) => (route.request().method() === 'PATCH'
+    ? route.fulfill({ status: 403, contentType: 'application/json',
+                      body: JSON.stringify({ code: '42501', message: 'this worker is under the job\'s minimum age of 18' }) })
+    : route.fallback()));
+  const row = applicant(page, name);
+  await row.getByRole('button', { name: `Accept ${name}` }).click();
+  await expect(row.getByRole('alert')).toHaveText('This job is only open to people aged 18 or over, so this change wasn\'t saved.');
+  await expect(row).toContainText('Pending');
+  await expect(row.getByRole('button', { name: `Accept ${name}` })).toBeFocused();
+  expect((await serviceRest('GET', `applications?select=status&id=eq.${app.id}`))[0].status).toBe('pending');
+});
+
+test('declining, a fixed price, a change made elsewhere and the message button', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Rodina ${tag}` });
+  const job = await newJobApi(employer, { title: `Stěhování ${tag}`, payment_type: 'fixed', payment: 1500 });
+  const [eva, jan, ida, ola] = await Promise.all(['Eva', 'Jan', 'Ida', 'Ola'].map((n) =>
+    signUpApi({ role: 'worker', age: 18, name: `${n} ${tag}` })));
+  const aEva = await applyApi(eva, job);
+  const aJan = await applyApi(jan, job);
+  await setStatusApi(employer, aJan.id, 'accepted');
+  const aIda = await applyApi(ida, job);
+  for (const s of ['accepted', 'in_progress']) await setStatusApi(employer, aIda.id, s);
+  const aOla = await applyApi(ola, job);
+  await signInPage(page, employer);
+  await page.goto(`/#/my-jobs/${job.id}`);
+
+  // The groups.
+  await expect(page.getByRole('region', { name: 'Waiting on you' }).getByRole('article')).toHaveCount(2);
+  await expect(page.getByRole('region', { name: 'Accepted or under way' }).getByRole('article')).toHaveCount(2);
+
+  // Declining a new application.
+  await applicant(page, `Eva ${tag}`).getByRole('button', { name: `Reject Eva ${tag}` }).click();
+  let dlg = page.getByRole('dialog', { name: `Decline Eva ${tag}?` });
+  await expect(dlg).toContainText(`Eva ${tag} will be told their application for “Stěhování ${tag}” was declined. This can't be undone.`);
+  await dlg.getByRole('button', { name: 'Decline' }).click();
+  await expect(toastText(page, `Declined Eva ${tag}. They'll be told.`)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Finished' }).getByRole('article', { name: `Eva ${tag}` })).toContainText('Rejected');
+  expect((await serviceRest('GET', `applications?select=status&id=eq.${aEva.id}`))[0].status).toBe('rejected');
+
+  // Cancelling an accepted place says so.
+  await applicant(page, `Jan ${tag}`).getByRole('button', { name: `Reject Jan ${tag}` }).click();
+  dlg = page.getByRole('dialog', { name: `Decline Jan ${tag}?` });
+  await expect(dlg).toContainText(`Jan ${tag} was accepted for “Stěhování ${tag}”. They will be told you cancelled their place. This can't be undone.`);
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  expect((await serviceRest('GET', `applications?select=status&id=eq.${aJan.id}`))[0].status).toBe('accepted');
+
+  // A fixed price is shown, not asked for.
+  await applicant(page, `Ida ${tag}`).getByRole('button', { name: `Confirm completion for Ida ${tag}` }).click();
+  dlg = page.getByRole('dialog', { name: 'Confirm the job is complete?' });
+  await expect(dlg).toContainText(`This records the payment of 1 500 Kč for “Stěhování ${tag}”. It can't be undone.`);
+  await expect(dlg.getByLabel('Hours worked')).toHaveCount(0);
+  await dlg.getByRole('button', { name: 'Confirm completion' }).click();
+  await expect(toastText(page, 'Completion confirmed and the payment recorded.')).toBeVisible();
+  const [tx] = await serviceRest('GET', `transactions?select=amount&application_id=eq.${aIda.id}`);
+  expect(Number(tx.amount)).toBe(1500);
+
+  // Ola withdrew after the list was drawn: nothing is changed, and the list shows where it is now.
+  await setStatusApi(ola, aOla.id, 'withdrawn');
+  await applicant(page, `Ola ${tag}`).getByRole('button', { name: `Accept Ola ${tag}` }).click();
+  await expect(toastText(page, 'This application changed in the meantime. The list now shows where it is.')).toBeVisible();
+  await expect(applicant(page, `Ola ${tag}`)).toContainText('Withdrawn');
+  await expect(applicant(page, `Ola ${tag}`).getByRole('button')).toHaveCount(0);
+  expect((await serviceRest('GET', `applications?select=status&id=eq.${aOla.id}`))[0].status).toBe('withdrawn');
+
+  // Message opens the chat about this job.
+  await applicant(page, `Jan ${tag}`).getByRole('button', { name: `Message Jan ${tag}` }).click();
+  await expect(page).toHaveURL(/#\/messages\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { level: 1, name: `Jan ${tag}` })).toBeVisible();
+});
+
+test('applicants of a job that isn\'t yours, and of a job nobody applied to', async ({ page, tag }) => {
+  const owner = await signUpApi({ role: 'employer', age: null });
+  const theirs = await newJobApi(owner, { title: `Cizí ${tag}` });
+  const employer = await signUpApi({ role: 'employer', age: null });
+  const mine = await newJobApi(employer, { title: `Moje ${tag}` });
+  await signInPage(page, employer);
+  await page.goto(`/#/my-jobs/${theirs.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'This job isn\'t one of yours' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to My jobs' })).toHaveAttribute('href', '#/my-jobs');
+  await page.goto(`/#/my-jobs/${mine.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: `Moje ${tag}` })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No applicants yet' })).toBeVisible();
+  await expect(page.getByRole('link', { name: `Edit Moje ${tag}` })).toHaveAttribute('href', `#/post-job/${mine.id}`);
 });

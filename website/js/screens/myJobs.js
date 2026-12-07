@@ -1,6 +1,7 @@
 // My jobs (#/my-jobs, employers, ui-reference §5.13): a summary, then the jobs in
 // "Open", "Drafts" and "Closed", each with its applicants and the actions Publish,
-// Edit, Close, Reopen and Delete.
+// Edit, Close, Reopen and Delete. One job's applicants (#/my-jobs/<id>) are in
+// applicants.js.
 //
 // Delete: the server deletes only a job with no work under way or finished and no
 // reviews; for any other job it answers 200 with nothing deleted, which is told
@@ -16,6 +17,7 @@ import { pagedList } from '../ui/profileParts.js';
 import { openDialog } from '../ui/dialog.js';
 import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
+import { render as renderApplicants } from './applicants.js';
 
 const GROUPS = ['open', 'draft', 'closed'];
 let seq = 0;
@@ -27,7 +29,9 @@ const hasWork = (job) => count(job, 'in_progress', 'completed') > 0;
 // A closed job's waiting applicants aren't new: it no longer takes applications.
 const newCount = (job) => (job.status === 'closed' ? 0 : count(job, 'pending'));
 
-export async function render({ signal }) {
+export async function render(ctx) {
+  if (ctx.params && ctx.params.id) return renderApplicants(ctx);
+  const { signal } = ctx;
   let jobs;
   try {
     jobs = await myJobs({ signal });
@@ -87,7 +91,8 @@ export async function render({ signal }) {
         payFigure(job)),
       el('p', { class: 'job-row-apps' },
         applicants
-          ? el('span', {}, t('my_jobs.applicants', { count: applicants }))
+          ? el('a', { class: 'applicants-link', attrs: { href: href('myJobs', { id: job.id }) } },
+            t('my_jobs.applicants', { count: applicants }))
           : el('span', { class: 'muted' }, t(job.status === 'draft' ? 'my_jobs.publishToReceive' : 'my_jobs.noApplicants')),
         fresh ? el('span', { class: 'badge badge-new' }, t('my_jobs.new', { count: fresh })) : null,
         job.hidden ? el('span', { class: 'badge badge-warning' }, t('my_jobs.hidden')) : null),
