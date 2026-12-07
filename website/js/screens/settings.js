@@ -368,13 +368,20 @@ export async function render({ signal }) {
     dlButton.setAttribute('aria-disabled', 'true');
     dlButton.setAttribute('aria-busy', 'true');
     dlButton.textContent = t('settings.preparing');
+    const owner = accountId();
     try {
-      const data = await exportMyData();
-      saveFile(exportFileName(), JSON.stringify(data, null, 2));
-      toast(t('settings.dataDone'), 'success');
+      const data = await exportMyData({ userId: owner });
+      // Only into the browser of the account it is for: if this tab signed out or
+      // in as someone else meanwhile, the data is dropped and nothing is said.
+      if (owner && accountId() === owner) {
+        saveFile(exportFileName(), JSON.stringify(data, null, 2));
+        toast(t('settings.dataDone'), 'success');
+      }
     } catch (err) {
       const m = errorMessage(err, 'generic');
-      toast(err && (err.status === 0 || err.status === 401) ? t(m.key) : t('settings.dataError'), 'danger');
+      if (accountId() === owner) {
+        toast(err && (err.status === 0 || err.status === 401) ? t(m.key) : t('settings.dataError'), 'danger');
+      }
     }
     dlButton.removeAttribute('aria-disabled');
     dlButton.removeAttribute('aria-busy');

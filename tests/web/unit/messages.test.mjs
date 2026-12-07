@@ -2,7 +2,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
-import { acceptSession, signOut } from '../../../website/js/api/auth.js';
+import { acceptSession, signOut, accessToken } from '../../../website/js/api/auth.js';
 import { openConversation, orderedPair, inbox, thread, send, markRead, conversation, forgetBlocks }
   from '../../../website/js/api/messages.js';
 
@@ -32,7 +32,7 @@ beforeEach(async () => {
     const body = typeof r.body === 'function' ? r.body(c) : r.body;
     return new Response(body === undefined ? '' : JSON.stringify(body), { status: r.status });
   };
-  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: async () => null });
+  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: (o) => accessToken(o) });
   await signOut();
   acceptSession({ accessToken: 'at', refreshToken: 'rt', expiresAt: Math.floor(Date.now() / 1000) + 3600,
                   user: { id: ME, email: 'me@example.com' } });

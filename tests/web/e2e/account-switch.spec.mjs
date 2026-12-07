@@ -77,3 +77,29 @@ test('a Block dialog opened for one account does nothing for the next one', asyn
   await expect(dlg).toHaveCount(0);
   expect(await serviceRest('GET', `blocked_users?select=blocker_id&blocked_id=eq.${target.id}`)).toEqual([]);
 });
+
+test('Download my data started for one account saves nothing once another signs in meanwhile', async ({ page, tag }) => {
+  const a = await signUpApi({ role: 'worker', age: 20, name: `Anna ${tag}` });
+  const b = await signUpApi({ role: 'worker', age: 30, name: `Bara ${tag}` });
+  await signInPage(page, a);
+  await page.goto('/#/settings');
+  let release;
+  const held = new Promise((r) => { release = r; });
+  let answered = false;
+  await page.route('**/rest/v1/rpc/export_my_data', async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+    answered = true;
+  });
+  const downloads = [];
+  page.on('download', (d) => downloads.push(d));
+  await page.getByRole('region', { name: 'Download my data' }).getByRole('button', { name: 'Download', exact: true }).click();
+
+  await switchInOtherTab(page, b);
+  release();
+  await expect.poll(() => answered).toBe(true);
+  await page.waitForTimeout(500);
+  expect(downloads).toHaveLength(0);
+  await expect(page.getByText('Your data file was downloaded.')).toHaveCount(0);
+});

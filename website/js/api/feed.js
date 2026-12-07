@@ -2,6 +2,8 @@
 // person's own posts hidden after reports (only they see those, flagged), their
 // likes, comments with names, and writing, deleting and liking. Deleting is a
 // soft delete the server makes final; likes are one row per post and person.
+// Every write goes out as the account that was signed in when it started
+// (asUser), never as one another tab signed in meanwhile.
 import { rest, ApiError } from './http.js';
 import { getSession } from './auth.js';
 
@@ -130,33 +132,35 @@ export async function comments(postId, { signal } = {}) {
 
 /** createPost(body) -> the new posts row. */
 export async function createPost(body) {
-  me();
-  return rows(await rest('POST', 'posts', { body: { body }, prefer: 'return=representation' }))[0] || null;
+  const id = me();
+  return rows(await rest('POST', 'posts', { body: { body }, prefer: 'return=representation', asUser: id }))[0] || null;
 }
 
 /** deletePost(id): a soft delete (the server scrubs the text). */
 export async function deletePost(id) {
-  me();
-  changed(await rest('PATCH', 'posts', { query: { id: `eq.${id}` }, body: { deleted: true }, prefer: 'return=representation' }));
+  const asUser = me();
+  changed(await rest('PATCH', 'posts', {
+    query: { id: `eq.${id}` }, body: { deleted: true }, prefer: 'return=representation', asUser }));
 }
 
 /** comment(postId, body) -> the new post_comments row. */
 export async function comment(postId, body) {
-  me();
-  return rows(await rest('POST', 'post_comments', { body: { post_id: postId, body }, prefer: 'return=representation' }))[0]
-    || null;
+  const asUser = me();
+  return rows(await rest('POST', 'post_comments', {
+    body: { post_id: postId, body }, prefer: 'return=representation', asUser }))[0] || null;
 }
 
 /** deleteComment(id): a soft delete. */
 export async function deleteComment(id) {
-  me();
+  const asUser = me();
   changed(await rest('PATCH', 'post_comments', {
-    query: { id: `eq.${id}` }, body: { deleted: true }, prefer: 'return=representation' }));
+    query: { id: `eq.${id}` }, body: { deleted: true }, prefer: 'return=representation', asUser }));
 }
 
 /** setLike(postId, liked): one row per post and person; `deleted` is the switch. */
 export async function setLike(postId, liked) {
+  const id = me();
   await rest('POST', 'post_likes?on_conflict=post_id,user_id', {
-    body: { post_id: postId, user_id: me(), deleted: !liked }, prefer: 'resolution=merge-duplicates,return=minimal',
+    body: { post_id: postId, user_id: id, deleted: !liked }, prefer: 'resolution=merge-duplicates,return=minimal', asUser: id,
   });
 }

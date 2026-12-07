@@ -29,17 +29,18 @@ export async function myStatusByJob({ signal } = {}) {
  * opened again (the pair is unique), otherwise a new row is inserted.
  */
 export async function apply(jobId, cover) {
+  const asUser = me();
   const existing = await myApplicationFor(jobId);
   const cover_message = String(cover || '');
   if (existing && existing.status === 'withdrawn') {
     const { data } = await rest('PATCH', 'applications', {
-      query: { id: `eq.${existing.id}` }, body: { status: 'pending', cover_message }, prefer: 'return=representation',
+      query: { id: `eq.${existing.id}` }, body: { status: 'pending', cover_message }, prefer: 'return=representation', asUser,
     });
     if (!Array.isArray(data) || !data[0]) throw new ApiError({ status: 403, message: 'not changed' });
     return data[0];
   }
   const { data } = await rest('POST', 'applications', {
-    body: { job_id: jobId, cover_message }, prefer: 'return=representation',
+    body: { job_id: jobId, cover_message }, prefer: 'return=representation', asUser,
   });
   return Array.isArray(data) ? data[0] : data;
 }
@@ -77,8 +78,9 @@ export async function myApplications({ signal } = {}) {
 
 /** withdraw(appId) -> the application, now withdrawn. The server allows it from pending or accepted. */
 export async function withdraw(appId) {
+  const asUser = me();
   const { data } = await rest('PATCH', 'applications', {
-    query: { id: `eq.${appId}` }, body: { status: 'withdrawn' }, prefer: 'return=representation',
+    query: { id: `eq.${appId}` }, body: { status: 'withdrawn' }, prefer: 'return=representation', asUser,
   });
   if (!Array.isArray(data) || !data[0]) throw new ApiError({ status: 403, message: 'not changed' });
   return data[0];

@@ -42,14 +42,16 @@ function changed(r) {
 /** updateProfile(patch) -> the profile row. Only bio, skills, location, experience and private_profile are sent. */
 export async function updateProfile(patch) {
   const body = pick(patch, PROFILE_FIELDS);
-  return changed(await rest('PATCH', 'profiles', { query: { id: `eq.${me()}` }, body, prefer: 'return=representation' }));
+  const id = me();
+  return changed(await rest('PATCH', 'profiles', { query: { id: `eq.${id}` }, body, prefer: 'return=representation', asUser: id }));
 }
 
 /** updatePrivateDetails(patch) -> the row. Only full_name, phone and hidden_categories are sent. */
 export async function updatePrivateDetails(patch) {
   const body = pick(patch, PRIVATE_FIELDS);
+  const id = me();
   return changed(await rest('PATCH', 'private_details', {
-    query: { user_id: `eq.${me()}` }, body, prefer: 'return=representation' }));
+    query: { user_id: `eq.${id}` }, body, prefer: 'return=representation', asUser: id }));
 }
 
 /**

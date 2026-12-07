@@ -13,10 +13,14 @@ function mustBeSignedIn(userId) {
   return s;
 }
 
-/** exportMyData() -> the object rpc/export_my_data builds (format "gigvanta-export-1"). */
-export async function exportMyData() {
-  mustBeSignedIn();
-  return rpc('export_my_data', {});
+/**
+ * exportMyData({userId?}) -> the object rpc/export_my_data builds (format "gigvanta-export-1").
+ * userId: the account the person means; refused (401) when another one is signed in,
+ * also when that happens while the request is on its way.
+ */
+export async function exportMyData({ userId } = {}) {
+  const me = mustBeSignedIn(userId).user.id;
+  return rpc('export_my_data', {}, { asUser: me });
 }
 
 /** The download's name: gigvanta-data-<yyyy-mm-dd>.json, the date in Prague. */

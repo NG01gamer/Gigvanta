@@ -107,9 +107,9 @@ export async function thread(convId, { after, signal } = {}) {
 
 /** send(convId, body) -> the stored Message. A refusal is thrown (the caller keeps the text). */
 export async function send(convId, body) {
-  me();
+  const asUser = me();
   const { data } = await rest('POST', 'messages', {
-    body: { conversation_id: convId, body }, prefer: 'return=representation' });
+    body: { conversation_id: convId, body }, prefer: 'return=representation', asUser });
   return Array.isArray(data) ? data[0] : data;
 }
 
