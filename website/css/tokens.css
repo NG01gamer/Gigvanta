@@ -1,0 +1,85 @@
+/* Fonts and colour tokens (docs/superpowers/plans/web-reference/ui-contract.md §1,
+   the same values as qml/themes/Theme.qml). Dark is the default look; light
+   follows the system unless the visitor chose a theme (data-theme on <html>).
+   Lime is a fill only, with ink text on it; links and the focus ring use
+   accentText (lime on dark, olive on light). */
+
+/* Latin-only WOFF2 cuts of the app's fonts, made by assets/fonts/make_web_fonts.py
+   (keep the unicode-range in step with RANGES there). Other scripts use the system font. */
+@font-face { font-family: "Space Grotesk"; src: url("../fonts/SpaceGrotesk-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; unicode-range: U+0000-024F, U+0259, U+02B0-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2200-22FF, U+25A0-27BF, U+FEFF, U+FFFD; }
+@font-face { font-family: "Space Grotesk"; src: url("../fonts/SpaceGrotesk-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+0000-024F, U+0259, U+02B0-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2200-22FF, U+25A0-27BF, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter"; src: url("../fonts/Inter-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0000-024F, U+0259, U+02B0-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2200-22FF, U+25A0-27BF, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter"; src: url("../fonts/Inter-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; unicode-range: U+0000-024F, U+0259, U+02B0-02FF, U+0300-036F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF, U+2100-214F, U+2190-21FF, U+2200-22FF, U+25A0-27BF, U+FEFF, U+FFFD; }
+
+:root {
+  --bg: #111310;
+  --surface: #292D27;
+  --surface-alt: #32372F;
+  --line: #2E332C;
+  --line-strong: #767D70;
+  --fg: #F2F3EC;
+  --muted: #ABB1A4;
+  --faint: #9DA396;
+  --accent: #C5F653;
+  --accent-hover: #D4FA7C;
+  --accent-ink: #111310;
+  --accent-edge: transparent;
+  --accent-text: #C5F653;
+  --accent-soft: #232B15;
+  --success: #6FD9B4;
+  --warning: #F4BD50;
+  --danger: #FF8A7A;
+  --danger-fill: #CF3A3E;
+  --on-danger: #FFFFFF;
+  --demo: #F4BD50;
+  --counter-bg: #C5F653;
+  --counter-fg: #111310;
+  --toast-bg: #F2F3EC;
+  --toast-fg: #111310;
+  --shot-edge: #2E332C;
+  --shadow: 0 30px 80px -30px rgba(0, 0, 0, .55);
+
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --t-fast: 140ms;
+  --t-mid: 180ms;
+  --t-slow: 220ms;
+
+  --r-tag: 3px;
+  --r-control: 8px;
+  --r-card: 12px;
+  --r-hero: 16px;
+  --r-pill: 999px;
+
+  --gutter-l: max(clamp(16px, 4vw, 48px), env(safe-area-inset-left, 0px));
+  --gutter-r: max(clamp(16px, 4vw, 48px), env(safe-area-inset-right, 0px));
+  --header-h: 64px;
+  --bottom-bar-h: 60px;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #F5F5EF; --surface: #FFFFFF; --surface-alt: #ECECE4; --line: #E2E2D9; --line-strong: #878B7E;
+    --fg: #111310; --muted: #50564C; --faint: #62675C;
+    --accent-hover: #B9EE3C; --accent-edge: #9CC52F; --accent-text: #4A6400; --accent-soft: #E8F6C2;
+    --success: #187552; --warning: #8C5B00; --danger: #C2362B; --danger-fill: #C2362B;
+    --demo: #8C5B00; --counter-bg: #111310; --counter-fg: #C5F653;
+    --toast-bg: #111310; --toast-fg: #F2F3EC; --shot-edge: #E2E2D9;
+    --shadow: 0 30px 80px -40px rgba(17, 19, 16, .35);
+    color-scheme: light;
+  }
+}
+
+:root[data-theme="light"] {
+  --bg: #F5F5EF; --surface: #FFFFFF; --surface-alt: #ECECE4; --line: #E2E2D9; --line-strong: #878B7E;
+  --fg: #111310; --muted: #50564C; --faint: #62675C;
+  --accent-hover: #B9EE3C; --accent-edge: #9CC52F; --accent-text: #4A6400; --accent-soft: #E8F6C2;
+  --success: #187552; --warning: #8C5B00; --danger: #C2362B; --danger-fill: #C2362B;
+  --demo: #8C5B00; --counter-bg: #111310; --counter-fg: #C5F653;
+  --toast-bg: #111310; --toast-fg: #F2F3EC; --shot-edge: #E2E2D9;
+  --shadow: 0 30px 80px -40px rgba(17, 19, 16, .35);
+  color-scheme: light;
+}

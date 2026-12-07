@@ -1,0 +1,10 @@
+/* Per-screen layout. */
+
+/* Front page ------------------------------------------------------------------- */
+.hero { padding-block: 72px 88px; }
+.hero h1 { font-size: clamp(2.75rem, 1.6rem + 4.6vw, 5.25rem); line-height: .98; letter-spacing: -0.045em; margin-bottom: 24px; }
+.hero h1 span { display: block; }
+.hero h1 .go { color: var(--accent-text); }
+.hero .lede { color: var(--muted); font-size: 1.1875rem; max-width: 40ch; }
+.hero .cta { margin-top: 32px; }
+@media (max-width: 759px) { .hero { padding-block: 40px 56px; } }

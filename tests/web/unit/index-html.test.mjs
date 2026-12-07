@@ -16,3 +16,31 @@ test('index.html keeps the strings the publish workflow rewrites', () => {
     '<meta property="og:image" content="img/find.webp">',
   ]) assert.equal(count(s, needle), 1, needle);
 });
+
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; " +
+  "connect-src 'self' https://api.github.com https://*.supabase.co; object-src 'none'; base-uri 'self'; " +
+  "form-action 'self'; require-trusted-types-for 'script'";
+
+test('csp is strict', () => {
+  const s = html();
+  const m = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(s);
+  assert.ok(m, 'no CSP meta tag');
+  assert.equal(m[1], CSP);
+  // The first element after the charset, so nothing before it escapes the policy.
+  assert.match(s, /<meta charset="utf-8">\s*<meta http-equiv="Content-Security-Policy"/);
+});
+
+test('no inline script or style', () => {
+  const s = html();
+  for (const m of s.matchAll(/<script\b([^>]*)>/g)) assert.match(m[1], /\bsrc="/, `inline script: ${m[0]}`);
+  assert.doesNotMatch(s, /<style\b/);
+  assert.doesNotMatch(s, /\sstyle=/);
+  assert.doesNotMatch(s, /\son[a-z]+=/i);
+});
+
+test('noscript keeps plain download links', () => {
+  const s = html();
+  const m = /<noscript>([\s\S]*?)<\/noscript>/.exec(s);
+  assert.ok(m, 'no <noscript> block');
+  assert.match(m[1], /href="https:\/\/github\.com\/[^"]+\/releases\/latest"/);
+});

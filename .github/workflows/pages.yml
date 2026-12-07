@@ -90,9 +90,18 @@ jobs:
           SB_KEY: ${{ vars.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNkZ3NqcGN6aGJkZnhndGt2YXl3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzMDEyOTIsImV4cCI6MjExMTg3NzI5Mn0.95PLEi3x6g15vVA1HQvc32IP4zia-ag_36WcR21hbNo' }}
         run: |
           python3 - <<'PY'
-          import html, os
+          import html, os, re
+          from urllib.parse import urlsplit
           p = 'website/index.html'
           s = open(p, encoding='utf-8').read()
+          # The CSP may talk only to this Supabase project: swap the wildcard in
+          # connect-src for the exact origin (scheme://host) of SB_URL.
+          csp = re.findall(r'<meta http-equiv="Content-Security-Policy" content="[^"]*">', s)
+          assert len(csp) == 1, 'one CSP meta tag'
+          assert csp[0].count('https://*.supabase.co') == 1 and s.count('https://*.supabase.co') == 1, 'CSP token'
+          sb = urlsplit(os.environ['SB_URL'].strip())
+          assert sb.scheme == 'https' and sb.netloc and re.fullmatch(r'[A-Za-z0-9.-]+(:[0-9]+)?', sb.netloc), 'SB_URL'
+          s = s.replace(csp[0], csp[0].replace('https://*.supabase.co', '%s://%s' % (sb.scheme, sb.netloc)))
           for name, value in (('supabase-url', os.environ['SB_URL']), ('supabase-anon-key', os.environ['SB_KEY'])):
               old = '<meta name="gigvanta:%s" content="">' % name
               assert old in s, old

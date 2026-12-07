@@ -38,3 +38,9 @@ test('website tests workflow runs unit and browser tests', () => {
   assert.match(s, /npx playwright test/);
   assert.match(s, /stack\.sh down/);
 });
+
+test('pages pins the CSP to the configured Supabase origin', () => {
+  const s = read('pages.yml');
+  assert.match(s, /assert csp\[0\]\.count\('https:\/\/\*\.supabase\.co'\) == 1/);
+  assert.match(s, /csp\[0\]\.replace\('https:\/\/\*\.supabase\.co'/);
+});
