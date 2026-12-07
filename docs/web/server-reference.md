@@ -26,15 +26,17 @@ Production facts marked **[prod, checked 2026-12-07]** come from read-only calls
      returns **403 with body `[]`** (no JSON hint), treat it as a contact refusal and, if you need the reason,
      ask `contact_check` again (note: that may count against the `contact_check` limit).
 3. **`X-Written-Ago` must not be sent by the web.** Local gateway preflight allows only
-   `authorization, apikey, content-type, prefer, range, x-client-info, accept-profile, content-profile`; a custom
+   `authorization, apikey, content-type, prefer, range, x-client-info, accept-profile, content-profile, x-upsert,
+   cache-control` (the last two for Storage uploads); a custom
    header breaks the preflight there. Production reflects any requested header [prod]. Without the header the
    server dates posts/comments/messages `now()` (correct for an online client).
-4. **No Storage locally, Storage present in production.** Local stack = Postgres + GoTrue + PostgREST + a Python
-   gateway mapping only `/auth/v1` and `/rest/v1` (everything else 404 "no Route matched"). No `/storage/v1`, no
+4. **Storage locally and in production.** Local stack = Postgres + GoTrue + PostgREST + Storage
+   (`storage-api:v1.100.1`, the version production reports at `/storage/v1/version`, file backend) + a Python
+   gateway mapping `/auth/v1`, `/rest/v1` and `/storage/v1` (everything else 404 "no Route matched"). No
    `/realtime/v1`, no `/functions/v1`, no mail server. Production answers `GET /storage/v1/bucket` with `200 []`
-   (Storage service exists, **no buckets yet**). The verification design's private bucket needs: a migration
-   creating the bucket + `storage.objects` policies, and a storage-api container + gateway route in
-   `stack.sh`/`gateway.py` for local tests (or the web tests skip upload).
+   (Storage service exists, **no buckets yet**). The verification design's private bucket needs a migration
+   creating the bucket + `storage.objects` policies. In this Storage version `storage.objects` has no foreign key
+   to `auth.users`.
 5. **No Realtime use.** No table is in a `supabase_realtime` publication in any migration; the app polls every
    20 s. Web: poll (messages/notifications) while visible.
 6. **Notification text is English, written by the server.** Kinds + `actor_id` + `link_id` let the web compose
@@ -388,8 +390,8 @@ saved jobs, blocks, profile edits. GoTrue's own auth limits apply separately.
 
 | | Local (`stack.sh` + `gateway.py`) | Production |
 |---|---|---|
-| Services | Postgres 15.8, GoTrue v2.164.0, PostgREST v12.2.3, Python gateway | Full Supabase (Kong, Storage present, Realtime present but unused) |
-| Routes | `/auth/v1`, `/rest/v1` only | + `/storage/v1`, `/realtime/v1`, `/functions/v1` |
+| Services | Postgres 15.8, GoTrue v2.164.0, PostgREST v12.2.3, Storage v1.100.1, Python gateway | Full Supabase (Kong, Storage v1.100.1, Realtime present but unused) |
+| Routes | `/auth/v1`, `/rest/v1`, `/storage/v1` | + `/realtime/v1`, `/functions/v1` |
 | apikey | anon or service dev JWT (fixed public dev secret) | anon JWT in pages.yml |
 | Email confirm | off (autoconfirm) | **on** |
 | Mail | none (recover/verify/email change can't be tested end to end) | built-in sender unless custom SMTP |
@@ -428,4 +430,4 @@ saved jobs, blocks, profile edits. GoTrue's own auth limits apply separately.
 9. **No Realtime**: polling only (no publication); acceptable for the web (see ../WEB_DESIGN.md).
 10. **Applications are not rate limited**; a public web sign-up makes that more reachable (consider a limit).
 11. Local gateway: if the web ever needs another header (e.g. `x-written-ago`, `range-unit`), add it to
-    `gateway.py` `_cors()`; also add `/storage/v1` routing for upload tests.
+    `gateway.py` `_cors()`.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local Supabase-compatible dev stack for Gigvanta (Postgres + GoTrue + PostgREST
-# + a tiny Kong-like gateway). Usage: stack.sh {up|down|reset|env|status}
+# + Storage + a tiny Kong-like gateway). Usage: stack.sh {up|down|reset|env|status}
 #
 #   up     start everything (idempotent), apply new migrations, print env lines
 #   down   stop and remove containers + network (all data is discarded)
@@ -25,15 +25,19 @@ MIGRATIONS="$ROOT/migrations"
 PG_IMAGE=public.ecr.aws/supabase/postgres:15.8.1.020
 AUTH_IMAGE=public.ecr.aws/supabase/gotrue:v2.164.0
 REST_IMAGE=public.ecr.aws/supabase/postgrest:v12.2.3
+# The Storage API version the hosted project reports at /storage/v1/version.
+STORAGE_IMAGE=public.ecr.aws/supabase/storage-api:v1.100.1
 
 NET=microwork-dev
 DB=microwork-db
 AUTH=microwork-auth
 REST=microwork-rest
+STORAGE=microwork-storage
 
 DB_PORT=${MICROWORK_DB_PORT:-54322}       # host port for psql access
 AUTH_PORT=${MICROWORK_AUTH_PORT:-54331}   # GoTrue  (container 9999)
 REST_PORT=${MICROWORK_REST_PORT:-54332}   # PostgREST (container 3000)
+STORAGE_PORT=${MICROWORK_STORAGE_PORT:-54333}  # Storage API (container 5000)
 GW_PORT=${MICROWORK_GW_PORT:-54321}       # gateway = SUPABASE_URL
 
 PG_PASSWORD=postgres   # dev only
@@ -51,7 +55,7 @@ ensure_docker() {
     for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
     docker info >/dev/null 2>&1 || die "dockerd did not start (see $RUN/dockerd.log)"
   fi
-  for img in "$PG_IMAGE" "$AUTH_IMAGE" "$REST_IMAGE"; do
+  for img in "$PG_IMAGE" "$AUTH_IMAGE" "$REST_IMAGE" "$STORAGE_IMAGE"; do
     docker image inspect "$img" >/dev/null 2>&1 && continue
     local try
     for try in 1 2 3 4; do   # public.ecr.aws sometimes refuses or throttles a pull
@@ -83,6 +87,7 @@ start_db() {
   cat >"$RUN/99-dev-roles.sql" <<SQL
 alter role authenticator with login password '$PG_PASSWORD';
 alter role supabase_auth_admin with login password '$PG_PASSWORD';
+alter role supabase_storage_admin with login password '$PG_PASSWORD';
 alter role postgres with password '$PG_PASSWORD';
 SQL
   log "starting postgres ($PG_IMAGE)"
@@ -97,7 +102,7 @@ SQL
     psql -X -h 127.0.0.1 -U postgres -d postgres -c "select 1"
   # Verify (rather than assume) that the image created the Supabase roles.
   local missing
-  missing=$(psql_db -At -c "select string_agg(r, ',') from unnest(array['anon','authenticated','service_role','authenticator','supabase_auth_admin']) r where not exists (select 1 from pg_roles where rolname = r)")
+  missing=$(psql_db -At -c "select string_agg(r, ',') from unnest(array['anon','authenticated','service_role','authenticator','supabase_auth_admin','supabase_storage_admin']) r where not exists (select 1 from pg_roles where rolname = r)")
   [ -z "$missing" ] || die "postgres image did not create roles: $missing"
   log "postgres ready; Supabase roles present"
 }
@@ -143,6 +148,39 @@ start_auth() {
   # /health answers once GoTrue has run its auth-schema migrations.
   wait_for "gotrue" 120 curl -fsS "http://127.0.0.1:$AUTH_PORT/health"
   log "gotrue ready (auth schema migrated)"
+}
+
+start_storage() {
+  # Storage runs its own migrations on the `storage` schema when it starts, so
+  # it comes before ours (they may create policies on storage.objects).
+  if running "$STORAGE"; then return; fi
+  docker rm -f "$STORAGE" >/dev/null 2>&1 || true
+  # A database created before Storage was part of the stack has no password
+  # for this role yet; setting it again is harmless. The role is reserved, so
+  # this needs the image's superuser (`postgres` may not change it).
+  docker exec -i "$DB" psql -v ON_ERROR_STOP=1 -X -q -h 127.0.0.1 -U supabase_admin -d postgres \
+    -c "alter role supabase_storage_admin with login password '$PG_PASSWORD'" >/dev/null
+  local anon service
+  anon=$(python3 "$HERE/gateway.py" keys | sed -n 's/^SUPABASE_ANON_KEY=//p')
+  service=$(python3 "$HERE/gateway.py" keys | sed -n 's/^SUPABASE_SERVICE_KEY=//p')
+  log "starting storage ($STORAGE_IMAGE)"
+  # Files live inside the container (file backend), so `down` discards them
+  # together with the database.
+  docker run -d --name "$STORAGE" --network "$NET" -p "127.0.0.1:$STORAGE_PORT:5000" \
+    -e ANON_KEY="$anon" \
+    -e SERVICE_KEY="$service" \
+    -e PGRST_JWT_SECRET="$JWT_SECRET" \
+    -e DATABASE_URL="postgres://supabase_storage_admin:$PG_PASSWORD@$DB:5432/postgres" \
+    -e STORAGE_BACKEND=file \
+    -e FILE_STORAGE_BACKEND_PATH=/var/lib/storage \
+    -e TENANT_ID=stub \
+    -e REGION=local \
+    -e GLOBAL_S3_BUCKET=stub \
+    -e FILE_SIZE_LIMIT=52428800 \
+    "$STORAGE_IMAGE" >/dev/null
+  # /status answers once Storage has migrated its schema.
+  wait_for "storage" 120 curl -fsS "http://127.0.0.1:$STORAGE_PORT/status"
+  log "storage ready"
 }
 
 apply_migrations() {
@@ -202,14 +240,28 @@ start_rest() {
 
 gw_pid() { [ -f "$RUN/gateway.pid" ] && kill -0 "$(cat "$RUN/gateway.pid")" 2>/dev/null && cat "$RUN/gateway.pid"; }
 
+gw_stamp() {  # what the running gateway was started with: its code and its upstreams
+  { cat "$HERE/gateway.py"; echo "$AUTH_PORT $REST_PORT $STORAGE_PORT $GW_PORT"; } | sha256sum | cut -d' ' -f1
+}
+
 start_gateway() {
-  if gw_pid >/dev/null; then return; fi
+  local pid
+  if pid=$(gw_pid); then
+    # A gateway started from an older gateway.py (for example one without the
+    # Storage route) is replaced, so `up` brings a running stack up to date.
+    [ "$(cat "$RUN/gateway.stamp" 2>/dev/null)" = "$(gw_stamp)" ] && return
+    log "gateway changed, restarting it"
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+  fi
   log "starting gateway on 127.0.0.1:$GW_PORT"
   mkdir -p "$RUN"   # db/auth/rest may already run from an earlier checkout
   AUTH_UPSTREAM="http://127.0.0.1:$AUTH_PORT" REST_UPSTREAM="http://127.0.0.1:$REST_PORT" \
+    STORAGE_UPSTREAM="http://127.0.0.1:$STORAGE_PORT" \
     nohup python3 "$HERE/gateway.py" serve --host 127.0.0.1 --port "$GW_PORT" \
     >"$RUN/gateway.log" 2>&1 &
   echo $! >"$RUN/gateway.pid"
+  gw_stamp >"$RUN/gateway.stamp"
   local anon
   anon=$(python3 "$HERE/gateway.py" keys | sed -n 's/^SUPABASE_ANON_KEY=//p')
   wait_for "gateway" 30 curl -fsS -H "apikey: $anon" "http://127.0.0.1:$GW_PORT/auth/v1/health"
@@ -225,6 +277,7 @@ cmd_up() {
   docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null
   start_db
   start_auth
+  start_storage
   apply_migrations
   start_rest
   start_gateway
@@ -234,23 +287,23 @@ cmd_up() {
 
 cmd_down() {
   if pid=$(gw_pid); then kill "$pid" 2>/dev/null || true; fi
-  rm -f "$RUN/gateway.pid"
+  rm -f "$RUN/gateway.pid" "$RUN/gateway.stamp"
   if docker info >/dev/null 2>&1; then
-    docker rm -f "$REST" "$AUTH" "$DB" >/dev/null 2>&1 || true
+    docker rm -f "$STORAGE" "$REST" "$AUTH" "$DB" >/dev/null 2>&1 || true
     docker network rm "$NET" >/dev/null 2>&1 || true
   fi
   log "stack is down"
 }
 
 cmd_status() {
-  for c in "$DB" "$AUTH" "$REST"; do
-    printf '%-16s %s\n' "$c" "$(running "$c" && echo running || echo stopped)"
+  for c in "$DB" "$AUTH" "$REST" "$STORAGE"; do
+    printf '%-17s %s\n' "$c" "$(running "$c" && echo running || echo stopped)"
   done
   if running "$AUTH"; then
-    printf '%-16s %s\n' captcha "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$AUTH" \
+    printf '%-17s %s\n' captcha "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$AUTH" \
       | grep -qx GOTRUE_SECURITY_CAPTCHA_ENABLED=true && echo on || echo off)"
   fi
-  printf '%-16s %s\n' gateway "$(gw_pid >/dev/null && echo running || echo stopped)"
+  printf '%-17s %s\n' gateway "$(gw_pid >/dev/null && echo running || echo stopped)"
 }
 
 case "${1:-}" in

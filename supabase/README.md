@@ -425,11 +425,12 @@ go into the app and the website. Never ship the `service_role` key.
 ## 4. Local stack and tests
 
 Requires Docker. The images (`public.ecr.aws/supabase/postgres:15.8.1.020`,
-`public.ecr.aws/supabase/gotrue:v2.164.0`, `public.ecr.aws/supabase/postgrest:v12.2.3`)
-are pulled on first use. CI runs these tests in the `online` job.
+`public.ecr.aws/supabase/gotrue:v2.164.0`, `public.ecr.aws/supabase/postgrest:v12.2.3`,
+`public.ecr.aws/supabase/storage-api:v1.100.1`) are pulled on first use (about
+1 GB to download, 4 GB on disk). CI runs these tests in the `online` job.
 
 ```bash
-supabase/dev/stack.sh up      # starts db (54322), GoTrue, PostgREST, gateway (54321); applies new migrations
+supabase/dev/stack.sh up      # starts db (54322), GoTrue, Storage, PostgREST, gateway (54321); applies new migrations
 supabase/dev/stack.sh env     # SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_KEY
 supabase/dev/stack.sh reset   # fresh database
 supabase/dev/stack.sh down
@@ -440,15 +441,27 @@ supabase/.venv/bin/pytest -q supabase/tests
 ```
 
 `stack.sh up` starts `dockerd` if needed, verifies the image created the
-Supabase roles, waits for GoTrue to migrate the `auth` schema, then applies the
-migrations as `postgres` (like the SQL editor) and starts PostgREST. Applied
-files are recorded in `private.dev_migrations`, so running `up` again on a
-running stack applies only migration files added since; `reset` starts over
-with a fresh database. The gateway
-(`dev/gateway.py`, stdlib) maps `/auth/v1/*` → GoTrue and `/rest/v1/*` →
-PostgREST, requires `apikey` = anon or service key, and adds
-`Authorization: Bearer <apikey>` when none is sent, like Kong. Email is
-auto-confirmed. Dev keys are signed with a fixed, public dev secret — never use
+Supabase roles, waits for GoTrue to migrate the `auth` schema, starts Storage
+and waits for it to migrate the `storage` schema, then applies the migrations
+as `postgres` (like the SQL editor; they may create policies on
+`storage.objects`) and starts PostgREST. Applied files are recorded in
+`private.dev_migrations`, so running `up` again on a running stack applies only
+migration files added since, starts any service that isn't running and
+restarts the gateway if `gateway.py` changed; `reset` starts over with a fresh
+database. The gateway (`dev/gateway.py`, stdlib) maps `/auth/v1/*` → GoTrue,
+`/rest/v1/*` → PostgREST and `/storage/v1/*` → Storage, requires `apikey` =
+anon or service key, and adds `Authorization: Bearer <apikey>` when none is
+sent, like Kong. Its CORS preflight allows `authorization, apikey,
+content-type, prefer, range, x-client-info, accept-profile, content-profile,
+x-upsert, cache-control`; production allows any requested header, so a header
+the web starts sending must be added here too. Email is auto-confirmed.
+
+Storage (`microwork-storage`, host port 54333, or `MICROWORK_STORAGE_PORT`)
+runs the same Storage API version as the hosted project (its
+`/storage/v1/version`; check it when you move the image tag). It keeps files
+inside the container, so `down` and `reset` discard them with the database. A
+SQL `delete from storage.objects` removes only the row, never the file: delete
+files through the Storage API. Dev keys are signed with a fixed, public dev secret — never use
 them anywhere else. DB access: `psql postgres://postgres:postgres@127.0.0.1:54322/postgres`.
 
 `CAPTCHA=1` starts GoTrue with the Turnstile check on and Cloudflare's

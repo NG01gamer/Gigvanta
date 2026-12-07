@@ -3,6 +3,7 @@
 
     /auth/v1/*  -> GoTrue    (AUTH_UPSTREAM, default http://127.0.0.1:54331)
     /rest/v1/*  -> PostgREST (REST_UPSTREAM, default http://127.0.0.1:54332)
+    /storage/v1/* -> Storage (STORAGE_UPSTREAM, default http://127.0.0.1:54333)
 
 Like Supabase's Kong, every request must carry an `apikey` header (or
 `?apikey=` query parameter) equal to the anon or the service key. If the
@@ -50,6 +51,7 @@ SERVICE_KEY = make_jwt({"iss": "supabase-demo", "role": "service_role", "iat": _
 ROUTES = {
     "/auth/v1": os.environ.get("AUTH_UPSTREAM", "http://127.0.0.1:54331"),
     "/rest/v1": os.environ.get("REST_UPSTREAM", "http://127.0.0.1:54332"),
+    "/storage/v1": os.environ.get("STORAGE_UPSTREAM", "http://127.0.0.1:54333"),
 }
 
 HOP_BY_HOP = {
@@ -77,7 +79,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers",
-                         "authorization, apikey, content-type, prefer, range, x-client-info, accept-profile, content-profile")
+                         "authorization, apikey, content-type, prefer, range, x-client-info, accept-profile, content-profile,"
+                         " x-upsert, cache-control")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
         self.send_header("Access-Control-Expose-Headers", "content-range, content-location")
 
