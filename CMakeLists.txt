@@ -40,8 +40,8 @@ endif()
 # Source collection
 #
 # Globs are used with CONFIGURE_DEPENDS so adding a new .cpp/.h/.qml file
-# triggers a reconfigure. This keeps the parallel-agent workflow clean:
-# each agent only drops files in the right subdirectory — no edits here.
+# triggers a reconfigure, so a new file only has to go in the right
+# subdirectory; this file needs no edit.
 # ----------------------------------------------------------------------------
 file(GLOB_RECURSE MW_SOURCES CONFIGURE_DEPENDS
     "src/*.cpp"

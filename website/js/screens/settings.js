@@ -1,4 +1,4 @@
-// Settings (#/settings, UI §5.22 without the app-only items): the account,
+// Settings (#/settings, ui-reference §5.22 without the app-only items): the account,
 // password and email, private profile and hidden categories (workers), blocked
 // people, language, theme, download my data and delete account.
 import { el, mount } from '../core/dom.js';

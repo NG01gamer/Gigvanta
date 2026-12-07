@@ -1,4 +1,4 @@
-// Profiles (Task 17): your own profile at #/me with Edit profile, and someone
+// Profiles: your own profile at #/me with Edit profile, and someone
 // else's with stats, reviews, Report, Block and Copy link.
 import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, serviceRest, reviewApi,
          blockApi } from './fixtures.mjs';

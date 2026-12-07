@@ -1,4 +1,4 @@
-// Your own profile (#/me, UI §5.16): who you are, the figures, About, Skills,
+// Your own profile (#/me, ui-reference §5.16): who you are, the figures, About, Skills,
 // Experience, Reviews, an employer's posted jobs and the private Details, with
 // "Edit profile" (name and phone go to private_details, the rest to profiles).
 import { el, mount } from '../core/dom.js';

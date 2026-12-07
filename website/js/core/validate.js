@@ -38,7 +38,7 @@ export function birthYear(s, role, now = new Date()) {
   return null;
 }
 
-/** The post-a-job form (UI §4) -> {field: {key, params?}}; empty when all is fine. */
+/** The post-a-job form (ui-reference §4) -> {field: {key, params?}}; empty when all is fine. */
 export function jobFields(f) {
   const out = {};
   const set = (field, e) => { if (e) out[field] = e; };

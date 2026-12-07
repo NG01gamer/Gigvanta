@@ -1,8 +1,7 @@
 pragma Singleton
 import QtQuick
 
-// Gigvanta design tokens (docs/superpowers/specs/2026-12-04-gigvanta-brand-
-// design.md). Contrast ratios in the comments are WCAG 2.x against
+// Gigvanta design tokens (docs/BRAND.md). Contrast ratios in the comments are WCAG 2.x against
 // `background` unless stated otherwise (dark / light).
 QtObject {
     id: theme

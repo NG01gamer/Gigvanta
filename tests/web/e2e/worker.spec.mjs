@@ -1,4 +1,4 @@
-// Screens for people looking for work: My applications (Task 14) and Saved jobs (Task 15).
+// Screens for people looking for work: My applications and Saved jobs.
 import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, serviceRest, saveJobApi } from './fixtures.mjs';
 
 test('applications timeline, saved jobs, withdraw and review', async ({ page, tag }) => {
@@ -118,7 +118,7 @@ test('employers are told the page is for people looking for work', async ({ page
   await expect(page.getByRole('heading', { level: 1, name: 'This page is for people looking for work' })).toBeVisible();
 });
 
-// --- Task 15: Saved jobs -----------------------------------------------------
+// --- Saved jobs -------------------------------------------------------------
 
 test('saved jobs list and unsave', async ({ page, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });

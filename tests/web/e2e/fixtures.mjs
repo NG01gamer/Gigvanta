@@ -73,7 +73,7 @@ async function call(method, url, { token, key, body, prefer } = {}) {
 
 const restUrl = (path) => `${stackEnv().SUPABASE_URL}/rest/v1/${path.replace(/^\/+/, '')}`;
 
-/** The session as the website stores it in localStorage['gv.session'] (js/api/auth.js, Task 6).
+/** The session as the website stores it in localStorage['gv.session'] (js/api/auth.js).
  *  expiresAt is in seconds since the epoch, like GoTrue's expires_at. */
 export function toStoredSession(s) {
   return {

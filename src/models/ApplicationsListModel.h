@@ -16,7 +16,7 @@ class Session;
 class ApplicationsService;
 
 // Read-only list model backed by SQL joins across applications/jobs/users.
-// Role names match the AGENT_BRIEF contract exactly — QML binds by name.
+// Role names are listed in docs/ARCHITECTURE.md ("Model roles"); QML binds by name.
 class ApplicationsListModel : public QAbstractListModel
 {
     Q_OBJECT

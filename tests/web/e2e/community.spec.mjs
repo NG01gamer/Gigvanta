@@ -1,4 +1,4 @@
-// The Community feed (Task 19, UI §5.21): posts, comments, likes, reports,
+// The Community feed (docs/web/ui-reference.md §5.21): posts, comments, likes, reports,
 // deleting your own, blocking an author, and the read-only view signed out.
 import { test, expect, signUpApi, signInPage, postApi, commentApi, newJobApi, serviceRest, stubThirdParties }
   from './fixtures.mjs';

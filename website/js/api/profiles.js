@@ -1,6 +1,6 @@
 // Profiles: someone's public profile, my own profile and private details, the
 // figures on a profile, and its reviews and posts. Anon has column-level grants
-// only, so the columns are always named; M4 appends the verification columns.
+// only, so the columns are always named; new columns are added to these lists.
 import { rest, ApiError } from './http.js';
 import { getSession } from './auth.js';
 import { blockedEitherWay } from './blocks.js';

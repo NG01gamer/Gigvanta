@@ -1,4 +1,4 @@
-// The M1 API modules: jobs, applications, saved jobs, reports, blocks and profiles.
+// The API modules: jobs, applications, saved jobs, reports, blocks and profiles.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';

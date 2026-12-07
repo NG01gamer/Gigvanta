@@ -1,6 +1,6 @@
 // "Working at 15–17" (#/guide): a short summary of the Czech rules for working
 // minors, with sources and the note to check with the Labour Office. The facts
-// come from docs/superpowers/plans/web-reference/research.md only.
+// come from docs/web/working-at-15-17-sources.md only.
 import { el } from '../core/dom.js';
 import { t, tList } from '../core/i18n.js';
 import { href } from '../core/router.js';

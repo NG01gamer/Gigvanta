@@ -1,5 +1,5 @@
 // Open jobs and one job. Find work loads up to 1000 open jobs once and filters
-// them in the browser (owner item 10), so the list is kept for a minute per person.
+// them in the browser (a server search is needed past about 1000), so the list is kept for a minute per person.
 import { rest } from './http.js';
 import { getSession } from './auth.js';
 import { getProfile } from './profiles.js';

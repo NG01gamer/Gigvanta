@@ -1,4 +1,4 @@
-// The Community feed (UI §5.21): posts from public_feed, newest first, plus the
+// The Community feed (ui-reference §5.21): posts from public_feed, newest first, plus the
 // person's own posts hidden after reports (only they see those, flagged), their
 // likes, comments with names, and writing, deleting and liking. Deleting is a
 // soft delete the server makes final; likes are one row per post and person.

@@ -1,4 +1,4 @@
-// Block someone (UI §5.20). The effect works both ways; Settings can undo it.
+// Block someone (ui-reference §5.20). The effect works both ways; Settings can undo it.
 import { t } from '../core/i18n.js';
 import { errorMessage } from '../core/refusals.js';
 import { block } from '../api/blocks.js';

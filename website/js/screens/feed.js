@@ -1,4 +1,4 @@
-// The Community feed (#/community and #/community/<id>, UI §5.21). Anyone can
+// The Community feed (#/community and #/community/<id>, ui-reference §5.21). Anyone can
 // read it; signed in, people post, comment, like, report others' posts and
 // comments, delete their own and block an author. A post hidden after reports
 // stays visible to its author only, with a note.

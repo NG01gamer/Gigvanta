@@ -1,4 +1,4 @@
-// One job (#/job/<id>, UI §5.7): facts, Apply and Save at the top and the bottom,
+// One job (#/job/<id>, ui-reference §5.7): facts, Apply and Save at the top and the bottom,
 // the employer with their badge, sharing, Report, Block and similar jobs.
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';

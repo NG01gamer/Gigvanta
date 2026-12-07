@@ -8,7 +8,7 @@ import { t, getLang } from './i18n.js';
 const NNBSP = ' ';
 const NBSP = ' ';
 
-/** The 11 stored categories, in order (UI §3). The stored value stays English. */
+/** The 11 stored categories, in order (ui-reference §3). The stored value stays English. */
 export const CATEGORIES = [
   'Tutoring', 'Programming', 'Graphic design', 'Pet sitting', 'Gardening', 'Photography',
   'Event assistance', 'Retail assistance', 'Social media management', 'Freelancing', 'Household assistance',

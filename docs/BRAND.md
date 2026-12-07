@@ -1,8 +1,8 @@
 # Gigvanta brand and visual identity
 
-Status: implemented (visual foundation). Supersedes the colours, type and
-radii of `2026-12-03-ui-redesign-design.md`; its information architecture and
-hairline-list structure stay.
+The colours, type, spacing and components of the desktop app
+(`qml/themes/Theme.qml`) and the website (`website/css/tokens.css`) follow
+this document.
 
 ## 1. Brief and principles
 

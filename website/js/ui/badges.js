@@ -8,7 +8,7 @@ const JOB = ['open', 'closed', 'draft'];
 
 /**
  * verificationBadge(kind, companyName?, {explain = 'text'|'tooltip', describeId?}) -> Node.
- * kind 'company' | 'person'; anything else (M1: always) reads "Not verified yet".
+ * kind 'company' | 'person'; anything else (for now: always) reads "Not verified yet".
  * The explanation is visible text in detail views. On cards it is a tooltip on
  * hover and, so the badge adds no Tab stop per card, a hidden text with the id
  * `describeId` that the card's link names in aria-describedby.

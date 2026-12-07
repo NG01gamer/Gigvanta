@@ -63,7 +63,7 @@ public:
     // jobFailed) otherwise.
     Q_INVOKABLE bool setJobStatus(int jobId, const QString& status);
 
-    // Returns a QVariantMap row (keys documented in AGENT_BRIEF §6, plus
+    // Returns a QVariantMap row (keys as in docs/ARCHITECTURE.md "Model roles", plus
     // durationKind, experienceLevel and unavailable=false), an empty map if
     // the id is unknown, or { id, unavailable: true } when the current user
     // may not see it (age limit, blocked either way, reported, auto-hidden,

@@ -1,4 +1,4 @@
-// "Review <name>" (UI §5.18): 1–5 stars with words, an optional comment, then
+// "Review <name>" (ui-reference §5.18): 1–5 stars with words, an optional comment, then
 // "Submit review". A review already written (409) counts as done.
 import { el, svgEl } from '../core/dom.js';
 import { t } from '../core/i18n.js';

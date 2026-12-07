@@ -1,4 +1,4 @@
-// Notifications (#/notifications, UI §5.15): newest first, in the reader's
+// Notifications (#/notifications, ui-reference §5.15): newest first, in the reader's
 // language, unread rows tinted, "Mark all read", 20 at a time. Opening a row
 // marks it read. Notifications from people I blocked are left out.
 import { el, mount } from '../core/dom.js';

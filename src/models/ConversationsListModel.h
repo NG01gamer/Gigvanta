@@ -16,7 +16,7 @@ class Session;
 class MessagingService;
 
 // Read-only list model. One row per conversation the current session user is
-// part of, ordered by last_message_at DESC. Roles match the AGENT_BRIEF.
+// part of, ordered by last_message_at DESC. Roles are listed in docs/ARCHITECTURE.md.
 class ConversationsListModel : public QAbstractListModel
 {
     Q_OBJECT

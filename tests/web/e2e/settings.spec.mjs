@@ -1,4 +1,4 @@
-// Settings (Task 18): hidden categories, private profile, the data download,
+// Settings: hidden categories, private profile, the data download,
 // blocked people, password and email, language, theme and deleting the account.
 import { readFileSync } from 'node:fs';
 import { test, expect, signUpApi, signInPage, newJobApi, serviceRest, blockApi, PASSWORD } from './fixtures.mjs';

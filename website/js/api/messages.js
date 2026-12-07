@@ -1,4 +1,4 @@
-// Messages (UI §5.14): the inbox, one thread, sending, marking read, and
+// Messages (ui-reference §5.14): the inbox, one thread, sending, marking read, and
 // starting a chat the way the app does (contact_check first, because the
 // server's reason for refusing a new chat is in a header the browser can't read).
 import { rest, rpc, ApiError } from './http.js';

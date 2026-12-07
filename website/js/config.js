@@ -1,8 +1,8 @@
 // Site configuration from the page's meta tags. The publish workflow fills the
 // Supabase tags; the site works as a plain download page without them.
 
-/** Creating accounts on the website. Stays false until the owner confirms that
- *  email sending works (see the plan's M1 gate); then one commit flips it. */
+/** Creating accounts on the website. Stays false until email sending (custom
+ *  SMTP in Supabase) is confirmed to work; then one commit flips it. */
 export const SIGNUP_OPEN = false;
 
 /** Where the app's releases and issues live when the page can't tell. */

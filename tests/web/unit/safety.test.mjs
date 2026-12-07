@@ -1,4 +1,4 @@
-// The app's youth-safety helpers for chats (UI §5.14, SafetyService and MessagingService::safetyNote).
+// The app's youth-safety helpers for chats (ui-reference §5.14, SafetyService and MessagingService::safetyNote).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hasContactDetails, viewerIsMinor, safetyNoteKey, contactWarningKey } from '../../../website/js/core/safety.js';

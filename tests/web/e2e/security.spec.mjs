@@ -1,14 +1,14 @@
-// M1 hardening: user text stays text, nothing scrolls sideways at 360 px, no
+// Hardening: user text stays text, nothing scrolls sideways at 360 px, no
 // serious accessibility problems, and the CSP really is enforced.
 import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, axeCheck, stubThirdParties, saveJobApi,
          conversationApi, messageApi, postApi, commentApi } from './fixtures.mjs';
 
 /** Every screen the checks below visit. `:job` and `:employer` are filled in with
- *  seeded ids. M2–M4 append their screens. */
+ *  seeded ids. New screens are added here. */
 export const SCREENS_TO_CHECK = [
   '#/', '#/jobs', '#/job/:job', '#/profile/:employer', '#/guide', '#/privacy', '#/download',
   '#/sign-in', '#/sign-up', '#/forgot',
-  // M2: signed out these lead to sign-in; signed in the worker has an accepted
+  // Signed out these lead to sign-in; signed in the worker has an accepted
   // application (a timeline) and its notification.
   '#/applications', '#/notifications', '#/saved',
   // The worker's chat with the employer about the job (an adult–minor chat with
@@ -68,7 +68,7 @@ test('user text is never markup', async ({ page, tag }) => {
   await expect(page.getByRole('heading', { level: 1, name: `<b>Boss</b> ${tag}` })).toBeVisible();
   expect(await page.evaluate(() => document.querySelectorAll('img[src="x"], main b, main script').length)).toBe(0);
 
-  // M2: the worker's applications and notifications carry the same text.
+  // The worker's applications and notifications carry the same text.
   const worker = await signUpApi({ role: 'worker', age: 17, name: `<i>Eva</i> ${tag}` });
   await acceptedApplication(employer, worker, job, `<b>Ahoj</b><img src=x onerror=alert(3)> ${tag}`);
   await signInPage(page, worker);

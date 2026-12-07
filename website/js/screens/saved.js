@@ -1,4 +1,4 @@
-// Saved jobs (#/saved, workers, UI §5.11): the jobs this person starred, newest
+// Saved jobs (#/saved, workers, ui-reference §5.11): the jobs this person starred, newest
 // save first. The star takes a job off the list. A job that closed or was hidden
 // stays here as "No longer listed" until it is removed, so nothing vanishes
 // without a word.

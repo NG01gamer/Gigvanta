@@ -119,7 +119,7 @@ test('in czech, applying never reads like signing in', () => {
 });
 
 test('the front page does not promise employer verification before it exists', () => {
-  // Until employers can ask to be verified (M4), every job shows "Not verified yet".
+  // Until employers can ask to be verified, every job shows "Not verified yet".
   assert.equal(load('en')['home.parents4'], 'Every job shows whether its employer is verified.');
   assert.doesNotMatch(load('cs')['home.parents4'], /mohou ověřit/);
 });

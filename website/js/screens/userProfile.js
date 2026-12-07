@@ -1,4 +1,4 @@
-// Someone's profile (#/profile/<id>, UI §5.17): who they are, the badge for
+// Someone's profile (#/profile/<id>, ui-reference §5.17): who they are, the badge for
 // employers, the figures, About, Skills, Experience, and tabs for an
 // employer's open jobs, the reviews and the posts. Signed in: Message, Report,
 // Block, and Copy link for everyone. Blocked either way, the profile gives way

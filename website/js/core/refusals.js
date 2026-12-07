@@ -1,6 +1,6 @@
 // Turns a failed request into a sentence people can read: errorMessage(err, ctx) -> {key, params?}.
-// It never shows raw JSON or a code. The rules run in the plan's order
-// ("Refusal → text"); the English wording is the app's (SC §5, UI §7).
+// It never shows raw JSON or a code. The rules below run in order; the English
+// wording is the app's (docs/web/server-reference.md §5, docs/web/ui-reference.md §7).
 //
 // Nothing here touches document or window at import time (node --test imports it).
 
@@ -8,7 +8,7 @@
 export const CONTEXTS = ['message', 'conversation', 'contact', 'job', 'post', 'comment', 'review', 'application',
   'save', 'report', 'profile', 'account', 'auth', 'verification', 'moderation', 'generic'];
 
-/** Server hints with their own sentence refusal.<hint>. Task 27 adds the moderator and verification hints. */
+/** Server hints with their own sentence refusal.<hint>. Verification and moderation have their own hints too. */
 export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_hidden', 'job_hidden_locked',
   'repost', 'blocked'];
 

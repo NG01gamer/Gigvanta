@@ -1,4 +1,4 @@
-// The account itself: download my data and delete my account (UI §5.22, SC §4).
+// The account itself: download my data and delete my account (ui-reference §5.22, server-reference §4).
 import { rpc, ApiError } from './http.js';
 import { getSession, signOut } from './auth.js';
 

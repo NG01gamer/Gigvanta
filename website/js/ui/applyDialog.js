@@ -1,4 +1,4 @@
-// The Apply dialog (UI §5.8). A failed send keeps the dialog open with the cover
+// The Apply dialog (ui-reference §5.8). A failed send keeps the dialog open with the cover
 // message still in its box.
 import { el } from '../core/dom.js';
 import { t } from '../core/i18n.js';

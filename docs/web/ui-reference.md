@@ -1,19 +1,20 @@
-# Gigvanta web app: UI/UX contract
+# Gigvanta web: UI reference
 
-Built 2026-12-07 from the `web` worktree (branch web, at 8e55888).
-Sources: website/index.html (941 lines, read in full), .github/workflows/pages.yml,
+The desktop app's look, fixed lists, limits and wording for every screen, collected
+for the website so both say the same thing. Collected on 2026-12-07 from
 qml/themes/{Theme,Labels}.qml, qml/pages/*.qml, qml/components/*.qml, src/services,
-src/models, src/online/OnlineService.cpp, src/utils/Formatting.cpp and supabase/migrations.
-The approved spec (docs/superpowers/specs/2026-12-07-gigvanta-web-design.md) wins where
-this map and the spec differ. "App" below means the desktop app. Quoted text is the app's
-current English wording. The web must use the same wording in English and translate it
-into Czech. It must not copy wording or looks from the inspiration sites.
+src/models, src/online/OnlineService.cpp, src/utils/Formatting.cpp, supabase/migrations
+and the website as it was before the web version (one index.html page).
+[../WEB_DESIGN.md](../WEB_DESIGN.md) wins where this reference and the design differ.
+"App" below means the desktop app. Quoted text is the app's English wording. The web uses
+the same wording in English and translates it into Czech. It does not copy wording or
+looks from other job sites.
 
 ---
 
-## 0. Headline findings (things the builder must know first)
+## 0. Starting point (the website before the web version)
 
-1. **There is no CSP meta tag today** (checked with Playwright: none in the DOM). The spec
+1. **There is no CSP meta tag today** (checked with Playwright: none in the DOM). The design
    asks for a strict one. It must allow `connect-src` to the Supabase URL and
    `https://api.github.com` (download version check). `img-src 'self' data:`, fonts and
    styles must be `'self'` only, and scripts must be `'self'` modules with no inline script.
@@ -42,7 +43,7 @@ into Czech. It must not copy wording or looks from the inspiration sites.
    - avatar colours: the app maps pre-brand colours (for example the server default
      `#4F7CAC` becomes `#5F7480`). The website uses the raw hex;
    - the website says "Accounts are not verified" in several places. Once verification
-     exists, these lines must become per-employer badges (spec).
+     exists, these lines must become per-employer badges (design).
 5. **Hidden categories live on the server** (`private_details.hidden_categories text[]`,
    at most 50 entries of up to 100 characters). Filtering is done by the client
    (app: SafetyService::jobVisibilityClause). The web must apply it everywhere jobs are
@@ -124,7 +125,7 @@ There are no loops except the spinner.
 
 **Imagery.** website/img/{find,home,ehome}.webp plus light variants, switched with
 `<picture media="(prefers-color-scheme: light)">`. Theme: the website follows the OS.
-The spec asks for a manual theme switch on the web. The switch needs to override the
+The design asks for a manual theme switch on the web. The switch needs to override the
 `@media` rules, for example with `data-theme` on html.
 
 ---
@@ -399,7 +400,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   reported, nothing auto-hidden (3 reporters or `hidden`), `min_age` ≤ the user's age,
   no hidden categories. Anonymous users see `public_jobs` (open, not hidden, no private
   employers).
-- Spec additions: "suitable for my age", a "one-off" chip (duration_kind hours|day), and
+- Web additions: "suitable for my age", a "one-off" chip (duration_kind hours|day), and
   the verified badge.
 
 ### 5.6 Job card
@@ -434,7 +435,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   - Both offer "Browse jobs".
 - Block dialog: "Block <name>?" / "You won't see their jobs, and neither of you will be
   able to message the other. You can unblock them in Settings." Button "Block".
-- Spec additions: facts block, Apply and Save at top and bottom, share (WhatsApp),
+- Web additions: facts block, Apply and Save at top and bottom, share (WhatsApp),
   similar jobs, verified badge, and a safety tip on Apply when the employer is
   unverified.
 
@@ -490,7 +491,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 - Empty: "No applications yet" / "Browse open jobs and apply to get started." with "Find
   work". Or "Nothing with this status" / "Pick another status, or show all your
   applications." with "Show all".
-- The spec adds a progress timeline (applied → accepted → started → completed, or
+- The web adds a progress timeline (applied → accepted → started → completed, or
   withdrawn/declined).
 
 ### 5.11 Saved jobs (workers)
@@ -582,7 +583,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   "Completion confirmed and the payment recorded."
 - Empty: "You haven't posted any jobs yet" / "Post a job and the applications will show
   up here."
-- The spec adds verification status and a request button here.
+- The web adds verification status and a request button here.
 
 ### 5.14 Messages
 - Inbox: "Inbox", "Search conversations", rows (avatar, name, "About <job>", last
@@ -653,7 +654,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 | account_restricted | Messaging limited | |
 | report_reviewed | Your report was reviewed | |
 
-  The spec asks the web to write each text itself from `kind`, `actor_id`, `link_id` and
+  The web writes each text itself from `kind`, `actor_id`, `link_id` and
   the job. Example app bodies: "Your application to <job> was accepted.", "The employer
   cancelled your place on <job>.", "<name> withdrew their application to <job>", "The pay
   for "<job>" is now <pay>.", ""<job>" is now only open to people aged N or over, so your
@@ -703,7 +704,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   - "No posts yet" / "<name> hasn't posted in Community."
 - Unavailable: "This profile isn't available" / "Profile not found". Body "You've
   blocked <name>." with an "Unblock" button, or "You can't view this person's profile."
-- The spec adds the verification badge and, for a company, the verified company name.
+- The web adds the verification badge and, for a company, the verified company name.
 
 ### 5.18 Reviews
 - Dialog "Review <name>" (or "Leave a review"). Body "Your rating and comment appear on
@@ -825,7 +826,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
     with accessible name "Hide <cat>".
   - "Blocked users" (§5.20).
 - **About:** version (app), "Visit the website".
-- **Web additions (spec):** language, blocked people, verification.
+- **Web additions:** language, blocked people, verification.
 
 ### 5.23 Home (signed-in dashboard; the web may make it simpler)
 - "<Weekday d Month> · Worker/Employer". "Hi, <first name>" (employers see the full
@@ -899,16 +900,16 @@ link isn't available to you."
 - footer "Items marked DEMO are sample data; employers are not verified."
 - FAQ "Are the jobs real?" and "Where is my data, and what is public?". This long answer
   also states the public/private split, which stays true. The web adds the ID-document
-  wording from the spec.
+  wording from the design.
 
-The spec replaces these with the badges "Verified company" / "Verified person" / "Not
+The web replaces these with the badges "Verified company" / "Verified person" / "Not
 verified yet" (a neutral warning with a one-line explanation). When applying to an
 unverified employer, show a short safety tip: meet in public, never pay to apply, tell a
 parent.
 
 ---
 
-## 9. App-only things the web leaves out (spec)
+## 9. App-only things the web leaves out (by design)
 
 Offline mode and sync status ("Sync now", "Synced N min ago"), demo accounts, the
 "Switch demo account" menu and DEMO ribbon accounts, local-only accounts, carrying 1.0

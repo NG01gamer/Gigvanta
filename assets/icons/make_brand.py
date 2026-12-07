@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Draw the Gigvanta logo files from one set of numbers.
 
-The mark is two forward-facing chevrons on a 512 grid (see the brand spec,
-docs/superpowers/specs/2026-12-04-gigvanta-brand-design.md, "Logo"). The
+The mark is two forward-facing chevrons on a 512 grid (see docs/BRAND.md,
+"Logo"). The
 wordmark "gigvanta." is set in Space Grotesk Bold and converted to outlines,
 so the SVGs need no font.
 

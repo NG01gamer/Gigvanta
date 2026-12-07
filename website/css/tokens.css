@@ -1,4 +1,4 @@
-/* Fonts and colour tokens (docs/superpowers/plans/web-reference/ui-contract.md §1,
+/* Fonts and colour tokens (docs/web/ui-reference.md §1,
    the same values as qml/themes/Theme.qml). Dark is the default look; light
    follows the system unless the visitor chose a theme (data-theme on <html>).
    Lime is a fill only, with ink text on it; links and the focus ring use

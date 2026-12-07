@@ -1,4 +1,4 @@
-// Report something to the moderators (UI §5.19). Each person can report a thing once.
+// Report something to the moderators (ui-reference §5.19). Each person can report a thing once.
 import { el } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { errorMessage } from '../core/refusals.js';

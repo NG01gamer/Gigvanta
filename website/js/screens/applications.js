@@ -1,4 +1,4 @@
-// My applications (#/applications?status=, workers, UI §5.10): filter tabs with
+// My applications (#/applications?status=, workers, ui-reference §5.10): filter tabs with
 // counts, "Active" and "Finished" groups, each row with its progress timeline,
 // and the row's actions: Withdraw (pending), Message employer (accepted or in
 // progress), Leave review / Reviewed (completed).

@@ -1,4 +1,4 @@
-// Messages (#/messages and #/messages/<id>, signed in, UI §5.14): the inbox with
+// Messages (#/messages and #/messages/<id>, signed in, ui-reference §5.14): the inbox with
 // search, and one conversation with its header (name, "About <job>", badge,
 // Report, Block), the youth-safety note, the contact-detail warnings, a Report
 // on each of the other person's messages, and the composer. Polls every 20 s

@@ -1,6 +1,6 @@
 // "How Gigvanta handles your data" (#/privacy). Built from the account deletion
-// and retained-records facts in docs/ONLINE_DESIGN.md. Task 27 adds the section
-// on ID documents.
+// and retained-records facts in docs/ONLINE_DESIGN.md. A section on ID documents
+// comes with employer verification.
 import { el } from '../core/dom.js';
 import { t, tList } from '../core/i18n.js';
 import { longDate } from '../core/format.js';

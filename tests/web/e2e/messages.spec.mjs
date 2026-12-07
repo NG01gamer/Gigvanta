@@ -1,4 +1,4 @@
-// Messages with the app's youth-safety rules (Task 16, UI §5.14).
+// Messages with the app's youth-safety rules (docs/web/ui-reference.md §5.14).
 import { test, expect, signUpApi, signInPage, newJobApi, applyApi, serviceRest, conversationApi, messageApi,
          stubThirdParties } from './fixtures.mjs';
 

@@ -30,7 +30,7 @@ Visual requirements:
 * Gigvanta logo: two forward chevrons; wordmark "gigvanta." in lowercase bold
 
 (Updated for the Gigvanta identity; the full brand rules and tokens are in
-`docs/superpowers/specs/2026-12-04-gigvanta-brand-design.md`.)
+`docs/BRAND.md`.)
 * Smooth transitions and animations
 * Rounded job cards
 * Collapsible navigation sidebar

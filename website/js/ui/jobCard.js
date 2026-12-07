@@ -1,4 +1,4 @@
-// One job in a list (UI §5.6): category, title, employer, pay, place, duration,
+// One job in a list (ui-reference §5.6): category, title, employer, pay, place, duration,
 // age, when it was posted, skills, the verification badge, Save and Apply.
 import { el, icon } from '../core/dom.js';
 import { t } from '../core/i18n.js';

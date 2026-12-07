@@ -371,7 +371,8 @@ launcher/             auto-updating launcher
 installer/            NSIS script, deploy and manifest scripts, Linux build script
 supabase/             migrations, local dev stack, backend tests
 website/              download page (GitHub Pages)
-seed/schema.sql       reference copy of the schema; docs/: brief and design notes
+seed/schema.sql       reference copy of the schema
+docs/                 architecture, brand, online and web design notes
 tests/                Qt Test suites
 .github/workflows/    release.yml, pages.yml
 ```

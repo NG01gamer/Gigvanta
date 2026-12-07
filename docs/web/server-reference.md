@@ -1,4 +1,4 @@
-# Gigvanta server contract for a browser client (anon key + user session)
+# Gigvanta server reference for the browser client (anon key + user session)
 
 Source of truth: every file in `supabase/migrations/` (28 files, 20261202000000 .. 20261213000400, read in order,
 later definitions win), `supabase/README.md`, `supabase/config.toml`, `supabase/dev/stack.sh`, `supabase/dev/gateway.py`,
@@ -9,20 +9,20 @@ Production facts marked **[prod, checked 2026-12-07]** come from read-only calls
 
 ---------------------------------------------------------------------------------------------------------
 
-## 0. Headline facts the web build must respect
+## 0. Headline facts the web must respect
 
 1. **Email confirmation is ON in production** [prod: `/auth/v1/settings` -> `"mailer_autoconfirm": false`,
    `disable_signup: false`, email is the only provider, anonymous sign-in off]. `config.toml` and the README say
    "off for the MVP", but production already confirms. So `POST /auth/v1/signup` returns a user **without a
    session**; the web must show a "check your email" step. The profile + private_details rows are created at
    sign-up anyway (trigger on `auth.users` insert). Sign-in before confirming fails with "Email not confirmed".
-   Confirmation links land on the project's Site URL: the owner must add the Pages URL to Site URL / redirect URLs.
+   Confirmation links land on the project's Site URL: the website address (https://gigvanta.eu/) must be in Site URL / redirect URLs.
    The local stack auto-confirms (`GOTRUE_MAILER_AUTOCONFIRM=true`) so local tests get a session at once.
 2. **`X-Gigvanta-Refusal` is NOT readable cross-origin**, locally or in production.
    - Local gateway: `Access-Control-Expose-Headers: content-range, content-location` (fixed).
    - Production [prod]: `access-control-expose-headers: Content-Encoding, Content-Location, Content-Range,
      Content-Type, Date, Location, Server, Transfer-Encoding, Range-Unit` (PostgREST's list). No custom header.
-   - So: call `rpc/contact_check` before starting a chat (as the spec says). If a conversation insert still
+   - So: call `rpc/contact_check` before starting a chat (see ../WEB_DESIGN.md). If a conversation insert still
      returns **403 with body `[]`** (no JSON hint), treat it as a contact refusal and, if you need the reason,
      ask `contact_check` again (note: that may count against the `contact_check` limit).
 3. **`X-Written-Ago` must not be sent by the web.** Local gateway preflight allows only
@@ -77,12 +77,12 @@ Production facts marked **[prod, checked 2026-12-07]** come from read-only calls
 | `POST /auth/v1/token?grant_type=password` | `{email, password}` -> session. |
 | `POST /auth/v1/token?grant_type=refresh_token` | `{refresh_token}`. JWT expiry 3600 s; refresh-token rotation on. App refreshes 60 s before expiry; a 4xx on refresh = signed out. |
 | `POST /auth/v1/logout?scope=local` | ends this session only (without `scope=local` every device is signed out). |
-| `POST /auth/v1/recover` | `{email}`; answers the same whether or not the account exists. Email must contain a 6-digit `{{ .Token }}` (owner template). |
+| `POST /auth/v1/recover` | `{email}`; answers the same whether or not the account exists. Email must contain a 6-digit `{{ .Token }}` (email template setting). |
 | `POST /auth/v1/verify` | `{type:"recovery", email, token}` -> session; then `PUT /auth/v1/user {password}`. |
 | `PUT /auth/v1/user` | `{password}` or `{email}`. **Secure password change on**: a session > 24 h old gets 400 `error_code: reauthentication_needed`; the app signs in again with the current password right before (and logs out the replaced session with `scope=local`). **Secure email change on** (`double_confirm_changes`): the new email only takes effect after links to old and new address; response user has `new_email`. Duplicate email -> error containing "already been registered"/"email_exists". |
 
 - Password: minimum 8 (config.toml/stack.sh; production value not visible anonymously, assume 8).
-  Leaked-password protection: optional owner setting.
+  Leaked-password protection: optional project setting.
 - Auth preflight in production allows `apikey, content-type, x-client-info` (reflects what is asked).
 - App error wording (OnlineService::friendlyAuthError): status 0 "Can't reach Gigvanta. Check your internet
   connection."; "Invalid login" -> "That email and password don't match an account."; "already registered" ->
@@ -92,7 +92,7 @@ Production facts marked **[prod, checked 2026-12-07]** come from read-only calls
   Recovery: "If %1 has a Gigvanta account, we've sent it an email with a code. It can take a minute or two to
   arrive."; bad code: "That code isn't right or has expired. Ask for a new one."
 - GoTrue's own rate limits (emails/hour etc.) apply in production; built-in mailer is heavily limited -> custom
-  SMTP is an owner action, now urgent because confirmations are on.
+  Custom SMTP is needed, because confirmations are on.
 
 ---------------------------------------------------------------------------------------------------------
 
@@ -388,14 +388,14 @@ saved jobs, blocks, profile edits. GoTrue's own auth limits apply separately.
 | apikey | anon or service dev JWT (fixed public dev secret) | anon JWT in pages.yml |
 | Email confirm | off (autoconfirm) | **on** |
 | Mail | none (recover/verify/email change can't be tested end to end) | built-in sender unless custom SMTP |
-| Site URL / redirects | `http://127.0.0.1:3000`, allow list `*` | owner must add Pages URL |
+| Site URL / redirects | `http://127.0.0.1:3000`, allow list `*` | production lists https://gigvanta.eu/ |
 | CORS allow headers | fixed list (no `x-written-ago`) | reflects requested headers |
 | CORS expose | content-range, content-location | PostgREST list (no custom headers) |
 | Secure password change | on | on per README (not visible anonymously) |
 
 ---------------------------------------------------------------------------------------------------------
 
-## 11. What the web (and the approved spec) needs that the server lacks
+## 11. What the web (and ../WEB_DESIGN.md) needs that the server lacks
 
 1. **Verification (all new):** `verification` state per employer (`unverified|pending|verified|rejected` +
    reason), kind (`company|person`), company name + IČO, optional business email/website, legal name as checked,
@@ -419,8 +419,8 @@ saved jobs, blocks, profile edits. GoTrue's own auth limits apply separately.
    (fine at current size). No "similar jobs" RPC.
 7. **Sign-up errors** are an opaque 500: the web must validate name/role/birth year/password itself.
 8. **Email confirmation already on + no custom SMTP known**: sign-up from the web will hit the built-in
-   mailer's tiny hourly limit; owner must set SMTP and the confirm/recovery templates (recovery needs `{{ .Token }}`).
-9. **No Realtime**: polling only (no publication); acceptable per spec.
+   mailer's tiny hourly limit; set up custom SMTP and the confirm/recovery templates (recovery needs `{{ .Token }}`).
+9. **No Realtime**: polling only (no publication); acceptable for the web (see ../WEB_DESIGN.md).
 10. **Applications are not rate limited**; a public web sign-up makes that more reachable (consider a limit).
 11. Local gateway: if the web ever needs another header (e.g. `x-written-ago`, `range-unit`), add it to
     `gateway.py` `_cors()`; also add `/storage/v1` routing for upload tests.
