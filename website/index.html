@@ -441,10 +441,8 @@ footer a:hover { color: var(--fg); }
         <details><summary>Which file do I need?</summary><p>On Windows, <span class="mono">Gigvanta-Setup.exe</span>. On a Mac, <span class="mono">Gigvanta-macOS.dmg</span>. The big download button at the top already picks the right one for the computer you're on. The portable ZIP is only for Windows computers where you can't install programs.</p></details>
         <details><summary>Why does Windows or my Mac warn me?</summary><p>Gigvanta isn't signed with a paid certificate yet, so Windows SmartScreen and macOS ask before opening it the first time. On Windows click More info, then Run anyway. On a Mac Control-click the app in Applications and choose Open (on macOS 15: System Settings → Privacy &amp; Security → Open Anyway). You can compare the file with the published <a href="#install" data-asset="checksums">SHA-256 checksums</a> first.</p></details>
         <details><summary>How do I update?</summary><p>You don't need to. Each time you open Gigvanta it checks for a new version, verifies it and installs it, keeping your data. If you're offline it just opens. The portable ZIP is the exception: download the new ZIP from this page.</p></details>
-        <details><summary>I used MicroWork. What happens now?</summary><p>MicroWork is now called Gigvanta. Open MicroWork as usual and it updates itself to Gigvanta; your accounts, jobs, messages and settings come along. Installing Gigvanta by hand works too. On Windows, <span class="mono">Gigvanta-Setup.exe</span> replaces MicroWork. On a Mac, drag Gigvanta into Applications and open it: it moves the old MicroWork app to the Bin for you. Your data stays either way.</p></details>
         <details><summary>Are the jobs real?</summary><p>Jobs posted with an online account are real posts from other users; nobody checks them, so meet in public and never pay to apply. The demo accounts come with sample jobs marked <span class="demo-tag">Demo</span> so you can try everything straight away.</p></details>
-        <details><summary>Where is my data, and what is public?</summary><p>Demo accounts stay on your computer. An online account is stored on Gigvanta's server (hosted by Supabase) with a copy on your computer. Your name, profile, reviews, open jobs and posts are public, also on this website; your email, year of birth, phone number, applications and messages never are. Workers can turn on Private profile in Settings to show only their first name and initial. Jobs have a minimum age (15+, 16+ or 18+), and you can block people and report posts. In Settings you can change your password or email, download all your data as a file, and delete your account, which removes it and everything in it from the server straight away. Forgot your password? Use “Forgot your password?” on the app's Sign in screen.</p></details>
-        <details><summary>Can I build it myself?</summary><p>Yes. Gigvanta is written in C++20 with Qt 6. The <a href="#install" data-asset="source">source code and build instructions</a> are on GitHub.</p></details>
+        <details><summary>Where is my data, and what is public?</summary><p>Demo accounts stay on your computer. An online account is stored on Gigvanta's server (hosted by Supabase) with a copy on your computer. Your name, profile, reviews, open jobs and posts are public, also on this website; your email, year of birth, phone number, applications and messages never are. Workers can turn on Private profile in Settings to show only their first name and initial. Jobs have a minimum age (15+, 16+ or 18+), and you can block people and report posts. In Settings you can change your password or email, download all your data as a file, and delete your account, which removes it from the server straight away (anything someone reported to moderators is kept for them, without your name, for up to a year). Forgot your password? Use “Forgot your password?” on the app's Sign in screen.</p></details>
       </div>
     </div>
   </section>
@@ -478,7 +476,7 @@ footer a:hover { color: var(--fg); }
     <div>
       <a class="brand" href="#top" aria-label="Gigvanta home"><img src="img/logo.svg" alt="" width="22" height="22"><span>gigvanta<span class="dot">.</span></span></a>
       <p>Start small. Go further. Items marked DEMO are sample data; employers are not verified. <span data-version-footer></span></p>
-      <p><a href="#install" data-asset="source">Source code</a> · <a href="#install" data-asset="releases">Releases</a></p>
+      <p><a href="#install" data-asset="releases">Releases</a></p>
     </div>
   </div>
 </footer>
@@ -531,7 +529,6 @@ footer a:hover { color: var(--fg); }
     if (kind === 'primary') kind = isMac ? 'dmg' : 'setup';
     if (kind === 'other') kind = isMac ? 'setup' : 'dmg';
     if (kind === 'releases') return base + '/releases';
-    if (kind === 'source') return base;
     if (files[kind]) return base + '/releases/latest/download/' + files[kind];
     return null;
   }
@@ -551,18 +548,16 @@ footer a:hover { color: var(--fg); }
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (rel) {
         if (!rel || !rel.tag_name) return;
-        // The site can go live before the release with Gigvanta's files is
+        // The site can go live before the release with these files is
         // published (or if that release fails). Every button must still
-        // download something: use a file the latest release really has, its
-        // MicroWork-* name from 1.0 (which updates itself to Gigvanta), or
-        // else the releases page.
+        // lead somewhere: a file the latest release really has, or else the
+        // releases page.
         var names = (rel.assets || []).map(function (a) { return a.name; });
         var complete = true;
         Object.keys(files).forEach(function (kind) {
           if (names.indexOf(files[kind]) >= 0) return;
           complete = false;
-          var legacy = files[kind].replace(/^Gigvanta-/, 'MicroWork-');
-          files[kind] = names.indexOf(legacy) >= 0 ? legacy : null;
+          files[kind] = null;
         });
         if (!complete) {
           var releases = 'https://github.com/' + repo + '/releases';
@@ -574,7 +569,7 @@ footer a:hover { color: var(--fg); }
             if (kind === 'other') kind = isMac ? 'setup' : 'dmg';
             if (['setup', 'portable', 'dmg', 'checksums'].indexOf(kind) >= 0 && !files[kind]) a.href = releases;
           });
-          return;   // keep "latest version": that release is still MicroWork
+          return;   // keep the static "latest version" text
         }
         var v = rel.tag_name.replace(/^v/, '');
         document.querySelectorAll('[data-version]').forEach(function (el) { el.textContent = 'version ' + v; });
@@ -783,7 +778,6 @@ footer a:hover { color: var(--fg); }
     out.appendChild(el('p', 'hint', canOpenApp
       ? (isMac ? 'Open in Gigvanta works once the app is installed on this Mac.'
                : 'Open in Gigvanta works once the app is installed with the Windows installer (not the portable ZIP).')
-        + ' Still on MicroWork 1.0? Open it once so it updates to Gigvanta, then this button works.'
       : 'Gigvanta runs on Windows and Mac computers. Open this link on one with Gigvanta installed to see it in the app.'));
     return out;
   }
