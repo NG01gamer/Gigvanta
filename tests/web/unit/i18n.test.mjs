@@ -211,3 +211,12 @@ test('wording that must stay: one reviewed person, and no private details sent t
   // Community rules don't send that kind of data to Messages either.
   for (const s of [cs['feed.rules.private'], en['feed.rules.private']]) assert.doesNotMatch(s, /Zpráv|Messages/);
 });
+
+test('in czech, two sentences read naturally', () => {
+  const cs = load('cs');
+  // "tu vaši" left the noun out; the application is named.
+  assert.match(cs['notif.job_closed.closed.body'],
+    /Zaměstnavatel může vaši přihlášku stále přijmout, nebo ji můžete stáhnout v Mých přihláškách\.$/);
+  // One "a" in a list of three, not two.
+  assert.match(cs['safety.note.adult'], /Držte se tématu práce, zůstaňte na Gigvantě a neptejte se/);
+});
