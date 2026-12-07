@@ -654,12 +654,15 @@ QString OnlineService::remoteIdFor(const QString& table, int localId) const
     return (q.exec() && q.next()) ? q.value(0).toString() : QString();
 }
 
-// Any chat with them, a job's too (as the server's contact_check counts).
+// A chat with them without a job: the one the profile's Message opens. With
+// only a job's chat it opens a new one, which the limit stops (and the
+// server's contact_check answers 429 then too).
 bool OnlineService::hasChatWith(int localUserId) const
 {
     const int me = m_session->currentUserId();
     QSqlQuery q = Database::prepared(QStringLiteral(
-        "SELECT 1 FROM conversations WHERE (user_a = :a AND user_b = :b) OR (user_a = :b AND user_b = :a) LIMIT 1"));
+        "SELECT 1 FROM conversations WHERE ((user_a = :a AND user_b = :b) OR (user_a = :b AND user_b = :a)) "
+        "AND COALESCE(job_id, 0) = 0 LIMIT 1"));
     q.bindValue(QStringLiteral(":a"), qMin(me, localUserId));
     q.bindValue(QStringLiteral(":b"), qMax(me, localUserId));
     return q.exec() && q.next();

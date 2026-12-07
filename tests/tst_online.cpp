@@ -2783,7 +2783,8 @@ private slots:
         QVERIFY2(last.contains("short time"), qPrintable(last));
 
         // A chat that already exists here still opens: the limit is about
-        // starting new ones. A job's chat with them counts too.
+        // starting new ones. A job's chat with them doesn't: the profile's
+        // Message opens a new chat without a job, which the limit stops.
         const int me = app->session()->currentUserId();
         const int job = scalar(QStringLiteral("SELECT id FROM jobs ORDER BY id LIMIT 1"));
         QVERIFY(job > 0);
@@ -2794,7 +2795,7 @@ private slots:
         QVERIFY(waitUntil([&] { return checked.count() == 12; }));
         const QString withJobChat = checked.last().at(1).toString();
         Database::exec(QStringLiteral("DELETE FROM conversations WHERE job_id = %1 AND remote_id IS NULL").arg(job));
-        QCOMPARE(withJobChat, QString());
+        QVERIFY2(withJobChat.contains("short time"), qPrintable(withJobChat));
         QVERIFY(app->messaging()->openConversation(other, 0) > 0);
         app->online()->checkContact(other);
         QVERIFY(waitUntil([&] { return checked.count() == 13; }));

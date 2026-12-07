@@ -146,6 +146,19 @@ stricter rules:
     adult for writing to young people, each young person it chats with must
     write to it again first (`hint: minor_reply_needed`).
 
+22. **Own reports are closed when filed, and a deleted job's text goes with
+    its year** (`20261213000100_own_reports_closed_and_job_chat_checks.sql`):
+    whether a report is on the reporter's own content is decided when it is
+    filed (`reports.own`), and such a report is closed (`dismissed`) at
+    once, so it never holds a deleted account's data past its year, and a
+    row only its owner reported isn't kept; each report's copy of the text
+    records whose it is (`report_snapshots.owner_id`), so the copy of a job
+    its employer deleted before deleting the account goes with the
+    account's year (the year waits while such a report is open);
+    `contact_check` about someone the caller only has a job's chat with
+    answers 429 (without counting) when the new chat the app then opens
+    would.
+
 ## Moderation
 
 Reports are reviewed by an operator with the **service key** (never shipped
@@ -162,7 +175,7 @@ the anon key or a user's token.
   the open reports kept when they were filed, so an edit before or after
   the reports hides nothing) and `reported_versions` (those texts as
   `[{first_reported, text}]`, oldest first). Reports on one's own content
-  aren't in it. Filter it like any table, e.g.
+  are closed when filed and aren't in it. Filter it like any table, e.g.
   `?order=reporters.desc` or `?account_id=eq.<uuid>`.
 * `GET /rest/v1/moderation_restrictions` — accounts that can't message
   anyone under 18 now, with why (`reports` or `moderator`) and since when.

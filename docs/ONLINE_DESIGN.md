@@ -95,10 +95,13 @@ as it is now and, below it, every different text an open report kept, each
 with when it was first reported (`moderation_queue.content`, and
 `reported_versions`), so neither an edit after the reports nor an early
 report of a harmless version hides what was reported later. Reports on
-one's own job, post, comment, profile or message (by account or by email)
-are accepted but count for nothing: no text is kept for them, they aren't in
-the queue and they don't count towards hiding or limiting
-(`20261213000000_report_versions_and_age_corrections.sql`). Reports about a person (`user`) or a message
+one's own job, post, comment, profile or message (by account or by email,
+decided when the report is filed: `reports.own`) are accepted but count for
+nothing: they are closed (`dismissed`) at once, no text is kept for them,
+they aren't in the queue, they don't count towards hiding or limiting, and
+a row only its owner reported isn't kept when the account is deleted
+(`20261213000000_report_versions_and_age_corrections.sql`,
+`20261213000100_own_reports_closed_and_job_chat_checks.sql`). Reports about a person (`user`) or a message
 count together: 3 distinct reporters stop that account from messaging anyone
 under 18, in new or existing conversations, and the account is notified
 (`account_restricted`). A message is hidden from the person who reported it
@@ -144,7 +147,10 @@ always count as adults there. Rules (`20261211000000_youth_safety.sql` and
   (the answer is always null) and one about someone the caller already has
   a chat with, a job's chat too (its `minor_adult` already shows); over the limit it answers HTTP 429 and
   the app says to wait a little, or opens the chat if it is already there
-  (`20261212000200_report_evidence_and_limits.sql`).
+  (one without a job; `20261212000200_report_evidence_and_limits.sql`). With only a job's
+  chat, the app opens a new chat without a job, so it answers 429 (still
+  without counting) when that new chat would
+  (`20261213000100_own_reports_closed_and_job_chat_checks.sql`).
 * A refused new conversation counts under `contact_check` too. Both that
   limit and the one for new conversations are checked before the answer,
   so over either one every new conversation gets the same 429, whoever it is
@@ -294,9 +300,13 @@ are kept as written). Only the operator reads them, in the database (the
 and they are removed one year after the deletion (each later deletion first
 removes what is past `keep_until`), but not while a report about a kept row
 or a report the person filed is still open (those reports go then too).
-With a kept row go the copies of its text that reports about it kept
-(`private.report_snapshots`); the reports themselves (who reported, why)
-stay while their reporters' accounts do.
+Each copy of a text that a report kept (`private.report_snapshots`)
+records whose text it is (`owner_id`): the account's row also stays while
+such a report is open (a job they deleted themselves first included), and
+when the row goes, so do the copies of their texts whose rows are gone. With
+a kept row go the copies of its text that reports about it kept; the
+reports themselves (who reported, why) stay while their reporters' accounts
+do.
 Nothing else is kept: no grace period, no archive. Only the hosting
 provider's own backups hold a copy until they roll over.
 Applicants to a deleted employer's open jobs are told the job was removed.

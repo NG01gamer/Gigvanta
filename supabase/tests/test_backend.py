@@ -2118,8 +2118,9 @@ def test_reports_about_an_account_stop_it_messaging_minors():
     assert queue[0]["reporters"] == 2 and queue[0]["acted_on"] is True and queue[0]["account_id"] == e.id
     limited = ok(_svc("GET", "moderation_restrictions", params={"user_id": f"eq.{e.id}"}))
     assert limited[0]["reporters"] == 3
+    # (the account's own report was closed when it was filed)
     assert ok(_svc("POST", "rpc/moderation_resolve",
-                   {"p_target_kind": "user", "p_target_id": e.id, "p_decision": "restore"})) == 3
+                   {"p_target_kind": "user", "p_target_id": e.id, "p_decision": "restore"})) == 2
     ok(say(e, convs[0]), 201)
     assert ok(_svc("GET", "moderation_restrictions", params={"user_id": f"eq.{e.id}"})) == []
     # Every open report about the account was reviewed, and its reporters told.
@@ -3297,6 +3298,63 @@ def test_reported_text_of_a_deleted_account_goes_with_its_year():
     assert _snapshots_of("post", live["id"]) == 1
 
 
+def test_a_report_on_your_own_content_is_closed_at_once_and_keeps_nothing():
+    # A self-report was accepted but left out of the queue, so no moderator
+    # ever closed it, and while it was open the account's deleted_accounts
+    # row and kept copies stayed, with no end.
+    tag = uuid.uuid4().hex[:8]
+    author = worker(name="Self Reporter")
+    p = ok(post("posts", {"body": f"my own post {tag}"}, author), 201)[0]
+    rep = _report(author, "post", p["id"])
+    row = _service_get("reports", id=f"eq.{rep['id']}")[0]
+    assert row["resolution"] == "dismissed" and row["reviewed_at"] is not None, row
+    _delete(author)
+    assert _db_scalar(f"select count(*) from private.retained_records where account_id = '{author.id}' "
+                      f"and kind like 'reported%'") == "0"
+    _db_scalar(f"update private.deleted_accounts set keep_until = now() - interval '1 day' "
+               f"where account_id = '{author.id}'")
+    _delete(worker())
+    assert _db_scalar(f"select count(*) from private.deleted_accounts where account_id = '{author.id}'") == "0"
+    assert _db_scalar(f"select count(*) from private.retained_records where account_id = '{author.id}'") == "0"
+
+
+def test_whose_report_it_is_is_fixed_when_it_is_filed():
+    # Ownership was worked out from emails at read time: once a reporter
+    # deleted their account, the owner could take that email and the old
+    # report counted as the owner's own, dropping out of the queue.
+    tag = uuid.uuid4().hex[:8]
+    owner, rep = worker(), worker()
+    p = ok(post("posts", {"body": f"bad {tag}"}, owner), 201)[0]
+    _report(rep, "post", p["id"])
+    email = _db_scalar(f"select email from auth.users where id = '{rep.id}'")
+    _delete(rep)
+    _db_scalar(f"update auth.users set email = '{email}' where id = '{owner.id}'")
+    q = _queue("post", p["id"])
+    assert len(q) == 1 and q[0]["reporters"] == 1, q
+
+
+def test_reported_text_of_a_job_deleted_before_the_account_goes_with_its_year():
+    # A job its employer deleted had no kept copy, so its reports' copies
+    # of the text outlived the account's year.
+    tag = uuid.uuid4().hex[:8]
+    emp, rep = employer(), worker()
+    j = new_job(emp, title=f"job {tag}", description=f"secret desc {tag}")
+    _report(rep, "job", j["id"])
+    ok(S.delete(f"{URL}/rest/v1/jobs", headers=_headers(emp), params={"id": f"eq.{j['id']}"}))
+    _delete(emp)
+    _db_scalar(f"update private.deleted_accounts set keep_until = now() - interval '1 day' "
+               f"where account_id = '{emp.id}'")
+    _delete(worker())
+    # Still open: the row and the copy stay.
+    assert _db_scalar(f"select count(*) from private.deleted_accounts where account_id = '{emp.id}'") == "1"
+    assert _snapshots_of("job", j["id"]) == 1
+    ok(_svc("POST", "rpc/moderation_resolve", {"p_target_kind": "job", "p_target_id": j["id"],
+                                               "p_decision": "restore"}))
+    _delete(worker())
+    assert _db_scalar(f"select count(*) from private.deleted_accounts where account_id = '{emp.id}'") == "0"
+    assert _db_scalar(f"select count(*) from private.report_snapshots where content::text like '%{tag}%'") == "0"
+
+
 def test_contact_checks_about_someone_in_a_job_chat_are_not_counted():
     e, kid = employer(), worker(15)
     job = new_job(e)
@@ -3305,6 +3363,30 @@ def test_contact_checks_about_someone_in_a_job_chat_are_not_counted():
     for _ in range(12):
         assert ok(post("rpc/contact_check", {"p_other": kid.id}, e))["refusal"] is None
     assert _contact_events(e) == 0
+
+
+def test_contact_check_in_a_job_chat_answers_429_when_a_new_chat_would():
+    # With only a job's chat, the app opens a new job-less chat, which the
+    # server refuses over the contact_check limit; contact_check said
+    # "go ahead" all the same.
+    e, kid = employer(), worker(15)
+    job = new_job(e)
+    ok(apply(kid, job), 201)
+    jc = ok(start_chat(e, kid, job), 201)[0]
+    for _ in range(10):
+        ok(post("rpc/contact_check", {"p_other": worker(30).id}, e))
+    r = post("rpc/contact_check", {"p_other": kid.id}, e)
+    assert r.status_code == 429 and hint(r) == "rate_limit", r.text
+    r = start_chat(e, kid)
+    assert r.status_code == 429 and hint(r) == "rate_limit", r.text
+    assert _contact_events(e) == 10
+    ok(say(e, jc, "Ahoj"), 201)   # the job's chat goes on
+    # Once there is a job-less chat, it answers as sending there would.
+    _db_scalar(f"delete from private.rate_events where user_id = '{e.id}'")
+    ok(start_chat(e, kid), 201)
+    for _ in range(10):
+        ok(post("rpc/contact_check", {"p_other": worker(30).id}, e))
+    assert ok(post("rpc/contact_check", {"p_other": kid.id}, e))["refusal"] is None
 
 
 def _operator_sets_birth_year(user, year):
