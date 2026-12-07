@@ -1067,6 +1067,7 @@
   "post_job.age.15": "15+ (anyone)",
   "post_job.age.16": "16+",
   "post_job.age.18": "18+ (alcohol, late evenings)",
+  "post_job.age.other": "{age}+",
   "post_job.field.remote": "Can be done remotely",
   "post_job.publish": "Publish job",
   "post_job.saveAsDraft": "Save as draft",

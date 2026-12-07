@@ -48,6 +48,11 @@ test('job fields', () => {
   check(v.jobFields({ ...ok, duration: 'x'.repeat(101) }).duration);
   assert.equal(v.jobFields({ ...ok, payment: '1500' }).payment, undefined);
   assert.equal(v.jobFields({ ...ok, min_age: '18' }).min_age, undefined);
+  // A job kept at 17+ or 21+ (the server allows 15 to 21) can be saved as it is.
+  assert.equal(v.jobFields({ ...ok, min_age: '17' }).min_age, undefined);
+  assert.equal(v.jobFields({ ...ok, min_age: 21 }).min_age, undefined);
+  check(v.jobFields({ ...ok, min_age: 22 }).min_age);
+  check(v.jobFields({ ...ok, min_age: '16.5' }).min_age);
   // Digit groups as people type them ("1 500", also with the narrow no-break space).
   assert.equal(v.jobFields({ ...ok, payment: '1 500' }).payment, undefined);
   assert.equal(v.jobFields({ ...ok, payment: '1 500' }).payment, undefined);

@@ -106,6 +106,20 @@ export async function closedSince(waiting) {
   return (Array.isArray(data) ? data : []).filter((a) => a.status === 'rejected').length;
 }
 
+/** The minimum ages the form offers. The server allows 15 to 21. */
+export const AGES = [15, 16, 18];
+
+/**
+ * minAgeChoices(stored) -> the ages to offer: the usual ones plus the job's own
+ * age when it is another one, so editing a 17+ or 21+ job shows its real age and
+ * saving other changes never lowers it.
+ */
+export function minAgeChoices(stored) {
+  const age = Number(stored);
+  if (!Number.isInteger(age) || age < 15 || age > 21 || AGES.includes(age)) return [...AGES];
+  return [...AGES, age].sort((a, b) => a - b);
+}
+
 /**
  * jobPatch(job, fields) -> only the fields that differ from the job. The form
  * shows whole crowns, so a pay left at the job's rounded amount keeps the exact

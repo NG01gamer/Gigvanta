@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
 import { acceptSession, signOut, accessToken } from '../../../website/js/api/auth.js';
 import { createJob, updateJob, myJob, applicantSummary, closedSince, jobPatch, invalidateJobs, listOpenJobs,
-  myJobs, setJobStatus, deleteJob }
+  myJobs, setJobStatus, deleteJob, minAgeChoices }
   from '../../../website/js/api/jobs.js';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -122,6 +122,21 @@ test('an edit sends only what changed, and an untouched pay keeps its exact amou
   assert.deepEqual(jobPatch(job, { ...FIELDS, payment: 200, title: 'Jiný' }), { payment: 200, title: 'Jiný' });
   assert.deepEqual(jobPatch(job, { ...FIELDS, payment: 181, min_age: 18, remote: true }), { min_age: 18, remote: true });
   assert.deepEqual(jobPatch({ ...job, skills: null }, { ...FIELDS, payment: 181, skills: '' }), {});
+});
+
+test('the age choices keep a stored minimum age the form does not offer, so an edit never lowers it', () => {
+  assert.deepEqual(minAgeChoices(15), [15, 16, 18]);
+  assert.deepEqual(minAgeChoices(18), [15, 16, 18]);
+  assert.deepEqual(minAgeChoices(undefined), [15, 16, 18], 'a new job');
+  assert.deepEqual(minAgeChoices(17), [15, 16, 17, 18]);
+  assert.deepEqual(minAgeChoices(21), [15, 16, 18, 21]);
+  assert.deepEqual(minAgeChoices('19'), [15, 16, 18, 19]);
+  for (const age of [17, 21]) {
+    const job = { ...FIELDS, min_age: age, status: 'open' };
+    assert.deepEqual(jobPatch(job, { ...FIELDS, min_age: age, title: 'Jiný' }), { title: 'Jiný' }, `${age}+ stays`);
+    assert.deepEqual(jobPatch(job, { ...FIELDS, min_age: String(age) }), {}, 'the select gives a string');
+    assert.deepEqual(jobPatch(job, { ...FIELDS, min_age: 18 }), { min_age: 18 }, 'a chosen change is sent');
+  }
 });
 
 test('my jobs, newest first, each with its applications counted by status', async () => {

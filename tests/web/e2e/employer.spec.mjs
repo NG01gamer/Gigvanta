@@ -115,6 +115,22 @@ test('another employer\'s job can\'t be edited, and a worker is told the page is
   await expect(page.getByRole('heading', { level: 1, name: 'This page is for employers' })).toBeVisible();
 });
 
+test('editing a 17+ or 21+ job shows its own minimum age and other changes keep it', async ({ page, tag }) => {
+  const e = await signUpApi({ role: 'employer', age: null });
+  await signInPage(page, e);
+  for (const age of [17, 21]) {
+    const job = await newJobApi(e, { title: `Bar ${age} ${tag}`, min_age: age });
+    await page.goto(`/#/post-job/${job.id}`);
+    await expect(page.getByLabel('Minimum age')).toHaveValue(String(age));
+    await page.getByLabel('Title', { exact: true }).fill(`Bar ${age} renamed ${tag}`);
+    const req = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/jobs'));
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    expect(JSON.parse((await req).postData())).not.toHaveProperty('min_age');
+    await expect.poll(async () => (await restAs(e, 'GET', `jobs?id=eq.${job.id}&select=min_age,title`))[0])
+      .toEqual({ min_age: age, title: `Bar ${age} renamed ${tag}` });
+  }
+});
+
 test('a job like one hidden after reports is refused with the reason, and the text stays', async ({ page, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null });
   await signInPage(page, employer);

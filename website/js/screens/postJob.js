@@ -12,14 +12,14 @@ import { href, navigate, routeAvailable } from '../core/router.js';
 import { CATEGORIES, DISTRICTS, DURATION_KINDS, EXPERIENCE_LEVELS, categoryLabel } from '../core/format.js';
 import { errorMessage } from '../core/refusals.js';
 import * as v from '../core/validate.js';
-import { createJob, updateJob, myJob, applicantSummary, closedSince, jobPatch } from '../api/jobs.js';
+import { createJob, updateJob, myJob, applicantSummary, closedSince, jobPatch, AGES, minAgeChoices }
+  from '../api/jobs.js';
 import { field, focusFirstError } from '../ui/field.js';
 import { formError } from '../ui/authForm.js';
 import { skillList } from '../ui/jobCard.js';
 import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
 
-const AGES = [15, 16, 18];
 let seq = 0;
 
 const isAbort = (err) => err && err.name === 'AbortError';
@@ -100,8 +100,9 @@ export async function render({ params, signal }) {
                               options: EXPERIENCE_LEVELS.map((k) => [k, t(`experience.${k}`)]),
                               value: j.experience_level || 'none' }),
     min_age: field({ id: fid('age'), label: t('post_job.field.minAge'), type: 'select',
-                     options: AGES.map((a) => [a, t(`post_job.age.${a}`)]),
-                     value: AGES.includes(Number(j.min_age)) ? j.min_age : (j.min_age >= 18 ? 18 : j.min_age >= 16 ? 16 : 15) }),
+                     options: minAgeChoices(j.min_age).map((a) => [a, AGES.includes(a)
+                       ? t(`post_job.age.${a}`) : t('post_job.age.other', { age: a })]),
+                     value: minAgeChoices(j.min_age).includes(Number(j.min_age)) ? Number(j.min_age) : 15 }),
   };
   const order = ['title', 'description', 'category', 'location', 'skills', 'payment', 'duration_kind', 'duration',
                  'experience_level', 'min_age'];

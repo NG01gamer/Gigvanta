@@ -68,7 +68,10 @@ export function jobFields(f) {
   set('duration', !schedule ? err('post_job.err.schedule') : tooLong(schedule, 100, 'post_job.err.scheduleLong'));
   set('skills', tooLong(str(f.skills), 1000, 'post_job.err.skillsLong'));
   set('experience_level', EXPERIENCE_LEVELS.includes(f.experience_level) ? null : err('post_job.err.experience'));
-  set('min_age', [15, 16, 18].includes(Number(f.min_age)) ? null : err('post_job.err.minAge'));
+  // The form offers 15, 16 and 18; a job saved earlier at another age the server
+  // allows (15 to 21) keeps it.
+  const age = Number(f.min_age);
+  set('min_age', Number.isInteger(age) && age >= 15 && age <= 21 ? null : err('post_job.err.minAge'));
   return out;
 }
 

@@ -1113,6 +1113,7 @@
   "post_job.age.15": "15+ (kdokoli)",
   "post_job.age.16": "16+",
   "post_job.age.18": "18+ (alkohol, pozdní večery)",
+  "post_job.age.other": "{age}+",
   "post_job.field.remote": "Lze dělat na dálku",
   "post_job.publish": "Zveřejnit nabídku",
   "post_job.saveAsDraft": "Uložit jako koncept",
