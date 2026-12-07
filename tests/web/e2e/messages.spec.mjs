@@ -86,6 +86,26 @@ test('an unsent draft never reaches the next account in the same tab', async ({ 
   await expect(composer(page)).toHaveValue('');
 });
 
+test('signing out in one tab forgets the drafts in the other open tabs', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 16, name: `Eva ${tag}` });
+  const conv = await conversationApi(worker, employer);
+  await signInPage(page, worker);
+  await page.goto(`/#/messages/${conv.id}`);
+  await composer(page).fill('my home address is Secret Street 5');
+  const drafts = (p) => p.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('gv.draft.')));
+  expect(await drafts(page)).toHaveLength(1);
+
+  const other = await page.context().newPage();
+  await other.goto('/#/settings');
+  await other.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(other).not.toHaveURL(/#\/settings/);
+  await expect.poll(() => drafts(page)).toEqual([]);
+  await expect(page).toHaveURL(/#\/sign-in/);
+  expect(await page.evaluate(() => localStorage.getItem('gv.signedOut'))).toBeNull();
+  await other.close();
+});
+
 test('a draft left by an expired session stays with its own account', async ({ page, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
   const worker = await signUpApi({ role: 'worker', age: 20, name: `Petr ${tag}` });

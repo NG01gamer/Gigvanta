@@ -3,7 +3,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
-import { acceptSession, signOut } from '../../../website/js/api/auth.js';
+import { acceptSession, signOut, onSessionChange } from '../../../website/js/api/auth.js';
 import { deleteMyAccount } from '../../../website/js/api/account.js';
 import { readDraft, writeDraft, clearDrafts } from '../../../website/js/core/drafts.js';
 
@@ -72,6 +72,44 @@ test('deleting the account forgets every draft in this tab', async () => {
   writeDraft(A, CONV, 'call me 777123456');
   assert.equal(await deleteMyAccount('pw'), 'deleted');
   assert.equal(mem.size, 0);
+});
+
+test('signing out in another tab forgets this tab\'s drafts; an expired session keeps them', async () => {
+  const local = new Map();
+  const handlers = [];
+  globalThis.localStorage = fakeStorage(local);
+  globalThis.addEventListener = (type, fn) => { if (type === 'storage') handlers.push(fn); };
+  try {
+    const off = onSessionChange(() => {});
+    const fromOtherTab = (key, newValue) => { for (const h of handlers) h({ key, newValue }); };
+    signInAs(A);
+    writeDraft(A, CONV, 'call me 777123456');
+
+    // The other tab's refresh was refused (the session ran out): this person's draft stays for next time.
+    local.delete('gv.session');
+    fromOtherTab('gv.session', null);
+    assert.equal(readDraft(A, CONV), 'call me 777123456');
+
+    // The other tab signed out on purpose: it leaves a marker, and this tab forgets its drafts too.
+    signInAs(A);
+    let marker = null;
+    const setItem = globalThis.localStorage.setItem;
+    globalThis.localStorage.setItem = (k, v) => { if (k === 'gv.signedOut') marker = v; setItem(k, v); };
+    await signOut();
+    assert.ok(marker, 'signing out tells the other tabs');
+    assert.equal(local.has('gv.signedOut'), false, 'the marker is not left behind');
+    writeDraft(A, CONV, 'call me 777123456');
+    fromOtherTab('gv.signedOut', marker);
+    assert.equal(readDraft(A, CONV), '');
+    // Its removal is no sign-out.
+    writeDraft(A, CONV, 'again');
+    fromOtherTab('gv.signedOut', null);
+    assert.equal(readDraft(A, CONV), 'again');
+    off();
+  } finally {
+    delete globalThis.localStorage;
+    delete globalThis.addEventListener;
+  }
 });
 
 test('the site works without storage', () => {

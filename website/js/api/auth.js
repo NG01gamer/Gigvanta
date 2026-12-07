@@ -18,6 +18,10 @@ import { clearDrafts } from '../core/drafts.js';
 
 const KEY = 'gv.session';
 const PKCE_KEY = 'gv.pkce';
+// Set and removed at once by signOut(): other tabs see it in their storage event and
+// forget their chat drafts too. A session that just ran out leaves no marker, so its
+// drafts stay for when the same person signs in again.
+const SIGNED_OUT_KEY = 'gv.signedOut';
 const LOCK = 'gv-auth-refresh';
 const REFRESH_MARGIN_S = 60;
 const PKCE_TTL_MS = 24 * 3600 * 1000;
@@ -106,6 +110,7 @@ export function onSessionChange(cb) {
   if (!storageListening && typeof globalThis.addEventListener === 'function') {
     storageListening = true;
     globalThis.addEventListener('storage', (e) => {
+      if (e.key === SIGNED_OUT_KEY && e.newValue) clearDrafts();
       if (e.key === KEY || e.key === null) emitIfChanged();
     });
   }
@@ -267,8 +272,9 @@ export async function signIn(email, password, { captchaToken } = {}) {
 }
 
 /**
- * Forgets the session in every tab at once, and this tab's unsent chat drafts,
- * then ends it on the server (scope=local). Every way of signing out (the header,
+ * Forgets the session in every tab at once, and the unsent chat drafts in every
+ * tab (this one directly, the others through the gv.signedOut marker), then ends
+ * it on the server (scope=local). Every way of signing out (the header,
  * Settings, the Me sheet, deleting the account) comes through here.
  * The server call waits for a refresh that is on its way; that refresh sees the
  * session gone and ends the new tokens it got instead of storing them.
@@ -276,6 +282,8 @@ export async function signIn(email, password, { captchaToken } = {}) {
 export async function signOut() {
   const s = readSession();
   clearDrafts();
+  writeRaw(SIGNED_OUT_KEY, `${Date.now()}.${Math.random().toString(36).slice(2)}`);
+  writeRaw(SIGNED_OUT_KEY, null);
   saveSession(null);
   if (s) await withLock(() => endSession(s.accessToken));
 }

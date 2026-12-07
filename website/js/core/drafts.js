@@ -1,7 +1,8 @@
 // Unsent chat text, kept for this tab in sessionStorage['gv.draft.<userId>.<conversationId>'].
 // The key names the person, so a draft survives a reload or an expired session
 // for the same person but never shows up for another account in the same tab.
-// Signing out and deleting the account forget every draft (api/auth.js signOut).
+// Signing out and deleting the account forget every draft, in every open tab
+// (api/auth.js signOut and its gv.signedOut marker).
 const PREFIX = 'gv.draft.';
 
 function store() {
