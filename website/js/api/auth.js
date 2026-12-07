@@ -14,6 +14,7 @@
 //
 // Nothing here touches document or window at import time (node --test imports it).
 import { authRequest, ApiError } from './http.js';
+import { clearDrafts } from '../core/drafts.js';
 
 const KEY = 'gv.session';
 const PKCE_KEY = 'gv.pkce';
@@ -266,12 +267,15 @@ export async function signIn(email, password, { captchaToken } = {}) {
 }
 
 /**
- * Forgets the session in every tab at once, then ends it on the server (scope=local).
+ * Forgets the session in every tab at once, and this tab's unsent chat drafts,
+ * then ends it on the server (scope=local). Every way of signing out (the header,
+ * Settings, the Me sheet, deleting the account) comes through here.
  * The server call waits for a refresh that is on its way; that refresh sees the
  * session gone and ends the new tokens it got instead of storing them.
  */
 export async function signOut() {
   const s = readSession();
+  clearDrafts();
   saveSession(null);
   if (s) await withLock(() => endSession(s.accessToken));
 }

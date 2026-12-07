@@ -64,6 +64,46 @@ test('refused message stays in the composer', async ({ page, tag }) => {
   expect(await serviceRest('GET', `messages?select=id&conversation_id=eq.${conv.id}`)).toEqual([]);
 });
 
+test('an unsent draft never reaches the next account in the same tab', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const minor = await signUpApi({ role: 'worker', age: 16, name: `Eva ${tag}` });
+  const job = await newJobApi(employer, { title: `Draft job ${tag}` });
+  await applyApi(minor, job);
+  const conv = await conversationApi(minor, employer, job);
+  const secret = 'my home address is Secret Street 5, call me 777123456';
+  await signInPage(page, minor);
+  await page.goto(`/#/messages/${conv.id}`);
+  await composer(page).fill(secret);
+  await page.reload();
+  await expect(composer(page)).toHaveValue(secret); // kept for the same person
+  await page.goto('/#/settings');
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page).not.toHaveURL(/#\/settings/);
+  expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('gv.draft.')))).toEqual([]);
+  await signInPage(page, employer);
+  await page.goto(`/#/messages/${conv.id}`);
+  await expect(composer(page)).toBeVisible();
+  await expect(composer(page)).toHaveValue('');
+});
+
+test('a draft left by an expired session stays with its own account', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 20, name: `Petr ${tag}` });
+  const conv = await conversationApi(worker, employer);
+  await signInPage(page, worker);
+  await page.goto(`/#/messages/${conv.id}`);
+  await composer(page).fill('Ahoj, mam cas v sobotu');
+  // The session disappears without a sign-out (for example a refused refresh).
+  await page.evaluate(() => localStorage.removeItem('gv.session'));
+  await signInPage(page, employer);
+  await page.goto(`/#/messages/${conv.id}`);
+  await expect(composer(page)).toBeVisible();
+  await expect(composer(page)).toHaveValue('');
+  await signInPage(page, worker);
+  await page.goto(`/#/messages/${conv.id}`);
+  await expect(composer(page)).toHaveValue('Ahoj, mam cas v sobotu');
+});
+
 test.describe('the minor is watched with a fake clock', () => {
   test.use({ clock: true });
 

@@ -14,6 +14,7 @@ import { startPoll } from '../core/poll.js';
 import { getMe, loadMe, refreshCounts } from '../core/store.js';
 import { hasContactDetails, safetyNoteKey, contactWarningKey } from '../core/safety.js';
 import { getSession } from '../api/auth.js';
+import { readDraft, writeDraft } from '../core/drafts.js';
 import * as api from '../api/messages.js';
 import { myReportedIds } from '../api/reports.js';
 import { invalidateJobs } from '../api/jobs.js';
@@ -29,17 +30,6 @@ const PAGE = 20;
 const MAX_LEN = 4000;
 const PREVIEW = 120;
 let seq = 0;
-
-const draftKey = (id) => `gv.draft.${id}`;
-function readDraft(id) {
-  try { return sessionStorage.getItem(draftKey(id)) || ''; } catch { return ''; }
-}
-function writeDraft(id, text) {
-  try {
-    if (text) sessionStorage.setItem(draftKey(id), text);
-    else sessionStorage.removeItem(draftKey(id));
-  } catch { /* the site works without storage */ }
-}
 
 const nameOf = (p) => (p && p.display_name) || t('notif.formerMember');
 const clip = (s, n) => {
@@ -316,7 +306,7 @@ async function threadPane(id, { signal }) {
   const errId = `msg-${n}-err`;
   const input = el('textarea', { class: 'input composer-input', attrs: { id: inputId, rows: '2',
     placeholder: t('msg.write'), 'aria-describedby': errId } });
-  input.value = readDraft(id);
+  input.value = readDraft(myId, id);
   const warnBox = el('p', { class: 'contact-warning composer-warning', attrs: { 'aria-live': 'polite' } });
   const err = el('p', { class: 'field-error', attrs: { id: errId, role: 'alert' } });
   const sentStatus = el('p', { class: 'visually-hidden', attrs: { role: 'status' } });
@@ -337,7 +327,7 @@ async function threadPane(id, { signal }) {
     }
     input.setAttribute('aria-invalid', String(!!long));
   }
-  input.addEventListener('input', () => { writeDraft(id, input.value); checkComposer(); });
+  input.addEventListener('input', () => { writeDraft(myId, id, input.value); checkComposer(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
   });
@@ -358,7 +348,7 @@ async function threadPane(id, { signal }) {
       const m = await api.send(id, text);
       // Only now does the text leave the box: a refused message stays.
       input.value = '';
-      writeDraft(id, '');
+      writeDraft(myId, id, '');
       checkComposer();
       if (m && m.id) merge([m]);
       drawMessages({ toEnd: true });

@@ -47,7 +47,7 @@
 2. **Landing from an email link** (production has Confirm email on). Sign-up uses GoTrue's PKCE flow: `signUp` sends a `code_challenge` and keeps the verifier in this browser (`localStorage['gv.pkce']`, with the email and a 24 h expiry), and the confirm link comes back as `<site>?code=…`. Only a code that this browser's verifier can exchange signs anyone in. A link with `#access_token=…&refresh_token=…` (implicit flow, or one crafted by someone else) is **never** stored: it shows "Email confirmed. Sign in to continue." An error link (`#error=…&error_code=…`) is explained. An exchange never silently replaces an existing session of another account: it asks first. The router cleans the URL and never shows "page not found". This stops a link from signing a teenager into someone else's account. Tests in Task 4 (unit) and Task 7 (`confirm link signs in`, `a token link from elsewhere does not sign in`).
 3. **Refusals without a readable reason**: a 403 with body `[]` on a new conversation, the 500 "Database error saving new user" on sign-up, a 429, the network going down, and an expired session. Each one shows a human sentence and never raw JSON or a code. Tests in Task 6 (unit) and Task 16 (`refused new chat asks contact_check for the reason`).
 4. **Long Czech text and long user strings at 360 px.** A 200-character title, a 100-character name with no spaces and Czech labels must not cause sideways scrolling or hidden buttons. Test in Task 12 (`no sideways scroll`, run with the Czech locale and long seed strings).
-5. **Typed text lost on refusal or sign-out.** A message refused by a rate limit or safety rule, or a cover message whose send fails, stays in its box. A chat draft survives a reload (`sessionStorage['gv.draft.<conversationId>']`). Tests in Task 16 (`refused message stays in the composer`) and Task 8 (`failed apply keeps the cover message`).
+5. **Typed text lost on refusal or sign-out.** A message refused by a rate limit or safety rule, or a cover message whose send fails, stays in its box. A chat draft survives a reload (`sessionStorage['gv.draft.<userId>.<conversationId>']`, keyed by the person so it never reaches another account in the same tab; signing out or deleting the account forgets every draft). Tests in Task 16 (`refused message stays in the composer`) and Task 8 (`failed apply keeps the cover message`).
 
 ---
 
@@ -776,7 +776,7 @@ Ships on its own and needs no server change.
   - inbox with search; the thread with a header (name link, "About <job>", badge, Report, Block)
   - the safety note; per-message Report on the other person's messages (a reported message is hidden for me)
   - contact-detail warnings, in `minor_adult` chats only
-  - the composer with a live length check, its draft in `sessionStorage['gv.draft.<id>']`, and `aria-live` "Message sent"
+  - the composer with a live length check, its draft in `sessionStorage['gv.draft.<userId>.<id>']`, and `aria-live` "Message sent"
   - polling every 20 000 ms while open
   - "Message employer" on the job page and "Message" on profiles go through `openConversation`
 

@@ -100,13 +100,11 @@ function followCounts() {
   if (!signedIn && stopCounts) { stopCounts(); stopCounts = null; refreshCounts().catch(() => {}); }
 }
 
-async function signOut() {
-  await auth.signOut();
-}
-
 function renderFrame() {
   setDialogTexts({ wait: t('form.wait'), cancel: t('form.cancel') });
-  renderShell({ account: accountOf(), onSignOut: signOut });
+  // Every sign-out (here, Settings, the Me sheet, Delete account) goes through
+  // auth.signOut(), which also forgets this tab's chat drafts.
+  renderShell({ account: accountOf(), onSignOut: () => auth.signOut() });
 }
 
 /** Email links: a PKCE confirm code, or a GoTrue fragment. Returns the hash to land on. */
