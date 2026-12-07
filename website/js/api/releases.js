@@ -24,13 +24,17 @@ function newestFirst(releases) {
 }
 
 /**
- * pickDownloads(releases, assets = ASSETS) -> {key: {url, version, sizeMb} | null}
+ * pickDownloads(releases, assets = ASSETS, repo = DEFAULT_REPO) -> {key: {url, version, sizeMb} | null}
  * For each file: the newest release that is not a draft or prerelease and has
  * an asset with exactly that name. A release with none of the app files (1.0.0,
  * whose files are MicroWork ones) is skipped entirely, so its SHA256SUMS.txt,
  * which lists other files, is never offered as Gigvanta's checksums.
+ * Only https://github.com/<repo>/releases/download/… addresses are offered: the
+ * cached copy lives in sessionStorage, which other pages on this origin can write.
  */
-export function pickDownloads(releases, assets = ASSETS) {
+export function pickDownloads(releases, assets = ASSETS, repo = DEFAULT_REPO) {
+  const prefix = `https://github.com/${repo}/releases/download/`.toLowerCase();
+  const fromRepo = (url) => typeof url === 'string' && url.toLowerCase().startsWith(prefix);
   const out = nullFiles(assets);
   const appFiles = Object.entries(assets).filter(([k]) => k !== 'sums').map(([, n]) => n);
   const hasApp = (r) => (r.assets || []).some((a) => a && appFiles.includes(a.name));
@@ -39,7 +43,7 @@ export function pickDownloads(releases, assets = ASSETS) {
   for (const [key, name] of Object.entries(assets)) {
     for (const r of list) {
       const a = (r.assets || []).find((x) => x && x.name === name);
-      if (!a || typeof a.browser_download_url !== 'string' || !/^https:\/\//.test(a.browser_download_url)) continue;
+      if (!a || !fromRepo(a.browser_download_url)) continue;
       out[key] = {
         url: a.browser_download_url,
         version: String(r.tag_name || '').replace(/^v/, ''),
@@ -72,7 +76,7 @@ export async function loadDownloads(repo, { fetchFn = globalThis.fetch, storage 
     const raw = storage && storage.getItem(CACHE_KEY);
     const c = raw ? JSON.parse(raw) : null;
     if (c && c.repo === r && now() - c.at < TTL_MS && Array.isArray(c.releases)) {
-      return { files: pickDownloads(c.releases), releasesUrl };
+      return { files: pickDownloads(c.releases, ASSETS, r), releasesUrl };
     }
   } catch { /* no storage, or a broken entry: ask GitHub */ }
   let releases;
@@ -92,7 +96,7 @@ export async function loadDownloads(repo, { fetchFn = globalThis.fetch, storage 
     assets: (x.assets || []).map((a) => ({ name: a.name, size: a.size, browser_download_url: a.browser_download_url })),
   }));
   try { if (storage) storage.setItem(CACHE_KEY, JSON.stringify({ repo: r, at: now(), releases: slim })); } catch { /* fine */ }
-  return { files: pickDownloads(slim), releasesUrl };
+  return { files: pickDownloads(slim, ASSETS, r), releasesUrl };
 }
 
 /**

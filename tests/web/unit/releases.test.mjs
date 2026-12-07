@@ -23,11 +23,26 @@ test('each file gets the newest release that has it', () => {
 test('a prerelease is ignored and an older release fills a missing file', () => {
   const pre = { ...DRAFT, draft: false, prerelease: true };
   const newer = { tag_name: 'v1.2.0', draft: false, prerelease: false,
-                  assets: [{ name: 'Gigvanta-macOS.dmg', size: 1572864, browser_download_url: 'https://x/v1.2.0/Gigvanta-macOS.dmg' }] };
+                  assets: [{ name: 'Gigvanta-macOS.dmg', size: 1572864, browser_download_url: 'https://github.com/NG01gamer/Gigvanta/releases/download/v1.2.0/Gigvanta-macOS.dmg' }] };
   const files = pickDownloads([pre, newer, ...data('releases-gigvanta.json')]);
   assert.equal(files.dmg.version, '1.2.0');
   assert.equal(files.dmg.sizeMb, 1.5);
   assert.equal(files.setup.version, '1.1.0');
+});
+
+test('only this repo\'s GitHub release files are offered', () => {
+  const at = (url) => [{ tag_name: 'v1.3.0', draft: false, prerelease: false,
+                         assets: [{ name: 'Gigvanta-Setup.exe', size: 1, browser_download_url: url }] }];
+  for (const url of [
+    'https://evil.example/releases/download/v1.3.0/Gigvanta-Setup.exe',
+    'https://github.com/someone/else/releases/download/v1.3.0/Gigvanta-Setup.exe',
+    'https://github.com/NG01gamer/Gigvanta.evil/releases/download/v1.3.0/Gigvanta-Setup.exe',
+    'https://github.com.evil.example/NG01gamer/Gigvanta/releases/download/v1.3.0/Gigvanta-Setup.exe',
+    'http://github.com/NG01gamer/Gigvanta/releases/download/v1.3.0/Gigvanta-Setup.exe',
+  ]) assert.equal(pickDownloads(at(url)).setup, null, url);
+  const ok = 'https://github.com/NG01gamer/Gigvanta/releases/download/v1.3.0/Gigvanta-Setup.exe';
+  assert.equal(pickDownloads(at(ok)).setup.url, ok);
+  assert.equal(pickDownloads(at(ok), ASSETS, 'someone/else').setup, null, 'another repo is asked for');
 });
 
 test('1.0-only gives nulls', () => {
