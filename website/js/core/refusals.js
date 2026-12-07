@@ -1,0 +1,54 @@
+// Turns a failed request into a sentence people can read: errorMessage(err, ctx) -> {key, params?}.
+// It never shows raw JSON or a code. The rules run in the plan's order
+// ("Refusal → text"); the English wording is the app's (SC §5, UI §7).
+//
+// Nothing here touches document or window at import time (node --test imports it).
+
+/** Where the request came from; each has its own fallback sentence error.<ctx>. */
+export const CONTEXTS = ['message', 'conversation', 'contact', 'job', 'post', 'comment', 'review', 'application',
+  'save', 'report', 'profile', 'account', 'auth', 'verification', 'moderation', 'generic'];
+
+/** Server hints with their own sentence refusal.<hint>. Task 27 adds the moderator and verification hints. */
+export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_hidden', 'job_hidden_locked',
+  'repost', 'blocked'];
+
+const CONFLICT = { application: 'apply.already', review: 'review.already', report: 'report.already' };
+
+const AUTH_PATTERNS = [
+  [/Invalid login|invalid_credentials/i, 'auth.err.badLogin'],
+  [/already (been )?registered|email_exists|user_already_exists/i, 'auth.err.exists'],
+  [/Email not confirmed|email_not_confirmed/i, 'auth.err.notConfirmed'],
+  [/Password should be|weak_password/i, 'auth.err.shortPassword'],
+  [/reauthentication_needed/i, 'auth.err.reauth'],
+];
+
+export function errorMessage(err, ctx = 'generic') {
+  const c = CONTEXTS.includes(ctx) ? ctx : 'generic';
+  const e = err || {};
+  const status = typeof e.status === 'number' ? e.status : null;
+  const text = `${typeof e.message === 'string' ? e.message : ''} ${e.code || ''}`;
+
+  if (e.code === 'offline_site') return { key: 'error.offlineSite' };
+  // 1-3: the connection, the session, the rate limits
+  if (status === 0) return { key: 'error.network' };
+  if (status === 401) return { key: e.signedOut ? 'error.signInNeeded' : 'error.session' };
+  if (status === 429) return { key: c === 'contact' ? 'refusal.contact_rate_limit' : 'refusal.rate_limit' };
+  // 4: server hints
+  if (HINTS.includes(e.hint)) return { key: `refusal.${e.hint}` };
+  if (e.hint === 'id_fixed') return { key: 'error.generic' };
+  // 5: refusals recognised by their message
+  const age = /minimum age of (\d+)/.exec(text);
+  if (age) return { key: 'refusal.under_min_age', params: { age: Number(age[1]) } };
+  if (/pay can't go down/.test(text)) return { key: 'refusal.pay_locked' };
+  if (/no longer accepting applications/.test(text)) return { key: 'apply.closed' };
+  if (/already in use/.test(text)) return { key: 'error.generic' };
+  if (c === 'auth' || c === 'account') {
+    for (const [re, key] of AUTH_PATTERNS) if (re.test(text)) return { key };
+  }
+  // 6: duplicates
+  if (status === 409 && CONFLICT[c]) return { key: CONFLICT[c] };
+  // 7: sign-up refused by the database ("Database error saving new user")
+  if (status !== null && status >= 500 && c === 'auth') return { key: 'auth.err.createFailed' };
+  // 8: the fallback for where it happened
+  return { key: `error.${c}` };
+}

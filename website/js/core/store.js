@@ -1,0 +1,73 @@
+// What the signed-in person looks like to the screens (`me`) and the unread
+// counters, with change listeners. loadMe() reads the profile and the private
+// details (the birth year, the full name and the hidden categories).
+import { rest } from '../api/http.js';
+import { getSession } from '../api/auth.js';
+import { ageFromBirthYear } from './format.js';
+
+let me = null;
+let counts = { notifications: 0, messages: 0 };
+const listeners = { me: new Set(), counts: new Set() };
+
+function emit(key, value) {
+  for (const cb of [...listeners[key]]) cb(value);
+}
+
+/** subscribe('me' | 'counts', cb) -> unsubscribe */
+export function subscribe(key, cb) {
+  listeners[key].add(cb);
+  return () => listeners[key].delete(cb);
+}
+
+export function getMe() { return me; }
+
+export function getCounts() { return counts; }
+
+export function setCounts(next) {
+  counts = { ...counts, ...next };
+  emit('counts', counts);
+}
+
+/** The Me shape from the two rows (exported for tests). */
+export function toMe(session, profile, details) {
+  const birthYear = details && details.birth_year ? Number(details.birth_year) : null;
+  return {
+    id: session.user.id,
+    email: session.user.email,
+    role: profile ? profile.role : null,
+    fullName: details ? details.full_name : (profile ? profile.display_name : ''),
+    birthYear,
+    age: birthYear ? ageFromBirthYear(birthYear) : null,
+    displayName: profile ? profile.display_name : '',
+    privateProfile: !!(profile && profile.private_profile),
+    hiddenCategories: details && Array.isArray(details.hidden_categories) ? details.hidden_categories : [],
+    avatarColor: profile ? profile.avatar_color : null,
+    isModerator: false,
+  };
+}
+
+/** loadMe() -> Me | null. Signed out (or the session's account gone) gives null. */
+export async function loadMe() {
+  const s = getSession();
+  if (!s) {
+    clearMe();
+    return null;
+  }
+  const [p, d] = await Promise.all([
+    rest('GET', 'profiles', { query: { select: '*', id: `eq.${s.user.id}` } }),
+    rest('GET', 'private_details', { query: { select: '*', user_id: `eq.${s.user.id}` } }),
+  ]);
+  const profile = Array.isArray(p.data) ? p.data[0] : null;
+  const details = Array.isArray(d.data) ? d.data[0] : null;
+  if (getSession()?.user.id !== s.user.id) return me; // signed out or switched while loading
+  me = profile ? toMe(s, profile, details) : null;
+  emit('me', me);
+  return me;
+}
+
+export function clearMe() {
+  const had = me !== null;
+  me = null;
+  counts = { notifications: 0, messages: 0 };
+  if (had) emit('me', null);
+}

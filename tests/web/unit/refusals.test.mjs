@@ -1,0 +1,70 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { errorMessage, CONTEXTS, HINTS } from '../../../website/js/core/refusals.js';
+import { loadStrings, SITE } from './helpers.mjs';
+
+const e = (o) => Object.assign(new Error(o.message || 'x'), o);
+
+test('network, session and rate limits', () => {
+  assert.deepEqual(errorMessage(e({ status: 0 }), 'message'), { key: 'error.network' });
+  assert.deepEqual(errorMessage(e({ status: 0, code: 'offline_site' }), 'job'), { key: 'error.offlineSite' });
+  assert.deepEqual(errorMessage(e({ status: 401 }), 'save'), { key: 'error.session' });
+  assert.deepEqual(errorMessage(e({ status: 401, signedOut: true }), 'save'), { key: 'error.signInNeeded' });
+  assert.deepEqual(errorMessage(e({ status: 429, hint: 'rate_limit' }), 'contact'), { key: 'refusal.contact_rate_limit' });
+  assert.deepEqual(errorMessage(e({ status: 429, hint: 'rate_limit' }), 'message'), { key: 'refusal.rate_limit' });
+});
+
+test('hints', () => {
+  assert.deepEqual(errorMessage(e({ status: 403, hint: 'minor_contact' }), 'conversation'), { key: 'refusal.minor_contact' });
+  for (const h of HINTS) assert.deepEqual(errorMessage(e({ status: 403, hint: h }), 'generic'), { key: `refusal.${h}` });
+  assert.deepEqual(errorMessage(e({ status: 403, hint: 'id_fixed' }), 'job'), { key: 'error.generic' });
+});
+
+test('messages without a hint', () => {
+  assert.deepEqual(errorMessage(e({ status: 403, message: 'this worker is under the job\'s minimum age of 18' }), 'application'),
+    { key: 'refusal.under_min_age', params: { age: 18 } });
+  assert.deepEqual(errorMessage(e({ status: 403, message: 'pay can\'t go down or change between hourly and fixed once someone is accepted' }), 'job'),
+    { key: 'refusal.pay_locked' });
+  assert.deepEqual(errorMessage(e({ status: 403, message: 'this job is no longer accepting applications' }), 'application'),
+    { key: 'apply.closed' });
+  assert.deepEqual(errorMessage(e({ status: 409, message: 'this id is already in use' }), 'post'), { key: 'error.generic' });
+  assert.deepEqual(errorMessage(e({ status: 400, message: 'Invalid login credentials', code: 'invalid_credentials' }), 'auth'),
+    { key: 'auth.err.badLogin' });
+  assert.deepEqual(errorMessage(e({ status: 422, message: 'User already registered' }), 'auth'), { key: 'auth.err.exists' });
+  assert.deepEqual(errorMessage(e({ status: 400, message: 'x', code: 'email_exists' }), 'auth'), { key: 'auth.err.exists' });
+  assert.deepEqual(errorMessage(e({ status: 400, message: 'Email not confirmed' }), 'auth'), { key: 'auth.err.notConfirmed' });
+  assert.deepEqual(errorMessage(e({ status: 422, message: 'Password should be at least 8 characters.' }), 'auth'),
+    { key: 'auth.err.shortPassword' });
+  assert.deepEqual(errorMessage(e({ status: 400, message: 'x', code: 'reauthentication_needed' }), 'account'),
+    { key: 'auth.err.reauth' });
+  assert.deepEqual(errorMessage(e({ status: 400, message: 'Invalid login credentials' }), 'post'), { key: 'error.post' },
+    'auth wording only in the auth context');
+});
+
+test('conflicts, sign-up failures and fallbacks', () => {
+  assert.deepEqual(errorMessage(e({ status: 409 }), 'application'), { key: 'apply.already' });
+  assert.deepEqual(errorMessage(e({ status: 409 }), 'review'), { key: 'review.already' });
+  assert.deepEqual(errorMessage(e({ status: 409 }), 'report'), { key: 'report.already' });
+  assert.deepEqual(errorMessage(e({ status: 500, message: 'Database error saving new user' }), 'auth'), { key: 'auth.err.createFailed' });
+  assert.deepEqual(errorMessage(e({ status: 403, body: [] }), 'conversation'), { key: 'error.conversation' });
+  assert.deepEqual(errorMessage(e({ status: 500 }), 'message'), { key: 'error.message' });
+  assert.deepEqual(errorMessage(e({ status: 400 }), 'nonsense'), { key: 'error.generic' });
+  assert.deepEqual(errorMessage(new TypeError('x')), { key: 'error.generic' });
+  assert.deepEqual(errorMessage(null, 'job'), { key: 'error.job' });
+});
+
+test('every key it can give has text in both languages', () => {
+  const en = loadStrings('en');
+  const cs = loadStrings('cs');
+  const src = readFileSync(join(SITE, 'js/core/refusals.js'), 'utf8');
+  const keys = new Set([...src.matchAll(/'((?:refusal|error|auth|apply|review|report)\.[\w.]+)'/g)].map((m) => m[1]));
+  for (const h of HINTS) keys.add(`refusal.${h}`);
+  for (const c of CONTEXTS) keys.add(`error.${c}`);
+  assert.ok(keys.size > 30, `${keys.size} keys`);
+  for (const k of keys) {
+    assert.ok(k in en, `en: ${k}`);
+    assert.ok(k in cs, `cs: ${k}`);
+  }
+});

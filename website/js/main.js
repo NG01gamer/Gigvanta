@@ -1,12 +1,16 @@
-// Boot: framing check → config → i18n → theme → shell → router.
+// Boot: framing check → config → i18n → theme → session → shell → router.
 import { el, clear } from './core/dom.js';
 import { applyTheme } from './core/theme.js';
 import { initLang, onLangChange, t, detectLang } from './core/i18n.js';
 import { readConfig } from './config.js';
 import { renderShell, setMain, setActiveNav } from './ui/shell.js';
-import { setDialogTexts } from './ui/dialog.js';
+import { setDialogTexts, openDialog } from './ui/dialog.js';
+import { toast } from './ui/toast.js';
 import { startRouter } from './core/router.js';
 import { empty } from './ui/empty.js';
+import { configure, rest } from './api/http.js';
+import * as auth from './api/auth.js';
+import { loadMe, getMe, clearMe } from './core/store.js';
 
 // Shown before any text is loaded, so these two live here.
 const OPEN_IN_TAB = { cs: 'Otevřít Gigvantu na vlastní kartě', en: 'Open Gigvanta in its own tab' };
@@ -58,18 +62,81 @@ function renderFrame() {
   renderShell({ signedIn: false });
 }
 
+/** Email links: a PKCE confirm code, or a GoTrue fragment. Returns the hash to land on. */
+async function handleAuth({ code, fragment }) {
+  if (code) {
+    const r = await auth.exchangeCode(code);
+    if (r.kind === 'signedIn') { toast(t('auth.link.signedIn'), 'success'); return '#/'; }
+    if (r.kind === 'askReplace') {
+      const yes = await openDialog({
+        title: t('auth.link.replaceTitle'),
+        body: t('auth.link.replaceBody', { current: r.currentEmail, next: r.session.user.email }),
+        confirmLabel: t('auth.link.replaceYes'),
+        cancelLabel: t('auth.link.replaceNo'),
+      });
+      if (yes) auth.acceptSession(r.session);
+      else auth.discardSession(r.session);
+      return '#/';
+    }
+    toast(t('auth.link.confirmed'), 'success');
+    return '#/';
+  }
+  const r = await auth.consumeAuthFragment(fragment);
+  if (r.kind === 'confirmedSignIn') toast(t('auth.link.confirmed'), 'success');
+  else if (r.kind === 'emailChange') {
+    toast(t('auth.link.emailChanged'), 'success');
+    return ROUTES.settings ? '#/settings' : '#/';
+  } else if (r.kind === 'error') toast(t(r.code === 'otp_expired' ? 'auth.link.expired' : 'auth.link.error'), 'danger');
+  else toast(t('auth.link.message'), 'info');
+  return '#/';
+}
+
+/** Test hooks for the browser tests; only on the local test server. */
+function testHooks() {
+  if (location.hostname !== '127.0.0.1') return;
+  const hooks = {
+    seenUser: auth.getSession() ? auth.getSession().user.id : null,
+    async whoami() {
+      const s = auth.getSession();
+      if (!s) return null;
+      const { data } = await rest('GET', 'private_details', { query: { select: 'user_id', user_id: `eq.${s.user.id}` } });
+      return data && data[0] ? data[0].user_id : null;
+    },
+    signOut: () => auth.signOut(),
+  };
+  auth.onSessionChange((s) => { hooks.seenUser = s ? s.user.id : null; });
+  window.__gv = hooks;
+}
+
 async function boot() {
   if (refuseFraming()) return;
   config = readConfig();
+  configure({ url: config.supabaseUrl, anonKey: config.anonKey, getToken: (o) => auth.accessToken(o) });
+  auth.configureAuth({ siteUrl: config.siteUrl });
   applyTheme();
   await initLang();
   renderFrame();
+  testHooks();
+  if (auth.getSession()) {
+    try { await loadMe(); } catch (err) { console.warn('could not load the signed-in profile', err); }
+  }
   router = startRouter(ROUTES, {
     mount: (node) => setMain(node),
     onRoute: (route) => setActiveNav(NAV_OF[route.name] || route.name),
-    getUser: () => null,
+    getUser: () => getMe(),
+    handleAuth,
     wrongRole,
     errorNode,
+  });
+  // Signing in or out here or in another tab: reload who this is, then draw the screen again.
+  auth.onSessionChange(async (s, { userChanged }) => {
+    if (!userChanged) return;
+    if (s) {
+      try { await loadMe(); } catch (err) { console.warn('could not load the signed-in profile', err); }
+    } else {
+      clearMe();
+    }
+    router.refresh();
   });
   onLangChange(() => {
     renderFrame();

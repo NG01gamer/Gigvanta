@@ -1,0 +1,158 @@
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { configure } from '../../../website/js/api/http.js';
+import * as auth from '../../../website/js/api/auth.js';
+
+let calls;
+let replies;
+let mem;
+
+const gotrue = (id, email, n = 1) => ({
+  access_token: `at-${id}-${n}`, refresh_token: `rt-${id}-${n}`, expires_in: 3600,
+  expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id, email },
+});
+const stored = () => (mem.has('gv.session') ? JSON.parse(mem.get('gv.session')) : null);
+
+beforeEach(() => {
+  calls = [];
+  replies = [];
+  mem = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: (k) => mem.delete(k),
+  };
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method, body: init.body ? JSON.parse(init.body) : undefined,
+                 auth: init.headers.Authorization });
+    const r = replies.shift();
+    if (!r) throw new TypeError('Failed to fetch');
+    return new Response(JSON.stringify(r.body ?? {}), { status: r.status || 200 });
+  };
+  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: (o) => auth.accessToken(o) });
+  auth.configureAuth({ siteUrl: 'https://example.test/Gigvanta/' });
+});
+
+test('sign-up sends a PKCE challenge and keeps the verifier here', async () => {
+  replies.push({ body: { id: 'u1', email: 'a@b.cz' } }); // Confirm email on: a user, no session
+  const r = await auth.signUp({ email: ' a@b.cz ', password: 'x'.repeat(8), fullName: ' Eva ', role: 'worker', birthYear: '2008' });
+  assert.deepEqual(r, { needsConfirmation: true });
+  const c = calls[0];
+  assert.equal(c.url, 'http://sb.test/auth/v1/signup?redirect_to=https%3A%2F%2Fexample.test%2FGigvanta%2F');
+  assert.deepEqual(c.body.data, { full_name: 'Eva', role: 'worker', birth_year: 2008 });
+  assert.equal(c.body.code_challenge_method, 's256');
+  assert.match(c.body.code_challenge, /^[A-Za-z0-9_-]{43}$/);
+  const pkce = JSON.parse(mem.get('gv.pkce'));
+  assert.ok(pkce.verifier.length >= 43 && pkce.verifier.length <= 128);
+  assert.equal(pkce.email, 'a@b.cz');
+  assert.ok(pkce.until > Date.now() + 23 * 3600e3);
+  assert.equal(stored(), null);
+
+  // The confirm link comes back with ?code=…: only this verifier can exchange it.
+  replies.push({ body: gotrue('u1', 'a@b.cz') });
+  const x = await auth.exchangeCode('the-code');
+  assert.equal(x.kind, 'signedIn');
+  assert.deepEqual(calls[1].body, { auth_code: 'the-code', code_verifier: pkce.verifier });
+  assert.match(calls[1].url, /token\?grant_type=pkce$/);
+  assert.equal(stored().user.id, 'u1');
+  assert.equal(mem.has('gv.pkce'), false);
+});
+
+test('an employer sign-up leaves out the birth year; a session signs in at once', async () => {
+  replies.push({ body: gotrue('e1', 'e@b.cz') });
+  const r = await auth.signUp({ email: 'e@b.cz', password: 'x'.repeat(8), fullName: 'Firma', role: 'employer' });
+  assert.deepEqual(r, { needsConfirmation: false });
+  assert.deepEqual(calls[0].body.data, { full_name: 'Firma', role: 'employer' });
+  assert.equal(stored().user.id, 'e1');
+  assert.equal(mem.has('gv.pkce'), false);
+});
+
+test('a code without this browser\'s verifier signs nobody in', async () => {
+  const r = await auth.exchangeCode('someone-elses-code');
+  assert.deepEqual(r, { kind: 'confirmedSignIn' });
+  assert.equal(calls.length, 0);
+  assert.equal(stored(), null);
+  mem.set('gv.pkce', JSON.stringify({ verifier: 'v'.repeat(64), email: 'a@b.cz', until: Date.now() - 1 }));
+  assert.deepEqual(await auth.exchangeCode('c'), { kind: 'confirmedSignIn' });
+  assert.equal(calls.length, 0, 'an expired verifier is not used');
+  mem.set('gv.pkce', JSON.stringify({ verifier: 'v'.repeat(64), email: 'a@b.cz', until: Date.now() + 1000 }));
+  replies.push({ status: 404, body: { error_code: 'flow_state_not_found', msg: 'invalid flow state' } });
+  assert.deepEqual(await auth.exchangeCode('c'), { kind: 'confirmedSignIn' });
+  assert.equal(stored(), null);
+  assert.equal(mem.has('gv.pkce'), false);
+});
+
+test('an exchange never silently replaces another account', async () => {
+  mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('other', 'other@b.cz'))));
+  mem.set('gv.pkce', JSON.stringify({ verifier: 'v'.repeat(64), email: 'a@b.cz', until: Date.now() + 1000 }));
+  replies.push({ body: gotrue('u1', 'a@b.cz') });
+  const r = await auth.exchangeCode('c');
+  assert.equal(r.kind, 'askReplace');
+  assert.equal(r.currentEmail, 'other@b.cz');
+  assert.equal(stored().user.id, 'other');
+  auth.acceptSession(r.session);
+  assert.equal(stored().user.id, 'u1');
+});
+
+test('tokens in a link fragment are never stored', async () => {
+  const r = await auth.consumeAuthFragment('#access_token=a&refresh_token=b&expires_in=3600&type=signup');
+  assert.deepEqual(r, { kind: 'confirmedSignIn' });
+  assert.equal(stored(), null);
+  assert.equal(calls.length, 0);
+  assert.equal((await auth.consumeAuthFragment('#access_token=a&refresh_token=b&type=recovery')).kind, 'confirmedSignIn');
+  assert.equal(stored(), null);
+  const e = await auth.consumeAuthFragment('#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid');
+  assert.deepEqual(e, { kind: 'error', code: 'otp_expired', text: 'Email link is invalid' });
+  assert.deepEqual(await auth.consumeAuthFragment('#message=Confirmation+link+accepted'),
+    { kind: 'message', text: 'Confirmation link accepted' });
+});
+
+test('an email-change link re-reads the user with the existing session', async () => {
+  mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u1', 'old@b.cz'))));
+  replies.push({ body: { id: 'u1', email: 'new@b.cz' } });
+  const r = await auth.consumeAuthFragment('#access_token=evil&refresh_token=evil&type=email_change');
+  assert.deepEqual(r, { kind: 'emailChange' });
+  assert.equal(calls[0].auth, 'Bearer at-u1-1', 'the stored token, not the one in the link');
+  assert.equal(stored().user.email, 'new@b.cz');
+  assert.equal(stored().accessToken, 'at-u1-1');
+});
+
+test('one refresh for many callers; a refused refresh signs out', async () => {
+  const s = auth.toSession(gotrue('u1', 'a@b.cz'));
+  s.expiresAt = Math.floor(Date.now() / 1000) + 30;
+  mem.set('gv.session', JSON.stringify(s));
+  replies.push({ body: gotrue('u1', 'a@b.cz', 2) });
+  const [a, b] = await Promise.all([auth.accessToken(), auth.accessToken()]);
+  assert.equal(a, 'at-u1-2');
+  assert.equal(b, 'at-u1-2');
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].body, { refresh_token: 'rt-u1-1' });
+  assert.equal(stored().refreshToken, 'rt-u1-2');
+  assert.equal(await auth.accessToken(), 'at-u1-2', 'fresh: no second refresh');
+  assert.equal(calls.length, 1);
+
+  replies.push({ status: 400, body: { error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token' } });
+  assert.equal(await auth.accessToken({ forceRefresh: true }), null);
+  assert.equal(stored(), null);
+});
+
+test('a refresh that fails on the network keeps the session', async () => {
+  const s = auth.toSession(gotrue('u1', 'a@b.cz'));
+  s.expiresAt = Math.floor(Date.now() / 1000) + 10;
+  mem.set('gv.session', JSON.stringify(s));
+  assert.equal(await auth.accessToken(), 'at-u1-1');
+  assert.equal(stored().refreshToken, 'rt-u1-1');
+});
+
+test('sign out ends this session only and forgets it', async () => {
+  mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u1', 'a@b.cz'))));
+  const seen = [];
+  const off = auth.onSessionChange((sess) => seen.push(sess));
+  replies.push({ status: 204 });
+  await auth.signOut();
+  off();
+  assert.equal(stored(), null);
+  assert.match(calls[0].url, /logout\?scope=local$/);
+  assert.equal(calls[0].auth, 'Bearer at-u1-1');
+  assert.deepEqual(seen, [null]);
+});

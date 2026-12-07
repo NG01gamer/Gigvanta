@@ -1,0 +1,129 @@
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { configure, rest, rpc, authRequest, ApiError } from '../../../website/js/api/http.js';
+
+const ALLOWED = new Set(['apikey', 'authorization', 'content-type', 'prefer', 'range']);
+let calls = [];
+let replies = [];
+
+function reply(status, body, headers = {}) {
+  replies.push({ status, body, headers });
+}
+
+beforeEach(() => {
+  calls = [];
+  replies = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const headers = Object.fromEntries(Object.entries(init.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+    calls.push({ url: String(url), method: init.method || 'GET', headers, body: init.body });
+    const r = replies.shift();
+    if (!r) throw new TypeError('Failed to fetch');
+    const text = r.body === undefined ? '' : typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
+    return new Response(r.status === 204 ? null : text, { status: r.status, headers: r.headers });
+  };
+  let n = 1;
+  configure({
+    url: 'http://sb.test',
+    anonKey: 'anon',
+    getToken: async ({ forceRefresh } = {}) => {
+      if (forceRefresh) n += 1;
+      return `tok-${n}`;
+    },
+  });
+});
+
+test('count comes from content-range', async () => {
+  reply(200, [{ id: 1 }], { 'Content-Range': '0-19/57' });
+  const r = await rest('GET', 'jobs', { query: { select: 'id', limit: 20 }, count: true });
+  assert.equal(r.count, 57);
+  assert.deepEqual(r.data, [{ id: 1 }]);
+  assert.equal(calls[0].url, 'http://sb.test/rest/v1/jobs?select=id&limit=20');
+  assert.match(calls[0].headers.prefer, /count=exact/);
+  assert.equal(calls[0].headers.authorization, 'Bearer tok-1');
+  assert.equal(calls[0].headers.apikey, 'anon');
+  reply(200, [], { 'Content-Range': '*/0' });
+  assert.equal((await rest('GET', 'jobs?select=id', { count: true, query: { limit: 1 } })).count, 0);
+  assert.equal(calls[1].url, 'http://sb.test/rest/v1/jobs?select=id&limit=1');
+});
+
+test('postgrest error becomes ApiError', async () => {
+  reply(403, { code: '42501', hint: 'blocked', message: 'x', details: 'd' });
+  await assert.rejects(rest('PATCH', 'applications?id=eq.1', { body: { status: 'accepted' } }), (err) => {
+    assert.ok(err instanceof ApiError);
+    assert.equal(err.status, 403);
+    assert.equal(err.hint, 'blocked');
+    assert.equal(err.code, '42501');
+    assert.equal(err.details, 'd');
+    assert.equal(err.message, 'x');
+    return true;
+  });
+  reply(403, []);
+  await assert.rejects(rest('POST', 'conversations', { body: {} }), (err) => err.status === 403 && Array.isArray(err.body));
+  reply(422, { code: 422, error_code: 'user_already_exists', msg: 'User already registered' });
+  await assert.rejects(authRequest('POST', 'signup', {}), (err) => err.status === 422 && err.code === 'user_already_exists'
+    && err.message === 'User already registered');
+});
+
+test('401 refreshes once then retries', async () => {
+  reply(401, { message: 'JWT expired' });
+  reply(200, [{ ok: true }]);
+  const r = await rest('GET', 'profiles');
+  assert.deepEqual(r.data, [{ ok: true }]);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].headers.authorization, 'Bearer tok-1');
+  assert.equal(calls[1].headers.authorization, 'Bearer tok-2');
+  reply(401, { message: 'JWT expired' });
+  reply(401, { message: 'JWT expired' });
+  await assert.rejects(rest('GET', 'profiles'), (err) => err.status === 401);
+  assert.equal(calls.length, 4, 'only one retry');
+});
+
+test('signed out requests use the anon key', async () => {
+  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: async () => null });
+  reply(200, []);
+  await rest('GET', 'public_jobs');
+  assert.equal(calls[0].headers.authorization, 'Bearer anon');
+  reply(200, []);
+  await rest('GET', 'public_jobs', { auth: false });
+  assert.equal(calls[1].headers.authorization, 'Bearer anon');
+  reply(401, { code: '42501', message: 'permission denied' });
+  await assert.rejects(rest('POST', 'saved_jobs', { body: {} }), (err) => err.status === 401 && err.signedOut === true);
+  assert.equal(calls.length, 3, 'no refresh and no retry when signed out');
+});
+
+test('network failure is status 0', async () => {
+  await assert.rejects(rest('GET', 'jobs'), (err) => err instanceof ApiError && err.status === 0);
+});
+
+test('rpc posts its arguments', async () => {
+  reply(200, { allowed: true });
+  assert.deepEqual(await rpc('contact_check', { other: 'x' }), { allowed: true });
+  assert.equal(calls[0].url, 'http://sb.test/rest/v1/rpc/contact_check');
+  assert.equal(calls[0].method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0].body), { other: 'x' });
+  reply(204);
+  assert.equal(await rpc('nothing'), null);
+});
+
+test('no custom headers', async () => {
+  reply(200, [], { 'Content-Range': '0-0/0' });
+  await rest('GET', 'jobs', { count: true, prefer: 'return=representation' });
+  reply(201, [{}]);
+  await rest('POST', 'jobs', { body: { a: 1 }, prefer: 'return=representation' });
+  reply(200, {});
+  await rpc('x', {});
+  reply(200, {});
+  await authRequest('POST', 'token?grant_type=password', { email: 'a', password: 'b' });
+  reply(200, {});
+  await authRequest('GET', 'user', undefined, { token: 'tok-9' });
+  assert.equal(calls.at(-1).headers.authorization, 'Bearer tok-9');
+  for (const c of calls) {
+    for (const h of Object.keys(c.headers)) assert.ok(ALLOWED.has(h), `${c.url} sends ${h}`);
+  }
+});
+
+test('not configured means the site has no server', async () => {
+  configure({ url: null, anonKey: null, getToken: async () => null });
+  await assert.rejects(rest('GET', 'jobs'), (err) => err.status === 0 && err.code === 'offline_site');
+  assert.equal(calls.length, 0);
+});
