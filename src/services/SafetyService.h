@@ -87,8 +87,8 @@ public:
     // (private.jobs_repost_guard).
     static bool repostsHiddenJob(int employerId, int exceptJobId, const QString& title, const QString& description);
     // What to tell someone a safety rule stopped, by the server's hint
-    // (minor_contact, restricted, rate_limit, job_hidden, repost, blocked);
-    // empty for any other hint.
+    // (minor_contact, restricted, rate_limit, contact_rate_limit, job_hidden,
+    // repost, blocked); empty for any other hint.
     static QString refusalText(const QString& hint);
     // A phone number, an email address or a link in a message: the app warns
     // about these in conversations between an adult and someone under 18.

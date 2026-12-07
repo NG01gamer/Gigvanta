@@ -64,7 +64,8 @@ public:
     // person (local id): online the copy doesn't know other people's ages.
     // Answers with contactChecked(localUserId, why not), the reason empty
     // when it may (also offline, or when the server can't be asked: then
-    // the next sync decides, as before).
+    // the next sync decides, as before). The server counts every check;
+    // over its limit the reason says to wait.
     Q_INVOKABLE void checkContact(int localUserId);
 
     // Handles gigvanta://job/<uuid> and gigvanta://profile/<uuid> (and the same

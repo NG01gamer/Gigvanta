@@ -44,8 +44,9 @@ MwDialog {
     readonly property string _effect: {
         switch (targetKind) {
         case "job":
-            return "When three different people report a job, it is hidden from everyone at once. It takes no new "
-                   + "applications or hires, and its employer can't edit or delete it"
+            return "When three different people report a job, it is hidden from job search at once (its employer "
+                   + "and the people who already applied still see it). It takes no new applications or hires, and "
+                   + "its employer can't edit or delete it"
                    + (_online ? " until a Gigvanta moderator has reviewed it." : ".")
                    + " Work already agreed can still be finished.";
         case "post":

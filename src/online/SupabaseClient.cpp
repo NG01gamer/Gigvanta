@@ -36,6 +36,14 @@ SupabaseClient::Reply SupabaseClient::parse(QNetworkReply* reply)
         r.date = QDateTime::fromString(QString::fromLatin1(date.chopped(4) + " +0000"), Qt::RFC2822Date);
     if (r.ok()) return r;
 
+    // A refused new chat is answered without an error body, so that the
+    // server keeps counting it: the reason comes in a header instead, and is
+    // read like an error's hint.
+    const QByteArray refusal = reply->rawHeader("X-Gigvanta-Refusal");
+    if (!refusal.isEmpty() && !r.json.isObject())
+        r.json = QJsonDocument(QJsonObject{ { "hint", QString::fromLatin1(refusal) },
+                                            { "message", QStringLiteral("refused: %1").arg(QString::fromLatin1(refusal)) } });
+
     // GoTrue: {msg | error_description | message}; PostgREST: {message, details, hint}.
     const QJsonObject o = r.json.object();
     for (const char* key : { "msg", "error_description", "message", "error" }) {

@@ -658,7 +658,11 @@ void OnlineService::checkContact(int localUserId)
     }
     m_client->request("POST", "rpc/contact_check", {}, QJsonDocument(QJsonObject{ { "p_other", rid } }), {},
                       [this, localUserId](const SupabaseClient::Reply& r) {
-        const QString hint = r.ok() ? r.json.object().value(QStringLiteral("refusal")).toString() : QString();
+        // Every check counts on the server: over its limit, say so. Any other
+        // failure (offline, say) leaves the server to decide when the chat syncs.
+        const QString hint = r.status == 429 ? QStringLiteral("contact_rate_limit")
+                             : r.ok()        ? r.json.object().value(QStringLiteral("refusal")).toString()
+                                             : QString();
         emit contactChecked(localUserId, SafetyService::refusalText(hint));
     });
 }

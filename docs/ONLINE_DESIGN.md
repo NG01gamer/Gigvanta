@@ -117,7 +117,17 @@ always count as adults there. Rules (`20261211000000_youth_safety.sql` and
   young people may start conversations with anyone, and with each other.
 * Online the app asks `rpc/contact_check` (`{"p_other": uuid}` →
   `{"refusal": hint or null}`) before opening a new chat from someone's
-  profile, so nobody types into a chat the server will refuse.
+  profile, so nobody types into a chat the server will refuse. With a chat
+  that already exists it answers what a message in it would (`restricted`
+  after reports). Since it tells whether someone is under 18, every call
+  counts (`contact_check` in the table below); over the limit it answers
+  HTTP 429 and the app says to wait a little.
+* A refused new conversation counts under `contact_check` too. Both that
+  limit and the one for new conversations are checked before the answer,
+  so over either one every new conversation gets the same 429, whoever it is
+  with. So that the count stays, a refused one is answered without an error:
+  HTTP 403, nothing stored, the hint in the `X-Gigvanta-Refusal` header
+  (`20261212000000_contact_limits.sql`).
 * `conversations.minor_adult` (server-set) marks a conversation between
   someone under 18 and an adult. It is recomputed whenever the conversation
   changes (every message touches it) and whenever either person's birth
@@ -132,6 +142,7 @@ always count as adults there. Rules (`20261211000000_youth_safety.sql` and
   | what | first day | later |
   |---|---|---|
   | new conversations | 10 / hour | 30 / hour |
+  | `contact_check` and refused new conversations | 10 / hour, 20 / day | 30 / hour, 100 / day |
   | messages | 15 / minute, 150 / hour | 30 / minute, 400 / hour |
   | posts | 10 / hour | 20 / hour |
   | comments | 30 / hour | 60 / hour |
@@ -215,7 +226,8 @@ a conversation with an adult:
   keeps nothing of this kind, except what was reported;
 * `private.deleted_accounts` holds, per deleted account: its old id (the
   pseudonym every retained record uses), a SHA-256 of the lower-case email,
-  whether they may have been under 18, and `keep_until`. The same email can
+  whether they may have been under 18 (by the oldest birth year they gave,
+  so lowering it first changes nothing), and `keep_until`. The same email can
   sign up again at once, but moderators can see that the new account had a
   deleted one with reports.
 

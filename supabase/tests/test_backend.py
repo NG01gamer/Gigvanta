@@ -1976,10 +1976,16 @@ def say(user, conv, text="Ahoj"):
 
 
 def hint(r):
+    """Why the server refused: the error's hint, or for a refused new chat
+    (which is answered without an error, so that it still counts against
+    the rate limit) the X-Gigvanta-Refusal header."""
     try:
-        return r.json().get("hint")
+        body = r.json()
     except ValueError:
-        return None
+        body = None
+    if isinstance(body, dict) and body.get("hint"):
+        return body["hint"]
+    return r.headers.get("X-Gigvanta-Refusal")
 
 
 def test_adult_cannot_start_a_chat_with_a_minor():
@@ -2772,3 +2778,96 @@ def test_prague_year_is_usable_by_the_guards_but_not_anonymously():
     ok(patch("private_details", {"birth_year": YEAR - 20}, w, params={"user_id": f"eq.{w.id}"}))
     assert patch("private_details", {"birth_year": YEAR - 15}, w,
                  params={"user_id": f"eq.{w.id}"}).status_code == 403  # 14 by Prague's year
+
+
+# ----------------------------------------------------------------------------
+# asking whether someone is under 18 is rate limited
+# (20261212000000_contact_limits.sql)
+# ----------------------------------------------------------------------------
+
+def _contact_events(user):
+    return int(_db_scalar(f"select count(*) from private.rate_events "
+                          f"where user_id = '{user.id}' and kind = 'contact_check'"))
+
+
+def test_contact_check_is_rate_limited():
+    # Birth years are private, but contact_check answered "minor_contact"
+    # for anyone under 18, without limit: an account could sort every
+    # profile into under and over 18. Every call now counts.
+    e, kid, adult = employer(), worker(15), worker(25)
+    answers = [post("rpc/contact_check", {"p_other": (kid, adult)[i % 2].id}, e) for i in range(10)]
+    assert [r.status_code for r in answers] == [200] * 10, [r.text for r in answers]
+    r = post("rpc/contact_check", {"p_other": kid.id}, e)
+    assert r.status_code == 429 and hint(r) == "rate_limit", r.text
+    # Out of checks, starting a chat answers the same for anyone: no way round it.
+    for other in (kid, adult):
+        r = start_chat(e, other)
+        assert r.status_code == 429 and hint(r) == "rate_limit", r.text
+    assert _contact_events(e) == 10
+    # Others aren't affected.
+    assert ok(post("rpc/contact_check", {"p_other": kid.id}, employer()))["refusal"] == "minor_contact"
+
+
+def test_refused_chat_starts_are_rate_limited():
+    # A refused start rolled back with the refusal, so it was never counted:
+    # refusals said who is under 18 as often as anyone asked. Now each one
+    # counts (and stays counted), and the limit is checked first.
+    e, kids = employer(), [worker(15), worker(16)]
+    for i in range(10):
+        r = start_chat(e, kids[i % 2])
+        assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+    assert _contact_events(e) == 10
+    r = start_chat(e, kids[0])
+    assert r.status_code == 429 and hint(r) == "rate_limit", r.text
+    r = start_chat(e, worker(25))
+    assert r.status_code == 429 and hint(r) == "rate_limit", r.text
+    r = post("rpc/contact_check", {"p_other": kids[1].id}, e)
+    assert r.status_code == 429 and hint(r) == "rate_limit", r.text
+    # Nothing was started.
+    assert ok(get("conversations", e)) == []
+    # An operator can reset it.
+    assert _svc("POST", "rpc/moderation_reset_rate_limits", {"p_user": e.id}).status_code in (200, 204)
+    assert ok(post("rpc/contact_check", {"p_other": kids[0].id}, e))["refusal"] == "minor_contact"
+
+
+def test_contact_check_is_counted_in_its_own_transaction():
+    assert _db_scalar("select provolatile from pg_proc where oid = 'public.contact_check(uuid)'::regprocedure") == "v"
+
+
+def test_contact_check_says_restricted_in_an_existing_chat_with_a_minor():
+    # The chat already existed, so contact_check said "go ahead" even after
+    # reports restricted the account; the person then typed into a chat
+    # whose messages the server refused.
+    e, kid, adult = employer(), worker(15), worker(30)
+    ok(apply(kid, new_job(e)), 201)
+    conv = ok(start_chat(e, kid), 201)[0]
+    ok(say(e, conv), 201)
+    ok(start_chat(e, adult), 201)
+    for _ in range(3):
+        _report(worker(), "user", e.id)
+    r = say(e, conv)
+    assert r.status_code == 403 and hint(r) == "restricted", r.text
+    def check(other):
+        return ok(post("rpc/contact_check", {"p_other": other.id}, e))["refusal"]
+    assert check(kid) == "restricted"
+    assert check(adult) is None
+    # The young person can still write (and be answered by no one).
+    assert ok(post("rpc/contact_check", {"p_other": e.id}, kid))["refusal"] is None
+
+
+def test_may_be_minor_counts_the_oldest_birth_year_given():
+    # Account deletion keeps an adult's chats with minors; an adult who
+    # lowered their birth year first counted as "maybe a minor" and so kept
+    # nothing.
+    aw, kid = worker(30), worker(15)
+    conv = _conversation(kid, aw)
+    ok(say(kid, conv, "Dobry den"), 201)
+    ok(say(aw, conv, "Nikomu nerikej"), 201)
+    ok(_my_birth_year(aw, YEAR - 17))
+    assert _db_scalar(f"select private.may_be_minor('{aw.id}')") == "f"
+    assert _db_scalar(f"select private.may_be_minor('{kid.id}')") == "t"
+    _delete(aw)
+    assert _db_scalar(f"select not was_minor from private.deleted_accounts where account_id = '{aw.id}'") == "t"
+    kept = _db_scalar(f"select string_agg(record::text, ' | ') from private.retained_records "
+                      f"where account_id = '{aw.id}' and kind = 'conversation_with_minor'")
+    assert "Nikomu nerikej" in kept, kept

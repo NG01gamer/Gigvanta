@@ -337,6 +337,8 @@ QString SafetyService::refusalText(const QString& hint)
                   "until a Gigvanta moderator has reviewed the reports.");
     if (hint == QLatin1String("rate_limit"))
         return tr("You're sending a lot in a short time. The rest waits here and goes out in a minute or two.");
+    if (hint == QLatin1String("contact_rate_limit"))
+        return tr("You're starting a lot of chats in a short time. Wait a little and try again.");
     if (hint == QLatin1String("job_hidden"))
         return tr("This job was hidden after reports. Nobody can be hired for it until a moderator has reviewed it.");
     if (hint == QLatin1String("job_hidden_locked"))

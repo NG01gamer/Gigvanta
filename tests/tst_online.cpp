@@ -2706,6 +2706,29 @@ private slots:
         QCOMPARE(checked.last().at(1).toString(), QString());
     }
 
+    // The server counts every check (it says whether someone is under 18).
+    // Over the limit the app says so, rather than opening the chat or
+    // showing the server's error.
+    void tooManyContactChecksSaySoInsteadOfOpeningTheChat()
+    {
+        QVERIFY(need("theAppAsksBeforeOpeningAChatWithSomeone"));
+        QVERIFY(!freshAccount("checks", 30).isEmpty());
+        QVERIFY(sync());
+        const int other = scalar(QStringLiteral("SELECT id FROM users WHERE remote_id IS NOT NULL AND remote_id <> '%1' "
+                                                "ORDER BY id LIMIT 1").arg(myRemoteId()));
+        QVERIFY(other > 0);
+        QSignalSpy checked(app->online(), &OnlineService::contactChecked);
+        QString last;   // until the limit's answer (the person may be under 18: a refusal of its own)
+        for (int i = 0; i < 12 && !last.contains("short time"); ++i) {
+            app->online()->checkContact(other);
+            QVERIFY(waitUntil([&] { return checked.count() == i + 1; }));
+            last = checked.last().at(1).toString();
+        }
+        // A new account: ten an hour.
+        QCOMPARE(checked.count(), 11);
+        QVERIFY2(last.contains("short time"), qPrintable(last));
+    }
+
     // ---- The account's own settings (Settings > Online account) ----------------
 
     void changingThePasswordOnline()
