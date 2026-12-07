@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi, applyApi, conversationApi, messageApi } from './fixtures.mjs';
 
 test('skip link is the first tab stop and theme choice is remembered @desktop', async ({ page }) => {
   await page.goto('/');
@@ -45,4 +45,83 @@ test('phone header leaves sign in to the bottom bar', async ({ page }) => {
   await expect(page.locator('header').getByRole('link', { name: /^(Sign in|Přihlásit se)$/ })).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.locator('header').getByRole('link', { name: /^(Sign in|Přihlásit se)$/ })).toBeVisible();
+});
+
+test('signed in on a wide screen, the header links to the person\'s own screens @desktop', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 19, name: `Petr ${tag}` });
+  const job = await newJobApi(employer, { title: `Header job ${tag}` });
+  await applyApi(worker, job);
+  const conv = await conversationApi(employer, worker, job);
+  await messageApi(employer, conv, 'Dobrý den');
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signInPage(page, worker);
+  await page.goto('/#/jobs');
+  const nav = page.getByRole('navigation', { name: 'Main' }).filter({ visible: true });
+  await expect(nav).toHaveCount(1);
+  await expect(nav.getByRole('link', { name: 'Find work' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Messages, 1 unread' })).toBeVisible();
+  await expect(nav.locator('.count-badge')).toHaveAttribute('data-count', '1');
+  await expect(nav.locator('.count-badge')).toBeVisible();
+
+  await nav.getByRole('link', { name: 'My applications' }).click();
+  await expect(page).toHaveURL(/#\/applications$/);
+  await expect(nav.getByRole('link', { name: 'My applications' })).toHaveAttribute('aria-current', 'page');
+
+  await nav.getByRole('link', { name: 'Messages, 1 unread' }).click();
+  await expect(page).toHaveURL(/#\/messages$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Messages' })).toBeFocused();
+
+  await nav.getByRole('link', { name: 'Community' }).click();
+  await expect(page).toHaveURL(/#\/community$/);
+  await expect(nav.getByRole('link', { name: 'Community' })).toHaveAttribute('aria-current', 'page');
+
+  // An employer has no My applications.
+  await signInPage(page, employer);
+  await expect(nav.getByRole('link', { name: /^Messages/ })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Community' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'My applications' })).toHaveCount(0);
+});
+
+/** Every header nav link and button label sits on one line (no "Kom / unita"). */
+async function wrappedHeaderLabels(page) {
+  return page.evaluate(() => {
+    const bad = [];
+    for (const node of document.querySelectorAll('header .site-nav a, header .header-tools a, header .header-tools button')) {
+      if (!node.checkVisibility()) continue;
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      for (let tn = walker.nextNode(); tn; tn = walker.nextNode()) {
+        if (!tn.textContent.trim() || !tn.parentElement.checkVisibility()) continue;
+        const r = document.createRange();
+        r.selectNodeContents(tn);
+        const lines = new Set([...r.getClientRects()].map((x) => Math.round(x.top)));
+        if (lines.size > 1) bad.push(tn.textContent.trim());
+      }
+    }
+    return bad;
+  });
+}
+
+test('the header fits from 760 px up, in Czech with a long name @desktop', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 19, name: `Bartoloměj Svatopluk Novotný-Křižanovský ${tag}` });
+  await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('gv.lang', 'cs'));
+  for (const signedIn of [false, true]) {
+    if (signedIn) await signInPage(page, worker);
+    else await page.reload();
+    for (const width of [760, 900, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      const nav = page.getByRole('navigation', { name: 'Hlavní' }).filter({ visible: true });
+      const names = signedIn ? ['Najít práci', 'Moje přihlášky', 'Zprávy', 'Komunita'] : ['Najít práci', 'Průvodce', 'Stáhnout'];
+      for (const name of names) {
+        await expect(nav.getByRole('link', { name })).toBeInViewport({ ratio: 1 });
+      }
+      if (signedIn) await expect(page.getByRole('button', { name: /Bartoloměj/ })).toBeInViewport({ ratio: 1 });
+      else await expect(page.getByRole('link', { name: 'Přihlásit se' })).toBeInViewport({ ratio: 1 });
+      expect(await wrappedHeaderLabels(page), `wrapped labels at ${width} px`).toEqual([]);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `sideways scroll at ${width} px`).toBe(0);
+    }
+  }
 });

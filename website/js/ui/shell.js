@@ -1,8 +1,9 @@
 // The page frame: skip link, header (brand, nav, bell, language, theme menu,
 // account), <main>, footer and the phone bottom bar. Screens go into <main>
-// through setMain(). Signed in, the bottom bar holds the person's own screens
-// (only those this build has) and a "Me" sheet; the bell and the Messages link
-// show the unread counters from the store.
+// through setMain(). Signed in, the header's nav (wide screens) and the bottom
+// bar (phones) hold the person's own screens (only those this build has), the
+// bottom bar also a "Me" sheet; the bell and the Messages links show the unread
+// counters from the store.
 import { el, icon, clear, mount } from '../core/dom.js';
 import { getTheme, setTheme, THEMES } from '../core/theme.js';
 import { t, getLang, setLang } from '../core/i18n.js';
@@ -34,7 +35,8 @@ let bottomEl = null;
 let activeRoute = null;
 let headerEl = null;
 let bellEl = null;
-let messagesLinkEl = null;
+let messagesLinks = [];  // the header's and the bottom bar's Messages links
+let siteNavEl = null;
 let countsListening = false;
 let themeSync = null;
 
@@ -170,9 +172,9 @@ function showCount(node, n, key) {
 function drawCounts() {
   const c = getCounts();
   showCount(bellEl, c.notifications, 'nav.notificationsUnread');
-  if (messagesLinkEl) {
-    showCount(messagesLinkEl, c.messages, 'nav.messagesUnread');
-    if (!c.messages) messagesLinkEl.removeAttribute('aria-label');
+  for (const link of messagesLinks) {
+    showCount(link, c.messages, 'nav.messagesUnread');
+    if (!c.messages) link.removeAttribute('aria-label');
   }
 }
 
@@ -202,8 +204,43 @@ function headerTools(extraTools) {
     account ? accountMenu(account) : null, ...signedOut);
 }
 
+/** A Messages link with its unread badge; drawCounts() keeps both up to date. */
+function messagesLink(iconPath) {
+  const link = navLink('#/messages', t('nav.messages'), 'messages', iconPath);
+  link.gvBadge = el('span', { class: 'count-badge', attrs: { 'aria-hidden': 'true' }, hidden: true });
+  link.appendChild(link.gvBadge);
+  messagesLinks.push(link);
+  return link;
+}
+
+/**
+ * The person's own screens, in the order both navs show them. The bottom bar
+ * (place 'bar') has icons and, being narrow, leaves Find work to workers; the
+ * header (place 'header') keeps Find work for everyone, as when signed out.
+ */
+function ownLinks(place) {
+  const bar = place === 'bar';
+  const worker = account.role === 'worker';
+  const link = (route, hash, label, iconPath) => (routeAvailable(route) ? navLink(hash, label, route, bar ? iconPath : null) : null);
+  return [
+    worker || !bar ? link('jobs', '#/jobs', t('nav.findWork'), ICONS.search) : null,
+    worker ? link('applications', '#/applications', t('nav.applications'), ICONS.list) : null,
+    routeAvailable('messages') ? messagesLink(bar ? ICONS.chat : null) : null,
+    link('community', '#/community', t('nav.community'), ICONS.people),
+  ];
+}
+
+/** The header's nav (wide screens): the public pages, or signed in the person's own screens. */
+function siteNav() {
+  const links = account ? ownLinks('header') : [
+    navLink('#/jobs', t('nav.findWork'), 'jobs'),
+    navLink('#/guide', t('nav.guide'), 'guide'),
+    navLink('#/download', t('nav.download'), 'download'),
+  ];
+  return el('nav', { class: 'site-nav', attrs: { 'aria-label': t('nav.main') } }, ...links);
+}
+
 function bottomBar() {
-  messagesLinkEl = null;
   if (!account) {
     return el('nav', { class: 'bottom-bar', attrs: { 'aria-label': t('nav.main') } },
       navLink('#/', t('nav.home'), 'home', ICONS.home),
@@ -211,20 +248,10 @@ function bottomBar() {
       navLink('#/guide', t('nav.guide'), 'guide', ICONS.guide),
       navLink('#/sign-in', t('nav.signIn'), 'signIn', ICONS.user));
   }
-  const worker = account.role === 'worker';
-  const own = (route, hash, label, iconPath) => (routeAvailable(route) ? navLink(hash, label, route, iconPath) : null);
-  if (routeAvailable('messages')) {
-    messagesLinkEl = navLink('#/messages', t('nav.messages'), 'messages', ICONS.chat);
-    messagesLinkEl.gvBadge = el('span', { class: 'count-badge', attrs: { 'aria-hidden': 'true' }, hidden: true });
-    messagesLinkEl.appendChild(messagesLinkEl.gvBadge);
-  }
   const me = el('button', { class: 'nav-link nav-me', attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'me-sheet' } },
     icon(ICONS.user), el('span', {}, t('nav.me')));
   return el('nav', { class: 'bottom-bar', attrs: { 'aria-label': t('nav.main') } },
-    worker ? navLink('#/jobs', t('nav.findWork'), 'jobs', ICONS.search) : null,
-    worker ? own('applications', '#/applications', t('nav.applications'), ICONS.list) : null,
-    messagesLinkEl,
-    own('community', '#/community', t('nav.community'), ICONS.people),
+    ...ownLinks('bar'),
     sheet({ id: 'me-sheet', button: me, label: t('nav.me') }));
 }
 
@@ -246,14 +273,13 @@ export function renderShell({ account: a = null, onSignOut: so = null, extraTool
     mainEl.focus();
   });
 
+  messagesLinks = [];
   toolsEl = headerTools(extra);
+  siteNavEl = siteNav();
   const header = el('header', { class: `site-header${account ? ' signed-in' : ''}` },
     el('div', { class: 'wrap header-row' },
       brand(28),
-      el('nav', { class: 'site-nav', attrs: { 'aria-label': t('nav.main') } },
-        navLink('#/jobs', t('nav.findWork'), 'jobs'),
-        navLink('#/guide', t('nav.guide'), 'guide'),
-        navLink('#/download', t('nav.download'), 'download')),
+      siteNavEl,
       toolsEl));
 
   headerEl = header;
@@ -288,7 +314,7 @@ export function renderShell({ account: a = null, onSignOut: so = null, extraTool
 }
 
 /**
- * Signing in or out: redraws the header's tools and the bottom bar, keeping <main>.
+ * Signing in or out: redraws the header's nav and tools and the bottom bar, keeping <main>.
  * a: {name, color, role, isModerator} or null.
  */
 export function setAccount(a) {
@@ -296,8 +322,12 @@ export function setAccount(a) {
   if (!toolsEl) return;
   headerEl.classList.toggle('signed-in', !!a);
   closers = [];
+  messagesLinks = [];
   const tools = headerTools(extra);
+  const nav = siteNav();
   const bottom = bottomBar();
+  siteNavEl.replaceWith(nav);
+  siteNavEl = nav;
   toolsEl.replaceWith(tools);
   bottomEl.replaceWith(bottom);
   toolsEl = tools;
