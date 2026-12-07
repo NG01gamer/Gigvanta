@@ -263,6 +263,8 @@
   "jobs.showMore": "Show more jobs",
   "jobs.empty.title": "No jobs match these filters",
   "jobs.empty.body": "Remove a filter or search for a shorter word.",
+  "jobs.none.title": "No open jobs right now",
+  "jobs.none.body": "New jobs are added all the time. Have a look again soon.",
   "jobs.hiddenCat.title": "You've hidden {category}",
   "jobs.hiddenCat.body": "Jobs in this category are hidden in Settings > Hidden categories.",
   "jobs.loadFailed": "Jobs couldn't be loaded. Please try again.",

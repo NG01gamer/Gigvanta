@@ -273,6 +273,8 @@
   "jobs.showMore": "Zobrazit další nabídky",
   "jobs.empty.title": "Těmto filtrům nic neodpovídá",
   "jobs.empty.body": "Zrušte některý filtr nebo hledejte kratší slovo.",
+  "jobs.none.title": "Teď nejsou vypsané žádné práce",
+  "jobs.none.body": "Nové práce přibývají průběžně. Podívejte se sem zase brzy.",
   "jobs.hiddenCat.title": "Kategorii {category} máte skrytou",
   "jobs.hiddenCat.body": "Práce v této kategorii jsou skryté v Nastavení > Skryté kategorie.",
   "jobs.loadFailed": "Nabídky se nepodařilo načíst. Zkuste to prosím znovu.",

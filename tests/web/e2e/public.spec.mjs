@@ -87,6 +87,41 @@ test('find work: category, place, pay, one-off and nothing found', async ({ page
   expect(new URL(page.url()).hash).toBe('#/jobs');
 });
 
+test('find work with no open jobs at all says so, and offers Reset only with a filter', async ({ page }) => {
+  await page.route('**/rest/v1/public_jobs?*', (route) => (route.request().method() === 'GET'
+    ? route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
+    : route.fallback()));
+  const results = page.locator('.job-list');
+
+  await page.goto('/#/jobs');
+  await expect(results.getByRole('heading', { name: 'No open jobs right now' })).toBeVisible();
+  await expect(results.getByText('No jobs match these filters')).toHaveCount(0);
+  await expect(results.getByRole('button', { name: 'Reset filters' })).toHaveCount(0);
+
+  await page.goto('/#/jobs?remote=1');
+  await expect(results.getByRole('heading', { name: 'No jobs match these filters' })).toBeVisible();
+  await results.getByRole('button', { name: 'Reset filters' }).click();
+  await expect(results.getByRole('heading', { name: 'No open jobs right now' })).toBeVisible();
+  await expect(results.getByRole('button', { name: 'Reset filters' })).toHaveCount(0);
+  expect(new URL(page.url()).hash).toBe('#/jobs');
+});
+
+test.describe('czech: no open jobs', () => {
+  test.use({ locale: 'cs-CZ' });
+  test('find work with no open jobs at all says so in Czech', async ({ page }) => {
+    await page.route('**/rest/v1/public_jobs?*', (route) => (route.request().method() === 'GET'
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
+      : route.fallback()));
+    const results = page.locator('.job-list');
+    await page.goto('/#/jobs');
+    await expect(results.getByRole('heading', { name: 'Teď nejsou vypsané žádné práce' })).toBeVisible();
+    await expect(results.getByRole('button', { name: 'Zrušit filtry' })).toHaveCount(0);
+    await page.goto('/#/jobs?remote=1');
+    await expect(results.getByRole('heading', { name: 'Těmto filtrům nic neodpovídá' })).toBeVisible();
+    await expect(results.getByRole('button', { name: 'Zrušit filtry' })).toBeVisible();
+  });
+});
+
 test('signed out, my age is remembered and hides older jobs', async ({ page, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null });
   await newJobApi(employer, { title: `Bar ${tag}`, min_age: 18, category: 'Event assistance' });

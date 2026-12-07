@@ -197,10 +197,13 @@ export async function render({ query, signal }) {
     sortHint.hidden = sort === 'newest';
     if (!filtered.length) {
       const hiddenCat = f.category && ctx.hidden.has(f.category);
+      const anyFilter = filtersToQuery(f).toString() !== '';
       mount(list, hiddenCat
         ? empty({ title: t('jobs.hiddenCat.title', { category: categoryLabel(f.category) }), body: t('jobs.hiddenCat.body'),
                   action: resetButton() })
-        : empty({ title: t('jobs.empty.title'), body: t('jobs.empty.body'), action: resetButton() }));
+        : anyFilter
+          ? empty({ title: t('jobs.empty.title'), body: t('jobs.empty.body'), action: resetButton() })
+          : empty({ title: t('jobs.none.title'), body: t('jobs.none.body') }));
       clear(more);
       return;
     }
