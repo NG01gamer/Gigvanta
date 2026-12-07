@@ -1,7 +1,8 @@
 // A modal dialog with a confirm and a cancel button, built on <dialog>.showModal().
 // onConfirm resolves to null (done: the dialog closes) or to an error string,
 // which is shown above the buttons while the dialog stays open; focus then goes
-// to Confirm, unless onConfirm put it on a field of the dialog.
+// to Confirm, unless onConfirm put it on a field of the dialog, which is then
+// described by the error until the next try.
 //
 // A dialog belongs to the account that was signed in when it opened. When another
 // account signs in, or the person signs out (here or in another tab), it closes
@@ -32,6 +33,19 @@ export function openDialog({ title, body, confirmLabel, cancelLabel, danger = fa
       el('div', { class: 'dialog-actions' }, cancel, confirm));
     let busy = false;
     let result = false;
+    let described = null; // the field the error describes
+    const describe = (node) => {
+      if (described) {
+        const ids = (described.getAttribute('aria-describedby') || '').split(/\s+/).filter((x) => x && x !== error.id);
+        if (ids.length) described.setAttribute('aria-describedby', ids.join(' '));
+        else described.removeAttribute('aria-describedby');
+      }
+      described = node;
+      if (node) {
+        const ids = (node.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+        node.setAttribute('aria-describedby', [...ids, error.id].join(' '));
+      }
+    };
     let orphaned = false; // the account it was opened for is no longer signed in
 
     const finish = (ok) => { result = ok; dlg.close(); };
@@ -53,6 +67,7 @@ export function openDialog({ title, body, confirmLabel, cancelLabel, danger = fa
       confirm.setAttribute('aria-busy', 'true');
       confirm.textContent = texts.wait;
       error.hidden = true;
+      describe(null);
       let msg = null;
       try {
         msg = onConfirm ? await onConfirm() : null;
@@ -72,6 +87,7 @@ export function openDialog({ title, body, confirmLabel, cancelLabel, danger = fa
         // A field that onConfirm put focus on (the one to fix) keeps it.
         const a = document.activeElement;
         if (!a || a === document.body || a === confirm || !dlg.contains(a)) confirm.focus();
+        else describe(a);
       } else {
         finish(true);
       }

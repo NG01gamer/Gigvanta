@@ -121,7 +121,9 @@ export async function render({ params, signal }) {
       return;
     }
     toast(t(to === 'accepted' ? 'applicants.accepted' : 'applicants.started', { name: nameOf(a) }), 'success');
-    redrawAt(a.id);
+    // After Accept the next step is Start job, which has no dialog: focus on it
+    // would let a second Enter start the job, so focus goes to the name instead.
+    redrawAt(a.id, { toName: to === 'accepted' });
   }
 
   /** Reject and Confirm completion: a dialog first; a refusal stays in it. */
@@ -278,11 +280,11 @@ export async function render({ params, signal }) {
 
   const rowNode = (id) => content.querySelector(`[data-app="${id}"]`);
 
-  /** Draws again and puts focus on the row's next step, else the person's name. */
-  function redrawAt(id) {
+  /** Draws again and puts focus on the row's next step (or with toName, on the person's name). */
+  function redrawAt(id, { toName = false } = {}) {
     draw();
     const r = rowNode(id);
-    const target = r && (r.querySelector('.job-row-actions .btn-primary') || r.querySelector('h3 a'));
+    const target = r && ((!toName && r.querySelector('.job-row-actions .btn-primary')) || r.querySelector('h3 a'));
     if (target) target.focus();
   }
 

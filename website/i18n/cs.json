@@ -139,7 +139,7 @@
   "applicants.declined": "{name}: přihláška odmítnuta. Dostane o tom oznámení.",
   "applicants.completed": "Dokončení je potvrzené a platba zaznamenaná.",
   "applicants.changed": "Přihláška se mezitím změnila. Seznam teď ukazuje její aktuální stav.",
-  "applicants.rejectTitle": "Odmítnout: {name}?",
+  "applicants.rejectTitle": "Odmítnout přihlášku: {name}?",
   "applicants.rejectBodyPending": "{name} dostane oznámení, že přihláška na „{job}“ nebyla přijata. Nejde to vrátit zpět.",
   "applicants.rejectBodyAccepted": "{name} už má u nabídky „{job}“ místo. Dostane oznámení, že jste ho zrušili. Nejde to vrátit zpět.",
   "applicants.decline": "Odmítnout",

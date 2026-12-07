@@ -230,6 +230,8 @@ test('in czech, two sentences read naturally', () => {
     /Zaměstnavatel může vaši přihlášku stále přijmout, nebo ji můžete stáhnout v Mých přihláškách\.$/);
   // One "a" in a list of three, not two.
   assert.match(cs['safety.note.adult'], /Držte se tématu práce, zůstaňte na Gigvantě a neptejte se/);
+  // The reject dialog says what is turned down, not "Odmítnout: Eva?".
+  assert.equal(cs['applicants.rejectTitle'], 'Odmítnout přihlášku: {name}?');
 });
 
 test('in czech, the block dialog never guesses whether the person is a man or a woman', () => {

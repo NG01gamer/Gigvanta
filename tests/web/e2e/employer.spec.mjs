@@ -297,9 +297,12 @@ test('hourly job completed with hours records the payment', async ({ page, tag }
   await expect(toastText(page, `Accepted ${name}. They'll be told.`)).toBeVisible();
   await expect(row).toContainText('Accepted');
   await expect(row.getByRole('button', { name: `Accept ${name}` })).toHaveCount(0);
+  // Focus goes to the name, not to Start job, which starts at once: a second Enter does nothing.
+  await expect(row.getByRole('link', { name })).toBeFocused();
   await expect(row.getByRole('button', { name: `Message ${name}` })).toBeVisible();
   await row.getByRole('button', { name: `Start job with ${name}` }).click();
   await expect(toastText(page, `Job started with ${name}.`)).toBeVisible();
+  await expect(row.getByRole('button', { name: `Confirm completion for ${name}` })).toBeFocused();
   await expect(row).toContainText('In progress');
   await expect(row.getByRole('button', { name: `Reject ${name}` })).toHaveCount(0);
 
@@ -312,6 +315,7 @@ test('hourly job completed with hours records the payment', async ({ page, tag }
   await dlg.getByRole('button', { name: 'Confirm completion' }).click();
   await expect(dlg.getByText('Enter hours up to 1000, with at most 2 decimals, like 3.5.')).toBeVisible();
   await expect(hours).toBeFocused();
+  await expect(hours).toHaveAccessibleDescription(/Enter hours up to 1000, with at most 2 decimals, like 3\.5\./);
   await hours.fill('3.5');
   await expect(dlg.locator('.payment-total')).toHaveText('Payment: 630 Kč');
   await hours.fill('2,25');
