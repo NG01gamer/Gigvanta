@@ -107,3 +107,19 @@ test('every literal key used in js exists', () => {
   assert.ok(used > 0, 'no t() calls found');
   assert.deepEqual(missing, []);
 });
+
+test('in czech, applying never reads like signing in', () => {
+  const cs = load('cs');
+  const signIn = /přihlásit se|přihlášen/i;
+  assert.match(cs['nav.signIn'], signIn);
+  for (const k of ['job.apply', 'job.applyFor', 'job.applied', 'job.applyState.pending', 'apply.closed', 'apply.already']) {
+    assert.doesNotMatch(cs[k], signIn, k);
+    assert.doesNotMatch(cs[k], /přihlásit|přihlásil/i, k);
+  }
+});
+
+test('the front page does not promise employer verification before it exists', () => {
+  // Until employers can ask to be verified (M4), every job shows "Not verified yet".
+  assert.equal(load('en')['home.parents4'], 'Every job shows whether its employer is verified.');
+  assert.doesNotMatch(load('cs')['home.parents4'], /mohou ověřit/);
+});
