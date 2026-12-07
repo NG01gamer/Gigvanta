@@ -52,8 +52,8 @@ test('the bot check site key is set, defaulting to the owner\'s public key', () 
   const s = html();
   const tags = [...s.matchAll(/<meta name="gigvanta:turnstile-site-key" content="([^"]*)">/g)];
   assert.equal(tags.length, 1);
-  assert.equal(tags[0][1], '0x4AAAAAAGj-uq3ev_WnPgAk');
+  assert.equal(tags[0][1], '0x4AAAAAAGkrjC0I94Kq4QPs');
   // Same key as the desktop app's bot-check page.
   const check = readFileSync(fileURLToPath(new URL('../../../website/check.html', import.meta.url)), 'utf8');
-  assert.match(check, /<meta name="gigvanta:turnstile-site-key" content="0x4AAAAAAGj-uq3ev_WnPgAk">/);
+  assert.match(check, /<meta name="gigvanta:turnstile-site-key" content="0x4AAAAAAGkrjC0I94Kq4QPs">/);
 });

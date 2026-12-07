@@ -36,7 +36,7 @@ env:
   # Not named MW_* so tests never pick them up.
   ONLINE_SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://sdgsjpczhbdfxgtkvayw.supabase.co' }}
   ONLINE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNkZ3NqcGN6aGJkZnhndGt2YXl3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzMDEyOTIsImV4cCI6MjExMTg3NzI5Mn0.95PLEi3x6g15vVA1HQvc32IP4zia-ag_36WcR21hbNo' }}
-  ONLINE_WEBSITE_URL: ${{ vars.WEBSITE_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+  ONLINE_WEBSITE_URL: ${{ vars.WEBSITE_URL || 'https://gigvanta.eu/' }}
 
 jobs:
   version:
@@ -271,13 +271,13 @@ jobs:
           sha256sum Gigvanta-Setup.exe Gigvanta-Portable.zip Gigvanta-macOS.dmg Gigvanta-macOS.zip > SHA256SUMS.txt
           python3 ../installer/make_update_manifest.py \
             --version "$VERSION" --repo "$REPO" --tag "$TAG" \
-            --windows Gigvanta-Setup.exe --macos Gigvanta-macOS.zip > update.json
+            --windows Gigvanta-Setup.exe --macos Gigvanta-macOS.zip \
+            --page "$ONLINE_WEBSITE_URL" > update.json
           cat update.json
 
       - uses: softprops/action-gh-release@v2
         with:
           name: Gigvanta ${{ env.VERSION }}
-          generate_release_notes: true
           files: |
             dist/Gigvanta-Setup.exe
             dist/Gigvanta-Portable.zip

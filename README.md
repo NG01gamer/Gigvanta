@@ -6,7 +6,7 @@ Gigvanta is an app for young people in Prague to find small paid jobs, like
 tutoring, pet sitting or helping at events, and for people who need small jobs
 done to post them. It's free.
 
-Website: **<https://ng01gamer.github.io/Gigvanta/>**
+Website: **<https://gigvanta.eu/>**
 
 ## Download
 
@@ -245,7 +245,7 @@ and setup: [`supabase/README.md`](supabase/README.md).
 3. **Repository variables** (*Settings → Secrets and variables → Actions → Variables*):
    `SUPABASE_URL` (`https://<ref>.supabase.co`), `SUPABASE_ANON_KEY` (the
    public anon/publishable key, never the `service_role` key) and optionally
-   `WEBSITE_URL` (defaults to `https://<owner>.github.io/<repo>/`). Without
+   `WEBSITE_URL` (defaults to `https://gigvanta.eu/`). Without
    `SUPABASE_URL` and `SUPABASE_ANON_KEY`, the CI builds and the website use
    this project's built-in default Supabase instance, so a fork with its own
    backend must set them.

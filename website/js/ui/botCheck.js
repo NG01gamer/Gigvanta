@@ -13,7 +13,7 @@ import { t, getLang } from '../core/i18n.js';
 
 const SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=gvTurnstileReady';
 /** The owner's public site key (the same as check.html); the meta tag can replace it. */
-export const DEFAULT_SITE_KEY = '0x4AAAAAAGj-uq3ev_WnPgAk';
+export const DEFAULT_SITE_KEY = '0x4AAAAAAGkrjC0I94Kq4QPs';
 
 let loading = null;
 let policy = null;

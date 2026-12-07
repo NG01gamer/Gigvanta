@@ -326,7 +326,7 @@ later limits); change them there in the SQL editor.
    the app that can pass it (1.1 or newer) has reached everyone, or older apps
    can no longer sign in. Then, in this order:
    1. The Turnstile widget already exists: its public **site key**
-      `0x4AAAAAAGj-uq3ev_WnPgAk` is in `website/check.html`. In the
+      `0x4AAAAAAGkrjC0I94Kq4QPs` is in `website/check.html`. In the
       Cloudflare dashboard → *Turnstile*, check that this widget is listed
       with the website's host (`ng01gamer.github.io`, or your own domain)
       and mode *Managed*, and copy its **secret key** for step 5. If it
