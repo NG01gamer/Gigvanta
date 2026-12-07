@@ -6,23 +6,23 @@ Gigvanta is an app for young people in Prague to find small paid jobs, like
 tutoring, pet sitting or helping at events, and for people who need small jobs
 done to post them. It's free.
 
-Website: **<https://ng01gamer.github.io/microwork/>**
+Website: **<https://ng01gamer.github.io/Gigvanta/>**
 
 ## Download
 
 > [!NOTE]
 > Gigvanta 1.1.0 isn't released yet, so the download links below don't work
 > yet. Until then, get MicroWork 1.0.0 from the
-> [Releases page](https://github.com/NG01gamer/microwork/releases/latest). It
+> [Releases page](https://github.com/NG01gamer/Gigvanta/releases/latest). It
 > updates itself to Gigvanta once 1.1.0 is out.
 
 | Your computer | Download |
 |---|---|
-| **Windows** 10 or 11 | [Gigvanta-Setup.exe](https://github.com/NG01gamer/microwork/releases/latest/download/Gigvanta-Setup.exe) |
-| **Mac** (macOS 12 or newer) | [Gigvanta-macOS.dmg](https://github.com/NG01gamer/microwork/releases/latest/download/Gigvanta-macOS.dmg) |
-| **Windows, without installing** (for example a school computer) | [Gigvanta-Portable.zip](https://github.com/NG01gamer/microwork/releases/latest/download/Gigvanta-Portable.zip) |
+| **Windows** 10 or 11 | [Gigvanta-Setup.exe](https://github.com/NG01gamer/Gigvanta/releases/latest/download/Gigvanta-Setup.exe) |
+| **Mac** (macOS 12 or newer) | [Gigvanta-macOS.dmg](https://github.com/NG01gamer/Gigvanta/releases/latest/download/Gigvanta-macOS.dmg) |
+| **Windows, without installing** (for example a school computer) | [Gigvanta-Portable.zip](https://github.com/NG01gamer/Gigvanta/releases/latest/download/Gigvanta-Portable.zip) |
 
-All files are also on the [Releases page](https://github.com/NG01gamer/microwork/releases/latest),
+All files are also on the [Releases page](https://github.com/NG01gamer/Gigvanta/releases/latest),
 with `SHA256SUMS.txt` if you want to check a download.
 
 ## How to install
@@ -323,7 +323,7 @@ without it nothing over https works).
 ## Upgrading from MicroWork 1.0.0 (technical)
 
 * **Finding the update.** The 1.0.0 launcher reads
-  `https://github.com/NG01gamer/microwork/releases/latest/download/update.json`
+  `https://github.com/NG01gamer/Gigvanta/releases/latest/download/update.json`
   and downloads whatever URL it names, so only the file names changed.
 * **Windows.** It runs `Gigvanta-Setup.exe /S /UPDATE`. The installer finds
   MicroWork via its Installed-apps entry, waits for it to close, installs beside
