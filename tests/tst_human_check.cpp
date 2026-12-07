@@ -7,10 +7,14 @@
 #include <QNetworkReply>
 #include <QRegularExpression>
 #include <QPointer>
+#include <QElapsedTimer>
 #include <QSignalSpy>
 #include <QTcpServer>
+#include <QTcpSocket>
 #include <QUrlQuery>
 #include <QtTest>
+#include <memory>
+#include <vector>
 
 #include "online/HumanCheck.h"
 
@@ -55,6 +59,34 @@ class TestHumanCheck : public QObject
         return [this](const QUrl& url) { opened = url; ++opens; return true; };
     }
     static QString state(const QUrl& page) { return QUrlQuery(page).queryItemValue(QStringLiteral("state")); }
+
+    // Sends `request` as it is on a plain connection and returns the status
+    // code of the answer (0: none, e.g. the connection was dropped).
+    static int rawStatus(quint16 port, const QByteArray& request)
+    {
+        QTcpSocket socket;
+        socket.setProxy(QNetworkProxy::NoProxy);
+        socket.connectToHost(QHostAddress::LocalHost, port);
+        if (!socket.waitForConnected(3000)) return 0;
+        socket.write(request);
+        socket.flush();
+        QByteArray answer;
+        QElapsedTimer t;
+        t.start();
+        while (!answer.contains("\r\n") && socket.state() == QAbstractSocket::ConnectedState && t.elapsed() < 5000) {
+            QTest::qWait(10);   // the receiver runs in this thread
+            answer += socket.readAll();
+        }
+        answer += socket.readAll();
+        const QList<QByteArray> line = answer.left(answer.indexOf("\r\n")).split(' ');
+        return line.size() >= 2 ? line[1].toInt() : 0;
+    }
+    static QByteArray getRequest(const QString& target, const QByteArray& host)
+    {
+        QByteArray r = "GET " + target.toLatin1() + " HTTP/1.1\r\n";
+        if (!host.isNull()) r += "Host: " + host + "\r\n";
+        return r + "Connection: close\r\n\r\n";
+    }
 
 private slots:
     void initTestCase()
@@ -157,6 +189,77 @@ private slots:
         QCOMPARE(token.count(), 1);
         QCOMPARE(token.first().at(0).toString(), QStringLiteral("good"));
         QCOMPARE(failed.count(), 0);
+    }
+
+    // A page on another site that has its name point at 127.0.0.1 (DNS
+    // rebinding) sends its own host name: only this port's own is taken.
+    void refusesAnotherHost()
+    {
+        HumanCheck check(nullptr, recorder());
+        QSignalSpy token(&check, &HumanCheck::tokenReceived);
+        const QUrl page = startAndCapture(check);
+        const quint16 port = check.port();
+        const QString target = QStringLiteral("/turnstile?state=%1&token=evil").arg(state(page));
+        const QByteArray own = "127.0.0.1:" + QByteArray::number(port);
+
+        QCOMPARE(rawStatus(port, getRequest(target, "evil.example:" + QByteArray::number(port))), 400);
+        QCOMPARE(rawStatus(port, getRequest(target, "localhost:" + QByteArray::number(port))), 400);
+        QCOMPARE(rawStatus(port, getRequest(target, "127.0.0.1")), 400);
+        QCOMPARE(rawStatus(port, getRequest(target, QByteArray())), 400);   // no Host at all
+        // Two Host lines, the second one the right one.
+        QCOMPARE(rawStatus(port, "GET " + target.toLatin1() + " HTTP/1.1\r\nHost: evil.example\r\nHost: "
+                                     + own + "\r\n\r\n"), 400);
+        QCOMPARE(token.count(), 0);
+        QVERIFY(check.isActive());
+
+        QCOMPARE(rawStatus(port, getRequest(QStringLiteral("/turnstile?state=%1&token=good").arg(state(page)),
+                                            "127.0.0.1:" + QByteArray::number(port))), 200);
+        QCOMPARE(token.count(), 1);
+        QCOMPARE(token.first().at(0).toString(), QStringLiteral("good"));
+    }
+
+    // The path is compared as sent, not after decoding.
+    void refusesAnEncodedPath()
+    {
+        HumanCheck check(nullptr, recorder());
+        QSignalSpy token(&check, &HumanCheck::tokenReceived);
+        const QUrl page = startAndCapture(check);
+        const quint16 port = check.port();
+        const QByteArray host = "127.0.0.1:" + QByteArray::number(port);
+        for (const char* path : { "/%74urnstile", "/turnstile/", "//turnstile", "/turnstile%3F", "/./turnstile" })
+            QCOMPARE(rawStatus(port, getRequest(QStringLiteral("%1?state=%2&token=x").arg(QLatin1String(path), state(page)),
+                                                host)), 404);
+        QCOMPARE(token.count(), 0);
+        QCOMPARE(rawStatus(port, getRequest(QStringLiteral("/turnstile?state=%1&token=x").arg(state(page)), host)), 200);
+        QCOMPARE(token.count(), 1);
+    }
+
+    // Idle connections from another program can't use up the app's file
+    // handles: only a few are kept open, and the real callback still gets in.
+    void keepsOnlyAFewConnectionsOpen()
+    {
+        HumanCheck check(nullptr, recorder());
+        QSignalSpy token(&check, &HumanCheck::tokenReceived);
+        const QUrl page = startAndCapture(check);
+        const quint16 port = check.port();
+        auto* server = check.findChild<QTcpServer*>();
+        QVERIFY(server);
+
+        std::vector<std::unique_ptr<QTcpSocket>> idle;
+        for (int i = 0; i < 60; ++i) {
+            auto s = std::make_unique<QTcpSocket>();
+            s->setProxy(QNetworkProxy::NoProxy);
+            s->connectToHost(QHostAddress::LocalHost, port);
+            idle.push_back(std::move(s));
+            QTest::qWait(5);
+        }
+        QTest::qWait(300);
+        QVERIFY2(server->findChildren<QTcpSocket*>().size() <= 16,
+                 qPrintable(QString::number(server->findChildren<QTcpSocket*>().size())));
+
+        const Answer a = get(port, QStringLiteral("/turnstile?state=%1&token=good").arg(state(page)));
+        QCOMPARE(a.status, 200);
+        QCOMPARE(token.count(), 1);
     }
 
     void listensOnLoopbackOnly()

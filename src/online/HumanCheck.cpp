@@ -15,6 +15,10 @@ constexpr int kDefaultTimeoutMs = 5 * 60 * 1000;
 constexpr qsizetype kMaxRequestBytes = 16 * 1024;
 // A connection that hasn't sent its request by then is dropped.
 constexpr int kRequestTimeoutMs = 10000;
+// Connections kept open at once; beyond that the oldest is dropped, so idle
+// connections from another program can't use up the app's file handles
+// (the browser sends its request as soon as it connects).
+constexpr qsizetype kMaxOpenConnections = 16;
 
 bool sameSecret(const QByteArray& a, const QByteArray& b)
 {
@@ -110,6 +114,7 @@ void HumanCheck::stop(QTcpSocket* keep)
 {
     m_timeout.stop();
     m_state.clear();
+    m_open.clear();
     if (!m_server) return;
     m_server->close();
     for (QTcpSocket* s : m_server->findChildren<QTcpSocket*>()) {
@@ -133,6 +138,14 @@ void HumanCheck::onConnection()
 {
     while (m_server && m_server->hasPendingConnections()) {
         QTcpSocket* socket = m_server->nextPendingConnection();   // a child of the server
+        m_open.removeAll(nullptr);
+        while (m_open.size() >= kMaxOpenConnections) {
+            QTcpSocket* oldest = m_open.takeFirst();
+            oldest->disconnect(this);
+            oldest->abort();
+            oldest->deleteLater();
+        }
+        m_open.append(socket);
         connect(socket, &QTcpSocket::readyRead, this, [this, socket] { handle(socket); });
         connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
         QTimer::singleShot(kRequestTimeoutMs, socket, [socket] { socket->abort(); socket->deleteLater(); });
@@ -159,8 +172,25 @@ void HumanCheck::handle(QTcpSocket* socket)
         reply(socket, 405, "Method Not Allowed", QByteArray());
         return;
     }
-    const QUrl target(QString::fromLatin1(requestLine[1]), QUrl::StrictMode);
-    if (!target.isValid() || target.path() != QLatin1String("/turnstile") || !target.host().isEmpty()) {
+    // Only this port's own name: a page on another site whose name was made
+    // to point at 127.0.0.1 (DNS rebinding) sends that name instead.
+    QList<QByteArray> hosts;
+    const QList<QByteArray> lines = head.left(end).split('\n');
+    for (qsizetype i = 1; i < lines.size(); ++i) {
+        const QByteArray line = lines[i].trimmed();
+        const qsizetype colon = line.indexOf(':');
+        if (colon > 0 && line.left(colon).trimmed().toLower() == "host") hosts << line.mid(colon + 1).trimmed();
+    }
+    if (hosts.size() != 1 || hosts[0] != "127.0.0.1:" + QByteArray::number(m_server->serverPort())) {
+        reply(socket, 400, "Bad Request", QByteArray());
+        return;
+    }
+    // The path as sent (no decoding: /%74urnstile isn't it).
+    const QByteArray rawTarget = requestLine[1];
+    const qsizetype question = rawTarget.indexOf('?');
+    const QByteArray rawPath = question < 0 ? rawTarget : rawTarget.left(question);
+    const QUrl target(QString::fromLatin1(rawTarget), QUrl::StrictMode);
+    if (rawPath != "/turnstile" || !target.isValid() || !target.host().isEmpty() || target.hasFragment()) {
         reply(socket, 404, "Not Found", QByteArray());
         return;
     }

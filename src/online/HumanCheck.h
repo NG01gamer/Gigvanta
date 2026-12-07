@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QByteArray>
+#include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QTimer>
 #include <QUrl>
@@ -23,8 +25,11 @@ namespace mw {
 // It listens on 127.0.0.1 only, on a port the system picks, and takes
 // exactly one request with the right state (64 random hex characters, new
 // for every start); any other request is answered 400 or 404 and changes
-// nothing. It stops listening after that request, on cancel(), after the
-// timeout (5 minutes), or when the browser can't be opened.
+// nothing. Only a request whose Host is this port's own (127.0.0.1:<p>)
+// and whose path is exactly /turnstile counts, and at most 16 connections
+// are kept open at once. It stops listening after that request, on
+// cancel(), after the timeout (5 minutes), or when the browser can't be
+// opened.
 //
 // Every start() ends in exactly one tokenReceived(token) or failed(reason),
 // reason being "browser" (the browser couldn't be opened), "cancelled",
@@ -61,6 +66,7 @@ private:
 
     Opener m_opener;
     QTcpServer* m_server = nullptr;
+    QList<QPointer<QTcpSocket>> m_open;   // oldest first
     QTimer m_timeout;
     QByteArray m_state;
     QString m_lang;
