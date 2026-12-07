@@ -14,8 +14,8 @@ export const SCREENS_TO_CHECK = [
   // The worker's chat with the employer about the job (an adult–minor chat with
   // a contact warning), and the inbox.
   '#/messages', '#/messages/:conv',
-  // Your own profile, and the worker's profile seen by themselves.
-  '#/me', '#/profile/:worker',
+  // Your own profile, the worker's public profile and Settings.
+  '#/me', '#/profile/:worker', '#/settings',
 ];
 
 /** The worker's accepted application, so My applications and the notifications
@@ -124,7 +124,8 @@ test.describe('long Czech text on a phone', () => {
     for (const who of ['signed out', 'signed in']) {
       if (who === 'signed in') await signInPage(page, worker);
       for (const hash of SCREENS_TO_CHECK.map((h) => fill(h, ids))) {
-        await openScreen(page, hash);
+        // Find work is a global list that other tests add to: search for this test's job.
+        await openScreen(page, hash === '#/jobs' ? `#/jobs?q=${tag}` : hash);
         if (hash === '#/jobs') await expect(page.getByRole('heading', { name: title })).toBeVisible();
         for (const f of await widthProblems(page)) problems.push(`${who} ${hash}: ${f}`);
       }

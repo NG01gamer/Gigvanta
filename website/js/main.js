@@ -55,6 +55,7 @@ const ROUTES = {
   messages: { load: () => import('./screens/messages.js'), title: 'msg.title', guard: 'signedIn' },
   notifications: { load: () => import('./screens/notifications.js'), title: 'notif.title', guard: 'signedIn' },
   me: { load: () => import('./screens/profile.js'), title: 'nav.profile', guard: 'signedIn' },
+  settings: { load: () => import('./screens/settings.js'), title: 'settings.title', guard: 'signedIn' },
   notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
 };
 

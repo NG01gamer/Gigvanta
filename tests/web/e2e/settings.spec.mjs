@@ -1,0 +1,180 @@
+// Settings (Task 18): hidden categories, private profile, the data download,
+// blocked people, password and email, language, theme and deleting the account.
+import { readFileSync } from 'node:fs';
+import { test, expect, signUpApi, signInPage, newJobApi, serviceRest, blockApi, PASSWORD } from './fixtures.mjs';
+
+const signInLink = (page) => page.getByRole('link', { name: 'Sign in', exact: true }).filter({ visible: true }).first();
+
+test('export, hidden categories, block and delete account', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Rodina ${tag}` });
+  const blocked = await signUpApi({ role: 'employer', age: null, name: `Otravný ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 16, name: `Eva ${tag}` });
+  await newJobApi(employer, { title: `Hlídání králíka ${tag}`, category: 'Pet sitting' });
+  await blockApi(worker, blocked);
+
+  await signInPage(page, worker);
+  await page.goto(`/#/jobs?q=${tag}`);
+  await expect(page.getByRole('article').filter({ hasText: `Hlídání králíka ${tag}` })).toBeVisible();
+
+  // 1. Hide Pet sitting.
+  await page.goto('/#/settings');
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeFocused();
+  const hidden = page.getByRole('region', { name: 'Hidden categories' });
+  await expect(hidden).toContainText('None hidden');
+  await hidden.getByRole('button', { name: 'Hide Pet sitting' }).click();
+  await expect(hidden.getByRole('button', { name: 'Hide Pet sitting' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(hidden).toContainText('1 hidden');
+  await expect.poll(() => serviceRest('GET', `private_details?select=hidden_categories&user_id=eq.${worker.id}`))
+    .toEqual([{ hidden_categories: ['Pet sitting'] }]);
+  await page.goto(`/#/jobs?q=${tag}`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await expect(page.getByRole('article').filter({ hasText: tag })).toHaveCount(0);
+  await page.goto('/#/jobs?cat=pet-sitting');
+  await expect(page.getByText("You've hidden Pet sitting")).toBeVisible();
+
+  // 2. Download my data.
+  await page.goto('/#/settings');
+  const data = page.getByRole('region', { name: 'Download my data' });
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    data.getByRole('button', { name: 'Download' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^gigvanta-data-\d{4}-\d{2}-\d{2}\.json$/);
+  const exported = JSON.parse(readFileSync(await download.path(), 'utf8'));
+  expect(exported.format).toBe('gigvanta-export-1');
+  expect(exported.account.email).toBe(worker.email);
+
+  // 3. Blocked users: listed, and Unblock removes them.
+  const blocks = page.getByRole('region', { name: 'Blocked users' });
+  await expect(blocks).toContainText(`Otravný ${tag}`);
+  await blocks.getByRole('button', { name: `Unblock Otravný ${tag}` }).click();
+  await expect(page.getByRole('status').filter({ hasText: `Unblocked Otravný ${tag}. You'll see their jobs and messages again.` }))
+    .toBeVisible();
+  await expect(blocks).toContainText('You haven\'t blocked anyone.');
+  expect(await serviceRest('GET', `blocked_users?select=deleted&blocker_id=eq.${worker.id}`)).toEqual([{ deleted: true }]);
+
+  // 4. Delete the account: a wrong password first, then the right one.
+  await page.getByRole('region', { name: 'Delete account' }).getByRole('button', { name: 'Delete account' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Delete your account?' });
+  await dlg.getByLabel('Your password').fill('not-the-password');
+  await dlg.getByLabel('Type DELETE to confirm').fill('DELETE');
+  await dlg.getByRole('button', { name: 'Delete account' }).click();
+  await expect(dlg.getByText("That password isn't right.")).toBeVisible();
+  await dlg.getByLabel('Your password').fill(PASSWORD);
+  await dlg.getByLabel('Type DELETE to confirm').fill('delete');
+  await dlg.getByRole('button', { name: 'Delete account' }).click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page.getByText('Your account and everything in it has been deleted.')).toBeVisible();
+  await expect(signInLink(page)).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('gv.session'))).toBeNull();
+
+  await page.goto('/#/sign-in');
+  await page.getByLabel('Email').fill(worker.email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText("That email and password don't match an account.")).toBeVisible();
+});
+
+test('delete account needs DELETE typed', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 18, name: `Ota ${tag}` });
+  await signInPage(page, worker);
+  await page.goto('/#/settings');
+  await page.getByRole('region', { name: 'Delete account' }).getByRole('button', { name: 'Delete account' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Delete your account?' });
+  await dlg.getByLabel('Your password').fill(PASSWORD);
+  await dlg.getByLabel('Type DELETE to confirm').fill('smazat');
+  await dlg.getByRole('button', { name: 'Delete account' }).click();
+  await expect(dlg.getByText('Type DELETE to confirm.')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  expect(await serviceRest('GET', `profiles?select=id&id=eq.${worker.id}`)).toEqual([{ id: worker.id }]);
+});
+
+test('private profile, language and theme', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 17, name: `Eva ${tag} Nováková` });
+  await signInPage(page, worker);
+  await page.goto('/#/settings');
+  await expect(page.getByRole('region', { name: 'Online account' })).toContainText(`Signed in as ${worker.email}.`);
+
+  const priv = page.getByRole('checkbox', { name: 'Private profile' });
+  await expect(priv).not.toBeChecked();
+  await priv.check();
+  await expect(page.getByRole('status').filter({ hasText: 'Your profile is now private.' })).toBeVisible();
+  await expect.poll(async () => (await serviceRest('GET', `profiles?select=display_name,private_profile&id=eq.${worker.id}`))[0])
+    .toEqual({ display_name: 'Eva N.', private_profile: true });
+  await expect(page.locator('.account-btn')).toContainText('Eva N.');
+
+  // Theme: Dark sticks and the header's theme menu agrees.
+  await page.getByRole('region', { name: 'Appearance' }).getByLabel('Dark').check();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  expect(await page.evaluate(() => localStorage.getItem('gv.theme'))).toBe('dark');
+
+  // Language: Čeština switches the page.
+  await page.getByRole('region', { name: 'Language' }).getByLabel('Čeština').check();
+  await expect(page.getByRole('heading', { level: 1, name: 'Nastavení' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'cs');
+  await page.getByRole('region', { name: 'Jazyk' }).getByLabel('English').check();
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+});
+
+test('change password and email', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 18, name: `Ota ${tag}` });
+  await signInPage(page, worker);
+  await page.goto('/#/settings');
+
+  const pw = page.getByRole('region', { name: 'Password' });
+  await pw.getByRole('button', { name: 'Change password' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Change password' });
+  await dlg.getByLabel('Current password').fill('wrong-password-1');
+  await dlg.getByLabel('New password', { exact: true }).fill('Nove-heslo-456');
+  await dlg.getByLabel('New password again').fill('Nove-heslo-457');
+  await dlg.getByRole('button', { name: 'Change password' }).click();
+  await expect(dlg.getByText("The two new passwords aren't the same.")).toBeVisible();
+  await dlg.getByLabel('New password again').fill('Nove-heslo-456');
+  await dlg.getByRole('button', { name: 'Change password' }).click();
+  await expect(dlg.getByText("Your current password isn't right.")).toBeVisible();
+  await dlg.getByLabel('Current password').fill(PASSWORD);
+  await dlg.getByRole('button', { name: 'Change password' }).click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page.getByText('Password changed. Other computers signed in to your account have to sign in again with the new one.'))
+    .toBeVisible();
+  // Still signed in, as the same person.
+  expect(await page.evaluate(() => window.__gv.whoami())).toBe(worker.id);
+
+  const mail = page.getByRole('region', { name: 'Email' });
+  await expect(mail).toContainText(`You sign in with ${worker.email}.`);
+  await mail.getByRole('button', { name: 'Change email' }).click();
+  const em = page.getByRole('dialog', { name: 'Change email' });
+  await em.getByLabel('New email').fill(worker.email.toUpperCase());
+  await em.getByLabel('Your password').fill('Nove-heslo-456');
+  await em.getByRole('button', { name: 'Change email' }).click();
+  await expect(em.getByText("That's the email you have now.")).toBeVisible();
+  const other = await signUpApi({ role: 'employer', age: null, name: `Jiný ${tag}` });
+  await em.getByLabel('New email').fill(other.email);
+  await em.getByRole('button', { name: 'Change email' }).click();
+  await expect(em.getByText("There's already an account with that email.")).toBeVisible();
+  const next = `new-${worker.email}`;
+  await em.getByLabel('New email').fill(next);
+  await em.getByLabel('Your password').fill('wrong-password-2');
+  await em.getByRole('button', { name: 'Change email' }).click();
+  await expect(em.getByText("Your password isn't right.")).toBeVisible();
+  await em.getByLabel('Your password').fill('Nove-heslo-456');
+  await em.getByRole('button', { name: 'Change email' }).click();
+  await expect(em).toHaveCount(0);
+  // The local stack, like production, confirms a new address by email first.
+  await expect(page.getByText(`Almost done: open the link we sent to ${next}`)).toBeVisible();
+  await expect(mail).toContainText(`You sign in with ${worker.email}.`);
+  await expect(mail.getByRole('button', { name: 'Change email' })).toBeFocused();
+});
+
+test('employers see no worker-only sections, signed out goes to sign-in', async ({ page, tag }) => {
+  await page.goto('/#/settings');
+  await expect(page).toHaveURL(/#\/sign-in\?next=/);
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  await signInPage(page, employer);
+  await page.goto('/#/settings');
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Blocked users' })).toContainText('You haven\'t blocked anyone.');
+  await expect(page.getByRole('region', { name: 'Hidden categories' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Private profile' })).toHaveCount(0);
+});

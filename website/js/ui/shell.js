@@ -36,6 +36,12 @@ let headerEl = null;
 let bellEl = null;
 let messagesLinkEl = null;
 let countsListening = false;
+let themeSync = null;
+
+/** Settings changed the theme: the header's theme menu says so too. */
+export function themeChanged() {
+  if (themeSync) themeSync();
+}
 
 function wordmark() {
   return el('span', { class: 'wordmark' }, 'gigvanta', el('span', { class: 'dot' }, '.'));
@@ -94,7 +100,9 @@ function themeMenu() {
     current.textContent = `: ${labels[th]}`;
     for (const o of options) o.setAttribute('aria-pressed', String(o.dataset.themeChoice === th));
   }
+  themeSync = sync;
   menu = disclosure({ button, pop, onOpen: () => {
+    sync(); // Settings may have changed the theme since this was drawn.
     const sel = options.find((o) => o.getAttribute('aria-pressed') === 'true') || options[0];
     sel.focus();
   } });

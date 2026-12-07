@@ -265,3 +265,17 @@
 .composer-input { flex: 1 1 auto; min-width: 0; resize: vertical; min-height: 44px; }
 .composer .field-error, .composer .contact-warning { margin: 0; }
 .profile-actions { margin-top: 4px; }
+
+/* Settings ------------------------------------------------------------------------- */
+.settings-screen { max-width: 760px; }
+.settings-list { display: grid; gap: 16px; }
+.settings-section { display: grid; gap: 10px; min-width: 0; }
+.settings-section h2 { font-size: 1.25rem; margin: 0; }
+.settings-section h3 { margin: 4px 0 0; }
+.settings-section p { margin: 0; overflow-wrap: anywhere; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-summary { font-weight: 600; }
+.blocked-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.blocked-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; min-height: 44px; display: inline-flex; align-items: center; }
+.blocked-row .btn { flex: none; }
+.wrap-anywhere { overflow-wrap: anywhere; }
