@@ -3531,3 +3531,38 @@ def test_turning_18_keeps_ones_chats_with_young_people():
                f"update private.birth_year_floor set birth_year = birth_year - 1 where user_id = '{teen.id}'")
     assert _db_scalar(f"select private.is_minor_sender('{teen.id}')") == "f"
     ok(say(teen, conv, "Uz je mi 18"), 201)
+
+
+def test_a_row_keeps_its_id_and_key():
+    """Reports, hiding and moderation all find a row by its id, so a client
+    may never move a row to another id (or another key on the tables keyed
+    by two columns): that would take a reported row out of moderation."""
+    e, w = employer(), worker()
+    job = new_job(e)
+    app = ok(apply(w, job), 201)[0]
+    conv = _conversation(w, e, job)
+    msg = ok(post("messages", {"conversation_id": conv["id"], "body": "Dobry den"}, w), 201)[0]
+    p = ok(post("posts", {"body": "Hledam brigadu"}, w), 201)[0]
+    c = ok(post("post_comments", {"post_id": p["id"], "body": "Ozvi se"}, e), 201)[0]
+    ok(post("post_likes", {"post_id": p["id"]}, e), 201)
+    ok(post("saved_jobs", {"job_id": job["id"]}, w), 201)
+    ok(post("blocked_users", {"blocked_id": e.id}, w), 201)
+    other_job, other_post, third = new_job(e), ok(post("posts", {"body": "Jiny"}, w), 201)[0], worker()
+
+    for table, owner, row_id in (("jobs", e, job["id"]), ("applications", w, app["id"]),
+                                 ("conversations", w, conv["id"]), ("messages", w, msg["id"]),
+                                 ("posts", w, p["id"]), ("post_comments", e, c["id"])):
+        fresh = str(uuid.uuid4())
+        assert denied(patch(table, {"id": fresh}, owner, params={"id": f"eq.{row_id}"})), table
+        assert ok(get(table, owner, params={"id": f"eq.{row_id}"})) != [], table
+        assert ok(get(table, owner, params={"id": f"eq.{fresh}"})) == [], table
+
+    assert denied(patch("post_likes", {"post_id": other_post["id"]}, e, params={"post_id": f"eq.{p['id']}"}))
+    assert denied(patch("saved_jobs", {"job_id": other_job["id"]}, w, params={"job_id": f"eq.{job['id']}"}))
+    assert denied(patch("blocked_users", {"blocked_id": third.id}, w, params={"blocked_id": f"eq.{e.id}"}))
+    assert ok(get("blocked_users", w)) [0]["blocked_id"] == e.id
+    assert denied(patch("private_details", {"user_id": third.id}, w, params={"user_id": f"eq.{w.id}"}))
+    for n in notifications(e)[:1]:
+        assert denied(patch("notifications", {"id": str(uuid.uuid4())}, e, params={"id": f"eq.{n['id']}"}))
+    # Ordinary edits still work.
+    assert ok(patch("posts", {"body": "Hledam brigadu v Praze"}, w, params={"id": f"eq.{p['id']}"}))[0]["id"] == p["id"]

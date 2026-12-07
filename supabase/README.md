@@ -40,7 +40,8 @@ stricter rules:
    (a deleted row can't be undeleted). Likes, saved jobs and blocks toggle freely.
 6. **`is_blocked()` ignores rows with `deleted = true`** (an unblock), and only
    answers for pairs that include the caller.
-7. **`updated_at` (and `created_at` on update) are set by the server**
+7. **`updated_at` (and `created_at` on update, and a report's `created_at`
+   always) are set by the server**
    (`clock_timestamp()`), never by the client.
 8. `messages.read` can only be changed by the recipient; a sender's PATCH/upsert
    silently keeps the current value (no error).
@@ -158,6 +159,19 @@ stricter rules:
     `contact_check` about someone the caller only has a job's chat with
     answers 429 (without counting) when the new chat the app then opens
     would.
+
+23. **Older own reports are marked, and a reported id can't be taken**
+    (`20261213000200_own_report_backfill_and_reused_ids.sql`): reports filed
+    before `reports.own` existed are marked; a new job, post or comment
+    with an id that other people reported is refused (409, `23505`, "this
+    id is already in use") unless the reports kept that same person's text
+    under it; `reports.created_at` is set by the server on insert.
+
+24. **A row keeps its id** (`20261213000300_rows_keep_their_ids.sql`): a
+    client can't change the id of any row, or the key columns of
+    `private_details`, `post_likes`, `saved_jobs` and `blocked_users`
+    (403, `hint: id_fixed`). Moving a reported post, comment or message to
+    a fresh id took it out of moderation.
 
 ## Moderation
 
