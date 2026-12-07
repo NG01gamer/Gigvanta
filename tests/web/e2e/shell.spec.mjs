@@ -125,3 +125,20 @@ test('the header fits from 760 px up, in Czech with a long name @desktop', async
     }
   }
 });
+
+test('at 360 px the signed-in bottom bar shows every label whole, in Czech and English', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 19, name: `Petr ${tag}` });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await signInPage(page, worker);
+  for (const lang of ['cs', 'en']) {
+    await page.evaluate((l) => localStorage.setItem('gv.lang', l), lang);
+    await page.reload();
+    const bar = page.locator('nav.bottom-bar');
+    await expect(bar).toBeVisible();
+    await expect(bar.locator('.nav-link')).toHaveCount(5);
+    const cut = await bar.evaluate((nav) => [...nav.querySelectorAll('.nav-link span:not(.count-badge)')]
+      .filter((s) => s.scrollWidth > s.clientWidth || s.scrollHeight > s.clientHeight + 1)
+      .map((s) => s.textContent));
+    expect(cut, `cut labels in ${lang}`).toEqual([]);
+  }
+});

@@ -48,14 +48,16 @@
     display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
     min-height: var(--bottom-bar-h);
-    padding: 4px max(8px, env(safe-area-inset-right, 0px)) calc(4px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+    padding: 4px max(4px, env(safe-area-inset-right, 0px)) calc(4px + env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px));
     background: var(--surface); border-top: 1px solid var(--line);
   }
+  /* Five places share 360 px: a label may take two lines ("Moje / přihlášky")
+     but is never cut off. */
   .bottom-bar .nav-link {
     flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; min-width: 0;
-    font-size: .75rem; text-align: center;
+    padding: 0 2px; font-size: .6875rem; line-height: 1.2; text-align: center;
   }
-  .bottom-bar .nav-link span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bottom-bar .nav-link span { max-width: 100%; white-space: normal; }
   .bottom-bar .nav-link[aria-current="page"] { color: var(--accent-text); }
   body { padding-bottom: calc(var(--bottom-bar-h) + env(safe-area-inset-bottom, 0px)); }
   .brand .wordmark { font-size: 1.25rem; }
