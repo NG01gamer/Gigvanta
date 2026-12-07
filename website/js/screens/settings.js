@@ -220,31 +220,51 @@ export async function render({ signal }) {
     const drawSummary = () => {
       summary.textContent = hidden.size ? t('settings.hiddenCount', { count: hidden.size }) : t('settings.hiddenNone');
     };
-    let busy = false;
-    const drawTags = () => mount(tags, CATEGORIES.map((c) => {
-      const b = el('button', {
-        class: 'pill', attrs: { type: 'button', 'aria-pressed': String(hidden.has(c)),
-                                'aria-label': t('settings.hide', { category: categoryLabel(c) }), 'data-cat': c },
-      }, categoryLabel(c));
-      b.addEventListener('click', async () => {
-        if (busy) return;
-        busy = true;
-        const next = new Set(hidden);
-        if (next.has(c)) next.delete(c); else next.add(c);
-        b.setAttribute('aria-pressed', String(next.has(c)));
+    // A tap shows at once. Taps made while a save is on its way are saved right
+    // after it, as one list, so none is lost; a failed save puts back what the
+    // server has.
+    let wanted = new Set(hidden);
+    let saving = false;
+    let again = false;
+    const syncPressed = () => {
+      for (const b of tags.querySelectorAll('[data-cat]')) b.setAttribute('aria-pressed', String(wanted.has(b.dataset.cat)));
+    };
+    async function save() {
+      if (saving) { again = true; return; }
+      saving = true;
+      let saved = false;
+      do {
+        again = false;
+        // Kept in the order of the fixed list, as the app stores them.
+        const list = CATEGORIES.filter((x) => wanted.has(x));
         try {
-          // Kept in the order of the fixed list, as the app stores them.
-          await updatePrivateDetails({ hidden_categories: CATEGORIES.filter((x) => next.has(x)) });
-          hidden = next;
-          invalidateJobs();
-          try { await loadMe(); } catch { /* Find work reads them again on the next load */ }
+          await updatePrivateDetails({ hidden_categories: list });
+          hidden = new Set(list);
+          saved = true;
         } catch (err) {
-          b.setAttribute('aria-pressed', String(hidden.has(c)));
+          wanted = new Set(hidden);
+          again = false;
+          syncPressed();
           const m = errorMessage(err, 'generic');
           toast(t(m.key, m.params), 'danger');
         }
-        busy = false;
-        drawSummary();
+      } while (again);
+      saving = false;
+      drawSummary();
+      if (saved) {
+        invalidateJobs();
+        try { await loadMe(); } catch { /* Find work reads them again on the next load */ }
+      }
+    }
+    const drawTags = () => mount(tags, CATEGORIES.map((c) => {
+      const b = el('button', {
+        class: 'pill', attrs: { type: 'button', 'aria-pressed': String(wanted.has(c)),
+                                'aria-label': t('settings.hide', { category: categoryLabel(c) }), 'data-cat': c },
+      }, categoryLabel(c));
+      b.addEventListener('click', () => {
+        if (wanted.has(c)) wanted.delete(c); else wanted.add(c);
+        syncPressed();
+        save();
       });
       return b;
     }));
@@ -262,6 +282,8 @@ export async function render({ signal }) {
     }
     if (!blocked.length) {
       mount(blockedBody, el('p', { class: 'muted' }, t('settings.blockedNone')));
+      // The last Unblock button is gone: keep focus in the section, not on <body>.
+      if (focusAfter !== undefined) blockedHeading.focus();
       return;
     }
     mount(blockedBody, [

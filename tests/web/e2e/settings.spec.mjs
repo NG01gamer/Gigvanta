@@ -52,6 +52,8 @@ test('export, hidden categories, block and delete account', async ({ page, tag }
   await expect(page.getByRole('status').filter({ hasText: `Unblocked Otravný ${tag}. You'll see their jobs and messages again.` }))
     .toBeVisible();
   await expect(blocks).toContainText('You haven\'t blocked anyone.');
+  // The button that had focus is gone: focus lands on the section's heading, not on <body>.
+  await expect(blocks.getByRole('heading', { name: 'Blocked users' })).toBeFocused();
   expect(await serviceRest('GET', `blocked_users?select=deleted&blocker_id=eq.${worker.id}`)).toEqual([{ deleted: true }]);
 
   // 4. Delete the account: a wrong password first, then the right one.
@@ -74,6 +76,37 @@ test('export, hidden categories, block and delete account', async ({ page, tag }
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByText("That email and password don't match an account.")).toBeVisible();
+});
+
+test('a second category tapped while the first is saving is saved too', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 16, name: `Eva ${tag}` });
+  await signInPage(page, worker);
+  // Hold the first save until the second tap has happened.
+  let release;
+  const held = new Promise((r) => { release = r; });
+  let patches = 0;
+  await page.route('**/rest/v1/private_details*', async (route) => {
+    if (route.request().method() === 'PATCH' && ++patches === 1) await held;
+    await route.continue();
+  });
+  await page.goto('/#/settings');
+  const hidden = page.getByRole('region', { name: 'Hidden categories' });
+  await hidden.getByRole('button', { name: 'Hide Photography' }).click();
+  await expect.poll(() => patches).toBe(1);
+  await hidden.getByRole('button', { name: 'Hide Programming' }).click();
+  await expect(hidden.getByRole('button', { name: 'Hide Programming' })).toHaveAttribute('aria-pressed', 'true');
+  release();
+  await expect(hidden).toContainText('2 hidden');
+  await expect.poll(() => serviceRest('GET', `private_details?select=hidden_categories&user_id=eq.${worker.id}`))
+    .toEqual([{ hidden_categories: ['Programming', 'Photography'] }]);
+  // Tapping one back while nothing is saving still works, and a failed save puts the tag back.
+  await page.unroute('**/rest/v1/private_details*');
+  await page.route('**/rest/v1/private_details*', (route) => (route.request().method() === 'PATCH'
+    ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }) : route.continue()));
+  await hidden.getByRole('button', { name: 'Hide Photography' }).click();
+  await expect(page.locator('.toast-danger')).toBeVisible();
+  await expect(hidden.getByRole('button', { name: 'Hide Photography' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(hidden).toContainText('2 hidden');
 });
 
 test('delete account needs DELETE typed', async ({ page, tag }) => {
