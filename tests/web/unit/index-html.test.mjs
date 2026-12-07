@@ -17,12 +17,15 @@ test('index.html keeps the strings the publish workflow rewrites', () => {
   ]) assert.equal(count(s, needle), 1, needle);
 });
 
-// Cloudflare Turnstile (the bot check on sign-in, sign-up and password reset) is the only
+// Cloudflare Turnstile (the bot check on sign-in, sign-up, password reset and the Settings
+// password and email dialogs) is the only
 // third-party origin, and only in script-src, frame-src and connect-src.
 const TURNSTILE = 'https://challenges.cloudflare.com';
 const CSP = `default-src 'self'; script-src 'self' ${TURNSTILE}; style-src 'self'; img-src 'self' data: blob:; ` +
   `font-src 'self'; connect-src 'self' https://api.github.com https://*.supabase.co ${TURNSTILE}; ` +
-  `frame-src ${TURNSTILE}; object-src 'none'; base-uri 'self'; form-action 'self'; require-trusted-types-for 'script'`;
+  `frame-src ${TURNSTILE}; object-src 'none'; base-uri 'self'; form-action 'self'; require-trusted-types-for 'script'; ` +
+  // The one Trusted Types policy the site makes (ui/botCheck.js); no other name, and no 'default'.
+  `trusted-types gv-turnstile`;
 
 test('csp is strict', () => {
   const s = html();

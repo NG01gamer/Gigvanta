@@ -205,7 +205,15 @@ test('csp is enforced', async ({ browser }) => {
   expect(await page.evaluate(() => new Promise((done) => setTimeout(() => {
     try { document.body.innerHTML = '<p>x</p>'; done('assigned'); } catch (e) { done(e.constructor.name); }
   }, 0)))).toBe('TypeError');
+  // No script on the page can make its own Trusted Types policy, a 'default' one included.
+  for (const name of ['default', 'anything']) {
+    expect(await page.evaluate((n) => new Promise((done) => setTimeout(() => {
+      try { trustedTypes.createPolicy(n, { createHTML: (x) => x }); done('created'); } catch (e) { done(e.constructor.name); }
+    }, 0)), name)).toBe('TypeError');
+  }
   // Both attempts were reported as policy violations, not silently ignored.
-  expect(await page.evaluate(() => window.__violations || [])).toContain('require-trusted-types-for');
+  const violations = await page.evaluate(() => window.__violations || []);
+  expect(violations).toContain('require-trusted-types-for');
+  expect(violations).toContain('trusted-types');
   await context.close();
 });
