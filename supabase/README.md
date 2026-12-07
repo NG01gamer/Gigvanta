@@ -183,9 +183,49 @@ stricter rules:
 
 ## Moderation
 
-Reports are reviewed by an operator with the **service key** (never shipped
-in the app; it bypasses row-level security). Nothing below is reachable with
-the anon key or a user's token.
+Reports are reviewed by Gigvanta's **moderators**: accounts named in
+`public.moderators`, who decide from the website while signed in, through
+functions that check they are moderators. Every decision goes in
+`public.moderation_log`. Nobody decides reports about their own content or
+account. The service key (never shipped in the app or the website; it
+bypasses row-level security) stays for the operator's own tools further down.
+
+### Adding or removing a moderator
+
+In the Supabase SQL editor, with the account's id (Authentication → Users):
+```sql
+insert into public.moderators(user_id, note) values ('<uuid>', '<who>');
+delete from public.moderators where user_id = '<uuid>';   -- no longer a moderator
+```
+`note` (up to 200 characters) says who they are. Deleting the account also
+removes it from `moderators`; its log rows stay, under its old id. Neither
+table can be read or written with the anon key or a user's token.
+
+### What a moderator calls
+
+All with the moderator's own token (`Authorization: Bearer <access token>`).
+For anyone else they answer 403 with hint `not_moderator`.
+
+* `POST /rest/v1/rpc/am_i_moderator` — `true` or `false`; never refused for a
+  signed-in account.
+* `POST /rest/v1/rpc/mod_report_queue` — the rows of `moderation_queue`
+  (below), most recently reported first (at most 500), each with `own_case`:
+  `true` when the item is the caller's own.
+* `POST /rest/v1/rpc/mod_resolve_report` with
+  `{"p_target_kind": "job", "p_target_id": "<uuid>", "p_decision": "restore" | "uphold", "p_note": "optional"}`
+  — the same effect as `moderation_resolve` (below), plus a log row
+  (`action` `report`). The caller's own item or account: 403 with hint
+  `own_case`, nothing changed. A decision other than `restore`/`uphold` or an
+  unknown kind: 400.
+* `POST /rest/v1/rpc/mod_log` with `{"p_limit": 50}` — the newest decisions of
+  all moderators (1 to 200, default 50), newest first: `id`, `moderator_id`,
+  `moderator_name` (while the account exists), `action` (`report`,
+  `verification`, or `view` for opening someone's ID documents), `target_kind`,
+  `target_id`, `decision`, `note`, `created_at`.
+
+### The operator's tools (service key)
+
+Nothing in this part is reachable with the anon key or a user's token.
 
 * `GET /rest/v1/moderation_queue` — one row per reported item no moderator
   has reviewed: `target_kind`, `target_id`, `reporters` (distinct people),

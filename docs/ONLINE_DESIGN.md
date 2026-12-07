@@ -113,9 +113,12 @@ count together: 3 distinct reporters stop that account from messaging anyone
 under 18, in new or existing conversations, and the account is notified
 (`account_restricted`). A message is hidden from the person who reported it
 straight away (in the app; the server keeps it as evidence). Moderators
-review everything with the service key (`moderation_queue`,
-`moderation_restrictions`, `moderation_resolve()`; supabase/README.md), and
-reporters are told the outcome (`report_reviewed`). Reports a moderator
+(accounts in `public.moderators`) review the reports signed in, through
+functions that check they are moderators (`mod_report_queue()`,
+`mod_resolve_report()`), never about their own content or account, and each
+decision is logged (`moderation_log`; supabase/README.md). The operator's
+service-key tools stay (`moderation_queue`, `moderation_restrictions`,
+`moderation_resolve()`). Reporters are told the outcome (`report_reviewed`). Reports a moderator
 dismissed no longer count; restoring after an earlier uphold (an appeal)
 dismisses the upheld ones too, so one new report doesn't act again at once.
 
@@ -335,11 +338,15 @@ a conversation with an adult:
   deleted one with reports.
 
 Retained records hold no names, emails or years of birth (texts people wrote
-are kept as written). Only the operator reads them, in the database (the
-`private` schema is not served by the API) and through `moderation_queue`,
-and they are removed one year after the deletion (each later deletion first
-removes what is past `keep_until`), but not while a report about a kept row
-or a report the person filed is still open (those reports go then too).
+are kept as written). Only Gigvanta's moderators read them, on the
+moderator page, through `mod_report_queue` (the rows of `moderation_queue`;
+the `private` schema is not served by the API), and they are removed one
+year after the deletion (each later deletion first removes what is past
+`keep_until`), but not while a report about a kept row or a report the
+person filed is still open (those reports go then too). The 1.1 desktop
+app's account text still says that only the operator reads them; it
+changes with the app's next release, while moderators can read kept content
+as soon as the moderator functions are on the server.
 Each copy of a text that a report kept (`private.report_snapshots`)
 records whose text it is (`owner_id`): the account's row also stays while
 such a report is open (a job they deleted themselves first included), and

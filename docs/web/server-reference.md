@@ -258,7 +258,8 @@ triggers only. Mark all read: `PATCH notifications?user_id=eq.<me>&read=eq.false
 `id, author_id, author_name, author_avatar_color, body, created_at, updated_at, like_count, comment_count`
 (non-deleted, non-hidden posts; counts exclude deleted/hidden comments).
 
-### Service-only (never from the web today)
+### Service-only (never from the web)
+Tables `moderators`, `moderation_log` (RLS on, no client grants; moderators read the log through `rpc/mod_log`).
 Views `moderation_queue`, `moderation_restrictions`; RPCs `moderation_resolve(p_target_kind, p_target_id,
 p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`; everything in schema
 `private` (not exposed by the API).
@@ -274,6 +275,10 @@ p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`;
 | `POST rpc/export_my_data {}` | One JSON object: `format: "gigvanta-export-1"`, `exported_at`, `account` {id, email, new_email, created_at, last_sign_in_at}, `profile`, `private_details`, `jobs`, `applications`, `conversations`, `messages`, `reviews_written`, `reviews_received`, `transactions`, `saved_jobs`, `blocked_users`, `reports`, `posts`, `post_comments`, `post_likes`, `notifications`. (Must be extended for verification data.) |
 | `POST rpc/viewer_max_age {}` | int: workers with birth year -> `prague_year - birth_year - 1`; everyone else 999 (employers see 18+ jobs but can't apply). |
 | `POST rpc/is_blocked {a, b}` | bool, only answers for pairs including the caller (else false). |
+| `POST rpc/am_i_moderator {}` | bool: the caller is in `public.moderators`. Never refused for a signed-in account. |
+| `POST rpc/mod_report_queue {}` | Moderators only (else 403 hint `not_moderator`). JSON array of `moderation_queue` rows (`target_kind, target_id, reporters, first_reported, last_reported, reasons, acted_on, account_id, content, reported_versions`), most recently reported first, at most 500, each with `own_case` bool (the item or account is the caller's own). |
+| `POST rpc/mod_resolve_report {p_target_kind, p_target_id, p_decision 'restore'\|'uphold', p_note}` | Moderators only. Same effect as `moderation_resolve`, plus a `moderation_log` row (`action 'report'`). Returns nothing (204). The caller's own item or account -> 403 hint `own_case`; a bad decision or kind -> 400 (22023). |
+| `POST rpc/mod_log {p_limit}` | Moderators only. JSON array of the newest log rows (1..200, default 50), newest first: `id, moderator_id, moderator_name, action ('report'\|'verification'\|'view'), target_kind, target_id, decision, note, created_at`. |
 
 ---------------------------------------------------------------------------------------------------------
 
