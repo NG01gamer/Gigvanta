@@ -4,7 +4,9 @@
 // {accessToken, refreshToken, expiresAt (seconds since the epoch), user: {id, email}},
 // so all tabs share it. Refresh tokens rotate, so only one tab may refresh at a
 // time: the refresh runs inside navigator.locks 'gv-auth-refresh' and re-reads
-// storage first, so a tab that waited uses the other tab's new tokens.
+// storage first, so a tab that waited uses the other tab's new tokens. When the
+// answer comes back it checks storage again: a session signed out or replaced
+// meanwhile is never brought back.
 //
 // Email links: sign-up uses PKCE. The verifier stays in this browser
 // (localStorage['gv.pkce'], 24 h), so only a confirm link (?code=…) that this
@@ -110,10 +112,19 @@ export function onSessionChange(cb) {
   return () => listeners.delete(cb);
 }
 
+let localQueue = Promise.resolve(); // this tab's stand-in when the browser has no navigator.locks
+
 async function withLock(fn) {
   const locks = globalThis.navigator && globalThis.navigator.locks;
   if (locks && typeof locks.request === 'function') return locks.request(LOCK, fn);
-  return fn();
+  const run = localQueue.then(() => fn());
+  localQueue = run.catch(() => {});
+  return run;
+}
+
+/** Ends a session nobody keeps (its tokens are already out of storage). */
+async function endSession(token) {
+  try { await authRequest('POST', 'logout?scope=local', {}, { token }); } catch { /* it expires anyway */ }
 }
 
 async function refresh(held, force) {
@@ -127,6 +138,12 @@ async function refresh(held, force) {
     try {
       const g = await authRequest('POST', 'token?grant_type=refresh_token', { refresh_token: cur.refreshToken });
       const next = toSession(g);
+      // Signed out or replaced while the answer was on its way: never bring the old session back.
+      const after = readSession();
+      if (!after || after.refreshToken !== cur.refreshToken) {
+        await endSession(next.accessToken);
+        return after ? after.accessToken : null;
+      }
       saveSession(next);
       return next.accessToken;
     } catch (err) {
@@ -137,7 +154,9 @@ async function refresh(held, force) {
         saveSession(null);
         return null;
       }
-      return cur.accessToken; // offline or a server hiccup: try again later
+      // Offline or a server hiccup: try again later (unless signed out meanwhile).
+      const after = readSession();
+      return after ? after.accessToken : null;
     }
   });
 }
@@ -234,7 +253,7 @@ export function acceptSession(session) {
 
 /** Ends a session the person turned down, without touching the stored one. */
 export async function discardSession(session) {
-  try { await authRequest('POST', 'logout?scope=local', {}, { token: session.accessToken }); } catch { /* it expires anyway */ }
+  await endSession(session.accessToken);
 }
 
 export async function signIn(email, password, { captchaToken } = {}) {
@@ -246,13 +265,15 @@ export async function signIn(email, password, { captchaToken } = {}) {
   return s;
 }
 
-/** Ends this browser's session only (scope=local), then forgets it in every tab. */
+/**
+ * Forgets the session in every tab at once, then ends it on the server (scope=local).
+ * The server call waits for a refresh that is on its way; that refresh sees the
+ * session gone and ends the new tokens it got instead of storing them.
+ */
 export async function signOut() {
   const s = readSession();
   saveSession(null);
-  if (s) {
-    try { await authRequest('POST', 'logout?scope=local', {}, { token: s.accessToken }); } catch { /* signed out here anyway */ }
-  }
+  if (s) await withLock(() => endSession(s.accessToken));
 }
 
 export async function sendRecoveryCode(email, { captchaToken } = {}) {
@@ -283,7 +304,7 @@ async function reauthenticate(password) {
   const g = await authRequest('POST', 'token?grant_type=password', { email: old.user.email, password });
   const fresh = toSession(g);
   saveSession(fresh);
-  try { await authRequest('POST', 'logout?scope=local', {}, { token: old.accessToken }); } catch { /* it expires anyway */ }
+  await endSession(old.accessToken);
   return fresh;
 }
 

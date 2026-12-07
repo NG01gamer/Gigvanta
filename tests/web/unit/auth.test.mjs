@@ -27,6 +27,7 @@ beforeEach(() => {
                  auth: init.headers.Authorization });
     const r = replies.shift();
     if (!r) throw new TypeError('Failed to fetch');
+    if (r.wait) await r.wait;
     return new Response(JSON.stringify(r.body ?? {}), { status: r.status || 200 });
   };
   configure({ url: 'http://sb.test', anonKey: 'anon', getToken: (o) => auth.accessToken(o) });
@@ -155,4 +156,41 @@ test('sign out ends this session only and forgets it', async () => {
   assert.match(calls[0].url, /logout\?scope=local$/);
   assert.equal(calls[0].auth, 'Bearer at-u1-1');
   assert.deepEqual(seen, [null]);
+});
+
+test('signing out while a refresh is on its way stays signed out', async () => {
+  const s = auth.toSession(gotrue('u1', 'a@b.cz'));
+  s.expiresAt = Math.floor(Date.now() / 1000) - 10; // left signed in for over an hour
+  mem.set('gv.session', JSON.stringify(s));
+  let answer;
+  replies.push({ body: gotrue('u1', 'a@b.cz', 2), wait: new Promise((r) => { answer = r; }) });
+  replies.push({ status: 204 }, { status: 204 });
+  const token = auth.accessToken();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(calls.length, 1, 'the refresh is on its way');
+  const out = auth.signOut();
+  assert.equal(stored(), null, 'signed out at once');
+  answer();
+  assert.equal(await token, null, 'the late answer gives no token');
+  await out;
+  assert.equal(stored(), null, 'the late answer does not sign in again');
+  const logouts = calls.filter((c) => /logout\?scope=local$/.test(c.url)).map((c) => c.auth);
+  assert.ok(logouts.includes('Bearer at-u1-2'), 'the new session is ended too');
+});
+
+test('a refresh that comes back after another account signed in keeps that account', async () => {
+  const s = auth.toSession(gotrue('u1', 'a@b.cz'));
+  s.expiresAt = Math.floor(Date.now() / 1000) - 10;
+  mem.set('gv.session', JSON.stringify(s));
+  let answer;
+  replies.push({ body: gotrue('u1', 'a@b.cz', 2), wait: new Promise((r) => { answer = r; }) });
+  replies.push({ status: 204 });
+  const token = auth.accessToken();
+  await new Promise((r) => setTimeout(r, 0));
+  const other = auth.toSession(gotrue('u2', 'b@b.cz'));
+  mem.set('gv.session', JSON.stringify(other)); // another tab signed in as someone else
+  answer();
+  assert.equal(await token, 'at-u2-1');
+  assert.equal(stored().user.id, 'u2');
+  assert.equal(calls[1].auth, 'Bearer at-u1-2', 'the orphaned new session is ended');
 });

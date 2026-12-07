@@ -1,4 +1,4 @@
-import { test, expect, signUpApi, signInPage } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, toStoredSession } from './fixtures.mjs';
 
 const REFRESH = /\/auth\/v1\/token\?grant_type=refresh_token/;
 
@@ -63,4 +63,32 @@ test('a refused request shows a sentence, not a code', async ({ page }) => {
   await signInPage(page, await signUpApi({ role: 'employer', age: null }));
   await page.waitForFunction(() => window.__gv);
   expect(await refused()).toBe("That conversation couldn't be started.");
+});
+
+test('signing out while a slow refresh is on its way stays signed out', async ({ page }) => {
+  const user = await signUpApi({ role: 'worker', age: 16 });
+  await page.goto('/');
+  // Left signed in on a shared computer for over an hour: the token has expired.
+  await page.evaluate((v) => {
+    const s = JSON.parse(v);
+    s.expiresAt = Math.floor(Date.now() / 1000) - 10;
+    localStorage.setItem('gv.session', JSON.stringify(s));
+  }, JSON.stringify(toStoredSession(user.session)));
+  let release;
+  const answered = new Promise((r) => { release = r; });
+  await page.context().route(REFRESH, async (route) => {
+    const resp = await route.fetch();
+    await new Promise((r) => setTimeout(r, 1500)); // a slow network
+    await route.fulfill({ response: resp });
+    release();
+  });
+  await page.reload();
+  await page.waitForFunction(() => window.__gv);
+  await page.evaluate(() => window.__gv.signOut());
+  expect(await page.evaluate(() => localStorage.getItem('gv.session'))).toBe(null);
+  await answered;
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => localStorage.getItem('gv.session'))).toBe(null);
+  expect(await page.evaluate(() => window.__gv.whoami())).toBe(null);
+  await expect(page.locator('.account-btn')).toHaveCount(0);
 });
