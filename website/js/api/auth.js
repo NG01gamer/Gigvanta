@@ -301,25 +301,31 @@ export async function setPassword(pw) {
   await authRequest('PUT', 'user', { password: pw }, { token: await mustToken() });
 }
 
-/** Signs in again with the current password first (a session over 24 h old may not change it). */
-async function reauthenticate(password) {
+/**
+ * Signs in again with the current password first (a session over 24 h old may not change it).
+ * It is a password sign-in, so Auth checks the bot check token here too when the check is on.
+ */
+async function reauthenticate(password, { captchaToken } = {}) {
   const old = readSession();
   if (!old) throw new ApiError({ status: 401, message: 'signed out' });
-  const g = await authRequest('POST', 'token?grant_type=password', { email: old.user.email, password });
+  const g = await authRequest('POST', 'token?grant_type=password', {
+    email: old.user.email, password, ...security(captchaToken),
+  });
   const fresh = toSession(g);
   saveSession(fresh);
   await endSession(old.accessToken);
   return fresh;
 }
 
-export async function changePassword(current, next) {
-  const s = await reauthenticate(current);
+/** changePassword(current, next, {captchaToken?}) */
+export async function changePassword(current, next, { captchaToken } = {}) {
+  const s = await reauthenticate(current, { captchaToken });
   await authRequest('PUT', 'user', { password: next }, { token: s.accessToken });
 }
 
-/** -> {pending}: true while the links sent to the old and new address wait to be opened. */
-export async function changeEmail(newEmail, password) {
-  const s = await reauthenticate(password);
+/** changeEmail(newEmail, password, {captchaToken?}) -> {pending}: true while the links sent to the old and new address wait to be opened. */
+export async function changeEmail(newEmail, password, { captchaToken } = {}) {
+  const s = await reauthenticate(password, { captchaToken });
   const user = await authRequest('PUT', 'user', { email: String(newEmail).trim() }, { token: s.accessToken });
   const email = user && user.email;
   if (email && email !== s.user.email) saveSession({ ...s, user: { ...s.user, email } });

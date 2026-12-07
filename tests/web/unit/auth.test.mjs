@@ -194,3 +194,23 @@ test('a refresh that comes back after another account signed in keeps that accou
   assert.equal(stored().user.id, 'u2');
   assert.equal(calls[1].auth, 'Bearer at-u1-2', 'the orphaned new session is ended');
 });
+
+test('changing the password or email sends the bot check token with the password sign-in', async () => {
+  mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u1', 'a@b.cz'))));
+  replies.push({ body: gotrue('u1', 'a@b.cz', 2) }, { status: 204 }, { body: { id: 'u1', email: 'a@b.cz' } });
+  await auth.changePassword('old-pass-1', 'new-pass-2', { captchaToken: 'tok-1' });
+  assert.match(calls[0].url, /token\?grant_type=password$/);
+  assert.deepEqual(calls[0].body, { email: 'a@b.cz', password: 'old-pass-1', gotrue_meta_security: { captcha_token: 'tok-1' } });
+  assert.deepEqual(calls[2].body, { password: 'new-pass-2' });
+
+  calls = [];
+  replies.push({ body: gotrue('u1', 'a@b.cz', 3) }, { status: 204 }, { body: { id: 'u1', email: 'a@b.cz', new_email: 'n@b.cz' } });
+  assert.deepEqual(await auth.changeEmail('n@b.cz', 'new-pass-2', { captchaToken: 'tok-2' }), { pending: true });
+  assert.deepEqual(calls[0].body, { email: 'a@b.cz', password: 'new-pass-2', gotrue_meta_security: { captcha_token: 'tok-2' } });
+
+  // No check shown (no site key, or it could not load): sent without a token, as signIn does.
+  calls = [];
+  replies.push({ body: gotrue('u1', 'a@b.cz', 4) }, { status: 204 }, { body: { id: 'u1', email: 'a@b.cz' } });
+  await auth.changePassword('new-pass-2', 'new-pass-3');
+  assert.deepEqual(calls[0].body, { email: 'a@b.cz', password: 'new-pass-2' });
+});

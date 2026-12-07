@@ -1,4 +1,5 @@
-// Cloudflare Turnstile on the sign-in, sign-up and password-reset forms. The
+// Cloudflare Turnstile on the sign-in, sign-up and password-reset forms, and on
+// the Settings dialogs that ask for the current password (a password sign-in). The
 // token goes to Supabase Auth as gotrue_meta_security.captcha_token; Auth
 // decides whether it is needed (the server is what enforces it).
 //

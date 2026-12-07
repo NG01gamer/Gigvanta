@@ -18,6 +18,7 @@ import { avatar } from '../ui/avatar.js';
 import { openDialog } from '../ui/dialog.js';
 import { field } from '../ui/field.js';
 import { toast } from '../ui/toast.js';
+import { botCheck } from '../ui/botCheck.js';
 import { themeChanged } from '../ui/shell.js';
 import { empty } from '../ui/empty.js';
 
@@ -44,9 +45,11 @@ function passwordDialog() {
     next: field({ id: `pw-${n}-new`, label: t('settings.pw.new'), type: 'password', autocomplete: 'new-password' }),
     again: field({ id: `pw-${n}-again`, label: t('settings.pw.again'), type: 'password', autocomplete: 'new-password' }),
   };
+  // Asking for the current password is a password sign-in, which Auth bot-checks like the sign-in form.
+  const bot = botCheck();
   return openDialog({
     title: t('settings.changePassword'),
-    body: el('div', { class: 'stack' }, el('p', {}, t('settings.pw.body')), f.current.root, f.next.root, f.again.root),
+    body: el('div', { class: 'stack' }, el('p', {}, t('settings.pw.body')), f.current.root, f.next.root, f.again.root, bot.root),
     confirmLabel: t('settings.changePassword'),
     onConfirm: async () => {
       const cur = f.current.input.value;
@@ -56,8 +59,10 @@ function passwordDialog() {
       if (short) return t(short.key);
       if (next !== f.again.input.value) return t('settings.pw.mismatch');
       if (next === cur) return t('settings.pw.same');
+      const c = bot.take();
+      if (c.wait) return t('auth.check.wait');
       try {
-        await auth.changePassword(cur, next);
+        await auth.changePassword(cur, next, { captchaToken: c.token });
         return null;
       } catch (err) {
         return authProblem(err, { wrongKey: 'settings.pw.wrong' });
@@ -74,10 +79,11 @@ async function emailDialog(current) {
                    placeholder: t('settings.em.placeholder') }),
     password: field({ id: `em-${n}-pw`, label: t('settings.em.password'), type: 'password', autocomplete: 'current-password' }),
   };
+  const bot = botCheck();
   let result = null;
   const ok = await openDialog({
     title: t('settings.changeEmail'),
-    body: el('div', { class: 'stack' }, el('p', {}, t('settings.em.body')), f.email.root, f.password.root),
+    body: el('div', { class: 'stack' }, el('p', {}, t('settings.em.body')), f.email.root, f.password.root, bot.root),
     confirmLabel: t('settings.changeEmail'),
     onConfirm: async () => {
       const email = f.email.input.value.trim();
@@ -85,8 +91,10 @@ async function emailDialog(current) {
       if (bad) return t(bad.key);
       if (email.toLowerCase() === String(current || '').toLowerCase()) return t('settings.em.same');
       if (!f.password.input.value) return t('form.err.passwordRequired');
+      const c = bot.take();
+      if (c.wait) return t('auth.check.wait');
       try {
-        const r = await auth.changeEmail(email, f.password.input.value);
+        const r = await auth.changeEmail(email, f.password.input.value, { captchaToken: c.token });
         result = { email, pending: r.pending };
         return null;
       } catch (err) {

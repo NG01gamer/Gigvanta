@@ -200,6 +200,40 @@ test('change password and email', async ({ page, tag }) => {
   await expect(mail.getByRole('button', { name: 'Change email' })).toBeFocused();
 });
 
+test('changing the password or email sends a new bot check token each try', async ({ page, tag }) => {
+  // With Turnstile on in Auth, the password sign-in these dialogs make is refused without a token.
+  const worker = await signUpApi({ role: 'worker', age: 18, name: `Ota ${tag}` });
+  await signInPage(page, worker);
+  const sent = [];
+  page.on('request', (r) => {
+    if (/\/auth\/v1\/token\?grant_type=password/.test(r.url())) sent.push(r.postDataJSON().gotrue_meta_security);
+  });
+  await page.goto('/#/settings');
+  await page.getByRole('region', { name: 'Password' }).getByRole('button', { name: 'Change password' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Change password' });
+  await expect(dlg.getByRole('group', { name: "Check that you're not a bot" })).toBeVisible();
+  await dlg.getByLabel('Current password').fill('wrong-password-1');
+  await dlg.getByLabel('New password', { exact: true }).fill('Nove-heslo-456');
+  await dlg.getByLabel('New password again').fill('Nove-heslo-456');
+  await dlg.getByRole('button', { name: 'Change password' }).click();
+  await expect(dlg.getByText("Your current password isn't right.")).toBeVisible();
+  await dlg.getByLabel('Current password').fill(PASSWORD);
+  await dlg.getByRole('button', { name: 'Change password' }).click();
+  await expect(dlg).toHaveCount(0);
+
+  await page.getByRole('region', { name: 'Email' }).getByRole('button', { name: 'Change email' }).click();
+  const em = page.getByRole('dialog', { name: 'Change email' });
+  await expect(em.getByRole('group', { name: "Check that you're not a bot" })).toBeVisible();
+  await em.getByLabel('New email').fill(`new-${worker.email}`);
+  await em.getByLabel('Your password').fill('Nove-heslo-456');
+  await em.getByRole('button', { name: 'Change email' }).click();
+  await expect(em).toHaveCount(0);
+
+  expect(sent).toHaveLength(3);
+  for (const s of sent) expect(s).toEqual({ captcha_token: expect.stringMatching(/^stub-token-\d+$/) });
+  expect(new Set(sent.map((s) => s.captcha_token)).size).toBe(3);
+});
+
 test('employers see no worker-only sections, signed out goes to sign-in', async ({ page, tag }) => {
   await page.goto('/#/settings');
   await expect(page).toHaveURL(/#\/sign-in\?next=/);
