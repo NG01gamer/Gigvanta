@@ -20,7 +20,10 @@ export class ApiError extends Error {
 
 let cfg = { url: null, anonKey: null, getToken: async () => null };
 
-/** configure({url, anonKey, getToken: ({forceRefresh}) => Promise<string|null>}) */
+/**
+ * configure({url, anonKey, getToken: ({forceRefresh, asUser}) => Promise<string|null>})
+ * getToken with asUser gives only that account's token, or null.
+ */
 export function configure(c) {
   cfg = { ...cfg, ...c };
   if (cfg.url) cfg.url = String(cfg.url).replace(/\/+$/, '');
@@ -83,10 +86,13 @@ function totalFrom(range) {
 }
 
 /**
- * rest(method, path, {query?, body?, prefer?, count?, auth = true, signal?}) -> {data, count?}
+ * rest(method, path, {query?, body?, prefer?, count?, auth = true, asUser?, signal?}) -> {data, count?}
  * On a 401 it asks for a fresh token once and retries once.
+ * asUser: the account this must go out as. When the token ready to send (first or
+ * retried) is not that account's, because another one is signed in by then, it
+ * throws 401 "signed out" instead of sending.
  */
-export async function rest(method, path, { query, body, prefer, count = false, auth = true, signal } = {}) {
+export async function rest(method, path, { query, body, prefer, count = false, auth = true, asUser, signal } = {}) {
   if (!isConfigured()) throw offline();
   const url = `${cfg.url}/rest/v1/${withQuery(String(path).replace(/^\/+/, ''), query)}`;
   const prefs = [prefer, count ? 'count=exact' : null].filter(Boolean).join(', ');
@@ -96,7 +102,12 @@ export async function rest(method, path, { query, body, prefer, count = false, a
     if (prefs) h.Prefer = prefs;
     return h;
   };
-  let token = auth ? await cfg.getToken({}) : null;
+  const tokenFor = async (o) => {
+    const t = await cfg.getToken(asUser ? { ...o, asUser } : o);
+    if (asUser && !t) throw new ApiError({ status: 401, message: 'signed out' });
+    return t;
+  };
+  let token = auth || asUser ? await tokenFor({}) : null;
   let res;
   try {
     res = await send(url, { method, headers: build(token), body, signal });
@@ -104,7 +115,7 @@ export async function rest(method, path, { query, body, prefer, count = false, a
     if (!(err instanceof ApiError) || err.status !== 401) throw err;
     // Signed out, PostgREST answers a refused write with 401: that is not an ended session.
     if (!token) { err.signedOut = true; throw err; }
-    const fresh = await cfg.getToken({ forceRefresh: true });
+    const fresh = await tokenFor({ forceRefresh: true });
     if (!fresh || fresh === token) throw err;
     token = fresh;
     res = await send(url, { method, headers: build(token), body, signal });

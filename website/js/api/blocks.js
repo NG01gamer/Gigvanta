@@ -20,8 +20,11 @@ export function forgetBlocks() { blockCache.clear(); }
 const isAbort = (err) => err && err.name === 'AbortError';
 
 async function setBlocked(userId, blocked) {
+  const id = me();
+  // asUser: sent only with this account's token, even when another tab switches meanwhile.
   await rest('POST', 'blocked_users?on_conflict=blocker_id,blocked_id', {
-    body: { blocker_id: me(), blocked_id: userId, deleted: !blocked }, prefer: 'resolution=merge-duplicates,return=minimal',
+    body: { blocker_id: id, blocked_id: userId, deleted: !blocked }, prefer: 'resolution=merge-duplicates,return=minimal',
+    asUser: id,
   });
   // Their jobs come and go from lists, and chats open or close.
   forgetBlocks();

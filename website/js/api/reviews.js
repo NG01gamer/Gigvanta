@@ -27,12 +27,12 @@ export async function myReviewKeys({ signal } = {}) {
 
 /** leaveReview({jobId, targetId, rating, comment}). Already reviewed (409) counts as done. */
 export async function leaveReview({ jobId, targetId, rating, comment }) {
-  me();
+  const id = me();
   const body = { job_id: jobId, target_id: targetId, rating: Number(rating) };
   const text = String(comment || '').trim();
   if (text) body.comment = text;
   try {
-    await rest('POST', 'reviews', { body, prefer: 'return=minimal' });
+    await rest('POST', 'reviews', { body, prefer: 'return=minimal', asUser: id });
   } catch (err) {
     if (err && err.status === 409) return;
     throw err;

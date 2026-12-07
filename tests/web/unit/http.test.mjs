@@ -127,3 +127,27 @@ test('not configured means the site has no server', async () => {
   await assert.rejects(rest('GET', 'jobs'), (err) => err.status === 0 && err.code === 'offline_site');
   assert.equal(calls.length, 0);
 });
+
+test('asUser: only a token for that account is sent, also on the retry', async () => {
+  const asked = [];
+  configure({ getToken: async (o = {}) => { asked.push(o); return o.asUser === 'u1' ? `tok-${asked.length}` : null; } });
+  reply(200, 'deleted');
+  assert.equal(await rpc('delete_my_account', { p_password: 'pw' }, { asUser: 'u1' }), 'deleted');
+  assert.deepEqual(asked[0], { asUser: 'u1' });
+  assert.equal(calls[0].headers.authorization, 'Bearer tok-1');
+
+  // Another account is signed in by the time the token is ready: nothing is sent.
+  calls = [];
+  await assert.rejects(rpc('delete_my_account', { p_password: 'pw' }, { asUser: 'u2' }),
+    (err) => err instanceof ApiError && err.status === 401);
+  assert.equal(calls.length, 0);
+
+  // A 401, and the fresh token is no longer this account's: no second try.
+  let n = 0;
+  configure({ getToken: async (o = {}) => { n += 1; return n === 1 && o.asUser === 'u1' ? 'tok-a' : null; } });
+  calls = [];
+  reply(401, { message: 'JWT expired' });
+  await assert.rejects(rpc('delete_my_account', {}, { asUser: 'u1' }), (err) => err.status === 401);
+  assert.equal(calls.length, 1);
+  assert.equal(n, 2);
+});

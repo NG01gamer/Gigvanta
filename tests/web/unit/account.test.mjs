@@ -2,7 +2,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
-import { acceptSession, signOut, getSession } from '../../../website/js/api/auth.js';
+import { acceptSession, signOut, getSession, accessToken } from '../../../website/js/api/auth.js';
 import { exportMyData, exportFileName, deleteMyAccount } from '../../../website/js/api/account.js';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -28,7 +28,7 @@ beforeEach(async () => {
     if (!r) return new Response('[]', { status: 200 });
     return new Response(r.body === undefined ? '' : JSON.stringify(r.body), { status: r.status });
   };
-  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: async () => null });
+  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: (o) => accessToken(o) });
   await signOut();
   calls = [];
 });
@@ -84,4 +84,44 @@ test('delete account: a switch while it was on its way does not sign out the oth
   };
   assert.equal(await deleteMyAccount('pw', { userId: ME }), 'deleted');
   assert.equal(getSession().user.id, OTHER);
+});
+
+// The token is taken after the account check: a refresh or a retry hands back
+// whatever session is stored by then, which another tab may have switched.
+const OTHER_SESSION = { accessToken: 'at-B', refreshToken: 'rt-B', expiresAt: Math.floor(Date.now() / 1000) + 3600,
+                        user: { id: '22222222-2222-4222-8222-222222222222', email: 'b@example.com' } };
+const authOf = (init) => init.headers && init.headers.Authorization;
+
+test('delete account: never sent with the token of an account signed in during a refresh', async () => {
+  acceptSession({ accessToken: 'at', refreshToken: 'rt', expiresAt: Math.floor(Date.now() / 1000) + 10,
+                  user: { id: ME, email: 'me@example.com' } });
+  const seen = [];
+  globalThis.fetch = async (url, init = {}) => {
+    seen.push(`${url} ${authOf(init)}`);
+    if (String(url).includes('grant_type=refresh_token')) {
+      acceptSession(OTHER_SESSION); // another tab signs in as someone else meanwhile
+      return new Response(JSON.stringify({ access_token: 'at-2', refresh_token: 'rt-2', expires_in: 3600,
+                                           user: { id: ME, email: 'me@example.com' } }), { status: 200 });
+    }
+    return new Response(JSON.stringify('deleted'), { status: 200 });
+  };
+  await assert.rejects(deleteMyAccount('pw', { userId: ME }), (e) => e.status === 401);
+  assert.ok(!seen.some((x) => x.includes('delete_my_account')), seen.join('\n'));
+  assert.equal(getSession().user.id, OTHER_SESSION.user.id);
+});
+
+test('delete account: a 401 is never retried as an account signed in meanwhile', async () => {
+  signIn();
+  const seen = [];
+  globalThis.fetch = async (url, init = {}) => {
+    seen.push(`${url} ${authOf(init)}`);
+    if (String(url).includes('delete_my_account')) {
+      acceptSession(OTHER_SESSION);
+      return new Response(JSON.stringify({ message: 'JWT expired' }), { status: 401 });
+    }
+    return new Response('{}', { status: 200 });
+  };
+  await assert.rejects(deleteMyAccount('pw', { userId: ME }), (e) => e.status === 401);
+  assert.deepEqual(seen.filter((x) => x.includes('delete_my_account')), ['http://sb.test/rest/v1/rpc/delete_my_account Bearer at']);
+  assert.equal(getSession().user.id, OTHER_SESSION.user.id);
 });

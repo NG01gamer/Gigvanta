@@ -2,7 +2,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
-import { acceptSession, signOut } from '../../../website/js/api/auth.js';
+import { acceptSession, signOut, accessToken } from '../../../website/js/api/auth.js';
 import { listOpenJobs, getJob, invalidateJobs } from '../../../website/js/api/jobs.js';
 import { myApplicationFor, apply, myStatusByJob, myApplications, withdraw } from '../../../website/js/api/applications.js';
 import { reviewsFor, myReviewKeys, leaveReview } from '../../../website/js/api/reviews.js';
@@ -34,7 +34,7 @@ beforeEach(async () => {
     const r = replies.shift() || { status: 200, body: [] };
     return new Response(r.body === undefined ? '' : JSON.stringify(r.body), { status: r.status });
   };
-  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: async () => null });
+  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: (o) => accessToken(o) });
   await signOut();
   calls = [];
   invalidateJobs();
@@ -229,4 +229,29 @@ test('reviews: for a person, my keys, and a 409 counts as done', async () => {
   assert.ok(!('comment' in calls[3].body), 'an empty comment is not sent');
   reply(403, { code: '42501', message: 'new row violates row-level security policy' });
   await assert.rejects(leaveReview({ jobId: JOB, targetId: OTHER, rating: 4 }), (e) => e.status === 403);
+});
+
+test('block, report and review go out only as the account that started them', async () => {
+  for (const [what, run, prefix] of [
+    ['block', () => block(OTHER), '/rest/v1/blocked_users'],
+    ['report', () => report('job', JOB, { reason: 'scam', details: '' }), '/rest/v1/reports'],
+    ['review', () => leaveReview({ jobId: JOB, targetId: OTHER, rating: 5 }), '/rest/v1/reviews'],
+  ]) {
+    // My token needs a refresh; another tab signs in as someone else meanwhile.
+    acceptSession({ accessToken: 'at-old', refreshToken: 'rt-old', expiresAt: Math.floor(Date.now() / 1000) + 10,
+                    user: { id: ME, email: 'me@example.com' } });
+    calls = [];
+    globalThis.fetch = async (url, init = {}) => {
+      calls.push({ url: String(url), method: init.method || 'GET', headers: init.headers || {} });
+      if (String(url).includes('grant_type=refresh_token')) {
+        signIn(OTHER);
+        return new Response(JSON.stringify({ access_token: 'at-new', refresh_token: 'rt-new', expires_in: 3600,
+                                             user: { id: ME, email: 'me@example.com' } }), { status: 200 });
+      }
+      return new Response('', { status: 201 });
+    };
+    await assert.rejects(run(), (e) => e.status === 401, what);
+    assert.deepEqual(calls.filter((c) => path(c).startsWith(prefix)), [], `${what} was not sent`);
+    await signOut();
+  }
 });

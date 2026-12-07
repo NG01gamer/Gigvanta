@@ -227,3 +227,84 @@ test('changing the password or email for an account that is no longer signed in 
   await auth.changePassword('pass-1', 'pass-2', { userId: 'u2' });
   assert.equal(calls.length, 3);
 });
+
+// The password check is on its way while another tab signs out, or signs in as
+// someone else: the change still goes through for the account it started for,
+// but that account is never signed in here again.
+for (const [label, elsewhere, after] of [
+  ['a sign-out', () => mem.delete('gv.session'), null],
+  ['another account signing in', () => mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u2', 'b@b.cz')))), 'u2'],
+]) {
+  test(`a password change whose check comes back after ${label} elsewhere keeps that`, async () => {
+    mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u1', 'a@b.cz'))));
+    let answer;
+    replies.push({ body: gotrue('u1', 'a@b.cz', 2), wait: new Promise((r) => { answer = r; }) },
+                 { body: { id: 'u1', email: 'a@b.cz' } }, { status: 204 });
+    const done = auth.changePassword('pass-1', 'pass-2', { userId: 'u1' });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(calls.length, 1, 'the password check is on its way');
+    elsewhere();
+    answer();
+    await done;
+    assert.equal(stored() && stored().user.id, after);
+    assert.equal(calls[1].method, 'PUT');
+    assert.equal(calls[1].auth, 'Bearer at-u1-2', 'the change is made with the new tokens');
+    assert.deepEqual(calls[1].body, { password: 'pass-2' });
+    assert.match(calls[2].url, /logout\?scope=local$/);
+    assert.equal(calls[2].auth, 'Bearer at-u1-2', 'the new session nobody keeps is ended');
+    assert.equal(calls.length, 3);
+  });
+
+  test(`an email change whose check comes back after ${label} elsewhere keeps that`, async () => {
+    mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u1', 'a@b.cz'))));
+    let answer;
+    replies.push({ body: gotrue('u1', 'a@b.cz', 2), wait: new Promise((r) => { answer = r; }) },
+                 { body: { id: 'u1', email: 'n@b.cz' } }, { status: 204 });
+    const done = auth.changeEmail('n@b.cz', 'pass-1', { userId: 'u1' });
+    await new Promise((r) => setTimeout(r, 0));
+    elsewhere();
+    answer();
+    assert.deepEqual(await done, { pending: false });
+    assert.equal(stored() && stored().user.id, after);
+    if (after) assert.equal(stored().user.email, 'b@b.cz');
+    assert.equal(calls[1].auth, 'Bearer at-u1-2');
+    assert.deepEqual(calls[1].body, { email: 'n@b.cz' });
+    assert.equal(calls[2].auth, 'Bearer at-u1-2', 'the new session nobody keeps is ended');
+  });
+}
+
+test('an email change that is done at once updates the stored address', async () => {
+  mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u1', 'a@b.cz'))));
+  replies.push({ body: gotrue('u1', 'a@b.cz', 2) }, { status: 204 }, { body: { id: 'u1', email: 'n@b.cz' } });
+  assert.deepEqual(await auth.changeEmail('n@b.cz', 'pass-1', { userId: 'u1' }), { pending: false });
+  assert.equal(stored().accessToken, 'at-u1-2');
+  assert.equal(stored().user.email, 'n@b.cz');
+  assert.equal(calls[1].auth, 'Bearer at-u1-1', 'the old session is ended');
+});
+
+test('a token asked for one account is never another account\'s', async () => {
+  mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u1', 'a@b.cz'))));
+  assert.equal(await auth.accessToken({ asUser: 'u1' }), 'at-u1-1');
+  assert.equal(await auth.accessToken({ asUser: 'u2' }), null);
+
+  // A's token needs a refresh; another tab signs in as B while it is on its way.
+  const s = auth.toSession(gotrue('u1', 'a@b.cz'));
+  s.expiresAt = Math.floor(Date.now() / 1000) - 10;
+  mem.set('gv.session', JSON.stringify(s));
+  let answer;
+  replies.push({ body: gotrue('u1', 'a@b.cz', 2), wait: new Promise((r) => { answer = r; }) }, { status: 204 });
+  const token = auth.accessToken({ asUser: 'u1' });
+  await new Promise((r) => setTimeout(r, 0));
+  mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u2', 'b@b.cz'))));
+  answer();
+  assert.equal(await token, null);
+  assert.equal(stored().user.id, 'u2');
+
+  // Someone else's session that needs a refresh is not refreshed for it.
+  const b = auth.toSession(gotrue('u2', 'b@b.cz'));
+  b.expiresAt = Math.floor(Date.now() / 1000) - 10;
+  mem.set('gv.session', JSON.stringify(b));
+  calls = [];
+  assert.equal(await auth.accessToken({ asUser: 'u1', forceRefresh: true }), null);
+  assert.equal(calls.length, 0);
+});

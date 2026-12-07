@@ -3,7 +3,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
-import { acceptSession, signOut } from '../../../website/js/api/auth.js';
+import { acceptSession, signOut, accessToken } from '../../../website/js/api/auth.js';
 import { getPrivateDetails, updateProfile, updatePrivateDetails, profileStats, profileReviews, profilePosts }
   from '../../../website/js/api/profiles.js';
 import { blockedPeople, blockedEitherWay, forgetBlocks, block } from '../../../website/js/api/blocks.js';
@@ -39,7 +39,7 @@ beforeEach(async () => {
     const headers = r.headers || {};
     return new Response(body === undefined ? '' : JSON.stringify(body), { status: r.status, headers });
   };
-  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: async () => null });
+  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: (o) => accessToken(o) });
   await signOut();
   calls = [];
 });

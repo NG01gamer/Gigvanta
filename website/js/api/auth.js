@@ -172,11 +172,7 @@ async function refresh(held, force) {
   });
 }
 
-/**
- * accessToken({forceRefresh}) -> the current access token, refreshed when less than 60 s are left.
- * null when signed out.
- */
-export async function accessToken({ forceRefresh = false } = {}) {
+async function currentToken(forceRefresh) {
   const s = readSession();
   if (!s) return null;
   if (!forceRefresh && s.expiresAt - Date.now() / 1000 > REFRESH_MARGIN_S) return s.accessToken;
@@ -184,6 +180,21 @@ export async function accessToken({ forceRefresh = false } = {}) {
     inflight = refresh(s, forceRefresh).finally(() => { inflight = null; });
   }
   return inflight;
+}
+
+/**
+ * accessToken({forceRefresh, asUser}) -> the current access token, refreshed when less than 60 s are left.
+ * null when signed out. With asUser, only that account's token will do: null when
+ * another account is signed in by the time the token is ready (a refresh hands
+ * back whatever session is stored then, which another tab may have replaced).
+ */
+export async function accessToken({ forceRefresh = false, asUser } = {}) {
+  if (!asUser) return currentToken(forceRefresh);
+  const before = readSession();
+  if (!before || before.user.id !== asUser) return null; // no refresh for someone else's session
+  const token = await currentToken(forceRefresh);
+  const s = readSession();
+  return token && s && s.user.id === asUser && s.accessToken === token ? token : null;
 }
 
 function b64url(bytes) {
@@ -314,27 +325,40 @@ export async function setPassword(pw) {
 }
 
 /**
- * Signs in again with the current password first (a session over 24 h old may not change it).
+ * Signs in again with the current password first (a session over 24 h old may not change it),
+ * then runs change(token) with the new session's token.
  * It is a password sign-in, so Auth checks the bot check token here too when the check is on.
  * userId: the account the person means; refused (401) before anything is sent
  * when another account is signed in now.
+ * The new session replaces the old one only when the old one is still the stored
+ * one once the answer is back. Signed out or replaced meanwhile (in another tab),
+ * the change still goes through for the account it started for, and the new
+ * session is ended afterwards: nobody is signed in again.
  */
-async function reauthenticate(password, { captchaToken, userId } = {}) {
+async function withFreshSession(password, { captchaToken, userId }, change) {
   const old = readSession();
   if (!old || (userId && old.user.id !== userId)) throw new ApiError({ status: 401, message: 'signed out' });
   const g = await authRequest('POST', 'token?grant_type=password', {
     email: old.user.email, password, ...security(captchaToken),
   });
   const fresh = toSession(g);
+  const now = readSession();
+  if (!now || now.refreshToken !== old.refreshToken) {
+    try {
+      return await change(fresh);
+    } finally {
+      await endSession(fresh.accessToken);
+    }
+  }
   saveSession(fresh);
   await endSession(old.accessToken);
-  return fresh;
+  return change(fresh);
 }
 
 /** changePassword(current, next, {captchaToken?, userId?}) */
 export async function changePassword(current, next, { captchaToken, userId } = {}) {
-  const s = await reauthenticate(current, { captchaToken, userId });
-  await authRequest('PUT', 'user', { password: next }, { token: s.accessToken });
+  await withFreshSession(current, { captchaToken, userId }, (s) =>
+    authRequest('PUT', 'user', { password: next }, { token: s.accessToken }));
 }
 
 /**
@@ -342,11 +366,16 @@ export async function changePassword(current, next, { captchaToken, userId } = {
  * the links sent to the old and new address wait to be opened.
  */
 export async function changeEmail(newEmail, password, { captchaToken, userId } = {}) {
-  const s = await reauthenticate(password, { captchaToken, userId });
-  const user = await authRequest('PUT', 'user', { email: String(newEmail).trim() }, { token: s.accessToken });
-  const email = user && user.email;
-  if (email && email !== s.user.email) saveSession({ ...s, user: { ...s.user, email } });
-  return { pending: !!(user && user.new_email) };
+  return withFreshSession(password, { captchaToken, userId }, async (s) => {
+    const user = await authRequest('PUT', 'user', { email: String(newEmail).trim() }, { token: s.accessToken });
+    const email = user && user.email;
+    // Only into the session it was made with, while that one is still stored.
+    const cur = readSession();
+    if (email && cur && cur.refreshToken === s.refreshToken && email !== cur.user.email) {
+      saveSession({ ...cur, user: { ...cur.user, email } });
+    }
+    return { pending: !!(user && user.new_email) };
+  });
 }
 
 /**

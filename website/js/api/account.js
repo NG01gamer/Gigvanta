@@ -36,7 +36,8 @@ const ANSWERS = ['deleted', 'wrong_password', 'too_many_attempts', 'password_cha
  */
 export async function deleteMyAccount(password, { userId } = {}) {
   const me = mustBeSignedIn(userId).user.id;
-  const answer = await rpc('delete_my_account', { p_password: String(password) });
+  // asUser: a token refreshed or retried on the way is checked to be this account's too.
+  const answer = await rpc('delete_my_account', { p_password: String(password) }, { asUser: me });
   if (!ANSWERS.includes(answer)) throw new ApiError({ status: 500, message: `unexpected answer ${answer}` });
   if (answer === 'deleted') {
     const now = getSession();

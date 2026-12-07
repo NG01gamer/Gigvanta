@@ -28,12 +28,12 @@ export async function myReportedIds(kind, { signal } = {}) {
 
 /** report(kind, targetId, {reason: key of REPORT_REASONS, details}) */
 export async function report(kind, targetId, { reason, details }) {
-  me();
+  const id = me();
   const label = REPORT_REASONS[reason];
   if (!label) throw new Error(`unknown report reason ${reason}`);
   const more = String(details || '').trim();
   await rest('POST', 'reports?on_conflict=reporter_id,target_kind,target_id', {
     body: { target_kind: kind, target_id: targetId, reason: more ? `${label}: ${more}` : label },
-    prefer: 'resolution=ignore-duplicates,return=minimal',
+    prefer: 'resolution=ignore-duplicates,return=minimal', asUser: id,
   });
 }
