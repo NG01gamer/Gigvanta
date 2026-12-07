@@ -37,11 +37,11 @@ function screens(log) {
   const routes = {
     notFound: { load: async () => ({ render: async () => 'not found' }), title: '' },
     messages: { load: async () => ({ render: async () => { log.push('messages'); return null; } }), title: '' },
-    jobs: { load: async () => ({ render: async ({ query }) => {
+    jobs: { load: async () => ({ render: async ({ query, signal }) => {
       log.push(`jobs ${query.toString()}`);
       await new Promise((r) => { releaseJobs = r; });
       // Find work writes its filters back into the address once it has loaded.
-      replaceQuietly(`#/jobs?${query.toString()}&sort=newest`);
+      replaceQuietly(`#/jobs?${query.toString()}&sort=newest`, { signal });
       return null;
     } }), title: '' },
   };
@@ -63,6 +63,22 @@ test('a screen that finishes loading after the address changed does not write ov
   await tick();
   assert.deepEqual(log, ['jobs q=zzz', 'messages']);
   assert.equal(location.hash, '#/messages');
+  r.stop();
+});
+
+test('a screen that finishes loading after the next one was drawn does not write over it', async () => {
+  const b = fakeBrowser('#/jobs?q=zzz');
+  const log = [];
+  const { routes, release } = screens(log);
+  const r = startRouter(routes, { mount: () => null });
+  await tick();
+  b.setHash('#/messages');
+  await b.hashchange(); // Messages is drawn while Find work still waits for its answer
+  await tick();
+  assert.deepEqual(log, ['jobs q=zzz', 'messages']);
+  release();
+  await tick();
+  assert.equal(location.hash, '#/messages', 'the late screen leaves the address alone');
   r.stop();
 });
 

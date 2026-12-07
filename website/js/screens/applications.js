@@ -47,7 +47,7 @@ export async function render({ query, signal }) {
 
   function setFilter(next, { focusTab = false } = {}) {
     filter = next;
-    replaceQuietly(href('applications', {}, next === 'all' ? null : { status: next }));
+    replaceQuietly(href('applications', {}, next === 'all' ? null : { status: next }), { signal });
     draw();
     if (focusTab) {
       const b = tabs.querySelector(`[data-status="${next}"]`);

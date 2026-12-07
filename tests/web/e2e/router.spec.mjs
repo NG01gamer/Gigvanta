@@ -77,3 +77,40 @@ test('a click elsewhere while Find work finishes loading is not lost', async ({ 
   await expect(page.getByRole('heading', { level: 1, name: 'Messages' })).toBeVisible();
   await expect(page).toHaveURL(/#\/messages$/);
 });
+
+test('Find work that finishes loading after the next screen is drawn leaves its address alone', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 17, name: `Eva ${tag}` });
+  // The person goes to Messages while Find work's last answer is being read, and Messages is
+  // drawn before Find work gets that answer: its late render must not write ?q=zzz back.
+  await page.addInitScript(() => {
+    const real = window.fetch;
+    window.fetch = async (...a) => {
+      const r = await real(...a);
+      const u = String((a[0] && a[0].url) || a[0]);
+      if (window.__armed && /\/rest\/v1\/reports\?/.test(u)) {
+        const text = r.text.bind(r);
+        r.text = async () => {
+          const body = await text();
+          window.__armed = false;
+          location.hash = '#/messages';
+          await new Promise((done) => setTimeout(done, 300));
+          window.__late = true;
+          return body;
+        };
+      }
+      return r;
+    };
+  });
+  await signInPage(page, worker);
+  await page.goto('/#/jobs');
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await page.route('**/rest/v1/reports?*', async (route) => {
+    await new Promise((r) => setTimeout(r, 300));
+    await route.continue().catch(() => {});
+  });
+  await page.evaluate(() => { window.__armed = true; location.hash = '#/jobs?q=zzz'; });
+  await expect.poll(() => page.evaluate(() => window.__late === true)).toBe(true);
+  await expect(page.getByRole('heading', { level: 1, name: 'Messages' })).toBeVisible();
+  await page.waitForTimeout(200);
+  await expect(page).toHaveURL(/#\/messages$/);
+});

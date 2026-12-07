@@ -226,7 +226,7 @@ export async function render({ query, signal }) {
 
   function changed(redrawFilters = false) {
     shown = PAGE;
-    replaceQuietly(address());
+    replaceQuietly(address(), { signal });
     if (redrawFilters) {
       const active = document.activeElement;
       const activeId = active && panel.contains(active) ? active.id : null;
@@ -240,7 +240,7 @@ export async function render({ query, signal }) {
 
   drawFilters();
   draw();
-  if (!loadError) replaceQuietly(address());
+  if (!loadError) replaceQuietly(address(), { signal });
 
   return el('section', { class: 'wrap screen find-work' },
     el('h1', { attrs: { tabindex: '-1' } }, t('jobs.title')),

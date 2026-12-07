@@ -174,10 +174,12 @@ export function navigate(hash, { replace = false } = {}) {
  * Changes the current address without drawing the screen again (Find work's
  * filters as they change). Back still leaves the screen in one step.
  * Nothing happens once the address has moved on from the one the router drew
- * (a click elsewhere whose hashchange is still queued): a screen that finishes
- * loading late never writes its own address over the person's choice.
+ * (a click elsewhere whose hashchange is still queued), or once the screen's
+ * render signal is aborted (the next screen is already being drawn): a screen
+ * that finishes loading late never writes its own address over the person's choice.
  */
-export function replaceQuietly(hash) {
+export function replaceQuietly(hash, { signal } = {}) {
+  if (signal && signal.aborted) return;
   if (location.hash === hash) return;
   if (state && location.hash !== state.hash) return;
   history.replaceState(history.state, '', `${location.pathname}${hash}`);
