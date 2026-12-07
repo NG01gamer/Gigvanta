@@ -33,9 +33,12 @@ export async function render({ query, signal }) {
   } catch (err) {
     if (signal && signal.aborted) throw err;
     const m = errorMessage(err, 'generic');
+    // The current address, so the chosen status is kept when the screen is drawn again.
+    const status = STATUSES.includes(query && query.get('status')) ? query.get('status') : null;
     return el('section', { class: 'wrap screen' },
       empty({ title: t(err.status === 0 || err.status === 401 ? m.key : 'error.screen'), level: 1,
-              action: { label: t('form.retry'), href: '#/applications', retry: true } }));
+              action: { label: t('form.retry'), href: href('applications', {}, status ? { status } : null),
+                        retry: true } }));
   }
 
   const asked = query && query.get('status');

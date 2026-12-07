@@ -1,6 +1,6 @@
 // "Try again" on a screen that couldn't load draws the screen again, without a
 // reload, and puts focus on the new screen's heading.
-import { test, expect, signUpApi, signInPage } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, conversationApi, messageApi } from './fixtures.mjs';
 
 const RETRY_TITLE = "This page couldn't be loaded. Please try again.";
 const down = (page, pattern) => page.route(pattern,
@@ -78,4 +78,44 @@ test("the profile's Try again button puts focus on the screen it draws", async (
   await page.unroute('**/rest/v1/private_details**');
   await page.locator('main').getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Saved jobs' })).toBeFocused();
+});
+
+test('Try again on the inbox beside an open chat keeps the chat open @desktop', async ({ page, tag }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'the inbox shows beside a chat only on wide screens');
+  const worker = await signUpApi({ role: 'worker', age: 22, name: `Petr ${tag}` });
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Rodina ${tag}` });
+  const conv = await conversationApi(worker, employer);
+  await messageApi(employer, conv, `Ahoj ${tag}`);
+  await signInPage(page, worker);
+  // Only the inbox list fails, not the open chat.
+  const inboxList = (url) => url.pathname.endsWith('/rest/v1/conversations') && url.search.includes('last_message_at');
+  await down(page, inboxList);
+  await page.goto(`/#/messages/${conv.id}`);
+  await expect(page.getByText(`Ahoj ${tag}`)).toBeVisible();
+  const retry = page.locator('main').getByRole('link', { name: 'Try again' });
+  await expect(retry).toHaveAttribute('href', `#/messages/${conv.id}`);
+  await page.unroute(inboxList);
+  await retry.click();
+  await expect(page).toHaveURL(new RegExp(`#/messages/${conv.id}$`));
+  await expect(page.getByText(`Ahoj ${tag}`)).toBeVisible();
+  await expect(page.getByRole('link', { name: new RegExp(`Rodina ${tag}`) }).first()).toBeVisible();
+});
+
+test('Try again on My applications keeps the chosen status', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 22, name: `Petr ${tag}` });
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Rodina ${tag}` });
+  const job = await newJobApi(employer, { title: `Leták ${tag}` });
+  const app = await applyApi(worker, job, 'Ahoj');
+  await setStatusApi(employer, app.id, 'accepted');
+  await down(page, '**/rest/v1/applications**');
+  await signInPage(page, worker);
+  await page.goto('/#/applications?status=accepted');
+  await expect(page.getByRole('heading', { level: 1, name: RETRY_TITLE })).toBeVisible();
+  const retry = page.locator('main').getByRole('link', { name: 'Try again' });
+  await expect(retry).toHaveAttribute('href', '#/applications?status=accepted');
+  await page.unroute('**/rest/v1/applications**');
+  await retry.click();
+  await expect(page.getByRole('heading', { level: 1, name: 'My applications' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/applications\?status=accepted$/);
+  await expect(page.locator('main [aria-pressed="true"]')).toHaveText(/Accepted/);
 });

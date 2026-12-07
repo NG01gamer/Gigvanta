@@ -103,7 +103,10 @@ function inboxPane({ openId = null, signal, headingLevel = 2, poll = true }) {
     if (loadError) {
       const m = errorMessage(loadError, 'generic');
       mount(list, empty({ title: t(loadError.status === 0 || loadError.status === 401 ? m.key : 'msg.loadFailed'),
-                          level: headingLevel + 1, action: { label: t('form.retry'), href: href('messages'), retry: true } }));
+                          level: headingLevel + 1,
+                          // The current address, so an open chat stays open when the screen is drawn again.
+                          action: { label: t('form.retry'), href: href('messages', openId ? { id: openId } : undefined),
+                                    retry: true } }));
       return;
     }
     if (!rows) { mount(list, el('p', { class: 'muted', attrs: { 'aria-busy': 'true' } }, t('msg.loading'))); return; }
