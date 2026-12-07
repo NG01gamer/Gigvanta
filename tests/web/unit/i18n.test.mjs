@@ -187,6 +187,9 @@ const CS_PLURALS = {
   'profile.stars': ['0 z 5 hvězdiček', '1 z 5 hvězdiček', '2 z 5 hvězdiček', '5 z 5 hvězdiček', '1,5 z 5 hvězdiček'],
   'settings.hiddenCount': ['0 skrytých', '1 skrytá', '2 skryté', '5 skrytých', '1,5 skryté'],
   'feed.likes': ['0 lajků', '1 lajk', '2 lajky', '5 lajků', '1,5 lajku'],
+  'post_job.ageNote': ['Máte 0 přihlášek', 'Máte 1 přihlášku', 'Máte 2 přihlášky', 'Máte 5 přihlášek', 'Máte 1,5 přihlášky'],
+  'post_job.closedByAge': ['zrušilo 0 přihlášek', 'zrušila 1 přihláška', 'zrušily 2 přihlášky', 'zrušilo 5 přihlášek',
+    'zrušilo 1,5 přihlášky'],
 };
 
 test('every czech plural reads right for 0, 1, 2, 5 and 1,5', () => {

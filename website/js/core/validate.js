@@ -38,6 +38,15 @@ export function birthYear(s, role, now = new Date()) {
   return null;
 }
 
+const SPACES = /[\s\u00a0\u202f]/g;
+const MAX_PAY = 999999;
+
+/** "1 500" -> 1500 (digit groups as typed, also with no-break spaces); anything but whole crowns -> undefined. */
+export function wholeCrowns(s) {
+  const v = str(s).replace(SPACES, '');
+  return /^\d{1,9}$/.test(v) ? Number(v) : undefined;
+}
+
 /** The post-a-job form (ui-reference §4) -> {field: {key, params?}}; empty when all is fine. */
 export function jobFields(f) {
   const out = {};
@@ -49,9 +58,11 @@ export function jobFields(f) {
   set('category', CATEGORIES.includes(f.category) ? null : err('post_job.err.category'));
   set('location', DISTRICTS.includes(f.location) ? null : err('post_job.err.location'));
   set('payment_type', ['hourly', 'fixed'].includes(f.payment_type) ? null : err('post_job.err.paymentType'));
-  const pay = str(f.payment).trim();
-  if (!/^\d+$/.test(pay)) set('payment', /^\d+[.,]\d+$/.test(pay) ? err('post_job.err.paymentWhole') : err('post_job.err.payment'));
-  else if (Number(pay) <= 0) set('payment', err('post_job.err.payment'));
+  const pay = wholeCrowns(f.payment);
+  const typed = str(f.payment).replace(SPACES, '');
+  if (pay === undefined) set('payment', /^\d+[.,]\d+$/.test(typed) ? err('post_job.err.paymentWhole') : err('post_job.err.payment'));
+  else if (pay <= 0) set('payment', err('post_job.err.payment'));
+  else if (pay > MAX_PAY) set('payment', err('post_job.err.paymentHigh'));
   set('duration_kind', DURATION_KINDS.includes(f.duration_kind) ? null : err('post_job.err.durationKind'));
   const schedule = str(f.duration).trim();
   set('duration', !schedule ? err('post_job.err.schedule') : tooLong(schedule, 100, 'post_job.err.scheduleLong'));

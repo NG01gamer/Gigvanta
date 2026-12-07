@@ -75,7 +75,9 @@ function hero() {
         form,
         el('p', { class: 'cta' },
           el('a', { class: 'btn btn-primary btn-lg', attrs: { href: href('jobs') } }, t('home.findWork')),
-          inPageLink('what', t('home.howItWorks'), 'btn btn-lg'))),
+          inPageLink('what', t('home.howItWorks'), 'btn btn-lg')),
+        el('p', { class: 'hero-hire' }, t('home.hiring'), ' ',
+          el('a', { attrs: { href: href('postJob') } }, t('home.postJob')))),
       shot('find.webp', 'lightfind.webp', t('home.heroShotAlt'), 'hero-shot')));
 }
 
@@ -170,8 +172,7 @@ export async function render({ signal } = {}) {
       el('p', {}, el('a', { class: 'btn', attrs: { href: href('guide') } }, t('home.guideLink')))),
     audience('employers', t('home.employersMarker'), t('home.employersTitle'), t('home.employersLede'),
       ['home.employers1', 'home.employers2', 'home.employers3'],
-      el('p', { class: 'home-note' }, t('home.employersApp'), ' ',
-        el('a', { attrs: { href: href('download') } }, t('home.employersAppLink')))),
+      el('p', {}, el('a', { class: 'btn btn-primary', attrs: { href: href('postJob') } }, t('home.postJob')))),
     audience('parents', t('home.parentsMarker'), t('home.parentsTitle'), t('home.parentsLede'),
       ['home.parents1', 'home.parents2', 'home.parents3', 'home.parents4'],
       el('p', {}, el('a', { class: 'btn', attrs: { href: href('guide') } }, t('home.guideLink')))),

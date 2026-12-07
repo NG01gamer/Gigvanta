@@ -1,18 +1,30 @@
-// A labelled form field with an optional hint, a character counter and an error
-// that is linked to the input with aria-describedby.
+// A labelled form field (text, textarea or select) with an optional hint, a
+// character counter and an error that is linked to the input with aria-describedby.
 import { el } from '../core/dom.js';
 
+/**
+ * field({id, label, type?, …}). type 'select' takes options: [[value, text], …];
+ * its placeholder becomes a first, empty option.
+ */
 export function field({ id, label, type = 'text', hint, placeholder, maxLength, counter = false, required = false,
-                        autocomplete, value }) {
+                        autocomplete, value, options = [], inputmode }) {
   const multi = type === 'textarea';
+  const select = type === 'select';
   const attrs = { id, name: id };
-  if (!multi) attrs.type = type;
-  if (placeholder) attrs.placeholder = placeholder;
+  if (!multi && !select) attrs.type = type;
+  if (placeholder && !select) attrs.placeholder = placeholder;
   if (maxLength) attrs.maxlength = String(maxLength);
   if (required) attrs.required = true;
   if (autocomplete) attrs.autocomplete = autocomplete;
-  const input = el(multi ? 'textarea' : 'input', { class: 'input', attrs });
+  if (inputmode) attrs.inputmode = inputmode;
+  const input = select
+    ? el('select', { class: 'input', attrs },
+      placeholder ? el('option', { attrs: { value: '' } }, placeholder) : null,
+      ...options.map(([v, text]) => el('option', { attrs: { value: String(v) } }, text)))
+    : el(multi ? 'textarea' : 'input', { class: 'input', attrs });
   if (value !== undefined && value !== null) input.value = String(value);
+  // A value that isn't among the options leaves the empty one chosen.
+  if (select && input.selectedIndex < 0) input.selectedIndex = 0;
 
   const hintEl = hint ? el('p', { class: 'field-hint', attrs: { id: `${id}-hint` } }, hint) : null;
   const errorEl = el('p', { class: 'field-error', attrs: { id: `${id}-error` }, hidden: true });

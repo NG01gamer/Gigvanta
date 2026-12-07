@@ -235,11 +235,10 @@ test('front page search and newest jobs @desktop', async ({ page, tag }) => {
   expect(garden).toBeGreaterThan(dog);
   await expect(live.getByRole('link', { name: 'See all jobs' })).toHaveAttribute('href', '#/jobs');
 
-  // Nobody can post a job on the website yet; the employer section points to the app.
-  await expect(page.getByRole('link', { name: /post a job/i })).toHaveCount(0);
-  await expect(page.locator('a[href^="#/post-job"]')).toHaveCount(0);
-  await expect(page.locator('#employers').getByText('To post a job, use the Gigvanta app for now.')).toBeVisible();
-  await expect(page.locator('#employers a[href="#/download"]')).toHaveCount(1);
+  // Employers post on the website: the hero and the employer section lead there.
+  await expect(page.locator('#hero').getByRole('link', { name: 'Post a job' })).toHaveAttribute('href', '#/post-job');
+  await expect(page.locator('#employers').getByRole('link', { name: 'Post a job' })).toHaveAttribute('href', '#/post-job');
+  await expect(page.getByText('To post a job, use the Gigvanta app for now.')).toHaveCount(0);
 
   const text = (await page.locator('body').innerText()).replaceAll('Not verified yet', '');
   expect(text).not.toMatch(/not verified|MicroWork|build it yourself/i);

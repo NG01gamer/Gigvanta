@@ -1,6 +1,6 @@
 // Open jobs and one job. Find work loads up to 1000 open jobs once and filters
 // them in the browser (a server search is needed past about 1000), so the list is kept for a minute per person.
-import { rest } from './http.js';
+import { rest, ApiError } from './http.js';
 import { getSession } from './auth.js';
 import { getProfile } from './profiles.js';
 
@@ -37,4 +37,95 @@ export async function getJob(id, { signal } = {}) {
   if (!job) return null;
   const p = await getProfile(job.employer_id, { signal }).catch(() => null);
   return { ...job, employer_name: p ? p.display_name : '', employer_avatar_color: p ? p.avatar_color : null };
+}
+
+// ---------------------------------------------------------------------------
+// An employer's own jobs
+// ---------------------------------------------------------------------------
+
+/** The columns a job form writes; nothing else is ever sent. */
+export const JOB_FIELDS = ['title', 'description', 'category', 'location', 'payment_type', 'payment', 'duration',
+  'duration_kind', 'experience_level', 'remote', 'skills', 'min_age'];
+
+function me() {
+  const s = getSession();
+  if (!s) throw new ApiError({ status: 401, message: 'signed out' });
+  return s.user.id;
+}
+
+const pick = (fields) => Object.fromEntries(JOB_FIELDS.filter((k) => k in fields).map((k) => [k, fields[k]]));
+
+/** createJob(fields, {publish}) -> Job: published (open) or saved as a draft. */
+export async function createJob(fields, { publish }) {
+  const asUser = me();
+  const { data } = await rest('POST', 'jobs', {
+    body: { ...pick(fields), status: publish ? 'open' : 'draft' }, prefer: 'return=representation', asUser,
+  });
+  invalidateJobs();
+  return Array.isArray(data) ? data[0] : data;
+}
+
+/** updateJob(id, patch) -> the saved job. A job that isn't (any longer) this person's gives a 404. */
+export async function updateJob(id, patch) {
+  const asUser = me();
+  const { data } = await rest('PATCH', 'jobs', {
+    query: { id: `eq.${id}` }, body: patch, prefer: 'return=representation', asUser,
+  });
+  invalidateJobs();
+  if (!Array.isArray(data) || !data[0]) throw new ApiError({ status: 404, message: 'not changed' });
+  return data[0];
+}
+
+/** myJob(id) -> the job with its status and hidden flag, or null when it isn't mine. */
+export async function myJob(id, { signal } = {}) {
+  const { data } = await rest('GET', 'jobs', { query: { select: '*', id: `eq.${id}`, employer_id: `eq.${me()}` }, signal });
+  return Array.isArray(data) && data[0] ? data[0] : null;
+}
+
+/**
+ * applicantSummary(jobId) -> {accepted, waiting}: how many are accepted or at
+ * work (their agreed pay can only go up), and the pending or accepted
+ * applications a higher minimum age closes for anyone now too young. Applicants'
+ * ages are private, so the server decides which ones that is.
+ */
+export async function applicantSummary(jobId, { signal } = {}) {
+  const { data } = await rest('GET', 'applications', { query: { select: 'id,status', job_id: `eq.${jobId}` }, signal });
+  const rows = Array.isArray(data) ? data : [];
+  return {
+    accepted: rows.filter((a) => a.status === 'accepted' || a.status === 'in_progress').length,
+    waiting: rows.filter((a) => a.status === 'pending' || a.status === 'accepted'),
+  };
+}
+
+/** closedSince(waiting) -> how many of these pending or accepted applications are rejected now. */
+export async function closedSince(waiting) {
+  if (!waiting.length) return 0;
+  const { data } = await rest('GET', 'applications', {
+    query: { select: 'id,status', id: `in.(${waiting.map((a) => a.id).join(',')})` },
+  });
+  return (Array.isArray(data) ? data : []).filter((a) => a.status === 'rejected').length;
+}
+
+/**
+ * jobPatch(job, fields) -> only the fields that differ from the job. The form
+ * shows whole crowns, so a pay left at the job's rounded amount keeps the exact
+ * one (saving other changes never counts as a pay cut).
+ */
+export function jobPatch(job, fields) {
+  const out = {};
+  for (const k of JOB_FIELDS) {
+    if (!(k in fields)) continue;
+    const now = job[k];
+    const next = fields[k];
+    if (k === 'payment') {
+      if (Number(next) !== Number(now) && Number(next) !== Math.round(Number(now))) out[k] = next;
+    } else if (k === 'remote') {
+      if (!!next !== !!now) out[k] = !!next;
+    } else if (k === 'min_age') {
+      if (Number(next) !== Number(now)) out[k] = Number(next);
+    } else if (String(next ?? '') !== String(now ?? '')) {
+      out[k] = next;
+    }
+  }
+  return out;
 }

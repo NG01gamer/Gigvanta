@@ -58,6 +58,7 @@ const ROUTES = {
   me: { load: () => import('./screens/profile.js'), title: 'nav.profile', guard: 'signedIn' },
   settings: { load: () => import('./screens/settings.js'), title: 'settings.title', guard: 'signedIn' },
   community: { load: () => import('./screens/feed.js'), title: 'feed.title' },
+  postJob: { load: () => import('./screens/postJob.js'), title: 'post_job.title', guard: 'employer' },
   notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
 };
 

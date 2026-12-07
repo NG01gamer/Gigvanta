@@ -48,6 +48,20 @@ test('job fields', () => {
   check(v.jobFields({ ...ok, duration: 'x'.repeat(101) }).duration);
   assert.equal(v.jobFields({ ...ok, payment: '1500' }).payment, undefined);
   assert.equal(v.jobFields({ ...ok, min_age: '18' }).min_age, undefined);
+  // Digit groups as people type them ("1 500", also with the narrow no-break space).
+  assert.equal(v.jobFields({ ...ok, payment: '1 500' }).payment, undefined);
+  assert.equal(v.jobFields({ ...ok, payment: '1 500' }).payment, undefined);
+  assert.equal(v.jobFields({ ...ok, payment: '12,5' }).payment.key, 'post_job.err.paymentWhole');
+  assert.equal(v.jobFields({ ...ok, payment: '1000000' }).payment.key, 'post_job.err.paymentHigh');
+});
+
+test('whole crowns', () => {
+  assert.equal(v.wholeCrowns('1 500'), 1500);
+  assert.equal(v.wholeCrowns(' 180 '), 180);
+  assert.equal(v.wholeCrowns('1 500'), 1500);
+  assert.equal(v.wholeCrowns('12.5'), undefined);
+  assert.equal(v.wholeCrowns('abc'), undefined);
+  assert.equal(v.wholeCrowns(''), undefined);
 });
 
 test('texts', () => {

@@ -21,6 +21,8 @@ const ICONS = {
   bell: 'M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Zm4 4a2 2 0 0 0 4 0',
   list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
   chat: 'M4 5h16v11H9l-5 4V5Z',
+  plus: 'M12 5v14M5 12h14',
+  briefcase: 'M4 8h16v11H4V8Zm5 0V5h6v3M4 13h16',
   people: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 9c.6-3 3-5 6-5s5.4 2 6 5m1-9a3 3 0 1 0 0-6m2 15c-.3-2-1.4-3.6-3-4.4',
 };
 
@@ -221,10 +223,13 @@ function messagesLink(iconPath) {
 function ownLinks(place) {
   const bar = place === 'bar';
   const worker = account.role === 'worker';
+  const employer = account.role === 'employer';
   const link = (route, hash, label, iconPath) => (routeAvailable(route) ? navLink(hash, label, route, bar ? iconPath : null) : null);
   return [
     worker || !bar ? link('jobs', '#/jobs', t('nav.findWork'), ICONS.search) : null,
     worker ? link('applications', '#/applications', t('nav.applications'), ICONS.list) : null,
+    employer ? link('myJobs', '#/my-jobs', t('nav.myJobs'), ICONS.briefcase) : null,
+    employer ? link('postJob', '#/post-job', t('nav.postJob'), ICONS.plus) : null,
     routeAvailable('messages') ? messagesLink(bar ? ICONS.chat : null) : null,
     link('community', '#/community', t('nav.community'), ICONS.people),
   ];
