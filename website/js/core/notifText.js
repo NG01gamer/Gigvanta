@@ -1,0 +1,142 @@
+// Notifications in the reader's language. The server writes each notification
+// once, in English (supabase/migrations, private.notify); the web reads the kind,
+// the English title and body, the person it is from and the job, and writes the
+// text again from i18n keys notif.<kind>.<variant>.title|body.
+//
+// The patterns below are written from the exact English in the latest migration
+// that inserts each kind. Whatever doesn't parse comes back as the server wrote
+// it: English, but correct.
+//
+// Nothing here touches document or window at import time (node --test imports it).
+import { t } from './i18n.js';
+
+// "<title>" at the start of a body, up to the given words. Titles may hold quotes,
+// so the match runs to the last quote before the words.
+const q = (rest) => new RegExp(`^"([\\s\\S]*)"${rest}`);
+
+// kind -> [{title (exact English title or a RegExp), body: RegExp, variant, fields: names of the body groups}]
+const RULES = {
+  application: [
+    { title: 'New application', body: /^([\s\S]*) applied again to "([\s\S]*)"$/, variant: 'again', fields: ['name', 'job'] },
+    { title: 'New application', body: /^([\s\S]*) applied to "([\s\S]*)"$/, variant: 'new', fields: ['name', 'job'] },
+  ],
+  application_withdrawn: [
+    { title: 'Application withdrawn', body: /^([\s\S]*) withdrew from "([\s\S]*)"$/, variant: 'withdrawn', fields: ['name', 'job'] },
+  ],
+  application_status: [
+    { title: 'Application accepted', body: q(': accepted$'), variant: 'accepted', fields: ['job'] },
+    { title: 'Application rejected', body: q(': rejected$'), variant: 'rejected', fields: ['job'] },
+    { title: 'Job started', body: q(': in progress$'), variant: 'started', fields: ['job'] },
+    { title: 'Job completed', body: q(': completed$'), variant: 'completed', fields: ['job'] },
+    { title: 'Place cancelled', body: /^The employer cancelled your place on ([\s\S]*)\.$/, variant: 'cancelled', fields: ['job'] },
+    { title: 'Place cancelled', body: q(' is now only open to people aged (\\d+) or over, so your place was cancelled\\.$'),
+      variant: 'cancelledAge', fields: ['job', 'age'] },
+    { title: 'Application closed', body: q(' is now only open to people aged (\\d+) or over, so your application was closed\\.$'),
+      variant: 'closedAge', fields: ['job', 'age'] },
+  ],
+  job: [
+    { title: 'Pay changed', body: /^The pay for "([\s\S]*)" is now (.+)\.$/, variant: 'pay', fields: ['job', 'pay'] },
+  ],
+  job_closed: [
+    { title: 'Job closed', body: q(' is no longer taking applications\\.'), variant: 'closed', fields: ['job'] },
+  ],
+  job_removed: [
+    { title: 'Job removed', body: q(' was removed by the employer'), variant: 'removed', fields: ['job'] },
+  ],
+  job_hidden: [
+    { title: 'Job hidden after reports', body: q(' was reported'), variant: 'employer', fields: ['job'] },
+    { title: 'Job on hold', body: q(' was reported'), variant: 'worker', fields: ['job'] },
+  ],
+  message: [
+    { title: /^New message from ([\s\S]*)$/, body: /^([\s\S]*)$/, variant: 'new', titleFields: ['name'], fields: ['text'] },
+  ],
+  comment: [
+    { title: 'New comment on your post', body: /^([\s\S]*?): ([\s\S]*)$/, variant: 'new', fields: ['name', 'text'] },
+  ],
+  review: [
+    { title: 'New review', body: /^([\s\S]*) rated you ([1-5])\/5 for "([\s\S]*)"$/, variant: 'new', fields: ['name', 'rating', 'job'] },
+  ],
+  account_restricted: [
+    { title: 'Messaging limited', body: /^Several people reported your account/, variant: 'limited', fields: [] },
+  ],
+  report_reviewed: [
+    { title: 'Your report was reviewed', body: /moderator agreed and took action\.$/, variant: 'upheld', fields: [] },
+    { title: 'Your report was reviewed', body: /found no rule broken\.$/, variant: 'dismissed', fields: [] },
+  ],
+};
+
+// Kinds sent to the employer about their own job open it in My jobs.
+function hrefFor(n, variant) {
+  const id = n.link_id;
+  switch (n.kind) {
+    case 'application':
+    case 'application_withdrawn':
+      return id ? `#/my-jobs/${id}` : null;
+    case 'job_hidden':
+      if (!id) return null;
+      return variant === 'employer' || n.title === 'Job hidden after reports' ? `#/my-jobs/${id}` : `#/job/${id}`;
+    case 'application_status':
+    case 'job':
+    case 'job_closed':
+      return id ? `#/job/${id}` : null;
+    case 'job_removed': return '#/applications';
+    case 'message': return id ? `#/messages/${id}` : '#/messages';
+    case 'comment': return id ? `#/community/${id}` : '#/community';
+    case 'review': return '#/me';
+    default: return null;
+  }
+}
+
+function match(rule, n) {
+  const title = String(n.title || '');
+  const body = String(n.body || '');
+  const out = {};
+  if (rule.title instanceof RegExp) {
+    const m = rule.title.exec(title);
+    if (!m) return null;
+    (rule.titleFields || []).forEach((f, i) => { out[f] = m[i + 1]; });
+  } else if (title !== rule.title) {
+    return null;
+  }
+  const m = rule.body.exec(body);
+  if (!m) return null;
+  rule.fields.forEach((f, i) => { out[f] = m[i + 1]; });
+  return out;
+}
+
+/**
+ * notificationText(n, facts) -> {title, body, href}
+ * n: the server row. facts: {actorName?, jobTitle?}, the current name of the
+ * person it is from and the current job title. The job title in the body is
+ * used when the job is gone or can't be read; a deleted person (actor_id null)
+ * reads "Former member".
+ */
+export function notificationText(n, facts = {}) {
+  const rules = RULES[n && n.kind];
+  const raw = { title: String((n && n.title) || ''), body: String((n && n.body) || '') };
+  if (!rules) return { ...raw, href: null };
+  let rule = null;
+  let parsed = null;
+  for (const r of rules) {
+    parsed = match(r, n);
+    if (parsed) { rule = r; break; }
+  }
+  if (!rule) return { ...raw, href: hrefFor(n, null) };
+
+  const f = facts || {};
+  const params = {};
+  if ('name' in parsed) {
+    params.name = f.actorName || (n.actor_id ? parsed.name : t('notif.formerMember'));
+  }
+  if ('job' in parsed) {
+    // job_removed: the job is gone, only the body knows its title.
+    params.job = n.kind !== 'job_removed' && f.jobTitle ? f.jobTitle : parsed.job;
+  }
+  if ('age' in parsed) params.age = parsed.age;
+  if ('pay' in parsed) params.pay = parsed.pay;
+  if ('rating' in parsed) params.rating = parsed.rating;
+  if ('text' in parsed) params.text = parsed.text;
+
+  const base = `notif.${n.kind}.${rule.variant}`;
+  return { title: t(`${base}.title`, params), body: t(`${base}.body`, params), href: hrefFor(n, rule.variant) };
+}

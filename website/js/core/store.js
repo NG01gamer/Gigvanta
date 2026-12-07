@@ -3,6 +3,8 @@
 // details (the birth year, the full name and the hidden categories).
 import { rest } from '../api/http.js';
 import { getSession } from '../api/auth.js';
+import { unreadCount as unreadNotifications } from '../api/notifications.js';
+import { unreadCount as unreadMessages } from '../api/messages.js';
 import { ageFromBirthYear } from './format.js';
 
 let me = null;
@@ -26,6 +28,19 @@ export function getCounts() { return counts; }
 export function setCounts(next) {
   counts = { ...counts, ...next };
   emit('counts', counts);
+}
+
+/**
+ * refreshCounts() -> the unread notifications and messages, read again from the
+ * server. Signed out it clears them. A failure is thrown (polling backs off).
+ */
+export async function refreshCounts() {
+  const s = getSession();
+  if (!s) { setCounts({ notifications: 0, messages: 0 }); return counts; }
+  const [notifications, messages] = await Promise.all([unreadNotifications(), unreadMessages()]);
+  if (getSession()?.user.id !== s.user.id) return counts; // signed out or switched meanwhile
+  setCounts({ notifications, messages });
+  return counts;
 }
 
 /** The Me shape from the two rows (exported for tests). */
@@ -70,4 +85,5 @@ export function clearMe() {
   me = null;
   counts = { notifications: 0, messages: 0 };
   if (had) emit('me', null);
+  emit('counts', counts);
 }

@@ -182,6 +182,10 @@ textarea.input { min-height: 120px; resize: vertical; }
 @media (max-width: 759px) {
   .header-tools .header-signup { display: none; }
   .account-btn { max-width: min(132px, 100%); }
+  /* Signed in, the bell joins the header: the account shows its avatar only (the
+     name stays its accessible name). */
+  .account-btn { padding: 0 7px; min-width: 44px; justify-content: center; }
+  .account-btn .account-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 /* Forms ------------------------------------------------------------------------ */
@@ -282,3 +286,26 @@ select.input { appearance: auto; }
 .save-star svg { width: 22px; height: 22px; }
 .save-star[aria-pressed="true"] { color: var(--accent-text); }
 .save-star[aria-pressed="true"] svg path { fill: currentColor; }
+
+/* Counters (bell, Messages) ----------------------------------------------------- */
+.bell, .bottom-bar .nav-link { position: relative; }
+.count-badge {
+  position: absolute; top: 4px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: var(--r-pill); background: var(--counter-bg); color: var(--counter-fg);
+  font: 700 11px/18px var(--font-body); text-align: center; font-variant-numeric: tabular-nums;
+}
+.bottom-bar .count-badge { top: 2px; right: calc(50% - 22px); }
+.count-badge[hidden] { display: none; }
+
+/* The "Me" button and sheet in the bottom bar */
+.nav-me { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; width: 100%; }
+.bottom-bar .menu { display: flex; min-width: 0; }
+.bottom-bar .menu > .nav-link { flex: 1 1 auto; }
+.bottom-bar .menu-pop { top: auto; bottom: calc(100% + 8px); right: 0; min-width: 200px; max-width: calc(100vw - 16px); }
+.bottom-bar .nav-me[aria-expanded="true"] { color: var(--accent-text); }
+.menu-item[aria-current="page"] { color: var(--accent-text); font-weight: 600; }
+a.menu-item { color: var(--fg); text-decoration: none; }
+/* A narrow phone, signed in: the logo alone leaves room for the bell and the avatar. */
+@media (max-width: 419px) {
+  .site-header.signed-in .brand .wordmark { display: none; }
+}

@@ -6,11 +6,12 @@ import { readConfig } from './config.js';
 import { renderShell, setMain, setActiveNav, setAccount } from './ui/shell.js';
 import { setDialogTexts, openDialog } from './ui/dialog.js';
 import { toast } from './ui/toast.js';
-import { startRouter } from './core/router.js';
+import { startRouter, setAvailableRoutes } from './core/router.js';
+import { startPoll } from './core/poll.js';
 import { empty } from './ui/empty.js';
 import { configure, rest } from './api/http.js';
 import * as auth from './api/auth.js';
-import { loadMe, getMe, clearMe } from './core/store.js';
+import { loadMe, getMe, clearMe, refreshCounts } from './core/store.js';
 
 // Shown before any text is loaded, so these two live here.
 const OPEN_IN_TAB = { cs: 'Otevřít Gigvantu na vlastní kartě', en: 'Open Gigvanta in its own tab' };
@@ -49,6 +50,7 @@ const ROUTES = {
   signIn: { load: () => import('./screens/signIn.js'), title: 'auth.signIn.title', guard: 'signedOut' },
   signUp: { load: () => import('./screens/signUp.js'), title: 'auth.signUp.title', guard: 'signedOut' },
   forgot: { load: () => import('./screens/forgot.js'), title: 'auth.forgot.title' },
+  notifications: { load: () => import('./screens/notifications.js'), title: 'notif.title', guard: 'signedIn' },
   notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
 };
 
@@ -72,8 +74,24 @@ function accountOf() {
   if (!s) return null;
   const me = getMe();
   return me && me.id === s.user.id
-    ? { name: me.displayName || me.fullName || s.user.email, color: me.avatarColor }
-    : { name: s.user.email, color: null };
+    ? { name: me.displayName || me.fullName || s.user.email, color: me.avatarColor, role: me.role,
+        isModerator: !!me.isModerator }
+    : { name: s.user.email, color: null, role: null, isModerator: false };
+}
+
+// The unread counters: polled every minute while signed in and the page is
+// visible, and read again at once on every route change.
+const COUNTS_MS = 60000;
+let stopCounts = null;
+
+function countsOnce() {
+  return refreshCounts();
+}
+
+function followCounts() {
+  const signedIn = !!auth.getSession();
+  if (signedIn && !stopCounts) stopCounts = startPoll(countsOnce, COUNTS_MS);
+  if (!signedIn && stopCounts) { stopCounts(); stopCounts = null; refreshCounts().catch(() => {}); }
 }
 
 async function signOut() {
@@ -138,12 +156,14 @@ async function boot() {
   auth.configureAuth({ siteUrl: config.siteUrl });
   applyTheme();
   await initLang();
+  setAvailableRoutes(Object.keys(ROUTES));
   renderFrame();
   testHooks();
   if (auth.getSession()) {
     try { await loadMe(); } catch (err) { console.warn('could not load the signed-in profile', err); }
     setAccount(accountOf());
   }
+  followCounts();
   // Signing in or out here or in another tab: reload who this is, then draw the
   // header and the screen again. Registered before the router starts, because an
   // email link can sign in while the first screen is still on its way.
@@ -155,11 +175,15 @@ async function boot() {
       clearMe();
     }
     setAccount(accountOf());
+    followCounts();
     if (router) router.refresh();
   });
   router = startRouter(ROUTES, {
     mount: (node) => setMain(node),
-    onRoute: (route) => setActiveNav(NAV_OF[route.name] || route.name),
+    onRoute: (route) => {
+      setActiveNav(NAV_OF[route.name] || route.name);
+      if (auth.getSession()) refreshCounts().catch(() => {});
+    },
     getUser: () => getMe(),
     handleAuth,
     wrongRole,

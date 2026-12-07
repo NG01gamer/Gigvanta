@@ -1,0 +1,151 @@
+// notificationText(n, facts): the server's English notification, written again
+// in the reader's language. Fixtures are the exact English the latest migration
+// that inserts each kind writes (grep "private.notify(" supabase/migrations).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { useStrings } from '../../../website/js/core/i18n.js';
+import { notificationText } from '../../../website/js/core/notifText.js';
+import { loadStrings } from './helpers.mjs';
+
+const NNBSP = ' ';
+const JOB = '11111111-2222-4333-8444-555555555555';
+const CONV = '99999999-2222-4333-8444-555555555555';
+const ACTOR = 'aaaaaaaa-2222-4333-8444-555555555555';
+const T = 'Hlídání psa';
+const NAME = 'Eva N.';
+
+const row = (o) => ({ id: 'n1', user_id: 'u1', link_id: JOB, actor_id: null, read: false,
+                      created_at: '2026-12-07T10:00:00Z', ...o });
+
+// kind, server row, facts, href, what both languages must contain, a Czech word
+const CASES = [
+  ['application new', row({ kind: 'application', title: 'New application', body: `${NAME} applied to "${T}"`, actor_id: ACTOR }),
+   { actorName: NAME, jobTitle: T }, `#/my-jobs/${JOB}`, [NAME, T]],
+  ['application again', row({ kind: 'application', title: 'New application', body: `${NAME} applied again to "${T}"`, actor_id: ACTOR }),
+   { actorName: NAME, jobTitle: T }, `#/my-jobs/${JOB}`, [NAME, T]],
+  ['application_withdrawn', row({ kind: 'application_withdrawn', title: 'Application withdrawn', body: `${NAME} withdrew from "${T}"`, actor_id: ACTOR }),
+   { actorName: NAME, jobTitle: T }, `#/my-jobs/${JOB}`, [NAME, T]],
+  ['application_status accepted', row({ kind: 'application_status', title: 'Application accepted', body: `"${T}": accepted` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['application_status rejected', row({ kind: 'application_status', title: 'Application rejected', body: `"${T}": rejected` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['application_status started', row({ kind: 'application_status', title: 'Job started', body: `"${T}": in progress` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['application_status completed', row({ kind: 'application_status', title: 'Job completed', body: `"${T}": completed` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['application_status cancelled', row({ kind: 'application_status', title: 'Place cancelled', body: `The employer cancelled your place on ${T}.` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['application_status cancelled for age', row({ kind: 'application_status', title: 'Place cancelled',
+    body: `"${T}" is now only open to people aged 18 or over, so your place was cancelled.` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T, '18']],
+  ['application_status closed for age', row({ kind: 'application_status', title: 'Application closed',
+    body: `"${T}" is now only open to people aged 16 or over, so your application was closed.` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T, '16']],
+  ['job pay', row({ kind: 'job', title: 'Pay changed', body: `The pay for "${T}" is now 1${NNBSP}500 Kč/h.` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T, `1${NNBSP}500 Kč/h`]],
+  ['job_closed', row({ kind: 'job_closed', title: 'Job closed', body: `"${T}" is no longer taking applications. The employer can still accept yours, or you can withdraw it from My applications.` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['job_removed', row({ kind: 'job_removed', title: 'Job removed', link_id: null,
+    body: `"${T}" was removed by the employer, so your application was closed.` }),
+   {}, '#/applications', [T]],
+  ['job_hidden employer', row({ kind: 'job_hidden', title: 'Job hidden after reports',
+    body: `"${T}" was reported and is hidden. It takes no new applications or hires, and can't be edited or deleted, until a Gigvanta moderator has reviewed it. Work already agreed can be finished.` }),
+   { jobTitle: T }, `#/my-jobs/${JOB}`, [T]],
+  ['job_hidden worker', row({ kind: 'job_hidden', title: 'Job on hold',
+    body: `"${T}" was reported and is hidden. Nobody new can be hired for it until a Gigvanta moderator has reviewed it.` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['message', row({ kind: 'message', title: `New message from ${NAME}`, body: 'Ahoj, máš čas v sobotu?', link_id: CONV, actor_id: ACTOR }),
+   { actorName: NAME }, `#/messages/${CONV}`, [NAME, 'Ahoj, máš čas v sobotu?']],
+  ['comment', row({ kind: 'comment', title: 'New comment on your post', body: `${NAME}: Super nápad!`, link_id: CONV, actor_id: ACTOR }),
+   { actorName: NAME }, `#/community/${CONV}`, [NAME, 'Super nápad!']],
+  ['review', row({ kind: 'review', title: 'New review', body: `${NAME} rated you 4/5 for "${T}"`, actor_id: ACTOR }),
+   { actorName: NAME, jobTitle: T }, '#/me', [NAME, T, '4']],
+  ['account_restricted', row({ kind: 'account_restricted', title: 'Messaging limited', link_id: null,
+    body: "Several people reported your account, so you can't message anyone under 18 for now. A Gigvanta moderator will review the reports." }),
+   {}, null, []],
+  ['report_reviewed upheld', row({ kind: 'report_reviewed', title: 'Your report was reviewed', link_id: null,
+    body: 'Thanks for reporting. A Gigvanta moderator agreed and took action.' }), {}, null, []],
+  ['report_reviewed dismissed', row({ kind: 'report_reviewed', title: 'Your report was reviewed', link_id: null,
+    body: 'Thanks for reporting. A Gigvanta moderator looked at it and found no rule broken.' }), {}, null, []],
+];
+
+const strings = { en: loadStrings('en'), cs: loadStrings('cs') };
+
+for (const [name, n, facts, href, contains] of CASES) {
+  test(`${name}: both languages, with the name and job, and the right link`, () => {
+    const out = {};
+    for (const lang of ['en', 'cs']) {
+      useStrings(lang, strings[lang]);
+      const r = notificationText(n, facts);
+      out[lang] = r;
+      assert.equal(r.href, href, `${lang} href`);
+      const text = `${r.title}\n${r.body}`;
+      for (const c of contains) assert.ok(text.includes(c), `${lang}: "${text}" lacks "${c}"`);
+      assert.ok(!/\{\w+\}/.test(text), `${lang}: unfilled placeholder in "${text}"`);
+      assert.ok(!text.includes('notif.'), `${lang}: missing key in "${text}"`);
+    }
+    // The Czech text is written in Czech, not the server's English.
+    assert.notEqual(out.cs.title, n.title, 'cs title is translated');
+    assert.notEqual(out.cs.title, out.en.title, 'cs and en titles differ');
+  });
+}
+
+test('application accepted reads přijat in czech', () => {
+  useStrings('cs', strings.cs);
+  const r = notificationText(CASES[3][1], { jobTitle: T });
+  assert.match(r.body, /přijat/);
+});
+
+test('the pay keeps its czech number format', () => {
+  useStrings('en', strings.en);
+  const r = notificationText(CASES.find((c) => c[0] === 'job pay')[1], {});
+  assert.ok(r.body.includes(`1${NNBSP}500 Kč/h`), r.body);
+  assert.ok(r.body.includes(T), 'title parsed from the body when the job is not known');
+});
+
+test('review gives the rating', () => {
+  useStrings('cs', strings.cs);
+  const r = notificationText(CASES.find((c) => c[0] === 'review')[1], { actorName: NAME, jobTitle: T });
+  assert.ok(r.body.includes('4'), r.body);
+});
+
+test('an unknown kind comes back as the server wrote it', () => {
+  useStrings('cs', strings.cs);
+  const n = row({ kind: 'something_new', title: 'Something new', body: 'A thing happened.' });
+  assert.deepEqual(notificationText(n, {}), { title: 'Something new', body: 'A thing happened.', href: null });
+});
+
+test('text that does not parse comes back unchanged', () => {
+  useStrings('cs', strings.cs);
+  const n = row({ kind: 'application_status', title: 'Application updated', body: `"${T}": weird` });
+  const r = notificationText(n, { jobTitle: T });
+  assert.equal(r.title, 'Application updated');
+  assert.equal(r.body, `"${T}": weird`);
+  assert.equal(r.href, `#/job/${JOB}`);
+});
+
+test('job_removed takes its title from the body', () => {
+  useStrings('en', strings.en);
+  const r = notificationText(CASES.find((c) => c[0] === 'job_removed')[1], { jobTitle: 'Something else' });
+  assert.ok(r.body.includes(T), r.body);
+  assert.equal(r.href, '#/applications');
+});
+
+test('a deleted actor is a former member; a known name wins over the body', () => {
+  useStrings('cs', strings.cs);
+  const gone = { ...CASES[0][1], actor_id: null, body: `Former member applied to "${T}"` };
+  assert.ok(notificationText(gone, {}).body.includes('Bývalý člen'));
+  useStrings('en', strings.en);
+  assert.ok(notificationText(gone, {}).body.includes('Former member'));
+  const renamed = notificationText(CASES[0][1], { actorName: 'Eva Nová', jobTitle: 'Venčení' });
+  assert.ok(renamed.body.includes('Eva Nová') && renamed.body.includes('Venčení'), renamed.body);
+});
+
+test('user text is kept as text', () => {
+  useStrings('en', strings.en);
+  const n = row({ kind: 'message', title: 'New message from <b>x</b>', body: '<img src=x onerror=alert(1)>',
+                  link_id: CONV, actor_id: ACTOR });
+  const r = notificationText(n, { actorName: '<b>x</b>' });
+  assert.equal(r.body, '<img src=x onerror=alert(1)>');
+  assert.ok(r.title.includes('<b>x</b>'));
+});

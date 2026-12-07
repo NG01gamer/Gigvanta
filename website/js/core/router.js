@@ -111,6 +111,22 @@ export function href(name, params = {}, query) {
   return out;
 }
 
+// The screens this build has (main.js's table). Nothing links to a screen that
+// isn't built yet; null (unit tests) means all of them.
+let available = null;
+
+/** setAvailableRoutes(['home', 'jobs', …]) */
+export function setAvailableRoutes(names) { available = new Set(names); }
+
+/** True when this build has the screen `name`. */
+export function routeAvailable(name) { return !available || available.has(name); }
+
+/** True when `hash` leads to a screen this build has. */
+export function hashAvailable(hash) {
+  const r = parseRoute(hash);
+  return r.name !== 'notFound' && routeAvailable(r.name);
+}
+
 /** A `next` hash to go to after sign-in: only a known screen of this site, never sign-in itself. */
 export function safeNext(next) {
   if (typeof next !== 'string' || !next.startsWith('#/')) return null;

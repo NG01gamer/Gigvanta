@@ -1,8 +1,13 @@
-// The page frame: skip link, header (brand, nav, language, theme menu, sign in), <main>,
-// footer and the phone bottom bar. Screens go into <main> through setMain().
+// The page frame: skip link, header (brand, nav, bell, language, theme menu,
+// account), <main>, footer and the phone bottom bar. Screens go into <main>
+// through setMain(). Signed in, the bottom bar holds the person's own screens
+// (only those this build has) and a "Me" sheet; the bell and the Messages link
+// show the unread counters from the store.
 import { el, icon, clear, mount } from '../core/dom.js';
 import { getTheme, setTheme, THEMES } from '../core/theme.js';
 import { t, getLang, setLang } from '../core/i18n.js';
+import { routeAvailable } from '../core/router.js';
+import { getCounts, subscribe } from '../core/store.js';
 import { signupOpen } from '../config.js';
 import { avatar } from './avatar.js';
 
@@ -12,17 +17,25 @@ const ICONS = {
   guide: 'M4 5.5C6.5 4 9.5 4 12 5.5v14C9.5 18 6.5 18 4 19.5v-14Zm8 0c2.5-1.5 5.5-1.5 8 0v14c-2.5-1.5-5.5-1.5-8 0',
   user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5',
   theme: 'M12 3a9 9 0 1 0 0 18V3Z M12 3a9 9 0 0 1 0 18',
+  bell: 'M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Zm4 4a2 2 0 0 0 4 0',
+  list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
+  chat: 'M4 5h16v11H9l-5 4V5Z',
+  people: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 9c.6-3 3-5 6-5s5.4 2 6 5m1-9a3 3 0 1 0 0-6m2 15c-.3-2-1.4-3.6-3-4.4',
 };
 
 
 let mainEl = null;
 let closers = [];
 let outsideListening = false;
-let account = null;      // {name, color} when signed in
+let account = null;      // {name, color, role, isModerator} when signed in
 let onSignOut = null;
 let toolsEl = null;
 let bottomEl = null;
 let activeRoute = null;
+let headerEl = null;
+let bellEl = null;
+let messagesLinkEl = null;
+let countsListening = false;
 
 function wordmark() {
   return el('span', { class: 'wordmark' }, 'gigvanta', el('span', { class: 'dot' }, '.'));
@@ -89,18 +102,68 @@ function themeMenu() {
   return menu.root;
 }
 
-/** The signed-in account: the avatar and name, opening a menu with Sign out. */
+/**
+ * The person's own places (the "Me" sheet): Saved jobs (workers), Profile,
+ * Settings, then Sign out. Only screens this build has are listed.
+ */
+function meItems(a, close) {
+  const link = (route, hash, label) => (routeAvailable(route)
+    ? el('a', { class: 'menu-item', attrs: { href: hash, 'data-route': route }, on: { click: () => close(false) } }, label)
+    : null);
+  const signOut = el('button', { class: 'menu-item', attrs: { type: 'button' },
+    on: { click: () => { close(false); if (onSignOut) onSignOut(); } } }, t('nav.signOut'));
+  const items = [
+    a.role === 'worker' ? link('saved', '#/saved', t('nav.saved')) : null,
+    link('me', '#/me', t('nav.profile')),
+    link('settings', '#/settings', t('nav.settings')),
+    a.role === 'employer' ? link('verification', '#/verification', t('nav.verification')) : null,
+    a.isModerator ? link('moderation', '#/moderation', t('nav.moderation')) : null,
+    signOut,
+  ].filter(Boolean);
+  return items;
+}
+
+function sheet({ id, button, label }) {
+  let menu = null;
+  const pop = el('div', { class: 'menu-pop', hidden: true, attrs: { id, role: 'group', 'aria-label': label } });
+  const close = (focusButton) => menu.close(focusButton);
+  for (const item of meItems(account, close)) pop.appendChild(item);
+  menu = disclosure({ button, pop, onOpen: () => pop.firstElementChild.focus() });
+  return menu.root;
+}
+
+/** The signed-in account: the avatar and name, opening the "Me" menu. */
 function accountMenu(a) {
   const button = el('button', {
     class: 'account-btn', attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'account-menu' },
   }, avatar(a.name, a.color, 28), el('span', { class: 'account-name' }, a.name));
-  let menu = null;
-  const signOut = el('button', { class: 'menu-item', attrs: { type: 'button' },
-    on: { click: () => { menu.close(false); if (onSignOut) onSignOut(); } } }, t('nav.signOut'));
-  const pop = el('div', { class: 'menu-pop', hidden: true, attrs: { id: 'account-menu', role: 'group', 'aria-label': t('nav.account') } },
-    signOut);
-  menu = disclosure({ button, pop, onOpen: () => signOut.focus() });
-  return menu.root;
+  return sheet({ id: 'account-menu', button, label: t('nav.account') });
+}
+
+/** The header bell: a link to the notifications with the unread count in its name. */
+function bell() {
+  const badge = el('span', { class: 'count-badge', attrs: { 'aria-hidden': 'true' }, hidden: true });
+  const node = el('a', { class: 'icon-btn bell', attrs: { href: '#/notifications', 'data-route': 'notifications' } },
+    icon(ICONS.bell), badge);
+  node.gvBadge = badge;
+  return node;
+}
+
+function showCount(node, n, key) {
+  if (!node) return;
+  const count = Math.max(0, Number(n) || 0);
+  node.gvBadge.textContent = count > 99 ? '99+' : String(count);
+  node.gvBadge.hidden = count === 0;
+  node.setAttribute('aria-label', t(key, { count }));
+}
+
+function drawCounts() {
+  const c = getCounts();
+  showCount(bellEl, c.notifications, 'nav.notificationsUnread');
+  if (messagesLinkEl) {
+    showCount(messagesLinkEl, c.messages, 'nav.messagesUnread');
+    if (!c.messages) messagesLinkEl.removeAttribute('aria-label');
+  }
 }
 
 /** Switches to the other language; its label is that language's own name. */
@@ -118,29 +181,48 @@ function navLink(href, label, route, iconPath) {
 }
 
 function headerTools(extraTools) {
+  bellEl = account && routeAvailable('notifications') ? bell() : null;
   const signedOut = account ? [] : [
     signupOpen() ? el('a', { class: 'btn header-signup', attrs: { href: '#/sign-up', 'data-route': 'signUp' } },
       t('nav.createAccount')) : null,
     el('a', { class: 'btn btn-primary header-signin', attrs: { href: '#/sign-in', 'data-route': 'signIn' } },
       t('nav.signIn')),
   ];
-  return el('div', { class: 'header-tools' }, ...extraTools, langButton(), themeMenu(),
+  return el('div', { class: 'header-tools' }, ...extraTools, bellEl, langButton(), themeMenu(),
     account ? accountMenu(account) : null, ...signedOut);
 }
 
 function bottomBar() {
+  messagesLinkEl = null;
+  if (!account) {
+    return el('nav', { class: 'bottom-bar', attrs: { 'aria-label': t('nav.main') } },
+      navLink('#/', t('nav.home'), 'home', ICONS.home),
+      navLink('#/jobs', t('nav.findWork'), 'jobs', ICONS.search),
+      navLink('#/guide', t('nav.guide'), 'guide', ICONS.guide),
+      navLink('#/sign-in', t('nav.signIn'), 'signIn', ICONS.user));
+  }
+  const worker = account.role === 'worker';
+  const own = (route, hash, label, iconPath) => (routeAvailable(route) ? navLink(hash, label, route, iconPath) : null);
+  if (routeAvailable('messages')) {
+    messagesLinkEl = navLink('#/messages', t('nav.messages'), 'messages', ICONS.chat);
+    messagesLinkEl.gvBadge = el('span', { class: 'count-badge', attrs: { 'aria-hidden': 'true' }, hidden: true });
+    messagesLinkEl.appendChild(messagesLinkEl.gvBadge);
+  }
+  const me = el('button', { class: 'nav-link nav-me', attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'me-sheet' } },
+    icon(ICONS.user), el('span', {}, t('nav.me')));
   return el('nav', { class: 'bottom-bar', attrs: { 'aria-label': t('nav.main') } },
-    navLink('#/', t('nav.home'), 'home', ICONS.home),
-    navLink('#/jobs', t('nav.findWork'), 'jobs', ICONS.search),
-    navLink('#/guide', t('nav.guide'), 'guide', ICONS.guide),
-    account ? null : navLink('#/sign-in', t('nav.signIn'), 'signIn', ICONS.user));
+    worker ? navLink('#/jobs', t('nav.findWork'), 'jobs', ICONS.search) : null,
+    worker ? own('applications', '#/applications', t('nav.applications'), ICONS.list) : null,
+    messagesLinkEl,
+    own('community', '#/community', t('nav.community'), ICONS.people),
+    sheet({ id: 'me-sheet', button: me, label: t('nav.me') }));
 }
 
 let extra = [];
 
 /**
  * Builds the frame into <body>.
- * renderShell({account: {name, color} | null, onSignOut, extraTools}) -> {main}.
+ * renderShell({account: {name, color, role, isModerator} | null, onSignOut, extraTools}) -> {main}.
  * extraTools: more nodes for the header's tool area (before the language button).
  */
 export function renderShell({ account: a = null, onSignOut: so = null, extraTools = [] } = {}) {
@@ -155,7 +237,7 @@ export function renderShell({ account: a = null, onSignOut: so = null, extraTool
   });
 
   toolsEl = headerTools(extra);
-  const header = el('header', { class: 'site-header' },
+  const header = el('header', { class: `site-header${account ? ' signed-in' : ''}` },
     el('div', { class: 'wrap header-row' },
       brand(28),
       el('nav', { class: 'site-nav', attrs: { 'aria-label': t('nav.main') } },
@@ -164,6 +246,7 @@ export function renderShell({ account: a = null, onSignOut: so = null, extraTool
         navLink('#/download', t('nav.download'), 'download')),
       toolsEl));
 
+  headerEl = header;
   mainEl = el('main', { attrs: { id: 'main', tabindex: '-1' } });
 
   const footer = el('footer', { class: 'site-footer' },
@@ -181,18 +264,27 @@ export function renderShell({ account: a = null, onSignOut: so = null, extraTool
     outsideListening = true;
     document.addEventListener('click', (e) => { for (const c of closers) c(e.target); });
   }
+  if (!countsListening) {
+    countsListening = true;
+    subscribe('counts', drawCounts);
+  }
 
   const body = document.body;
   clear(body);
   body.append(skip, header, mainEl, footer, bottomEl);
+  drawCounts();
   if (activeRoute) setActiveNav(activeRoute);
   return { main: mainEl };
 }
 
-/** Signing in or out: redraws the header's tools and the bottom bar, keeping <main>. */
+/**
+ * Signing in or out: redraws the header's tools and the bottom bar, keeping <main>.
+ * a: {name, color, role, isModerator} or null.
+ */
 export function setAccount(a) {
   account = a;
   if (!toolsEl) return;
+  headerEl.classList.toggle('signed-in', !!a);
   closers = [];
   const tools = headerTools(extra);
   const bottom = bottomBar();
@@ -200,6 +292,7 @@ export function setAccount(a) {
   bottomEl.replaceWith(bottom);
   toolsEl = tools;
   bottomEl = bottom;
+  drawCounts();
   if (activeRoute) setActiveNav(activeRoute);
 }
 
