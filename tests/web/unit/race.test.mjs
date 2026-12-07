@@ -11,7 +11,7 @@ import { createPost, comment, deletePost, deleteComment, setLike } from '../../.
 import { send } from '../../../website/js/api/messages.js';
 import { apply, withdraw } from '../../../website/js/api/applications.js';
 import { updateProfile, updatePrivateDetails } from '../../../website/js/api/profiles.js';
-import { createJob, updateJob } from '../../../website/js/api/jobs.js';
+import { createJob, updateJob, setJobStatus, deleteJob } from '../../../website/js/api/jobs.js';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -98,4 +98,10 @@ test('a job posted by A is never stored as B\'s', async () => {
 });
 test('a job edit goes out as A only', async () => {
   await neverAsB('updateJob', () => updateJob(X, { title: 'A typed this' }));
+});
+test('closing a job goes out as A only', async () => {
+  await neverAsB('setJobStatus', () => setJobStatus(X, 'closed'));
+});
+test('deleting a job goes out as A only', async () => {
+  await neverAsB('deleteJob', () => deleteJob(X));
 });

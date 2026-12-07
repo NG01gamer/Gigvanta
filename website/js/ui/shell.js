@@ -218,7 +218,8 @@ function messagesLink(iconPath) {
 /**
  * The person's own screens, in the order both navs show them. The bottom bar
  * (place 'bar') has icons and, being narrow, leaves Find work to workers; the
- * header (place 'header') keeps Find work for everyone, as when signed out.
+ * header (place 'header') keeps Find work for everyone, as when signed out, and
+ * leaves Post a job to the button on My jobs (in Czech the header has no room).
  */
 function ownLinks(place) {
   const bar = place === 'bar';
@@ -229,7 +230,7 @@ function ownLinks(place) {
     worker || !bar ? link('jobs', '#/jobs', t('nav.findWork'), ICONS.search) : null,
     worker ? link('applications', '#/applications', t('nav.applications'), ICONS.list) : null,
     employer ? link('myJobs', '#/my-jobs', t('nav.myJobs'), ICONS.briefcase) : null,
-    employer ? link('postJob', '#/post-job', t('nav.postJob'), ICONS.plus) : null,
+    employer && bar ? link('postJob', '#/post-job', t('nav.postJob'), ICONS.plus) : null,
     routeAvailable('messages') ? messagesLink(bar ? ICONS.chat : null) : null,
     link('community', '#/community', t('nav.community'), ICONS.people),
   ];

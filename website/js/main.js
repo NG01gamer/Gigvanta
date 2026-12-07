@@ -59,6 +59,7 @@ const ROUTES = {
   settings: { load: () => import('./screens/settings.js'), title: 'settings.title', guard: 'signedIn' },
   community: { load: () => import('./screens/feed.js'), title: 'feed.title' },
   postJob: { load: () => import('./screens/postJob.js'), title: 'post_job.title', guard: 'employer' },
+  myJobs: { load: () => import('./screens/myJobs.js'), title: 'my_jobs.title', guard: 'employer' },
   notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
 };
 
@@ -226,7 +227,8 @@ async function boot() {
   router = startRouter(ROUTES, {
     mount: (node) => setMain(node),
     onRoute: (route) => {
-      setActiveNav(NAV_OF[route.name] || route.name);
+      // Editing a job belongs to My jobs; a new one to Post a job.
+      setActiveNav(route.name === 'postJob' && route.params.id ? 'myJobs' : NAV_OF[route.name] || route.name);
       if (auth.getSession()) refreshCounts().catch(() => {});
     },
     getUser: routeUser,

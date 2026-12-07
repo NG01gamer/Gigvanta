@@ -190,6 +190,14 @@ const CS_PLURALS = {
   'post_job.ageNote': ['Máte 0 přihlášek', 'Máte 1 přihlášku', 'Máte 2 přihlášky', 'Máte 5 přihlášek', 'Máte 1,5 přihlášky'],
   'post_job.closedByAge': ['zrušilo 0 přihlášek', 'zrušila 1 přihláška', 'zrušily 2 přihlášky', 'zrušilo 5 přihlášek',
     'zrušilo 1,5 přihlášky'],
+  'my_jobs.stat.open': ['otevřených', 'otevřená', 'otevřené', 'otevřených', 'otevřené'],
+  'my_jobs.stat.draft': ['konceptů', 'koncept', 'koncepty', 'konceptů', 'konceptu'],
+  'my_jobs.stat.waiting': ['čeká na vás', 'čeká na vás', 'čekají na vás', 'čeká na vás', 'čeká na vás'],
+  'my_jobs.stat.underway': ['přijatých nebo', 'přijatá nebo', 'přijaté nebo', 'přijatých nebo', 'přijaté nebo'],
+  'my_jobs.applicants': ['0 přihlášek', '1 přihláška', '2 přihlášky', '5 přihlášek', '1,5 přihlášky'],
+  'my_jobs.new': ['0 nových', '1 nová', '2 nové', '5 nových', '1,5 nové'],
+  'my_jobs.deleteBody': ['Smaže se i 0 přihlášek', 'Smaže se i 1 přihláška', 'Smažou se i 2 přihlášky',
+    'Smaže se i 5 přihlášek', 'Smaže se i 1,5 přihlášky'],
 };
 
 test('every czech plural reads right for 0, 1, 2, 5 and 1,5', () => {

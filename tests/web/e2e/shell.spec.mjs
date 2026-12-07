@@ -142,3 +142,29 @@ test('at 360 px the signed-in bottom bar shows every label whole, in Czech and E
     expect(cut, `cut labels in ${lang}`).toEqual([]);
   }
 });
+
+test('an employer\'s header fits from 760 px up in Czech, and the bottom bar shows every label whole @desktop', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Rodinná kavárna U Zlatého klíče ${tag}` });
+  await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('gv.lang', 'cs'));
+  await signInPage(page, employer);
+  for (const width of [760, 900, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const nav = page.getByRole('navigation', { name: 'Hlavní' }).filter({ visible: true });
+    for (const name of ['Najít práci', 'Moje nabídky', 'Zprávy', 'Komunita']) {
+      await expect(nav.getByRole('link', { name })).toBeInViewport({ ratio: 1 });
+    }
+    await expect(page.getByRole('button', { name: /Rodinná kavárna/ })).toBeInViewport({ ratio: 1 });
+    expect(await wrappedHeaderLabels(page), `wrapped labels at ${width} px`).toEqual([]);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `sideways scroll at ${width} px`).toBe(0);
+  }
+  await page.setViewportSize({ width: 360, height: 740 });
+  const bar = page.locator('nav.bottom-bar');
+  await expect(bar).toBeVisible();
+  await expect(bar.locator('.nav-link span:not(.count-badge)')).toHaveText(['Moje nabídky', 'Zadat nabídku', 'Zprávy', 'Komunita', 'Já']);
+  const cut = await bar.evaluate((nav) => [...nav.querySelectorAll('.nav-link span:not(.count-badge)')]
+    .filter((s) => s.scrollWidth > s.clientWidth || s.scrollHeight > s.clientHeight + 1)
+    .map((s) => s.textContent));
+  expect(cut).toEqual([]);
+});

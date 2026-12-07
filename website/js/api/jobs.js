@@ -129,3 +129,36 @@ export function jobPatch(job, fields) {
   }
   return out;
 }
+
+/**
+ * myJobs() -> (Job & {applicantCounts: {status: number}})[]: every job of mine,
+ * newest first, with its applications counted by status.
+ */
+export async function myJobs({ signal } = {}) {
+  const { data } = await rest('GET', 'jobs', {
+    query: { select: '*,applications(status)', employer_id: `eq.${me()}`, order: 'created_at.desc' }, signal,
+  });
+  return (Array.isArray(data) ? data : []).map(({ applications, ...job }) => {
+    const applicantCounts = {};
+    for (const a of applications || []) applicantCounts[a.status] = (applicantCounts[a.status] || 0) + 1;
+    return { ...job, applicantCounts };
+  });
+}
+
+/** setJobStatus(id, 'open' | 'closed') -> the job: publish a draft, close or reopen. */
+export function setJobStatus(id, status) {
+  return updateJob(id, { status });
+}
+
+/**
+ * deleteJob(id) -> 'deleted' | 'work_under_way'. The server only deletes a job
+ * with no work under way or finished and no reviews; any other job is simply not
+ * matched, so the answer is 200 with nothing in it. A job hidden after reports
+ * is refused with 403 (hint job_hidden_locked), which is thrown.
+ */
+export async function deleteJob(id) {
+  const asUser = me();
+  const { data } = await rest('DELETE', 'jobs', { query: { id: `eq.${id}` }, prefer: 'return=representation', asUser });
+  invalidateJobs();
+  return Array.isArray(data) && data.length ? 'deleted' : 'work_under_way';
+}

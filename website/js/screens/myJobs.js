@@ -1,0 +1,185 @@
+// My jobs (#/my-jobs, employers, ui-reference §5.13): a summary, then the jobs in
+// "Open", "Drafts" and "Closed", each with its applicants and the actions Publish,
+// Edit, Close, Reopen and Delete.
+//
+// Delete: the server deletes only a job with no work under way or finished and no
+// reviews; for any other job it answers 200 with nothing deleted, which is told
+// here as "work under way". A job hidden after reports is refused with its own reason.
+import { el, mount } from '../core/dom.js';
+import { t } from '../core/i18n.js';
+import { href } from '../core/router.js';
+import { categoryLabel, placeText, relativeTime, dateTimeText } from '../core/format.js';
+import { errorMessage } from '../core/refusals.js';
+import { myJobs, setJobStatus, deleteJob } from '../api/jobs.js';
+import { payFigure } from '../ui/jobCard.js';
+import { pagedList } from '../ui/profileParts.js';
+import { openDialog } from '../ui/dialog.js';
+import { empty } from '../ui/empty.js';
+import { toast } from '../ui/toast.js';
+
+const GROUPS = ['open', 'draft', 'closed'];
+let seq = 0;
+
+const count = (job, ...statuses) => statuses.reduce((n, s) => n + (job.applicantCounts[s] || 0), 0);
+const total = (job) => Object.values(job.applicantCounts).reduce((a, b) => a + b, 0);
+// Work under way or finished keeps the job (and its reviews): it can only be closed.
+const hasWork = (job) => count(job, 'in_progress', 'completed') > 0;
+// A closed job's waiting applicants aren't new: it no longer takes applications.
+const newCount = (job) => (job.status === 'closed' ? 0 : count(job, 'pending'));
+
+export async function render({ signal }) {
+  let jobs;
+  try {
+    jobs = await myJobs({ signal });
+  } catch (err) {
+    if (signal && signal.aborted) throw err;
+    const m = errorMessage(err, 'generic');
+    return el('section', { class: 'wrap screen' },
+      empty({ title: t(err.status === 0 || err.status === 401 ? m.key : 'error.screen'), level: 1,
+              action: { label: t('form.retry'), href: href('myJobs'), retry: true } }));
+  }
+
+  const n = ++seq;
+  const h1 = el('h1', { attrs: { tabindex: '-1' } }, t('my_jobs.title'));
+  const content = el('div', { class: 'my-jobs-content' });
+
+  function summary() {
+    const item = (value, key) => el('li', {}, el('strong', {}, String(value)), ' ', el('span', {}, t(key, { count: value })));
+    const by = (s) => jobs.filter((j) => j.status === s).length;
+    return el('ul', { class: 'stat-row', attrs: { 'aria-label': t('my_jobs.summary') } },
+      item(by('open'), 'my_jobs.stat.open'),
+      item(by('draft'), 'my_jobs.stat.draft'),
+      item(jobs.reduce((a, j) => a + newCount(j), 0), 'my_jobs.stat.waiting'),
+      item(jobs.reduce((a, j) => a + count(j, 'accepted', 'in_progress'), 0), 'my_jobs.stat.underway'));
+  }
+
+  function actionButton(label, aria, onClick, cls = 'btn btn-sm') {
+    return el('button', { class: cls, attrs: { type: 'button', 'aria-label': aria }, on: { click: onClick } }, label);
+  }
+
+  function row(job) {
+    const titleId = `mj-${n}-${job.id}`;
+    const ago = relativeTime(job.created_at);
+    const applicants = total(job);
+    const fresh = newCount(job);
+    const meta = [categoryLabel(job.category), placeText(job)].filter(Boolean).join(' · ');
+    const actions = el('div', { class: 'job-row-actions' },
+      job.status === 'draft'
+        ? actionButton(t('my_jobs.publish'), t('my_jobs.publishLabel', { title: job.title }), () => changeStatus(job, 'open'),
+          'btn btn-sm btn-primary') : null,
+      el('a', { class: 'btn btn-sm', attrs: { href: href('postJob', { id: job.id }), 'aria-label': t('my_jobs.editLabel', { title: job.title }) } },
+        t('my_jobs.edit')),
+      job.status === 'open'
+        ? actionButton(t('my_jobs.close'), t('my_jobs.closeLabel', { title: job.title }), () => changeStatus(job, 'closed')) : null,
+      job.status === 'closed'
+        ? actionButton(t('my_jobs.reopen'), t('my_jobs.reopenLabel', { title: job.title }), () => changeStatus(job, 'open')) : null,
+      hasWork(job) ? null
+        : actionButton(t('my_jobs.delete'), t('my_jobs.deleteLabel', { title: job.title }), () => askDelete(job),
+          'btn btn-sm btn-danger-quiet'));
+    return el('article', { class: 'job-row card', attrs: { 'aria-labelledby': titleId, 'data-job': job.id } },
+      el('div', { class: 'job-row-head' },
+        el('div', { class: 'job-row-titles' },
+          el('h3', { attrs: { id: titleId } },
+            el('a', { class: 'job-row-link', attrs: { href: href('job', { id: job.id }) } }, job.title)),
+          el('p', { class: 'muted small' }, meta, meta ? ' · ' : '',
+            t(job.status === 'draft' ? 'my_jobs.draftCreated' : 'my_jobs.posted', { ago }), ' ',
+            el('time', { class: 'visually-hidden', attrs: { datetime: job.created_at } }, `(${dateTimeText(job.created_at)})`))),
+        payFigure(job)),
+      el('p', { class: 'job-row-apps' },
+        applicants
+          ? el('span', {}, t('my_jobs.applicants', { count: applicants }))
+          : el('span', { class: 'muted' }, t(job.status === 'draft' ? 'my_jobs.publishToReceive' : 'my_jobs.noApplicants')),
+        fresh ? el('span', { class: 'badge badge-new' }, t('my_jobs.new', { count: fresh })) : null,
+        job.hidden ? el('span', { class: 'badge badge-warning' }, t('my_jobs.hidden')) : null),
+      actions);
+  }
+
+  function group(status) {
+    const rows = jobs.filter((j) => j.status === status);
+    if (!rows.length) return null;
+    const id = `mj-${n}-g-${status}`;
+    return el('section', { class: 'job-group', attrs: { 'aria-labelledby': id } },
+      el('h2', { attrs: { id } }, t(`my_jobs.group.${status}`), ' ', el('span', { class: 'muted group-count' }, String(rows.length))),
+      el('p', { class: 'muted' }, t(`my_jobs.group.${status}Body`)),
+      pagedList(rows, row, { className: 'job-rows' }));
+  }
+
+  function draw() {
+    if (!jobs.length) {
+      mount(content, empty({ title: t('my_jobs.empty'), body: t('my_jobs.emptyBody'),
+                             action: { label: t('nav.postJob'), href: href('postJob') } }));
+      return;
+    }
+    mount(content, [summary(), ...GROUPS.map(group)]);
+  }
+
+  /** Draws the list again and puts focus on `selector` in the job's row, else its title. */
+  function redrawAt(job, selector) {
+    draw();
+    const r = content.querySelector(`[data-job="${job.id}"]`);
+    const target = r && ((selector && r.querySelector(selector)) || r.querySelector('h3 a'));
+    if (target) target.focus();
+  }
+
+  async function reload() {
+    try { jobs = await myJobs({ signal }); } catch (err) { if (signal && signal.aborted) return; console.warn('could not reload my jobs', err); }
+  }
+
+  async function changeStatus(job, status) {
+    try {
+      const saved = await setJobStatus(job.id, status);
+      const before = job.status;
+      Object.assign(job, saved);
+      toast(t(status === 'closed' ? 'my_jobs.closed' : before === 'draft' ? 'post_job.published' : 'my_jobs.reopened'),
+            'success');
+      // Focus follows the job into its new group: a closed one to its Reopen,
+      // so a second press doesn't act on whatever moved into its place.
+      redrawAt(job, status === 'closed' ? `[aria-label="${CSS.escape(t('my_jobs.reopenLabel', { title: job.title }))}"]` : null);
+    } catch (err) {
+      if (signal && signal.aborted) return;
+      const m = errorMessage(err, 'job');
+      toast(t(m.key === 'error.job' ? 'my_jobs.err.change' : m.key, m.params), 'danger');
+    }
+  }
+
+  async function askDelete(job) {
+    const applicants = total(job);
+    let refused = false;
+    const ok = await openDialog({
+      title: t('my_jobs.deleteTitle', { title: job.title }),
+      body: applicants ? t('my_jobs.deleteBody', { count: applicants }) : t('my_jobs.deleteBodyNone'),
+      confirmLabel: t('my_jobs.deleteConfirm'),
+      danger: true,
+      onConfirm: async () => {
+        try {
+          if (await deleteJob(job.id) === 'deleted') return null;
+          refused = true;
+          return t('my_jobs.workUnderWay');
+        } catch (err) {
+          const m = errorMessage(err, 'job');
+          return t(m.key === 'error.job' ? 'my_jobs.err.delete' : m.key, m.params);
+        }
+      },
+    });
+    if (ok) {
+      jobs = jobs.filter((j) => j !== job);
+      toast(t('my_jobs.deleted'), 'success');
+      draw();
+      h1.focus();
+      return;
+    }
+    // The job has work now that the list didn't know of: read it again, so its row
+    // no longer offers Delete.
+    if (refused) {
+      await reload();
+      redrawAt(job);
+    }
+  }
+
+  draw();
+  return el('section', { class: 'wrap screen my-jobs' },
+    el('div', { class: 'my-jobs-head' },
+      el('div', {}, h1, el('p', { class: 'muted' }, t('my_jobs.intro'))),
+      el('a', { class: 'btn btn-primary', attrs: { href: href('postJob') } }, t('nav.postJob'))),
+    content);
+}

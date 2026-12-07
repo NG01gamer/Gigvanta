@@ -1,6 +1,6 @@
 // Screens for employers: Post a job (new and edit) and My jobs.
-import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, serviceRest, stubThirdParties }
-  from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, serviceRest, stubThirdParties,
+  stackEnv } from './fixtures.mjs';
 
 const nav = (page) => page.getByRole('navigation', { name: 'Main' }).filter({ visible: true });
 
@@ -58,6 +58,7 @@ test('post a draft, publish, edit and close a job', async ({ page, browser, tag 
   // 3. Published from the edit screen.
   await page.goto(`/#/post-job/${job.id}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Edit job' })).toBeVisible();
+  await expect(nav(page).getByRole('link', { name: 'My jobs' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText('This draft stays private until you publish it.', { exact: false })).toBeVisible();
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue(title);
   await expect(page.getByLabel('Pay per hour (Kč)')).toHaveValue('180');
@@ -136,4 +137,113 @@ test('a job like one hidden after reports is refused with the reason, and the te
   await expect(page).toHaveURL(/#\/post-job$/);
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue(`Barman ${tag}`);
   await expect(page.getByLabel('Pay for the whole job (Kč)')).toHaveValue('1 500');
+});
+
+/** A report of a job by `user`, as the Report dialog sends it. */
+async function reportJobApi(user, job) {
+  const { SUPABASE_URL, SUPABASE_ANON_KEY } = stackEnv();
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/reports`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${user.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ target_kind: 'job', target_id: job.id, reason: 'Unsafe or unsuitable for young people' }),
+  });
+  expect(r.status).toBe(201);
+}
+
+test('my jobs groups, close, reopen and delete', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const walk = await newJobApi(employer, { title: `Venčení ${tag}` });
+  await newJobApi(employer, { title: `Koncept ${tag}`, status: 'draft' });
+  const closed = await newJobApi(employer, { title: `Uzavřená ${tag}` });
+  await serviceRest('PATCH', `jobs?id=eq.${closed.id}`, { status: 'closed' });
+  const spare = await newJobApi(employer, { title: `Navíc ${tag}` });
+  const done = await newJobApi(employer, { title: `Hotovo ${tag}`, payment_type: 'fixed', payment: 500 });
+  const hidden = await newJobApi(employer, { title: `Skrytá ${tag}` });
+  const w1 = await signUpApi({ role: 'worker', age: 17 });
+  const w2 = await signUpApi({ role: 'worker', age: 19 });
+  await applyApi(w1, walk);
+  await setStatusApi(employer, (await applyApi(w2, walk)).id, 'accepted');
+  const doneApp = await applyApi(w1, done);
+  for (let i = 0; i < 3; i++) await reportJobApi(await signUpApi({ role: 'worker', age: 20 }), hidden);
+
+  await signInPage(page, employer);
+  await nav(page).getByRole('link', { name: 'My jobs' }).click();
+  await expect(page).toHaveURL(/#\/my-jobs$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'My jobs' })).toBeFocused();
+  await expect(page.locator('main').getByRole('link', { name: 'Post a job' })).toHaveAttribute('href', '#/post-job');
+
+  // The summary and the three groups.
+  const summary = page.getByRole('list', { name: 'Summary' }).getByRole('listitem');
+  await expect(summary).toHaveText(['4 open', '1 draft', '2 waiting on you', '1 accepted or under way']);
+  const open = page.getByRole('region', { name: 'Open' });
+  const drafts = page.getByRole('region', { name: 'Drafts' });
+  const closedGroup = page.getByRole('region', { name: 'Closed' });
+  await expect(open).toContainText('Visible to workers and taking applications.');
+  await expect(drafts).toContainText('Only you can see these until you publish them.');
+  await expect(closedGroup).toContainText('Hidden from Find work. Reopen a job to take new applications.');
+  const row = (title) => page.getByRole('article', { name: title });
+  await expect(open.getByRole('article', { name: `Venčení ${tag}` })).toContainText('2 applicants');
+  await expect(row(`Venčení ${tag}`)).toContainText('1 new');
+  await expect(row(`Venčení ${tag}`)).toContainText(/Posted /);
+  await expect(drafts.getByRole('article', { name: `Koncept ${tag}` })).toContainText('Publish this job to start receiving applications.');
+  await expect(row(`Koncept ${tag}`)).toContainText(/Draft created /);
+  await expect(closedGroup.getByRole('article', { name: `Uzavřená ${tag}` })).toContainText('No applicants yet');
+  await expect(row(`Skrytá ${tag}`)).toContainText('Hidden after reports');
+  await expect(row(`Venčení ${tag}`).getByRole('link', { name: `Venčení ${tag}`, exact: true })).toHaveAttribute('href', `#/job/${walk.id}`);
+  await expect(row(`Venčení ${tag}`).getByRole('link', { name: `Edit Venčení ${tag}` })).toHaveAttribute('href', `#/post-job/${walk.id}`);
+
+  // Close, then reopen.
+  await row(`Venčení ${tag}`).getByRole('button', { name: `Close Venčení ${tag}` }).click();
+  await expect(page.getByText('Job closed. It no longer takes applications.')).toBeVisible();
+  await expect(closedGroup.getByRole('article', { name: `Venčení ${tag}` })).toBeVisible();
+  await expect(row(`Venčení ${tag}`).getByRole('button', { name: `Reopen Venčení ${tag}` })).toBeFocused();
+  expect((await serviceRest('GET', `jobs?select=status&id=eq.${walk.id}`))[0].status).toBe('closed');
+  await row(`Venčení ${tag}`).getByRole('button', { name: `Reopen Venčení ${tag}` }).click();
+  await expect(page.getByText('Job reopened')).toBeVisible();
+  await expect(open.getByRole('article', { name: `Venčení ${tag}` })).toBeVisible();
+
+  // A draft is published from here.
+  await row(`Koncept ${tag}`).getByRole('button', { name: `Publish Koncept ${tag}` }).click();
+  await expect(page.getByText('Job published')).toBeVisible();
+  await expect(open.getByRole('article', { name: `Koncept ${tag}` })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Drafts' })).toHaveCount(0);
+
+  // A job nobody applied to is deleted.
+  await row(`Navíc ${tag}`).getByRole('button', { name: `Delete Navíc ${tag}` }).click();
+  let dlg = page.getByRole('dialog', { name: `Delete “Navíc ${tag}”?` });
+  await expect(dlg).toContainText('Conversations about it are kept, except with anyone you already have a conversation with that isn\'t about a job. This can\'t be undone.');
+  await dlg.getByRole('button', { name: 'Delete job' }).click();
+  await expect(page.getByText('Job deleted')).toBeVisible();
+  await expect(row(`Navíc ${tag}`)).toHaveCount(0);
+  expect(await serviceRest('GET', `jobs?select=id&id=eq.${spare.id}`)).toEqual([]);
+
+  // Work finished since the list was drawn: the server keeps the job (200, nothing deleted), and the dialog says why.
+  for (const s of ['accepted', 'in_progress', 'completed']) await setStatusApi(employer, doneApp.id, s);
+  await row(`Hotovo ${tag}`).getByRole('button', { name: `Delete Hotovo ${tag}` }).click();
+  dlg = page.getByRole('dialog', { name: `Delete “Hotovo ${tag}”?` });
+  await expect(dlg).toContainText('This also removes its application.');
+  const answer = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes(`/rest/v1/jobs?id=eq.${done.id}`));
+  await dlg.getByRole('button', { name: 'Delete job' }).click();
+  expect((await answer).status()).toBe(200);
+  await expect(dlg.getByRole('alert')).toHaveText('This job has work under way or finished, so it can\'t be deleted. Close it instead.');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await expect(open.getByRole('article', { name: `Hotovo ${tag}` })).toBeVisible();
+  await expect(row(`Hotovo ${tag}`).getByRole('button', { name: `Delete Hotovo ${tag}` })).toHaveCount(0);
+  expect(await serviceRest('GET', `jobs?select=id&id=eq.${done.id}`)).toHaveLength(1);
+
+  // A job hidden after reports can't be deleted until a moderator has looked at it.
+  await row(`Skrytá ${tag}`).getByRole('button', { name: `Delete Skrytá ${tag}` }).click();
+  dlg = page.getByRole('dialog', { name: `Delete “Skrytá ${tag}”?` });
+  await dlg.getByRole('button', { name: 'Delete job' }).click();
+  await expect(dlg.getByRole('alert')).toHaveText('This job was hidden after reports. It can\'t be edited or deleted until a moderator has reviewed it, but you can close it.');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  expect(await serviceRest('GET', `jobs?select=id&id=eq.${hidden.id}`)).toHaveLength(1);
+});
+
+test('no jobs yet points to Post a job', async ({ page }) => {
+  await signInPage(page, await signUpApi({ role: 'employer', age: null }));
+  await page.goto('/#/my-jobs');
+  await expect(page.getByRole('heading', { name: 'You haven\'t posted any jobs yet' })).toBeVisible();
+  await expect(page.getByText('Post a job and the applications will show up here.')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Summary' })).toHaveCount(0);
 });

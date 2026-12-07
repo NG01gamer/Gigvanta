@@ -1052,5 +1052,68 @@
   "post_job.guide.3.title": "Start the job",
   "post_job.guide.3.body": "Mark it started when the work begins. You can keep messaging each other.",
   "post_job.guide.4.title": "Confirm and review",
-  "post_job.guide.4.body": "Confirming completion records the payment, which you pay the worker directly. Then you review each other."
+  "post_job.guide.4.body": "Confirming completion records the payment, which you pay the worker directly. Then you review each other.",
+  "my_jobs.title": "My jobs",
+  "my_jobs.intro": "Edit your jobs, see who applied and move each job from accepted to done.",
+  "my_jobs.summary": "Summary",
+  "my_jobs.stat.open": {
+    "one": "open",
+    "other": "open"
+  },
+  "my_jobs.stat.draft": {
+    "one": "draft",
+    "other": "drafts"
+  },
+  "my_jobs.stat.waiting": {
+    "one": "waiting on you",
+    "other": "waiting on you"
+  },
+  "my_jobs.stat.underway": {
+    "one": "accepted or under way",
+    "other": "accepted or under way"
+  },
+  "my_jobs.group.open": "Open",
+  "my_jobs.group.openBody": "Visible to workers and taking applications.",
+  "my_jobs.group.draft": "Drafts",
+  "my_jobs.group.draftBody": "Only you can see these until you publish them.",
+  "my_jobs.group.closed": "Closed",
+  "my_jobs.group.closedBody": "Hidden from Find work. Reopen a job to take new applications.",
+  "my_jobs.posted": "Posted {ago}",
+  "my_jobs.draftCreated": "Draft created {ago}",
+  "my_jobs.applicants": {
+    "one": "{count} applicant",
+    "other": "{count} applicants"
+  },
+  "my_jobs.new": {
+    "one": "{count} new",
+    "other": "{count} new"
+  },
+  "my_jobs.noApplicants": "No applicants yet",
+  "my_jobs.publishToReceive": "Publish this job to start receiving applications.",
+  "my_jobs.hidden": "Hidden after reports",
+  "my_jobs.publish": "Publish",
+  "my_jobs.publishLabel": "Publish {title}",
+  "my_jobs.edit": "Edit",
+  "my_jobs.editLabel": "Edit {title}",
+  "my_jobs.close": "Close",
+  "my_jobs.closeLabel": "Close {title}",
+  "my_jobs.reopen": "Reopen",
+  "my_jobs.reopenLabel": "Reopen {title}",
+  "my_jobs.delete": "Delete",
+  "my_jobs.deleteLabel": "Delete {title}",
+  "my_jobs.closed": "Job closed. It no longer takes applications.",
+  "my_jobs.reopened": "Job reopened",
+  "my_jobs.deleted": "Job deleted",
+  "my_jobs.deleteTitle": "Delete “{title}”?",
+  "my_jobs.deleteBody": {
+    "one": "This also removes its application. Conversations about it are kept, except with anyone you already have a conversation with that isn't about a job. This can't be undone. If you only want to stop new applications, close the job instead.",
+    "other": "This also removes its {count} applications. Conversations about it are kept, except with anyone you already have a conversation with that isn't about a job. This can't be undone. If you only want to stop new applications, close the job instead."
+  },
+  "my_jobs.deleteBodyNone": "Conversations about it are kept, except with anyone you already have a conversation with that isn't about a job. This can't be undone.",
+  "my_jobs.deleteConfirm": "Delete job",
+  "my_jobs.workUnderWay": "This job has work under way or finished, so it can't be deleted. Close it instead.",
+  "my_jobs.err.change": "Couldn't change the job. Please try again.",
+  "my_jobs.err.delete": "Couldn't delete the job. Please try again.",
+  "my_jobs.empty": "You haven't posted any jobs yet",
+  "my_jobs.emptyBody": "Post a job and the applications will show up here."
 }

@@ -359,3 +359,28 @@ a.post-author { min-height: 44px; display: inline-flex; align-items: center; mar
 @media (min-width: 1100px) {
   .post-job-layout { grid-template-columns: minmax(0, 720px) 280px; gap: 48px; }
 }
+
+/* My jobs ---------------------------------------------------------------------- */
+.my-jobs-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.my-jobs-head p { margin: 4px 0 0; max-width: 60ch; }
+.my-jobs-content { display: grid; gap: 32px; min-width: 0; }
+.stat-row { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 28px; }
+.stat-row li { display: flex; align-items: baseline; gap: 6px; color: var(--muted); }
+.stat-row strong { font-size: 1.75rem; color: var(--fg); font-variant-numeric: tabular-nums; }
+.job-group { display: grid; gap: 8px; min-width: 0; }
+.job-group > h2 { margin: 0; font-size: 1.25rem; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.job-group > p { margin: 0 0 8px; }
+.group-count { font-weight: 600; font-size: 1rem; }
+.job-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.job-row { display: grid; gap: 10px; min-width: 0; padding: 16px; }
+.job-row-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; min-width: 0; }
+.job-row-titles { min-width: 0; }
+.job-row-titles h3 { margin: 0; font-size: 1.0625rem; overflow-wrap: anywhere; }
+.job-row-link { display: inline-flex; align-items: center; min-height: 44px; margin-block: -8px; color: var(--fg); }
+.job-row-titles p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.job-row .pay { flex: none; margin: 0; }
+.job-row-apps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.badge-new { color: var(--accent-text); border-color: var(--accent-text); }
+.badge-warning { color: var(--warning); border-color: var(--warning); }
+.job-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn-danger-quiet { color: var(--danger); }

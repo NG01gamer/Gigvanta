@@ -3,7 +3,8 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
 import { acceptSession, signOut, accessToken } from '../../../website/js/api/auth.js';
-import { createJob, updateJob, myJob, applicantSummary, closedSince, jobPatch, invalidateJobs, listOpenJobs }
+import { createJob, updateJob, myJob, applicantSummary, closedSince, jobPatch, invalidateJobs, listOpenJobs,
+  myJobs, setJobStatus, deleteJob }
   from '../../../website/js/api/jobs.js';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -121,4 +122,42 @@ test('an edit sends only what changed, and an untouched pay keeps its exact amou
   assert.deepEqual(jobPatch(job, { ...FIELDS, payment: 200, title: 'Jiný' }), { payment: 200, title: 'Jiný' });
   assert.deepEqual(jobPatch(job, { ...FIELDS, payment: 181, min_age: 18, remote: true }), { min_age: 18, remote: true });
   assert.deepEqual(jobPatch({ ...job, skills: null }, { ...FIELDS, payment: 181, skills: '' }), {});
+});
+
+test('my jobs, newest first, each with its applications counted by status', async () => {
+  signIn();
+  reply(200, [
+    { id: 'j1', status: 'open', title: 'A', applications: [{ status: 'pending' }, { status: 'pending' }, { status: 'accepted' }] },
+    { id: 'j2', status: 'draft', title: 'B', applications: [] },
+  ]);
+  const jobs = await myJobs();
+  assert.equal(path(calls[0]), `/rest/v1/jobs?select=*,applications(status)&employer_id=eq.${ME}&order=created_at.desc`);
+  assert.deepEqual(jobs[0].applicantCounts, { pending: 2, accepted: 1 });
+  assert.deepEqual(jobs[1].applicantCounts, {});
+  assert.equal('applications' in jobs[0], false);
+});
+
+test('close, reopen and publish patch the status', async () => {
+  signIn();
+  reply(200, [{ id: JOB, status: 'closed' }]);
+  assert.deepEqual(await setJobStatus(JOB, 'closed'), { id: JOB, status: 'closed' });
+  assert.equal(calls[0].method, 'PATCH');
+  assert.equal(path(calls[0]), `/rest/v1/jobs?id=eq.${JOB}`);
+  assert.deepEqual(calls[0].body, { status: 'closed' });
+  assert.equal(calls[0].headers.Authorization, `Bearer at-${ME}`);
+});
+
+test('delete: a row back means deleted; 200 with nothing means work under way; a hidden job is refused', async () => {
+  signIn();
+  reply(200, [{ id: JOB }]);
+  assert.equal(await deleteJob(JOB), 'deleted');
+  assert.equal(calls[0].method, 'DELETE');
+  assert.equal(path(calls[0]), `/rest/v1/jobs?id=eq.${JOB}`);
+  assert.match(calls[0].headers.Prefer, /return=representation/);
+
+  reply(200, []);
+  assert.equal(await deleteJob(JOB), 'work_under_way');
+
+  reply(403, { code: '42501', message: 'hidden', hint: 'job_hidden_locked' });
+  await assert.rejects(deleteJob(JOB), (e) => e.status === 403 && e.hint === 'job_hidden_locked');
 });

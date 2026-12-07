@@ -1102,5 +1102,82 @@
   "post_job.guide.3.title": "Zahajte práci",
   "post_job.guide.3.body": "Až práce začne, označte ji jako zahájenou. Psát si můžete dál.",
   "post_job.guide.4.title": "Potvrďte a ohodnoťte",
-  "post_job.guide.4.body": "Potvrzením dokončení se zaznamená odměna, kterou zaplatíte přímo. Pak se navzájem ohodnotíte."
+  "post_job.guide.4.body": "Potvrzením dokončení se zaznamená odměna, kterou zaplatíte přímo. Pak se navzájem ohodnotíte.",
+  "my_jobs.title": "Moje nabídky",
+  "my_jobs.intro": "Upravujte své nabídky, podívejte se, kdo se přihlásil, a doveďte každou práci od přijetí až k dokončení.",
+  "my_jobs.summary": "Přehled",
+  "my_jobs.stat.open": {
+    "one": "otevřená",
+    "few": "otevřené",
+    "many": "otevřené",
+    "other": "otevřených"
+  },
+  "my_jobs.stat.draft": {
+    "one": "koncept",
+    "few": "koncepty",
+    "many": "konceptu",
+    "other": "konceptů"
+  },
+  "my_jobs.stat.waiting": {
+    "one": "čeká na vás",
+    "few": "čekají na vás",
+    "many": "čeká na vás",
+    "other": "čeká na vás"
+  },
+  "my_jobs.stat.underway": {
+    "one": "přijatá nebo probíhající",
+    "few": "přijaté nebo probíhající",
+    "many": "přijaté nebo probíhající",
+    "other": "přijatých nebo probíhajících"
+  },
+  "my_jobs.group.open": "Otevřené",
+  "my_jobs.group.openBody": "Lidé je vidí a mohou se přihlásit.",
+  "my_jobs.group.draft": "Koncepty",
+  "my_jobs.group.draftBody": "Dokud je nezveřejníte, vidíte je jen vy.",
+  "my_jobs.group.closed": "Uzavřené",
+  "my_jobs.group.closedBody": "V Najít práci nejsou vidět. Když nabídku znovu otevřete, bude zase přijímat přihlášky.",
+  "my_jobs.posted": "Zveřejněno {ago}",
+  "my_jobs.draftCreated": "Koncept vytvořen {ago}",
+  "my_jobs.applicants": {
+    "one": "{count} přihláška",
+    "few": "{count} přihlášky",
+    "many": "{count} přihlášky",
+    "other": "{count} přihlášek"
+  },
+  "my_jobs.new": {
+    "one": "{count} nová",
+    "few": "{count} nové",
+    "many": "{count} nové",
+    "other": "{count} nových"
+  },
+  "my_jobs.noApplicants": "Zatím žádné přihlášky",
+  "my_jobs.publishToReceive": "Zveřejněte nabídku a začnou chodit přihlášky.",
+  "my_jobs.hidden": "Skryto po nahlášení",
+  "my_jobs.publish": "Zveřejnit",
+  "my_jobs.publishLabel": "Zveřejnit: {title}",
+  "my_jobs.edit": "Upravit",
+  "my_jobs.editLabel": "Upravit: {title}",
+  "my_jobs.close": "Uzavřít",
+  "my_jobs.closeLabel": "Uzavřít: {title}",
+  "my_jobs.reopen": "Znovu otevřít",
+  "my_jobs.reopenLabel": "Znovu otevřít: {title}",
+  "my_jobs.delete": "Smazat",
+  "my_jobs.deleteLabel": "Smazat: {title}",
+  "my_jobs.closed": "Nabídka uzavřena. Už nepřijímá přihlášky.",
+  "my_jobs.reopened": "Nabídka znovu otevřena",
+  "my_jobs.deleted": "Nabídka smazána",
+  "my_jobs.deleteTitle": "Smazat „{title}“?",
+  "my_jobs.deleteBody": {
+    "one": "Smaže se i {count} přihláška k ní. Konverzace o ní zůstanou, kromě těch s lidmi, se kterými už máte jinou konverzaci, která se netýká žádné nabídky. Smazání nejde vrátit. Pokud jen nechcete další přihlášky, nabídku raději uzavřete.",
+    "few": "Smažou se i {count} přihlášky k ní. Konverzace o ní zůstanou, kromě těch s lidmi, se kterými už máte jinou konverzaci, která se netýká žádné nabídky. Smazání nejde vrátit. Pokud jen nechcete další přihlášky, nabídku raději uzavřete.",
+    "many": "Smaže se i {count} přihlášky k ní. Konverzace o ní zůstanou, kromě těch s lidmi, se kterými už máte jinou konverzaci, která se netýká žádné nabídky. Smazání nejde vrátit. Pokud jen nechcete další přihlášky, nabídku raději uzavřete.",
+    "other": "Smaže se i {count} přihlášek k ní. Konverzace o ní zůstanou, kromě těch s lidmi, se kterými už máte jinou konverzaci, která se netýká žádné nabídky. Smazání nejde vrátit. Pokud jen nechcete další přihlášky, nabídku raději uzavřete."
+  },
+  "my_jobs.deleteBodyNone": "Konverzace o ní zůstanou, kromě těch s lidmi, se kterými už máte jinou konverzaci, která se netýká žádné nabídky. Smazání nejde vrátit.",
+  "my_jobs.deleteConfirm": "Smazat nabídku",
+  "my_jobs.workUnderWay": "Na této nabídce se už pracuje nebo je hotová, takže ji nelze smazat. Můžete ji uzavřít.",
+  "my_jobs.err.change": "Nabídku se nepodařilo změnit. Zkuste to prosím znovu.",
+  "my_jobs.err.delete": "Nabídku se nepodařilo smazat. Zkuste to prosím znovu.",
+  "my_jobs.empty": "Zatím jste nezadali žádnou nabídku",
+  "my_jobs.emptyBody": "Zadejte nabídku a přihlášky se objeví tady."
 }
