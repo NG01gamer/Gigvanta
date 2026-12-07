@@ -1,11 +1,12 @@
-// Boot: framing check → config → i18n → theme → shell → screen.
+// Boot: framing check → config → i18n → theme → shell → router.
 import { el, clear } from './core/dom.js';
 import { applyTheme } from './core/theme.js';
 import { initLang, onLangChange, t, detectLang } from './core/i18n.js';
 import { readConfig } from './config.js';
-import { renderShell, setMain } from './ui/shell.js';
+import { renderShell, setMain, setActiveNav } from './ui/shell.js';
 import { setDialogTexts } from './ui/dialog.js';
-import { homeScreen } from './screens/home.js';
+import { startRouter } from './core/router.js';
+import { empty } from './ui/empty.js';
 
 // Shown before any text is loaded, so these two live here.
 const OPEN_IN_TAB = { cs: 'Otevřít Gigvantu na vlastní kartě', en: 'Open Gigvanta in its own tab' };
@@ -30,12 +31,31 @@ function refuseFraming() {
 }
 
 let config = null;
+let router = null;
 
-function render() {
-  document.title = t('app.name');
+// Screens are loaded when first opened. Later tasks add the rest of the table.
+const ROUTES = {
+  home: { load: () => import('./screens/home.js'), title: 'nav.home' },
+  notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
+};
+
+// Detail screens light up the nav link of their list.
+const NAV_OF = { job: 'jobs' };
+
+function wrongRole(role) {
+  return el('section', { class: 'wrap screen' },
+    empty({ title: t(role === 'employer' ? 'error.forEmployers' : 'error.forWorkers'),
+            action: { label: t('error.toJobs'), href: '#/jobs' }, level: 1 }));
+}
+
+function errorNode() {
+  return el('section', { class: 'wrap screen' },
+    empty({ title: t('error.screen'), action: { label: t('error.goHome'), href: '#/' }, level: 1 }));
+}
+
+function renderFrame() {
   setDialogTexts({ wait: t('form.wait'), cancel: t('form.cancel') });
   renderShell({ signedIn: false });
-  setMain(homeScreen(config));
 }
 
 async function boot() {
@@ -43,9 +63,17 @@ async function boot() {
   config = readConfig();
   applyTheme();
   await initLang();
-  render();
+  renderFrame();
+  router = startRouter(ROUTES, {
+    mount: (node) => setMain(node),
+    onRoute: (route) => setActiveNav(NAV_OF[route.name] || route.name),
+    getUser: () => null,
+    wrongRole,
+    errorNode,
+  });
   onLangChange(() => {
-    render();
+    renderFrame();
+    router.refresh();
     const b = document.querySelector('.lang-btn');
     if (b) b.focus();
   });

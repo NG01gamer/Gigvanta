@@ -22,5 +22,12 @@
   "home.heroStart": "Začněte v malém.",
   "home.heroGo": "Dojděte dál.",
   "home.lede": "Gigvanta je pro drobné brigády v Praze: doučování, venčení psů, pomoc na akcích. Najděte si práci nebo někoho, kdo vám pomůže. Přihlášky i domluva jsou pak na jednom místě.",
-  "home.findWork": "Najít práci"
+  "home.findWork": "Najít práci",
+  "error.notFoundTitle": "Stránka nenalezena",
+  "error.notFoundBody": "Tahle adresa na Gigvantě nikam nevede. Odkaz je možná starý nebo v něm je překlep.",
+  "error.goHome": "Na úvodní stránku",
+  "error.forEmployers": "Tato stránka je pro zaměstnavatele",
+  "error.forWorkers": "Tato stránka je pro ty, kdo hledají práci",
+  "error.toJobs": "Najít práci",
+  "error.screen": "Stránku se nepodařilo načíst. Zkuste to prosím znovu."
 }

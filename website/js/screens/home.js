@@ -11,3 +11,8 @@ export function homeScreen() {
       el('p', { class: 'cta' },
         el('a', { class: 'btn btn-primary btn-lg', attrs: { href: '#/jobs' } }, t('home.findWork')))));
 }
+
+/** The router's entry point. */
+export async function render() {
+  return homeScreen();
+}

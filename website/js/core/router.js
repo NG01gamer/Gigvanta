@@ -1,0 +1,299 @@
+// The hash router: #/<screen>[/<id>][?query]. Old share links (#job-<uuid>,
+// #profile-<uuid>) and the old page's anchors still work. Email links that come
+// back with ?code=… or a #access_token=… / #error=… fragment are handed to the
+// auth layer before any routing (it never stores tokens from a URL).
+//
+// The pure helpers at the top don't touch document or window, so node --test
+// can import this module.
+import { t } from './i18n.js';
+
+const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+
+// name -> [path, param name?, param pattern?]
+const TABLE = [
+  ['home', ''],
+  ['guide', 'guide'],
+  ['download', 'download'],
+  ['privacy', 'privacy'],
+  ['jobs', 'jobs'],
+  ['job', 'job', 'id'],
+  ['profile', 'profile', 'id'],
+  ['signIn', 'sign-in'],
+  ['signUp', 'sign-up'],
+  ['forgot', 'forgot'],
+  ['applications', 'applications'],
+  ['saved', 'saved'],
+  ['messages', 'messages', 'id?'],
+  ['notifications', 'notifications'],
+  ['me', 'me'],
+  ['settings', 'settings'],
+  ['community', 'community', 'id?'],
+  ['postJob', 'post-job', 'id?'],
+  ['myJobs', 'my-jobs', 'id?'],
+  ['verification', 'verification'],
+  ['moderation', 'moderation', 'section?'],
+];
+const MOD_SECTIONS = ['verifications', 'reports'];
+const BY_NAME = new Map(TABLE.map((r) => [r[0], r]));
+const BY_PATH = new Map(TABLE.map((r) => [r[1], r]));
+const UUID_RE = new RegExp(`^${UUID}$`);
+
+function splitHash(hash) {
+  const h = String(hash || '').replace(/^#/, '');
+  const i = h.indexOf('?');
+  return i < 0 ? [h, ''] : [h.slice(0, i), h.slice(i + 1)];
+}
+
+/** parseRoute('#/job/<uuid>') -> {name, params, query}. Unknown hashes give name 'notFound'. */
+export function parseRoute(hash) {
+  const [path, qs] = splitHash(hash);
+  const query = new URLSearchParams(qs);
+  const notFound = { name: 'notFound', params: {}, query };
+  if (path !== '' && path !== '/' && !path.startsWith('/')) return notFound;
+  const parts = path.split('/').filter(Boolean);
+  const row = BY_PATH.get(parts[0] || '');
+  if (!row || parts.length > 2) return notFound;
+  const [name, , param] = row;
+  if (parts.length === 1 || !parts[0]) {
+    if (param && !param.endsWith('?')) return notFound;
+    return { name, params: {}, query };
+  }
+  if (!param) return notFound;
+  const value = parts[1];
+  if (param.startsWith('section')) {
+    return MOD_SECTIONS.includes(value) ? { name, params: { section: value }, query } : notFound;
+  }
+  return UUID_RE.test(value) ? { name, params: { id: value.toLowerCase() }, query } : notFound;
+}
+
+const OLD_ANCHORS = ['top', 'live', 'what', 'faq'];
+
+/** legacyRedirect('#job-<UUID>') -> {hash: '#/job/<uuid>'}; old page anchors go home and scroll. */
+export function legacyRedirect(hash) {
+  const h = String(hash || '').replace(/^#/, '');
+  const m = new RegExp(`^(job|profile)-(${UUID})$`).exec(h);
+  if (m) return { hash: `#/${m[1]}/${m[2].toLowerCase()}` };
+  if (OLD_ANCHORS.includes(h)) return { hash: '#/', scrollTo: h };
+  if (h === 'install') return { hash: '#/download' };
+  return null;
+}
+
+/** True for the fragments GoTrue puts on email links (tokens, errors, messages). */
+export function isAuthFragment(hash) {
+  const h = String(hash || '').replace(/^#/, '');
+  if (h.startsWith('/')) return false;
+  const p = new URLSearchParams(h);
+  return ['access_token', 'error_description', 'error_code', 'message'].some((k) => p.has(k));
+}
+
+/** The PKCE `code` of a confirm link (location.search), or null. */
+export function authCodeFromSearch(search) {
+  const v = new URLSearchParams(String(search || '')).get('code');
+  return v || null;
+}
+
+/** href('jobs', {}, {q: 'pes'}) -> '#/jobs?q=pes'. query may be an object or URLSearchParams. */
+export function href(name, params = {}, query) {
+  const row = BY_NAME.get(name);
+  if (!row) throw new Error(`unknown route ${name}`);
+  let out = `#/${row[1]}`;
+  const p = params || {};
+  const value = p.id || p.section;
+  if (row[2] && value) out += `/${value}`;
+  if (query) {
+    const q = query instanceof URLSearchParams ? new URLSearchParams(query) : new URLSearchParams();
+    if (!(query instanceof URLSearchParams)) {
+      for (const [k, v] of Object.entries(query)) if (v !== null && v !== undefined && v !== '') q.set(k, String(v));
+    }
+    const s = q.toString();
+    if (s) out += `?${s}`;
+  }
+  return out;
+}
+
+/** A `next` hash to go to after sign-in: only a known screen of this site, never sign-in itself. */
+export function safeNext(next) {
+  if (typeof next !== 'string' || !next.startsWith('#/')) return null;
+  const r = parseRoute(next);
+  if (r.name === 'notFound' || r.name === 'signIn' || r.name === 'signUp') return null;
+  return next;
+}
+
+/**
+ * What a guard says for this user: null (show the screen), {redirect: hash},
+ * {wrongRole: 'worker'|'employer'} or {notFound: true}.
+ * user: null when signed out, else {role, isModerator}.
+ */
+export function guardDecision(guard, user, hash, query) {
+  if (!guard) return null;
+  if (guard === 'signedOut') {
+    if (!user) return null;
+    return { redirect: safeNext(query && query.get('next')) || '#/jobs' };
+  }
+  if (guard === 'moderator') return user && user.isModerator ? null : { notFound: true };
+  if (!user) return { redirect: href('signIn', {}, { next: hash || '#/' }) };
+  if ((guard === 'worker' || guard === 'employer') && user.role !== guard) return { wrongRole: guard };
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// The running router (browser only)
+// ---------------------------------------------------------------------------
+
+let state = null;
+
+/** Goes to `hash`; replace: true swaps the current history entry instead of adding one. */
+export function navigate(hash, { replace = false } = {}) {
+  if (replace) {
+    history.replaceState(null, '', `${location.pathname}${hash}`);
+    if (state) state.go();
+  } else if (location.hash === hash) {
+    if (state) state.go();
+  } else {
+    location.hash = hash;
+  }
+}
+
+/** Lets a screen set a more exact title (a job's title) once it knows it. */
+export function setScreenTitle(text) {
+  document.title = text ? `${text} · ${t('app.name')}` : t('app.name');
+}
+
+/** The current route, or null before startRouter. */
+export function currentRoute() { return state ? state.route : null; }
+
+/**
+ * startRouter(routes, ctx) -> {refresh(), stop()}
+ * routes: {name: {load: () => import(...), guard?, title: i18n key}}; it must have `notFound`.
+ * ctx: {
+ *   mount(node)               puts a screen into <main> and returns <main>,
+ *   onRoute?(route)           after each route change (the nav's current link),
+ *   getUser?()                null when signed out, else {role, isModerator},
+ *   handleAuth?({code, fragment}) -> Promise<string|undefined>  the hash to land on,
+ *   wrongRole?(role) -> Node, errorNode?(err) -> Node,
+ * }
+ */
+export function startRouter(routes, ctx) {
+  let gen = 0;
+  let controller = null;
+  let keySeq = 0;
+  let firstRender = true;
+  const scrolls = new Map();
+  try { history.scrollRestoration = 'manual'; } catch { /* old browsers */ }
+
+  // Every history entry gets a key, so Back can restore that entry's scroll position.
+  const entryKey = () => {
+    const s = history.state;
+    return s && s.gvKey ? s.gvKey : null;
+  };
+  let currentKey = null;
+
+  async function render(route, { keepScroll = false, scrollTo = null, restore = null } = {}) {
+    const my = ++gen;
+    if (controller) controller.abort();
+    controller = new AbortController();
+    const { signal } = controller;
+    const focusBefore = document.activeElement;
+
+    let def = routes[route.name] || routes.notFound;
+    let node = null;
+    const decision = guardDecision(def.guard, ctx.getUser ? ctx.getUser() : null,
+                                   location.hash || '#/', route.query);
+    if (decision && decision.redirect) { navigate(decision.redirect, { replace: true }); return; }
+    if (decision && decision.notFound) def = routes.notFound;
+    try {
+      if (decision && decision.wrongRole) {
+        node = ctx.wrongRole(decision.wrongRole);
+      } else {
+        const mod = await def.load();
+        if (my !== gen) return;
+        node = await mod.render({ params: route.params, query: route.query, signal });
+      }
+    } catch (err) {
+      if (my !== gen || signal.aborted) return;
+      if (!ctx.errorNode) throw err;
+      console.warn('screen failed', err);
+      node = ctx.errorNode(err);
+    }
+    if (my !== gen) return;
+
+    document.title = def.title ? `${t(def.title)} · ${t('app.name')}` : t('app.name');
+    const main = ctx.mount(node);
+    if (ctx.onRoute) ctx.onRoute(route);
+
+    if (scrollTo) {
+      const target = document.getElementById(scrollTo);
+      if (target) target.scrollIntoView();
+    } else if (restore !== null) {
+      window.scrollTo(0, restore);
+    } else if (!keepScroll) {
+      window.scrollTo(0, 0);
+    }
+
+    // Focus the new screen's heading unless the user moved focus while it loaded.
+    const active = document.activeElement;
+    const userMoved = active && active !== focusBefore && active !== document.body && main && !main.contains(active);
+    if (!firstRender && !keepScroll && !userMoved) {
+      const h1 = main && main.querySelector('h1');
+      if (h1) {
+        if (!h1.hasAttribute('tabindex')) h1.setAttribute('tabindex', '-1');
+        h1.focus({ preventScroll: true });
+      }
+    }
+    firstRender = false;
+  }
+
+  async function handleAuthLinks() {
+    const code = authCodeFromSearch(location.search);
+    const fragment = isAuthFragment(location.hash) ? location.hash : null;
+    if (!code && !fragment) return false;
+    // Drop the link's query and fragment from the address bar first, so a reload
+    // or a copied address never carries them.
+    history.replaceState(null, '', `${location.pathname}#/`);
+    let target = '#/';
+    try {
+      target = (ctx.handleAuth && await ctx.handleAuth({ code, fragment })) || '#/';
+    } catch (err) {
+      console.warn('email link', err);
+    }
+    if (safeNext(target) || target === '#/') history.replaceState(null, '', `${location.pathname}${target}`);
+    return true;
+  }
+
+  async function go() {
+    if (isAuthFragment(location.hash) || authCodeFromSearch(location.search)) {
+      await handleAuthLinks();
+    }
+    const legacy = legacyRedirect(location.hash);
+    if (legacy) history.replaceState(null, '', `${location.pathname}${legacy.hash}`);
+
+    if (currentKey) scrolls.set(currentKey, window.scrollY);
+    let key = entryKey();
+    let restore = null;
+    if (key && scrolls.has(key)) restore = scrolls.get(key);
+    if (!key) {
+      key = `e${Date.now().toString(36)}${++keySeq}`;
+      history.replaceState({ ...(history.state || {}), gvKey: key }, '');
+    }
+    currentKey = key;
+
+    const route = parseRoute(location.hash);
+    state.route = route;
+    await render(route, { scrollTo: legacy && legacy.scrollTo, restore });
+  }
+
+  const onHash = () => { go(); };
+  state = { route: null, go };
+  window.addEventListener('hashchange', onHash);
+  go();
+
+  return {
+    /** Draws the current screen again (language change, sign-in), keeping the scroll position. */
+    refresh() { if (state && state.route) render(state.route, { keepScroll: true }); },
+    stop() {
+      window.removeEventListener('hashchange', onHash);
+      if (controller) controller.abort();
+      state = null;
+    },
+  };
+}

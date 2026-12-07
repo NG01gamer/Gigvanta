@@ -8,3 +8,7 @@
 .hero .lede { color: var(--muted); font-size: 1.1875rem; max-width: 40ch; }
 .hero .cta { margin-top: 32px; }
 @media (max-width: 759px) { .hero { padding-block: 40px 56px; } }
+
+/* Any screen ------------------------------------------------------------------- */
+.screen { padding-block: 40px 64px; }
+.screen > h1 { margin-bottom: 12px; }
