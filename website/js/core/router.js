@@ -173,11 +173,18 @@ export function navigate(hash, { replace = false } = {}) {
 /**
  * Changes the current address without drawing the screen again (Find work's
  * filters as they change). Back still leaves the screen in one step.
+ * Nothing happens once the address has moved on from the one the router drew
+ * (a click elsewhere whose hashchange is still queued): a screen that finishes
+ * loading late never writes its own address over the person's choice.
  */
 export function replaceQuietly(hash) {
   if (location.hash === hash) return;
+  if (state && location.hash !== state.hash) return;
   history.replaceState(history.state, '', `${location.pathname}${hash}`);
-  if (state) state.route = parseRoute(hash);
+  if (state) {
+    state.hash = location.hash;
+    state.route = parseRoute(hash);
+  }
 }
 
 /** Lets a screen set a more exact title (a job's title) once it knows it. */
@@ -314,11 +321,12 @@ export function startRouter(routes, ctx) {
 
     const route = parseRoute(location.hash);
     state.route = route;
+    state.hash = location.hash;
     await render(route, { scrollTo: legacy && legacy.scrollTo, restore });
   }
 
   const onHash = () => { go(); };
-  state = { route: null, go };
+  state = { route: null, hash: null, go };
   window.addEventListener('hashchange', onHash);
   go();
 
