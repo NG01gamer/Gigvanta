@@ -40,6 +40,9 @@ let router = null;
 // Screens are loaded when first opened. Later tasks add the rest of the table.
 const ROUTES = {
   home: { load: () => import('./screens/home.js'), title: 'nav.home' },
+  jobs: { load: () => import('./screens/findWork.js'), title: 'jobs.title' },
+  job: { load: () => import('./screens/jobDetail.js'), title: 'jobs.title' },
+  profile: { load: () => import('./screens/userProfile.js'), title: 'profile.about' },
   signIn: { load: () => import('./screens/signIn.js'), title: 'auth.signIn.title', guard: 'signedOut' },
   signUp: { load: () => import('./screens/signUp.js'), title: 'auth.signUp.title', guard: 'signedOut' },
   forgot: { load: () => import('./screens/forgot.js'), title: 'auth.forgot.title' },

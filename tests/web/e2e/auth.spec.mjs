@@ -1,5 +1,5 @@
 // Sign in, create account, forgot password, email links and the bot check.
-import { test, expect, signUpApi, signInPage, uniqueEmail, pragueYear, stackEnv, PASSWORD,
+import { test, expect, signUpApi, signInPage, newJobApi, uniqueEmail, pragueYear, stackEnv, PASSWORD,
          TURNSTILE_TEST_KEY } from './fixtures.mjs';
 
 const YEAR = pragueYear();
@@ -173,8 +173,11 @@ test('the header offers create account while sign-up is open @desktop', async ({
   await expect(page.getByRole('heading', { level: 1, name: 'Create your account' })).toBeFocused();
 });
 
-test('sign-up closed hides create account @desktop', async ({ page }) => {
+test('sign-up closed hides create account @desktop', async ({ page, tag }) => {
+  const job = await newJobApi(await signUpApi({ role: 'employer', age: null }), { title: `Kino ${tag}` });
   // Without the test server's gigvanta:signup-open tag, SIGNUP_OPEN = false applies.
+  // Chromium treats a page a test fulfilled as public, so it needs leave to reach the local stack.
+  await page.context().grantPermissions(['local-network-access']);
   await page.route(/\/(index\.html)?(\?.*)?$/, async (route) => {
     const res = await route.fetch();
     const text = (await res.text()).replace(/<meta name="gigvanta:signup-open" content="1">\n?/, '');
@@ -190,6 +193,11 @@ test('sign-up closed hides create account @desktop', async ({ page }) => {
   await expect(page.getByText('Creating accounts on the website opens soon. You can sign in if you already have an account.')).toBeVisible();
   await expect(page.locator('main').getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '#/sign-in');
   await expect(page.getByLabel('Email')).toHaveCount(0);
+  // Apply while signed out leads to sign-in, which offers no new account either.
+  await page.goto(`/#/job/${job.id}`);
+  await page.getByRole('link', { name: `Apply for Kino ${tag}` }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Create (account|one)/ })).toHaveCount(0);
 });
 
 test('forgot password asks for the code', async ({ page }) => {

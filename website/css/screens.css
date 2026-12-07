@@ -23,3 +23,45 @@
 .auth-side-title { font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2.25rem); }
 .auth-done { display: grid; gap: 16px; }
 @media (max-width: 899px) { .auth-side { order: 2; } }
+
+/* Find work ------------------------------------------------------------------------ */
+.find-work { display: grid; gap: 20px; }
+.find-work > h1 { margin-bottom: 0; }
+.find-bar { display: flex; gap: 10px; }
+.find-bar .search-input { flex: 1 1 auto; min-width: 0; }
+.filters-toggle { flex: none; }
+.filters-panel { padding: 18px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); }
+.filters-grid { display: grid; gap: 18px; }
+@media (min-width: 700px) { .filters-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .filters-cats { grid-column: 1 / -1; } }
+@media (min-width: 1100px) { .filters-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.filters-reset { align-self: end; }
+.results-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 24px; }
+.results-count { font-size: 1.375rem; }
+.sort-field { min-width: 200px; }
+.list-more { display: grid; justify-items: center; gap: 10px; padding-top: 8px; }
+
+/* Job page ------------------------------------------------------------------------- */
+.job-page { display: grid; gap: 32px; }
+.job-head { display: grid; gap: 12px; justify-items: start; }
+.job-head .pay-number { font-size: 2rem; }
+.job-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.job-layout { display: grid; gap: 32px; align-items: start; }
+@media (min-width: 900px) { .job-layout { grid-template-columns: minmax(0, 1fr) 340px; } }
+.job-main { display: grid; gap: 28px; min-width: 0; }
+.job-main h2, .job-employer-card h2, .job-similar h2 { font-size: 1.25rem; margin-bottom: 10px; }
+.job-facts dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; margin: 0; }
+.job-facts dt { color: var(--muted); font-weight: 600; }
+.job-facts dd { margin: 0; }
+.share-row, .safety-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.safety-row .btn-link { min-height: 44px; color: var(--muted); }
+.job-employer-card { display: grid; gap: 10px; }
+.job-employer-name { display: flex; align-items: center; gap: 10px; font-weight: 600; min-width: 0; }
+.save-icon { color: var(--accent-text); }
+.save-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-text); }
+
+/* Profile ------------------------------------------------------------------------- */
+.profile-page { display: grid; gap: 28px; }
+.profile-head { display: flex; gap: 20px; align-items: flex-start; }
+.profile-titles { display: grid; gap: 8px; min-width: 0; justify-items: start; }
+.profile-facts { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.profile-page h2 { font-size: 1.25rem; margin-bottom: 10px; }

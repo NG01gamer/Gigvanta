@@ -1,0 +1,161 @@
+// The M1 API modules: jobs, applications, saved jobs, reports, blocks and profiles.
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { configure } from '../../../website/js/api/http.js';
+import { acceptSession, signOut } from '../../../website/js/api/auth.js';
+import { listOpenJobs, getJob, invalidateJobs } from '../../../website/js/api/jobs.js';
+import { myApplicationFor, apply, myApplications } from '../../../website/js/api/applications.js';
+import { savedJobIds, setSaved } from '../../../website/js/api/saved.js';
+import { myReportedIds, report, REPORT_REASONS } from '../../../website/js/api/reports.js';
+import { block, unblock, blockedUsers } from '../../../website/js/api/blocks.js';
+import { getProfile, PROFILE_COLUMNS } from '../../../website/js/api/profiles.js';
+
+const ME = '11111111-1111-4111-8111-111111111111';
+const JOB = '22222222-2222-4222-8222-222222222222';
+const OTHER = '33333333-3333-4333-8333-333333333333';
+
+let calls = [];
+let replies = [];
+const reply = (status, body) => replies.push({ status, body });
+const path = (c) => decodeURIComponent(c.url.replace('http://sb.test', ''));
+
+function signIn(id = ME) {
+  acceptSession({ accessToken: `at-${id}`, refreshToken: 'rt', expiresAt: Math.floor(Date.now() / 1000) + 3600,
+                  user: { id, email: 'me@example.com' } });
+}
+
+beforeEach(async () => {
+  calls = [];
+  replies = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method || 'GET', headers: init.headers || {},
+                 body: init.body ? JSON.parse(init.body) : undefined });
+    const r = replies.shift() || { status: 200, body: [] };
+    return new Response(r.body === undefined ? '' : JSON.stringify(r.body), { status: r.status });
+  };
+  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: async () => null });
+  await signOut();
+  calls = [];
+  invalidateJobs();
+});
+
+test('open jobs: one request for up to 1000, newest first, cached for a minute per person', async () => {
+  reply(200, [{ id: JOB }]);
+  assert.deepEqual(await listOpenJobs(), [{ id: JOB }]);
+  assert.deepEqual(await listOpenJobs(), [{ id: JOB }]);
+  assert.equal(calls.length, 1);
+  assert.equal(path(calls[0]), '/rest/v1/public_jobs?select=*&order=created_at.desc&limit=1000');
+  signIn();
+  reply(200, []);
+  assert.deepEqual(await listOpenJobs(), []);
+  assert.equal(calls.length, 2, 'another person gets their own list');
+  invalidateJobs();
+  await listOpenJobs();
+  assert.equal(calls.length, 3);
+});
+
+test('a job: public first, then the own or applied-to row when signed in', async () => {
+  reply(200, [{ id: JOB, title: 'Pes' }]);
+  assert.deepEqual(await getJob(JOB), { id: JOB, title: 'Pes' });
+  assert.equal(path(calls[0]), `/rest/v1/public_jobs?select=*&id=eq.${JOB}`);
+
+  calls = [];
+  reply(200, []);
+  assert.equal(await getJob(JOB), null);
+  assert.equal(calls.length, 1, 'signed out, nothing else is asked');
+
+  signIn();
+  calls = [];
+  reply(200, []);
+  reply(200, [{ id: JOB, title: 'Pes', status: 'closed', employer_id: OTHER }]);
+  reply(200, [{ id: OTHER, display_name: 'Kavárna', avatar_color: '#4F7CAC' }]);
+  const j = await getJob(JOB);
+  assert.equal(path(calls[1]), `/rest/v1/jobs?select=*&id=eq.${JOB}`);
+  assert.equal(j.status, 'closed');
+  assert.equal(j.employer_name, 'Kavárna');
+  assert.equal(j.employer_avatar_color, '#4F7CAC');
+});
+
+test('apply inserts, or re-opens a withdrawn application', async () => {
+  signIn();
+  reply(200, []);
+  reply(201, [{ id: 'a1', status: 'pending' }]);
+  assert.deepEqual(await apply(JOB, 'Ráda pomůžu'), { id: 'a1', status: 'pending' });
+  assert.equal(path(calls[0]), `/rest/v1/applications?select=*&job_id=eq.${JOB}&worker_id=eq.${ME}`);
+  assert.equal(calls[1].method, 'POST');
+  assert.equal(path(calls[1]), '/rest/v1/applications');
+  assert.deepEqual(calls[1].body, { job_id: JOB, cover_message: 'Ráda pomůžu' });
+  assert.match(calls[1].headers.Prefer, /return=representation/);
+
+  calls = [];
+  reply(200, [{ id: 'a1', status: 'withdrawn' }]);
+  reply(200, [{ id: 'a1', status: 'pending' }]);
+  await apply(JOB, 'Znovu');
+  assert.equal(calls[1].method, 'PATCH');
+  assert.equal(path(calls[1]), '/rest/v1/applications?id=eq.a1');
+  assert.deepEqual(calls[1].body, { status: 'pending', cover_message: 'Znovu' });
+});
+
+test('my application for a job, and all of mine by job', async () => {
+  signIn();
+  reply(200, [{ id: 'a1', job_id: JOB, status: 'accepted' }]);
+  assert.equal((await myApplicationFor(JOB)).status, 'accepted');
+  reply(200, [{ job_id: JOB, status: 'pending' }]);
+  const all = await myApplications();
+  assert.equal(all.get(JOB), 'pending');
+  assert.equal(path(calls[1]), `/rest/v1/applications?select=job_id,status&worker_id=eq.${ME}`);
+});
+
+test('saving upserts the pair with deleted as the switch', async () => {
+  signIn();
+  reply(200, [{ job_id: JOB }]);
+  assert.deepEqual([...await savedJobIds()], [JOB]);
+  assert.equal(path(calls[0]), `/rest/v1/saved_jobs?select=job_id&user_id=eq.${ME}&deleted=is.false`);
+  reply(201, null);
+  await setSaved(JOB, true);
+  assert.equal(calls[1].method, 'POST');
+  assert.equal(path(calls[1]), '/rest/v1/saved_jobs?on_conflict=user_id,job_id');
+  assert.match(calls[1].headers.Prefer, /resolution=merge-duplicates/);
+  assert.deepEqual(calls[1].body, { user_id: ME, job_id: JOB, deleted: false });
+  reply(201, null);
+  await setSaved(JOB, false);
+  assert.equal(calls[2].body.deleted, true);
+});
+
+test('a report stores the English reason and its details, once per person', async () => {
+  signIn();
+  reply(201, null);
+  await report('job', JOB, { reason: 'scam', details: '  Chce zálohu  ' });
+  assert.equal(path(calls[0]), '/rest/v1/reports?on_conflict=reporter_id,target_kind,target_id');
+  assert.match(calls[0].headers.Prefer, /resolution=ignore-duplicates/);
+  assert.deepEqual(calls[0].body, { target_kind: 'job', target_id: JOB, reason: `${REPORT_REASONS.scam}: Chce zálohu` });
+  reply(201, null);
+  await report('job', JOB, { reason: 'other', details: '' });
+  assert.equal(calls[1].body.reason, REPORT_REASONS.other);
+  reply(200, [{ target_id: JOB }]);
+  assert.deepEqual([...await myReportedIds('job')], [JOB]);
+  assert.equal(path(calls[2]), `/rest/v1/reports?select=target_id&reporter_id=eq.${ME}&target_kind=eq.job`);
+  assert.equal(REPORT_REASONS.scam, 'Scam, or asks me to pay money');
+});
+
+test('block and unblock upsert the pair', async () => {
+  signIn();
+  reply(201, null);
+  await block(OTHER);
+  assert.equal(path(calls[0]), '/rest/v1/blocked_users?on_conflict=blocker_id,blocked_id');
+  assert.deepEqual(calls[0].body, { blocker_id: ME, blocked_id: OTHER, deleted: false });
+  reply(201, null);
+  await unblock(OTHER);
+  assert.equal(calls[1].body.deleted, true);
+  reply(200, [{ blocked_id: OTHER }]);
+  assert.deepEqual(await blockedUsers(), [OTHER]);
+});
+
+test('a profile with an explicit column list, or null', async () => {
+  reply(200, [{ id: OTHER, display_name: 'Eva' }]);
+  assert.equal((await getProfile(OTHER)).display_name, 'Eva');
+  assert.equal(path(calls[0]), `/rest/v1/profiles?select=${PROFILE_COLUMNS}&id=eq.${OTHER}`);
+  assert.doesNotMatch(PROFILE_COLUMNS, /\*/);
+  reply(200, []);
+  assert.equal(await getProfile(OTHER), null);
+});

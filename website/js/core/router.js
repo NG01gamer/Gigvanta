@@ -154,6 +154,16 @@ export function navigate(hash, { replace = false } = {}) {
   }
 }
 
+/**
+ * Changes the current address without drawing the screen again (Find work's
+ * filters as they change). Back still leaves the screen in one step.
+ */
+export function replaceQuietly(hash) {
+  if (location.hash === hash) return;
+  history.replaceState(history.state, '', `${location.pathname}${hash}`);
+  if (state) state.route = parseRoute(hash);
+}
+
 /** Lets a screen set a more exact title (a job's title) once it knows it. */
 export function setScreenTitle(text) {
   document.title = text ? `${text} · ${t('app.name')}` : t('app.name');
@@ -217,7 +227,10 @@ export function startRouter(routes, ctx) {
     }
     if (my !== gen) return;
 
-    document.title = def.title ? `${t(def.title)} · ${t('app.name')}` : t('app.name');
+    // A screen can name itself more exactly (a job's title) with data-screen-title.
+    const own = node && node.dataset ? node.dataset.screenTitle : '';
+    if (own) document.title = `${own} · ${t('app.name')}`;
+    else document.title = def.title ? `${t(def.title)} · ${t('app.name')}` : t('app.name');
     const main = ctx.mount(node);
     if (ctx.onRoute) ctx.onRoute(route);
 

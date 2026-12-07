@@ -1,0 +1,172 @@
+// Signed out: Find work, the job page and a public profile.
+import { test, expect, signUpApi, newJobApi } from './fixtures.mjs';
+
+const NNBSP = ' ';
+const cards = (page, tag) => page.getByRole('article').filter({ hasText: tag });
+const cardTitles = (page, tag) => cards(page, tag).getByRole('heading').allInnerTexts();
+
+async function openFilters(page) {
+  const b = page.getByRole('button', { name: 'Filters' });
+  if ((await b.getAttribute('aria-expanded')) === 'false') await b.click();
+}
+
+async function seed(tag) {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Rodina ${tag}` });
+  const dog = await newJobApi(employer, { title: `Hlídání psa ${tag}`, category: 'Pet sitting', location: 'Praha 7',
+                                          payment_type: 'hourly', payment: 180, remote: false });
+  const maths = await newJobApi(employer, { title: `Doučování matiky ${tag}`, category: 'Tutoring', location: 'Praha 2',
+                                            payment_type: 'hourly', payment: 300, remote: true });
+  const garden = await newJobApi(employer, { title: `Úklid zahrady ${tag}`, category: 'Gardening', location: 'Praha 10',
+                                             payment_type: 'fixed', payment: 1200, remote: false });
+  return { employer, dog, maths, garden };
+}
+
+test('find work filters, sorts and keeps filters in the link', async ({ page, tag }) => {
+  await seed(tag);
+  await page.goto('/#/jobs');
+  await expect(page.getByRole('heading', { level: 1, name: 'Find work' })).toBeVisible();
+  const search = page.getByRole('searchbox', { name: 'Search jobs' });
+
+  await search.fill(`hlidani ${tag}`);
+  await expect(cards(page, tag)).toHaveCount(1);
+  await expect(cards(page, tag).getByRole('heading')).toHaveText(`Hlídání psa ${tag}`);
+
+  await search.fill(tag);
+  await expect(cards(page, tag)).toHaveCount(3);
+  await openFilters(page);
+  await page.getByRole('checkbox', { name: 'Remote only' }).check();
+  await expect(cards(page, tag)).toHaveCount(1);
+  await expect(cards(page, tag).getByRole('heading')).toHaveText(`Doučování matiky ${tag}`);
+  expect(page.url()).toContain('remote=1');
+  expect(page.url()).toContain(`q=${tag}`);
+
+  await page.reload();
+  await expect(cards(page, tag)).toHaveCount(1);
+  await expect(page.getByRole('searchbox', { name: 'Search jobs' })).toHaveValue(tag);
+  await openFilters(page);
+  await expect(page.getByRole('checkbox', { name: 'Remote only' })).toBeChecked();
+
+  await page.getByRole('checkbox', { name: 'Remote only' }).uncheck();
+  await expect(cards(page, tag)).toHaveCount(3);
+  await page.getByLabel('Sort').selectOption({ label: 'Highest pay' });
+  await expect.poll(() => cardTitles(page, tag)).toEqual([
+    `Doučování matiky ${tag}`, `Hlídání psa ${tag}`, `Úklid zahrady ${tag}`]);
+  await expect(page.getByText('Hourly rates first, then fixed prices')).toBeVisible();
+  for (const card of await cards(page, tag).all()) {
+    await expect(card.getByText('Not verified yet')).toBeVisible();
+    await expect(card.getByText(/Posted just now/)).toBeVisible();
+  }
+});
+
+test('find work: category, place, pay, one-off and nothing found', async ({ page, tag }) => {
+  await seed(tag);
+  await page.goto(`/#/jobs?q=${tag}`);
+  await expect(cards(page, tag)).toHaveCount(3);
+  await openFilters(page);
+  await page.getByRole('button', { name: 'Gardening' }).click();
+  await expect(cards(page, tag)).toHaveCount(1);
+  expect(page.url()).toContain('cat=gardening');
+  await page.getByRole('button', { name: 'All categories' }).click();
+  await page.getByLabel('Location').selectOption('Praha 7');
+  await expect(cards(page, tag)).toHaveCount(1);
+  await page.getByLabel('Location').selectOption({ label: 'Any location' });
+  await page.getByLabel('Pay', { exact: true }).selectOption({ label: 'Hourly rate' });
+  await expect(cards(page, tag)).toHaveCount(2);
+  await page.getByLabel('Minimum hourly rate').fill('200');
+  await expect(cards(page, tag)).toHaveCount(1);
+  await expect(page.getByText(`Hourly rate from 200${NNBSP}Kč/h`).first()).toBeVisible();
+  await page.getByLabel('Experience').selectOption({ label: 'Experienced' });
+  await expect(page.getByRole('heading', { name: 'No jobs match these filters' })).toBeVisible();
+  await page.getByRole('button', { name: 'Reset filters' }).first().click();
+  await expect(page.getByRole('searchbox', { name: 'Search jobs' })).toHaveValue('');
+  expect(new URL(page.url()).hash).toBe('#/jobs');
+});
+
+test('signed out, my age is remembered and hides older jobs', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null });
+  await newJobApi(employer, { title: `Bar ${tag}`, min_age: 18, category: 'Event assistance' });
+  await newJobApi(employer, { title: `Kino ${tag}`, min_age: 15, category: 'Event assistance' });
+  await page.goto(`/#/jobs?q=${tag}`);
+  await expect(cards(page, tag)).toHaveCount(2);
+  await expect(cards(page, tag).filter({ hasText: `Bar ${tag}` }).getByText('Age 18+')).toBeVisible();
+  await openFilters(page);
+  await page.getByLabel('My age').selectOption('16');
+  await expect(cards(page, tag)).toHaveCount(1);
+  await page.goto(`/#/jobs?q=${tag}`);
+  await page.reload();
+  await expect(cards(page, tag)).toHaveCount(1);
+  await expect(page.getByText('Suitable for age 16').first()).toBeVisible();
+});
+
+test('find work shows 20 at a time', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null });
+  for (let i = 0; i < 23; i += 1) await newJobApi(employer, { title: `Leták ${i} ${tag}` });
+  await page.goto(`/#/jobs?q=${tag}`);
+  await expect(cards(page, tag)).toHaveCount(20);
+  await expect(page.getByText('Showing 20 of 23 jobs')).toBeVisible();
+  await page.getByRole('button', { name: 'Show more jobs' }).click();
+  await expect(cards(page, tag)).toHaveCount(23);
+  await expect(page.getByRole('button', { name: 'Show more jobs' })).toHaveCount(0);
+});
+
+test('job detail shows facts, share and similar jobs', async ({ page, tag }) => {
+  const { dog, employer } = await seed(tag);
+  await newJobApi(employer, { title: `Venčení feny ${tag}`, category: 'Pet sitting', location: 'Praha 3' });
+  await page.goto(`/#/jobs?q=${tag}`);
+  await cards(page, tag).getByRole('link', { name: `Hlídání psa ${tag}`, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`#/job/${dog.id}$`));
+  const h1 = page.getByRole('heading', { level: 1 });
+  await expect(h1).toHaveText(`Hlídání psa ${tag}`);
+  await expect(h1).toBeFocused();
+  await expect(page).toHaveTitle(`Hlídání psa ${tag} · Gigvanta`);
+  const main = page.locator('main');
+  await expect(main.getByText(`180${NNBSP}Kč/h`).first()).toBeVisible();
+  await expect(main.getByText('Praha 7').first()).toBeVisible();
+  await expect(page.getByRole('link', { name: `Apply for Hlídání psa ${tag}` })).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible();
+  const wa = page.getByRole('link', { name: 'Share on WhatsApp' });
+  await expect(wa).toHaveAttribute('href', /^https:\/\/wa\.me\/\?text=/);
+  expect(decodeURIComponent(await wa.getAttribute('href'))).toContain(`#job-${dog.id}`);
+  const employerCard = page.getByRole('complementary');
+  await expect(employerCard.getByText('Not verified yet')).toBeVisible();
+  await expect(employerCard.getByText("Gigvanta hasn't checked who this employer is yet.")).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Similar jobs' })).toBeVisible();
+  await expect(cards(page, tag).filter({ hasText: `Venčení feny ${tag}` })).toHaveCount(1);
+  await expect(page.getByRole('link', { name: `Rodina ${tag}` }).first()).toHaveAttribute('href', `#/profile/${employer.id}`);
+});
+
+test('copy link copies the old share form @desktop', async ({ page, context, tag }, testInfo) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { dog } = await seed(tag);
+  await page.goto(`/#/job/${dog.id}`);
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  await expect(page.getByText('Link copied. Paste it anywhere to share this job.')).toBeVisible();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toBe(`http://127.0.0.1:8765/#job-${dog.id}`);
+  // The app is for Windows and macOS; the desktop project's browser says it is Windows.
+  if (testInfo.project.name === 'desktop') {
+    await expect(page.getByRole('link', { name: 'Open in Gigvanta' })).toHaveAttribute('href', `gigvanta://job/${dog.id}`);
+  }
+});
+
+test('a missing job says so and offers jobs', async ({ page }) => {
+  await page.goto('/#/job/3f2504e0-4f89-11d3-9a0c-0305e82c3301');
+  await expect(page.getByRole('heading', { level: 1, name: 'This job is no longer listed' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Browse jobs' })).toHaveAttribute('href', '#/jobs');
+});
+
+test('an employer profile shows their open jobs', async ({ page, tag }) => {
+  const { employer } = await seed(tag);
+  await page.goto(`/#/profile/${employer.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: `Rodina ${tag}` })).toBeVisible();
+  await expect(page).toHaveTitle(`Rodina ${tag} · Gigvanta`);
+  await expect(page.getByText(/^Member since /)).toBeVisible();
+  await expect(page.locator('main header').getByText('Not verified yet')).toBeVisible();
+  await expect(cards(page, tag)).toHaveCount(3);
+});
+
+test('a missing profile says so', async ({ page }) => {
+  await page.goto('/#/profile/3f2504e0-4f89-11d3-9a0c-0305e82c3301');
+  await expect(page.getByRole('heading', { level: 1, name: "This profile isn't available" })).toBeVisible();
+  await expect(page.locator('main').getByRole('link', { name: 'Find work' })).toHaveAttribute('href', '#/jobs');
+});
