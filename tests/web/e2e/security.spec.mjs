@@ -20,6 +20,16 @@ export const SCREENS_TO_CHECK = [
   '#/community', '#/community/:post',
 ];
 
+/** The employer's screens: signed out they lead to sign-in and for the worker they
+ *  say they are for employers; they are also checked signed in as the employer,
+ *  whose job has the worker's accepted application. */
+export const EMPLOYER_SCREENS = ['#/post-job', '#/post-job/:job', '#/my-jobs', '#/my-jobs/:job'];
+SCREENS_TO_CHECK.push(...EMPLOYER_SCREENS);
+
+/** Who each check signs in as, and which screens they visit. */
+const VISITS = [['signed out', null, SCREENS_TO_CHECK], ['signed in', 'worker', SCREENS_TO_CHECK],
+                ['employer', 'employer', EMPLOYER_SCREENS]];
+
 /** The worker's accepted application, so My applications and the notifications
  *  have rows, and the job saved, so Saved jobs has one. */
 async function acceptedApplication(employer, worker, job, text = 'Zavolejte mi na 777 123 456') {
@@ -41,10 +51,15 @@ async function postWithComment(worker, employer, body, comment) {
   return post;
 }
 
-/** Waits for the screen to settle: its h1 is drawn and nothing says "Loading". */
+/** Waits for the screen to settle: its h1 is drawn and nothing says "Loading".
+ *  A new hash on the same page only swaps what is in <main>, so the screen
+ *  before is marked first: the wait is for the new screen's h1, not the old one's. */
 async function openScreen(page, hash) {
+  await page.evaluate(() => {
+    for (const c of document.querySelectorAll('main > *')) c.setAttribute('data-stale', '');
+  });
   await page.goto('/' + hash);
-  await expect(page.locator('main h1').first()).toBeVisible();
+  await expect(page.locator('main > :not([data-stale])').locator('h1').first()).toBeVisible();
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
 }
 
@@ -101,6 +116,16 @@ test('user text is never markup', async ({ page, tag }) => {
   await expect(page.getByText(postText)).toBeVisible();
   await expect(page.locator('.comment-list')).toContainText(commentText);
 
+  // The employer's list of applicants shows the worker's name and cover message as text.
+  const cover = `<b>Ahoj</b><script>alert(6)</script> ${tag}`;
+  const other = await signUpApi({ role: 'worker', age: 18, name: `<img src=x onerror=alert(7)>Jan ${tag}` });
+  await applyApi(other, job, cover);
+  await signInPage(page, employer);
+  await page.goto(`/#/my-jobs/${job.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+  await expect(page.getByRole('article', { name: `<img src=x onerror=alert(7)>Jan ${tag}` })).toContainText(cover);
+  await expect(page.getByRole('article', { name: `<i>Eva</i> ${tag}` })).toBeVisible();
+
   expect(await page.evaluate(() => document.querySelectorAll('img[src="x"], main b, main script').length)).toBe(0);
   expect(dialogs).toEqual([]);
 });
@@ -143,9 +168,9 @@ test.describe('long Czech text on a phone', () => {
                                        long(500, 'Komentářbezmezer'));
     const ids = { job: job.id, employer: employer.id, conv: conv.id, worker: worker.id, post: post.id };
     const problems = [];
-    for (const who of ['signed out', 'signed in']) {
-      if (who === 'signed in') await signInPage(page, worker);
-      for (const hash of SCREENS_TO_CHECK.map((h) => fill(h, ids))) {
+    for (const [who, as, screens] of VISITS) {
+      if (as) await signInPage(page, as === 'worker' ? worker : employer);
+      for (const hash of screens.map((h) => fill(h, ids))) {
         // Find work is a global list that other tests add to: search for this test's job.
         await openScreen(page, hash === '#/jobs' ? `#/jobs?q=${tag}` : hash);
         if (hash === '#/jobs') await expect(page.getByRole('heading', { name: title })).toBeVisible();
@@ -170,9 +195,9 @@ test('no serious accessibility problems', async ({ browser, tag }) => {
     await stubThirdParties(context);
     await context.addInitScript((t) => { try { localStorage.setItem('gv.theme', t); } catch {} }, theme);
     const page = await context.newPage();
-    for (const who of ['signed out', 'signed in']) {
-      if (who === 'signed in') await signInPage(page, worker);
-      for (const hash of SCREENS_TO_CHECK.map((h) => fill(h, ids))) {
+    for (const [who, as, screens] of VISITS) {
+      if (as) await signInPage(page, as === 'worker' ? worker : employer);
+      for (const hash of screens.map((h) => fill(h, ids))) {
         await openScreen(page, hash);
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         for (const v of await axeCheck(page)) {
