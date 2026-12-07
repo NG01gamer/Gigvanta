@@ -79,7 +79,8 @@ public:
     static QString enc(const QString& value);
 
     // The server wants the bot check passed first (GoTrue's
-    // error_code "captcha_failed", or its "captcha protection: ..." message).
+    // error_code "captcha_failed", its "captcha protection: ..." message, or the
+    // 500 "captcha verification process failed" it gives when no token came).
     static bool needsHumanCheck(const Reply& reply);
 
 signals:

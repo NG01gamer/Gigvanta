@@ -118,7 +118,13 @@ void HumanCheck::stop(QTcpSocket* keep)
         s->abort();
         s->deleteLater();
     }
-    if (keep) keep->setParent(this);   // outlives the server until its reply is out
+    if (keep) {
+        // Outlives the server and this check (which its owner may delete as
+        // soon as the token is in) until its reply is out: it deletes itself
+        // when the browser has disconnected, or at its request timeout.
+        keep->disconnect(this);
+        keep->setParent(nullptr);
+    }
     m_server->deleteLater();
     m_server = nullptr;
 }
@@ -129,7 +135,7 @@ void HumanCheck::onConnection()
         QTcpSocket* socket = m_server->nextPendingConnection();   // a child of the server
         connect(socket, &QTcpSocket::readyRead, this, [this, socket] { handle(socket); });
         connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-        QTimer::singleShot(kRequestTimeoutMs, socket, [socket] { socket->abort(); });
+        QTimer::singleShot(kRequestTimeoutMs, socket, [socket] { socket->abort(); socket->deleteLater(); });
     }
 }
 

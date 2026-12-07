@@ -252,8 +252,13 @@ void SupabaseClient::withFreshToken(std::function<void(bool)> then)
 
 bool SupabaseClient::needsHumanCheck(const Reply& reply)
 {
-    if (reply.status != 400 && reply.status != 401 && reply.status != 403) return false;
     const QJsonObject o = reply.json.object();
+    // GoTrue answers a call that carries no token at all with this 500 (checked
+    // against v2.164 with the check on); a token Cloudflare refuses gets 400
+    // captcha_failed.
+    if (reply.status == 500)
+        return o.value(QStringLiteral("msg")).toString() == QLatin1String("captcha verification process failed");
+    if (reply.status != 400 && reply.status != 401 && reply.status != 403) return false;
     if (o.value(QStringLiteral("error_code")).toString() == QLatin1String("captcha_failed")) return true;
     return reply.error.startsWith(QLatin1String("captcha protection"), Qt::CaseInsensitive);
 }

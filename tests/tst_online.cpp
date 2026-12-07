@@ -113,6 +113,10 @@ class FakeAuth : public QTcpServer
 public:
     enum class Captcha { Never, UntilToken, Always };
     Captcha captcha = Captcha::Never;
+    // GoTrue 2.164 (the local stack, checked with CAPTCHA=1) answers a call
+    // with no token at all with a 500 "captcha verification process failed",
+    // and only a token Cloudflare rejects with 400 captcha_failed.
+    bool likeGoTrue = false;
     struct Request { QByteArray method; QString path; QJsonObject body; };
     QList<Request> requests;
     const QString userId = QStringLiteral("0b6f7a5e-8a3c-4d0e-9a51-3f2b6c1d9e70");
@@ -167,6 +171,8 @@ private:
                            || req.path.startsWith("/auth/v1/token?grant_type=password");
         const bool refused = gated && (captcha == Captcha::Always
                                        || (captcha == Captcha::UntilToken && tokenOf(req) != "tok"));
+        if (refused && likeGoTrue && tokenOf(req).isEmpty())
+            return { 500, R"x({"code":500,"error_code":"unexpected_failure","msg":"captcha verification process failed","error_id":"c4dca25d"})x" };
         if (refused)
             return { 400, R"x({"code":400,"error_code":"captcha_failed","msg":"captcha protection: request disallowed (no captcha response)"})x" };
         const QJsonObject user{ { "id", userId }, { "email", email }, { "aud", "authenticated" } };
@@ -3133,6 +3139,60 @@ private slots:
         QCOMPARE(calls.at(1).path, calls.at(0).path);
         QCOMPARE(calls.at(1).body.value("email"), calls.at(0).body.value("email"));
         QCOMPARE(calls.at(1).body.value("password").toString(), password);
+    }
+
+    // What the real server says when the bot check is on and no token came.
+    void goTruesAnswerToAMissingTokenAlsoAsksForTheCheck_data()
+    {
+        QTest::addColumn<QString>("call");
+        QTest::newRow("sign in") << "signIn";
+        QTest::newRow("sign up") << "signUp";
+        QTest::newRow("password reset") << "recover";
+    }
+    void goTruesAnswerToAMissingTokenAlsoAsksForTheCheck()
+    {
+        QFETCH(QString, call);
+        FakeAuth fake;
+        fake.captcha = FakeAuth::Captcha::UntilToken;
+        fake.likeGoTrue = true;
+        auto svc = serviceOn(fake, passingBrowser());
+        QVERIFY(svc);
+        auto cleanup = qScopeGuard([&] { svc->signOut(); forgetBotCheckSetup(); });
+        bool finished = false, ok = false;
+        QString message;
+        auto done = [&](bool success, const QString& text) { finished = true; ok = success; message = text; };
+        QSignalSpy signedIn(svc.get(), &OnlineService::signedIn);
+        QSignalSpy signInFailed(svc.get(), &OnlineService::signInFailed);
+        QSignalSpy confirm(svc.get(), &OnlineService::confirmEmail);
+        QSignalSpy creationFailed(svc.get(), &OnlineService::accountCreationFailed);
+        if (call == "signIn") {
+            svc->signIn(fake.email, password);
+            QVERIFY(waitUntil([&] { return signedIn.count() + signInFailed.count() > 0; }));
+            ok = signedIn.count() == 1;
+            message = signInFailed.isEmpty() ? QString() : signInFailed.first().at(0).toString();
+        } else if (call == "signUp") {
+            svc->createAccount("Bot Check", fake.email, password, "employer", 0);
+            QVERIFY(waitUntil([&] { return confirm.count() + creationFailed.count() > 0; }));
+            ok = confirm.count() == 1;
+            message = creationFailed.isEmpty() ? QString() : creationFailed.first().at(0).toString();
+        } else {
+            svc->sendPasswordReset(fake.email, done);
+            QVERIFY(waitUntil([&] { return finished; }));
+        }
+        QVERIFY2(ok, qPrintable(message));
+        QCOMPARE(opened.size(), 1);
+        QVERIFY(!svc->humanCheckPending());
+        const auto calls = fake.authCalls();
+        QCOMPARE(calls.size(), 2);
+        QCOMPARE(FakeAuth::tokenOf(calls.at(0)), QString());
+        QCOMPARE(FakeAuth::tokenOf(calls.at(1)), QStringLiteral("tok"));
+        // Any other server error is not taken for a bot check.
+        SupabaseClient::Reply other;
+        other.status = 500;
+        other.json = QJsonDocument(QJsonObject{ { "code", 500 }, { "error_code", "unexpected_failure" },
+                                                { "msg", "Database error saving new user" } });
+        other.error = QStringLiteral("Database error saving new user");
+        QVERIFY(!SupabaseClient::needsHumanCheck(other));
     }
 
     void theOtherAuthCallsRetryOnceWithTheBotCheckPass_data()

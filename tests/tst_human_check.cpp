@@ -6,6 +6,7 @@
 #include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QRegularExpression>
+#include <QPointer>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QUrlQuery>
@@ -112,6 +113,20 @@ private slots:
         QTest::qWait(50);
         QCOMPARE(token.count(), 1);
         QCOMPARE(failed.count(), 0);
+    }
+
+    // OnlineService lets go of the check (deleteLater) as soon as the token
+    // is in; the browser must still get its page, not an empty answer.
+    void theBrowserGetsItsPageAfterTheCheckIsGone()
+    {
+        auto* check = new HumanCheck(nullptr, recorder());
+        connect(check, &HumanCheck::tokenReceived, check, &QObject::deleteLater);
+        QPointer<HumanCheck> alive(check);
+        const QUrl page = startAndCapture(*check);
+        const Answer a = get(check->port(), QStringLiteral("/turnstile?state=%1&token=abc").arg(state(page)));
+        QCOMPARE(a.status, 200);
+        QVERIFY(a.body.contains("Gigvanta"));
+        QTRY_VERIFY(alive.isNull());
     }
 
     void refusesAWrongOrMissingState()
