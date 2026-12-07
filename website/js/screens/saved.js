@@ -58,7 +58,10 @@ export async function render({ signal }) {
     removed(job, index);
   }
 
-  /** A job that is no longer open: its title when known, the remove star, and why. */
+  /**
+   * A job that is no longer open: its title when known, the remove star, and why.
+   * Without a title the heading already says why, so the tag is left out.
+   */
   function goneCard(job) {
     const id = `sv-${n}-${job.id}`;
     const star = el('button', { class: 'icon-btn save-star', attrs: { type: 'button', 'aria-pressed': 'true',
@@ -75,8 +78,8 @@ export async function render({ signal }) {
             ? el('a', { class: 'job-link', attrs: { href: href('job', { id: job.id }) } }, job.title)
             : el('span', { class: 'muted' }, t('applications.jobGone'))))),
       el('div', { class: 'job-card-foot' },
-        el('span', { class: 'status status-closed' },
-          el('span', { class: 'status-dot', attrs: { 'aria-hidden': 'true' } }), t('saved.unlisted')),
+        job.title ? el('span', { class: 'status status-closed' },
+          el('span', { class: 'status-dot', attrs: { 'aria-hidden': 'true' } }), t('saved.unlisted')) : null,
         el('div', { class: 'job-card-actions' }, star)));
   }
 

@@ -175,6 +175,9 @@ test('a saved job that closed shows as no longer listed and can be removed', asy
   const unknown = page.locator('article.saved-gone').filter({ hasNotText: `Úklid sklepa ${tag}` });
   await expect(unknown).toHaveCount(1);
   await expect(unknown).toContainText('This job is no longer listed');
+  // Said once: no "No longer listed" tag repeating the heading.
+  await expect(unknown.locator('.status-closed')).toHaveCount(0);
+  await expect(known.locator('.status-closed')).toHaveText('No longer listed');
   await unknown.getByRole('button', { name: 'Remove from saved jobs' }).click();
   await expect(page.getByText('2 saved jobs')).toBeVisible();
   expect(await serviceRest('GET', `saved_jobs?select=deleted&user_id=eq.${worker.id}&job_id=eq.${closed.id}`))
