@@ -913,6 +913,7 @@
   "settings.language": "Language",
   "settings.languageBody": "The language of the website on this device.",
   "settings.appearance": "Appearance",
+  "settings.theme": "Theme",
   "settings.themeBody": "Dark or light, or the same as your device.",
   "settings.data": "Download my data",
   "settings.dataBody": "A file with your account, profile, jobs, applications, messages, reviews, posts and notifications (JSON).",

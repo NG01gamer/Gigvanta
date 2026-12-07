@@ -356,9 +356,9 @@ export async function render({ signal }) {
   // Appearance
   const themeLabels = { system: t('app.themeSystem'), dark: t('app.themeDark'), light: t('app.themeLight') };
   const appearance = section('appearance', t('settings.appearance'),
-    el('h3', { class: 'field-label' }, t('app.theme')),
+    el('h3', { class: 'field-label' }, t('settings.theme')),
     el('p', { class: 'muted' }, t('settings.themeBody')),
-    radioGroup('theme', t('app.theme'), THEMES.map((th) => ({ value: th, label: themeLabels[th] })), getTheme(),
+    radioGroup('theme', t('settings.theme'), THEMES.map((th) => ({ value: th, label: themeLabels[th] })), getTheme(),
       (th) => { setTheme(th); themeChanged(); }));
 
   // Download my data

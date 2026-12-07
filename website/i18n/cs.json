@@ -957,6 +957,7 @@
   "settings.language": "Jazyk",
   "settings.languageBody": "Jazyk webu na tomto zařízení.",
   "settings.appearance": "Vzhled",
+  "settings.theme": "Barevný motiv",
   "settings.themeBody": "Tmavý nebo světlý, nebo podle vašeho zařízení.",
   "settings.data": "Stáhnout moje data",
   "settings.dataBody": "Soubor s vaším účtem, profilem, nabídkami, přihláškami, zprávami, hodnoceními, příspěvky a oznámeními (JSON).",

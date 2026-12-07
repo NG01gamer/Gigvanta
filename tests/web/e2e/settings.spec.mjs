@@ -150,6 +150,21 @@ test('private profile, language and theme', async ({ page, tag }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });
 
+test.describe('czech settings', () => {
+  test.use({ locale: 'cs-CZ' });
+  test('the Appearance card does not say the same heading twice', async ({ page, tag }) => {
+    const worker = await signUpApi({ role: 'worker', age: 17, name: `Eva ${tag}` });
+    await signInPage(page, worker);
+    await page.goto('/#/settings');
+    const card = page.getByRole('region', { name: 'Vzhled' });
+    await expect(card.getByRole('heading', { level: 2 })).toHaveText('Vzhled');
+    const names = await card.getByRole('heading').allInnerTexts();
+    expect(new Set(names).size).toBe(names.length);
+    await expect(card.getByRole('heading', { level: 3 })).toHaveText('Barevný motiv');
+    await expect(card.getByRole('group', { name: 'Barevný motiv' })).toBeVisible();
+  });
+});
+
 test('change password and email', async ({ page, tag }) => {
   const worker = await signUpApi({ role: 'worker', age: 18, name: `Ota ${tag}` });
   await signInPage(page, worker);
