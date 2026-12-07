@@ -232,7 +232,6 @@ export async function render({ signal }) {
     async function save() {
       if (saving) { again = true; return; }
       saving = true;
-      let saved = false;
       do {
         again = false;
         // Kept in the order of the fixed list, as the app stores them.
@@ -240,7 +239,11 @@ export async function render({ signal }) {
         try {
           await updatePrivateDetails({ hidden_categories: list });
           hidden = new Set(list);
-          saved = true;
+          invalidateJobs();
+          // Find work filters with the profile in the store: read it before saying "saved".
+          if (!again) {
+            try { await loadMe(); } catch { /* Find work reads them again on the next load */ }
+          }
         } catch (err) {
           wanted = new Set(hidden);
           again = false;
@@ -251,10 +254,6 @@ export async function render({ signal }) {
       } while (again);
       saving = false;
       drawSummary();
-      if (saved) {
-        invalidateJobs();
-        try { await loadMe(); } catch { /* Find work reads them again on the next load */ }
-      }
     }
     const drawTags = () => mount(tags, CATEGORIES.map((c) => {
       const b = el('button', {
