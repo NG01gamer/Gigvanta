@@ -117,11 +117,15 @@ def denied(r):
     return r.json() == []
 
 
-def new_job(emp, **fields):
-    body = {"title": "Venceni psa", "description": "Prochazka se psem ve Strasnicich",
+def new_job_body():
+    return {"title": "Venceni psa", "description": "Prochazka se psem ve Strasnicich",
             "category": "Pet sitting", "location": "Praha 10", "payment_type": "hourly",
             "payment": 150, "duration": "2 h", "remote": False, "skills": "dogs",
             "min_age": 15}
+
+
+def new_job(emp, **fields):
+    body = new_job_body()
     body.update(fields)
     return ok(post("jobs", body, emp), 201)[0]
 
@@ -3353,6 +3357,96 @@ def test_reported_text_of_a_job_deleted_before_the_account_goes_with_its_year():
     _delete(worker())
     assert _db_scalar(f"select count(*) from private.deleted_accounts where account_id = '{emp.id}'") == "0"
     assert _db_scalar(f"select count(*) from private.report_snapshots where content::text like '%{tag}%'") == "0"
+
+    # The id of a reported job someone deleted: whether the text was gone
+    # was decided by whether any row had that id, so a job someone else
+    # made with it kept the deleted account's text for good. Nobody else
+    # can take such an id now ...
+    emp, alt, rep = employer(), employer(), worker()
+    j = new_job(emp, title=f"bad job {tag}", description=f"bad desc {tag}")
+    _report(rep, "job", j["id"])
+    ok(S.delete(f"{URL}/rest/v1/jobs", headers=_headers(emp), params={"id": f"eq.{j['id']}"}))
+    r = post("jobs", {**new_job_body(), "id": j["id"]}, alt)
+    assert r.status_code == 409, r.text
+    # ... and one taken before that doesn't keep the text either.
+    _db_scalar("alter table public.jobs disable trigger jobs_reported_id; "
+               f"insert into public.jobs (id, employer_id, title, description, category, location, "
+               f"payment_type, payment, duration) values ('{j['id']}', '{alt.id}', 'harmless', 'harmless', "
+               f"'Pet sitting', 'Praha 10', 'hourly', 100, '1 h'); "
+               "alter table public.jobs enable trigger jobs_reported_id")
+    ok(_svc("POST", "rpc/moderation_resolve", {"p_target_kind": "job", "p_target_id": j["id"],
+                                               "p_decision": "restore"}))
+    _delete(emp)
+    _db_scalar(f"update private.deleted_accounts set keep_until = now() - interval '1 day' "
+               f"where account_id = '{emp.id}'")
+    _delete(worker())
+    assert _db_scalar(f"select count(*) from private.deleted_accounts where account_id = '{emp.id}'") == "0"
+    assert _db_scalar(f"select count(*) from private.report_snapshots where content::text like '%{tag}%'") == "0"
+
+
+def test_an_id_reported_before_it_exists_cannot_be_taken():
+    # A report on an id nobody used yet, then the "owner" makes a post
+    # with it: the report wasn't their own, stayed open and counted
+    # towards hiding the post.
+    a, b = worker(), worker()
+    for kind, table, body in (("post", "posts", {"body": "hello"}), ("job", "jobs", new_job_body())):
+        target = str(uuid.uuid4())
+        _report(a, kind, target)
+        r = post(table, {**body, "id": target}, b)
+        assert r.status_code == 409, r.text
+    # Neither their own report nor others' stop the owner putting their
+    # own job back.
+    e = employer()
+    j = new_job(e)
+    _report(e, "job", j["id"])
+    _report(a, "job", j["id"])
+    ok(S.delete(f"{URL}/rest/v1/jobs", headers=_headers(e), params={"id": f"eq.{j['id']}"}))
+    assert new_job(e, id=j["id"])["id"] == j["id"]
+
+
+def test_a_report_is_dated_when_the_server_gets_it():
+    # The client's created_at was kept, so "As reported from" in the queue
+    # could say any date in the past.
+    tag = uuid.uuid4().hex[:8]
+    p = ok(post("posts", {"body": f"post {tag}"}, worker()), 201)[0]
+    rep = ok(post("reports", {"target_kind": "post", "target_id": p["id"], "reason": "spam",
+                              "created_at": "2020-01-01T00:00:00Z"}, worker()), 201)[0]
+    row = _service_get("reports", id=f"eq.{rep['id']}")[0]
+    assert not row["created_at"].startswith("2020"), row
+    assert "2020-01-01" not in _queue_content("post", p["id"])
+
+
+_BACKFILL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations",
+                         "20261213000200_own_report_backfill_and_reused_ids.sql")
+
+
+def test_own_reports_filed_before_own_was_recorded_are_closed():
+    # 20261213000100 created the trigger that keeps `own` as filed before
+    # marking the older reports, so they stayed own = false: closed, but
+    # the kept copies of rows only their owner reported stayed.
+    tag = uuid.uuid4().hex[:8]
+    author = worker(name="Old Self Reporter")
+    p = ok(post("posts", {"body": f"old own post {tag}"}, author), 201)[0]
+    rep = _report(author, "post", p["id"])
+    # As a report filed before 20261213000100.
+    _db_scalar("alter table public.reports disable trigger reports_own_fixed; "
+               f"update public.reports set own = false, resolution = null, reviewed_at = null "
+               f"where id = '{rep['id']}'; "
+               "alter table public.reports enable trigger reports_own_fixed")
+    _delete(author)
+    assert _db_scalar(f"select count(*) from private.retained_records where account_id = '{author.id}' "
+                      f"and kind = 'reported_post'") == "1"
+    with open(_BACKFILL) as f:
+        subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db",
+                        "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
+                        "-U", "postgres", "-d", "postgres", "-f", "-"],
+                       stdin=f, capture_output=True, check=True)
+    row = _service_get("reports", id=f"eq.{rep['id']}")[0]
+    assert row["own"] is True and row["resolution"] == "dismissed", row
+    assert _db_scalar(f"select count(*) from private.retained_records where account_id = '{author.id}' "
+                      f"and kind = 'reported_post'") == "0"
+
+
 
 
 def test_contact_checks_about_someone_in_a_job_chat_are_not_counted():

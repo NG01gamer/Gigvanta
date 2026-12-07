@@ -101,7 +101,10 @@ nothing: they are closed (`dismissed`) at once, no text is kept for them,
 they aren't in the queue, they don't count towards hiding or limiting, and
 a row only its owner reported isn't kept when the account is deleted
 (`20261213000000_report_versions_and_age_corrections.sql`,
-`20261213000100_own_reports_closed_and_job_chat_checks.sql`). Reports about a person (`user`) or a message
+`20261213000100_own_reports_closed_and_job_chat_checks.sql`). A report is
+dated by the server, and once an id has been reported nobody but the
+person whose text the reports kept can make a new job, post or comment
+with it (`20261213000200_own_report_backfill_and_reused_ids.sql`). Reports about a person (`user`) or a message
 count together: 3 distinct reporters stop that account from messaging anyone
 under 18, in new or existing conversations, and the account is notified
 (`account_restricted`). A message is hidden from the person who reported it
