@@ -64,15 +64,19 @@ function hero() {
     const q = input.value.trim();
     navigate(href('jobs', {}, q ? { q } : undefined));
   });
+  // On wide screens the app's Find work screen fills the right half; narrower
+  // screens leave it out (the same app shows further down the page).
   return el('section', { class: 'hero', attrs: { id: 'hero', 'aria-labelledby': 'home-hero-title' } },
     el('div', { class: 'wrap hero-inner' },
-      el('h1', { attrs: { id: 'home-hero-title', tabindex: '-1' } },
-        el('span', {}, t('home.heroStart')), ' ', el('span', { class: 'go' }, t('home.heroGo'))),
-      el('p', { class: 'lede' }, t('home.lede')),
-      form,
-      el('p', { class: 'cta' },
-        el('a', { class: 'btn btn-primary btn-lg', attrs: { href: href('jobs') } }, t('home.findWork')),
-        inPageLink('what', t('home.howItWorks'), 'btn btn-lg'))));
+      el('div', { class: 'hero-text' },
+        el('h1', { attrs: { id: 'home-hero-title', tabindex: '-1' } },
+          el('span', {}, t('home.heroStart')), ' ', el('span', { class: 'go' }, t('home.heroGo'))),
+        el('p', { class: 'lede' }, t('home.lede')),
+        form,
+        el('p', { class: 'cta' },
+          el('a', { class: 'btn btn-primary btn-lg', attrs: { href: href('jobs') } }, t('home.findWork')),
+          inPageLink('what', t('home.howItWorks'), 'btn btn-lg'))),
+      shot('find.webp', 'lightfind.webp', t('home.heroShotAlt'), 'hero-shot')));
 }
 
 async function live(signal) {
@@ -100,7 +104,7 @@ function audience(id, marker, title, lede, keys, ...extra) {
 }
 
 /** A screenshot that follows the theme: the OS setting, or the site's own choice. */
-function shot(dark, light, alt) {
+function shot(dark, light, alt, cls = '') {
   const source = el('source', { attrs: { srcset: `img/${light}`, width: '1600', height: '1000' } });
   const img = el('img', { attrs: { src: `img/${dark}`, alt, width: '1600', height: '1000', loading: 'lazy', decoding: 'async' } });
   const sync = () => {
@@ -109,7 +113,7 @@ function shot(dark, light, alt) {
   };
   sync();
   shots.push(sync);
-  return el('figure', { class: 'shot' }, el('picture', {}, source, img));
+  return el('figure', { class: cls ? `shot ${cls}` : 'shot' }, el('picture', {}, source, img));
 }
 let shots = [];
 

@@ -256,6 +256,46 @@ test('front page search and newest jobs @desktop', async ({ page, tag }) => {
   await expect(page.locator('#faq')).toBeInViewport();
 });
 
+test('front page hero shows the app beside the text on wide screens only @desktop', async ({ page }) => {
+  await page.goto('/');
+  const hero = page.locator('#hero');
+  const shot = hero.locator('img');
+  await expect(shot).toHaveCount(1);
+  await expect(shot).toHaveAttribute('loading', 'lazy');
+  await expect(shot).toHaveAttribute('width', '1600');
+  await expect(shot).toHaveAttribute('height', '1000');
+  await expect(shot).toHaveAttribute('alt', /^Find work in the Gigvanta app/);
+  const width = page.viewportSize().width;
+  const noSideways = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  expect(noSideways).toBe(true);
+  if (width < 1024) {
+    await expect(shot).toBeHidden();
+    return;
+  }
+  await expect(shot).toBeVisible();
+  await expect.poll(() => shot.evaluate((img) => img.complete && img.naturalWidth)).toBe(1600);
+  const box = await shot.boundingBox();
+  const h1 = await hero.getByRole('heading', { level: 1 }).boundingBox();
+  expect(box.x).toBeGreaterThan(width / 2 - 40);
+  expect(box.x + box.width).toBeLessThanOrEqual(width);
+  expect(box.x).toBeGreaterThan(h1.x + h1.width);
+  expect(Math.round(box.width / box.height * 10)).toBe(16);
+  // The screenshot follows the theme, also the site's own choice.
+  const current = () => shot.evaluate((img) => img.currentSrc.split('/').pop());
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await expect.poll(current).toBe('lightfind.webp');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await expect.poll(current).toBe('find.webp');
+});
+
+test.describe('czech: front page screenshot', () => {
+  test.use({ locale: 'cs-CZ' });
+  test('the hero screenshot has a Czech description', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('#hero img')).toHaveAttribute('alt', /^Hledání práce v aplikaci Gigvanta/);
+  });
+});
+
 test('front page: how it works scrolls and the FAQ answers browser use', async ({ page }) => {
   await page.goto('/');
   await page.locator('#hero').getByRole('link', { name: 'How it works' }).click();
