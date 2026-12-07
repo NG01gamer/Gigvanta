@@ -2,8 +2,15 @@
 import { rpc, ApiError } from './http.js';
 import { getSession, signOut } from './auth.js';
 
-function mustBeSignedIn() {
-  if (!getSession()) throw new ApiError({ status: 401, message: 'signed out' });
+/**
+ * The session to act as, or a 401 "signed out" before anything is sent. With
+ * userId, only that account will do: a dialog opened for one account never acts
+ * as another one signed in meanwhile (in another tab).
+ */
+function mustBeSignedIn(userId) {
+  const s = getSession();
+  if (!s || (userId && s.user.id !== userId)) throw new ApiError({ status: 401, message: 'signed out' });
+  return s;
 }
 
 /** exportMyData() -> the object rpc/export_my_data builds (format "gigvanta-export-1"). */
@@ -22,13 +29,18 @@ export function exportFileName(now = new Date()) {
 const ANSWERS = ['deleted', 'wrong_password', 'too_many_attempts', 'password_changed_recently'];
 
 /**
- * deleteMyAccount(password) -> 'deleted' | 'wrong_password' | 'too_many_attempts' | 'password_changed_recently'.
- * On 'deleted' this browser signs out (every tab).
+ * deleteMyAccount(password, {userId?}) -> 'deleted' | 'wrong_password' | 'too_many_attempts' | 'password_changed_recently'.
+ * userId: the account the person means; refused (401) when another one is signed in now.
+ * On 'deleted' this browser signs out (every tab), unless another account was
+ * signed in meanwhile: that one stays.
  */
-export async function deleteMyAccount(password) {
-  mustBeSignedIn();
+export async function deleteMyAccount(password, { userId } = {}) {
+  const me = mustBeSignedIn(userId).user.id;
   const answer = await rpc('delete_my_account', { p_password: String(password) });
   if (!ANSWERS.includes(answer)) throw new ApiError({ status: 500, message: `unexpected answer ${answer}` });
-  if (answer === 'deleted') await signOut();
+  if (answer === 'deleted') {
+    const now = getSession();
+    if (!now || now.user.id === me) await signOut();
+  }
   return answer;
 }

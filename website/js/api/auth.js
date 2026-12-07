@@ -316,10 +316,12 @@ export async function setPassword(pw) {
 /**
  * Signs in again with the current password first (a session over 24 h old may not change it).
  * It is a password sign-in, so Auth checks the bot check token here too when the check is on.
+ * userId: the account the person means; refused (401) before anything is sent
+ * when another account is signed in now.
  */
-async function reauthenticate(password, { captchaToken } = {}) {
+async function reauthenticate(password, { captchaToken, userId } = {}) {
   const old = readSession();
-  if (!old) throw new ApiError({ status: 401, message: 'signed out' });
+  if (!old || (userId && old.user.id !== userId)) throw new ApiError({ status: 401, message: 'signed out' });
   const g = await authRequest('POST', 'token?grant_type=password', {
     email: old.user.email, password, ...security(captchaToken),
   });
@@ -329,15 +331,18 @@ async function reauthenticate(password, { captchaToken } = {}) {
   return fresh;
 }
 
-/** changePassword(current, next, {captchaToken?}) */
-export async function changePassword(current, next, { captchaToken } = {}) {
-  const s = await reauthenticate(current, { captchaToken });
+/** changePassword(current, next, {captchaToken?, userId?}) */
+export async function changePassword(current, next, { captchaToken, userId } = {}) {
+  const s = await reauthenticate(current, { captchaToken, userId });
   await authRequest('PUT', 'user', { password: next }, { token: s.accessToken });
 }
 
-/** changeEmail(newEmail, password, {captchaToken?}) -> {pending}: true while the links sent to the old and new address wait to be opened. */
-export async function changeEmail(newEmail, password, { captchaToken } = {}) {
-  const s = await reauthenticate(password, { captchaToken });
+/**
+ * changeEmail(newEmail, password, {captchaToken?, userId?}) -> {pending}: true while
+ * the links sent to the old and new address wait to be opened.
+ */
+export async function changeEmail(newEmail, password, { captchaToken, userId } = {}) {
+  const s = await reauthenticate(password, { captchaToken, userId });
   const user = await authRequest('PUT', 'user', { email: String(newEmail).trim() }, { token: s.accessToken });
   const email = user && user.email;
   if (email && email !== s.user.email) saveSession({ ...s, user: { ...s.user, email } });

@@ -38,8 +38,12 @@ function authProblem(err, { wrongKey }) {
   return t(m.key, m.params);
 }
 
+/** The signed-in account's id now: what a dialog acts for, and nothing else. */
+const accountId = () => { const s = auth.getSession(); return s ? s.user.id : null; };
+
 function passwordDialog() {
   const n = ++seq;
+  const userId = accountId();
   const f = {
     current: field({ id: `pw-${n}-cur`, label: t('settings.pw.current'), type: 'password', autocomplete: 'current-password' }),
     next: field({ id: `pw-${n}-new`, label: t('settings.pw.new'), type: 'password', autocomplete: 'new-password' }),
@@ -62,7 +66,7 @@ function passwordDialog() {
       const c = bot.take();
       if (c.wait) return t('auth.check.wait');
       try {
-        await auth.changePassword(cur, next, { captchaToken: c.token });
+        await auth.changePassword(cur, next, { captchaToken: c.token, userId });
         return null;
       } catch (err) {
         return authProblem(err, { wrongKey: 'settings.pw.wrong' });
@@ -74,6 +78,7 @@ function passwordDialog() {
 /** -> Promise<{email, pending} | null> */
 async function emailDialog(current) {
   const n = ++seq;
+  const userId = accountId();
   const f = {
     email: field({ id: `em-${n}-new`, label: t('settings.em.new'), type: 'email', autocomplete: 'email',
                    placeholder: t('settings.em.placeholder') }),
@@ -94,7 +99,7 @@ async function emailDialog(current) {
       const c = bot.take();
       if (c.wait) return t('auth.check.wait');
       try {
-        const r = await auth.changeEmail(email, f.password.input.value, { captchaToken: c.token });
+        const r = await auth.changeEmail(email, f.password.input.value, { captchaToken: c.token, userId });
         result = { email, pending: r.pending };
         return null;
       } catch (err) {
@@ -107,6 +112,7 @@ async function emailDialog(current) {
 
 function deleteDialog() {
   const n = ++seq;
+  const userId = accountId();
   const pw = field({ id: `del-${n}-pw`, label: t('settings.del.password'), type: 'password', autocomplete: 'current-password' });
   const word = field({ id: `del-${n}-word`, label: t('settings.del.confirm'), autocomplete: 'off' });
   word.input.setAttribute('autocapitalize', 'characters');
@@ -120,7 +126,7 @@ function deleteDialog() {
       if (!pw.input.value) return t('form.err.passwordRequired');
       if (word.input.value.trim().toUpperCase() !== 'DELETE') return t('settings.del.confirmErr');
       try {
-        const answer = await deleteMyAccount(pw.input.value);
+        const answer = await deleteMyAccount(pw.input.value, { userId });
         return answer === 'deleted' ? null : t(`settings.del.${answer}`);
       } catch (err) {
         const m = errorMessage(err, 'account');

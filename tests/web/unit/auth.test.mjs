@@ -214,3 +214,16 @@ test('changing the password or email sends the bot check token with the password
   await auth.changePassword('new-pass-2', 'new-pass-3');
   assert.deepEqual(calls[0].body, { email: 'a@b.cz', password: 'new-pass-2' });
 });
+
+test('changing the password or email for an account that is no longer signed in sends nothing', async () => {
+  mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u2', 'b@b.cz'))));
+  await assert.rejects(auth.changePassword('pass-1', 'pass-2', { userId: 'u1' }), (e) => e.status === 401);
+  await assert.rejects(auth.changeEmail('n@b.cz', 'pass-1', { userId: 'u1' }), (e) => e.status === 401);
+  assert.equal(calls.length, 0);
+  assert.equal(stored().user.id, 'u2');
+
+  // The same account: it goes ahead.
+  replies.push({ body: gotrue('u2', 'b@b.cz', 2) }, { status: 204 }, { body: { id: 'u2', email: 'b@b.cz' } });
+  await auth.changePassword('pass-1', 'pass-2', { userId: 'u2' });
+  assert.equal(calls.length, 3);
+});
