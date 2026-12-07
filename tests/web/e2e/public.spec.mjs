@@ -1,5 +1,5 @@
 // Signed out: Find work, the job page and a public profile.
-import { test, expect, signUpApi, newJobApi } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi } from './fixtures.mjs';
 
 const NNBSP = ' ';
 const cards = (page, tag) => page.getByRole('article').filter({ hasText: tag });
@@ -225,4 +225,39 @@ test('front page: how it works scrolls and the FAQ answers browser use', async (
   await q.click();
   await expect(page.locator('#faq details[open]').getByText(/desktop app is optional/)).toBeVisible();
   await expect(page.locator('#faq summary', { hasText: 'How do I know who an employer is?' })).toHaveCount(1);
+});
+
+test('job cards have touch targets of at least 44 px', async ({ page, tag }) => {
+  const { dog } = await seed(tag);
+  await page.goto(`/#/jobs?q=${encodeURIComponent(`hlidani ${tag}`)}`);
+  const card = cards(page, tag).first();
+  await expect(card).toBeVisible();
+  // The title link covers the whole card, so a tap anywhere on it opens the job.
+  const box = await card.locator('.job-excerpt').boundingBox();
+  const hit = await page.evaluate(([x, y]) => {
+    const a = document.elementFromPoint(x, y).closest('a');
+    return a && a.getAttribute('href');
+  }, [box.x + box.width / 2, box.y + box.height / 2]);
+  expect(hit).toBe(`#/job/${dog.id}`);
+  // Everything a person can tap on the card is at least 44 px tall.
+  const small = await card.evaluate((c) => [...c.querySelectorAll('a, button')]
+    .filter((x) => !x.classList.contains('job-link'))
+    .map((x) => [x.textContent.trim(), Math.round(x.getBoundingClientRect().height)])
+    .filter(([, h]) => h < 44));
+  expect(small).toEqual([]);
+  // The employer link still wins over the card's own link.
+  await card.getByRole('link', { name: `Rodina ${tag}` }).click();
+  await expect(page).toHaveURL(/#\/profile\//);
+
+  // Signed in, the Save star and the Apply button are big enough and open no job page.
+  await signInPage(page, await signUpApi({ role: 'worker', age: 17 }));
+  await page.goto(`/#/jobs?q=${encodeURIComponent(`hlidani ${tag}`)}`);
+  await expect(card.getByRole('button', { name: /Save/ })).toBeVisible();
+  expect(await card.evaluate((c) => [...c.querySelectorAll('a, button')]
+    .filter((x) => !x.classList.contains('job-link'))
+    .map((x) => [x.textContent.trim(), Math.round(x.getBoundingClientRect().height)])
+    .filter(([, h]) => h < 44))).toEqual([]);
+  await card.getByRole('button', { name: `Apply for Hlídání psa ${tag}` }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page).toHaveURL(/#\/jobs/);
 });

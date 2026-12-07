@@ -258,7 +258,7 @@ select.input { appearance: auto; }
 .job-list { display: grid; gap: 16px; }
 @media (min-width: 900px) { .job-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .job-card {
-  display: grid; gap: 10px; align-content: start; min-width: 0;
+  position: relative; display: grid; gap: 10px; align-content: start; min-width: 0;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 18px;
 }
 .job-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
@@ -266,6 +266,11 @@ select.input { appearance: auto; }
 .job-card h3 { font-size: 1.125rem; font-weight: 700; }
 .job-link { color: var(--fg); text-decoration: none; }
 .job-link:hover { text-decoration: underline; }
+/* The title link covers the whole card, so a tap anywhere opens the job (a big touch target). */
+.job-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+/* The card's other controls sit above that link and are 44 px tall without growing the rows. */
+.job-employer a, .job-card-actions, .job-card .badge-wrap { position: relative; z-index: 1; }
+.job-employer a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }
 .job-card .pay { flex: none; text-align: right; justify-content: flex-end; }
 .job-employer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: .875rem; }
 .job-excerpt {
