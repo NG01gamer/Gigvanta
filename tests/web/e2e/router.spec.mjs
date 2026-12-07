@@ -26,6 +26,12 @@ test('email link fragments are cleaned and never stored', async ({ page }) => {
   await page.goto('/?code=xyz#/');
   await expect(page).toHaveURL(/\/#\/$/);
   expect(page.url()).not.toContain('code=');
+  // A confirm link that also names a screen lands on that screen.
+  await page.goto('/?code=xyz#/jobs');
+  await expect(page).toHaveURL(/\/#\/jobs$/);
+  expect(page.url()).not.toContain('code=');
+  await page.goto('/?code=xyz#/sign-in');
+  await expect(page).toHaveURL(/\/#\/$/);
 });
 
 test('back restores the scroll position', async ({ page }) => {

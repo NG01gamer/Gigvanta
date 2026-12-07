@@ -263,6 +263,8 @@ export function startRouter(routes, ctx) {
     const code = authCodeFromSearch(location.search);
     const fragment = isAuthFragment(location.hash) ? location.hash : null;
     if (!code && !fragment) return false;
+    // A confirm link (?code=…) may also name a screen in its fragment: land there.
+    const screen = !fragment ? safeNext(location.hash) : null;
     // Drop the link's query and fragment from the address bar first, so a reload
     // or a copied address never carries them.
     history.replaceState(null, '', `${location.pathname}#/`);
@@ -272,6 +274,7 @@ export function startRouter(routes, ctx) {
     } catch (err) {
       console.warn('email link', err);
     }
+    if (target === '#/' && screen) target = screen;
     if (safeNext(target) || target === '#/') history.replaceState(null, '', `${location.pathname}${target}`);
     return true;
   }
