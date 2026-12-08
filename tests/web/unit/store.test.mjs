@@ -121,3 +121,31 @@ test('an older unread count that comes back last does not replace a newer one', 
   await first;
   assert.equal(getCounts().notifications, 1, 'the newer count stays');
 });
+
+test('when a later unread count fails, the earlier one that came is shown', async () => {
+  // A poll asks (2 unread) and, before it answers, the refresh after a screen change
+  // asks again and fails. The poll's answer is newer than what the bell shows.
+  signInAs(ADULT);
+  const shown = getCounts().notifications;
+  const held = [];
+  globalThis.fetch = (url) => new Promise((resolve) => {
+    const u = new URL(String(url));
+    held.push({ notifications: u.pathname.endsWith('/notifications'),
+                answer: (n) => resolve(n === null
+                  ? new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } })
+                  : new Response('[]', { status: 200,
+                    headers: { 'content-type': 'application/json', 'content-range': `*/${n}` } })) });
+  });
+  const answer = (calls, n) => { for (const c of calls) c.answer(n === null ? null : (c.notifications ? n : 0)); };
+  const first = refreshCounts();
+  await new Promise((r) => setTimeout(r, 0));
+  const firstCalls = held.splice(0);
+  const second = refreshCounts();
+  await new Promise((r) => setTimeout(r, 0));
+  answer(held.splice(0), null);
+  await assert.rejects(second);
+  assert.equal(getCounts().notifications, shown, 'nothing came yet');
+  answer(firstCalls, shown + 2);
+  await first;
+  assert.equal(getCounts().notifications, shown + 2);
+});
