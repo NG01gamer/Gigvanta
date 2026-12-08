@@ -373,14 +373,18 @@ With the moderator's own token; anyone else gets 403 with hint
   `{"requests": [...], "overdue_documents": n}`. The waiting requests, oldest
   first (at most 200), each with the details sent, the account's
   `display_name`, `full_name`, `birth_year` and `created_at`, `documents`
-  (the file names, `<user id>/<slot>.<ext>`) and `waiting_for_documents` (a
+  (the file names, `<user id>/<slot>.<ext>`; empty unless the request is a
+  private person's and both the ID photo and the selfie are there) and `waiting_for_documents` (a
   person without both an ID photo and a selfie, e.g. after a rename).
   `overdue_documents` counts ID files more than a day past their deletion
   date: if it isn't 0, the daily clean-up isn't running.
 * `POST /rest/v1/rpc/mod_open_document` with `{"p_user": "<uuid>"}` — call it
   each time before opening someone's files (signed links come from Storage
   directly, so this log row, `action` `view`, is the only record of who
-  looked). Hint `not_pending` when there is no waiting request.
+  looked). It opens the folder to this moderator in Storage for 5 minutes,
+  for this request only. Hint `not_pending` when there is no waiting request,
+  `no_documents` for a company's request or a person's folder without both
+  the ID photo and the selfie.
 * `POST /rest/v1/rpc/mod_decide_verification` with
   `{"p_user": "<uuid>", "p_decision": "verify" | "reject", "p_reason": "…", "p_legal_name": "…", "p_adult_confirmed": true}`
   returns `verified` or `rejected`. Refusals (hints): `not_pending`;
@@ -403,8 +407,8 @@ decision stands and the clean-up below deletes the files within a day.
 
 A file in `id-documents` is due for deletion:
 * once a moderator has decided (the files that were there at the decision);
-* a day after upload, when its owner has no waiting request (an upload that
-  was never sent);
+* a day after upload, when its owner has no waiting request or a company's
+  (an upload that was never sent);
 * a day after upload, or at the account's deletion if later, when the account
   is gone (`delete_my_account` needs no change: Storage keeps no foreign key
   to the user);
@@ -593,6 +597,18 @@ python3 supabase/tools/purge_id_documents.py
 `migrations/20261202010000_canonical_values.sql`, and so on for every file in
 `migrations/`, in file-name order. The SQL editor runs as `postgres`, which can
 create the trigger on `auth.users`.
+
+**Before the first push that brings `20261214000100_verification.sql`:** that
+file creates policies and a trigger on `storage.objects`, which works only if
+`postgres` may do so. Run this once in the SQL editor; both values must be
+`true`:
+```sql
+select pg_has_role('postgres', 'supabase_storage_admin', 'member'),
+       has_table_privilege('postgres', 'storage.objects', 'TRIGGER');
+```
+If either is `false`, don't push main yet: the deploy would stop at that file
+(each file runs in its own transaction, so the files before it stay applied
+and the desktop apps keep working, but nothing after it is applied).
 
 **CLI:**
 ```bash

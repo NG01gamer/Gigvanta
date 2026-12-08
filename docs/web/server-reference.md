@@ -179,12 +179,16 @@ and profiles, so for U it also applies the age filter and blocks. No `status`/`h
   at most 3 files, 10 uploads a day (rate kind `id_upload`), employers only. The uploader can insert, select and
   delete in their own folder while it is open (no row, `unverified`, `rejected`, `verified`, or `pending` after a
   rename). A moderator can select (list, sign) and delete in someone else's folder only through
-  `private.moderator_may_open(folder, uploaded_at)`: they have a `view` log row for it from the last 5 minutes while
-  the request is `pending` (written by `rpc/mod_open_document`), or their own decision row from the last 15 minutes
-  and the file went up before that decision. Files that
-  were never sent, and the moderator's own folder, are out of reach; a root listing shows only those folders. The
-  window bounds when links can be made, not how long a link lasts: the moderator page asks for 60-second links.
-  No update policy, so no `x-upsert`.
+  `private.moderator_may_open(folder, uploaded_at)`: they have a `view` log row for it from the last 5 minutes,
+  made after the waiting request was sent (or after the rename), while that request is a private person's and the
+  folder holds both `document` and `selfie` (written by `rpc/mod_open_document`); or their own decision row from the
+  last 15 minutes on a private person's request, and the file went up before that decision. Files that were never
+  sent (also those left in the folder when a company request was sent instead), a renamed person's files until both
+  the ID photo and the selfie are there, and the moderator's own folder are out of reach; a root listing shows only
+  the folders in reach. The window bounds when a moderator can list, sign or delete through Storage, not what they
+  can keep: a link lasts as long as it was asked for (the moderator page asks for 60 seconds), and anything opened
+  can be saved. A moderator can't upload into their own folder for 15 minutes after a look or a decision, so a
+  Storage copy can't put someone else's file there. No update policy, so no `x-upsert`.
 - The bucket refuses declared types other than JPEG, PNG and PDF (415), but it stores whatever bytes come with an
   allowed type. The check of the first bytes is client-side only (`core/fileCheck.js` before upload, and the
   moderator page types every file it fetches by its bytes), so any future viewer must sniff the bytes too.
@@ -193,7 +197,7 @@ and profiles, so for U it also applies the age filter and blocks. No `status`/`h
   `rpc/mod_documents_deleted`, which sets `documents_deleted_at`. A daily database job (pg_cron 03:17 UTC, pg_net
   with a service key in Vault) closes requests nobody decided within 30 days (`rejected`, `rejected_by =
   'expired'`) and deletes every file that is due: files a decision covered; files of a user with no waiting
-  request, a day after upload; files of a deleted account, a day after upload or at the deletion if later; any
+  request, or whose waiting request is a company's, a day after upload; files of a deleted account, a day after upload or at the deletion if later; any
   file after 30 days. `.github/workflows/id-documents.yml` runs the same steps as a backup.
 
 ### applications
@@ -320,8 +324,8 @@ p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`,
 | `POST rpc/mod_report_queue {}` | Moderators only (else 403 hint `not_moderator`). JSON array of `moderation_queue` rows (`target_kind, target_id, reporters, first_reported, last_reported, reasons, acted_on, account_id, content, reported_versions`), most recently reported first, at most 500, each with `own_case` bool (the item or account is the caller's own). |
 | `POST rpc/mod_resolve_report {p_target_kind, p_target_id, p_decision 'restore'\|'uphold', p_note}` | Moderators only. Same effect as `moderation_resolve`, plus a `moderation_log` row (`action 'report'`). Returns nothing (204). The caller's own item or account -> 403 hint `own_case`; a bad decision or kind -> 400 (22023). |
 | `POST rpc/mod_log {p_limit}` | Moderators only. JSON array of the newest log rows (1..200, default 50), newest first: `id, moderator_id, moderator_name, action ('report'\|'verification'\|'view'), target_kind, target_id, decision, note, created_at`. |
-| `POST rpc/mod_verification_queue {}` | Moderators only. `{"requests": [...], "overdue_documents": n}`. `requests`: pending rows except the caller's own, oldest `requested_at` first (at most 200), each `user_id, kind, company_name, ico, business_email, website, legal_name, name_changed_from, requested_at, display_name, full_name, birth_year, created_at` (the account's), `documents` (full object names, `<uid>/<slot>.<ext>`, sorted) and `waiting_for_documents` (a person without both `document` and `selfie`). `overdue_documents`: ID files more than a day past their deletion date; not 0 means the clean-up isn't running. |
-| `POST rpc/mod_open_document {p_user}` | Moderators only. Call before listing or signing someone's files: writes a `moderation_log` row (`action 'view'`, `target_kind 'verification'`, `decision 'opened'`), which opens that folder to this moderator in Storage for 5 minutes. 204. Hints `own_case` (own folder), `not_pending` (no waiting request). |
+| `POST rpc/mod_verification_queue {}` | Moderators only. `{"requests": [...], "overdue_documents": n}`. `requests`: pending rows except the caller's own, oldest `requested_at` first (at most 200), each `user_id, kind, company_name, ico, business_email, website, legal_name, name_changed_from, requested_at, display_name, full_name, birth_year, created_at` (the account's), `documents` (full object names, `<uid>/<slot>.<ext>`, sorted; empty unless the request is a private person's and both `document` and `selfie` are there) and `waiting_for_documents` (a person without both `document` and `selfie`). `overdue_documents`: ID files more than a day past their deletion date; not 0 means the clean-up isn't running. |
+| `POST rpc/mod_open_document {p_user}` | Moderators only. Call before listing or signing someone's files: writes a `moderation_log` row (`action 'view'`, `target_kind 'verification'`, `decision 'opened'`), which opens that folder to this moderator in Storage for 5 minutes, for this request only. 204. Hints `own_case` (own folder), `not_pending` (no waiting request), `no_documents` (a company's request, or a person's folder without both `document` and `selfie`). |
 | `POST rpc/mod_decide_verification {p_user, p_decision 'verify'\|'reject', p_reason, p_legal_name, p_adult_confirmed}` | Moderators only. JSON string, the new state (`"verified"`/`"rejected"`). Hints: `own_case`; `not_pending`; `reason_needed` (reject without a 1..500 character reason; person approval without `p_adult_confirmed` and `p_legal_name`); `name_mismatch` (legal name, lower-cased with spaces folded, isn't the account's full name); `documents_missing` (person folder lacks `document` or `selfie`). Bad decision -> 400 (22023). On success: row decided (person: `legal_name` as checked, spaces tidied, `adult_confirmed`), badge set on verify, a `verification` notification, a log row (`note` = the reason on reject). Files stay until deleted; the deciding moderator can list and delete them (the ones uploaded before the decision) in Storage for 15 minutes. |
 | `POST rpc/mod_documents_deleted {p_user}` | Moderators only. After deleting the files: sets `documents_deleted_at`. 403 hint `documents_remain` while files from before the decision are left; nothing happens for a request that isn't decided. Hint `own_case` for the own row. |
 
@@ -346,6 +350,7 @@ p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`,
 | `not_moderator` | every `rpc/mod_*` for a non-moderator | 403 | (web) "Only Gigvanta moderators can do this." |
 | `own_case` | `rpc/mod_*` on the caller's own report, verification or folder | 403 | (web) "You can't decide on your own verification or on reports about you. Another moderator has to." |
 | `not_pending` | rpc/mod_decide_verification, rpc/mod_open_document without a waiting request | 403 | (web) "Someone already decided on this request. Refresh the list." |
+| `no_documents` | rpc/mod_open_document: a company's request, or a person's folder without both `document` and `selfie` | 403 | (web) "This request doesn't have both the photo of the ID and the selfie yet, so there is nothing to open. Refresh the list." |
 | `reason_needed` | rpc/mod_decide_verification: reject without a reason; person approval without 18+ and legal name | 403 | (web) "Write a reason the employer will see." / "Confirm the person is 18 or over and enter their legal name as checked." |
 | `name_mismatch` | rpc/mod_decide_verification: legal name isn't the account's full name | 403 | (web) "The legal name must match the name on the account. Reject with a reason if the ID shows another name." |
 | `documents_remain` | rpc/mod_documents_deleted while files are left | 403 | (web) "The decision is saved, but the documents couldn't be deleted yet. They'll be deleted automatically within a day." |
@@ -464,7 +469,10 @@ Items 1, 2 and 3 are done: `20261214000000_moderators.sql` (moderators, log, rep
 `20261214000200_verification_decisions.sql` (decisions, notifications, the export's `verification` key and the
 daily clean-up in the database). `20261214000400_moderator_document_window.sql` limits a moderator's Storage
 access to a folder they looked at in the last 5 minutes or decided on in the last 15, rewords the 30-day expiry
-notice and gives `export_my_data` an empty search_path. `delete_my_account` needed no change: `storage.objects` has no foreign key to
+notice and gives `export_my_data` an empty search_path. `20261214000500_id_documents_only_when_sent.sql` lets a
+look count only for a private person's request with both the ID photo and the selfie in the folder, and only for the
+request that was waiting when it was made; makes files left behind by a company request due a day after upload; and
+stops a moderator uploading into their own folder for 15 minutes after a look or a decision. `delete_my_account` needed no change: `storage.objects` has no foreign key to
 `auth.users`, so the files of a deleted account stay until the clean-up removes them within a day.
 
 1. **Verification (all new):** `verification` state per employer (`unverified|pending|verified|rejected` +

@@ -1112,3 +1112,108 @@ def test_export_includes_verification_without_moderator_id():
     conf = _db_scalar("select prosecdef::text || ' ' || array_to_string(proconfig, ',') "
                       "from pg_proc where oid = 'public.export_my_data()'::regprocedure")
     assert conf == 'true search_path=""', conf
+
+
+# ----------------------------------------------------------------------------
+# files a moderator must not reach
+# ----------------------------------------------------------------------------
+
+def force_view(m, user):
+    """A 'view' row written straight into the log, as if mod_open_document had let it through."""
+    _db_scalar(f"insert into public.moderation_log (moderator_id, action, target_kind, target_id, decision)"
+               f" values ('{m.id}', 'view', 'verification', '{user.id}', 'opened')")
+
+
+def due_hours(user, name):
+    """Hours from the file's upload to when it is due for deletion."""
+    return float(_db_scalar(
+        f"select extract(epoch from d.due_at - o.created_at) / 3600 from private.id_documents_due() d"
+        f" join storage.objects o on o.bucket_id = 'id-documents' and o.name = d.name"
+        f" where d.name = '{user.id}/{name}'"))
+
+
+def test_person_files_left_behind_by_a_company_request_stay_out_of_reach():
+    e = person_with_documents("Vera Firma")
+    assert ok(company_request(e)) == "pending"
+    m = moderator()
+    row = queued(m, e)
+    assert row["kind"] == "company" and row["documents"] == []
+    assert hint(open_documents(m, e)) == "no_documents"
+    assert [r for r in log_for(m, e) if r["action"] == "view"] == []
+    # Even a look on record doesn't open a company's folder.
+    force_view(m, e)
+    assert moderator_can(m, e) == (False, False, False)
+    assert list_folder(m, "").json() == []
+    # Nobody sent them, so they go a day after the upload, as any unsent file.
+    assert due_hours(e, "document.jpg") == 24
+    assert f"{e.id}/document.jpg" not in to_purge()
+    backdate_objects(e, "25 hours")
+    assert f"{e.id}/document.jpg" in to_purge() and f"{e.id}/selfie.png" in to_purge()
+
+
+def test_deciding_a_company_request_does_not_open_left_behind_person_files():
+    e = person_with_documents("Vera Firma")
+    assert ok(company_request(e)) == "pending"
+    m = moderator()
+    assert ok(decide(m, e, "reject", reason="IČO patří jiné firmě")) == "rejected"
+    assert moderator_can(m, e) == (False, False, False)
+    assert objects(f"{e.id}/") == [f"{e.id}/document.jpg", f"{e.id}/selfie.png"]
+    # They were there before the decision, so they are due at once.
+    assert f"{e.id}/document.jpg" in to_purge()
+
+
+def test_renamed_person_files_stay_private_until_both_are_here():
+    p = verified_person("Jana Testová")
+    set_full_name(p, "Jana Nová")
+    m = moderator()
+    assert upload(p, "document.jpg").status_code == 200
+    row = queued(m, p)
+    assert row["documents"] == [] and row["waiting_for_documents"] is True
+    assert hint(open_documents(m, p)) == "no_documents"
+    force_view(m, p)
+    assert moderator_can(m, p) == (False, False, False)
+
+    assert upload(p, "selfie.png", PNG, "image/png").status_code == 200
+    assert queued(m, p)["documents"] == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]
+    assert ok(open_documents(m, p)) is None
+    assert moderator_can(m, p, "selfie.png") == (True, True, True)
+
+
+def test_a_look_covers_only_the_request_it_was_made_for():
+    p = pending_person()
+    m, other = moderator(), moderator()
+    assert ok(open_documents(m, p)) is None
+    assert ok(decide(other, p, "reject", reason="Rozmazane")) == "rejected"
+    for path in objects(f"{p.id}/"):
+        remove_as_service(path)
+    assert upload(p, "document.jpg").status_code == 200
+    assert upload(p, "selfie.png", PNG, "image/png").status_code == 200
+    assert ok(request(p, "person", legal_name="Jana Testová")) == "pending"
+    # The earlier look was for the earlier request.
+    assert moderator_can(m, p) == (False, False, False)
+    assert ok(open_documents(m, p)) is None
+    assert moderator_can(m, p) == (True, True, True)
+
+
+def test_a_moderator_cannot_copy_someone_s_file_into_their_own_folder():
+    m = make_moderator(person("Mira Moderatorova"))
+    p = pending_person()
+    assert ok(open_documents(m, p)) is None
+    headers = {**_user_headers(m), "Content-Type": "application/json"}
+    for op in ("copy", "move"):
+        r = S.post(f"{URL}/storage/v1/object/{op}", headers=headers,
+                   json={"bucketId": BUCKET, "sourceKey": f"{p.id}/document.jpg", "destinationKey": f"{m.id}/document.jpg"})
+        assert r.status_code in (400, 403), (op, r.text)
+    assert objects(f"{m.id}/") == []
+    assert objects(f"{p.id}/") == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]
+    # Once the look is over, the moderator's own uploads work again.
+    backdate_log(m, p, "view", "16 minutes")
+    assert upload(m, "document.jpg").status_code == 200
+
+
+def test_the_sent_check_is_private():
+    def can(role):
+        return _db_scalar(f"select has_function_privilege('{role}', 'private.id_documents_sent(uuid)', 'execute')")
+
+    assert (can("anon"), can("authenticated")) == ("f", "f")
+    assert rpc("id_documents_sent", {"p": str(uuid.uuid4())}, moderator()).status_code == 404
