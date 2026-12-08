@@ -49,7 +49,8 @@ MwDialog {
                + "what others wrote in your chats and under your posts), and an adult's chats with under-18s are "
                + "kept without your name for up to a year, longer only while a report about them is open, so "
                + "Gigvanta's moderators can keep people safe. Only they can read them. ID documents you sent for "
-               + "verification are deleted within a day."
+               + "verification are deleted within a day. Gigvanta also keeps a one-way fingerprint of your "
+               + "email, and moderators' decisions stay in their log."
              : "Your profile, jobs, applications, messages, reviews and posts are deleted from this computer. "
                + "This can't be undone. Download your data first if you want a copy.")
     confirmText: _waiting ? "Please wait…"

@@ -27,13 +27,16 @@ Item {
     }
 
     readonly property bool _counter: kind === "counter"
+    // Not dot.visible: that is false while the badge is hidden, and the
+    // size must not change with it (a hidden badge can measure the text).
+    readonly property bool _dot: kind === "status"
     // Given less width than it asks for, a long label is cut short with "…"
     // (truncated is then true).
     property bool elide: false
     readonly property bool truncated: label.truncated
 
     implicitWidth: _counter ? Math.max(18, label.implicitWidth + 10)
-                            : (dot.visible ? dot.width + Theme.spacingSM - 2 : 0) + label.implicitWidth
+                            : (_dot ? dot.width + Theme.spacingSM - 2 : 0) + label.implicitWidth
     implicitHeight: _counter ? 18 : Math.max(18, label.implicitHeight)
 
     Accessible.role: Accessible.StaticText
@@ -48,7 +51,7 @@ Item {
 
     Rectangle {
         id: dot
-        visible: root.kind === "status"
+        visible: root._dot
         width: 6
         height: 6
         radius: 3
@@ -60,7 +63,7 @@ Item {
         id: label
         textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
-        x: root._counter ? (parent.width - width) / 2 : dot.visible ? dot.width + Theme.spacingSM - 2 : 0
+        x: root._counter ? (parent.width - width) / 2 : root._dot ? dot.width + Theme.spacingSM - 2 : 0
         width: root.elide ? Math.max(0, root.width - x) : implicitWidth
         elide: root.elide ? Text.ElideRight : Text.ElideNone
         text: root.text

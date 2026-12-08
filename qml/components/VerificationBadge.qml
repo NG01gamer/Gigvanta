@@ -10,7 +10,8 @@ import MicroWork
 // explain: "text" puts the reason under the badge (job page, profile);
 // "tooltip" shows it on hover (cards, chat header). Either way a screen
 // reader hears the badge and the reason together, and the badge adds no Tab
-// stop: on a card, the employer link names it too.
+// stop: on a card, the employer link names it too. A company's badge with too
+// little room shows "Verified company" without the name.
 Item {
     id: root
     objectName: "verificationBadge"
@@ -27,11 +28,18 @@ Item {
                                  : kind === "person" ? "Verified person"
                                  : kind === "none" ? "Not verified yet" : ""
     readonly property string explanation: kind === "none" ? "Gigvanta hasn't checked who this employer is yet." : ""
+    // Given less room than the whole badge needs, a company's badge leaves
+    // out the name before it cuts a word ("Verified comp…"); the tooltip and
+    // screen readers still have it all.
+    readonly property bool shortened: kind === "company" && width < _fullWidth
+    // The whole badge's width, with slack: variable-font metrics round down,
+    // and a label given exactly its implicit width can still come out cut.
+    readonly property real _fullWidth: Math.ceil(fullBadge.implicitWidth) + 2
     // The badge and its reason, as one sentence for screen readers.
     readonly property string spokenText: explanation.length > 0 ? text + ". " + explanation : text
 
     visible: known
-    implicitWidth: known ? Math.max(badge.implicitWidth, reason.visible ? Math.min(reason.implicitWidth, 420) : 0) : 0
+    implicitWidth: known ? Math.max(_fullWidth, reason.visible ? Math.min(reason.implicitWidth, 420) : 0) : 0
     implicitHeight: known ? column.implicitHeight : 0
 
     Accessible.role: Accessible.StaticText
@@ -47,7 +55,7 @@ Item {
             objectName: "verificationBadgeLabel"
             width: Math.min(implicitWidth, root.width)
             elide: true
-            text: root.text
+            text: root.shortened ? "Verified company" : root.text
             color: root.verified ? Theme.success : Theme.textFaint
             Accessible.ignored: true
         }
@@ -66,9 +74,18 @@ Item {
         }
     }
 
+    // Measures the whole badge (never shown).
+    Badge {
+        id: fullBadge
+        visible: false
+        text: root.text
+        Accessible.ignored: true
+    }
+
     HoverHandler { id: hover }
     MwToolTip {
-        visible: hover.hovered && (badge.truncated || (root.explain === "tooltip" && root.explanation.length > 0))
+        visible: hover.hovered && (badge.truncated || root.shortened
+                                   || (root.explain === "tooltip" && root.explanation.length > 0))
         text: root.spokenText
         delay: 500
     }

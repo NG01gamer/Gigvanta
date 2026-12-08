@@ -1501,6 +1501,8 @@ private slots:
 
     // The employer's own verification status, in the website's words, and
     // what the button next to it says. Nothing until the server has answered.
+    // Asking (and uploading) on the website may not be open yet, so neither
+    // the texts nor the button promise it: the website says what it offers.
     void ownVerificationStatusTexts()
     {
         loginAs("employer1");
@@ -1514,12 +1516,12 @@ private slots:
         };
         const Case cases[] = {
             { nullptr, "unverified", nullptr, nullptr, nullptr, nullptr,
-              "unverified", "Not verified", "Request on the website" },
+              "unverified", "Not verified", "Open on the website" },
             { "company", "pending", "Prague Language School s.r.o.", nullptr, nullptr, nullptr,
               "pending", "Waiting for a moderator", "Open on the website" },
             { "person", "pending", nullptr, nullptr, nullptr, "Jana Nováková",
-              "renamed", "You changed your name, so a moderator has to check it again. If you haven't yet, upload "
-                         "a photo of your ID and a new selfie on the website.", "Open on the website" },
+              "renamed", "You changed your name, so your badge is off until a moderator checks it again.",
+              "Open on the website" },
             { "company", "verified", "Prague Language School s.r.o.", nullptr, nullptr, nullptr,
               "verified", "Verified company · Prague Language School s.r.o.", "Open on the website" },
             { "company", "verified", nullptr, nullptr, nullptr, nullptr,
@@ -1528,10 +1530,10 @@ private slots:
               "verified", "Verified person", "Open on the website" },
             { "company", "rejected", "Prague Language School s.r.o.", "The IČO belongs to another company.",
               "moderator", nullptr,
-              "rejected", "Not approved: The IČO belongs to another company.", "Request on the website" },
+              "rejected", "Not approved: The IČO belongs to another company.", "Open on the website" },
             { "person", "rejected", nullptr, nullptr, "expired", nullptr,
               "expired", "Nobody reviewed your request within 30 days, so it was closed and your documents will "
-                         "be deleted. You can ask again on the website.", "Request on the website" },
+                         "be deleted.", "Open on the website" },
         };
         for (const Case& c : cases) {
             QSqlQuery q = Database::prepared(QStringLiteral(

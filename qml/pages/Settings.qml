@@ -305,8 +305,8 @@ Item {
                     readonly property string page: App.online.websitePage("privacy")
                     visible: accountSection.kind === "online" && page.length > 0
                     label: "Privacy"
-                    help: "What Gigvanta keeps and who can see it. Reports and what they keep are read only by "
-                          + "Gigvanta's moderators. ID documents sent for verification are deleted as soon as a "
+                    help: "What Gigvanta keeps and who can see it. Reports, and what is kept for them, are read only "
+                          + "by Gigvanta's moderators. ID documents sent for verification are deleted as soon as a "
                           + "moderator decides, or within 30 days."
                     SecondaryButton {
                         objectName: "privacyButton"
@@ -357,8 +357,8 @@ Item {
                         width: parent.width
                         text: "Verified employers get a badge on their jobs and profile. You ask for it on Gigvanta's "
                               + "website: a company gives its IČO, a private person sends a photo of their ID and a "
-                              + "selfie. Only Gigvanta's moderators can open those, each opening is recorded, and "
-                              + "they are deleted as soon as a moderator decides, or within 30 days."
+                              + "selfie. Only Gigvanta's moderators can open these photos, each opening is recorded, "
+                              + "and they are deleted as soon as a moderator decides, or within 30 days."
                     }
                     Badge {
                         objectName: "verificationStatus"

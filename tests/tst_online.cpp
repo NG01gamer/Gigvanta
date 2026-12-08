@@ -686,6 +686,19 @@ private slots:
             QCOMPARE(navigate.first().first().toString(), QStringLiteral("jobDetail:%1").arg(id));
             QCOMPARE(rejected.count(), 0);
         }
+
+        // Copy link to share gives the website's own page for the job or the
+        // person (#/job/<uuid>, #/profile/<uuid>), not an old #job- link
+        // that the website has to redirect.
+        const QByteArray saved = qgetenv("MW_WEBSITE_URL");
+        auto restore = qScopeGuard([saved] {
+            if (saved.isEmpty()) qunsetenv("MW_WEBSITE_URL"); else qputenv("MW_WEBSITE_URL", saved);
+        });
+        qputenv("MW_WEBSITE_URL", "https://example.invalid/site/");
+        QCOMPARE(app->online()->shareLink("job", id), "https://example.invalid/site/#/job/" + rid);
+        const int me = app->session()->currentUserId();
+        QCOMPARE(app->online()->shareLink("user", me),
+                 "https://example.invalid/site/#/profile/" + remoteId("users", me));
     }
 
     void employerAcceptsAndMessages()
@@ -3620,7 +3633,16 @@ private slots:
         svc->createAccount("Old Server Shop", email, password, "employer", 0);
         QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }, 30000));
         const int me = app->session()->currentUserId();
+        // After such an answer the request waits an hour (kept in the copy,
+        // so restarting the app doesn't ask again sooner): an old server
+        // isn't asked something it doesn't have on every sync. Here the hour
+        // has passed when the next answer is tried.
+        const auto hourPassed = [] {
+            Database::exec(QStringLiteral("UPDATE meta SET value = '%1' WHERE key = 'verification_retry_at'")
+                               .arg(QDateTime::currentMSecsSinceEpoch() - 1000));
+        };
         for (int code : { 404, 400, 403 }) {
+            hourPassed();
             relay.failStatus = code;
             relay.failed = 0;
             const QString title = QStringLiteral("Old server job %1 %2").arg(code).arg(runTag);
@@ -3638,6 +3660,11 @@ private slots:
                             "OR verified_company_name IS NOT NULL"), 0);
             QCOMPARE(app->jobs()->jobById(job).value("employerVerification").toString(), QString());
             QVERIFY(!app->profiles()->ownVerification().value("known").toBool());
+            // Within the hour it isn't asked again, and syncing goes on.
+            const int asked = relay.failed;
+            QVERIFY(syncOn(*svc));
+            QVERIFY(syncOn(*svc));
+            QCOMPARE(relay.failed, asked);
         }
         QCOMPARE(told.count(), 0);
 
@@ -3670,12 +3697,14 @@ private slots:
         }
         QVERIFY(patched > 0);
 
-        // The server gets verification: the own status comes at once, and
-        // as profiles don't change when it does, the next sync pulls them
-        // all again for their badges (once).
+        // The server gets verification: the own status comes once the hour
+        // is over, and as profiles don't change when it does, the next sync
+        // pulls them all again for their badges (once).
         relay.rewriteReplies.clear();
         relay.failMatching.clear();
+        hourPassed();
         QVERIFY(syncOn(*svc));
+        QCOMPARE(scalar("SELECT COUNT(*) FROM meta WHERE key = 'verification_retry_at'"), 0);
         QCOMPARE(app->profiles()->ownVerification().value("state").toString(), QStringLiteral("unverified"));
         const auto profilesCursor = [this] {
             QSqlQuery q = Database::prepared("SELECT cursor FROM sync_state WHERE table_name = 'profiles'");
@@ -3687,6 +3716,58 @@ private slots:
         QCOMPARE(app->profiles()->publicProfile(me).value("verification").toString(), QStringLiteral("none"));
         QVERIFY(syncOn(*svc));
         QVERIFY(profilesCursor().startsWith(QString::number(QDate::currentDate().year())));
+        svc->signOut();
+        relay.stop();
+    }
+
+    // The first sync that finds verification on the server is cut short (the
+    // person signs out, or closes the app) after the own request answered:
+    // the next runs still pull every profile again for its badge.
+    void verificationFoundInARunCutShort()
+    {
+        app->online()->signOut();
+        Relay relay;
+        relay.rewriteReplies = { { "\"verification\":", "\"xerification\":" },
+                                 { "\"verified_company_name\":", "\"xerified_company_name\":" } };
+        relay.failMatching = { "/rest/v1/employer_verifications" };
+        relay.failure = Relay::Failure::Status;
+        relay.failStatus = 404;
+        auto svc = serviceThrough(relay);
+        QVERIFY(svc);
+        const QString email = "cutshort." + runTag + "@example.com";
+        svc->createAccount("Cut Short Shop", email, password, "employer", 0);
+        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }, 30000));
+        QVERIFY(syncOn(*svc));
+        QCOMPARE(app->profiles()->publicProfile(app->session()->currentUserId()).value("verification").toString(),
+                 QString());
+
+        // The server gets verification (and the hour after the 404 is over);
+        // the jobs pull, after the own request, hangs, and the person signs out.
+        relay.rewriteReplies.clear();
+        relay.failMatching.clear();
+        Database::exec(QStringLiteral("DELETE FROM meta WHERE key = 'verification_retry_at'"));
+        relay.delayMatching = { "GET /rest/v1/jobs" };
+        relay.delayMs = 8000;
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+        svc->syncNow();
+        QVERIFY(waitUntil([&] { return scalar("SELECT COUNT(*) FROM own_verification") == 1; }, 20000));
+        QVERIFY(svc->engine()->busy());
+        svc->signOut();
+        relay.delayMatching.clear();
+        QTest::qWait(8500);
+
+        relay.sent.clear();
+        svc->signIn(email, password);
+        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }, 30000));
+        for (int i = 0; i < 3; ++i) QVERIFY(syncOn(*svc));
+        // Every profile was pulled again (from the start), not only those
+        // changed lately, which a pull reads anyway.
+        bool fromStart = false;
+        for (const QByteArray& data : std::as_const(relay.sent))
+            fromStart = fromStart || (data.startsWith("GET /rest/v1/profiles?") && data.contains("updated_at=gt.1970-01-01"));
+        QVERIFY(fromStart);
+        QCOMPARE(app->profiles()->publicProfile(app->session()->currentUserId()).value("verification").toString(),
+                 QStringLiteral("none"));
         svc->signOut();
         relay.stop();
     }

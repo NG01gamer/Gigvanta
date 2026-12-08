@@ -30,6 +30,8 @@ constexpr int kPushBatch = 200;
 // a difference between the gateway's clock and the database's; an idle
 // copy then stops re-reading recent rows two minutes after the last change.
 constexpr int kSettleSecs = 120;
+// How long to wait before asking a server without verification again.
+constexpr qint64 kVerificationRetryMs = 60 * 60 * 1000;
 const QString kEpoch = QStringLiteral("1970-01-01T00:00:00+00:00");
 // At most this often (seconds), being unblocked by someone makes this copy
 // pull everything again (see pullMyDetails).
@@ -268,7 +270,8 @@ void SyncEngine::sync()
     if (!m_client->signedIn() || m_me <= 0) return;
     m_busy = true;
     m_pulledSomething = false;
-    m_repullProfiles = false;
+    m_profilesFullPull = false;
+    m_foundVerification = false;
     m_rateLimitedThisRun = false;
     emit busyChanged();
     setGuard(false);   // in case a previous run was interrupted
@@ -338,9 +341,15 @@ void SyncEngine::run(QList<Step> steps, int index)
 void SyncEngine::finish(bool ok, const QString& error)
 {
     setGuard(false);
-    if (m_repullProfiles) {
-        m_repullProfiles = false;
-        setCursor(QStringLiteral("profiles"), kEpoch);
+    if (m_foundVerification) {
+        // The first time this server answered with verification: noted with
+        // the "pull every profile again" it needs (unless this run just did),
+        // both only here, so a run cut short finds it again next time.
+        m_foundVerification = false;
+        if (!serverHasVerification()) {
+            Database::exec(QStringLiteral("INSERT OR REPLACE INTO meta(key, value) VALUES('verification_seen', '1')"));
+            if (!m_profilesFullPull) setCursor(QStringLiteral("profiles"), kEpoch);
+        }
     }
     m_busy = false;
     if (ok && !m_rateLimitedThisRun) m_toldRateLimit = false;
@@ -1588,23 +1597,38 @@ bool SyncEngine::applyProfile(const QJsonObject& r)
 // or contact details. A server without verification (404: no such table;
 // 400: a column it doesn't know; 403: not allowed) leaves the status as it
 // was, and so does any other failure: this never stops a sync or shows an
-// error. A worker has no request; a worker's copy asks only until it knows
-// whether the server has verification at all.
+// error. After one of those three answers the request waits an hour
+// (meta.verification_retry_at, so restarts don't ask sooner), or until a
+// profile comes with the badge: an old server isn't asked on every sync. A
+// worker has no request; a worker's copy asks only until it knows whether
+// the server has verification at all.
 void SyncEngine::pullOwnVerification(Next next)
 {
     QSqlQuery role = Database::prepared(QStringLiteral("SELECT role FROM users WHERE id = :me"));
     role.bindValue(QStringLiteral(":me"), m_me);
     const bool employer = role.exec() && role.next() && role.value(0).toString() == QLatin1String("employer");
-    QSqlQuery known = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = 'verification_seen'"));
-    if (!employer && known.exec() && known.next() && known.value(0).toString() == QLatin1String("1")) {
+    if (!employer && (m_foundVerification || serverHasVerification())) {
         next(true);
         return;
+    }
+    QSqlQuery wait = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = 'verification_retry_at'"));
+    if (wait.exec() && wait.next()) {
+        // Not after an hour from now either: a clock set back doesn't make it wait longer.
+        const qint64 at = wait.value(0).toLongLong(), now = QDateTime::currentMSecsSinceEpoch();
+        if (at > now && at <= now + kVerificationRetryMs) {
+            next(true);
+            return;
+        }
     }
     static const QString columns = QStringLiteral(
         "user_id,kind,state,company_name,reject_reason,rejected_by,name_changed_from,updated_at");
     m_client->request("GET", "employer_verifications",
                       "select=" + columns + "&user_id=eq." + SupabaseClient::enc(m_client->userId()), {}, {},
                       [this, next, employer](const SupabaseClient::Reply& r) {
+        if (r.status == 404 || r.status == 400 || r.status == 403) {
+            Database::exec(QStringLiteral("INSERT OR REPLACE INTO meta(key, value) VALUES('verification_retry_at', '%1')")
+                               .arg(QDateTime::currentMSecsSinceEpoch() + kVerificationRetryMs));
+        }
         if (!r.ok() || !r.json.isArray()) { next(true); return; }   // keeps what it had
         noteServerHasVerification();
         if (!employer) { next(true); return; }
@@ -1646,16 +1670,22 @@ void SyncEngine::pullOwnVerification(Next next)
     });
 }
 
-void SyncEngine::noteServerHasVerification()
+bool SyncEngine::serverHasVerification() const
 {
     QSqlQuery known = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = 'verification_seen'"));
-    if (known.exec() && known.next() && known.value(0).toString() == QLatin1String("1")) return;
-    Database::exec(QStringLiteral("INSERT OR REPLACE INTO meta(key, value) VALUES('verification_seen', '1')"));
+    return known.exec() && known.next() && known.value(0).toString() == QLatin1String("1");
+}
+
+void SyncEngine::noteServerHasVerification()
+{
+    if (m_foundVerification || serverHasVerification()) return;
+    m_foundVerification = true;
+    // The server has it now: no more waiting to ask for the own request.
+    Database::exec(QStringLiteral("DELETE FROM meta WHERE key = 'verification_retry_at'"));
     // Profiles pulled from a server without verification have no badge,
     // and the server adding it didn't change them: the next sync pulls them
-    // all again (set when this run ends, after the profiles pull has moved
-    // its cursor on).
-    if (!m_profilesFullPull) m_repullProfiles = true;
+    // all again. Noted when this run ends (finish()), after the profiles
+    // pull has moved its cursor on.
 }
 
 void SyncEngine::pullMyDetails(Next next)

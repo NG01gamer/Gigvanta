@@ -3557,6 +3557,43 @@ void runSmokeTest(QObject* root)
         smokeCheckLayouts(root, QStringLiteral("Find work with badges"));
         smokeCheckAccessibility(root, QStringLiteral("Find work with badges"));
     });
+    // Regression: at the smallest window the badge ran out of the card's
+    // text column, past its employer link, and a company's badge was cut
+    // inside a word ("Verified comp…"). A badge that doesn't fit beside the
+    // employer goes on a line of its own, and a company's name is left out
+    // before a word is cut.
+    auto badgeSize = std::make_shared<QSize>();
+    steps->push_back([root, badgeSize] {
+        auto* window = qobject_cast<QQuickWindow*>(root);
+        *badgeSize = window->size();
+        window->resize(1024, 640);
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, badgeSize] {
+        smokeCheckLayouts(root, QStringLiteral("Find work with badges at 1024x640"));
+        int checked = 0;
+        for (QObject* o : smokePageItems(root, "jobCardEmployerLink")) {
+            auto* link = qobject_cast<QQuickItem*>(o);
+            if (!link || !link->isVisible()) continue;
+            QQuickItem* box = link->parentItem();
+            for (QQuickItem* badge : box->findChildren<QQuickItem*>(QStringLiteral("verificationBadge"))) {
+                if (!badge->isVisible()) continue;
+                ++checked;
+                const QRectF r = badge->mapRectToItem(box, QRectF(0, 0, badge->width(), badge->height()));
+                const QRectF l = link->mapRectToItem(box, QRectF(0, 0, link->width(), link->height()));
+                if (r.right() > box->width() + 0.5 || !l.contains(r.adjusted(0.5, 0.5, -0.5, -0.5)))
+                    smokeFail(qPrintable(QStringLiteral("Find work at 1024x640: the badge \"%1\" runs out of its "
+                                                        "card or its employer link")
+                                             .arg(badge->property("text").toString())));
+                auto* label = badge->findChild<QQuickItem*>(QStringLiteral("verificationBadgeLabel"));
+                if (label && label->property("truncated").toBool())
+                    smokeFail(qPrintable(QStringLiteral("Find work at 1024x640: the badge \"%1\" is cut short")
+                                             .arg(badge->property("text").toString())));
+            }
+        }
+        if (checked == 0) smokeFail("Find work at 1024x640: no badges to check");
+        qobject_cast<QQuickWindow*>(root)->resize(*badgeSize);
+    });
     // The job page says why a badge is missing, and Apply gives the safety tip.
     steps->push_back([root, employerJob] {
         QMetaObject::invokeMethod(root, "navigate",
@@ -3652,8 +3689,8 @@ void runSmokeTest(QObject* root)
         if (!line || !line->property("visible").toBool()
             || line->property("text").toString() != QString::fromUtf8("Not approved: The IČO belongs to another company."))
             smokeFail("My jobs: a request that wasn't approved isn't shown with its reason");
-        if (!button || button->property("text").toString() != QLatin1String("Request on the website"))
-            smokeFail("My jobs: no way to ask again on the website");
+        if (!button || button->property("text").toString() != QLatin1String("Open on the website"))
+            smokeFail("My jobs: no way to the verification page on the website");
         smokeCheckLayouts(root, QStringLiteral("My jobs with a verification status"));
         mw::Database::exec(QStringLiteral(
             "INSERT INTO notifications(user_id, kind, title, body, read, created_at) "

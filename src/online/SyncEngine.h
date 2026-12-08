@@ -151,6 +151,7 @@ private:
     // This server has verification: the first time, have the next sync pull
     // every profile again, unless this run already pulled them all.
     void noteServerHasVerification();
+    bool serverHasVerification() const;   // meta.verification_seen
     void reconcile(const QString& table, Next next);
     static QString keepSqlFor(const QString& local);
 
@@ -175,8 +176,9 @@ private:
     bool m_heardDetails = false;
     // This run's profiles pull started from the beginning (every profile).
     bool m_profilesFullPull = false;
-    // Pull every profile again from the next sync on (set at the run's end).
-    bool m_repullProfiles = false;
+    // This run found verification on a server not yet known to have it
+    // (noted, with a full profiles pull, when the run ends).
+    bool m_foundVerification = false;
     // Per table, the rows the last complete pull read (key -> updated_at):
     // read again unchanged, they are no change.
     QHash<QString, QHash<QString, QString>> m_seen;

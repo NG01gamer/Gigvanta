@@ -1,6 +1,6 @@
 ; Gigvanta installer (NSIS 3, Modern UI 2).
 ;
-;   makensis -DVERSION=1.1.0 -DSOURCE_DIR=<deploy folder> -DOUTFILE=<path>\Gigvanta-Setup.exe installer/Gigvanta.nsi
+;   makensis -DVERSION=1.2.0 -DSOURCE_DIR=<deploy folder> -DOUTFILE=<path>\Gigvanta-Setup.exe installer/Gigvanta.nsi
 ;
 ; SOURCE_DIR is a self-contained app folder (gigvanta.exe + Qt DLLs, plugins
 ; and QML modules), made by windeployqt on Windows or deploy_windows.py when
@@ -17,7 +17,7 @@ SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 
 !ifndef VERSION
-  !define VERSION "1.1.0"
+  !define VERSION "1.2.0"
 !endif
 !ifndef SOURCE_DIR
   !error "Pass -DSOURCE_DIR=<folder with gigvanta.exe and its runtime>"

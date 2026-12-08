@@ -419,10 +419,14 @@ account (`public.export_my_data`, or the local database) as one JSON file.
   before the server has verification. Profiles without the keys leave the
   badge unknown, and a 404, 400 or 403 (or any failure) from
   `employer_verifications` keeps the last known status without failing the
-  sync or showing anything. The first time a server answers with
-  verification (`meta.verification_seen`), the next sync pulls every profile
-  again, since adding the columns didn't touch their `updated_at`. A worker's
-  copy stops asking for the own request once it knows. Unknown means no badge,
+  sync or showing anything. After a 404, 400 or 403 the request waits an hour
+  (`meta.verification_retry_at`, so restarting the app doesn't ask sooner)
+  or until a pulled profile has the badge keys. The first time a server
+  answers with verification, the run notes it (`meta.verification_seen`)
+  when it ends, together with a pull of every profile on the next sync, since
+  adding the columns didn't touch their `updated_at`; a run cut short (sign
+  out, the app closing) notes nothing and the next run finds it again. A
+  worker's copy stops asking for the own request once it knows. Unknown means no badge,
   no status and no Settings section; Apply still shows the safety tip, as the
   website does for anyone not verified.
 * **Sign out** with changes not yet sent warns first: they stay in the local
@@ -431,8 +435,9 @@ account (`public.export_my_data`, or the local database) as one JSON file.
 
 ## 4. Sharing
 
-* Web links: `<site>/#job-<uuid>` and `<site>/#profile-<uuid>` render the job
-  or profile from `public_jobs` / `profiles` with the anon key. `<site>` is
+* Web links: `<site>/#/job/<uuid>` and `<site>/#/profile/<uuid>` (from 1.2;
+  older apps shared `#job-<uuid>` and `#profile-<uuid>`, which the website
+  still redirects) render the job or profile from `public_jobs` / `profiles` with the anon key. `<site>` is
   `MW_WEBSITE_URL` (`https://gigvanta.eu/` unless a build sets another); the
   app's other website links (`#/verification`, `#/privacy`, About) come from
   the same address (`OnlineService::websitePage`).

@@ -30,10 +30,11 @@ looks from other job sites.
    New JS/JSON files under `website/` need no workflow change. If the meta tags move to
    another file, the workflow must change with them.
 3. **Share-link contract.** The app builds links as
-   `<MW_WEBSITE_URL without #>#job-<uuid>` and `#profile-<uuid>`
-   (OnlineService::shareLink). Links already pasted around use exactly these forms, so
-   the new `#/...` router must keep accepting `#job-<uuid>` and `#profile-<uuid>`
-   (case-insensitive UUID) and redirect or render them (for example `#/job/<uuid>`).
+   `<MW_WEBSITE_URL without #>#/job/<uuid>` and `#/profile/<uuid>` from 1.2
+   (OnlineService::shareLink); 1.1 and older built `#job-<uuid>` and `#profile-<uuid>`.
+   Links already pasted around use those older forms, so the `#/...` router must keep
+   accepting `#job-<uuid>` and `#profile-<uuid>` (case-insensitive UUID) and redirect
+   them to `#/job/<uuid>` and `#/profile/<uuid>`.
    The app's deep links are `gigvanta://job/<uuid>` and `gigvanta://profile/<uuid>`.
    The old `microwork://` scheme is still accepted but never shown.
 4. **The website and the app disagree in a few places today.** The web should follow the

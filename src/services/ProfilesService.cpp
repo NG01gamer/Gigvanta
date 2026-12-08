@@ -117,15 +117,16 @@ QVariantMap ProfilesService::ownVerification() const
     const QString kind = q.value(0).toString(), state = q.value(1).toString();
     const QString company = q.value(2).toString().trimmed(), reason = q.value(3).toString().trimmed();
     const bool renamed = !q.value(5).toString().isEmpty();
-    // The website's status lines (website/js/api/verification.js, statusOf).
+    // The website's status lines (website/js/api/verification.js, statusOf),
+    // in the wording it uses while asking isn't open (renamedClosed,
+    // expiredClosed), which is true either way.
     QString shown, text;
     if (state == QLatin1String("unverified")) {
         shown = state;
         text = tr("Not verified");
     } else if (state == QLatin1String("pending") && kind == QLatin1String("person") && renamed) {
         shown = QStringLiteral("renamed");
-        text = tr("You changed your name, so a moderator has to check it again. If you haven't yet, upload a "
-                  "photo of your ID and a new selfie on the website.");
+        text = tr("You changed your name, so your badge is off until a moderator checks it again.");
     } else if (state == QLatin1String("pending")) {
         shown = state;
         text = tr("Waiting for a moderator");
@@ -137,21 +138,22 @@ QVariantMap ProfilesService::ownVerification() const
     } else if (state == QLatin1String("rejected") && q.value(4).toString() == QLatin1String("expired")) {
         shown = QStringLiteral("expired");
         text = tr("Nobody reviewed your request within 30 days, so it was closed and your documents will be "
-                  "deleted. You can ask again on the website.");
+                  "deleted.");
     } else if (state == QLatin1String("rejected")) {
         shown = state;
         text = reason.isEmpty() ? tr("Not approved") : tr("Not approved: %1").arg(reason);
     } else {
         return out;   // a state this version doesn't know
     }
-    const bool ask = shown == QLatin1String("unverified") || shown == QLatin1String("rejected")
-                     || shown == QLatin1String("expired");
     out.insert(QStringLiteral("known"), true);
     out.insert(QStringLiteral("state"), shown);
     out.insert(QStringLiteral("kind"), kind);
     out.insert(QStringLiteral("text"), text);
     out.insert(QStringLiteral("verified"), shown == QLatin1String("verified"));
-    out.insert(QStringLiteral("actionText"), ask ? tr("Request on the website") : tr("Open on the website"));
+    // Asking and uploading on the website may not be open yet (the website's
+    // VERIFICATION_OPEN): neither the texts nor the button promise them, and
+    // the website says what it offers.
+    out.insert(QStringLiteral("actionText"), tr("Open on the website"));
     return out;
 }
 

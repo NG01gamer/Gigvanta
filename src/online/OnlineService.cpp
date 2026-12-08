@@ -817,7 +817,9 @@ QString OnlineService::shareLink(const QString& kind, int localId) const
     if (!m_active || base.isEmpty()) return {};
     const QString rid = remoteIdFor(kind == QLatin1String("job") ? "jobs" : "users", localId);
     if (rid.isEmpty()) return {};
-    return base + (kind == QLatin1String("job") ? "#job-" : "#profile-") + rid;
+    // The website's own routes; it still opens the older #job-<uuid> and
+    // #profile-<uuid> links shared before 1.2.
+    return base + (kind == QLatin1String("job") ? "#/job/" : "#/profile/") + rid;
 }
 
 bool OnlineService::copyShareLink(const QString& kind, int localId)

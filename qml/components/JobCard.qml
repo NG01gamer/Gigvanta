@@ -259,10 +259,20 @@ Item {
             }
 
             // Employer and rating; opens the employer's profile, not the job.
+            // The badge follows them on the same line when the whole line
+            // fits, else it takes a line of its own below the name, so it
+            // never runs out of the card (or out of the link).
             Item {
+                id: employerBox
                 visible: root.showEmployer && !!(jobData && jobData.employerName)
                 width: textColumn.width
-                height: employerRow.implicitHeight + 2
+                // From implicit sizes and the box's own width only, so
+                // placing the badge can't flip the decision back.
+                readonly property bool badgeBelow: employerBadge.known
+                                                   && employerRow.implicitWidth + employerRow.spacing
+                                                      + employerBadge.implicitWidth > width
+                height: employerRow.y + employerRow.implicitHeight
+                        + (badgeBelow ? Theme.spacingXS + employerBadge.implicitHeight : 0)
                 implicitHeight: height
                 RowLayout {
                     id: employerRow
@@ -271,6 +281,7 @@ Item {
                     width: Math.min(implicitWidth, parent.width)
 
                     Avatar {
+                        id: employerAvatar
                         name: jobData && jobData.employerName ? jobData.employerName : ""
                         color: jobData && jobData.employerAvatarColor ? jobData.employerAvatarColor : Theme.accent
                         size: 20
@@ -279,8 +290,6 @@ Item {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.maximumWidth: Math.ceil(implicitWidth) + 4
-                        // Kept whole up to a point; the badge shrinks first.
-                        Layout.minimumWidth: employerBadge.known ? Math.min(Math.ceil(implicitWidth) + 4, 180) : 0
                         text: jobData && jobData.employerName ? jobData.employerName : ""
                         color: Theme.text
                         font.underline: employerArea.containsMouse
@@ -306,27 +315,29 @@ Item {
                         font.pixelSize: Theme.fontSM
                         font.family: Theme.fontFamily
                     }
-                    // In a narrow row the badge gives way first: a long
-                    // company name is cut short (the whole text is its
-                    // tooltip and is read out with the employer link).
-                    VerificationBadge {
-                        id: employerBadge
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: Math.min(implicitWidth, 110)
-                        Layout.maximumWidth: implicitWidth
-                        kind: jobData && jobData.employerVerification ? jobData.employerVerification : ""
-                        companyName: jobData && jobData.employerCompanyName ? jobData.employerCompanyName : ""
-                    }
                 }
                 LinkArea {
                     id: employerArea
                     objectName: "jobCardEmployerLink"
                     y: employerRow.y
-                    width: employerRow.width
-                    height: employerRow.height
+                    width: Math.max(employerRow.width, employerBadge.visible ? employerBadge.x + employerBadge.width : 0)
+                    height: Math.max(employerRow.height,
+                                     employerBadge.visible ? employerBadge.y + employerBadge.height - y : 0)
                     accessibleName: "Employer profile: " + (jobData && jobData.employerName ? jobData.employerName : "")
                                     + (employerBadge.known ? ", " + employerBadge.spokenText : "")
                     onActivated: root.employerClicked()
+                }
+                // Over the link, so its tooltip (the whole text and the
+                // reason) shows; it takes no clicks, which reach the link.
+                VerificationBadge {
+                    id: employerBadge
+                    x: employerBox.badgeBelow ? employerAvatar.width + employerRow.spacing
+                                              : employerRow.width + employerRow.spacing
+                    y: employerBox.badgeBelow ? employerRow.y + employerRow.height + Theme.spacingXS
+                                              : employerRow.y + (employerRow.height - height) / 2
+                    width: Math.max(0, Math.min(implicitWidth, employerBox.width - x))
+                    kind: jobData && jobData.employerVerification ? jobData.employerVerification : ""
+                    companyName: jobData && jobData.employerCompanyName ? jobData.employerCompanyName : ""
                 }
             }
         }

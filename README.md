@@ -224,7 +224,8 @@ MW_SUPABASE_URL=$SUPABASE_URL MW_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY QT_QPA_PLA
   never mix with online data.
 * Row-level security repeats every safety rule the app applies; a change the
   server refuses is undone in the app with a message.
-* *Copy link to share* gives `https://<site>/#job-<id>` or `#profile-<id>`; the
+* *Copy link to share* gives `https://<site>/#/job/<id>` or `#/profile/<id>`
+  (`#job-<id>` and `#profile-<id>` before 1.2, which still open); the
   website shows it with **Open in Gigvanta** (`gigvanta://job/<id>`, and the
   old `microwork://`, both registered by the installers).
 * The website also lists the newest jobs and Community posts (as text, never HTML).
