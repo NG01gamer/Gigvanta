@@ -153,23 +153,46 @@ def force_verified(user, kind, company_name=None, legal_name=None):
         remove_as_service(path)
 
 
+# Accounts these tests sign up (test_backend.signup_raw). The website's tests,
+# the app's online tests and anyone trying the stack by hand use others.
+SERVER_TEST_ACCOUNTS = r"select id from auth.users where email ~ '^t-[0-9a-f]{12}@example\.com$'"
+
+
 @pytest.fixture(scope="module", autouse=True)
 def no_requests_left_from_earlier_runs():
-    """Expires the requests earlier runs left pending, as the 30-day clean-up would.
+    """Expires the requests earlier runs of these tests left pending, as the
+    30-day clean-up (private.verification_housekeeping) would: the request is
+    closed, any badge goes and the account is told.
 
     The moderator queue (mod_verification_queue) lists the 200 oldest pending
-    requests. Each run of the server tests leaves about 50 behind, and the
-    website's tests leave some too. On a stack that isn't reset between runs,
-    a fresh request falls off the end of the queue by the fourth run and the
-    tests that look for it there fail. Only requests nobody has changed for
-    ten minutes count (any write, a backdating one too, moves updated_at), so
-    a run going on at the same time keeps the requests its tests work with."""
-    _db_scalar(
-        "select set_config('gigvanta.verification_write', 'on', true);"
-        "update public.employer_verifications set state = 'rejected', rejected_by = 'expired',"
-        " reject_reason = null, adult_confirmed = false, decided_at = now(), decided_by = null,"
-        " documents_deleted_at = null"
-        " where state = 'pending' and updated_at < now() - interval '10 minutes';")
+    requests. Each run of the server tests leaves about 50 behind. On a stack
+    that isn't reset between runs, a fresh request falls off the end of the
+    queue by the fourth run and the tests that look for it there fail. Only
+    these tests' own accounts are touched, and only requests nobody has
+    changed for ten minutes (any write, a backdating one too, moves
+    updated_at), so a run going on at the same time keeps the requests its
+    tests work with."""
+    _db_scalar(f"""
+        do $$
+        declare
+          v_user uuid;
+        begin
+          perform set_config('gigvanta.verification_write', 'on', true);
+          for v_user in
+            update public.employer_verifications v
+               set state = 'rejected', rejected_by = 'expired', reject_reason = null, adult_confirmed = false,
+                   decided_at = now(), decided_by = null, documents_deleted_at = null
+             where v.state = 'pending' and v.updated_at < now() - interval '10 minutes'
+               and v.user_id in ({SERVER_TEST_ACCOUNTS})
+            returning v.user_id
+          loop
+            perform private.clear_verification_badge(v_user);
+            perform private.notify(v_user, 'verification', 'Verification request expired',
+                                   'Nobody reviewed your request, so it was closed. You can ask again.',
+                                   null::uuid, null::uuid);
+          end loop;
+        end
+        $$;""")
 
 
 @pytest.fixture
