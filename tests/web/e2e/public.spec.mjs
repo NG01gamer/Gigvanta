@@ -152,6 +152,13 @@ test('find work shows 20 at a time', async ({ page, tag }) => {
 test('job detail shows facts, share and similar jobs', async ({ page, tag }) => {
   const { dog, employer } = await seed(tag);
   await newJobApi(employer, { title: `Venčení feny ${tag}`, category: 'Pet sitting', location: 'Praha 3' });
+  // Similar jobs are the newest few of the same kind among all open jobs on the shared stack, where
+  // tests running at the same time post Pet sitting jobs too: this page sees only this test's jobs.
+  await page.route(/\/rest\/v1\/public_jobs\?/, async (route) => {
+    const res = await route.fetch();
+    const rows = await res.json();
+    await route.fulfill({ response: res, json: Array.isArray(rows) ? rows.filter((j) => j.title.includes(tag)) : rows });
+  });
   await page.goto(`/#/jobs?q=${tag}`);
   await cards(page, tag).getByRole('link', { name: `Hlídání psa ${tag}`, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`#/job/${dog.id}$`));
