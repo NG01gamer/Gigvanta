@@ -49,6 +49,25 @@ test('failed apply keeps the cover message', async ({ page, tag }) => {
   await expect(dialog.getByText('row-level')).toHaveCount(0);
 });
 
+test('the daily limit on applications says so and keeps the cover message', async ({ page, tag }) => {
+  const { job } = await seedJob(tag);
+  await signInPage(page, await signUpApi({ role: 'worker', age: 17 }));
+  await page.route('**/rest/v1/applications*', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    return route.fulfill({ status: 429, contentType: 'application/json',
+      body: JSON.stringify({ code: 'PT429', hint: 'rate_limit', details: 'application',
+                             message: "You're sending a lot in a short time. Wait a little and it will go through." }) });
+  });
+  await page.goto(`/#/job/${job.id}`);
+  await page.getByRole('button', { name: `Apply for Hlídání psa ${tag}` }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Cover message').fill('Ráda pomůžu, mám čas odpoledne.');
+  await dialog.getByRole('button', { name: 'Send application' }).click();
+  await expect(dialog.getByText("You've sent as many applications as one account can in 24 hours. Please try again later.")).toBeVisible();
+  await expect(dialog.getByLabel('Cover message')).toHaveValue('Ráda pomůžu, mám čas odpoledne.');
+  await expect(dialog.getByText('PT429')).toHaveCount(0);
+});
+
 test('signed out apply goes to sign in and back', async ({ page, tag }) => {
   const { job } = await seedJob(tag);
   const worker = await signUpApi({ role: 'worker', age: 18 });

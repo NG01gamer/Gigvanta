@@ -16,6 +16,22 @@ test('network, session and rate limits', () => {
   assert.deepEqual(errorMessage(e({ status: 429, hint: 'rate_limit' }), 'message'), { key: 'refusal.rate_limit' });
 });
 
+test('the daily limit on applications has its own sentence', () => {
+  const limited = e({ status: 429, code: 'PT429', hint: 'rate_limit', details: 'application',
+                      message: "You're sending a lot in a short time. Wait a little and it will go through." });
+  assert.deepEqual(errorMessage(limited, 'application'), { key: 'refusal.application_rate_limit' });
+  // Any other 429 while applying, or on an employer's step, keeps the general sentence.
+  assert.deepEqual(errorMessage(e({ status: 429, hint: 'rate_limit' }), 'application'), { key: 'refusal.rate_limit' });
+  assert.deepEqual(errorMessage(e({ status: 429, hint: 'rate_limit', details: 'message' }), 'application'),
+    { key: 'refusal.rate_limit' });
+  const en = loadStrings('en');
+  const cs = loadStrings('cs');
+  assert.equal(en['refusal.application_rate_limit'],
+    "You've sent as many applications as one account can in 24 hours. Please try again later.");
+  assert.equal(cs['refusal.application_rate_limit'],
+    'Za 24 hodin jste poslali tolik přihlášek, kolik jeden účet může. Zkuste to prosím později.');
+});
+
 test('hints', () => {
   assert.deepEqual(errorMessage(e({ status: 403, hint: 'minor_contact' }), 'conversation'), { key: 'refusal.minor_contact' });
   for (const h of HINTS) assert.deepEqual(errorMessage(e({ status: 403, hint: h }), 'generic'), { key: `refusal.${h}` });

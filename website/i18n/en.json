@@ -174,6 +174,7 @@
   "error.moderation": "Your decision couldn't be saved. Please try again.",
   "refusal.rate_limit": "You're sending a lot in a short time. Wait a little and try again.",
   "refusal.contact_rate_limit": "You're starting a lot of chats in a short time. Wait a little and try again.",
+  "refusal.application_rate_limit": "You've sent as many applications as one account can in 24 hours. Please try again later.",
   "refusal.minor_contact": "To keep young people safe, adults can only start a chat with someone under 18 who applied to one of their jobs or wrote to them first.",
   "refusal.minor_reply_needed": "Your year of birth was corrected, so you now count as an adult here. To keep young people safe, you can write to this person again once they write to you.",
   "refusal.restricted": "Several people reported this account, so it can't message anyone under 18 until a Gigvanta moderator has reviewed the reports.",

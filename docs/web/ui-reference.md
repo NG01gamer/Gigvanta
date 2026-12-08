@@ -283,7 +283,7 @@ January". Workers see and apply only to jobs with `min_age` ≤ their age (serve
 | hours worked | > 0, ≤ 1000, 2 decimals | | "Enter hours up to 1000, with at most 2 decimals, like 3.5" |
 | hidden categories | | ≤ 50 × 100 | |
 
-Server rate limits (new account under 1 day old / established), refused with 429 and
+Server rate limits (new account under 1 day old / established: profile 1 day old or more), refused with 429 and
 hint `rate_limit`:
 
 | kind | per | new | established |
@@ -297,6 +297,7 @@ hint `rate_limit`:
 | post | 1 h | 10 | 20 |
 | comment | 1 h | 30 | 60 |
 | report | 1 h | 15 | 30 |
+| application | 1 day | 30 | 100 |
 
 Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts", with
 "Showing N of M …").
@@ -875,6 +876,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 | restricted | messaging under-18s after 3 reporters | "Several people reported this account, so it can't message anyone under 18 until a Gigvanta moderator has reviewed the reports." |
 | rate_limit (429) | any counted action | app (queued sync): "You're sending a lot in a short time. The rest waits here and goes out later, as the limit allows." The server's own message is "You're sending a lot in a short time. Wait a little and it will go through." **The web has no queue, so use a "wait a little and try again" wording.** |
 | contact_rate_limit (429 on contact_check) | starting chats | "You're starting a lot of chats in a short time. Wait a little and try again." |
+| application_rate_limit (web label for 429 with `details: application`) | applying | "You've sent as many applications as one account can in 24 hours. Please try again later." (cs: "Za 24 hodin jste poslali tolik přihlášek, kolik jeden účet může. Zkuste to prosím později.") The 1.1 app keeps the application queued and shows its `rate_limit` sentence; 1.0 removes it and says "Your application couldn't be sent. The job may no longer be available." |
 | job_hidden | hiring on a hidden job | "This job was hidden after reports. Nobody can be hired for it until a moderator has reviewed it." |
 | job_hidden_locked | editing or deleting a hidden job | "This job was hidden after reports. It can't be edited or deleted until a moderator has reviewed it, but you can close it." |
 | repost | posting text like a hidden job | "A job with this title or description was hidden after reports, so it can't be posted again until a moderator has reviewed it." |

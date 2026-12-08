@@ -180,6 +180,7 @@
   "error.moderation": "Rozhodnutí se nepodařilo uložit. Zkuste to prosím znovu.",
   "refusal.rate_limit": "Posíláte toho hodně za krátkou dobu. Chvíli počkejte a zkuste to znovu.",
   "refusal.contact_rate_limit": "Zahajujete hodně konverzací za krátkou dobu. Chvíli počkejte a zkuste to znovu.",
+  "refusal.application_rate_limit": "Za 24 hodin jste poslali tolik přihlášek, kolik jeden účet může. Zkuste to prosím později.",
   "refusal.minor_contact": "Kvůli bezpečí mladých lidí může dospělý začít konverzaci s někým mladším 18 let, jen když se tento člověk přihlásil na jeho nabídku nebo mu napsal jako první.",
   "refusal.minor_reply_needed": "Váš rok narození byl opraven, takže tu teď platíte za dospělého. Kvůli bezpečí mladých lidí můžete tomuto člověku znovu napsat, až vám napíše on.",
   "refusal.restricted": "Tento účet nahlásilo několik lidí, takže nemůže psát nikomu mladšímu 18 let, dokud nahlášení neposoudí moderátor Gigvanty.",

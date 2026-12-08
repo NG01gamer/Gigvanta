@@ -34,7 +34,11 @@ export function errorMessage(err, ctx = 'generic') {
   // 1-3: the connection, the session, the rate limits
   if (status === 0) return { key: 'error.network' };
   if (status === 401) return { key: e.signedOut ? 'error.signInNeeded' : 'error.session' };
-  if (status === 429) return { key: c === 'contact' ? 'refusal.contact_rate_limit' : 'refusal.rate_limit' };
+  if (status === 429) {
+    if (c === 'contact') return { key: 'refusal.contact_rate_limit' };
+    // The server names the limit it hit; applications have a daily one.
+    return { key: e.details === 'application' ? 'refusal.application_rate_limit' : 'refusal.rate_limit' };
+  }
   // 4: server hints
   if (HINTS.includes(e.hint)) return { key: `refusal.${e.hint}` };
   if (e.hint === 'id_fixed') return { key: 'error.generic' };
