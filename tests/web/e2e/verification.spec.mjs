@@ -285,7 +285,7 @@ test('delete account while ID files wait for a moderator says when they go', asy
   await page.goto('/#/settings');
   await page.getByRole('button', { name: 'Delete account' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText('Your ID documents are waiting for a moderator; we delete them within a day after your account is deleted.'))
+  await expect(dialog.getByText('Your ID documents are waiting for a moderator; we delete them within two days after your account is deleted.'))
     .toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect(await folder(employer)).toEqual(['document.jpg', 'selfie.png']);

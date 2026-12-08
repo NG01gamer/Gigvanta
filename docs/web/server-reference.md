@@ -493,7 +493,7 @@ stops a moderator uploading into their own folder for 15 minutes after a look or
 upload route with a trigger, counts only files uploaded after the last decision (a new request keeps `decided_at`),
 makes a renamed person's lone file due a day after upload, limits the moderator's upload block to looks and person
 decisions, and finds pg_net by name. `delete_my_account` needed no change: `storage.objects` has no foreign key to
-`auth.users`, so the files of a deleted account stay until the clean-up removes them within a day.
+`auth.users`, so the files of a deleted account stay until the clean-up removes them within two days (a file uploaded in the last day before the deletion waits a day, then the next daily run).
 
 1. **Verification (all new):** `verification` state per employer (`unverified|pending|verified|rejected` +
    reason), kind (`company|person`), company name + IČO, optional business email/website, legal name as checked,
