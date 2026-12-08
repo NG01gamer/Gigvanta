@@ -6,6 +6,8 @@ import { test, expect, signUpApi, signInPage, newJobApi, serviceRest, restAs, st
 const FILE_TEXT = 'Use a JPEG, PNG or PDF file up to 8 MB.';
 const JPEG = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01]);
 const PNG = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D]);
+const RENAMED_READY = "Your new files are with a moderator. You can still replace them until a moderator decides, and you'll get a notification when they do.";
+const BADGE_WARNING = 'Changing your name removes your Verified person badge until a moderator checks a new photo of your ID.';
 const SAFETY_TIP = "This employer isn't verified yet. Meet in public, never pay anything to apply, and tell a parent or another adult you trust where you're going.";
 
 /** The names in someone's ID folder, read with the service key (tests only). */
@@ -104,11 +106,13 @@ test('person upload is blocked until the notice is accepted', async ({ page, tag
   const storage = [];
   page.on('request', (r) => { if (r.url().includes('/storage/v1/')) storage.push(`${r.method()} ${r.url()}`); });
 
-  // The legal name is the account's, and can only be changed in Settings.
+  // The legal name is the account's, and is changed in the profile (Me, Edit profile).
   const legal = page.getByLabel('Your legal name');
   await expect(legal).toHaveValue(`Jana Testová ${tag}`);
   await expect(legal).toHaveAttribute('readonly', '');
-  await expect(page.getByText('To use another name, change it in Settings first.')).toBeVisible();
+  await expect(page.getByText('To use another name, change it in your profile first.', { exact: false })).toBeVisible();
+  await expect(page.locator('.verify-person').getByRole('link', { name: 'Open your profile' }))
+    .toHaveAttribute('href', '#/me');
   await expect(page.getByText('Your ID photo and selfie go to a private store.', { exact: false })).toBeVisible();
 
   const photo = page.getByLabel('Photo of your ID', { exact: true });
@@ -133,6 +137,12 @@ test('person upload is blocked until the notice is accepted', async ({ page, tag
   await page.getByRole('button', { name: 'Send for verification' }).click();
   await expect(page.getByText('Upload a photo of your ID and a selfie holding it first.')).toBeVisible();
   expect(await ownRow(employer)).toBeNull();
+
+  // Once both files are there, that message goes.
+  await photo.setInputFiles({ name: 'id.jpg', mimeType: 'image/jpeg', buffer: JPEG });
+  await page.getByLabel('Selfie holding your ID', { exact: true }).setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: PNG });
+  await expect(page.locator('.id-slot').getByText('Uploaded', { exact: true })).toHaveCount(2);
+  await expect(page.getByText('Upload a photo of your ID and a selfie holding it first.')).toHaveCount(0);
 });
 
 test('wrong photo can be replaced before sending', async ({ page, tag }) => {
@@ -283,14 +293,18 @@ async function removeApi(user, names) {
   expect(r.status).toBe(200);
 }
 
-test('a verified person who changes their name uploads new files for the re-check', async ({ page, tag }) => {
-  const name = `Jana Testová ${tag}`;
+async function verifiedPerson(name) {
   const employer = await signUpApi({ role: 'employer', age: 30, name });
   await uploadApi(employer, 'document.jpg', JPEG, 'image/jpeg');
   await uploadApi(employer, 'selfie.png', PNG, 'image/png');
   await restAs(employer, 'POST', 'rpc/request_verification', { p_kind: 'person', p_legal_name: name });
   await approve(employer, { p_legal_name: name, p_adult_confirmed: true });
   await removeApi(employer, ['document.jpg', 'selfie.png']); // as the moderator page does after deciding
+  return employer;
+}
+
+test('a verified person who changes their name uploads new files for the re-check', async ({ page, tag }) => {
+  const employer = await verifiedPerson(`Jana Testová ${tag}`);
 
   await signInPage(page, employer);
   await page.goto(`/#/profile/${employer.id}`);
@@ -310,6 +324,63 @@ test('a verified person who changes their name uploads new files for the re-chec
   await page.getByLabel('Selfie holding your ID', { exact: true }).setInputFiles({ name: 'me.jpg', mimeType: 'image/jpeg', buffer: JPEG });
   await expect(page.locator('.id-slot').getByText('Uploaded', { exact: true })).toHaveCount(2);
   expect(await folder(employer)).toEqual(['document.pdf', 'selfie.jpg']);
+  // With both files there, the request waits for a moderator, and says so at once and after a reload.
+  await expect(page.locator('.verify-status')).toContainText('Waiting for a moderator');
+  await expect(page.getByText(RENAMED_READY)).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.verify-status')).toContainText('Waiting for a moderator');
+  await expect(page.getByText(RENAMED_READY)).toBeVisible();
+  // Replacing a file waits for the notice to be accepted again.
+  const replace = page.getByRole('button', { name: 'Replace Photo of your ID' });
+  await expect(replace).toBeDisabled();
+  await page.getByLabel('I understand').check();
+  await expect(replace).toBeEnabled();
+  await page.getByLabel('I understand').uncheck();
+  await expect(replace).toBeDisabled();
+
+  await page.goto('/#/my-jobs');
+  await expect(page.locator('.verify-line')).toContainText('Waiting for a moderator');
+  await page.goto('/#/settings');
+  await expect(page.locator('.settings-verification')).toContainText('Waiting for a moderator');
+});
+
+test('a verified person is told before and after a rename that the badge waits for a new check', async ({ page, tag }) => {
+  const employer = await verifiedPerson(`Jana Testová ${tag}`);
+  await signInPage(page, employer);
+  await page.goto('/#/me');
+  await page.getByRole('button', { name: 'Edit profile' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit profile' });
+  const name = dialog.getByLabel('Name or organisation');
+  await expect(name).toHaveValue(`Jana Testová ${tag}`);
+  await expect(dialog.getByText(BADGE_WARNING)).toBeHidden();
+  await name.fill(`Jana Nová ${tag}`);
+  await expect(dialog.getByText(BADGE_WARNING)).toBeVisible();
+  // The same name in other letters or spacing is no change.
+  await name.fill(`  jana   TESTOVÁ ${tag} `);
+  await expect(dialog.getByText(BADGE_WARNING)).toBeHidden();
+  await name.fill(`Jana Nová ${tag}`);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const note = page.locator('.profile-recheck');
+  await expect(note).toContainText('You changed your name, so your Verified person badge is off until a moderator checks it again.');
+  await note.getByRole('link', { name: 'Upload a new photo of your ID' }).click();
+  await expect(page).toHaveURL(/#\/verification$/);
+  await expect(page.locator('.verify-status'))
+    .toContainText('You changed your name, so a moderator has to check it again.');
+});
+
+test('an employer who isn\'t verified as a person gets no badge warning', async ({ page, tag }) => {
+  const employer = await verifiedCompany(tag);
+  await signInPage(page, employer);
+  await page.goto('/#/me');
+  await page.getByRole('button', { name: 'Edit profile' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit profile' });
+  await dialog.getByLabel('Name or organisation').fill(`Firma Nová ${tag}`);
+  await expect(dialog.getByText(BADGE_WARNING)).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.profile-recheck')).toHaveCount(0);
 });
 
 test('the person view is accessible and fits a phone in Czech', async ({ browser, tag }) => {

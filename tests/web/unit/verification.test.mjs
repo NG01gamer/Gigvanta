@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
 import { acceptSession, signOut, accessToken } from '../../../website/js/api/auth.js';
 import { myVerification, requestVerification, uploadDocument, myDocuments, removeOwnDocuments, statusOf, folderOpen,
-  SLOTS } from '../../../website/js/api/verification.js';
+  myStatus, SLOTS } from '../../../website/js/api/verification.js';
 
 const ME = '11111111-1111-4111-8111-111111111111';
 const JPEG = new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10]);
@@ -153,4 +153,36 @@ test('the status line for each state', () => {
   assert.deepEqual(statusOf({ state: 'rejected', rejected_by: 'moderator', reject_reason: 'Fotka je rozmazaná' }),
     { state: 'rejected', key: 'verify.status.rejected', params: { reason: 'Fotka je rozmazaná' } });
   assert.deepEqual(statusOf({ state: 'rejected', rejected_by: 'expired' }), { state: 'expired', key: 'verify.status.expired' });
+});
+
+test('a renamed person with both new files is waiting for a moderator', () => {
+  const row = { state: 'pending', kind: 'person', name_changed_from: 'Jana Testová' };
+  assert.deepEqual(statusOf(row, ['document', 'selfie']), { state: 'renamedReady', key: 'verify.status.pending' });
+  assert.deepEqual(statusOf(row, ['document', 'document-back', 'selfie']),
+    { state: 'renamedReady', key: 'verify.status.pending' });
+  assert.deepEqual(statusOf(row, ['document']), { state: 'renamed', key: 'verify.status.renamed' });
+  assert.deepEqual(statusOf(row, null), { state: 'renamed', key: 'verify.status.renamed' });
+  // Files say nothing in any other state.
+  assert.deepEqual(statusOf({ state: 'pending', kind: 'person' }, ['document', 'selfie']),
+    { state: 'pending', key: 'verify.status.pending' });
+});
+
+test('myStatus lists the files only for a rename re-check', async () => {
+  on('GET', '/rest/v1/employer_verifications', 200, [{ user_id: ME, state: 'pending', kind: 'company' }]);
+  assert.deepEqual(await myStatus(), { row: { user_id: ME, state: 'pending', kind: 'company' },
+                                       status: { state: 'pending', key: 'verify.status.pending' } });
+  assert.equal(storageCalls().length, 0);
+
+  routes = [];
+  calls = [];
+  const renamed = { user_id: ME, state: 'pending', kind: 'person', name_changed_from: 'Jana Testová' };
+  on('GET', '/rest/v1/employer_verifications', 200, [renamed]);
+  on('POST', '/storage/v1/object/list/id-documents', 200, [{ name: 'document.jpg', id: '1' }, { name: 'selfie.png', id: '2' }]);
+  assert.deepEqual((await myStatus()).status, { state: 'renamedReady', key: 'verify.status.pending' });
+
+  // When the files can't be listed, the status falls back to asking for them.
+  routes = [];
+  on('GET', '/rest/v1/employer_verifications', 200, [renamed]);
+  on('POST', '/storage/v1/object/list/id-documents', 500, { message: 'down' });
+  assert.deepEqual((await myStatus()).status, { state: 'renamed', key: 'verify.status.renamed' });
 });

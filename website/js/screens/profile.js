@@ -22,6 +22,11 @@ import { toast } from '../ui/toast.js';
 
 let seq = 0;
 const len = (s) => [...String(s ?? '')].length;
+// Names compare as the server compares them: lower-cased, spaces folded.
+const sameName = (a, b) => {
+  const norm = (x) => String(x ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  return norm(a) === norm(b);
+};
 const isAbort = (err) => err && err.name === 'AbortError';
 
 /** "maths, english, Maths" -> "maths, english" (duplicates count once, ignoring case). */
@@ -55,6 +60,8 @@ async function load(signal) {
 }
 
 function openEditDialog({ profile, details, employer }) {
+  // A verified person's new name has to be checked again: say so before saving.
+  const verifiedPerson = employer && profile.verification === 'person';
   const n = ++seq;
   const id = (x) => `pe-${n}-${x}`;
   const f = {
@@ -73,8 +80,18 @@ function openEditDialog({ profile, details, employer }) {
   };
   // The browser's own maxlength would cut pasted text silently; the checks below say why instead.
   for (const x of [f.bio, f.experience]) x.input.removeAttribute('maxlength');
+  // A live region that is always there, so the warning is read out when it appears.
+  const badgeWarning = verifiedPerson ? el('div', { attrs: { 'aria-live': 'polite' } }) : null;
+  if (badgeWarning) {
+    const savedName = details.full_name || profile.display_name || '';
+    f.name.input.addEventListener('input', () => {
+      const changed = !sameName(f.name.input.value, savedName);
+      if (changed === !!badgeWarning.firstChild) return;
+      mount(badgeWarning, changed ? el('p', { class: 'note profile-badge-warning' }, t('profile.edit.badgeWarning')) : null);
+    });
+  }
   const body = el('div', { class: 'stack' }, el('p', {}, t(`profile.edit.body.${employer ? 'employer' : 'worker'}`)),
-    ...Object.values(f).map((x) => x.root));
+    f.name.root, badgeWarning, ...Object.values(f).filter((x) => x !== f.name).map((x) => x.root));
 
   const msg = (e) => (e ? t(e.key, e.params) : null);
   function check() {
@@ -162,6 +179,9 @@ export async function render({ signal }) {
     const row = (label, value) => el('div', { class: 'detail-row' }, el('dt', {}, label),
       el('dd', { class: value ? '' : 'muted' }, value || t('profile.notSet')));
     mount(page, [
+      recheck ? el('div', { class: 'note profile-recheck' },
+        el('p', {}, t('profile.recheck'), ' ', el('a', { attrs: { href: href('verification') } }, t('profile.recheckLink'))))
+        : null,
       el('header', { class: 'profile-head' },
         avatar(name, profile.avatar_color, 72),
         el('div', { class: 'profile-titles' },
@@ -189,7 +209,11 @@ export async function render({ signal }) {
     if (focusHeading) editBtn.focus();
   }
 
+  // After a verified person's rename: the badge waits for a new check of their ID.
+  let recheck = false;
+
   async function edit() {
+    const wasVerifiedPerson = data.profile.verification === 'person';
     const ok = await openEditDialog({ profile: data.profile, details: data.details, employer: data.profile.role === 'employer' });
     if (!ok) return;
     // The server computes the shown name from the full name: read both rows again.
@@ -197,6 +221,7 @@ export async function render({ signal }) {
       const [p] = await Promise.all([getProfile(data.me.id), loadMe()]);
       if (p) data.profile = p;
       data.me = getMe() || data.me;
+      if (wasVerifiedPerson && p && p.verification !== 'person') recheck = true;
     } catch (err) { console.warn('could not reload the profile', err); }
     toast(t('profile.saved'), 'success');
     draw({ focusHeading: true });

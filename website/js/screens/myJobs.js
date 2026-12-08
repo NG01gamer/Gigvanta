@@ -12,7 +12,7 @@ import { href } from '../core/router.js';
 import { categoryLabel, placeText, relativeTime, dateTimeText } from '../core/format.js';
 import { errorMessage } from '../core/refusals.js';
 import { myJobs, setJobStatus, deleteJob } from '../api/jobs.js';
-import { myVerification, statusOf } from '../api/verification.js';
+import { myStatus } from '../api/verification.js';
 import { payFigure } from '../ui/jobCard.js';
 import { pagedList } from '../ui/profileParts.js';
 import { openDialog } from '../ui/dialog.js';
@@ -33,8 +33,7 @@ const newCount = (job) => (job.status === 'closed' ? 0 : count(job, 'pending'));
 const isAbortErr = (err) => err && err.name === 'AbortError';
 
 /** "Verification: Waiting for a moderator · See verification" under the intro. */
-function verifyLine(row) {
-  const s = statusOf(row);
+function verifyLine(s) {
   const ask = ['unverified', 'rejected', 'expired'].includes(s.state);
   return el('p', { class: 'verify-line' },
     el('span', { class: 'verify-label' }, t('verify.myJobsLabel')),
@@ -47,7 +46,7 @@ export async function render(ctx) {
   const { signal } = ctx;
   let jobs;
   // The verification status line is extra: without it the screen still works.
-  const verification = myVerification({ signal }).then((row) => ({ row }), (err) => {
+  const verification = myStatus({ signal }).catch((err) => {
     if (!isAbortErr(err)) console.warn('could not load the verification status', err);
     return null;
   });
@@ -207,7 +206,7 @@ export async function render(ctx) {
   draw();
   return el('section', { class: 'wrap screen my-jobs' },
     el('div', { class: 'my-jobs-head' },
-      el('div', {}, h1, el('p', { class: 'muted' }, t('my_jobs.intro')), verified ? verifyLine(verified.row) : null),
+      el('div', {}, h1, el('p', { class: 'muted' }, t('my_jobs.intro')), verified ? verifyLine(verified.status) : null),
       postButton),
     content);
 }

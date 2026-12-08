@@ -7,7 +7,9 @@
 // it is sent (api/verification.js). Each slot shows "Uploaded" with "Replace"
 // until the request is sent; then the files belong to the moderator's check and
 // can't be changed here. After a verified person changes their name, the request
-// waits again and the slots open for new files.
+// waits again and the slots open for new files; once the ID photo and the selfie
+// are both there, a moderator has them and the status says it is waiting.
+// "Replace" also waits for "I understand".
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href } from '../core/router.js';
@@ -26,8 +28,7 @@ const isAbort = (err) => err && err.name === 'AbortError';
 const ACCEPT = 'image/jpeg,image/png,application/pdf,.jpg,.jpeg,.png,.pdf';
 
 /** The status line: the state in words, as a badge once verified. */
-function statusLine(row) {
-  const s = statusOf(row);
+function statusLine(s) {
   return el('p', { class: `verify-status verify-${s.state}` },
     el('span', { class: s.state === 'verified' ? 'badge badge-verified' : 'verify-status-text' }, t(s.key, s.params)));
 }
@@ -83,17 +84,24 @@ export async function render({ signal }) {
     understood: false,
   };
 
+  const BODY = { pending: 'verify.pendingBody', renamed: 'verify.renamedBody', renamedReady: 'verify.renamedReadyBody' };
+  function drawStatus() {
+    const s = statusOf(state.row, state.docs);
+    mount(statusBox, [statusLine(s), BODY[s.state] ? el('p', { class: 'muted' }, t(BODY[s.state])) : null]);
+    return s;
+  }
+
+  // A message under the request form, cleared once a file goes up.
+  let clearFormError = () => {};
+
   function draw() {
     const { row } = state;
-    const s = statusOf(row);
-    mount(statusBox, [
-      statusLine(row),
-      s.state === 'pending' ? el('p', { class: 'muted' }, t('verify.pendingBody')) : null,
-      s.state === 'renamed' ? el('p', { class: 'muted' }, t('verify.renamedBody')) : null,
-    ]);
+    const s = drawStatus();
+    clearFormError = () => {};
     if (s.state === 'pending') mount(body, sentCard(row));
-    else if (s.state === 'renamed') mount(body, el('section', { class: 'card verify-files' }, ...idFiles()));
-    else mount(body, requestForm(s.state === 'verified'));
+    else if (s.state === 'renamed' || s.state === 'renamedReady') {
+      mount(body, el('section', { class: 'card verify-files' }, ...idFiles()));
+    } else mount(body, requestForm(s.state === 'verified'));
   }
 
   // ---- a waiting request: what was sent --------------------------------------
@@ -110,14 +118,14 @@ export async function render({ signal }) {
   }
 
   // ---- the ID files ------------------------------------------------------------
-  const slotInputs = [];
+  const slotControls = [];
   function idFiles() {
-    slotInputs.length = 0;
+    slotControls.length = 0;
     const box = el('input', { attrs: { type: 'checkbox', id: fid('understand'), 'aria-describedby': fid('notice') } });
     box.checked = form.understood;
     box.addEventListener('change', () => {
       form.understood = box.checked;
-      for (const input of slotInputs) input.disabled = !box.checked;
+      for (const control of slotControls) control.disabled = !box.checked;
     });
     return [
       el('h2', { attrs: { id: fid('files-h') } }, t('verify.filesTitle')),
@@ -135,11 +143,12 @@ export async function render({ signal }) {
     const label = t(`verify.slot.${slot}`);
     const input = el('input', { class: 'input', attrs: { type: 'file', id, accept: ACCEPT, 'aria-describedby': `${id}-hint` } });
     input.disabled = !form.understood;
-    slotInputs.push(input);
     const stateEl = el('p', { class: 'id-slot-state', attrs: { 'aria-live': 'polite' } });
     const errorEl = el('p', { class: 'field-error', attrs: { id: `${id}-error` }, hidden: true });
     const replace = el('button', { class: 'btn btn-sm', attrs: { type: 'button', 'aria-label': t('verify.replaceLabel', { slot: label }) } },
       t('verify.replace'));
+    replace.disabled = !form.understood;
+    slotControls.push(input, replace);
 
     function showError(text) {
       errorEl.textContent = text || '';
@@ -176,6 +185,8 @@ export async function render({ signal }) {
         input.disabled = !form.understood;
         drawSlot();
         replace.focus();
+        clearFormError();
+        drawStatus();
       } catch (err) {
         input.value = '';
         input.disabled = !form.understood;
@@ -184,6 +195,7 @@ export async function render({ signal }) {
         // The slot may be empty now (a replaced file is deleted before the upload).
         if (err && err.code !== 'bad_file' && err.status !== 0) {
           try { state.docs = await myDocuments(); } catch { /* keep what we know */ }
+          drawStatus();
         }
         drawSlot({ choosing: true });
         mount(stateEl, null);
@@ -203,6 +215,7 @@ export async function render({ signal }) {
   // ---- the request form ----------------------------------------------------------
   function requestForm(verified) {
     const error = formError();
+    clearFormError = () => error.clear();
     const f = {
       companyName: field({ id: fid('company'), label: t('verify.field.companyName'), autocomplete: 'organization',
                            maxLength: 200, value: form.companyName }),
@@ -217,8 +230,9 @@ export async function render({ signal }) {
     const remember = () => { for (const k of order) form[k] = f[k].input.value; };
     for (const k of order) f[k].input.addEventListener('input', remember);
 
-    const legal = field({ id: fid('legal'), label: t('verify.field.legalName'), hint: t('verify.legalNameHint'),
-                          value: me.fullName || '' });
+    // The name is changed under Me, Edit profile.
+    const legal = field({ id: fid('legal'), label: t('verify.field.legalName'), value: me.fullName || '',
+                          hint: [t('verify.legalNameHint'), ' ', el('a', { attrs: { href: href('me') } }, t('verify.legalNameLink'))] });
     legal.input.readOnly = true;
 
     const company = el('div', { class: 'stack verify-company' }, f.companyName.root, f.ico.root, f.businessEmail.root,

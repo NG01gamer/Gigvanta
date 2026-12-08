@@ -111,15 +111,18 @@ export async function removeOwnDocuments() {
 }
 
 /**
- * statusOf(row) -> {state, key, params?}: the status line for the own request.
- * state: 'unverified' | 'pending' | 'renamed' | 'verified' | 'rejected' | 'expired'.
+ * statusOf(row, docs?) -> {state, key, params?}: the status line for the own request.
+ * state: 'unverified' | 'pending' | 'renamed' | 'renamedReady' | 'verified' | 'rejected' | 'expired'.
+ * docs, the slots that hold a file, matter only for the re-check after a rename:
+ * once the ID photo and the selfie are both there, a moderator has them
+ * ('renamedReady', worded as waiting).
  */
-export function statusOf(row) {
+export function statusOf(row, docs = null) {
   const state = row && row.state;
   if (state === 'pending') {
-    return row.kind === 'person' && row.name_changed_from
-      ? { state: 'renamed', key: 'verify.status.renamed' }
-      : { state: 'pending', key: 'verify.status.pending' };
+    if (!(row.kind === 'person' && row.name_changed_from)) return { state: 'pending', key: 'verify.status.pending' };
+    const ready = Array.isArray(docs) && docs.includes('document') && docs.includes('selfie');
+    return ready ? { state: 'renamedReady', key: 'verify.status.pending' } : { state: 'renamed', key: 'verify.status.renamed' };
   }
   if (state === 'verified') {
     const name = String(row.company_name || '').trim();
@@ -133,4 +136,21 @@ export function statusOf(row) {
     return { state, key: 'verify.status.rejected', params: { reason: String(row.reject_reason || '') } };
   }
   return { state: 'unverified', key: 'verify.status.unverified' };
+}
+
+/**
+ * myStatus() -> {row, status}: the own row and its status line. The own files
+ * are listed only for the re-check after a rename, where they decide whether a
+ * moderator has what they need; if they can't be listed, the line asks for them.
+ */
+export async function myStatus({ signal } = {}) {
+  const row = await myVerification({ signal });
+  let docs = null;
+  if (statusOf(row).state === 'renamed') {
+    try { docs = await myDocuments({ signal }); } catch (err) {
+      if (signal && signal.aborted) throw err;
+      console.warn('could not list the own ID files', err);
+    }
+  }
+  return { row, status: statusOf(row, docs) };
 }

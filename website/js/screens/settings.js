@@ -14,7 +14,7 @@ import { updateProfile, updatePrivateDetails } from '../api/profiles.js';
 import { blockedPeople, unblock } from '../api/blocks.js';
 import { invalidateJobs } from '../api/jobs.js';
 import { exportMyData, exportFileName, deleteMyAccount } from '../api/account.js';
-import { myVerification, removeOwnDocuments, folderOpen, statusOf } from '../api/verification.js';
+import { myVerification, myStatus, removeOwnDocuments, folderOpen } from '../api/verification.js';
 import { avatar } from '../ui/avatar.js';
 import { openDialog } from '../ui/dialog.js';
 import { field } from '../ui/field.js';
@@ -167,12 +167,12 @@ export async function render({ signal }) {
       empty({ title: t('error.screen'), level: 1, action: { label: t('form.retry'), href: '#/settings', retry: true } }));
   }
   let blocked = null;
-  // An employer's verification (null when there is none, undefined when it couldn't be read).
-  let verification;
+  // An employer's verification status line (null when it couldn't be read).
+  let verificationStatus = null;
   const employer = me.role === 'employer';
   await Promise.all([
     blockedPeople({ signal }).then((b) => { blocked = b; }, (err) => { if (signal && signal.aborted) throw err; }),
-    employer ? myVerification({ signal }).then((r) => { verification = r; }, (err) => { if (signal && signal.aborted) throw err; })
+    employer ? myStatus({ signal }).then((r) => { verificationStatus = r.status; }, (err) => { if (signal && signal.aborted) throw err; })
       : null,
   ]);
 
@@ -411,7 +411,7 @@ export async function render({ signal }) {
   // Verification (employers)
   let verificationSection = null;
   if (employer) {
-    const s = verification === undefined ? null : statusOf(verification);
+    const s = verificationStatus;
     verificationSection = section('verification', t('verify.title'),
       el('p', {}, t('verify.settingsBody')),
       s ? el('p', { class: 'verify-status' },

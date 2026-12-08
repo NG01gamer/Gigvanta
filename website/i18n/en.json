@@ -403,6 +403,7 @@
   "verify.status.expired": "Nobody reviewed your request within 30 days, so it was closed and your documents will be deleted. You can ask again.",
   "verify.pendingBody": "A moderator checks what you sent. You'll get a notification when they decide.",
   "verify.renamedBody": "A moderator sees your new files once the photo of your ID and the selfie are both here.",
+  "verify.renamedReadyBody": "Your new files are with a moderator. You can still replace them until a moderator decides, and you'll get a notification when they do.",
   "verify.sentTitle": "What you sent",
   "verify.formTitle": "Ask to be verified",
   "verify.changeTitle": "Change your details",
@@ -417,7 +418,8 @@
   "verify.field.businessEmail": "Business email (optional)",
   "verify.field.website": "Website (optional)",
   "verify.field.legalName": "Your legal name",
-  "verify.legalNameHint": "To use another name, change it in Settings first.",
+  "verify.legalNameHint": "To use another name, change it in your profile first.",
+  "verify.legalNameLink": "Open your profile",
   "verify.noticeTitle": "Before you upload",
   "verify.notice": "Your ID photo and selfie go to a private store. Until you send them, only you can open or remove them, and files you upload but don't send are deleted after a day. Once sent, only Gigvanta's moderators can open them, and each opening is recorded first; the moderator page opens them through links that last a minute. They are never public and never shown to other users. We delete them as soon as a moderator decides, or after 30 days if nobody has. If you delete your account while they're waiting, we delete them within a day. Until you delete your account we keep only the result: verified or not, the date, that a moderator checked, your legal name as checked, that you're 18 or over and, if it isn't approved, the reason. If you change your name after being verified, we also keep your previous name until a moderator decides.",
   "verify.understand": "I understand",
@@ -945,7 +947,10 @@
   "profile.edit.phone": "Phone",
   "profile.edit.phonePlaceholder": "+420 777 123 456",
   "profile.edit.save": "Save",
+  "profile.edit.badgeWarning": "Changing your name removes your Verified person badge until a moderator checks a new photo of your ID.",
   "profile.saved": "Profile saved.",
+  "profile.recheck": "You changed your name, so your Verified person badge is off until a moderator checks it again.",
+  "profile.recheckLink": "Upload a new photo of your ID",
   "profile.err.bioLong": {
     "one": "Keep your bio to 1000 characters or fewer ({count} over).",
     "other": "Keep your bio to 1000 characters or fewer ({count} over)."

@@ -589,9 +589,14 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   to `#/verification` ("Get verified" or "See verification").
 - Web only, `#/verification` (employers): "A company" (company name, IČO, optional business
   email and website starting with http:// or https://) or "A private person" (the account's
-  full name, read-only; the ID-file notice; "I understand" enables "Photo of your ID",
-  "Back of your ID (optional)" and "Selfie holding your ID"; each slot shows "Uploaded" with
-  "Replace" until the request is sent). Files are checked by their first bytes (JPEG, PNG or
+  full name, read-only, with "To use another name, change it in your profile first." and
+  "Open your profile" (`#/me`); the ID-file notice; "I understand" enables "Photo of your ID",
+  "Back of your ID (optional)", "Selfie holding your ID" and their "Replace" buttons; each slot
+  shows "Uploaded" with "Replace" until the request is sent; a good upload clears the form's
+  message). After a verified person's rename the status asks for new files, and once the ID
+  photo and the selfie are both there it reads "Waiting for a moderator" with "Your new files
+  are with a moderator. You can still replace them until a moderator decides, and you'll get a
+  notification when they do." (here, in My jobs and in Settings). Files are checked by their first bytes (JPEG, PNG or
   PDF, up to 8 MB) before anything is sent: "Use a JPEG, PNG or PDF file up to 8 MB."
   Button "Send for verification". Settings gains a Verification section, and Delete account
   first removes the employer's own unsent ID files.
@@ -691,7 +696,11 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
     shown on your public profile."
 - Edit dialog "Edit profile". Body: "Shown to employers when you apply." / "Shown to
   workers who view your jobs and messages." Fields:
-  - Full name / Name or organisation;
+  - Full name / Name or organisation; for an employer verified as a person, a changed name
+    (compared lower-cased with spaces folded) shows "Changing your name removes your Verified
+    person badge until a moderator checks a new photo of your ID." After such a save the page
+    shows "You changed your name, so your Verified person badge is off until a moderator checks
+    it again." with "Upload a new photo of your ID" (`#/verification`);
   - Bio ("What you're studying, what you enjoy, when you're free" / "What you do and what
     kind of help you hire for");
   - Skills (comma-separated, "maths, english, dog walking");
