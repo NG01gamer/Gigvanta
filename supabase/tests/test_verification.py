@@ -104,7 +104,7 @@ def person_with_documents(name="Jana Testová"):
 
 
 def force_verified(user, kind, company_name=None, legal_name=None):
-    """Stands in for a moderator's approval (decided in a later step)."""
+    """Sets the approved state directly, without a moderator (and deletes the files)."""
     name = "null" if company_name is None else f"'{company_name}'"
     legal = "null" if legal_name is None else f"'{legal_name}'"
     _db_scalar(
@@ -521,3 +521,467 @@ def test_function_privileges():
 def test_norm_name():
     assert _db_scalar("select private.norm_name('  Jana   Testová ')") == "jana testová"
     assert _db_scalar("select private.norm_name('Jana Testova') = private.norm_name('Jana Testová')") == "f"
+
+
+# ----------------------------------------------------------------------------
+# moderators decide; the documents go afterwards
+# ----------------------------------------------------------------------------
+
+import json
+import os
+import subprocess
+import time
+
+from test_backend import PASSWORD, notifications
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PURGE_SCRIPT = os.path.join(HERE, "..", "tools", "purge_id_documents.py")
+SECRET_NAMES = ("gigvanta_service_key", "gigvanta_storage_url")
+
+
+def moderator():
+    return make_moderator(worker(age=30, name="Mira Moderatorova"))
+
+
+def decide(m, user, decision, reason=None, legal_name=None, adult=False):
+    return rpc("mod_decide_verification", {"p_user": user.id, "p_decision": decision, "p_reason": reason,
+                                           "p_legal_name": legal_name, "p_adult_confirmed": adult}, m)
+
+
+def open_documents(m, user):
+    return rpc("mod_open_document", {"p_user": user.id}, m)
+
+
+def documents_deleted(m, user):
+    return rpc("mod_documents_deleted", {"p_user": user.id}, m)
+
+
+def queue(m):
+    return ok(rpc("mod_verification_queue", {}, m))
+
+
+def queued(m, user):
+    rows = [q for q in queue(m)["requests"] if q["user_id"] == user.id]
+    assert len(rows) <= 1
+    return rows[0] if rows else None
+
+
+def log_for(m, user):
+    return [r for r in ok(rpc("mod_log", {"p_limit": 200}, m)) if r["target_id"] == user.id]
+
+
+def pending_person(name="Jana Testová"):
+    p = person_with_documents(name)
+    assert ok(request(p, "person", legal_name=name)) == "pending"
+    return p
+
+
+def backdate_objects(user, interval):
+    _db_scalar(f"update storage.objects set created_at = created_at - interval '{interval}'"
+               f" where bucket_id = 'id-documents' and name like '{user.id}/%'")
+
+
+def backdate_request(user, interval):
+    _db_scalar(f"update public.employer_verifications set requested_at = requested_at - interval '{interval}'"
+               f" where user_id = '{user.id}'")
+
+
+def to_purge():
+    return ok(_svc("POST", "rpc/verification_documents_to_purge", {}))
+
+
+def run_purge_script(**env):
+    full = {**os.environ, "SUPABASE_URL": URL, "SUPABASE_SERVICE_KEY": SERVICE, **env}
+    return subprocess.run(["python3", PURGE_SCRIPT], capture_output=True, text=True, env=full, timeout=120)
+
+
+def _db_with_notices(sql):
+    """Runs SQL as postgres in the dev container; returns (stdout, stderr), notices included."""
+    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db",
+                          "psql", "-X", "-qtA", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
+                          "-U", "postgres", "-d", "postgres", "-c", sql],
+                         capture_output=True, text=True, check=True)
+    return out.stdout.strip(), out.stderr
+
+
+def _drop_vault_secrets():
+    names = ", ".join(f"'{n}'" for n in SECRET_NAMES)
+    _db_scalar(f"delete from vault.secrets where name in ({names})")
+
+
+def test_moderator_approves_person_then_documents_are_deleted():
+    p = pending_person()
+    job = new_job(p, title="Pomoc se zahradou")
+    m = moderator()
+    assert queued(m, p)["documents"] == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]
+
+    assert ok(open_documents(m, p)) is None
+    views = [r for r in log_for(m, p) if r["action"] == "view"]
+    assert len(views) == 1 and views[0]["decision"] == "opened" and views[0]["target_kind"] == "verification"
+
+    assert ok(decide(m, p, "verify", legal_name="Jana Testová", adult=True)) == "verified"
+    assert objects(f"{p.id}/") == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]
+    row = my_row(p, "state,legal_name,adult_confirmed,decided_at,documents_deleted_at")
+    assert row["state"] == "verified" and row["adult_confirmed"] is True and row["decided_at"]
+    assert row["documents_deleted_at"] is None
+
+    assert hint(documents_deleted(m, p)) == "documents_remain"
+    for path in objects(f"{p.id}/"):
+        assert S.delete(f"{URL}/storage/v1/object/{BUCKET}/{path}", headers=_user_headers(m)).status_code == 200
+    assert ok(documents_deleted(m, p)) is None
+    assert my_row(p)["documents_deleted_at"]
+
+    row = ok(get("public_jobs", params={"id": f"eq.{job['id']}"}))[0]
+    assert row["employer_verification"] == "person" and row["employer_company_name"] is None
+    notes = [n for n in notifications(p) if n["kind"] == "verification"]
+    assert len(notes) == 1
+    assert notes[0]["title"] == "Verification approved"
+    assert notes[0]["body"] == 'Your account now shows the "Verified person" badge.'
+    decisions = [r for r in log_for(m, p) if r["action"] == "verification"]
+    assert len(decisions) == 1 and decisions[0]["decision"] == "verify"
+    assert decisions[0]["target_kind"] == "verification"
+    assert queued(m, p) is None
+    assert objects(f"{p.id}/") == []
+
+
+def test_failed_decision_keeps_the_documents():
+    p = pending_person()
+    m = moderator()
+    assert hint(decide(m, p, "reject")) == "reason_needed"
+    assert hint(decide(m, p, "reject", reason="   ")) == "reason_needed"
+    assert hint(decide(m, p, "reject", reason="x" * 501)) == "reason_needed"
+    assert hint(decide(m, p, "verify", legal_name="Jana Testová")) == "reason_needed"
+    assert hint(decide(m, p, "verify", adult=True)) == "reason_needed"
+    assert decide(m, p, "approve").status_code == 400
+    assert objects(f"{p.id}/") == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]
+    assert my_row(p)["state"] == "pending"
+    assert [r for r in log_for(m, p) if r["action"] == "verification"] == []
+    assert [n for n in notifications(p) if n["kind"] == "verification"] == []
+
+
+def test_person_name_must_match_the_account():
+    p = pending_person()
+    m = moderator()
+    assert hint(decide(m, p, "verify", legal_name="Jiná Osoba", adult=True)) == "name_mismatch"
+    assert my_row(p)["state"] == "pending"
+    assert ok(decide(m, p, "verify", legal_name="jana  testová", adult=True)) == "verified"
+    assert badge(p) == {"verification": "person", "verified_company_name": None}
+
+
+def test_company_verification_shows_the_company_name():
+    e = employer()
+    job = new_job(e, title="Firemni brigada")
+    assert ok(company_request(e)) == "pending"
+    m = moderator()
+    row = queued(m, e)
+    assert row["kind"] == "company" and row["ico"] == GOOD_ICO and row["documents"] == []
+    assert row["waiting_for_documents"] is False
+    assert ok(decide(m, e, "verify")) == "verified"
+    assert badge(e) == {"verification": "company", "verified_company_name": "Firma Test s.r.o."}
+    notes = [n for n in notifications(e) if n["kind"] == "verification"]
+    assert [n["body"] for n in notes] == ['Your account now shows the "Verified company" badge.']
+    ok(patch("profiles", {"private_profile": True}, e, params={"id": f"eq.{e.id}"}))
+    row = ok(get("public_jobs", worker(), params={"id": f"eq.{job['id']}"}))[0]
+    assert row["employer_verification"] == "company"
+    assert row["employer_company_name"] == "Firma Test s.r.o."
+
+
+def test_reject_needs_a_reason_and_is_seen_by_the_employer():
+    e = employer()
+    assert ok(company_request(e)) == "pending"
+    m = moderator()
+    assert hint(decide(m, e, "reject")) == "reason_needed"
+    assert ok(decide(m, e, "reject", reason="Fotka je rozmazaná")) == "rejected"
+    row = my_row(e)
+    assert row["state"] == "rejected" and row["reject_reason"] == "Fotka je rozmazaná"
+    assert row["rejected_by"] == "moderator"
+    notes = [n for n in notifications(e) if n["kind"] == "verification"]
+    assert [(n["title"], n["body"]) for n in notes] == [("Verification not approved", "Fotka je rozmazaná")]
+    assert badge(e) == {"verification": None, "verified_company_name": None}
+    decisions = [r for r in log_for(m, e) if r["action"] == "verification"]
+    assert [(r["decision"], r["note"]) for r in decisions] == [("reject", "Fotka je rozmazaná")]
+
+
+def test_moderator_cannot_decide_own_verification():
+    m = make_moderator(person_with_documents("Mira Moderatorova"))
+    assert ok(request(m, "person", legal_name="Mira Moderatorova")) == "pending"
+    assert hint(decide(m, m, "verify", legal_name="Mira Moderatorova", adult=True)) == "own_case"
+    assert hint(open_documents(m, m)) == "own_case"
+    assert queued(m, m) is None
+    other = moderator()
+    assert queued(other, m) is not None
+
+
+def test_decided_request_cannot_be_decided_again():
+    e = employer()
+    assert ok(company_request(e)) == "pending"
+    m = moderator()
+    assert ok(decide(m, e, "verify")) == "verified"
+    assert hint(decide(m, e, "reject", reason="Nevim")) == "not_pending"
+    assert hint(decide(m, e, "verify")) == "not_pending"
+    assert hint(open_documents(m, e)) == "not_pending"
+    # No request at all.
+    assert hint(decide(m, employer(), "verify")) == "not_pending"
+    assert my_row(e)["state"] == "verified"
+
+
+def test_non_moderators_cannot_decide_or_look():
+    p = pending_person()
+    w = worker()
+    for r in (decide(w, p, "verify", legal_name="Jana Testová", adult=True), open_documents(w, p),
+              documents_deleted(w, p), rpc("mod_verification_queue", {}, w)):
+        assert hint(r) == "not_moderator"
+    assert my_row(p)["state"] == "pending"
+
+
+def test_changing_company_details_after_verification_goes_back_to_pending():
+    e = employer()
+    assert ok(company_request(e)) == "pending"
+    m = moderator()
+    assert ok(decide(m, e, "verify")) == "verified"
+    assert ok(company_request(e, ico="00006947")) == "pending"
+    assert my_row(e)["state"] == "pending"
+    assert badge(e) == {"verification": None, "verified_company_name": None}
+    assert queued(m, e)["ico"] == "00006947"
+
+
+def test_verified_person_renaming_is_checked_again_with_new_documents():
+    p = pending_person()
+    m = moderator()
+    assert ok(decide(m, p, "verify", legal_name="Jana Testová", adult=True)) == "verified"
+    for path in objects(f"{p.id}/"):
+        remove_as_service(path)
+    assert ok(documents_deleted(m, p)) is None
+
+    set_full_name(p, "Jiné Jméno")
+    row = my_row(p)
+    assert row["state"] == "pending" and row["name_changed_from"] == "Jana Testová"
+    assert badge(p)["verification"] is None
+    q = queued(m, p)
+    assert q["waiting_for_documents"] is True and q["name_changed_from"] == "Jana Testová"
+    assert q["full_name"] == "Jiné Jméno"
+    assert hint(decide(m, p, "verify", legal_name="Jiné Jméno", adult=True)) == "documents_missing"
+
+    assert upload(p, "document.jpg").status_code == 200
+    assert upload(p, "selfie.png", PNG, "image/png").status_code == 200
+    assert queued(m, p)["waiting_for_documents"] is False
+    assert ok(decide(m, p, "verify", legal_name="Jiné Jméno", adult=True)) == "verified"
+    row = my_row(p)
+    assert row["state"] == "verified" and row["legal_name"] == "Jiné Jméno"
+    assert badge(p)["verification"] == "person"
+
+
+def test_approved_rename_keeps_the_badge_on_a_later_full_row_save():
+    p = pending_person()
+    m = moderator()
+    assert ok(decide(m, p, "verify", legal_name="  jana   testová ", adult=True)) == "verified"
+    # The name as checked, tidied: the account's own spelling of it.
+    assert my_row(p)["legal_name"] == "jana testová"
+    set_full_name(p, "Jana Testová", phone="+420 777 000 111")
+    assert my_row(p)["state"] == "verified"
+
+
+# ----------------------------------------------------------------------------
+# automatic deletion
+# ----------------------------------------------------------------------------
+
+def test_fresh_upload_waiting_to_be_sent_is_not_purged():
+    p = person()
+    assert upload(p, "document.jpg").status_code == 200
+    assert f"{p.id}/document.jpg" not in to_purge()
+    backdate_objects(p, "25 hours")
+    assert f"{p.id}/document.jpg" in to_purge()
+
+
+def test_pending_documents_are_kept_until_the_request_expires():
+    p = pending_person()
+    backdate_objects(p, "5 days")
+    backdate_request(p, "5 days")
+    names = to_purge()
+    assert f"{p.id}/document.jpg" not in names and f"{p.id}/selfie.png" not in names
+
+
+def test_files_uploaded_after_a_decision_wait_for_the_new_request():
+    m = moderator()
+    p = pending_person()
+    assert ok(decide(m, p, "reject", reason="Rozmazane")) == "rejected"
+    due = to_purge()
+    assert f"{p.id}/document.jpg" in due and f"{p.id}/selfie.png" in due
+    for path in objects(f"{p.id}/"):
+        remove_as_service(path)
+    assert upload(p, "document.jpg").status_code == 200
+    assert f"{p.id}/document.jpg" not in to_purge()
+
+
+def test_stale_requests_expire_and_documents_are_purged():
+    p = pending_person()
+    backdate_request(p, "31 days")
+    backdate_objects(p, "31 days")
+    r = run_purge_script()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert p.id not in r.stdout and "document" not in r.stdout
+    row = my_row(p)
+    assert row["state"] == "rejected" and row["rejected_by"] == "expired"
+    assert objects(f"{p.id}/") == []
+    # The script runs the housekeeping again after deleting, so the empty
+    # folder is already on record; a second run changes nothing.
+    assert my_row(p)["documents_deleted_at"]
+    notes = [n for n in notifications(p) if n["kind"] == "verification"]
+    assert [(n["title"], n["body"]) for n in notes] == [
+        ("Verification request expired",
+         "Nobody reviewed your documents within 30 days, so we deleted them. You can ask again.")]
+    r = run_purge_script()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len([n for n in notifications(p) if n["kind"] == "verification"]) == 1
+
+
+def test_housekeeping_marks_emptied_folders():
+    p = pending_person()
+    m = moderator()
+    assert ok(decide(m, p, "reject", reason="Rozmazane")) == "rejected"
+    _db_scalar("select private.verification_housekeeping()")
+    assert my_row(p)["documents_deleted_at"] is None
+    for path in objects(f"{p.id}/"):
+        remove_as_service(path)
+    out = json_of(_db_scalar("select private.verification_housekeeping()"))
+    assert out["marked"] >= 1 and "expired" in out
+    assert my_row(p)["documents_deleted_at"]
+
+
+def json_of(text):
+    return json.loads(text)
+
+
+def test_purge_script_without_a_key_does_nothing_and_says_so():
+    p = person()
+    assert upload(p, "document.jpg").status_code == 200
+    backdate_objects(p, "25 hours")
+    r = run_purge_script(SUPABASE_SERVICE_KEY="")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "The database job is the main clean-up; set SUPABASE_SERVICE_KEY to run this backup" in r.stdout
+    assert objects(f"{p.id}/") == [f"{p.id}/document.jpg"]
+
+
+def test_purge_script_fails_loudly_on_a_wrong_key():
+    r = run_purge_script(SUPABASE_SERVICE_KEY=ANON)
+    assert r.returncode != 0
+
+
+def test_database_job_without_vault_secrets_does_nothing_and_says_so():
+    _drop_vault_secrets()
+    p = person()
+    assert upload(p, "document.jpg").status_code == 200
+    backdate_objects(p, "25 hours")
+    out, err = _db_with_notices("select private.purge_id_documents_http()")
+    assert out == "0"
+    assert ("ID documents not deleted: a Vault secret is missing (gigvanta_service_key, gigvanta_storage_url)"
+            in err), err
+    # The daily job's own command, as pg_cron runs it.
+    if _has_cron_and_net():
+        command = _db_scalar("select command from cron.job where jobname = 'gigvanta-id-documents'")
+        out, err = _db_with_notices(command)
+        assert out.splitlines()[-1] == "0" and "a Vault secret is missing" in err, (out, err)
+    time.sleep(1)
+    assert objects(f"{p.id}/") == [f"{p.id}/document.jpg"]
+
+
+def _has_cron_and_net():
+    return _db_scalar("select count(*) from pg_extension where extname in ('pg_cron', 'pg_net')") == "2"
+
+
+def test_database_job_deletes_files_through_storage():
+    if not _has_cron_and_net():
+        pytest.skip("pg_cron or pg_net isn't available in this database")
+    assert _db_scalar("select count(*) from cron.job where jobname = 'gigvanta-id-documents'") == "1"
+    assert _db_scalar("select schedule from cron.job where jobname = 'gigvanta-id-documents'") == "17 3 * * *"
+    p = pending_person()
+    backdate_request(p, "31 days")
+    backdate_objects(p, "31 days")
+    _drop_vault_secrets()
+    try:
+        _db_scalar(f"select vault.create_secret('{SERVICE}', 'gigvanta_service_key');"
+                   "select vault.create_secret('http://microwork-storage:5000', 'gigvanta_storage_url')")
+        _db_scalar("select private.verification_housekeeping()")
+        queued_requests, err = _db_with_notices("select private.purge_id_documents_http()")
+        assert int(queued_requests) >= 2 and "missing" not in err, err
+        deadline = time.time() + 10
+        while objects(f"{p.id}/") and time.time() < deadline:
+            time.sleep(0.5)
+        assert objects(f"{p.id}/") == []
+        assert my_row(p)["state"] == "rejected"
+    finally:
+        _drop_vault_secrets()
+
+
+def test_watchdog_counts_overdue_documents():
+    p = person()
+    assert upload(p, "document.jpg").status_code == 200
+    m = moderator()
+    before = queue(m)["overdue_documents"]
+    backdate_objects(p, "32 days")
+    assert queue(m)["overdue_documents"] >= before + 1
+
+
+def test_delete_account_with_pending_documents():
+    p = pending_person()
+    uid = p.id
+    assert ok(rpc("delete_my_account", {"p_password": PASSWORD}, p)) == "deleted"
+    assert objects(f"{uid}/") == [f"{uid}/document.jpg", f"{uid}/selfie.png"]
+    assert f"{uid}/document.jpg" not in to_purge()
+    backdate_objects(p, "25 hours")
+    r = run_purge_script()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert objects(f"{uid}/") == []
+
+
+def test_new_functions_are_locked_down():
+    for fn, body in (("mod_verification_queue", {}), ("mod_open_document", {"p_user": str(uuid.uuid4())}),
+                     ("mod_decide_verification", {"p_user": str(uuid.uuid4()), "p_decision": "verify"}),
+                     ("mod_documents_deleted", {"p_user": str(uuid.uuid4())})):
+        r = S.post(f"{URL}/rest/v1/rpc/{fn}", headers={"apikey": ANON, "Content-Type": "application/json"},
+                   json=body)
+        assert r.status_code in (401, 403), (fn, r.text)
+    e = employer()
+    for fn in ("verification_expire_stale", "verification_documents_to_purge"):
+        r = rpc(fn, {}, e)
+        assert r.status_code in (401, 403, 404), (fn, r.text)
+        r = S.post(f"{URL}/rest/v1/rpc/{fn}", headers={"apikey": ANON, "Content-Type": "application/json"},
+                   json={})
+        assert r.status_code in (401, 403, 404), (fn, r.text)
+    for fn in ("id_documents_due", "verification_housekeeping", "purge_id_documents_http"):
+        assert rpc(fn, {}, e).status_code == 404, fn
+
+    def can(role, fn):
+        return _db_scalar(f"select has_function_privilege('{role}', '{fn}', 'execute')")
+
+    assert can("authenticated", "private.can_upload_id(uuid)") == "t"
+    for f in ("public.mod_verification_queue()", "public.mod_open_document(uuid)",
+              "public.mod_decide_verification(uuid, text, text, text, boolean)",
+              "public.mod_documents_deleted(uuid)"):
+        assert (can("anon", f), can("authenticated", f)) == ("f", "t"), f
+    for f in ("public.verification_expire_stale()", "public.verification_documents_to_purge()"):
+        assert (can("anon", f), can("authenticated", f), can("service_role", f)) == ("f", "f", "t"), f
+    for f in ("private.id_documents_due()", "private.verification_housekeeping()",
+              "private.purge_id_documents_http()"):
+        assert (can("anon", f), can("authenticated", f)) == ("f", "f"), f
+    for f in ("public.mod_verification_queue()", "public.mod_open_document(uuid)",
+              "public.mod_decide_verification(uuid, text, text, text, boolean)",
+              "public.mod_documents_deleted(uuid)", "public.verification_expire_stale()",
+              "public.verification_documents_to_purge()"):
+        conf = _db_scalar(f"select prosecdef::text || ' ' || array_to_string(proconfig, ',') "
+                          f"from pg_proc where oid = '{f}'::regprocedure")
+        assert conf == 'true search_path=""', (f, conf)
+
+
+def test_export_includes_verification_without_moderator_id():
+    e = employer()
+    data = ok(rpc("export_my_data", {}, e))
+    assert data["verification"] is None
+    assert ok(company_request(e)) == "pending"
+    assert ok(decide(moderator(), e, "verify")) == "verified"
+    data = ok(rpc("export_my_data", {}, e))
+    v = data["verification"]
+    assert v["state"] == "verified" and v["company_name"] == "Firma Test s.r.o."
+    assert "decided_by" not in v and v["decided_at"]
+    for key in ("profile", "private_details", "jobs", "notifications"):
+        assert key in data

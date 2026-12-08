@@ -179,6 +179,13 @@ and profiles, so for U it also applies the age filter and blocks. No `status`/`h
   at most 3 files, 10 uploads a day (rate kind `id_upload`), employers only. The uploader can insert, select and
   delete in their own folder while it is open (no row, `unverified`, `rejected`, `verified`, or `pending` after a
   rename); moderators can select and delete in others' folders. No update policy, so no `x-upsert`.
+- Moderators decide through `rpc/mod_decide_verification` (section 4). The decision is recorded first; the files
+  are deleted after it, through the Storage API (never a SQL delete), by the moderator page and then
+  `rpc/mod_documents_deleted`, which sets `documents_deleted_at`. A daily database job (pg_cron 03:17 UTC, pg_net
+  with a service key in Vault) closes requests nobody decided within 30 days (`rejected`, `rejected_by =
+  'expired'`) and deletes every file that is due: files a decision covered; files of a user with no waiting
+  request, a day after upload; files of a deleted account, a day after upload or at the deletion if later; any
+  file after 30 days. `.github/workflows/id-documents.yml` runs the same steps as a backup.
 
 ### applications
 `id`, `job_id`, `worker_id` (default uid), `cover_message` (<=2000), `status`
@@ -282,8 +289,9 @@ triggers only. Mark all read: `PATCH notifications?user_id=eq.<me>&read=eq.false
 ### Service-only (never from the web)
 Tables `moderators`, `moderation_log` (RLS on, no client grants; moderators read the log through `rpc/mod_log`).
 Views `moderation_queue`, `moderation_restrictions`; RPCs `moderation_resolve(p_target_kind, p_target_id,
-p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`; everything in schema
-`private` (not exposed by the API).
+p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`, `verification_expire_stale()`
+(the clean-up's housekeeping; returns how many requests expired), `verification_documents_to_purge()` (the
+`id-documents` names due for deletion); everything in schema `private` (not exposed by the API).
 
 ---------------------------------------------------------------------------------------------------------
 
@@ -293,7 +301,7 @@ p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`;
 |---|---|
 | `POST rpc/contact_check {p_other uuid}` (volatile) | `{"refusal": null | "minor_contact" | "minor_reply_needed" | "restricted"}`. Not signed in -> 42501. Caller a minor sender -> always null, not counted. Existing general chat with them -> refusal for sending a message (not counted). Only a job chat with them -> checks `contact_check` + `conversation` limits without counting (429 `rate_limit` possible) and answers. Otherwise counts one `contact_check` (429 over limit). App: on 429 shows "You're starting a lot of chats in a short time. Wait a little and try again." unless it already has the general chat. |
 | `POST rpc/delete_my_account {p_password}` | JSON string: `"deleted"`, `"wrong_password"`, `"too_many_attempts"` (5 wrong in 15 min; slow on purpose), `"password_changed_recently"` (within 1 day of any password change). App wording: "That password isn't right." / "Too many wrong passwords. Wait 15 minutes, then try again." / "Your password was changed less than a day ago. To keep your account safe, it can be deleted a day after that change. Try again tomorrow." / "Your account and everything in it has been deleted." Then sign out locally. Other people's notifications from the person say "Former member". Reported content, reports filed, adult–minor chats kept one year for moderators. |
-| `POST rpc/export_my_data {}` | One JSON object: `format: "gigvanta-export-1"`, `exported_at`, `account` {id, email, new_email, created_at, last_sign_in_at}, `profile`, `private_details`, `jobs`, `applications`, `conversations`, `messages`, `reviews_written`, `reviews_received`, `transactions`, `saved_jobs`, `blocked_users`, `reports`, `posts`, `post_comments`, `post_likes`, `notifications`. (Must be extended for verification data.) |
+| `POST rpc/export_my_data {}` | One JSON object: `format: "gigvanta-export-1"`, `exported_at`, `account` {id, email, new_email, created_at, last_sign_in_at}, `profile`, `private_details`, `jobs`, `applications`, `conversations`, `messages`, `reviews_written`, `reviews_received`, `transactions`, `saved_jobs`, `blocked_users`, `reports`, `posts`, `post_comments`, `post_likes`, `notifications`, `verification` (the own `employer_verifications` row without `decided_by`, or null). |
 | `POST rpc/viewer_max_age {}` | int: workers with birth year -> `prague_year - birth_year - 1`; everyone else 999 (employers see 18+ jobs but can't apply). |
 | `POST rpc/is_blocked {a, b}` | bool, only answers for pairs including the caller (else false). |
 | `POST rpc/request_verification {p_kind 'company'\|'person', p_company_name, p_ico, p_business_email, p_website, p_legal_name}` | JSON string, the new state (`"pending"`, or the current `"pending"`/`"verified"` when the same details are sent again, not counted). 403 hints `not_employer`, `bad_ico`, `under_18`, `documents_missing`; 429 `rate_limit` (kind `verification`, 3 a day); 400 for an unknown kind or a bad website. New details from a verified employer clear the badge. |
@@ -301,6 +309,10 @@ p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`;
 | `POST rpc/mod_report_queue {}` | Moderators only (else 403 hint `not_moderator`). JSON array of `moderation_queue` rows (`target_kind, target_id, reporters, first_reported, last_reported, reasons, acted_on, account_id, content, reported_versions`), most recently reported first, at most 500, each with `own_case` bool (the item or account is the caller's own). |
 | `POST rpc/mod_resolve_report {p_target_kind, p_target_id, p_decision 'restore'\|'uphold', p_note}` | Moderators only. Same effect as `moderation_resolve`, plus a `moderation_log` row (`action 'report'`). Returns nothing (204). The caller's own item or account -> 403 hint `own_case`; a bad decision or kind -> 400 (22023). |
 | `POST rpc/mod_log {p_limit}` | Moderators only. JSON array of the newest log rows (1..200, default 50), newest first: `id, moderator_id, moderator_name, action ('report'\|'verification'\|'view'), target_kind, target_id, decision, note, created_at`. |
+| `POST rpc/mod_verification_queue {}` | Moderators only. `{"requests": [...], "overdue_documents": n}`. `requests`: pending rows except the caller's own, oldest `requested_at` first (at most 200), each `user_id, kind, company_name, ico, business_email, website, legal_name, name_changed_from, requested_at, display_name, full_name, birth_year, created_at` (the account's), `documents` (full object names, `<uid>/<slot>.<ext>`, sorted) and `waiting_for_documents` (a person without both `document` and `selfie`). `overdue_documents`: ID files more than a day past their deletion date; not 0 means the clean-up isn't running. |
+| `POST rpc/mod_open_document {p_user}` | Moderators only. Call before signing links to someone's files: writes a `moderation_log` row (`action 'view'`, `target_kind 'verification'`, `decision 'opened'`). 204. Hints `own_case` (own folder), `not_pending` (no waiting request). |
+| `POST rpc/mod_decide_verification {p_user, p_decision 'verify'\|'reject', p_reason, p_legal_name, p_adult_confirmed}` | Moderators only. JSON string, the new state (`"verified"`/`"rejected"`). Hints: `own_case`; `not_pending`; `reason_needed` (reject without a 1..500 character reason; person approval without `p_adult_confirmed` and `p_legal_name`); `name_mismatch` (legal name, lower-cased with spaces folded, isn't the account's full name); `documents_missing` (person folder lacks `document` or `selfie`). Bad decision -> 400 (22023). On success: row decided (person: `legal_name` as checked, spaces tidied, `adult_confirmed`), badge set on verify, a `verification` notification, a log row (`note` = the reason on reject). Files stay until deleted. |
+| `POST rpc/mod_documents_deleted {p_user}` | Moderators only. After deleting the files: sets `documents_deleted_at`. 403 hint `documents_remain` while files from before the decision are left; nothing happens for a request that isn't decided. Hint `own_case` for the own row. |
 
 ---------------------------------------------------------------------------------------------------------
 
@@ -319,7 +331,13 @@ p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`;
 | `not_employer` | rpc/request_verification by a worker | 403 | (web) "Only employer accounts can be verified." |
 | `bad_ico` | rpc/request_verification: company without a name or with an IČO failing its check digit | 403 | (web) "That IČO isn't valid. It has 8 digits; check it in the business register." |
 | `under_18` | rpc/request_verification: a person whose birth year says under 18 | 403 | (web) "You need to be 18 or over to be verified as a private person." |
-| `documents_missing` | rpc/request_verification: a person without `document` and `selfie` files | 403 | (web) "Upload a photo of your ID and a selfie holding it first." |
+| `documents_missing` | rpc/request_verification: a person without `document` and `selfie` files; rpc/mod_decide_verification approving such a person | 403 | (web) "Upload a photo of your ID and a selfie holding it first." |
+| `not_moderator` | every `rpc/mod_*` for a non-moderator | 403 | (web) "Only Gigvanta moderators can do this." |
+| `own_case` | `rpc/mod_*` on the caller's own report, verification or folder | 403 | (web) "You can't decide on your own verification or on reports about you. Another moderator has to." |
+| `not_pending` | rpc/mod_decide_verification, rpc/mod_open_document without a waiting request | 403 | (web) "Someone already decided on this request. Refresh the list." |
+| `reason_needed` | rpc/mod_decide_verification: reject without a reason; person approval without 18+ and legal name | 403 | (web) "Write a reason the employer will see." / "Confirm the person is 18 or over and enter their legal name as checked." |
+| `name_mismatch` | rpc/mod_decide_verification: legal name isn't the account's full name | 403 | (web) "The legal name must match the name on the account. Reject with a reason if the ID shows another name." |
+| `documents_remain` | rpc/mod_documents_deleted while files are left | 403 | (web) "The decision is saved, but the documents couldn't be deleted yet. They'll be deleted automatically within a day." |
 | `blocked` | application status -> accepted/in_progress across a block | 403 | "One of you has blocked the other, so this application can't go ahead." |
 | `id_fixed` | any client UPDATE changing id / pair key (jobs, applications, conversations, messages, posts, post_comments, notifications, profiles, private_details.user_id, post_likes, saved_jobs, blocked_users) | 403 | none in the app (it never changes ids); web: generic "couldn't be saved". |
 
@@ -366,6 +384,7 @@ Client-side safety UI (no server data needed beyond `minor_adult` and own birth 
 | `review` | target | job | reviewer | "New review" / `<name> rated you N/5 for "<title>"` |
 | `account_restricted` | restricted account | NULL | — | "Messaging limited" |
 | `report_reviewed` | each reporter of an open report | NULL | — | "Your report was reviewed" / upheld vs no rule broken |
+| `verification` | the employer | NULL | — | "Verification approved" / `Your account now shows the "Verified company" badge.` or `"Verified person"`; "Verification not approved" / the moderator's reason as written; "Verification request expired" / "Nobody reviewed your documents within 30 days, so we deleted them. You can ask again." (also for a company request) |
 
 Names follow renames/private toggles; a deleted actor shows "Former member" and actor_id NULL. To localise, the
 web needs the job title (fetch by link_id; for `job_removed` the job is gone: only the English body has it),
@@ -428,8 +447,11 @@ saved jobs, blocks, profile edits. GoTrue's own auth limits apply separately.
 
 ## 11. What the web (and ../WEB_DESIGN.md) needs that the server lacks
 
-Items 1 and 2 are partly done: `20261214000100_verification.sql` adds the state, the request, the badge fields and
-the bucket with its policies; moderators' decisions, the clean-up and the export/deletion changes come next.
+Items 1, 2 and 3 are done: `20261214000000_moderators.sql` (moderators, log, report queue),
+`20261214000100_verification.sql` (state, request, badge fields, bucket and policies) and
+`20261214000200_verification_decisions.sql` (decisions, notifications, the export's `verification` key and the
+daily clean-up in the database). `delete_my_account` needed no change: `storage.objects` has no foreign key to
+`auth.users`, so the files of a deleted account stay until the clean-up removes them within a day.
 
 1. **Verification (all new):** `verification` state per employer (`unverified|pending|verified|rejected` +
    reason), kind (`company|person`), company name + IČO, optional business email/website, legal name as checked,

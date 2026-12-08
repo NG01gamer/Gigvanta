@@ -222,6 +222,9 @@ For anyone else they answer 403 with hint `not_moderator`.
   `moderator_name` (while the account exists), `action` (`report`,
   `verification`, or `view` for opening someone's ID documents), `target_kind`,
   `target_id`, `decision`, `note`, `created_at`.
+* The verification functions (`mod_verification_queue`, `mod_open_document`,
+  `mod_decide_verification`, `mod_documents_deleted`) are under "Employer
+  verification" below.
 
 ### The operator's tools (service key)
 
@@ -319,6 +322,106 @@ request waits, the folder is closed to them. Moderators can open and remove
 anyone's files but their own. There is no overwrite (`x-upsert`): replace a
 file by removing it first. Deleting a file with SQL leaves the file itself
 behind; always delete through the Storage API.
+
+### Moderators decide
+
+With the moderator's own token; anyone else gets 403 with hint
+`not_moderator`, and a moderator's own request gets `own_case`.
+
+* `POST /rest/v1/rpc/mod_verification_queue` —
+  `{"requests": [...], "overdue_documents": n}`. The waiting requests, oldest
+  first (at most 200), each with the details sent, the account's
+  `display_name`, `full_name`, `birth_year` and `created_at`, `documents`
+  (the file names, `<user id>/<slot>.<ext>`) and `waiting_for_documents` (a
+  person without both an ID photo and a selfie, e.g. after a rename).
+  `overdue_documents` counts ID files more than a day past their deletion
+  date: if it isn't 0, the daily clean-up isn't running.
+* `POST /rest/v1/rpc/mod_open_document` with `{"p_user": "<uuid>"}` — call it
+  each time before opening someone's files (signed links come from Storage
+  directly, so this log row, `action` `view`, is the only record of who
+  looked). Hint `not_pending` when there is no waiting request.
+* `POST /rest/v1/rpc/mod_decide_verification` with
+  `{"p_user": "<uuid>", "p_decision": "verify" | "reject", "p_reason": "…", "p_legal_name": "…", "p_adult_confirmed": true}`
+  returns `verified` or `rejected`. Refusals (hints): `not_pending`;
+  `reason_needed` (a rejection needs a reason of 1 to 500 characters, which
+  the employer sees; approving a person needs the legal name as checked and
+  the 18-or-over confirmation); `name_mismatch` (the legal name must be the
+  account's full name, ignoring case and spacing, because the badge stands
+  next to it); `documents_missing` (a person's ID photo or selfie is
+  missing). On success the badge is set (verify), the employer gets a
+  `verification` notification ("Verification approved" or "Verification not
+  approved" with the reason) and the decision goes in the log.
+* `POST /rest/v1/rpc/mod_documents_deleted` with `{"p_user": "<uuid>"}` —
+  after deleting the files through Storage, records `documents_deleted_at`.
+  Hint `documents_remain` while files from before the decision are left.
+
+The decision is recorded before any file is deleted. If deleting fails, the
+decision stands and the clean-up below deletes the files within a day.
+
+### Automatic deletion of ID documents
+
+A file in `id-documents` is due for deletion:
+* once a moderator has decided (the files that were there at the decision);
+* a day after upload, when its owner has no waiting request (an upload that
+  was never sent);
+* a day after upload, or at the account's deletion if later, when the account
+  is gone (`delete_my_account` needs no change: Storage keeps no foreign key
+  to the user);
+* 30 days after upload in any case.
+
+Requests nobody decided within 30 days are closed as `rejected` with
+`rejected_by` `expired`, and the employer is told.
+
+**The daily database job (the main clean-up).** The migration
+`20261214000200_verification_decisions.sql` enables `pg_net` and `pg_cron`
+where they are available and schedules the job `gigvanta-id-documents` at
+03:17 UTC:
+```sql
+select private.verification_housekeeping(); select private.purge_id_documents_http();
+```
+The first part closes stale requests and records emptied folders (pure SQL).
+The second asks the Storage API to delete each due file (up to 500 a run)
+through `pg_net`, with two secrets kept in **Supabase Vault**, which the
+owner adds once in the SQL editor:
+```sql
+select vault.create_secret('<service_role key>', 'gigvanta_service_key');
+select vault.create_secret('https://<project>.supabase.co/storage/v1', 'gigvanta_storage_url');
+```
+Until both exist the job deletes nothing and returns 0 with the notice
+`ID documents not deleted: a Vault secret is missing (gigvanta_service_key, gigvanta_storage_url). See supabase/README.md.`
+(naming the missing ones); the housekeeping still runs. Check the setup by
+running `select private.purge_id_documents_http();` in the SQL editor: it
+must not print that notice. Check that the job is scheduled with
+`select jobname, schedule from cron.job;`. If `pg_cron` wasn't enabled when
+the migration ran, enable it (Database → Extensions) and schedule the job
+yourself:
+```sql
+select cron.schedule('gigvanta-id-documents', '17 3 * * *',
+  'select private.verification_housekeeping(); select private.purge_id_documents_http();');
+```
+When the service key is rotated, update the Vault secret too
+(`select vault.update_secret((select id from vault.secrets where name = 'gigvanta_service_key'), '<new key>');`).
+The moderator page warns when files are overdue. Deleting files needs no
+GitHub at all.
+
+**The backup.** `supabase/tools/purge_id_documents.py` (standard library
+only) does the same from outside with `SUPABASE_URL` and
+`SUPABASE_SERVICE_KEY`: `rpc/verification_expire_stale`, then
+`rpc/verification_documents_to_purge`, then deletes through Storage 100 at a
+time, then the housekeeping again. It prints counts only and fails on any
+HTTP error. The workflow `.github/workflows/id-documents.yml` ("Delete old ID
+documents (backup)") runs it daily at 04:47 UTC and on demand, with the
+repository variable `SUPABASE_URL` (or the default project) and the
+repository secret `SUPABASE_SERVICE_KEY`. Without that secret it prints "The
+database job is the main clean-up; set SUPABASE_SERVICE_KEY to run this
+backup" and succeeds. Locally:
+```bash
+set -a; eval "$(supabase/dev/stack.sh env)"; set +a
+python3 supabase/tools/purge_id_documents.py
+```
+
+**What the employer can take with them.** `rpc/export_my_data` includes
+`verification`: their own row without the deciding moderator.
 
 ## Notes for the client author
 
