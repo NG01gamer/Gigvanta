@@ -31,7 +31,7 @@ MwDialog {
                + "what others wrote in your chats and under your posts), and an adult's chats with under-18s are "
                + "kept without your name for up to a year, longer only while a report about them is open, so "
                + "Gigvanta's moderators can keep people safe. Only they can read them. "
-               + (role === "employer" ? "ID documents you sent for verification are deleted within a day. " : "")
+               + (role === "employer" ? "ID documents you sent for verification are deleted within two days. " : "")
                + "Gigvanta also keeps a one-way fingerprint of your email, and moderators' decisions stay in "
                + "their log.";
     }
