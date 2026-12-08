@@ -409,6 +409,31 @@ ALTER TABLE conversations ADD COLUMN minor_adult INTEGER NOT NULL DEFAULT 0;
 DELETE FROM sync_state WHERE table_name = 'conversations'
 )SQL";
 
+// v15: employer verification (server: 20261214000100_verification.sql).
+// users.verification is the server's profiles.verification: NULL while not
+// known (an older server, demo data: no badge), '' when the server says not
+// verified, else 'company' or 'person'; verified_company_name goes with a
+// company's badge. Every job, card and profile reads them through its
+// employer's row. own_verification is the account's own request
+// (employer_verifications), one row once the server has answered (state
+// 'unverified' when it holds none). All pulled only, never sent. Profiles
+// pulled before v15 are pulled again to get the badge.
+static const char* kSchemaV15 = R"SQL(
+ALTER TABLE users ADD COLUMN verification TEXT;
+ALTER TABLE users ADD COLUMN verified_company_name TEXT;
+CREATE TABLE IF NOT EXISTS own_verification (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT,
+    state TEXT NOT NULL,
+    company_name TEXT,
+    reject_reason TEXT,
+    rejected_by TEXT,
+    name_changed_from TEXT,
+    updated_at INTEGER
+);
+DELETE FROM sync_state WHERE table_name = 'profiles'
+)SQL";
+
 bool Migrations::applyStatements(int version, const char* sql)
 {
     return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
@@ -652,6 +677,13 @@ bool Migrations::migrate()
             return false;
         }
         current = 14;
+    }
+
+    if (current < 15) {
+        if (!applyStatements(15, kSchemaV15)) {
+            return false;
+        }
+        current = 15;
     }
 
     if (current != kCurrentVersion) {

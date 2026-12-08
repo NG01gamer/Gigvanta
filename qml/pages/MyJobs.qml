@@ -290,6 +290,53 @@ Item {
                 }
             }
 
+            // ----- Verification: the employer's own status, as in Settings -----
+            RowLayout {
+                id: verificationLine
+                property var status: ({ known: false })
+                function reload() { status = App.profiles.ownVerification(); }
+                Component.onCompleted: reload()
+                Connections { target: App; function onDataRefreshed() { verificationLine.reload(); } }
+                readonly property string page: App.online.websitePage("verification")
+
+                visible: root.isEmployer && status.known === true
+                Layout.fillWidth: true
+                Layout.maximumWidth: Theme.textMaxWidth
+                Layout.topMargin: Theme.spacingLG
+                spacing: Theme.spacingSM
+
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.alignment: Qt.AlignVCenter
+                    text: "Verification:"
+                    color: Theme.textMuted
+                    font.pixelSize: Theme.fontMD
+                    font.family: Theme.fontFamily
+                }
+                Text {
+                    objectName: "myJobsVerification"
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Math.ceil(implicitWidth) + 2
+                    Layout.alignment: Qt.AlignVCenter
+                    text: verificationLine.status.text || ""
+                    color: verificationLine.status.verified === true ? Theme.success : Theme.text
+                    font.pixelSize: Theme.fontMD
+                    font.weight: Font.Medium
+                    font.family: Theme.fontFamily
+                    wrapMode: Text.Wrap
+                }
+                TextButton {
+                    objectName: "myJobsVerificationButton"
+                    Layout.alignment: Qt.AlignVCenter
+                    visible: verificationLine.page.length > 0
+                    text: verificationLine.status.actionText || ""
+                    link: true
+                    onClicked: Qt.openUrlExternally(verificationLine.page)
+                }
+                Item { Layout.fillWidth: true }
+            }
+
             // ----- Figures: where things stand, at a glance -----
             Flow {
                 Layout.fillWidth: true

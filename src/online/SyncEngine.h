@@ -146,6 +146,11 @@ private:
     bool applyRow(const RowSpec& spec, const QJsonObject& r);
     bool applyPair(const PairSpec& spec, const QJsonObject& r);
     void pullMyDetails(Next next);
+    // The account's own verification request (see SyncEngine.cpp).
+    void pullOwnVerification(Next next);
+    // This server has verification: the first time, have the next sync pull
+    // every profile again, unless this run already pulled them all.
+    void noteServerHasVerification();
     void reconcile(const QString& table, Next next);
     static QString keepSqlFor(const QString& local);
 
@@ -168,6 +173,10 @@ private:
     bool m_again = false;
     bool m_pulledSomething = false;
     bool m_heardDetails = false;
+    // This run's profiles pull started from the beginning (every profile).
+    bool m_profilesFullPull = false;
+    // Pull every profile again from the next sync on (set at the run's end).
+    bool m_repullProfiles = false;
     // Per table, the rows the last complete pull read (key -> updated_at):
     // read again unchanged, they are no change.
     QHash<QString, QHash<QString, QString>> m_seen;

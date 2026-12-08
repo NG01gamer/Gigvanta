@@ -46,6 +46,8 @@ public:
         DurationKindRole,
         ExperienceLevelRole,
         StatusRole,
+        EmployerVerificationRole,   // fmt::verificationKind
+        EmployerCompanyNameRole,
     };
 
     explicit SavedJobsListModel(Session* session, SavedJobsService* svc,

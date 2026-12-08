@@ -96,6 +96,8 @@ QHash<int, QByteArray> JobsListModel::roleNames() const
         { StatusRole,            "status" },
         { IsDemoRole,            "isDemo" },
         { EmployerAvatarColorRole, "employerAvatarColor" },
+        { EmployerVerificationRole, "employerVerification" },
+        { EmployerCompanyNameRole, "employerCompanyName" },
     };
 }
 
@@ -127,6 +129,8 @@ QVariant JobsListModel::roleValue(const Job& r, int role) const
     case ExperienceLevelRole:   return r.experienceLevel;
     case StatusRole:            return r.status;
     case EmployerAvatarColorRole: return r.employerAvatarColor;
+    case EmployerVerificationRole: return r.employerVerification;
+    case EmployerCompanyNameRole: return r.employerCompanyName;
     case IsDemoRole:            return r.description.startsWith(QLatin1String("(Demo)"));
     default:                    return {};
     }
@@ -310,6 +314,7 @@ void JobsListModel::refresh()
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
             "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
+            "       u.verification AS employer_verification, u.verified_company_name AS employer_company_name, "
             "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating, "
             "       0 AS saved "
             "FROM jobs j JOIN users u ON u.id=j.employer_id "
@@ -321,6 +326,7 @@ void JobsListModel::refresh()
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
             "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
+            "       u.verification AS employer_verification, u.verified_company_name AS employer_company_name, "
             "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating, "
             "       (CASE WHEN EXISTS(SELECT 1 FROM saved_jobs sj "
             "                         WHERE sj.user_id=:me AND sj.job_id=j.id) THEN 1 ELSE 0 END) AS saved "
@@ -347,6 +353,7 @@ void JobsListModel::refresh()
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
             "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
+            "       u.verification AS employer_verification, u.verified_company_name AS employer_company_name, "
             "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating, "
             "       (CASE WHEN EXISTS(SELECT 1 FROM saved_jobs sj "
             "                         WHERE sj.user_id=:me AND sj.job_id=j.id) THEN 1 ELSE 0 END) AS saved "
@@ -396,6 +403,9 @@ void JobsListModel::refresh()
         r.createdAt      = q.value(QStringLiteral("created_at")).toLongLong();
         r.employerName   = q.value(QStringLiteral("employer_name")).toString();
         r.employerAvatarColor = q.value(QStringLiteral("employer_avatar_color")).toString();
+        r.employerVerification = fmt::verificationKind(q.value(QStringLiteral("employer_verification")));
+        r.employerCompanyName = r.employerVerification == QLatin1String("company")
+                                    ? q.value(QStringLiteral("employer_company_name")).toString() : QString();
         r.employerRating = q.value(QStringLiteral("rating")).toDouble();
         r.savedByMe      = q.value(QStringLiteral("saved")).toInt() != 0;
         r.minAge         = q.value(QStringLiteral("min_age")).toInt();

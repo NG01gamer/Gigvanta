@@ -1343,6 +1343,9 @@ private slots:
                  "DROP INDEX idx_post_comments_insert", "ALTER TABLE post_comments DROP COLUMN insert_id",
                  "ALTER TABLE notifications DROP COLUMN actor_id",
                  "ALTER TABLE conversations DROP COLUMN minor_adult",
+                 "DROP TABLE own_verification",
+                 "ALTER TABLE users DROP COLUMN verification",
+                 "ALTER TABLE users DROP COLUMN verified_company_name",
                  "UPDATE jobs SET category = 'Social media' WHERE category = 'Social media management'",
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('jobs', '2026-12-01T00:00:00+00:00'), ('profiles', '2026-12-01T00:00:00+00:00'), "
@@ -1400,6 +1403,177 @@ private slots:
         QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key = 'sync_backfill_v6'")), 1);
 
         QVERIFY(Database::instance().open(mainDb));
+    }
+
+    // A 1.1 database (v14) upgraded to v15 keeps every row. The badge columns
+    // start out unknown (NULL: no badge until the server says), there is no
+    // own verification status yet, and the profiles pull starts over so the
+    // badges come in; the other pulls keep their place.
+    void upgradeFromV14KeepsRows()
+    {
+        const QString mainDb = Database::instance().fileName();
+        QVERIFY(Database::instance().open(QStringLiteral("upgrade-v14.db")));
+        QVERIFY(Migrations::migrate());
+        SeedData::populateIfEmpty(nullptr);
+        const QStringList tables{ "users", "profiles", "jobs", "applications", "conversations", "messages",
+                                  "reviews", "notifications", "saved_jobs" };
+        QHash<QString, int> before;
+        for (const QString& t : tables) before.insert(t, scalar(QStringLiteral("SELECT COUNT(*) FROM ") + t));
+        QCOMPARE(before.value("jobs"), 30);
+
+        // Back to what 1.1 had.
+        for (const char* sql : {
+                 "DROP TABLE own_verification",
+                 "ALTER TABLE users DROP COLUMN verification",
+                 "ALTER TABLE users DROP COLUMN verified_company_name",
+                 "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
+                 "  ('profiles', '2026-12-01T00:00:00+00:00'), ('jobs', '2026-12-01T00:00:00+00:00')",
+                 "UPDATE meta SET value = '14' WHERE key = 'schema_version'" }) {
+            QSqlQuery q(Database::db());
+            QVERIFY2(q.exec(QString::fromLatin1(sql)), sql);
+        }
+
+        QVERIFY(Migrations::migrate());
+        QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key='schema_version'")),
+                 Migrations::kCurrentVersion);
+        for (const QString& t : tables)
+            QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM ") + t), before.value(t));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM users WHERE verification IS NOT NULL "
+                                       "OR verified_company_name IS NOT NULL")), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM own_verification")), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name = 'profiles'")), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name = 'jobs'")), 1);
+
+        QVERIFY(Database::instance().open(mainDb));
+    }
+
+    // An employer's badge reaches their jobs (list rows and the job page) and
+    // their profile. "" means not known (an older server, demo data): no
+    // badge at all; "none" means the server says not verified.
+    void verificationBadgeReachesJobsAndProfiles()
+    {
+        loginAs("worker1");
+        const int emp = userId(QStringLiteral("employer1@demo.cz"));
+        const int jobId = scalar(QStringLiteral("SELECT id FROM jobs WHERE status = 'open' AND employer_id = %1 "
+                                                "ORDER BY id LIMIT 1").arg(emp));
+        QVERIFY(emp > 0 && jobId > 0);
+        auto cleanup = qScopeGuard([emp] {
+            Database::exec(QStringLiteral("UPDATE users SET verification = NULL, verified_company_name = NULL "
+                                          "WHERE id = %1").arg(emp));
+        });
+        const auto listed = [this, jobId](const char* field) {
+            app->allJobs()->refresh();
+            for (int i = 0; i < app->allJobs()->rowCount(); ++i) {
+                const QVariantMap row = app->allJobs()->get(i);
+                if (row.value(QStringLiteral("id")).toInt() == jobId) return row.value(QLatin1String(field)).toString();
+            }
+            return QStringLiteral("(not listed)");
+        };
+
+        QCOMPARE(app->jobs()->jobById(jobId).value("employerVerification").toString(), QString());
+        QCOMPARE(app->profiles()->publicProfile(emp).value("verification").toString(), QString());
+        QCOMPARE(listed("employerVerification"), QString());
+
+        Database::exec(QStringLiteral("UPDATE users SET verification = 'company', "
+                                      "verified_company_name = 'Prague Language School s.r.o.' WHERE id = %1").arg(emp));
+        QVariantMap job = app->jobs()->jobById(jobId);
+        QCOMPARE(job.value("employerVerification").toString(), QStringLiteral("company"));
+        QCOMPARE(job.value("employerCompanyName").toString(), QStringLiteral("Prague Language School s.r.o."));
+        QCOMPARE(listed("employerVerification"), QStringLiteral("company"));
+        QCOMPARE(listed("employerCompanyName"), QStringLiteral("Prague Language School s.r.o."));
+        const QVariantMap profile = app->profiles()->publicProfile(emp);
+        QCOMPARE(profile.value("verification").toString(), QStringLiteral("company"));
+        QCOMPARE(profile.value("companyName").toString(), QStringLiteral("Prague Language School s.r.o."));
+        QCOMPARE(app->profiles()->badgeOf(emp).value("verification").toString(), QStringLiteral("company"));
+
+        Database::exec(QStringLiteral("UPDATE users SET verification = '', verified_company_name = NULL "
+                                      "WHERE id = %1").arg(emp));
+        QCOMPARE(app->jobs()->jobById(jobId).value("employerVerification").toString(), QStringLiteral("none"));
+        QCOMPARE(listed("employerVerification"), QStringLiteral("none"));
+        QCOMPARE(app->profiles()->publicProfile(emp).value("verification").toString(), QStringLiteral("none"));
+
+        // A worker never shows a badge, whatever a row says.
+        const int worker = userId(QStringLiteral("worker2@demo.cz"));
+        Database::exec(QStringLiteral("UPDATE users SET verification = 'person' WHERE id = %1").arg(worker));
+        QCOMPARE(app->profiles()->badgeOf(worker).value("verification").toString(), QString());
+        Database::exec(QStringLiteral("UPDATE users SET verification = NULL WHERE id = %1").arg(worker));
+    }
+
+    // The employer's own verification status, in the website's words, and
+    // what the button next to it says. Nothing until the server has answered.
+    void ownVerificationStatusTexts()
+    {
+        loginAs("employer1");
+        const int me = app->session()->currentUserId();
+        auto cleanup = qScopeGuard([] { Database::exec(QStringLiteral("DELETE FROM own_verification")); });
+        QVERIFY(!app->profiles()->ownVerification().value("known").toBool());
+
+        struct Case {
+            const char *kind, *state, *company, *reason, *rejectedBy, *renamedFrom;
+            const char *shownState, *text, *action;
+        };
+        const Case cases[] = {
+            { nullptr, "unverified", nullptr, nullptr, nullptr, nullptr,
+              "unverified", "Not verified", "Request on the website" },
+            { "company", "pending", "Prague Language School s.r.o.", nullptr, nullptr, nullptr,
+              "pending", "Waiting for a moderator", "Open on the website" },
+            { "person", "pending", nullptr, nullptr, nullptr, "Jana Nováková",
+              "renamed", "You changed your name, so a moderator has to check it again. If you haven't yet, upload "
+                         "a photo of your ID and a new selfie on the website.", "Open on the website" },
+            { "company", "verified", "Prague Language School s.r.o.", nullptr, nullptr, nullptr,
+              "verified", "Verified company · Prague Language School s.r.o.", "Open on the website" },
+            { "company", "verified", nullptr, nullptr, nullptr, nullptr,
+              "verified", "Verified company", "Open on the website" },
+            { "person", "verified", nullptr, nullptr, nullptr, nullptr,
+              "verified", "Verified person", "Open on the website" },
+            { "company", "rejected", "Prague Language School s.r.o.", "The IČO belongs to another company.",
+              "moderator", nullptr,
+              "rejected", "Not approved: The IČO belongs to another company.", "Request on the website" },
+            { "person", "rejected", nullptr, nullptr, "expired", nullptr,
+              "expired", "Nobody reviewed your request within 30 days, so it was closed and your documents will "
+                         "be deleted. You can ask again on the website.", "Request on the website" },
+        };
+        for (const Case& c : cases) {
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "INSERT OR REPLACE INTO own_verification(user_id, kind, state, company_name, reject_reason, "
+                "rejected_by, name_changed_from, updated_at) VALUES(:me, :k, :s, :c, :r, :b, :n, 0)"));
+            q.bindValue(QStringLiteral(":me"), me);
+            const auto opt = [](const char* v) { return v ? QVariant(QString::fromUtf8(v)) : QVariant(); };
+            q.bindValue(QStringLiteral(":k"), opt(c.kind));
+            q.bindValue(QStringLiteral(":s"), opt(c.state));
+            q.bindValue(QStringLiteral(":c"), opt(c.company));
+            q.bindValue(QStringLiteral(":r"), opt(c.reason));
+            q.bindValue(QStringLiteral(":b"), opt(c.rejectedBy));
+            q.bindValue(QStringLiteral(":n"), opt(c.renamedFrom));
+            QVERIFY(q.exec());
+            const QVariantMap s = app->profiles()->ownVerification();
+            QVERIFY(s.value("known").toBool());
+            QCOMPARE(s.value("state").toString(), QString::fromUtf8(c.shownState));
+            QCOMPARE(s.value("text").toString(), QString::fromUtf8(c.text));
+            QCOMPARE(s.value("actionText").toString(), QString::fromUtf8(c.action));
+            QCOMPARE(s.value("verified").toBool(), QByteArray(c.state) == "verified");
+        }
+
+        // Another account's row is not this one's status.
+        loginAs("employer2");
+        QVERIFY(!app->profiles()->ownVerification().value("known").toBool());
+    }
+
+    // Website pages the app links to (verification, privacy) come from the
+    // one website address, as share links do.
+    void websitePagesComeFromTheWebsiteAddress()
+    {
+        const QByteArray saved = qgetenv("MW_WEBSITE_URL");
+        auto restore = qScopeGuard([saved] {
+            if (saved.isEmpty()) qunsetenv("MW_WEBSITE_URL"); else qputenv("MW_WEBSITE_URL", saved);
+        });
+        qputenv("MW_WEBSITE_URL", "https://example.invalid/site/");
+        QCOMPARE(app->online()->websitePage(QStringLiteral("verification")),
+                 QStringLiteral("https://example.invalid/site/#/verification"));
+        qputenv("MW_WEBSITE_URL", "https://example.invalid/site/#job-1");
+        QCOMPARE(app->online()->websitePage(QStringLiteral("privacy")),
+                 QStringLiteral("https://example.invalid/site/#/privacy"));
+        QCOMPARE(app->online()->websitePage(QString()), QStringLiteral("https://example.invalid/site/"));
     }
 
     void homeAvatarColorsAndMonthlyEarnings()

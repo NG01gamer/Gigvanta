@@ -447,6 +447,15 @@ Item {
                             Item { Layout.fillWidth: true }
                         }
 
+                        // The employer's badge, and why there isn't one.
+                        VerificationBadge {
+                            Layout.topMargin: Theme.spacingSM
+                            Layout.preferredWidth: Math.min(implicitWidth, root._mainWidth)
+                            explain: "text"
+                            kind: root.job.employerVerification || ""
+                            companyName: root.job.employerCompanyName || ""
+                        }
+
                         Item {
                             Layout.fillWidth: true
                             Layout.topMargin: Theme.spacingSM

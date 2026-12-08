@@ -16,10 +16,16 @@ MwDialog {
     readonly property int maxLength: 2000
     readonly property int _length: coverField.text.trim().length
 
+    // The employer's badge (fmt::verificationKind). Anyone not verified,
+    // including when it isn't known, gets the safety tip, as on the website.
+    property string employerVerification: ""
+    readonly property bool _verified: employerVerification === "company" || employerVerification === "person"
+
     function openFor(jobId, title) {
         if (jobId !== root.jobId) coverField.text = "";
         root.jobId = jobId;
         root.jobTitle = title || "";
+        root.employerVerification = App.jobs.jobById(jobId).employerVerification || "";
         open();
     }
 
@@ -45,6 +51,43 @@ MwDialog {
         function onApplicationFailed(reason) { if (root._sending) root.errorText = reason; }
     }
 
+    Rectangle {
+        id: safetyTip
+        objectName: "applySafetyTip"
+        readonly property string text: "This employer isn't verified yet. Meet in public, never pay anything to apply, "
+                                       + "and tell a parent or another adult you trust where you're going."
+        visible: !root._verified
+        Layout.fillWidth: true
+        implicitHeight: tipText.implicitHeight + Theme.spacingMD * 2
+        radius: Theme.radiusSM
+        color: Theme.surfaceAlt
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.margins: Theme.spacingMD
+            spacing: Theme.spacingMD
+            Icon {
+                Layout.alignment: Qt.AlignTop
+                name: "circle-alert"
+                size: 16
+                color: Theme.warning
+            }
+            Text {
+                id: tipText
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                Accessible.ignored: true
+                text: safetyTip.text
+                wrapMode: Text.Wrap
+                lineHeight: Theme.lineHeightBody
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSM
+                color: Theme.text
+            }
+        }
+    }
     MwTextArea {
         id: coverField
         Layout.fillWidth: true

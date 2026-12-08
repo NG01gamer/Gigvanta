@@ -29,6 +29,8 @@ struct Job
     // Joined / computed:
     QString     employerName;
     QString     employerAvatarColor;
+    QString     employerVerification;   // fmt::verificationKind: "company" | "person" | "none" | ""
+    QString     employerCompanyName;    // with a "company" badge
     double      employerRating = 0.0;
     bool        savedByMe      = false;
 

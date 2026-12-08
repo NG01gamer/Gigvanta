@@ -43,6 +43,10 @@ Item {
             return linkId > 0 ? "feed:post:" + linkId : "feed";
         case "welcome":
             return "find";
+        case "verification":
+            // A moderator's decision on the employer's own request, or a
+            // request that expired: their status is in Settings.
+            return "settings:verification";
         default:
             return "";
         }
@@ -76,6 +80,9 @@ Item {
         case "job_hidden":
         case "account_restricted": return "circle-alert";
         case "report_reviewed": return "flag";
+        case "verification":
+            return /not approved/i.test(title || "") ? "x"
+                 : /expired/i.test(title || "") ? "clock" : "circle-check";
         default: return "bell";
         }
     }

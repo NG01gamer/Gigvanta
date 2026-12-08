@@ -28,6 +28,12 @@ Item {
     readonly property string activeOtherName: activeConv ? activeConv.otherUserName : ""
     readonly property color activeOtherColor: activeConv && activeConv.otherUserAvatarColor
                                               ? activeConv.otherUserAvatarColor : Theme.accent
+    // The other person's badge when they are an employer (read again after
+    // a sync, which may bring a new one).
+    property int _syncTick: 0
+    Connections { target: App; function onDataRefreshed() { root._syncTick++; } }
+    readonly property var activeOtherBadge: activeConv && _syncTick >= 0 ? App.profiles.badgeOf(activeConv.otherUserId)
+                                                                         : ({})
 
     // Narrow windows (1024 wide with the sidebar open) get tighter margins
     // so the thread keeps room for its actions.
@@ -436,6 +442,11 @@ Item {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: root.openOtherProfile()
                             }
+                        }
+                        VerificationBadge {
+                            Layout.preferredWidth: Math.min(implicitWidth, parent.width)
+                            kind: root.activeOtherBadge.verification || ""
+                            companyName: root.activeOtherBadge.companyName || ""
                         }
                         RowLayout {
                             Layout.fillWidth: true

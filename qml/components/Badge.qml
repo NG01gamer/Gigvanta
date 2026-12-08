@@ -27,6 +27,10 @@ Item {
     }
 
     readonly property bool _counter: kind === "counter"
+    // Given less width than it asks for, a long label is cut short with "…"
+    // (truncated is then true).
+    property bool elide: false
+    readonly property bool truncated: label.truncated
 
     implicitWidth: _counter ? Math.max(18, label.implicitWidth + 10)
                             : (dot.visible ? dot.width + Theme.spacingSM - 2 : 0) + label.implicitWidth
@@ -57,6 +61,8 @@ Item {
         textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
         x: root._counter ? (parent.width - width) / 2 : dot.visible ? dot.width + Theme.spacingSM - 2 : 0
+        width: root.elide ? Math.max(0, root.width - x) : implicitWidth
+        elide: root.elide ? Text.ElideRight : Text.ElideNone
         text: root.text
         color: root.textColor
         font.pixelSize: Theme.fontXS

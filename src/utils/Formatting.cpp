@@ -191,4 +191,12 @@ QString stableColor(const QString& seed)
     return palette.at(idx);
 }
 
+QString verificationKind(const QVariant& stored)
+{
+    if (!stored.isValid() || stored.isNull()) return {};
+    const QString v = stored.toString();
+    if (v == QLatin1String("company") || v == QLatin1String("person")) return v;
+    return QStringLiteral("none");
+}
+
 } // namespace mw::fmt

@@ -803,14 +803,20 @@ void OnlineService::checkContact(int localUserId)
     });
 }
 
+QString OnlineService::websitePage(const QString& route) const
+{
+    // The site's address without a #part; the pages are #-routes on it.
+    const QString base = websiteUrl().trimmed().section(QLatin1Char('#'), 0, 0);
+    if (base.isEmpty() || route.isEmpty()) return base;
+    return base + QStringLiteral("#/") + route;
+}
+
 QString OnlineService::shareLink(const QString& kind, int localId) const
 {
-    const QString site = websiteUrl();
-    if (!m_active || site.isEmpty()) return {};
+    const QString base = websitePage(QString());
+    if (!m_active || base.isEmpty()) return {};
     const QString rid = remoteIdFor(kind == QLatin1String("job") ? "jobs" : "users", localId);
     if (rid.isEmpty()) return {};
-    QString base = site;
-    if (base.contains('#')) base = base.section('#', 0, 0);
     return base + (kind == QLatin1String("job") ? "#job-" : "#profile-") + rid;
 }
 

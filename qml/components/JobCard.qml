@@ -279,6 +279,8 @@ Item {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.maximumWidth: Math.ceil(implicitWidth) + 4
+                        // Kept whole up to a point; the badge shrinks first.
+                        Layout.minimumWidth: employerBadge.known ? Math.min(Math.ceil(implicitWidth) + 4, 180) : 0
                         text: jobData && jobData.employerName ? jobData.employerName : ""
                         color: Theme.text
                         font.underline: employerArea.containsMouse
@@ -304,13 +306,26 @@ Item {
                         font.pixelSize: Theme.fontSM
                         font.family: Theme.fontFamily
                     }
+                    // In a narrow row the badge gives way first: a long
+                    // company name is cut short (the whole text is its
+                    // tooltip and is read out with the employer link).
+                    VerificationBadge {
+                        id: employerBadge
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: Math.min(implicitWidth, 110)
+                        Layout.maximumWidth: implicitWidth
+                        kind: jobData && jobData.employerVerification ? jobData.employerVerification : ""
+                        companyName: jobData && jobData.employerCompanyName ? jobData.employerCompanyName : ""
+                    }
                 }
                 LinkArea {
                     id: employerArea
+                    objectName: "jobCardEmployerLink"
                     y: employerRow.y
                     width: employerRow.width
                     height: employerRow.height
                     accessibleName: "Employer profile: " + (jobData && jobData.employerName ? jobData.employerName : "")
+                                    + (employerBadge.known ? ", " + employerBadge.spokenText : "")
                     onActivated: root.employerClicked()
                 }
             }

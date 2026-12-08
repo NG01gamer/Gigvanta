@@ -40,12 +40,17 @@ class Relay : public QTcpServer
 public:
     // DropReply passes the request on but drops the connection once the
     // server has answered: the server has done it, the app never hears.
-    enum class Failure { DropConnection, BadRequest, DropReply };
+    // Status answers failStatus itself, as an older or newer server might.
+    enum class Failure { DropConnection, BadRequest, DropReply, Status };
     QUrl target;
     QList<QTcpSocket*> sockets;
     QList<QByteArray> failMatching;
     Failure failure = Failure::DropConnection;
+    int failStatus = 404;
     int failed = 0;
+    // What the app sent, as it reached the relay (request lines, headers
+    // and bodies).
+    QList<QByteArray> sent;
     // Requests containing all of `delayMatching` reach the server only
     // after delayMs: a slow network.
     QList<QByteArray> delayMatching;
@@ -71,6 +76,7 @@ protected:
         sockets << in << out;
         connect(in, &QTcpSocket::readyRead, out, [this, in, out] {
             const QByteArray data = in->readAll();
+            sent << data;
             bool slow = !delayMatching.isEmpty();
             for (const QByteArray& m : std::as_const(delayMatching)) slow = slow && data.contains(m);
             if (slow) {
@@ -89,6 +95,14 @@ protected:
             }
             out->abort();
             if (failure == Failure::DropConnection) { in->abort(); return; }
+            if (failure == Failure::Status) {
+                const QByteArray body = "{\"code\":\"" + QByteArray(failStatus == 403 ? "42501" : "PGRST")
+                                        + "\",\"message\":\"failed by the test relay\"}";
+                in->write("HTTP/1.1 " + QByteArray::number(failStatus) + " Failed\r\nContent-Type: application/json\r\n"
+                          "Content-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+                in->disconnectFromHost();
+                return;
+            }
             in->write("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: 39\r\n"
                       "Connection: close\r\n\r\n{\"message\":\"failed by the test relay\"}");
             in->disconnectFromHost();
@@ -381,6 +395,53 @@ class TestOnline : public QObject
         }));
         qputenv("MW_SUPABASE_URL", realUrl);
         return svc;
+    }
+
+    // A call to the server's API as a person (their access token), as the
+    // website makes it.
+    QJsonDocument rpcAs(const QByteArray& token, const QString& function, const QJsonObject& body,
+                        int* status = nullptr)
+    {
+        QNetworkRequest req(QUrl(qEnvironmentVariable("MW_SUPABASE_URL") + "/rest/v1/rpc/" + function));
+        req.setRawHeader("apikey", qgetenv("MW_SUPABASE_ANON_KEY"));
+        req.setRawHeader("Authorization", "Bearer " + token);
+        req.setRawHeader("Content-Type", "application/json");
+        QNetworkReply* reply = net.post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+        QSignalSpy done(reply, &QNetworkReply::finished);
+        if (!reply->isFinished()) done.wait(20000);
+        const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status) *status = code;
+        const QByteArray data = reply->readAll();
+        if (code >= 300) qWarning("rpc %s: %d %s", qPrintable(function), code, data.constData());
+        reply->deleteLater();
+        return QJsonDocument::fromJson(data);
+    }
+    QJsonObject passwordSignIn(const QString& email)
+    {
+        return auth("token?grant_type=password", { { "email", email }, { "password", password } });
+    }
+    // A new account made a moderator with the service key, as the owner does
+    // in SQL; its access token.
+    QByteArray moderatorToken()
+    {
+        const QString email = "moderator." + runTag + "@example.com";
+        QJsonObject session = passwordSignIn(email);
+        if (session.value("access_token").toString().isEmpty()) {
+            auth("signup", { { "email", email }, { "password", password },
+                             { "data", QJsonObject{ { "full_name", "Mira Moderator" }, { "role", "employer" } } } });
+            session = passwordSignIn(email);
+            const QString id = session.value("user").toObject().value("id").toString();
+            if (id.isEmpty()) return {};
+            server("POST", "moderators", {}, QJsonObject{ { "user_id", id }, { "note", "tst_online" } });
+        }
+        return session.value("access_token").toString().toUtf8();
+    }
+    bool syncOn(OnlineService& svc)
+    {
+        if (!waitUntil([&] { return !svc.engine()->busy(); })) return false;
+        QSignalSpy done(svc.engine(), &SyncEngine::synced);
+        svc.syncNow();
+        return done.wait(20000);
     }
 
     // Slots that ran to the end in this run. The slots build on each other
@@ -3440,6 +3501,194 @@ private slots:
         QVERIFY(titles(m).contains(onlineTitle));
         m->resetFilters();
         app->online()->signOut();
+    }
+
+    // An employer verified on the server (they ask on the website, a
+    // moderator approves) shows the badge with the company name on their job
+    // in a worker's copy. The employer's own copy gets the status and the
+    // notification, which opens Settings.
+    void pullsVerificationFields()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to make a moderator");
+        app->online()->signOut();
+        const QString email = "verified." + runTag + "@example.com";
+        app->online()->createAccount("Verified Bakery", email, password, "employer", 0);
+        QVERIFY(waitForAccount());
+        const QString title = "Bread rounds " + runTag;
+        const int job = app->jobs()->createJob({ { "title", title }, { "description", "Bread to the neighbours" },
+                                                 { "category", "Retail assistance" }, { "location", "Brno" },
+                                                 { "paymentType", "hourly" }, { "payment", 180 },
+                                                 { "duration", "2 h" } });
+        QVERIFY(job > 0);
+        QVERIFY(sync());
+        const QString jobRid = remoteId("jobs", job);
+        const QString me = myRemoteId();
+        QVERIFY(!jobRid.isEmpty() && !me.isEmpty());
+        // Not verified yet: the server says so, and the own status is known.
+        QCOMPARE(app->profiles()->publicProfile(app->session()->currentUserId()).value("verification").toString(),
+                 QStringLiteral("none"));
+        QCOMPARE(app->profiles()->ownVerification().value("state").toString(), QStringLiteral("unverified"));
+
+        const QString company = QString::fromUtf8("Pekárna Ověřená s.r.o.");
+        int status = 0;
+        rpcAs(passwordSignIn(email).value("access_token").toString().toUtf8(), "request_verification",
+              { { "p_kind", "company" }, { "p_company_name", company }, { "p_ico", "25596641" } }, &status);
+        QCOMPARE(status, 200);
+        const QByteArray moderator = moderatorToken();
+        QVERIFY(!moderator.isEmpty());
+        rpcAs(moderator, "mod_decide_verification", { { "p_user", me }, { "p_decision", "verify" } }, &status);
+        QCOMPARE(status, 200);
+
+        QVERIFY(sync());
+        const QVariantMap own = app->profiles()->ownVerification();
+        QCOMPARE(own.value("state").toString(), QStringLiteral("verified"));
+        QCOMPARE(own.value("text").toString(), QString::fromUtf8("Verified company · ") + company);
+        QCOMPARE(app->jobs()->jobById(job).value("employerVerification").toString(), QStringLiteral("company"));
+        QCOMPARE(scalar("SELECT COUNT(*) FROM notifications WHERE kind = 'verification' "
+                        "AND title = 'Verification approved'"), 1);
+
+        // A worker's copy.
+        app->online()->signOut();
+        app->online()->createAccount("Vera Badges", "vera.badges." + runTag + "@example.com", password,
+                                     "worker", QDate::currentDate().year() - 17);
+        QVERIFY(waitForAccount());
+        QVERIFY(sync());
+        const int seen = jobIdByTitle(title);
+        QVERIFY(seen > 0);
+        const QVariantMap pulled = app->jobs()->jobById(seen);
+        QCOMPARE(pulled.value("employerVerification").toString(), QStringLiteral("company"));
+        QCOMPARE(pulled.value("employerCompanyName").toString(), company);
+        QCOMPARE(app->profiles()->badgeOf(pulled.value("employerId").toInt()).value("companyName").toString(), company);
+        // Nobody else's request is kept here, and a worker has no status.
+        QCOMPARE(scalar("SELECT COUNT(*) FROM own_verification WHERE kind IS NOT NULL"), 0);
+        app->online()->signOut();
+    }
+
+    // The employer's own request comes from employer_verifications, asked
+    // for by its columns: the table has column rights, so select=* is
+    // refused there (403, 42501).
+    void ownVerificationStatusSyncs()
+    {
+        app->online()->signOut();
+        Relay relay;
+        auto svc = serviceThrough(relay);
+        QVERIFY(svc);
+        const QString email = "pending." + runTag + "@example.com";
+        svc->createAccount("Waiting Workshop", email, password, "employer", 0);
+        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }, 30000));
+        int status = 0;
+        rpcAs(passwordSignIn(email).value("access_token").toString().toUtf8(), "request_verification",
+              { { "p_kind", "company" }, { "p_company_name", QString::fromUtf8("Dílna Čeká s.r.o.") },
+                { "p_ico", "25596641" } }, &status);
+        QCOMPARE(status, 200);
+
+        relay.sent.clear();
+        QVERIFY(syncOn(*svc));
+        const QVariantMap own = app->profiles()->ownVerification();
+        QCOMPARE(own.value("state").toString(), QStringLiteral("pending"));
+        QCOMPARE(own.value("text").toString(), QStringLiteral("Waiting for a moderator"));
+        QCOMPARE(scalar("SELECT COUNT(*) FROM own_verification WHERE kind = 'company' AND state = 'pending'"), 1);
+        QByteArrayList asked;
+        for (const QByteArray& data : std::as_const(relay.sent))
+            if (data.startsWith("GET /rest/v1/employer_verifications")) asked << data.left(data.indexOf(' ', 4));
+        QCOMPARE(asked.size(), 1);
+        QVERIFY2(asked.first().contains("select=user_id,kind,state,company_name,"), asked.first().constData());
+        QVERIFY(asked.first().contains("reject_reason") && asked.first().contains("name_changed_from"));
+        QVERIFY(!asked.first().contains("select=*") && !asked.first().contains("decided_by"));
+        svc->signOut();
+        relay.stop();
+    }
+
+    // The app may come out before the server has verification: profiles
+    // without the badge keys, and employer_verifications missing (404),
+    // unknown to the server's schema cache (400) or refused (403). Everything
+    // else keeps syncing, nothing is shown as a failure, and there is no
+    // badge and no status; a status this copy already had stays. The badge
+    // fields are never sent back.
+    void oldServerWithoutVerificationStillSyncs()
+    {
+        app->online()->signOut();
+        Relay relay;
+        relay.rewriteReplies = { { "\"verification\":", "\"xerification\":" },
+                                 { "\"verified_company_name\":", "\"xerified_company_name\":" } };
+        relay.failMatching = { "/rest/v1/employer_verifications" };
+        relay.failure = Relay::Failure::Status;
+        auto svc = serviceThrough(relay);
+        QVERIFY(svc);
+        QSignalSpy told(svc.get(), &OnlineService::rejected);
+        const QString email = "oldserver." + runTag + "@example.com";
+        svc->createAccount("Old Server Shop", email, password, "employer", 0);
+        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }, 30000));
+        const int me = app->session()->currentUserId();
+        for (int code : { 404, 400, 403 }) {
+            relay.failStatus = code;
+            relay.failed = 0;
+            const QString title = QStringLiteral("Old server job %1 %2").arg(code).arg(runTag);
+            const int job = app->jobs()->createJob({ { "title", title }, { "description", "Shelves" },
+                                                     { "category", "Retail assistance" }, { "location", "Praha 3" },
+                                                     { "paymentType", "fixed" }, { "payment", 500 },
+                                                     { "duration", "1 day" } });
+            QVERIFY(job > 0);
+            QSignalSpy failed(svc->engine(), &SyncEngine::failed);
+            QVERIFY2(syncOn(*svc), qPrintable(QString::number(code)));
+            QCOMPARE(failed.count(), 0);
+            QVERIFY(relay.failed > 0);
+            QVERIFY(!remoteId("jobs", job).isEmpty());
+            QCOMPARE(scalar("SELECT COUNT(*) FROM users WHERE verification IS NOT NULL "
+                            "OR verified_company_name IS NOT NULL"), 0);
+            QCOMPARE(app->jobs()->jobById(job).value("employerVerification").toString(), QString());
+            QVERIFY(!app->profiles()->ownVerification().value("known").toBool());
+        }
+        QCOMPARE(told.count(), 0);
+
+        // A status this copy already had stays as it was.
+        QVERIFY(!Database::exec(QStringLiteral(
+                    "INSERT INTO own_verification(user_id, kind, state, company_name, updated_at) "
+                    "VALUES(%1, 'company', 'pending', 'Old Shop s.r.o.', 0)").arg(me)).lastError().isValid());
+        QVERIFY(syncOn(*svc));
+        QCOMPARE(app->profiles()->ownVerification().value("state").toString(), QStringLiteral("pending"));
+
+        // An edit to the profile is sent without the badge fields.
+        relay.sent.clear();
+        QVERIFY(app->auth()->updateProfile({ { "bio", "Shelves since 2001" } }));
+        QVERIFY(syncOn(*svc));
+        // Each PATCH of the profile, headers and body (by its Content-Length).
+        const QByteArray all = relay.sent.join();
+        int patched = 0;
+        for (qsizetype at = all.indexOf("PATCH /rest/v1/profiles"); at >= 0;
+             at = all.indexOf("PATCH /rest/v1/profiles", at + 1)) {
+            const qsizetype headEnd = all.indexOf("\r\n\r\n", at);
+            QVERIFY(headEnd > at);
+            const QByteArray head = all.mid(at, headEnd - at).toLower();
+            const qsizetype lengthAt = head.indexOf("content-length:");
+            const int length = lengthAt < 0 ? 0 : head.mid(lengthAt + 15, head.indexOf("\r\n", lengthAt) - lengthAt - 15)
+                                                       .trimmed().toInt();
+            const QByteArray body = all.mid(headEnd + 4, length);
+            QVERIFY2(body.contains("Shelves since 2001"), body.constData());
+            QVERIFY2(!body.contains("verification") && !body.contains("verified_company_name"), body.constData());
+            ++patched;
+        }
+        QVERIFY(patched > 0);
+
+        // The server gets verification: the own status comes at once, and
+        // as profiles don't change when it does, the next sync pulls them
+        // all again for their badges (once).
+        relay.rewriteReplies.clear();
+        relay.failMatching.clear();
+        QVERIFY(syncOn(*svc));
+        QCOMPARE(app->profiles()->ownVerification().value("state").toString(), QStringLiteral("unverified"));
+        const auto profilesCursor = [this] {
+            QSqlQuery q = Database::prepared("SELECT cursor FROM sync_state WHERE table_name = 'profiles'");
+            return (q.exec() && q.next()) ? q.value(0).toString() : QString();
+        };
+        QCOMPARE(profilesCursor(), QStringLiteral("1970-01-01T00:00:00+00:00"));
+        QVERIFY(syncOn(*svc));
+        QVERIFY(profilesCursor().startsWith(QString::number(QDate::currentDate().year())));
+        QCOMPARE(app->profiles()->publicProfile(me).value("verification").toString(), QStringLiteral("none"));
+        QVERIFY(syncOn(*svc));
+        QVERIFY(profilesCursor().startsWith(QString::number(QDate::currentDate().year())));
+        svc->signOut();
+        relay.stop();
     }
 };
 

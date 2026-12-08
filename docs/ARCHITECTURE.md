@@ -98,6 +98,15 @@ C++ and QML:
 (plus `durationKind`, `experienceLevel` and `unavailable`), so a job detail
 page can use the same keys as a list row.
 
+Employer badges: job rows and `jobById` carry `employerVerification`
+(`company`, `person`, `none` when the server says not verified, `""` when it
+isn't known) and `employerCompanyName`, read from the employer's `users` row
+(`fmt::verificationKind`). `ProfilesService::publicProfile` has the same as
+`verification` and `companyName`, `badgeOf(userId)` gives just the badge, and
+`ownVerification()` the signed-in employer's own status line with its website
+button. `qml/components/VerificationBadge.qml` draws the badge everywhere
+(job rows, the job page, profiles, the chat header), worded as on the website.
+
 ## Database
 
 `mw::Database::instance()` owns one `QSqlDatabase` connection to a file in

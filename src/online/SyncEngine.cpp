@@ -268,6 +268,7 @@ void SyncEngine::sync()
     if (!m_client->signedIn() || m_me <= 0) return;
     m_busy = true;
     m_pulledSomething = false;
+    m_repullProfiles = false;
     m_rateLimitedThisRun = false;
     emit busyChanged();
     setGuard(false);   // in case a previous run was interrupted
@@ -296,9 +297,11 @@ void SyncEngine::sync()
 
     const QStringList byId{ QStringLiteral("id") };
     steps << [this, byId](Next n) {
+        m_profilesFullPull = cursor(QStringLiteral("profiles")) == kEpoch;
         pullTable("profiles", byId, [this](const QJsonObject& r) { return applyProfile(r); }, n);
     };
     steps << [this](Next n) { pullMyDetails(n); };
+    steps << [this](Next n) { pullOwnVerification(n); };
     for (const RowSpec& s : m_rows) {
         steps << [this, s, byId](Next n) {
             pullTable(s.remote, byId, [this, s](const QJsonObject& r) { return applyRow(s, r); }, n);
@@ -335,6 +338,10 @@ void SyncEngine::run(QList<Step> steps, int index)
 void SyncEngine::finish(bool ok, const QString& error)
 {
     setGuard(false);
+    if (m_repullProfiles) {
+        m_repullProfiles = false;
+        setCursor(QStringLiteral("profiles"), kEpoch);
+    }
     m_busy = false;
     if (ok && !m_rateLimitedThisRun) m_toldRateLimit = false;
     if (ok) {
@@ -1537,6 +1544,22 @@ bool SyncEngine::applyProfile(const QJsonObject& r)
     if (id != m_me) u.bindValue(QStringLiteral(":name"), r.value("display_name").toString());
     u.bindValue(QStringLiteral(":id"), id);
     u.exec();
+    // The badge, from a server that has it (an older one sends neither key,
+    // and the row stays "not known"). Only the server sets it: it is never
+    // sent back.
+    if (r.contains(QLatin1String("verification"))) {
+        const QString kind = r.value("verification").toString();
+        const bool verified = kind == QLatin1String("company") || kind == QLatin1String("person");
+        const QString company = kind == QLatin1String("company") ? r.value("verified_company_name").toString().trimmed()
+                                                                 : QString();
+        QSqlQuery v = Database::prepared(QStringLiteral(
+            "UPDATE users SET verification = :v, verified_company_name = :n WHERE id = :id"));
+        v.bindValue(QStringLiteral(":v"), verified ? kind : QString(QLatin1String("")));
+        v.bindValue(QStringLiteral(":n"), company.isEmpty() ? QVariant() : QVariant(company));
+        v.bindValue(QStringLiteral(":id"), id);
+        v.exec();
+        noteServerHasVerification();
+    }
     const QVariantMap server{ { "bio", r.value("bio").toString() }, { "skills", r.value("skills").toString() },
                               { "location", r.value("location").toString() },
                               { "private_profile", r.value("private_profile").toBool() ? 1 : 0 },
@@ -1556,6 +1579,83 @@ bool SyncEngine::applyProfile(const QJsonObject& r)
     for (auto it = server.cbegin(); it != server.cend(); ++it) p.bindValue(":" + it.key(), it.value());
     p.bindValue(QStringLiteral(":id"), id);
     return p.exec();
+}
+
+// The account's own verification request (employer_verifications), for the
+// status in Settings and My jobs. The columns are named: the table grants
+// each column but the deciding moderator, so select=* is refused (403,
+// 42501). Only what the status needs is asked for, not the IČO, legal name
+// or contact details. A server without verification (404: no such table;
+// 400: a column it doesn't know; 403: not allowed) leaves the status as it
+// was, and so does any other failure: this never stops a sync or shows an
+// error. A worker has no request; a worker's copy asks only until it knows
+// whether the server has verification at all.
+void SyncEngine::pullOwnVerification(Next next)
+{
+    QSqlQuery role = Database::prepared(QStringLiteral("SELECT role FROM users WHERE id = :me"));
+    role.bindValue(QStringLiteral(":me"), m_me);
+    const bool employer = role.exec() && role.next() && role.value(0).toString() == QLatin1String("employer");
+    QSqlQuery known = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = 'verification_seen'"));
+    if (!employer && known.exec() && known.next() && known.value(0).toString() == QLatin1String("1")) {
+        next(true);
+        return;
+    }
+    static const QString columns = QStringLiteral(
+        "user_id,kind,state,company_name,reject_reason,rejected_by,name_changed_from,updated_at");
+    m_client->request("GET", "employer_verifications",
+                      "select=" + columns + "&user_id=eq." + SupabaseClient::enc(m_client->userId()), {}, {},
+                      [this, next, employer](const SupabaseClient::Reply& r) {
+        if (!r.ok() || !r.json.isArray()) { next(true); return; }   // keeps what it had
+        noteServerHasVerification();
+        if (!employer) { next(true); return; }
+        const QJsonObject row = r.json.array().first().toObject();
+        const QString kind = row.value("kind").toString();
+        const auto text = [&row](const char* key) {
+            const QString v = row.value(QLatin1String(key)).toString().trimmed();
+            return v.isEmpty() ? QVariant() : QVariant(v);
+        };
+        const QVariantList values{
+            kind == QLatin1String("company") || kind == QLatin1String("person") ? QVariant(kind) : QVariant(),
+            row.isEmpty() ? QVariant(QStringLiteral("unverified")) : text("state"),
+            text("company_name"), text("reject_reason"), text("rejected_by"), text("name_changed_from"),
+            row.contains(QLatin1String("updated_at")) ? QVariant(parseTime(row.value("updated_at").toString()))
+                                                      : QVariant() };
+        if (!values.at(1).isValid()) { next(true); return; }   // a row without a state: not one to show
+        QSqlQuery before = Database::prepared(QStringLiteral(
+            "SELECT kind, state, company_name, reject_reason, rejected_by, name_changed_from, updated_at "
+            "FROM own_verification WHERE user_id = :me"));
+        before.bindValue(QStringLiteral(":me"), m_me);
+        bool same = before.exec() && before.next();
+        for (int i = 0; same && i < values.size(); ++i)
+            same = sameValue(before.value(i), values.at(i)) && before.value(i).isNull() == values.at(i).isNull();
+        if (!same) {
+            QSqlQuery q = Database::prepared(QStringLiteral(
+                "INSERT INTO own_verification(user_id, kind, state, company_name, reject_reason, rejected_by, "
+                "                             name_changed_from, updated_at) "
+                "VALUES(:me, :kind, :state, :company, :reason, :by, :renamed, :at) "
+                "ON CONFLICT(user_id) DO UPDATE SET kind = excluded.kind, state = excluded.state, "
+                "  company_name = excluded.company_name, reject_reason = excluded.reject_reason, "
+                "  rejected_by = excluded.rejected_by, name_changed_from = excluded.name_changed_from, "
+                "  updated_at = excluded.updated_at"));
+            q.bindValue(QStringLiteral(":me"), m_me);
+            const char* names[] = { ":kind", ":state", ":company", ":reason", ":by", ":renamed", ":at" };
+            for (int i = 0; i < values.size(); ++i) q.bindValue(QLatin1String(names[i]), values.at(i));
+            if (q.exec()) m_pulledSomething = true;
+        }
+        next(true);
+    });
+}
+
+void SyncEngine::noteServerHasVerification()
+{
+    QSqlQuery known = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = 'verification_seen'"));
+    if (known.exec() && known.next() && known.value(0).toString() == QLatin1String("1")) return;
+    Database::exec(QStringLiteral("INSERT OR REPLACE INTO meta(key, value) VALUES('verification_seen', '1')"));
+    // Profiles pulled from a server without verification have no badge,
+    // and the server adding it didn't change them: the next sync pulls them
+    // all again (set when this run ends, after the profiles pull has moved
+    // its cursor on).
+    if (!m_profilesFullPull) m_repullProfiles = true;
 }
 
 void SyncEngine::pullMyDetails(Next next)

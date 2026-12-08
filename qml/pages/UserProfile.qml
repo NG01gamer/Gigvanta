@@ -44,6 +44,8 @@ Item {
     }
     Connections { target: App.reviews; function onChanged() { root.reload(); } }
     Connections { target: App.saved;   function onChanged() { root.reload(); } }
+    // A sync may bring a new badge.
+    Connections { target: App; function onDataRefreshed() { root.reload(); } }
 
     readonly property bool unavailable: !!profile.unavailable
     readonly property bool shown: !unavailable && !!profile.id
@@ -258,6 +260,12 @@ Item {
                         elide: Text.ElideRight
                         Accessible.role: Accessible.Heading
                         Accessible.name: text
+                    }
+                    VerificationBadge {
+                        Layout.preferredWidth: Math.min(implicitWidth, parent.width)
+                        explain: "text"
+                        kind: root.profile.verification || ""
+                        companyName: root.profile.companyName || ""
                     }
                     MetaLine {
                         Layout.fillWidth: true

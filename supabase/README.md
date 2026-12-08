@@ -520,6 +520,12 @@ moderator page and the application limit work either way. To open it:
 3. set `export const VERIFICATION_OPEN = true;` in one commit and push `main`
    (the Website workflow publishes it).
 
+The desktop app shows badges and the employer's own status from 1.2.0 on and
+sends employers to `#/verification` on the website to ask; it works the same
+whether verification is open or not (the website page says when it opens).
+1.2.0 also works with a server that doesn't have these migrations yet: it
+then shows no badges and no status.
+
 ## Notes for the client author
 
 * **Headers:** every request: `apikey: <anon key>`. Signed-in requests:

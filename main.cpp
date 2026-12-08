@@ -3509,6 +3509,194 @@ void runSmokeTest(QObject* root)
         smokeCheckAccessibility(root, QStringLiteral("a 16-year-old's chat with an adult"));
         if (QObject* box = smokeFind(root, "composerInput")) box->setProperty("text", QString());
     });
+    // Employer verification, worded as on the website. Demo data has no
+    // badges (not known), so they are set here as a sync would: employer1 a
+    // verified company, employer2 not verified (the server says so).
+    auto badgeTexts = [](QObject* root, bool reasons) {
+        QStringList out;
+        for (QObject* o : smokePageItems(root, reasons ? "verificationBadgeReason" : "verificationBadge")) {
+            auto* item = qobject_cast<QQuickItem*>(o);
+            if (item && item->isVisible()) out << o->property("text").toString();
+        }
+        return out;
+    };
+    // The first open job of this employer that the signed-in worker may see.
+    auto employerJob = [](const char* email) {
+        QSqlQuery q = mw::Database::prepared(QStringLiteral(
+            "SELECT j.id FROM jobs j JOIN users u ON u.id = j.employer_id WHERE u.email = :e AND j.status = 'open' "
+            "ORDER BY j.id"));
+        q.bindValue(QStringLiteral(":e"), QLatin1String(email));
+        if (q.exec())
+            while (q.next())
+                if (!mw::AppContext::instance()->jobs()->jobById(q.value(0).toInt()).value(QStringLiteral("unavailable")).toBool())
+                    return q.value(0).toInt();
+        return 0;
+    };
+    steps->push_back([auth] {
+        mw::Database::exec(QStringLiteral(
+            "UPDATE users SET verification = 'company', verified_company_name = 'Prague Language School s.r.o.' "
+            "WHERE email = 'employer1@demo.cz'"));
+        mw::Database::exec(QStringLiteral("UPDATE users SET verification = '' WHERE email = 'employer2@demo.cz'"));
+        auth->logout();
+        auth->loginAsDemo(QStringLiteral("worker1"));
+        mw::AppContext::instance()->refreshAll();
+    });
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("find"))); });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, badgeTexts] {
+        const QStringList shown = badgeTexts(root, false);
+        if (!shown.contains(QString::fromUtf8("Verified company · Prague Language School s.r.o.")))
+            smokeFail("Find work: a verified company's jobs don't show \"Verified company · <name>\"");
+        if (!shown.contains(QStringLiteral("Not verified yet")))
+            smokeFail("Find work: a job by an employer who isn't verified doesn't say \"Not verified yet\"");
+        bool named = false;
+        for (QObject* o : smokePageItems(root, "jobCardEmployerLink"))
+            named = named || o->property("accessibleName").toString().contains(QStringLiteral(
+                                 "Not verified yet. Gigvanta hasn't checked who this employer is yet."));
+        if (!named) smokeFail("Find work: a screen reader doesn't hear an employer's badge with the employer");
+        smokeCheckLayouts(root, QStringLiteral("Find work with badges"));
+        smokeCheckAccessibility(root, QStringLiteral("Find work with badges"));
+    });
+    // The job page says why a badge is missing, and Apply gives the safety tip.
+    steps->push_back([root, employerJob] {
+        QMetaObject::invokeMethod(root, "navigate",
+                                  Q_ARG(QVariant, QStringLiteral("jobDetail:%1").arg(employerJob("employer2@demo.cz"))));
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, badgeTexts, employerJob] {
+        if (!badgeTexts(root, false).contains(QStringLiteral("Not verified yet"))
+            || !badgeTexts(root, true).contains(QStringLiteral("Gigvanta hasn't checked who this employer is yet.")))
+            smokeFail("Job details: an employer who isn't verified doesn't say so with the reason");
+        smokeCheckLayouts(root, QStringLiteral("job details, employer not verified"));
+        if (QObject* dialog = smokeFind(root, "applyDialog"))
+            QMetaObject::invokeMethod(dialog, "openFor", Q_ARG(QVariant, employerJob("employer2@demo.cz")),
+                                      Q_ARG(QVariant, QStringLiteral("A job")));
+    });
+    steps->push_back([root] {
+        auto* tip = qobject_cast<QQuickItem*>(smokeFind(root, "applySafetyTip"));
+        if (!tip || !tip->isVisible()
+            || tip->property("text").toString()
+                   != QStringLiteral("This employer isn't verified yet. Meet in public, never pay anything to apply, "
+                                     "and tell a parent or another adult you trust where you're going."))
+            smokeFail("Apply: no safety tip for an employer who isn't verified");
+        smokeCheckLayouts(root, QStringLiteral("apply dialog with the safety tip"));
+        if (QObject* dialog = smokeFind(root, "applyDialog")) QMetaObject::invokeMethod(dialog, "close");
+    });
+    steps->push_back([root, employerJob] {
+        QMetaObject::invokeMethod(root, "navigate",
+                                  Q_ARG(QVariant, QStringLiteral("jobDetail:%1").arg(employerJob("employer1@demo.cz"))));
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, badgeTexts, employerJob] {
+        if (!badgeTexts(root, false).contains(QString::fromUtf8("Verified company · Prague Language School s.r.o.")))
+            smokeFail("Job details: a verified company's badge is missing");
+        if (QObject* dialog = smokeFind(root, "applyDialog"))
+            QMetaObject::invokeMethod(dialog, "openFor", Q_ARG(QVariant, employerJob("employer1@demo.cz")),
+                                      Q_ARG(QVariant, QStringLiteral("A job")));
+    });
+    steps->push_back([root] {
+        auto* tip = qobject_cast<QQuickItem*>(smokeFind(root, "applySafetyTip"));
+        if (tip && tip->isVisible()) smokeFail("Apply: the safety tip shows for a verified employer");
+        if (QObject* dialog = smokeFind(root, "applyDialog")) QMetaObject::invokeMethod(dialog, "close");
+        const int employer = smokeScalar(QStringLiteral("SELECT id FROM users WHERE email = 'employer1@demo.cz'"));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("user:%1").arg(employer)));
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, badgeTexts] {
+        if (!badgeTexts(root, false).contains(QString::fromUtf8("Verified company · Prague Language School s.r.o.")))
+            smokeFail("Profile: a verified company's profile has no badge");
+        smokeCheckLayouts(root, QStringLiteral("a verified company's profile"));
+        auto* app = mw::AppContext::instance();
+        const int employer = smokeScalar(QStringLiteral("SELECT id FROM users WHERE email = 'employer2@demo.cz'"));
+        const int chat = app->messaging()->openConversation(employer, 0);
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("messages:%1").arg(chat)));
+    });
+    for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    steps->push_back([root, badgeTexts] {
+        if (!badgeTexts(root, false).contains(QStringLiteral("Not verified yet")))
+            smokeFail("Messages: the chat header doesn't show that the employer isn't verified");
+        smokeCheckLayouts(root, QStringLiteral("chat header with a badge"));
+    });
+    // The employer's own status, in Settings and My jobs, with the way to
+    // the website.
+    steps->push_back([auth] {
+        auth->logout();
+        auth->loginAsDemo(QStringLiteral("employer1"));
+        mw::Database::exec(QStringLiteral(
+            "INSERT OR REPLACE INTO own_verification(user_id, kind, state, company_name, updated_at) "
+            "SELECT id, 'company', 'pending', 'Prague Language School s.r.o.', 0 FROM users "
+            "WHERE email = 'employer1@demo.cz'"));
+    });
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("settings"))); });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        auto* section = qobject_cast<QQuickItem*>(smokeFind(root, "verificationSection"));
+        QObject* status = smokeFind(root, "verificationStatus");
+        QObject* button = smokeFind(root, "verificationWebsiteButton");
+        if (!section || !section->isVisible() || !status
+            || status->property("text").toString() != QLatin1String("Waiting for a moderator"))
+            smokeFail("Settings: a waiting verification request isn't shown");
+        if (!button || button->property("text").toString() != QLatin1String("Open on the website"))
+            smokeFail("Settings: no way to the verification page on the website");
+        smokeCheckLayouts(root, QStringLiteral("Settings with a verification status"));
+        smokeCheckAccessibility(root, QStringLiteral("Settings with a verification status"));
+        mw::Database::exec(QStringLiteral(
+            "UPDATE own_verification SET state = 'rejected', rejected_by = 'moderator', "
+            "reject_reason = 'The IČO belongs to another company.'"));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("myJobs")));
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        QObject* line = smokeFind(root, "myJobsVerification");
+        QObject* button = smokeFind(root, "myJobsVerificationButton");
+        if (!line || !line->property("visible").toBool()
+            || line->property("text").toString() != QString::fromUtf8("Not approved: The IČO belongs to another company."))
+            smokeFail("My jobs: a request that wasn't approved isn't shown with its reason");
+        if (!button || button->property("text").toString() != QLatin1String("Request on the website"))
+            smokeFail("My jobs: no way to ask again on the website");
+        smokeCheckLayouts(root, QStringLiteral("My jobs with a verification status"));
+        mw::Database::exec(QStringLiteral(
+            "INSERT INTO notifications(user_id, kind, title, body, read, created_at) "
+            "SELECT id, 'verification', 'Verification approved', "
+            "'Your account now shows the \"Verified company\" badge.', 0, %1 FROM users "
+            "WHERE email = 'employer1@demo.cz'").arg(mw::Database::now()));
+        mw::AppContext::instance()->refreshAll();
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("notifications")));
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    // A verification notification reads as the server wrote it and opens
+    // Settings at the verification section.
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "notificationsPage");
+        QVariant icon, target;
+        if (page) {
+            QMetaObject::invokeMethod(page, "iconFor", Q_RETURN_ARG(QVariant, icon),
+                                      Q_ARG(QVariant, QStringLiteral("verification")),
+                                      Q_ARG(QVariant, QStringLiteral("Verification approved")));
+            QMetaObject::invokeMethod(page, "targetFor", Q_RETURN_ARG(QVariant, target),
+                                      Q_ARG(QVariant, QStringLiteral("verification")), Q_ARG(QVariant, 0));
+        }
+        if (icon.toString() != QLatin1String("circle-check") || target.toString() != QLatin1String("settings:verification"))
+            smokeFail("Notifications: a verification notification has no icon of its own or doesn't open Settings");
+        QObject* row = nullptr;
+        for (QObject* o : smokePageItems(root, "notificationRow"))
+            if (o->property("kind").toString() == QLatin1String("verification")) row = o;
+        if (!row || !row->property("accessibleName").toString().startsWith(QStringLiteral(
+                        "Unread: Verification approved: Your account now shows the \"Verified company\" badge.")))
+            smokeFail(qPrintable(QStringLiteral("Notifications: the verification notification reads \"%1\"")
+                                     .arg(row ? row->property("accessibleName").toString() : QString())));
+        if (row) QMetaObject::invokeMethod(row, "clicked");
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root] {
+        auto* section = qobject_cast<QQuickItem*>(smokeFind(root, "verificationSection"));
+        if (!section || !section->isVisible())
+            smokeFail("Notifications: a verification notification didn't open Settings at Verification");
+        mw::Database::exec(QStringLiteral("DELETE FROM own_verification"));
+        mw::Database::exec(QStringLiteral("DELETE FROM notifications WHERE kind = 'verification'"));
+        mw::Database::exec(QStringLiteral("UPDATE users SET verification = NULL, verified_company_name = NULL"));
+        mw::AppContext::instance()->refreshAll();
+    });
     steps->push_back([] {
         const int n = g_smokeWarnings.load();
         fprintf(stderr, "SMOKE TEST %s (%d warning(s))\n", n == 0 ? "PASSED" : "FAILED", n);

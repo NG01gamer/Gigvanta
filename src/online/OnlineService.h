@@ -70,6 +70,10 @@ public:
     // Returns false when there's nothing shareable yet (offline/demo data, not synced).
     Q_INVOKABLE bool copyShareLink(const QString& kind, int localId);
     Q_INVOKABLE QString shareLink(const QString& kind, int localId) const;
+    // A page of the website (MW_WEBSITE_URL): "verification" gives
+    // "<site>#/verification", an empty route the site itself; empty when this
+    // build has no website.
+    Q_INVOKABLE QString websitePage(const QString& route) const;
 
     // Asks the server whether this account may start a new chat with the
     // person (local id): online the copy doesn't know other people's ages.

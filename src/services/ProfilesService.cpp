@@ -6,6 +6,7 @@
 #include "services/JobsService.h"
 #include "services/SavedJobsService.h"
 #include "services/SafetyService.h"
+#include "utils/Formatting.h"
 
 #include <QDateTime>
 #include <QSqlError>
@@ -26,7 +27,7 @@ QVariantMap ProfilesService::publicProfile(int userId) const
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT u.full_name, u.role, u.avatar_color, u.created_at, COALESCE(p.bio, ''), "
         "       COALESCE(p.skills, ''), COALESCE(p.location, ''), COALESCE(p.private_profile, 0), "
-        "       COALESCE(p.experience, '') "
+        "       COALESCE(p.experience, ''), u.verification, u.verified_company_name "
         "FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = :id"));
     q.bindValue(QStringLiteral(":id"), userId);
     if (!q.exec() || !q.next()) return out;
@@ -53,6 +54,12 @@ QVariantMap ProfilesService::publicProfile(int userId) const
     out.insert(QStringLiteral("skills"), q.value(5).toString());
     out.insert(QStringLiteral("location"), q.value(6).toString());
     out.insert(QStringLiteral("experience"), q.value(8).toString());
+    // The badge is an employer's (a worker never shows one).
+    const QString verification = q.value(1).toString() == QLatin1String("employer")
+                                     ? fmt::verificationKind(q.value(9)) : QString();
+    out.insert(QStringLiteral("verification"), verification);
+    out.insert(QStringLiteral("companyName"),
+               verification == QLatin1String("company") ? q.value(10).toString() : QString());
 
     auto scalar = [userId, me](const char* sql) {
         QSqlQuery s = Database::prepared(QString::fromLatin1(sql));
@@ -81,6 +88,70 @@ QVariantMap ProfilesService::publicProfile(int userId) const
     posts.bindValue(QStringLiteral(":id"), userId);
     SafetyService::bindContentVisibility(posts, me);
     out.insert(QStringLiteral("postCount"), (posts.exec() && posts.next()) ? posts.value(0).toInt() : 0);
+    return out;
+}
+
+QVariantMap ProfilesService::badgeOf(int userId) const
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT role, verification, verified_company_name FROM users WHERE id = :id"));
+    q.bindValue(QStringLiteral(":id"), userId);
+    QString verification, company;
+    if (q.exec() && q.next() && q.value(0).toString() == QLatin1String("employer")) {
+        verification = fmt::verificationKind(q.value(1));
+        if (verification == QLatin1String("company")) company = q.value(2).toString();
+    }
+    return { { QStringLiteral("verification"), verification }, { QStringLiteral("companyName"), company } };
+}
+
+QVariantMap ProfilesService::ownVerification() const
+{
+    QVariantMap out{ { QStringLiteral("known"), false } };
+    const int me = m_session ? m_session->currentUserId() : 0;
+    if (me <= 0) return out;
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT kind, state, company_name, reject_reason, rejected_by, name_changed_from "
+        "FROM own_verification WHERE user_id = :me"));
+    q.bindValue(QStringLiteral(":me"), me);
+    if (!q.exec() || !q.next()) return out;
+    const QString kind = q.value(0).toString(), state = q.value(1).toString();
+    const QString company = q.value(2).toString().trimmed(), reason = q.value(3).toString().trimmed();
+    const bool renamed = !q.value(5).toString().isEmpty();
+    // The website's status lines (website/js/api/verification.js, statusOf).
+    QString shown, text;
+    if (state == QLatin1String("unverified")) {
+        shown = state;
+        text = tr("Not verified");
+    } else if (state == QLatin1String("pending") && kind == QLatin1String("person") && renamed) {
+        shown = QStringLiteral("renamed");
+        text = tr("You changed your name, so a moderator has to check it again. If you haven't yet, upload a "
+                  "photo of your ID and a new selfie on the website.");
+    } else if (state == QLatin1String("pending")) {
+        shown = state;
+        text = tr("Waiting for a moderator");
+    } else if (state == QLatin1String("verified")) {
+        shown = state;
+        text = kind == QLatin1String("person") ? tr("Verified person")
+             : company.isEmpty()               ? tr("Verified company")
+                                               : tr("Verified company · %1").arg(company);
+    } else if (state == QLatin1String("rejected") && q.value(4).toString() == QLatin1String("expired")) {
+        shown = QStringLiteral("expired");
+        text = tr("Nobody reviewed your request within 30 days, so it was closed and your documents will be "
+                  "deleted. You can ask again on the website.");
+    } else if (state == QLatin1String("rejected")) {
+        shown = state;
+        text = reason.isEmpty() ? tr("Not approved") : tr("Not approved: %1").arg(reason);
+    } else {
+        return out;   // a state this version doesn't know
+    }
+    const bool ask = shown == QLatin1String("unverified") || shown == QLatin1String("rejected")
+                     || shown == QLatin1String("expired");
+    out.insert(QStringLiteral("known"), true);
+    out.insert(QStringLiteral("state"), shown);
+    out.insert(QStringLiteral("kind"), kind);
+    out.insert(QStringLiteral("text"), text);
+    out.insert(QStringLiteral("verified"), shown == QLatin1String("verified"));
+    out.insert(QStringLiteral("actionText"), ask ? tr("Request on the website") : tr("Open on the website"));
     return out;
 }
 

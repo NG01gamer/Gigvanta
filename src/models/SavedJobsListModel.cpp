@@ -73,6 +73,8 @@ QHash<int, QByteArray> SavedJobsListModel::roleNames() const
         { DurationKindRole,     "durationKind" },
         { ExperienceLevelRole,  "experienceLevel" },
         { StatusRole,           "status" },
+        { EmployerVerificationRole, "employerVerification" },
+        { EmployerCompanyNameRole, "employerCompanyName" },
     };
 }
 
@@ -85,6 +87,8 @@ QVariant SavedJobsListModel::roleValue(const Job& r, int role) const
     case EmployerIdRole:        return r.employerId;
     case EmployerNameRole:      return r.employerName;
     case EmployerAvatarColorRole: return r.employerAvatarColor;
+    case EmployerVerificationRole: return r.employerVerification;
+    case EmployerCompanyNameRole: return r.employerCompanyName;
     case CategoryRole:          return r.category;
     case LocationRole:          return r.location;
     case PaymentTypeRole:       return r.paymentType;
@@ -143,6 +147,7 @@ void SavedJobsListModel::refresh()
         "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
         "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
         "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
+            "       u.verification AS employer_verification, u.verified_company_name AS employer_company_name, "
         "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating "
         "FROM saved_jobs sj "
         "JOIN jobs  j ON j.id=sj.job_id "
@@ -176,6 +181,9 @@ void SavedJobsListModel::refresh()
         r.createdAt      = q.value(QStringLiteral("created_at")).toLongLong();
         r.employerName   = q.value(QStringLiteral("employer_name")).toString();
         r.employerAvatarColor = q.value(QStringLiteral("employer_avatar_color")).toString();
+        r.employerVerification = fmt::verificationKind(q.value(QStringLiteral("employer_verification")));
+        r.employerCompanyName = r.employerVerification == QLatin1String("company")
+                                    ? q.value(QStringLiteral("employer_company_name")).toString() : QString();
         r.employerRating = q.value(QStringLiteral("rating")).toDouble();
         r.savedByMe      = true;
         r.minAge         = q.value(QStringLiteral("min_age")).toInt();

@@ -406,6 +406,26 @@ account (`public.export_my_data`, or the local database) as one JSON file.
 * **Hidden categories** of a worker live in `private_details.hidden_categories`
   (mirrored in `profiles.hidden_categories` locally), so every device of the
   account has the same list.
+* **Employer verification** (schema v15; the server's
+  `20261214000100_verification.sql`): `users.verification` and
+  `users.verified_company_name` hold the badge from `profiles` (NULL when the
+  server hasn't said, `''` when it says not verified, else `company` or
+  `person`); jobs, cards, profiles and the chat header read it through the
+  employer's row, so a badge changes everywhere at once. `own_verification`
+  holds the account's own request from
+  `employer_verifications?select=user_id,kind,state,company_name,reject_reason,rejected_by,name_changed_from,updated_at&user_id=eq.<me>`
+  (columns named: `select=*` is refused there; IČO, legal name and contact
+  details aren't copied). All of it is pulled only and never sent, and the
+  server ignores client writes to it anyway. **Older servers:** 1.2 may be out
+  before the server has verification. Profiles without the keys leave the
+  badge unknown, and a 404, 400 or 403 (or any failure) from
+  `employer_verifications` keeps the last known status without failing the
+  sync or showing anything. The first time a server answers with
+  verification (`meta.verification_seen`), the next sync pulls every profile
+  again, since adding the columns didn't touch their `updated_at`. A worker's
+  copy stops asking for the own request once it knows. Unknown means no badge,
+  no status and no Settings section; Apply still shows the safety tip, as the
+  website does for anyone not verified.
 * **Sign out** with changes not yet sent warns first: they stay in the local
   copy and go the next time the account signs in on that computer, online.
 * Runs on sign-in, every 20 s while the app is open, and right after a local write.

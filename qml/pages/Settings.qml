@@ -167,8 +167,12 @@ Item {
     }
 
     StackView.onActivated: {
-        if (root.focusSection === "blocked")
-            flick.contentY = Math.max(0, Math.min(col.y + blockedSection.y - Theme.spacingMD,
+        verificationSection.reload();
+        const target = root.focusSection === "blocked" ? blockedSection
+                     : root.focusSection === "verification" && verificationSection.visible ? verificationSection
+                     : null;
+        if (target)
+            flick.contentY = Math.max(0, Math.min(col.y + target.y - Theme.spacingMD,
                                                   flick.contentHeight - flick.height));
     }
 
@@ -310,9 +314,68 @@ Item {
                 }
             }
 
+            // ----- VERIFICATION (employers) -----
+            // The employer's own request, as the server last said. Shown
+            // once the server has answered (a server without verification
+            // never does); the request itself is made on the website.
+            Section {
+                id: verificationSection
+                objectName: "verificationSection"
+                property var status: ({ known: false })
+                function reload() { status = App.profiles.ownVerification(); }
+                Component.onCompleted: reload()
+                Connections { target: App; function onDataRefreshed() { verificationSection.reload(); } }
+                readonly property string page: App.online.websitePage("verification")
+
+                visible: App.session.currentUserRole === "employer" && status.known === true
+                first: !accountSection.visible
+                title: "Verification"
+                summary: "A badge on your jobs and profile."
+
+                Column {
+                    Layout.fillWidth: true
+                    topPadding: root.split ? Theme.spacingMD : 0
+                    spacing: Theme.spacingMD
+                    Paragraph {
+                        width: parent.width
+                        text: "Verified employers get a badge on their jobs and profile. You ask for it on Gigvanta's "
+                              + "website: a company gives its IČO, a private person sends a photo of their ID and a "
+                              + "selfie. Only Gigvanta's moderators can open those, each opening is recorded, and "
+                              + "they are deleted as soon as a moderator decides, or within 30 days."
+                    }
+                    Badge {
+                        objectName: "verificationStatus"
+                        visible: verificationSection.status.verified === true
+                        text: verificationSection.status.text || ""
+                        color: Theme.success
+                    }
+                    Text {
+                        objectName: verificationSection.status.verified === true ? "" : "verificationStatus"
+                        visible: verificationSection.status.verified !== true
+                        textFormat: Text.PlainText
+                        width: parent.width
+                        text: verificationSection.status.text || ""
+                        color: Theme.text
+                        font.pixelSize: Theme.fontMD
+                        font.weight: Font.Medium
+                        font.family: Theme.fontFamily
+                        lineHeight: Theme.lineHeightBody
+                        wrapMode: Text.Wrap
+                    }
+                    SecondaryButton {
+                        objectName: "verificationWebsiteButton"
+                        visible: verificationSection.page.length > 0
+                        text: verificationSection.status.actionText || ""
+                        icon: "link"
+                        onClicked: Qt.openUrlExternally(verificationSection.page)
+                    }
+                    Item { width: 1; height: Theme.spacingSM }
+                }
+            }
+
             // ----- APPEARANCE -----
             Section {
-                first: !accountSection.visible
+                first: !accountSection.visible && !verificationSection.visible
                 title: "Appearance"
                 summary: "How Gigvanta looks and moves on this computer."
                 SettingRow {

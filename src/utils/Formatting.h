@@ -2,6 +2,7 @@
 
 #include <QLocale>
 #include <QString>
+#include <QVariant>
 #include <QTimeZone>
 #include <QStringList>
 
@@ -64,5 +65,11 @@ QString defaultAvatarColor();
 // A stable color from avatarPalette() derived from the string, used for
 // generated avatars. Returns an #RRGGBB string.
 QString stableColor(const QString& seed);
+
+// An employer's verification as stored (users.verification): "company" or
+// "person" when verified, "none" when the server says not verified, and ""
+// when it isn't known (a server without verification, demo data): then no
+// badge is shown at all.
+QString verificationKind(const QVariant& stored);
 
 } // namespace mw::fmt

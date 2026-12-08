@@ -108,7 +108,10 @@ Your old MicroWork data folder stays in place as a backup.
 
 * **No payments in the app.** It never asks for card details; you agree on pay
   directly with the person you work for.
-* **Nobody checks employers or jobs.** Meet in public places and never pay to apply.
+* **Verified employers.** An employer can ask Gigvanta's moderators to check who
+  they are (on the website); then their jobs and profile say **Verified company**
+  or **Verified person**, and others say **Not verified yet**. Nobody checks the
+  jobs themselves: meet in public places and never pay to apply.
 * **Age limits.** Every job is 15+, 16+ or 18+, and workers only see jobs
   they're old enough for.
 * **Block and report.** You can block people and report jobs, users, messages,
@@ -197,14 +200,14 @@ ctest --test-dir build --output-on-failure
 
 | Test | Covers |
 |---|---|
-| `tst_workflow` | real services on a fresh database: migrations, seeding, sign-up and login, the job workflow, age limits, blocking, reporting and moderation, hidden categories, private profiles |
+| `tst_workflow` | real services on a fresh database: migrations, seeding, sign-up and login, the job workflow, age limits, blocking, reporting and moderation, hidden categories, private profiles, badges and status lines |
 | `tst_password_hasher` | PBKDF2-SHA256 format, salts, verification |
 | `tst_updater` | version and URL rules, the macOS bundle swap and its rollbacks, the upgrade from MicroWork 1.0.0 (`update.json`, the `microwork-launcher` link, renaming `MicroWork.app`) |
 | `tst_legacy_data` | copying MicroWork's data and settings: byte for byte, once, never over Gigvanta's data or while MicroWork runs, retried after a failure |
 | `tst_links` | `gigvanta://` and `microwork://` links, the one-window hand-off |
 | `tst_local_network` | text from other users can never make the app fetch from a server |
 | `smoke_ui`, `smoke_ui_relocated` | `gigvanta --smoke-test` signs in as a worker and an employer, opens every page and fails on any Qt/QML warning (the second runs from an empty folder; not on macOS) |
-| `tst_online` | skipped unless `MW_SUPABASE_URL` is set; an employer and a 16-year-old worker go through sign-up, posting, age filter, applying, messages, profile edits, likes and a server-side block |
+| `tst_online` | skipped unless `MW_SUPABASE_URL` is set; an employer and a 16-year-old worker go through sign-up, posting, age filter, applying, messages, profile edits, likes and a server-side block; verified badges and the employer's own status, also from a server without verification |
 
 `tst_online` and the backend tests run against a local Supabase-compatible
 stack in Docker (Postgres, GoTrue, PostgREST):

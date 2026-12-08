@@ -79,6 +79,8 @@ public:
         StatusRole,
         IsDemoRole,     // seeded demonstration listing ("(Demo) " description)
         EmployerAvatarColorRole,
+        EmployerVerificationRole,   // fmt::verificationKind
+        EmployerCompanyNameRole,
     };
 
     explicit JobsListModel(Mode mode, Session* session, JobsService* svc,

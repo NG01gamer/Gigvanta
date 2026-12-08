@@ -21,9 +21,24 @@ public:
 
     // { id, name, role, avatarColor, bio, skills, location, memberSince,
     //   rating, reviewCount, openJobs, completedJobs, postCount, isMe,
-    //   blockedByMe, unavailable }. "unavailable" is true when either side
+    //   blockedByMe, unavailable, verification, companyName }
+    //   (verification as badgeOf). "unavailable" is true when either side
     //   blocked the other; then only id, name and blockedByMe are filled in.
     Q_INVOKABLE QVariantMap publicProfile(int userId) const;
+    // { verification, companyName }: an employer's badge (fmt::verificationKind;
+    // "" for a worker or when not known), for places that show only the
+    // badge, such as the chat header.
+    Q_INVOKABLE QVariantMap badgeOf(int userId) const;
+    // The signed-in employer's own verification request, as the server last
+    // said: { known, state, kind, text, verified, actionText }. known is false
+    // until the server has answered (a server without verification never
+    // does), and then nothing is shown. state: "unverified", "pending",
+    // "renamed" (a verified person changed their name and is checked again),
+    // "verified", "rejected" or "expired"; text is the status line as the
+    // website words it; actionText the website button ("Request on the
+    // website" when there is something to ask for, else "Open on the
+    // website").
+    Q_INVOKABLE QVariantMap ownVerification() const;
     // The user's open jobs the viewer is allowed to see (JobsService::jobById maps).
     Q_INVOKABLE QVariantList openJobsBy(int userId) const;
 

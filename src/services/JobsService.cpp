@@ -661,7 +661,8 @@ QVariantMap JobsService::jobById(int id) const
         "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
         "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
         "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
-        "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, COALESCE(p.private_profile, 0) AS private_profile, "
+        "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
+            "       u.verification AS employer_verification, u.verified_company_name AS employer_company_name, COALESCE(p.private_profile, 0) AS private_profile, "
         "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating "
         "FROM jobs j JOIN users u ON u.id=j.employer_id "
         "LEFT JOIN profiles p ON p.user_id=j.employer_id "
@@ -696,6 +697,11 @@ QVariantMap JobsService::jobById(int id) const
     out.insert(QStringLiteral("employerId"),        employerId);
     out.insert(QStringLiteral("employerName"),      employerName);
     out.insert(QStringLiteral("employerAvatarColor"), q.value(QStringLiteral("employer_avatar_color")).toString());
+    const QString verification = fmt::verificationKind(q.value(QStringLiteral("employer_verification")));
+    out.insert(QStringLiteral("employerVerification"), verification);
+    out.insert(QStringLiteral("employerCompanyName"), verification == QLatin1String("company")
+                                                          ? q.value(QStringLiteral("employer_company_name")).toString()
+                                                          : QString());
     out.insert(QStringLiteral("category"),          q.value(QStringLiteral("category")).toString());
     out.insert(QStringLiteral("location"),          q.value(QStringLiteral("location")).toString());
     out.insert(QStringLiteral("paymentType"),       paymentType);
