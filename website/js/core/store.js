@@ -50,15 +50,18 @@ let countsShown = 0;
  * server. Signed out it clears them. A failure is thrown (polling backs off).
  * Answers can come back out of order (a poll that set out before a row was marked
  * read, and the refresh after it). An answer is shown unless the answer to a later
- * call is shown already, so an older count never replaces a newer one, and when a
- * later call fails the newest answer that did come stays.
+ * call is shown already, and when a later call fails the answer of the latest call
+ * that did answer stays. "Later" is the order the calls were made in, not the order
+ * the server read the rows: requests on their way at the same time can be served
+ * out of order, so the call made later may have read the rows first. Then its
+ * older count stays until the next refresh or poll.
  */
 export async function refreshCounts() {
   const asked = ++countsAsked;
   const s = getSession();
   if (!s) { countsShown = asked; setCounts({ notifications: 0, messages: 0 }); return counts; }
   const [notifications, messages] = await Promise.all([unreadNotifications(), unreadMessages()]);
-  if (asked < countsShown) return counts; // a later call has answered; its count is newer
+  if (asked < countsShown) return counts; // a call made later has answered already
   if (getSession()?.user.id !== s.user.id) return counts; // signed out or switched meanwhile
   countsShown = asked;
   setCounts({ notifications, messages });
