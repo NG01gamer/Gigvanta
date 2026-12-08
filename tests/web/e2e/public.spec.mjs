@@ -5,6 +5,16 @@ const NNBSP = ' ';
 const cards = (page, tag) => page.getByRole('article').filter({ hasText: tag });
 const cardTitles = (page, tag) => cards(page, tag).getByRole('heading').allInnerTexts();
 
+/** Lists that show the newest few of all open jobs on the shared stack lose this test's jobs
+ *  when tests running at the same time post jobs after them: the page sees only this test's. */
+async function onlyOwnJobs(page, tag) {
+  await page.route(/\/rest\/v1\/public_jobs\?/, async (route) => {
+    const res = await route.fetch();
+    const rows = await res.json();
+    await route.fulfill({ response: res, json: Array.isArray(rows) ? rows.filter((j) => j.title.includes(tag)) : rows });
+  });
+}
+
 async function openFilters(page) {
   const b = page.getByRole('button', { name: 'Filters' });
   if ((await b.getAttribute('aria-expanded')) === 'false') await b.click();
@@ -152,13 +162,8 @@ test('find work shows 20 at a time', async ({ page, tag }) => {
 test('job detail shows facts, share and similar jobs', async ({ page, tag }) => {
   const { dog, employer } = await seed(tag);
   await newJobApi(employer, { title: `Venčení feny ${tag}`, category: 'Pet sitting', location: 'Praha 3' });
-  // Similar jobs are the newest few of the same kind among all open jobs on the shared stack, where
-  // tests running at the same time post Pet sitting jobs too: this page sees only this test's jobs.
-  await page.route(/\/rest\/v1\/public_jobs\?/, async (route) => {
-    const res = await route.fetch();
-    const rows = await res.json();
-    await route.fulfill({ response: res, json: Array.isArray(rows) ? rows.filter((j) => j.title.includes(tag)) : rows });
-  });
+  // Similar jobs are the newest few of the same kind among all open jobs.
+  await onlyOwnJobs(page, tag);
   await page.goto(`/#/jobs?q=${tag}`);
   await cards(page, tag).getByRole('link', { name: `Hlídání psa ${tag}`, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`#/job/${dog.id}$`));
@@ -225,6 +230,8 @@ test('front page search and newest jobs @desktop', async ({ page, tag }) => {
   for (let i = 0; i < 4; i += 1) await newJobApi(employer, { title: `Leták ${i} ${tag}` });
   await newJobApi(employer, { title: `Úklid zahrady ${tag}`, category: 'Gardening' });
   await newJobApi(employer, { title: `Hlídání psa ${tag}`, category: 'Pet sitting' });
+  // The front page shows the newest 6 open jobs.
+  await onlyOwnJobs(page, tag);
   await page.goto('/');
   for (const id of ['hero', 'live', 'young', 'employers', 'parents', 'what', 'faq', 'download']) {
     await expect(page.locator(`main #${id}`)).toHaveCount(1);
