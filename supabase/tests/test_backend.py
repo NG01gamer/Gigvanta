@@ -3466,7 +3466,18 @@ _BACKFILL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migr
 _BACKFILL_PART_2 = "\n-- 2. A reported row is there only while it is still its owner's\n"
 
 
-def test_own_reports_filed_before_own_was_recorded_are_closed():
+@pytest.fixture
+def own_report_backfill_alone():
+    """The backfill below closes every owner's report on the stack that is
+    own = false and still open, not only this run's. When another run's
+    backfill lands after this run made its report look old but before the
+    account is deleted, the report is already closed as own and no copy is
+    kept, which this run checks. So one run at a time."""
+    with _db_lock("gigvanta tests: own-report backfill", shared=False):
+        yield
+
+
+def test_own_reports_filed_before_own_was_recorded_are_closed(own_report_backfill_alone):
     # 20261213000100 created the trigger that keeps `own` as filed before
     # marking the older reports, so they stayed own = false: closed, but
     # the kept copies of rows only their owner reported stayed.
