@@ -84,6 +84,9 @@ export function toStoredSession(s) {
   };
 }
 
+// The accounts signUpApi made for the test that is running (a worker runs one test at a time).
+let madeInThisTest = [];
+
 /** A new account through GoTrue (the local stack confirms at once).
  *  age: null gives no birth year (employers). */
 export async function signUpApi({ role = 'worker', age = 20, name } = {}) {
@@ -94,6 +97,7 @@ export async function signUpApi({ role = 'worker', age = 20, name } = {}) {
     body: { email, password: PASSWORD, data },
   });
   if (!s || !s.access_token) throw new Error('sign-up gave no session (is Confirm email off on the local stack?)');
+  madeInThisTest.push(s.user.id);
   return { id: s.user.id, email, password: PASSWORD, token: s.access_token, role, name: data.full_name,
            session: s };
 }
@@ -335,6 +339,24 @@ export const test = base.extend({
     if (clock) await page.clock.install();
     await use(page);
   },
+
+  // The moderators' queue (mod_verification_queue) lists the 200 oldest waiting
+  // verification requests of the whole stack, which is never reset: requests that
+  // tests leave waiting pile up run after run until a new one is past the end of
+  // the queue and the tests that look for it there fail. So the waiting requests
+  // of the accounts a test made are closed when it ends, as the 30-day clean-up
+  // closes them; nobody else's are touched.
+  closeOwnRequests: [async ({}, use) => {
+    madeInThisTest = [];
+    await use();
+    const ids = madeInThisTest;
+    madeInThisTest = [];
+    if (!ids.length) return;
+    await serviceRest('PATCH', `employer_verifications?state=eq.pending&user_id=in.(${ids.join(',')})`, {
+      state: 'rejected', rejected_by: 'expired', reject_reason: null, adult_confirmed: false,
+      decided_at: new Date().toISOString(), decided_by: null, documents_deleted_at: null,
+    });
+  }, { auto: true }],
 
   failOnPageProblems: [async ({ page }, use) => {
     const problems = [];
