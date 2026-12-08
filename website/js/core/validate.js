@@ -3,7 +3,7 @@
 // Lengths count characters (code points), as the server's char_length does.
 //
 // Nothing here touches document or window at import time (node --test imports it).
-import { CATEGORIES, DISTRICTS, DURATION_KINDS, EXPERIENCE_LEVELS, pragueYear } from './format.js';
+import { CATEGORIES, LOCATIONS, DURATION_KINDS, EXPERIENCE_LEVELS, pragueYear } from './format.js';
 
 const len = (s) => [...String(s ?? '')].length;
 const str = (s) => String(s ?? '');
@@ -56,7 +56,7 @@ export function jobFields(f) {
   const desc = str(f.description).trim();
   set('description', !desc ? err('post_job.err.description') : tooLong(desc, 5000, 'post_job.err.descriptionLong'));
   set('category', CATEGORIES.includes(f.category) ? null : err('post_job.err.category'));
-  set('location', DISTRICTS.includes(f.location) ? null : err('post_job.err.location'));
+  set('location', LOCATIONS.includes(f.location) ? null : err('post_job.err.location'));
   set('payment_type', ['hourly', 'fixed'].includes(f.payment_type) ? null : err('post_job.err.paymentType'));
   const pay = wholeCrowns(f.payment);
   const typed = str(f.payment).replace(SPACES, '');

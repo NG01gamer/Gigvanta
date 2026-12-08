@@ -20,7 +20,7 @@ test('post a draft, publish, edit and close a job', async ({ page, browser, tag 
   await nav(page).getByRole('link', { name: 'Post a job' }).click();
   await expect(page).toHaveURL(/#\/post-job$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Post a job' })).toBeFocused();
-  await expect(page.getByText('Workers see the title, pay and district first, so make those specific. You can save a draft and publish it later.')).toBeVisible();
+  await expect(page.getByText('Workers see the title, pay and place first, so make those specific. You can save a draft and publish it later.')).toBeVisible();
 
   // 1. Nothing filled in: every required field says what it needs, and focus goes to Title.
   await page.getByRole('button', { name: 'Publish job' }).click();

@@ -4,8 +4,8 @@
 // Nothing here touches document or window at import time (node --test imports it).
 import { t } from './i18n.js';
 import {
-  CATEGORIES, DISTRICTS, DURATION_KINDS, EXPERIENCE_LEVELS, categorySlug, categoryFromSlug, categoryLabel,
-  payParts,
+  CATEGORIES, DISTRICTS, OUTSIDE_PRAGUE, ELSEWHERE, ONLINE, DURATION_KINDS, EXPERIENCE_LEVELS,
+  categorySlug, categoryFromSlug, categoryLabel, locationLabel, payParts,
 } from './format.js';
 
 /** 'Hlídání PSA' -> 'hlidani psa' */
@@ -16,9 +16,28 @@ export function fold(s) {
 const terms = (q) => fold(q).split(/\s+/).filter(Boolean);
 const ONE_OFF = ['hours', 'day'];
 
+// The location filter: a stored place, or an area ('prague' = any Praha N,
+// 'outside' = any place outside Prague).
+const AREAS = { prague: DISTRICTS, outside: OUTSIDE_PRAGUE };
+const area = (loc) => (Object.hasOwn(AREAS, loc) ? AREAS[loc] : null);
+// loc=1..10 (Praha N, as links always had it), loc=prague|outside, and a readable
+// slug for each other place: 'plzen', 'usti-nad-labem', 'elsewhere', 'online'.
+const placeSlug = (p) => (p === ELSEWHERE ? 'elsewhere' : fold(p).replace(/\s+/g, '-'));
+const LOC_SLUGS = new Map([
+  ...DISTRICTS.map((d, i) => [d, String(i + 1)]),
+  ...Object.keys(AREAS).map((a) => [a, a]),
+  ...[...OUTSIDE_PRAGUE, ONLINE].map((p) => [p, placeSlug(p)]),
+]);
+const LOC_FROM_SLUG = new Map([...LOC_SLUGS].map(([value, slug]) => [slug, value]));
+
+function inLocation(job, loc) {
+  const places = area(loc);
+  return places ? places.includes(job.location) : job.location === loc;
+}
+
 /**
- * f = {q, category (stored value), location ('Praha N'), remote, duration, oneOff, experience,
- *      payType, minPay, maxAge}
+ * f = {q, category (stored value), location (a stored place, or 'prague' / 'outside'), remote,
+ *      duration, oneOff, experience, payType, minPay, maxAge}
  * ctx = {hiddenCategories: Set, reportedJobIds: Set}
  */
 export function filterJobs(jobs, f = {}, ctx = {}) {
@@ -28,8 +47,8 @@ export function filterJobs(jobs, f = {}, ctx = {}) {
   return jobs.filter((j) => {
     if (hidden.has(j.category) || reported.has(j.id)) return false;
     if (f.category && j.category !== f.category) return false;
-    if (f.location && j.location !== f.location) return false;
-    if (f.remote && !j.remote) return false;
+    if (f.location && !inLocation(j, f.location)) return false;
+    if (f.remote && !j.remote && j.location !== ONLINE) return false;
     if (f.duration && j.duration_kind !== f.duration) return false;
     if (f.oneOff && !ONE_OFF.includes(j.duration_kind)) return false;
     if (f.experience && j.experience_level !== f.experience) return false;
@@ -73,15 +92,18 @@ const positive = (v) => {
   return v !== null && v !== '' && Number.isFinite(n) && n > 0 ? n : null;
 };
 
-/** #/jobs?q=&cat=<slug>&loc=1..10&remote=1&dur=&oneoff=1&exp=&pay=hourly|fixed&min=&age= -> f */
+/**
+ * #/jobs?q=&cat=<slug>&loc=1..10|prague|outside|<place slug>|elsewhere|online&remote=1&dur=&oneoff=1&exp=
+ *   &pay=hourly|fixed&min=&age= -> f
+ */
 export function filtersFromQuery(q) {
   const f = {};
   const s = (q.get('q') || '').trim();
   if (s) f.q = s;
   const cat = categoryFromSlug(q.get('cat'));
   if (cat) f.category = cat;
-  const loc = q.get('loc');
-  if (/^([1-9]|10)$/.test(loc || '')) f.location = `Praha ${loc}`;
+  const loc = LOC_FROM_SLUG.get(q.get('loc'));
+  if (loc) f.location = loc;
   if (q.get('remote') === '1') f.remote = true;
   if (DURATION_KINDS.includes(q.get('dur'))) f.duration = q.get('dur');
   if (q.get('oneoff') === '1') f.oneOff = true;
@@ -99,8 +121,7 @@ export function filtersToQuery(f = {}) {
   const q = new URLSearchParams();
   if (f.q && String(f.q).trim()) q.set('q', String(f.q).trim());
   if (f.category && CATEGORIES.includes(f.category)) q.set('cat', categorySlug(f.category));
-  const d = DISTRICTS.indexOf(f.location);
-  if (d >= 0) q.set('loc', String(d + 1));
+  if (LOC_SLUGS.has(f.location)) q.set('loc', LOC_SLUGS.get(f.location));
   if (f.remote) q.set('remote', '1');
   if (DURATION_KINDS.includes(f.duration)) q.set('dur', f.duration);
   if (f.oneOff) q.set('oneoff', '1');
@@ -116,7 +137,7 @@ export function filterSummary(f = {}) {
   const parts = [];
   if (f.q && String(f.q).trim()) parts.push(t('jobs.sum.search', { q: String(f.q).trim() }));
   if (f.category) parts.push(categoryLabel(f.category));
-  if (f.location) parts.push(f.location);
+  if (f.location) parts.push(area(f.location) ? t(`jobs.loc.${f.location}`) : locationLabel(f.location));
   if (f.remote) parts.push(t('jobs.sum.remote'));
   if (f.duration) parts.push(t(`duration.${f.duration}`));
   if (f.oneOff) parts.push(t('jobs.sum.oneOff'));
@@ -129,7 +150,7 @@ export function filterSummary(f = {}) {
   return parts.length ? parts.join(' · ') : t('jobs.sum.none');
 }
 
-/** Up to n other jobs: same category first, then same district; newest first within each. */
+/** Up to n other jobs: same category first, then same place; newest first within each. */
 export function similarJobs(job, all, n = 4) {
   const rank = (j) => (j.category === job.category ? 0 : j.location && j.location === job.location ? 1 : 2);
   return sortJobs(all.filter((j) => j.id !== job.id && rank(j) < 2), 'newest')

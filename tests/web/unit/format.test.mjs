@@ -110,3 +110,43 @@ test('long dates for "last checked" lines', () => {
   assert.equal(longDate('2026-12-07', 'cs'), '7. prosince 2026');
   assert.equal(longDate('nope', 'en'), '');
 });
+
+test('locations: Prague, outside Prague, then Online, stored as they read', async () => {
+  const f = await import('../../../website/js/core/format.js');
+  const outside = ['Brno', 'Ostrava', 'Plzeň', 'Liberec', 'Olomouc', 'České Budějovice', 'Hradec Králové',
+                   'Ústí nad Labem', 'Pardubice', 'Zlín', 'Jihlava', 'Karlovy Vary', 'Kladno', 'Jinde v ČR'];
+  assert.deepEqual(f.OUTSIDE_PRAGUE, outside);
+  assert.equal(f.ELSEWHERE, 'Jinde v ČR');
+  assert.equal(f.ONLINE, 'Online');
+  assert.deepEqual(f.LOCATIONS, [...DISTRICTS, ...outside, 'Online']);
+  assert.deepEqual(f.LOCATION_GROUPS.map((g) => [g.key, g.places]), [
+    ['prague', DISTRICTS], ['outside', outside], ['online', ['Online']]]);
+  // Every value is NFC, as the server compares it.
+  for (const p of f.LOCATIONS) assert.equal(p, p.normalize('NFC'));
+  en();
+  assert.equal(f.locationLabel('Jinde v ČR'), 'Elsewhere in Czechia');
+  assert.equal(f.locationLabel('Online'), 'Online');
+  assert.equal(f.locationLabel('Plzeň'), 'Plzeň');
+  assert.equal(f.locationLabel('Praha 3'), 'Praha 3');
+  assert.equal(f.locationLabel('Praha-Zbraslav'), 'Praha-Zbraslav', 'an older value is shown as it is');
+  assert.deepEqual(f.LOCATION_GROUPS.map((g) => f.locationGroupLabel(g.key)), ['Prague', 'Outside Prague', 'Online']);
+  cs();
+  assert.equal(f.locationLabel('Jinde v ČR'), 'Jinde v ČR');
+  assert.equal(f.locationLabel('Online'), 'Online');
+  assert.deepEqual(f.LOCATION_GROUPS.map((g) => f.locationGroupLabel(g.key)), ['Praha', 'Mimo Prahu', 'Online']);
+});
+
+test('place: outside Prague and Online', () => {
+  en();
+  assert.equal(placeText({ location: 'Brno', remote: true }), 'Brno · Remote possible');
+  assert.equal(placeText({ location: 'Ústí nad Labem', remote: false }), 'Ústí nad Labem');
+  assert.equal(placeText({ location: 'Jinde v ČR', remote: false }), 'Elsewhere in Czechia');
+  assert.equal(placeText({ location: 'Jinde v ČR', remote: true }, { long: true }), 'Elsewhere in Czechia · Can be done remotely');
+  assert.equal(placeText({ location: 'Online', remote: true }), 'Online');
+  assert.equal(placeText({ location: 'Online', remote: true }, { long: true }), 'Online');
+  assert.equal(placeText({ location: 'Online', remote: false }), 'Online');
+  cs();
+  assert.equal(placeText({ location: 'Jinde v ČR', remote: false }), 'Jinde v ČR');
+  assert.equal(placeText({ location: 'Online', remote: true }), 'Online');
+  assert.equal(placeText({ location: 'Plzeň', remote: false }), 'Plzeň');
+});

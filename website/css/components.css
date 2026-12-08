@@ -221,6 +221,7 @@ textarea.input { min-height: 120px; resize: vertical; }
 .pill:hover { background: var(--surface-alt); }
 .pill[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-text); color: var(--accent-text); }
 .switch { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-weight: 600; }
+.switch:has(input:disabled) { cursor: default; }
 .switch input, .radio-row input { width: 20px; height: 20px; accent-color: var(--accent-text); flex: none; margin: 0; }
 .radio-row { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
 .chip-on { background: var(--accent-soft); border-color: var(--accent-text); color: var(--accent-text); font-weight: 600; }

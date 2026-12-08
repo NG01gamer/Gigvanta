@@ -2,9 +2,16 @@
 // character counter and an error that is linked to the input with aria-describedby.
 import { el } from '../core/dom.js';
 
+/** <option>s from [[value, text], …]; an item {group, options} becomes an <optgroup> labelled `group`. */
+export function optionNodes(options) {
+  return options.map((o) => (Array.isArray(o)
+    ? el('option', { attrs: { value: String(o[0]) } }, o[1])
+    : el('optgroup', { attrs: { label: o.group } }, ...optionNodes(o.options))));
+}
+
 /**
- * field({id, label, type?, …}). type 'select' takes options: [[value, text], …];
- * its placeholder becomes a first, empty option.
+ * field({id, label, type?, …}). type 'select' takes options: [[value, text], …], or
+ * {group, options} items for <optgroup>s; its placeholder becomes a first, empty option.
  */
 export function field({ id, label, type = 'text', hint, placeholder, maxLength, counter = false, required = false,
                         autocomplete, value, options = [], inputmode }) {
@@ -20,7 +27,7 @@ export function field({ id, label, type = 'text', hint, placeholder, maxLength, 
   const input = select
     ? el('select', { class: 'input', attrs },
       placeholder ? el('option', { attrs: { value: '' } }, placeholder) : null,
-      ...options.map(([v, text]) => el('option', { attrs: { value: String(v) } }, text)))
+      ...optionNodes(options))
     : el(multi ? 'textarea' : 'input', { class: 'input', attrs });
   if (value !== undefined && value !== null) input.value = String(value);
   // A value that isn't among the options leaves the empty one chosen.

@@ -133,3 +133,16 @@ test('every key a check gives has text in both languages', () => {
     assert.ok(key in cs, `cs: ${key}`);
   }
 });
+
+test('job location: every place in Prague, outside it and Online; nothing else', () => {
+  const ok = { title: 'Doučování', description: 'Matika', category: 'Tutoring', location: 'Praha 1',
+               payment_type: 'hourly', payment: '200', duration_kind: 'hours', duration: '1 h',
+               skills: '', experience_level: 'none', min_age: 15 };
+  for (const location of ['Praha 1', 'Praha 10', 'Brno', 'Plzeň', 'České Budějovice', 'Ústí nad Labem', 'Kladno',
+                          'Jinde v ČR', 'Online']) {
+    assert.equal(v.jobFields({ ...ok, location }).location, undefined, location);
+  }
+  for (const location of ['', 'Praha 11', 'prague', 'outside', 'online', 'Plzen', 'Vídeň', 'Praha-Zbraslav']) {
+    assert.equal(v.jobFields({ ...ok, location }).location.key, 'post_job.err.location', location);
+  }
+});

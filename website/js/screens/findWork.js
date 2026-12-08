@@ -3,13 +3,17 @@
 import { el, clear, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href, replaceQuietly } from '../core/router.js';
-import { CATEGORIES, DISTRICTS, DURATION_KINDS, EXPERIENCE_LEVELS, categoryLabel, payText } from '../core/format.js';
+import {
+  CATEGORIES, DURATION_KINDS, EXPERIENCE_LEVELS, LOCATION_GROUPS, categoryLabel, locationGroupLabel, locationLabel,
+  payText,
+} from '../core/format.js';
 import { filterJobs, sortJobs, filtersFromQuery, filtersToQuery, filterSummary } from '../core/jobFilter.js';
 import { errorMessage } from '../core/refusals.js';
 import { listOpenJobs } from '../api/jobs.js';
 import { jobCard } from '../ui/jobCard.js';
 import { cardContext } from '../ui/jobActions.js';
 import { empty } from '../ui/empty.js';
+import { optionNodes } from '../ui/field.js';
 
 const PAGE = 20;
 const SORTS = ['newest', 'pay_desc', 'pay_asc'];
@@ -31,12 +35,9 @@ function storeAge(v) {
 
 let seq = 0;
 function select(id, label, options, value, onChange) {
-  const s = el('select', { class: 'input', attrs: { id } },
-    ...options.map(([v, text]) => {
-      const o = el('option', { attrs: { value: v } }, text);
-      if (String(v) === String(value ?? '')) o.selected = true;
-      return o;
-    }));
+  const s = el('select', { class: 'input', attrs: { id } }, ...optionNodes(options));
+  s.value = String(value ?? '');
+  if (s.selectedIndex < 0) s.selectedIndex = 0;
   s.addEventListener('change', () => onChange(s.value));
   return el('div', { class: 'field' }, el('label', { class: 'field-label', attrs: { for: id } }, label), s);
 }
@@ -45,6 +46,16 @@ function checkbox(id, label, checked, onChange) {
   const input = el('input', { attrs: { type: 'checkbox', id, checked: !!checked } });
   input.addEventListener('change', () => onChange(input.checked));
   return el('label', { class: 'switch', attrs: { for: id } }, input, el('span', {}, label));
+}
+
+// Any location; then Prague (all of it, Praha 1-10), outside Prague (anywhere
+// outside it, each place) and Online, each an <optgroup>.
+function locationChoices() {
+  const area = { prague: [['prague', t('jobs.loc.prague')]], outside: [['outside', t('jobs.loc.outside')]], online: [] };
+  return [['', t('jobs.anyLocation')], ...LOCATION_GROUPS.map((g) => ({
+    group: locationGroupLabel(g.key),
+    options: [...area[g.key], ...g.places.map((p) => [p, locationLabel(p)])],
+  }))];
 }
 
 export async function render({ query, signal }) {
@@ -139,8 +150,7 @@ export async function render({ query, signal }) {
       el('fieldset', { class: 'choice-group filters-cats' },
         el('legend', { class: 'field-label' }, t('jobs.category')),
         el('div', { class: 'pills' }, pill(null, t('jobs.allCategories')), ...cats.map((c) => pill(c, categoryLabel(c))))),
-      select(`fw-${n}-loc`, t('jobs.location'), [['', t('jobs.anyLocation')], ...DISTRICTS.map((d) => [d, d])],
-        f.location, setOrDrop('location')),
+      select(`fw-${n}-loc`, t('jobs.location'), locationChoices(), f.location, setOrDrop('location')),
       el('div', { class: 'field switches' },
         checkbox(`fw-${n}-remote`, t('jobs.remoteOnly'), f.remote, (v) => setOrDrop('remote')(v)),
         checkbox(`fw-${n}-oneoff`, t('jobs.oneOff'), f.oneOff, (v) => setOrDrop('oneOff')(v))),

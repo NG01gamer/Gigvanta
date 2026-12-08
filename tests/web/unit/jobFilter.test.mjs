@@ -110,3 +110,67 @@ test('similar jobs', () => {
     ids([sameCatNew, sameCatOld, sameDistrict]));
   assert.equal(similarJobs(me, [sameDistrict, sameCatOld, sameCatNew], 2).length, 2);
 });
+
+test('location filter: one place, all of Prague, outside Prague, Online', () => {
+  const p2 = job({ location: 'Praha 2' });
+  const p10 = job({ location: 'Praha 10' });
+  const brno = job({ location: 'Brno' });
+  const plzen = job({ location: 'Plzeň', remote: true });
+  const elsewhere = job({ location: 'Jinde v ČR' });
+  const online = job({ location: 'Online', remote: true });
+  const older = job({ location: 'Praha-Zbraslav' });
+  const all = [p2, p10, brno, plzen, elsewhere, online, older];
+  assert.deepEqual(ids(filterJobs(all, { location: 'prague' }, ctx)), ids([p2, p10]));
+  assert.deepEqual(ids(filterJobs(all, { location: 'outside' }, ctx)), ids([brno, plzen, elsewhere]));
+  assert.deepEqual(ids(filterJobs(all, { location: 'Online' }, ctx)), ids([online]));
+  assert.deepEqual(ids(filterJobs(all, { location: 'Plzeň' }, ctx)), ids([plzen]));
+  assert.deepEqual(ids(filterJobs(all, { location: 'Jinde v ČR' }, ctx)), ids([elsewhere]));
+  assert.deepEqual(ids(filterJobs(all, { location: 'Praha 10' }, ctx)), ids([p10]));
+  // "Remote only" includes Online jobs, even one sent before the server ticked remote.
+  assert.deepEqual(ids(filterJobs([...all, job({ location: 'Online', remote: false })], { remote: true }, ctx)).length, 3);
+  assert.deepEqual(ids(filterJobs(all, { location: 'outside', remote: true }, ctx)), ids([plzen]));
+});
+
+test('location in the address: old links and readable values', () => {
+  const from = (qs) => filtersFromQuery(new URLSearchParams(qs)).location;
+  for (let n = 1; n <= 10; n++) assert.equal(from(`loc=${n}`), `Praha ${n}`, 'old links keep working');
+  assert.equal(from('loc=prague'), 'prague');
+  assert.equal(from('loc=outside'), 'outside');
+  assert.equal(from('loc=online'), 'Online');
+  assert.equal(from('loc=elsewhere'), 'Jinde v ČR');
+  assert.equal(from('loc=brno'), 'Brno');
+  assert.equal(from('loc=plzen'), 'Plzeň');
+  assert.equal(from('loc=ceske-budejovice'), 'České Budějovice');
+  assert.equal(from('loc=hradec-kralove'), 'Hradec Králové');
+  assert.equal(from('loc=usti-nad-labem'), 'Ústí nad Labem');
+  assert.equal(from('loc=karlovy-vary'), 'Karlovy Vary');
+  for (const bad of ['loc=11', 'loc=0', 'loc=Brno', 'loc=praha', 'loc=vienna', 'loc=']) assert.equal(from(bad), undefined, bad);
+  const to = (location) => filtersToQuery({ location }).toString();
+  assert.equal(to('Praha 7'), 'loc=7');
+  assert.equal(to('prague'), 'loc=prague');
+  assert.equal(to('outside'), 'loc=outside');
+  assert.equal(to('Online'), 'loc=online');
+  assert.equal(to('Jinde v ČR'), 'loc=elsewhere');
+  assert.equal(to('Zlín'), 'loc=zlin');
+  assert.equal(to('Ústí nad Labem'), 'loc=usti-nad-labem');
+  assert.equal(to('Praha-Zbraslav'), '');
+  // Every place and group survives the round trip.
+  for (const qs of ['loc=prague', 'loc=outside', 'loc=online', 'loc=elsewhere', 'loc=brno', 'loc=ostrava', 'loc=plzen',
+                    'loc=liberec', 'loc=olomouc', 'loc=ceske-budejovice', 'loc=hradec-kralove', 'loc=usti-nad-labem',
+                    'loc=pardubice', 'loc=zlin', 'loc=jihlava', 'loc=karlovy-vary', 'loc=kladno', 'loc=1', 'loc=10']) {
+    assert.equal(filtersToQuery(filtersFromQuery(new URLSearchParams(qs))).toString(), qs);
+  }
+});
+
+test('summary names the place or the area', () => {
+  useStrings('en', loadStrings('en'));
+  assert.equal(filterSummary({ location: 'prague' }), 'All of Prague');
+  assert.equal(filterSummary({ location: 'outside', remote: true }), 'Anywhere outside Prague · Remote only');
+  assert.equal(filterSummary({ location: 'Jinde v ČR' }), 'Elsewhere in Czechia');
+  assert.equal(filterSummary({ location: 'Online' }), 'Online');
+  assert.equal(filterSummary({ location: 'Hradec Králové' }), 'Hradec Králové');
+  useStrings('cs', loadStrings('cs'));
+  assert.equal(filterSummary({ location: 'prague' }), 'Celá Praha');
+  assert.equal(filterSummary({ location: 'outside' }), 'Všude mimo Prahu');
+  assert.equal(filterSummary({ location: 'Jinde v ČR' }), 'Jinde v ČR');
+});

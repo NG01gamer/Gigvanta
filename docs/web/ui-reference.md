@@ -205,8 +205,20 @@ pet-sitting, gardening, photography, event-assistance, retail-assistance, social
 freelancing, household-assistance. The stored value stays English; the web translates
 only the label.
 
-**Districts:** "Praha 1" … "Praha 10" (CHECK `^Praha ([1-9]|10)$`, not valid for older
-rows, so show unknown values as they are). The filter starts with "Any location".
+**Locations** (exact stored values, the server CHECK `jobs_location_canonical`, not valid
+for older rows, so show unknown values as they are), in three groups and this order:
+- **Prague** ("Praha"): "Praha 1" … "Praha 10";
+- **Outside Prague** ("Mimo Prahu"): Brno, Ostrava, Plzeň, Liberec, Olomouc, České
+  Budějovice, Hradec Králové, Ústí nad Labem, Pardubice, Zlín, Jihlava, Karlovy Vary,
+  Kladno, then "Jinde v ČR" (label "Elsewhere in Czechia" in English);
+- **Online**: "Online", always remote (the server ticks `remote`; the form ticks and
+  locks the switch).
+Values are stored in Czech as they read; only "Jinde v ČR" is translated. The filter
+starts with "Any location", then "All of Prague" ("Celá Praha") and Praha 1–10,
+"Anywhere outside Prague" ("Všude mimo Prahu") and each place outside it, then "Online".
+Web addresses: `loc=1`..`loc=10` (Praha N, as before), `loc=prague`, `loc=outside`,
+`loc=online`, `loc=elsewhere`, and a place's name in lower case without accents, spaces
+as hyphens (`loc=plzen`, `loc=usti-nad-labem`).
 Profiles have a free-text location (at most 80 characters in the app, 200 on the server,
 placeholder "Praha 2").
 
@@ -228,9 +240,10 @@ Short form for big totals: "12,3 tis. Kč", "mil.", "mld.". Post-job input takes
 crowns: "Enter the pay in whole crowns, for example 1500".
 
 **Place** (Labels.placeParts):
-- district + remote: "Praha 2 · Remote possible" (job page: "Can be done remotely");
-- district only: "Praha 2";
-- no district: "Remote", or "In person" when the job is not remote.
+- place + remote: "Praha 2 · Remote possible" (job page: "Can be done remotely");
+- place only: "Praha 2", "Brno", "Elsewhere in Czechia";
+- Online: just "Online";
+- no place: "Remote", or "In person" when the job is not remote.
 
 **Relative time** (fmt::relativeTime), by calendar day in local time: "just now"
 (< 60 s), "N min ago", "N h ago" (still today), "yesterday", "N d ago" (< 14 days), then
@@ -326,7 +339,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   - "Can't reach Gigvanta. Check your internet connection."
   - "That email and password don't match an account."
   - "Confirm your email address first: open the link we sent you."
-- Brand side: "Prague · short-term work", "Small jobs that\nlead somewhere.", "Tutoring,
+- Brand side: "Czechia · short-term work", "Small jobs that\nlead somewhere.", "Tutoring,
   dog walking, help at events. Paid work for students and young people, posted by people
   nearby." The demo-account panel is app-only.
 
@@ -340,8 +353,9 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   "Workers must be at least 15. We count your age as of 1 January and show only jobs
   you're allowed to do."
 - Brand side: "Join as a worker" / "Join as an employer". Worker: "Find small jobs in
-  Prague, apply and message the people who post them." Employer: "Post a small job in
-  Prague and message the people who apply."
+  Prague and across Czechia, apply and message the people who post them." Employer:
+  "Post a small job in Prague, elsewhere in Czechia or online, and message the people
+  who apply."
   - Line: "Gigvanta doesn't handle payments or check employers. You agree on pay directly
     with each other." **This must change once verification ships.**
 - Public notice. Worker: "Your account is stored online. Your name, profile, reviews and
@@ -380,14 +394,14 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   - search "Search jobs…" (accent- and case-insensitive, NFKD fold, matches title,
     description, skills and employer name);
   - "Category": pills, starting with "All categories". Hidden categories are not shown;
-  - "Location": select "Any location" plus Praha 1–10;
+  - "Location": select "Any location", then the three groups (see Locations);
   - "Remote only" switch;
   - "Duration": "Any duration" plus the 4 kinds;
   - "Experience": "Any experience" plus 3;
   - "Pay": "Any pay" / "Hourly rate" / "Fixed price". When a type is chosen, a slider
     appears: "Minimum hourly rate" (0–600, step 50, "N Kč/h") or "Minimum price"
     (0–6000, step 250).
-- A district and "Remote only" combine (AND).
+- A location and "Remote only" combine (AND); "Remote only" includes Online jobs.
 - Results header: count "N open job(s)". Active-filter summary joined with " · ", for
   example "Remote only", "Hourly rate from 200 Kč/h", or "No filters".
 - "Sort": "Newest first" / "Highest pay" / "Lowest pay". Pay sorts group by type with the
@@ -504,7 +518,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 
 ### 5.12 Post a job (employers)
 - Intro text varies:
-  - new: "Workers see the title, pay and district first, so make those specific. You can
+  - new: "Workers see the title, pay and place first, so make those specific. You can
     save a draft and publish it later.";
   - editing a draft: "This draft stays private until you publish it. …";
   - editing a closed job: "This job is closed, so it's hidden from Find work. Your
@@ -514,7 +528,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   - "Title" (placeholder "e.g. Math tutoring for high-school students");
   - "Description" ("What needs doing, when, and anything a worker should bring");
   - "Category";
-  - "Location" (Praha 1–10);
+  - "Location" (the three groups, see Locations);
   - "Skills (optional, comma-separated)" ("e.g. math, patience, czech").
 - Group **Pay and time:**
   - "Payment type" Hourly | Fixed;
@@ -524,7 +538,8 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 - Group **Who can apply:**
   - "Experience level";
   - "Minimum age";
-  - "Can be done remotely" switch.
+  - "Can be done remotely" switch; ticked and locked with the note "An online job is
+    always done remotely." while the location is Online.
 - Buttons:
   - new: "Publish job" / "Save as draft";
   - editing: "Publish job" (for a draft) or "Save changes", "Save draft", "Cancel".

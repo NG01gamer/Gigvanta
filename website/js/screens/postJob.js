@@ -9,7 +9,10 @@
 import { el } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href, navigate, routeAvailable } from '../core/router.js';
-import { CATEGORIES, DISTRICTS, DURATION_KINDS, EXPERIENCE_LEVELS, categoryLabel } from '../core/format.js';
+import {
+  CATEGORIES, DURATION_KINDS, EXPERIENCE_LEVELS, LOCATION_GROUPS, ONLINE, categoryLabel, locationGroupLabel,
+  locationLabel,
+} from '../core/format.js';
 import { errorMessage } from '../core/refusals.js';
 import * as v from '../core/validate.js';
 import { createJob, updateJob, myJob, applicantSummary, closedSince, jobPatch, AGES, minAgeChoices }
@@ -86,7 +89,9 @@ export async function render({ params, signal }) {
     category: field({ id: fid('cat'), label: t('post_job.field.category'), type: 'select', placeholder: choose,
                       options: CATEGORIES.map((c) => [c, categoryLabel(c)]), value: j.category }),
     location: field({ id: fid('loc'), label: t('post_job.field.location'), type: 'select', placeholder: choose,
-                      options: DISTRICTS.map((d) => [d, d]), value: j.location }),
+                      options: LOCATION_GROUPS.map((g) => ({ group: locationGroupLabel(g.key),
+                                                             options: g.places.map((p) => [p, locationLabel(p)]) })),
+                      value: j.location }),
     skills: field({ id: fid('skills'), label: t('post_job.field.skills'), placeholder: t('post_job.ph.skills'),
                     value: j.skills }),
     payment: field({ id: fid('pay'), label: t(`post_job.field.${payType === 'fixed' ? 'payFixed' : 'payHourly'}`),
@@ -127,8 +132,24 @@ export async function render({ params, signal }) {
 
   const remoteBox = el('input', { attrs: { type: 'checkbox', id: fid('remote') } });
   remoteBox.checked = !!j.remote;
-  const remote = el('label', { class: 'switch', attrs: { for: fid('remote') } }, remoteBox,
+  const remoteSwitch = el('label', { class: 'switch', attrs: { for: fid('remote') } }, remoteBox,
     el('span', {}, t('post_job.field.remote')));
+  // An Online job is always remote (the server ticks it too): the switch is
+  // ticked and locked while Online is chosen, and gets the person's choice back after.
+  const onlineNote = el('p', { class: 'field-hint', attrs: { id: fid('remote-hint') }, hidden: true },
+    t('post_job.onlineRemote'));
+  const remote = el('div', { class: 'field remote-field' }, remoteSwitch, onlineNote);
+  let ownRemote = remoteBox.checked;
+  remoteBox.addEventListener('change', () => { if (!remoteBox.disabled) ownRemote = remoteBox.checked; });
+  function lockRemote() {
+    const online = f.location.input.value === ONLINE;
+    remoteBox.disabled = online;
+    remoteBox.checked = online || ownRemote;
+    onlineNote.hidden = !online;
+    if (online) remoteBox.setAttribute('aria-describedby', onlineNote.id); else remoteBox.removeAttribute('aria-describedby');
+  }
+  f.location.input.addEventListener('change', lockRemote);
+  lockRemote();
 
   const payNote = payLocked ? el('p', { class: 'muted small pay-note' }, t('post_job.payLocked')) : null;
   // The red note under Minimum age: shown while the chosen age is above the job's

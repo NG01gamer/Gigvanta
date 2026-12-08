@@ -18,6 +18,22 @@ const SLUGS = [
   'event-assistance', 'retail-assistance', 'social-media', 'freelancing', 'household-assistance',
 ];
 export const DISTRICTS = Array.from({ length: 10 }, (_, i) => `Praha ${i + 1}`);
+// Places outside Prague: thirteen cities, then "elsewhere in Czechia". Stored in
+// Czech as they read (the server's jobs_location_canonical), so older apps show them.
+export const ELSEWHERE = 'Jinde v ČR';
+export const ONLINE = 'Online';
+export const OUTSIDE_PRAGUE = [
+  'Brno', 'Ostrava', 'Plzeň', 'Liberec', 'Olomouc', 'České Budějovice', 'Hradec Králové',
+  'Ústí nad Labem', 'Pardubice', 'Zlín', 'Jihlava', 'Karlovy Vary', 'Kladno', ELSEWHERE,
+];
+/** Every location a job can have, in the order the lists show them. */
+export const LOCATIONS = [...DISTRICTS, ...OUTSIDE_PRAGUE, ONLINE];
+/** The lists' groups: Prague, outside Prague, Online. */
+export const LOCATION_GROUPS = [
+  { key: 'prague', places: DISTRICTS },
+  { key: 'outside', places: OUTSIDE_PRAGUE },
+  { key: 'online', places: [ONLINE] },
+];
 export const DURATION_KINDS = ['hours', 'day', 'days', 'ongoing'];
 export const EXPERIENCE_LEVELS = ['none', 'some', 'experienced'];
 
@@ -59,9 +75,25 @@ export function payText(amount, type, lang = getLang()) {
   return `${p.number}${NBSP}${p.unit}`;
 }
 
-/** "Praha 2 · Remote possible", "Praha 2", "Remote" or "In person" (long: "Can be done remotely"). */
+/** A stored location as it reads: "Jinde v ČR" and "Online" in the loaded language, the rest as stored. */
+export function locationLabel(stored) {
+  if (stored === ELSEWHERE) return t('location.elsewhere');
+  if (stored === ONLINE) return t('location.online');
+  return String(stored ?? '');
+}
+
+/** 'prague' -> "Prague", 'outside' -> "Outside Prague", 'online' -> "Online". */
+export function locationGroupLabel(key) {
+  return t(`location.group.${key}`);
+}
+
+/**
+ * "Praha 2 · Remote possible", "Praha 2", "Remote" or "In person" (long: "Can be done remotely").
+ * An Online job is just "Online".
+ */
 export function placeText(job, { long = false } = {}) {
-  const where = job && job.location ? String(job.location) : '';
+  if (job && job.location === ONLINE) return locationLabel(ONLINE);
+  const where = job && job.location ? locationLabel(job.location) : '';
   const remote = !!(job && job.remote);
   if (where) return remote ? `${where} · ${t(long ? 'job.remoteLong' : 'job.remotePossible')}` : where;
   return t(remote ? 'job.remote' : 'job.inPerson');
