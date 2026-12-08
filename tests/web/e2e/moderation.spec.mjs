@@ -171,6 +171,23 @@ test('a renamed person waiting for new documents can\'t be approved yet', async 
   await expect(card.getByLabel('Legal name as checked')).toHaveValue(`Jana Nová ${tag}`);
   await expect(card.getByRole('button', { name: `Approve Jana Nová ${tag}` })).toBeDisabled();
   await expect(card.getByRole('button', { name: 'Show documents' })).toHaveCount(0);
+
+  // One new file isn't enough for a look: the moderator sees them once both are there.
+  await uploadIdApi(jana, 'document.jpg', JPEG, 'image/jpeg');
+  await page.reload();
+  await expect(card).toContainText('Waiting for new documents');
+  await expect(card.getByRole('button', { name: 'Show documents' })).toHaveCount(0);
+  const refused = await fetch(`${SUPABASE_URL}/rest/v1/rpc/mod_open_document`, {
+    method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${mod.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_user: jana.id }) });
+  expect(refused.status).toBe(403);
+  expect((await refused.json()).hint).toBe('no_documents');
+
+  await uploadIdApi(jana, 'selfie.png', PNG, 'image/png');
+  await page.reload();
+  await card.getByRole('button', { name: 'Show documents' }).click();
+  await expect(card.locator('.mod-doc img')).toHaveCount(2);
+  await expect(card.getByRole('button', { name: `Approve Jana Nová ${tag}` })).toBeEnabled();
 });
 
 test('moderator can\'t decide own case', async ({ page, tag }) => {

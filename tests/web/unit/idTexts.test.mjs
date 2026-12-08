@@ -49,3 +49,36 @@ for (const lang of ['en', 'cs']) {
     assert.match(S[lang]['settings.dataBody'], lang === 'en' ? /verification/ : /ověřen/);
   });
 }
+
+const RENAMED = {
+  en: { noSend: /no Send step/, both: /photo of your ID and the selfie are both here[^.]*moderators can open them/,
+        privacy: /change[sd]? (of )?(their )?name[^.]*no Send step[^.]*both/,
+        company: /as a company[^.]*delete/ },
+  cs: { noSend: /nic neodesílá/, both: /fotka dokladu i selfie[^.]*mohou je otevřít moderátoři/,
+        privacy: /změně jména[^.]*nic neodesílá[^.]*i selfie/,
+        company: /jako firma[^.]*smaže/ },
+};
+
+for (const lang of ['en', 'cs']) {
+  test(`after a rename, the notice has no Send step and says when moderators can open the files (${lang})`, () => {
+    const notice = S[lang]['verify.noticeRenamed'];
+    assert.match(notice, RENAMED[lang].noSend);
+    assert.match(notice, RENAMED[lang].both);
+    assert.match(notice, FACTS[lang].links);
+    assert.match(notice, FACTS[lang].record);
+    assert.doesNotMatch(notice, FACTS[lang].unsent);
+  });
+
+  test(`the privacy page covers the rename and files left by a company request (${lang})`, () => {
+    assert.match(ids(lang), RENAMED[lang].privacy);
+    assert.match(ids(lang), RENAMED[lang].company);
+  });
+
+  test(`the company part of the form says sending deletes uploaded ID files (${lang})`, () => {
+    assert.match(S[lang]['verify.companyDropsFiles'], lang === 'en' ? /delete/ : /smaže/);
+  });
+}
+
+test('the Czech rename note says the moderator checks the name again', () => {
+  assert.match(S.cs['profile.recheck'], /dokud moderátor vaše jméno znovu neověří/);
+});

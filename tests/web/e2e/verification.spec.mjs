@@ -8,6 +8,8 @@ const JPEG = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 
 const PNG = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D]);
 const RENAMED_READY = "Your new files are with a moderator. You can still replace them until a moderator decides, and you'll get a notification when they do.";
 const BADGE_WARNING = 'Changing your name removes your Verified person badge until a moderator checks a new photo of your ID.';
+const COMPANY_DROPS = 'Your uploaded ID files are only for a private person\'s check. Sending as a company deletes them.';
+const RENAMED_NOTICE = 'After a change of name there is no Send step:';
 const SAFETY_TIP = "This employer isn't verified yet. Meet in public, never pay anything to apply, and tell a parent or another adult you trust where you're going.";
 
 /** The names in someone's ID folder, read with the service key (tests only). */
@@ -172,6 +174,31 @@ test('wrong photo can be replaced before sending', async ({ page, tag }) => {
   expect(await folder(employer)).toEqual(['document.png', 'selfie.jpg']);
 });
 
+test('ID files uploaded for a person are deleted when a company request is sent instead', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: 30, name: `Vera Firma ${tag}` });
+  await openPerson(page, employer);
+  await page.getByLabel('I understand').check();
+  await page.getByLabel('Photo of your ID', { exact: true }).setInputFiles({ name: 'id.jpg', mimeType: 'image/jpeg', buffer: JPEG });
+  await page.getByLabel('Selfie holding your ID', { exact: true }).setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: PNG });
+  await expect(page.locator('.id-slot').getByText('Uploaded', { exact: true })).toHaveCount(2);
+  expect(await folder(employer)).toEqual(['document.jpg', 'selfie.png']);
+
+  await page.getByLabel('A company').check();
+  await expect(page.locator('.verify-company')).toContainText(COMPANY_DROPS);
+  await page.getByLabel('Company name').fill('Firma Test s.r.o.');
+  await page.getByLabel('IČO', { exact: true }).fill('25596641');
+  await page.getByRole('button', { name: 'Send for verification' }).click();
+  await expect(page.locator('.verify-status')).toContainText('Waiting for a moderator');
+  expect(await ownRow(employer)).toMatchObject({ state: 'pending', kind: 'company' });
+  expect(await folder(employer)).toEqual([]);
+
+  // Without files there, the moderator's card has nothing to show.
+  const mod = await signUpApi({ role: 'worker', age: 30, name: `Moderator ${tag}` });
+  await serviceRest('POST', 'moderators', { user_id: mod.id, note: 'website test' });
+  const q = await restAs(mod, 'POST', 'rpc/mod_verification_queue', {});
+  expect(q.requests.find((r) => r.user_id === employer.id).documents).toEqual([]);
+});
+
 test('verified employer\'s job hides the safety tip', async ({ page, tag }) => {
   const employer = await verifiedCompany(tag);
   const job = await newJobApi(employer, { title: `Úklid kanceláře ${tag}` });
@@ -318,6 +345,9 @@ test('a verified person who changes their name uploads new files for the re-chec
     .toContainText('You changed your name, so a moderator has to check it again. Upload a photo of your ID and a new selfie.');
   await expect(page.getByRole('button', { name: 'Send for verification' })).toHaveCount(0);
   await expect(page.getByLabel('Photo of your ID', { exact: true })).toBeDisabled();
+  // No Send step here, so the notice doesn't speak of one.
+  await expect(page.locator('.verify-notice')).toContainText(RENAMED_NOTICE);
+  await expect(page.locator('.verify-notice')).not.toContainText("files you upload but don't send");
   await page.getByLabel('I understand').check();
   await page.getByLabel('Photo of your ID', { exact: true }).setInputFiles({ name: 'id.pdf', mimeType: 'application/pdf',
                                                                              buffer: Buffer.from('%PDF-1.4\n%test\n') });
@@ -364,10 +394,21 @@ test('a verified person is told before and after a rename that the badge waits f
 
   const note = page.locator('.profile-recheck');
   await expect(note).toContainText('You changed your name, so your Verified person badge is off until a moderator checks it again.');
+  // It stays after a reload and when coming back, as long as the new files are missing.
+  await page.reload();
+  await expect(note).toContainText('You changed your name, so your Verified person badge is off until a moderator checks it again.');
   await note.getByRole('link', { name: 'Upload a new photo of your ID' }).click();
   await expect(page).toHaveURL(/#\/verification$/);
   await expect(page.locator('.verify-status'))
     .toContainText('You changed your name, so a moderator has to check it again.');
+  await page.goto('/#/me');
+  await expect(note).toBeVisible();
+  // Once both new files are there, the profile has nothing more to ask.
+  await uploadApi(employer, 'document.jpg', JPEG, 'image/jpeg');
+  await uploadApi(employer, 'selfie.png', PNG, 'image/png');
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: `Jana Nová ${tag}` })).toBeVisible();
+  await expect(note).toHaveCount(0);
 });
 
 test('an employer who isn\'t verified as a person gets no badge warning', async ({ page, tag }) => {

@@ -197,6 +197,7 @@
   "refusal.not_moderator": "Tohle mohou dělat jen moderátoři Gigvanty.",
   "refusal.own_case": "O vlastním ověření ani o nahlášeních na vás rozhodovat nemůžete. Musí to udělat jiný moderátor.",
   "refusal.not_pending": "O této žádosti už někdo rozhodl. Načtěte seznam znovu.",
+  "refusal.no_documents": "Tato žádost zatím nemá fotku dokladu i selfie, takže není co otevřít. Načtěte seznam znovu.",
   "refusal.reason_needed": "Napište důvod, který zaměstnavatel uvidí.",
   "refusal.reason_needed_person": "Potvrďte, že je člověku aspoň 18 let, a zadejte jeho jméno tak, jak je na dokladu.",
   "refusal.name_mismatch": "Jméno podle dokladu musí odpovídat jménu u účtu. Pokud je na dokladu jiné jméno, žádost s odůvodněním zamítněte.",
@@ -425,6 +426,7 @@
   "verify.kind.legend": "Kdo jste?",
   "verify.kind.company": "Firma",
   "verify.kind.companyBody": "Podnik s IČO. Moderátor ho dohledá v obchodním rejstříku.",
+  "verify.companyDropsFiles": "Nahrané doklady slouží jen k ověření soukromé osoby. Když žádost pošlete jako firma, web je smaže.",
   "verify.kind.person": "Soukromá osoba",
   "verify.kind.personBody": "Člověk od 18 let, který hledá pomoc pro sebe. Moderátor zkontroluje váš doklad totožnosti.",
   "verify.field.companyName": "Název firmy",
@@ -436,6 +438,7 @@
   "verify.legalNameLink": "Otevřít profil",
   "verify.noticeTitle": "Než začnete nahrávat",
   "verify.notice": "Fotka vašeho dokladu a selfie se ukládají do soukromého úložiště. Dokud je neodešlete, můžete je otevřít nebo odstranit jen vy, a soubory, které nahrajete, ale neodešlete, po jednom dni smažeme. Po odeslání je mohou otevřít jen moderátoři Gigvanty a každé otevření se nejdřív zaznamená; stránka pro moderátory je otevírá přes odkazy platné jednu minutu. Nikdy nejsou veřejné a nikdy se neukazují jiným uživatelům. Smažeme je, jakmile moderátor rozhodne, nebo po 30 dnech, pokud nikdo nerozhodne. Pokud smažete účet, zatímco čekají, smažeme je do jednoho dne. Až do smazání účtu si ponecháme jen výsledek: zda ověření prošlo, jeho datum, že ho provedl moderátor, vaše jméno podle dokladu, potvrzení, že je vám aspoň 18 let, a pokud žádost neprošla, i důvod. Pokud si po ověření změníte jméno, ponecháme si do rozhodnutí moderátora i vaše předchozí jméno.",
+  "verify.noticeRenamed": "Fotka vašeho dokladu a selfie se ukládají do soukromého úložiště. Po změně jména se nic neodesílá: jakmile tu bude fotka dokladu i selfie, mohou je otevřít moderátoři Gigvanty, a do té doby jen vy. Dokud moderátor nerozhodne, můžete je ještě vyměnit nebo odstranit. Každé otevření se nejdřív zaznamená a stránka pro moderátory je otevírá přes odkazy platné jednu minutu. Nikdy nejsou veřejné a nikdy se neukazují jiným uživatelům. Smažeme je, jakmile moderátor rozhodne, nebo po 30 dnech, pokud nikdo nerozhodne. Pokud smažete účet, zatímco čekají, smažeme je do jednoho dne. Až do smazání účtu si ponecháme jen výsledek: zda ověření prošlo, jeho datum, že ho provedl moderátor, vaše jméno podle dokladu, potvrzení, že je vám aspoň 18 let, a pokud žádost neprošla, i důvod. Do rozhodnutí moderátora si ponecháme i vaše předchozí jméno.",
   "verify.understand": "Rozumím",
   "verify.filesTitle": "Váš doklad",
   "verify.slot.document": "Fotka dokladu totožnosti",
@@ -656,7 +659,7 @@
   "privacy.ids.title": "Doklady totožnosti pro ověření",
   "privacy.ids.body": [
     "Zaměstnavatel, který žádá o ověření jako soukromá osoba, nahraje fotku dokladu totožnosti, případně i jeho zadní stranu, a selfie s dokladem v ruce. Firma posílá svůj název a IČO, případně i firemní e-mail a web, ale žádný doklad.",
-    "Soubory se ukládají do soukromého úložiště, nikdy na veřejnou adresu. Dokud žádost neodejde, může je otevřít nebo odstranit jen ten, kdo je nahrál, a nahrané, ale neodeslané soubory smažeme den po nahrání. Potom je mohou otevřít jen moderátoři Gigvanty a každé otevření se nejdřív zaznamená. Stránka pro moderátory je otevírá přes odkazy platné jednu minutu.",
+    "Soubory se ukládají do soukromého úložiště, nikdy na veřejnou adresu. Dokud žádost neodejde, může je otevřít nebo odstranit jen ten, kdo je nahrál, a nahrané, ale neodeslané soubory smažeme den po nahrání. Potom je mohou otevřít jen moderátoři Gigvanty a každé otevření se nejdřív zaznamená. Stránka pro moderátory je otevírá přes odkazy platné jednu minutu. Po změně jména ověřené osoby se nic neodesílá: nové soubory mohou moderátoři otevřít, jakmile je nahraná fotka dokladu i selfie. Pokud po nahrání souborů požádáte o ověření jako firma, web je smaže, a co by zůstalo, smažeme den po nahrání.",
     "Soubory smažeme, jakmile moderátor rozhodne, nebo do 30 dnů, pokud nikdo nerozhodl. Pokud smažete účet, zatímco čekají, smažeme je do jednoho dne.",
     "Záznam o ověření uchováváme do smazání účtu: zda ověření prošlo, data, vaše jméno podle dokladu, potvrzení, že je vám aspoň 18 let, důvod, pokud žádost neprošla, a po změně jména i vaše předchozí jméno do rozhodnutí moderátora. U firmy obsahuje i název, IČO, firemní e-mail a web, které jste poslali, a název firmy se veřejně ukazuje vedle odznaku „Ověřená firma“. Který moderátor rozhodl, se zaznamená, ale vám se neukazuje.",
     "Každé rozhodnutí moderátora a každé otevření dokladu se zapisuje do záznamu, který čtou jen moderátoři Gigvanty. Obsahuje identifikátor účtu, co se rozhodlo, a pokud žádost neprošla, i důvod, ale žádné soubory. Tento záznam nemá pevně dané datum konce: zůstává i po smazání účtu, aby se rozhodnutí dala později zkontrolovat."
@@ -985,7 +988,7 @@
   "profile.edit.save": "Uložit",
   "profile.edit.badgeWarning": "Když změníte jméno, odznak Ověřená osoba zmizí, dokud moderátor nezkontroluje novou fotku vašeho dokladu.",
   "profile.saved": "Profil je uložený.",
-  "profile.recheck": "Změnili jste si jméno, takže odznak Ověřená osoba se neukazuje, dokud ho moderátor znovu neověří.",
+  "profile.recheck": "Změnili jste si jméno, takže odznak Ověřená osoba se neukazuje, dokud moderátor vaše jméno znovu neověří.",
   "profile.recheckLink": "Nahrát novou fotku dokladu",
   "profile.err.bioLong": {
     "one": "Popis může mít nejvýše 1000 znaků (o {count} víc).",

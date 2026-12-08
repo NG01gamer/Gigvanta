@@ -9,14 +9,15 @@
 // can't be changed here. After a verified person changes their name, the request
 // waits again and the slots open for new files; once the ID photo and the selfie
 // are both there, a moderator has them and the status says it is waiting.
-// "Replace" also waits for "I understand".
+// "Replace" also waits for "I understand". ID files are only for a person's
+// check: sending a company request deletes any that were uploaded, first.
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href } from '../core/router.js';
 import { errorMessage } from '../core/refusals.js';
 import * as v from '../core/validate.js';
 import { getMe, loadMe } from '../core/store.js';
-import { myVerification, requestVerification, uploadDocument, myDocuments, folderOpen, statusOf, SLOTS }
+import { myVerification, requestVerification, uploadDocument, myDocuments, removeOwnDocuments, folderOpen, statusOf, SLOTS }
   from '../api/verification.js';
 import { field, focusFirstError } from '../ui/field.js';
 import { formError } from '../ui/authForm.js';
@@ -100,7 +101,7 @@ export async function render({ signal }) {
     clearFormError = () => {};
     if (s.state === 'pending') mount(body, sentCard(row));
     else if (s.state === 'renamed' || s.state === 'renamedReady') {
-      mount(body, el('section', { class: 'card verify-files' }, ...idFiles()));
+      mount(body, el('section', { class: 'card verify-files' }, ...idFiles({ renamed: true })));
     } else mount(body, requestForm(s.state === 'verified'));
   }
 
@@ -119,7 +120,8 @@ export async function render({ signal }) {
 
   // ---- the ID files ------------------------------------------------------------
   const slotControls = [];
-  function idFiles() {
+  // After a rename there is no Send step: the notice says when moderators can open the files.
+  function idFiles({ renamed = false } = {}) {
     slotControls.length = 0;
     const box = el('input', { attrs: { type: 'checkbox', id: fid('understand'), 'aria-describedby': fid('notice') } });
     box.checked = form.understood;
@@ -131,7 +133,7 @@ export async function render({ signal }) {
       el('h2', { attrs: { id: fid('files-h') } }, t('verify.filesTitle')),
       el('div', { class: 'note verify-notice', attrs: { id: fid('notice') } },
         el('h3', {}, t('verify.noticeTitle')),
-        el('p', {}, t('verify.notice'))),
+        el('p', {}, t(renamed ? 'verify.noticeRenamed' : 'verify.notice'))),
       el('label', { class: 'switch', attrs: { for: fid('understand') } }, box,
         el('span', {}, t('verify.understand'))),
       el('div', { class: 'id-slots' }, ...SLOTS.map(slotNode)),
@@ -235,8 +237,10 @@ export async function render({ signal }) {
                           hint: [t('verify.legalNameHint'), ' ', el('a', { attrs: { href: href('me') } }, t('verify.legalNameLink'))] });
     legal.input.readOnly = true;
 
-    const company = el('div', { class: 'stack verify-company' }, f.companyName.root, f.ico.root, f.businessEmail.root,
-      f.website.root);
+    // ID files are only for a person's check; a company request goes without them.
+    const dropsFiles = el('p', { class: 'note' }, t('verify.companyDropsFiles'));
+    const company = el('div', { class: 'stack verify-company' }, dropsFiles, f.companyName.root, f.ico.root,
+      f.businessEmail.root, f.website.root);
     const person = el('div', { class: 'stack verify-person' }, legal.root,
       el('section', { class: 'verify-files', attrs: { 'aria-labelledby': fid('files-h') } }, ...idFiles()));
 
@@ -258,6 +262,7 @@ export async function render({ signal }) {
       el('div', { class: 'choice-row' }, kindRadio('company'), kindRadio('person')));
     function showKind() {
       company.hidden = form.kind !== 'company';
+      dropsFiles.hidden = !state.docs.length;
       person.hidden = form.kind !== 'person';
       error.clear();
     }
@@ -295,6 +300,12 @@ export async function render({ signal }) {
       send.setAttribute('aria-busy', 'true');
       send.textContent = t('form.wait');
       try {
+        // Files uploaded for a person's check are deleted first: once a company
+        // request waits, the folder is closed and they couldn't be removed here.
+        if (args.kind === 'company' && state.docs.length) {
+          await removeOwnDocuments();
+          state.docs = [];
+        }
         await requestVerification(args);
         state = await loadState();
         if (!root.isConnected) return;

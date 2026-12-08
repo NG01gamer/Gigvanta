@@ -82,7 +82,7 @@ test('conflicts, sign-up failures and fallbacks', () => {
 
 test('verification and moderation hints, and refused files', () => {
   const VERIFY = ['not_employer', 'bad_ico', 'under_18', 'documents_missing', 'not_moderator', 'own_case', 'not_pending',
-    'reason_needed', 'name_mismatch', 'documents_remain'];
+    'reason_needed', 'name_mismatch', 'documents_remain', 'no_documents'];
   for (const h of VERIFY) {
     assert.ok(HINTS.includes(h), h);
     assert.deepEqual(errorMessage(e({ status: 403, code: '42501', hint: h }), 'verification'), { key: `refusal.${h}` });

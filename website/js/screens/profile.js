@@ -10,6 +10,7 @@ import * as v from '../core/validate.js';
 import { getMe, loadMe } from '../core/store.js';
 import { rest } from '../api/http.js';
 import { signOut } from '../api/auth.js';
+import { myStatus } from '../api/verification.js';
 import { getProfile, getPrivateDetails, updateProfile, updatePrivateDetails, profileReviews, profileStats }
   from '../api/profiles.js';
 import { avatar } from '../ui/avatar.js';
@@ -47,16 +48,21 @@ async function load(signal) {
   let me = getMe();
   if (!me) me = await loadMe();
   if (!me) throw Object.assign(new Error('no profile'), { status: 401 });
-  const [profile, details, reviews, jobs] = await Promise.all([
+  const employer = me.role === 'employer';
+  const [profile, details, reviews, jobs, verify] = await Promise.all([
     getProfile(me.id, { signal }),
     getPrivateDetails({ signal }),
     profileReviews(me.id, { signal }).catch((err) => { if (isAbort(err)) throw err; return []; }),
-    me.role === 'employer' ? myJobs(me.id, { signal }).catch((err) => { if (isAbort(err)) throw err; return []; }) : [],
+    employer ? myJobs(me.id, { signal }).catch((err) => { if (isAbort(err)) throw err; return []; }) : [],
+    // Only to know whether a rename still waits for new ID files.
+    employer ? myStatus({ signal }).catch((err) => { if (isAbort(err)) throw err; return null; }) : null,
   ]);
   if (!profile) throw Object.assign(new Error('no profile'), { status: 404 });
   const stats = await profileStats(profile, { reviews, signal })
     .catch((err) => { if (isAbort(err)) throw err; return { rating: null, reviewCount: reviews.length, completed: null, openJobs: null }; });
-  return { me, profile, details: details || {}, reviews, jobs, stats };
+  // After a verified person's rename, until the new ID photo and selfie are uploaded.
+  const recheck = !!verify && verify.status.state === 'renamed';
+  return { me, profile, details: details || {}, reviews, jobs, stats, recheck };
 }
 
 function openEditDialog({ profile, details, employer }) {
@@ -179,7 +185,7 @@ export async function render({ signal }) {
     const row = (label, value) => el('div', { class: 'detail-row' }, el('dt', {}, label),
       el('dd', { class: value ? '' : 'muted' }, value || t('profile.notSet')));
     mount(page, [
-      recheck ? el('div', { class: 'note profile-recheck' },
+      data.recheck ? el('div', { class: 'note profile-recheck' },
         el('p', {}, t('profile.recheck'), ' ', el('a', { attrs: { href: href('verification') } }, t('profile.recheckLink'))))
         : null,
       el('header', { class: 'profile-head' },
@@ -209,9 +215,6 @@ export async function render({ signal }) {
     if (focusHeading) editBtn.focus();
   }
 
-  // After a verified person's rename: the badge waits for a new check of their ID.
-  let recheck = false;
-
   async function edit() {
     const wasVerifiedPerson = data.profile.verification === 'person';
     const ok = await openEditDialog({ profile: data.profile, details: data.details, employer: data.profile.role === 'employer' });
@@ -221,7 +224,8 @@ export async function render({ signal }) {
       const [p] = await Promise.all([getProfile(data.me.id), loadMe()]);
       if (p) data.profile = p;
       data.me = getMe() || data.me;
-      if (wasVerifiedPerson && p && p.verification !== 'person') recheck = true;
+      // The badge now waits for a new check of their ID.
+      if (wasVerifiedPerson && p && p.verification !== 'person') data.recheck = true;
     } catch (err) { console.warn('could not reload the profile', err); }
     toast(t('profile.saved'), 'success');
     draw({ focusHeading: true });
