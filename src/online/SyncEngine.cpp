@@ -1913,20 +1913,25 @@ QString SyncEngine::keepSqlFor(const QString& local)
 
 void SyncEngine::reconcile(const QString& table, Next next)
 {
+    // 1000 ids a request (the server's db-max-rows), each page starting after
+    // the last id read. Paged by offset, a row hidden on the server between
+    // two requests moved the next page back by one: its first id was never
+    // read, and that row was dropped here although the server still had it.
     auto ids = std::make_shared<QSet<QString>>();
-    auto page = std::make_shared<std::function<void(int)>>();
-    *page = [=, this](int offset) {
-        m_client->request("GET", table, "select=id&order=id&limit=1000&offset=" + QString::number(offset), {}, {},
-                          [=, this](const SupabaseClient::Reply& r) {
+    auto page = std::make_shared<std::function<void(const QString&)>>();
+    *page = [=, this](const QString& after) {
+        QString query = QStringLiteral("select=id&order=id&limit=1000");
+        if (!after.isEmpty()) query += QStringLiteral("&id=gt.") + SupabaseClient::enc(after);
+        m_client->request("GET", table, query, {}, {}, [=, this](const SupabaseClient::Reply& r) {
             if (!r.ok()) { m_lastError = r.error; next(false); return; }
             const QJsonArray rows = r.json.array();
             for (const QJsonValue& v : rows) ids->insert(v.toObject().value("id").toString());
-            if (rows.size() == 1000) { (*page)(offset + 1000); return; }
+            if (rows.size() == 1000) { (*page)(rows.last().toObject().value("id").toString()); return; }
             if (reconcileLocal(table, *ids)) m_pulledSomething = true;
             next(true);
         });
     };
-    (*page)(0);
+    (*page)(QString());
 }
 
 bool SyncEngine::reconcileLocal(const QString& local, const QSet<QString>& serverIds)

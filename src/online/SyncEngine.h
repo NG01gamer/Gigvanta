@@ -50,6 +50,11 @@ public:
     // Server → local helpers, public for tests.
     static qint64 parseTime(const QString& iso);
 
+    // A reconcile of `table`: reads every id of it the server returns for
+    // this account, then reconcileLocal(). done(false) when a read failed.
+    // Public for tests.
+    void reconcile(const QString& table, std::function<void(bool ok)> done);
+
     // The local half of a reconcile: drops rows of `local` the server no
     // longer returns (not in serverIds), keeping what this account owns or
     // still references, and hides someone else's job kept that way.
@@ -152,7 +157,6 @@ private:
     // every profile again, unless this run already pulled them all.
     void noteServerHasVerification();
     bool serverHasVerification() const;   // meta.verification_seen
-    void reconcile(const QString& table, Next next);
     static QString keepSqlFor(const QString& local);
 
     // Mapping

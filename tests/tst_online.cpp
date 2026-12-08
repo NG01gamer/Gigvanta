@@ -20,7 +20,10 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QUrlQuery>
+#include <QUuid>
 #include <QtTest>
+
+#include <optional>
 
 #include "core/AppContext.h"
 #include "core/Settings.h"
@@ -140,6 +143,9 @@ public:
     QList<Request> requests;
     const QString userId = QStringLiteral("0b6f7a5e-8a3c-4d0e-9a51-3f2b6c1d9e70");
     QString email = QStringLiteral("bot.check@example.com");
+    // Answers the rest of the API (by request path) when it has an answer;
+    // otherwise there is nothing there.
+    std::function<std::optional<QByteArray>(const QString& path)> rest;
 
     // The sign-in calls the bot check is about, as they reached the server.
     QList<Request> authCalls() const
@@ -202,6 +208,8 @@ private:
         if (req.path.startsWith("/auth/v1/user")) return { 200, QJsonDocument(user).toJson(QJsonDocument::Compact) };
         if (req.path.startsWith("/auth/v1/logout")) return { 204, {} };
         if (req.path.startsWith("/auth/v1/")) return { 200, "{}" };
+        if (rest)
+            if (const auto body = rest(req.path)) return { 200, *body };
         return { 200, "[]" };   // the rest of the API: nothing there
     }
 };
@@ -3775,6 +3783,72 @@ private slots:
                  QStringLiteral("none"));
         svc->signOut();
         relay.stop();
+    }
+
+    // The reconcile reads every job id this account can see, 1000 a request.
+    // It paged by offset: a job hidden on the server between two requests
+    // moved the next page back by one, so that page's first id was never
+    // read, and its job was deleted here although the server still had it.
+    void reconcileReadsEveryIdWhenAJobGoesBetweenPages()
+    {
+        QStringList ids;
+        for (int i = 0; i < 1500; ++i) ids << QUuid::createUuid().toString(QUuid::WithoutBraces);
+        std::sort(ids.begin(), ids.end());   // as the server orders uuids
+        const QString hiddenMeanwhile = ids.at(10), firstOfPageTwo = ids.at(1000);
+        FakeAuth fake;
+        int pages = 0;
+        fake.rest = [&](const QString& path) -> std::optional<QByteArray> {
+            if (!path.startsWith("/rest/v1/jobs?")) return std::nullopt;
+            const QUrlQuery q(QUrl(path).query());
+            if (q.queryItemValue("select") != "id" || q.queryItemValue("order") != "id") return std::nullopt;
+            // The first page is read with the job there; it is hidden before the next.
+            const bool first = q.queryItemValue("offset").toInt() == 0 && !q.hasQueryItem("id");
+            QStringList visible = ids;
+            if (!first) visible.removeOne(hiddenMeanwhile);
+            const QString after = q.queryItemValue("id", QUrl::FullyDecoded);
+            if (after.startsWith("gt."))
+                visible.erase(visible.begin(), std::upper_bound(visible.begin(), visible.end(), after.mid(3)));
+            visible = visible.mid(q.queryItemValue("offset").toInt(), q.queryItemValue("limit").toInt());
+            ++pages;
+            QJsonArray rows;
+            for (const QString& id : std::as_const(visible)) rows.append(QJsonObject{ { "id", id } });
+            return QJsonDocument(rows).toJson(QJsonDocument::Compact);
+        };
+        QVERIFY(fake.listen(QHostAddress::LocalHost));
+        SupabaseClient client(QUrl(QStringLiteral("http://127.0.0.1:%1").arg(fake.serverPort())), QStringLiteral("anon"));
+        bool signedIn = false;
+        client.signIn(fake.email, password, [&](const SupabaseClient::Reply& r) { signedIn = r.ok(); });
+        QVERIFY(waitUntil([&] { return signedIn; }));
+
+        // Someone else's job, synced, that nothing here refers to.
+        const QString owner = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QSqlQuery u = Database::prepared(QStringLiteral(
+            "INSERT INTO users(email, full_name, password_hash, role, created_at, remote_id) "
+            "VALUES(:e, 'Page Two Employer', '!', 'employer', 0, :r)"));
+        u.bindValue(QStringLiteral(":e"), owner + QStringLiteral("@users.gigvanta.invalid"));
+        u.bindValue(QStringLiteral(":r"), owner);
+        QVERIFY2(u.exec(), qPrintable(u.lastError().text()));
+        const int employerId = u.lastInsertId().toInt();
+        QSqlQuery j = Database::prepared(QStringLiteral(
+            "INSERT INTO jobs(employer_id, title, description, category, location, payment_type, payment, duration, "
+            "created_at, remote_id, dirty) VALUES(:e, 'Page two job', 'x', 'Other', 'Praha', 'fixed', 100, '1 h', 0, :r, 0)"));
+        j.bindValue(QStringLiteral(":e"), employerId);
+        j.bindValue(QStringLiteral(":r"), firstOfPageTwo);
+        QVERIFY2(j.exec(), qPrintable(j.lastError().text()));
+        auto cleanup = qScopeGuard([&] {
+            Database::exec(QStringLiteral("DELETE FROM jobs WHERE remote_id = '%1'").arg(firstOfPageTwo));
+            Database::exec(QStringLiteral("DELETE FROM users WHERE id = %1").arg(employerId));
+            client.signOut();
+        });
+
+        SyncEngine engine(&client);
+        engine.setLocalUserId(-1);
+        bool done = false, ok = false;
+        engine.reconcile(QStringLiteral("jobs"), [&](bool r) { ok = r; done = true; });
+        QVERIFY(waitUntil([&] { return done; }));
+        QVERIFY(ok);
+        QCOMPARE(pages, 2);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE remote_id = '%1'").arg(firstOfPageTwo)), 1);
     }
 };
 
