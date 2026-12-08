@@ -14,6 +14,10 @@ const JPEG = [0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10];
 const PNG = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0];
 const PDF = [...Buffer.from('%PDF-1.4\n')];
 const HTML = [...Buffer.from('<html><script>alert(1)</script></html>')];
+// Stored names: <slot>-<32 hex digits>.<ext>.
+const DOC = 'document-0123456789abcdef0123456789abcdef.jpg';
+const BACK = 'document-back-0123456789abcdef0123456789abcdef.pdf';
+const SELFIE = 'selfie-fedcba9876543210fedcba9876543210.png';
 
 let calls = [];
 let routes = [];
@@ -65,13 +69,13 @@ test('verificationQueue gives the requests and the overdue count', async () => {
 test('openDocuments logs the look first, then fetches each file and types it by its bytes', async () => {
   on('POST', '/rest/v1/rpc/mod_open_document', 204);
   on('POST', '/storage/v1/object/list/id-documents', 200, [
-    { name: 'selfie.png', id: '1' }, { name: 'document.jpg', id: '2' }, { name: 'document-back.pdf', id: '3' }]);
-  for (const n of ['document.jpg', 'document-back.pdf', 'selfie.png']) {
+    { name: SELFIE, id: '1' }, { name: DOC, id: '2' }, { name: BACK, id: '3' }, { name: 'document.jpg', id: '4' }]);
+  for (const n of [DOC, BACK, SELFIE]) {
     on('POST', `/storage/v1/object/sign/id-documents/${JANA}/${n}`, 200, { signedURL: `/object/sign/id-documents/${JANA}/${n}?token=${n}` });
   }
-  on('GET', `/storage/v1/object/sign/id-documents/${JANA}/document.jpg`, 200, JPEG, true);
-  on('GET', `/storage/v1/object/sign/id-documents/${JANA}/document-back.pdf`, 200, PDF, true);
-  on('GET', `/storage/v1/object/sign/id-documents/${JANA}/selfie.png`, 200, PNG, true);
+  on('GET', `/storage/v1/object/sign/id-documents/${JANA}/${DOC}`, 200, JPEG, true);
+  on('GET', `/storage/v1/object/sign/id-documents/${JANA}/${BACK}`, 200, PDF, true);
+  on('GET', `/storage/v1/object/sign/id-documents/${JANA}/${SELFIE}`, 200, PNG, true);
   const docs = await openDocuments(JANA);
   assert.equal(said()[0], 'POST /rest/v1/rpc/mod_open_document');
   assert.deepEqual(calls[0].body, { p_user: JANA });
@@ -90,16 +94,16 @@ test('openDocuments logs the look first, then fetches each file and types it by 
 
 test('a file that is not a JPEG, PNG or PDF is never turned into a URL', async () => {
   on('POST', '/rest/v1/rpc/mod_open_document', 204);
-  on('POST', '/storage/v1/object/list/id-documents', 200, [{ name: 'document.jpg', id: '1' }]);
-  on('POST', `/storage/v1/object/sign/id-documents/${JANA}/document.jpg`, 200,
-    { signedURL: `/object/sign/id-documents/${JANA}/document.jpg?token=x` });
-  on('GET', `/storage/v1/object/sign/id-documents/${JANA}/document.jpg`, 200, HTML, true);
+  on('POST', '/storage/v1/object/list/id-documents', 200, [{ name: DOC, id: '1' }]);
+  on('POST', `/storage/v1/object/sign/id-documents/${JANA}/${DOC}`, 200,
+    { signedURL: `/object/sign/id-documents/${JANA}/${DOC}?token=x` });
+  on('GET', `/storage/v1/object/sign/id-documents/${JANA}/${DOC}`, 200, HTML, true);
   const realCreate = URL.createObjectURL;
   let made = 0;
   URL.createObjectURL = (b) => { made += 1; return realCreate(b); };
   try {
     const docs = await openDocuments(JANA);
-    assert.deepEqual(docs, [{ name: 'document.jpg', slot: 'document', kind: 'refused', type: null, url: null }]);
+    assert.deepEqual(docs, [{ name: DOC, slot: 'document', kind: 'refused', type: null, url: null }]);
     assert.equal(made, 0);
   } finally {
     URL.createObjectURL = realCreate;

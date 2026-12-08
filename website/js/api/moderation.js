@@ -14,7 +14,7 @@
 import { rest, rpc, storageList, storageRemove, storageSign, storageFetch } from './http.js';
 import { getSession } from './auth.js';
 import { sniffType } from '../core/fileCheck.js';
-import { BUCKET, SLOTS } from './verification.js';
+import { BUCKET, SLOTS, slotOf } from './verification.js';
 
 const asMe = () => {
   const s = getSession();
@@ -43,12 +43,6 @@ export async function verificationQueue({ signal } = {}) {
     requests: data && Array.isArray(data.requests) ? data.requests : [],
     overdueDocuments: Math.max(0, Number(data && data.overdue_documents) || 0),
   };
-}
-
-/** The slot of a file name ("document-back.pdf" -> "document-back"), or null. */
-function slotOf(name) {
-  const base = String(name).replace(/\.[a-z]+$/i, '');
-  return SLOTS.includes(base) ? base : null;
 }
 
 /**

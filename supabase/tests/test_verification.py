@@ -6,6 +6,7 @@ ID and a selfie, which only Gigvanta's moderators can open once sent.
 
 Start the stack first (`supabase/dev/stack.sh up`), as for test_backend.py.
 """
+import re
 import uuid
 
 import pytest
@@ -34,24 +35,26 @@ def _service_headers():
     return {"apikey": SERVICE, "Authorization": f"Bearer {SERVICE}"}
 
 
-def upload(user, name, data=JPEG, mime="image/jpeg", folder=None):
-    """Uploads `name` (for example "document.jpg") into a folder, the user's own by default."""
-    path = f"{folder or user.id}/{name}"
-    return S.post(f"{URL}/storage/v1/object/{BUCKET}/{path}",
-                  headers={**_user_headers(user), "Content-Type": mime}, data=data)
+# A file goes up as <slot>-<32 hex digits>.<ext>, a name never used again. The
+# tests name files by slot and type ("document.jpg"); these helpers pick a new
+# stored name on upload and find the stored name again for the rest.
+SHORT_NAME = re.compile(r"^(document|document-back|selfie)\.(jpg|png|pdf)$")
+STORED_NAME = re.compile(r"/(document|document-back|selfie)-[0-9a-f]{32}\.(jpg|png|pdf)$")
 
 
-def remove(user, name, folder=None):
-    return S.delete(f"{URL}/storage/v1/object/{BUCKET}/{folder or user.id}/{name}", headers=_user_headers(user))
+def stored_name(name):
+    """A new stored name for "document.jpg" ("document-<hex>.jpg"); any other name as it is."""
+    m = SHORT_NAME.match(name)
+    return f"{m[1]}-{uuid.uuid4().hex}.{m[2]}" if m else name
 
 
-def sign(user, path):
-    return S.post(f"{URL}/storage/v1/object/sign/{BUCKET}/{path}",
-                  headers={**_user_headers(user), "Content-Type": "application/json"}, json={"expiresIn": 60})
+def short(path):
+    """ "<uid>/document-<hex>.jpg" -> "<uid>/document.jpg"; any other path as it is."""
+    return STORED_NAME.sub(lambda m: f"/{m[1]}.{m[2]}", path)
 
 
-def objects(prefix):
-    """The file names under `prefix` ("<uid>/"), listed with the service key."""
+def stored_objects(prefix):
+    """The stored paths under `prefix` ("<uid>/"), listed with the service key."""
     folder = prefix.rstrip("/")
     r = S.post(f"{URL}/storage/v1/object/list/{BUCKET}",
                headers={**_service_headers(), "Content-Type": "application/json"},
@@ -60,8 +63,40 @@ def objects(prefix):
     return sorted(f"{folder}/{o['name']}" for o in r.json() if o.get("id"))
 
 
+def objects(prefix):
+    """The paths under `prefix`, each file named by its slot and type ("<uid>/document.jpg")."""
+    return sorted(short(p) for p in stored_objects(prefix))
+
+
+def stored_path(path):
+    """The stored path of "<uid>/document.jpg" (the newest such file), or `path` when there is none."""
+    folder = path.split("/", 1)[0]
+    found = [p for p in stored_objects(folder) if short(p) == path and p != path]
+    if not found:
+        return path
+    return _db_scalar("select name from storage.objects where bucket_id = 'id-documents' and name in ("
+                      + ", ".join(f"'{p}'" for p in found) + ") order by created_at desc limit 1")
+
+
+def upload(user, name, data=JPEG, mime="image/jpeg", folder=None):
+    """Uploads `name` (for example "document.jpg", stored under a new name) into a folder, the user's own by default."""
+    path = f"{folder or user.id}/{stored_name(name)}"
+    return S.post(f"{URL}/storage/v1/object/{BUCKET}/{path}",
+                  headers={**_user_headers(user), "Content-Type": mime}, data=data)
+
+
+def remove(user, name, folder=None):
+    path = stored_path(f"{folder or user.id}/{name}")
+    return S.delete(f"{URL}/storage/v1/object/{BUCKET}/{path}", headers=_user_headers(user))
+
+
+def sign(user, path, expires=60):
+    return S.post(f"{URL}/storage/v1/object/sign/{BUCKET}/{stored_path(path)}",
+                  headers={**_user_headers(user), "Content-Type": "application/json"}, json={"expiresIn": expires})
+
+
 def remove_as_service(path):
-    r = S.delete(f"{URL}/storage/v1/object/{BUCKET}/{path}", headers=_service_headers())
+    r = S.delete(f"{URL}/storage/v1/object/{BUCKET}/{stored_path(path)}", headers=_service_headers())
     assert r.status_code == 200, r.text
 
 
@@ -374,7 +409,7 @@ def test_uploads_are_rate_limited():
 
 def test_uploader_and_other_users_cannot_read_documents():
     p = person_with_documents()
-    path = f"{p.id}/document.jpg"
+    path = stored_path(f"{p.id}/document.jpg")
     # Before sending, the uploader can read back their own file.
     r = sign(p, path)
     assert r.status_code == 200, r.text
@@ -405,7 +440,7 @@ def test_uploader_can_replace_and_remove_before_sending():
     assert objects(f"{p.id}/") == [f"{p.id}/selfie.png"]
     assert upload(p, "document.jpg").status_code == 200
     # No upsert: the same slot can't be overwritten without removing it first.
-    r = S.post(f"{URL}/storage/v1/object/{BUCKET}/{p.id}/document.jpg",
+    r = S.post(f"{URL}/storage/v1/object/{BUCKET}/{stored_path(f'{p.id}/document.jpg')}",
                headers={**_user_headers(p), "Content-Type": "image/jpeg", "x-upsert": "true"}, data=JPEG)
     assert r.status_code in (400, 403, 409), r.text
 
@@ -426,7 +461,7 @@ def test_uploader_can_list_their_own_folder_while_it_is_open():
     p = person_with_documents()
     r = S.post(f"{URL}/storage/v1/object/list/{BUCKET}",
                headers={**_user_headers(p), "Content-Type": "application/json"}, json={"prefix": p.id})
-    assert sorted(o["name"] for o in ok(r)) == ["document.jpg", "selfie.png"]
+    assert sorted(short(f"/{o['name']}")[1:] for o in ok(r)) == ["document.jpg", "selfie.png"]
     other = employer()
     r = S.post(f"{URL}/storage/v1/object/list/{BUCKET}",
                headers={**_user_headers(other), "Content-Type": "application/json"}, json={"prefix": p.id})
@@ -589,7 +624,7 @@ def backdate_request(user, interval):
 
 
 def to_purge():
-    return ok(_svc("POST", "rpc/verification_documents_to_purge", {}))
+    return [short(p) for p in ok(_svc("POST", "rpc/verification_documents_to_purge", {}))]
 
 
 def run_purge_script(**env):
@@ -615,7 +650,7 @@ def test_moderator_approves_person_then_documents_are_deleted():
     p = pending_person()
     job = new_job(p, title="Pomoc se zahradou")
     m = moderator()
-    assert queued(m, p)["documents"] == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]
+    assert [short(d) for d in queued(m, p)["documents"]] == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]
 
     assert ok(open_documents(m, p)) is None
     views = [r for r in log_for(m, p) if r["action"] == "view"]
@@ -628,7 +663,7 @@ def test_moderator_approves_person_then_documents_are_deleted():
     assert row["documents_deleted_at"] is None
 
     assert hint(documents_deleted(m, p)) == "documents_remain"
-    for path in objects(f"{p.id}/"):
+    for path in stored_objects(f"{p.id}/"):
         assert S.delete(f"{URL}/storage/v1/object/{BUCKET}/{path}", headers=_user_headers(m)).status_code == 200
     assert ok(documents_deleted(m, p)) is None
     assert my_row(p)["documents_deleted_at"]
@@ -853,7 +888,7 @@ def moderator_can(m, user, name="document.jpg"):
     """(list, sign, delete): what the moderator may do with the user's file now."""
     listed = list_folder(m, user.id)
     assert listed.status_code == 200, listed.text
-    can_list = name in [o["name"] for o in listed.json()]
+    can_list = f"{user.id}/{name}" in [short(f"{user.id}/{o['name']}") for o in listed.json()]
     r = sign(m, f"{user.id}/{name}")
     can_sign = r.status_code == 200
     if can_sign:
@@ -872,7 +907,7 @@ def test_moderator_cannot_reach_an_unsent_folder():
     assert r.status_code == 200 and r.json() == [], r.text
     assert hint(open_documents(m, e)) == "not_pending"
     assert moderator_can(m, e) == (False, False, False)
-    r = S.post(f"{URL}/storage/v1/object/sign/{BUCKET}/{e.id}/document.jpg",
+    r = S.post(f"{URL}/storage/v1/object/sign/{BUCKET}/{stored_path(f'{e.id}/document.jpg')}",
                headers={**_user_headers(m), "Content-Type": "application/json"}, json={"expiresIn": 31536000})
     assert r.status_code in (400, 403, 404), r.text
     assert objects(f"{e.id}/") == [f"{e.id}/document.jpg"]
@@ -1129,7 +1164,7 @@ def due_hours(user, name):
     return float(_db_scalar(
         f"select extract(epoch from d.due_at - o.created_at) / 3600 from private.id_documents_due() d"
         f" join storage.objects o on o.bucket_id = 'id-documents' and o.name = d.name"
-        f" where d.name = '{user.id}/{name}'"))
+        f" where d.name = '{stored_path(f'{user.id}/{name}')}'"))
 
 
 def test_person_files_left_behind_by_a_company_request_stay_out_of_reach():
@@ -1174,7 +1209,7 @@ def test_renamed_person_files_stay_private_until_both_are_here():
     assert moderator_can(m, p) == (False, False, False)
 
     assert upload(p, "selfie.png", PNG, "image/png").status_code == 200
-    assert queued(m, p)["documents"] == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]
+    assert [short(d) for d in queued(m, p)["documents"]] == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]
     assert ok(open_documents(m, p)) is None
     assert moderator_can(m, p, "selfie.png") == (True, True, True)
 
@@ -1202,7 +1237,8 @@ def test_a_moderator_cannot_copy_someone_s_file_into_their_own_folder():
     headers = {**_user_headers(m), "Content-Type": "application/json"}
     for op in ("copy", "move"):
         r = S.post(f"{URL}/storage/v1/object/{op}", headers=headers,
-                   json={"bucketId": BUCKET, "sourceKey": f"{p.id}/document.jpg", "destinationKey": f"{m.id}/document.jpg"})
+                   json={"bucketId": BUCKET, "sourceKey": stored_path(f"{p.id}/document.jpg"),
+                         "destinationKey": f"{m.id}/{stored_name('document.jpg')}"})
         assert r.status_code in (400, 403), (op, r.text)
     assert objects(f"{m.id}/") == []
     assert objects(f"{p.id}/") == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]

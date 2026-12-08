@@ -461,6 +461,7 @@
   "verify.err.companyNameLong": "Název firmy může mít nejvýš 200 znaků.",
   "verify.err.file": "Použijte soubor JPEG, PNG nebo PDF do 8 MB.",
   "verify.err.upload": "Soubor se nepodařilo nahrát. Za den můžete nahrát nejvýš 10 souborů; zkuste to prosím později.",
+  "verify.err.moderatorBlock": "Moderátoři nemohou nahrávat vlastní doklady 15 minut poté, co otevřeli cizí doklady nebo rozhodli o žádosti soukromé osoby. Zkuste to prosím později.",
   "verify.err.load": "Vaše ověření se nepodařilo načíst. Zkuste to prosím znovu.",
   "apply.body": "Představte se a napište, proč se na práci hodíte.",
   "apply.cover": "Průvodní zpráva",

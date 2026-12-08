@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
 import { acceptSession, signOut, accessToken } from '../../../website/js/api/auth.js';
 import { myVerification, requestVerification, uploadDocument, myDocuments, removeOwnDocuments, statusOf, folderOpen,
-  myStatus, SLOTS } from '../../../website/js/api/verification.js';
+  myStatus, slotOf, SLOTS } from '../../../website/js/api/verification.js';
 
 const ME = '11111111-1111-4111-8111-111111111111';
 const JPEG = new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10]);
 const PNG = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0]);
+const H1 = '0123456789abcdef0123456789abcdef';
+const H2 = 'fedcba9876543210fedcba9876543210';
 
 let calls = [];
 let routes = [];
@@ -82,24 +84,53 @@ test('a file that is not a JPEG, PNG or PDF by its bytes is refused before anyth
   assert.equal(calls.length, 0);
 });
 
-test('an upload clears the slot first, then sends the sniffed type under the fixed name', async () => {
-  on('DELETE', '/storage/v1/object/id-documents', 200, [{ name: `${ME}/document.jpg` }]);
-  on('POST', `/storage/v1/object/id-documents/${ME}/document.png`, 200, { Key: 'x' });
+test('an upload clears the slot first, then sends the sniffed type under a name never used before', async () => {
+  on('POST', '/storage/v1/object/list/id-documents', 200,
+    [{ name: `document-${H1}.jpg`, id: '1' }, { name: `selfie-${H2}.png`, id: '2' }, { name: `document-back-${H2}.pdf`, id: '3' }]);
+  on('DELETE', '/storage/v1/object/id-documents', 200, [{ name: `${ME}/document-${H1}.jpg` }]);
+  on('POST', `/storage/v1/object/id-documents/${ME}/document-`, 200, { Key: 'x' });
   // The browser's type and the name say JPEG; the bytes say PNG.
   await uploadDocument('document', new File([PNG], 'scan.jpg', { type: 'image/jpeg' }));
-  const [del, up] = storageCalls();
+  const [list, del, up] = storageCalls();
+  assert.equal(list.body.prefix, ME);
   assert.equal(del.method, 'DELETE');
-  assert.deepEqual(del.body, { prefixes: ['jpg', 'png', 'pdf'].map((x) => `${ME}/document.${x}`) });
+  assert.deepEqual(del.body, { prefixes: [`${ME}/document-${H1}.jpg`] });
   assert.equal(up.method, 'POST');
-  assert.equal(path(up), `/storage/v1/object/id-documents/${ME}/document.png`);
+  const name = /^\/storage\/v1\/object\/id-documents\/([^/]+)\/(document-[0-9a-f]{32}\.png)$/.exec(path(up));
+  assert.ok(name, path(up));
+  assert.equal(name[1], ME);
+  assert.notEqual(name[2], `document-${H1}.png`);
   assert.equal(up.headers['content-type'], 'image/png');
   assert.ok(!('x-upsert' in up.headers));
   assert.deepEqual(SLOTS, ['document', 'document-back', 'selfie']);
+
+  // Every upload gets its own name, even in the same slot.
+  calls = [];
+  await uploadDocument('document', new File([PNG], 'scan.png', { type: 'image/png' }));
+  const again = storageCalls().find((c) => c.method === 'POST' && !path(c).includes('/list/'));
+  assert.notEqual(path(again), path(up));
+});
+
+test('an empty slot is uploaded to without deleting anything', async () => {
+  on('POST', '/storage/v1/object/list/id-documents', 200, [{ name: `document-${H1}.jpg`, id: '1' }]);
+  on('POST', `/storage/v1/object/id-documents/${ME}/selfie-`, 200, { Key: 'x' });
+  await uploadDocument('selfie', new File([JPEG], 'me.jpg', { type: 'image/jpeg' }));
+  assert.deepEqual(storageCalls().map((c) => c.method), ['POST', 'POST']);
+});
+
+test('slotOf reads the slot from a stored name only', () => {
+  assert.equal(slotOf(`document-${H1}.jpg`), 'document');
+  assert.equal(slotOf(`document-back-${H1}.pdf`), 'document-back');
+  assert.equal(slotOf(`selfie-${H1}.png`), 'selfie');
+  for (const n of ['document.jpg', `document-${H1}.gif`, `passport-${H1}.jpg`, `document-${H1.slice(1)}.jpg`, 'other.txt']) {
+    assert.equal(slotOf(n), null, n);
+  }
 });
 
 test('myDocuments gives the slots in the own folder', async () => {
   on('POST', '/storage/v1/object/list/id-documents', 200,
-    [{ name: 'selfie.png', id: '1' }, { name: 'document.pdf', id: '2' }, { name: 'other.txt', id: '3' }]);
+    [{ name: `selfie-${H1}.png`, id: '1' }, { name: `document-${H2}.pdf`, id: '2' }, { name: 'other.txt', id: '3' },
+     { name: 'document-back.jpg', id: '4' }]);
   assert.deepEqual(await myDocuments(), ['document', 'selfie']);
   assert.equal(calls[0].body.prefix, ME);
 });
@@ -177,7 +208,7 @@ test('myStatus lists the files only for a rename re-check', async () => {
   calls = [];
   const renamed = { user_id: ME, state: 'pending', kind: 'person', name_changed_from: 'Jana Testová' };
   on('GET', '/rest/v1/employer_verifications', 200, [renamed]);
-  on('POST', '/storage/v1/object/list/id-documents', 200, [{ name: 'document.jpg', id: '1' }, { name: 'selfie.png', id: '2' }]);
+  on('POST', '/storage/v1/object/list/id-documents', 200, [{ name: `document-${H1}.jpg`, id: '1' }, { name: `selfie-${H2}.png`, id: '2' }]);
   assert.deepEqual((await myStatus()).status, { state: 'renamedReady', key: 'verify.status.pending' });
 
   // When the files can't be listed, the status falls back to asking for them.

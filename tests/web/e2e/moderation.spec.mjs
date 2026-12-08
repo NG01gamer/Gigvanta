@@ -1,6 +1,6 @@
 // The moderator page (#/moderation): reports, refused decisions, files that are
 // not what they say, and the moderator's own case.
-import { test, expect, signUpApi, signInPage, newJobApi, postApi, makeModerator, storageListApi, uploadIdApi,
+import { test, expect, signUpApi, signInPage, newJobApi, postApi, makeModerator, idFolderApi, shortIdName, uploadIdApi,
   reportThriceApi, restAs, serviceRest, stackEnv } from './fixtures.mjs';
 
 const JPEG = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01]);
@@ -65,7 +65,7 @@ test('a refused decision deletes nothing', async ({ page, tag }) => {
   await expect(card.getByText('Someone already decided on this request. Refresh the list.')).toBeVisible();
   await expect(card).toBeVisible();
   expect(deletes).toEqual([]);
-  expect(await storageListApi('id-documents', `${jana.id}/`)).toEqual(['document.jpg', 'selfie.png']);
+  expect(await idFolderApi(jana)).toEqual(['document.jpg', 'selfie.png']);
 });
 
 test('the reason and the age check are asked for before anything is sent', async ({ page, tag }) => {
@@ -88,7 +88,7 @@ test('the reason and the age check are asked for before anything is sent', async
   await expect(card).toHaveCount(0);
   const row = await serviceRest('GET', `employer_verifications?select=state,reject_reason&user_id=eq.${jana.id}`);
   expect(row).toEqual([{ state: 'rejected', reject_reason: 'Fotka je rozmazaná.' }]);
-  expect(await storageListApi('id-documents', `${jana.id}/`)).toEqual([]);
+  expect(await idFolderApi(jana)).toEqual([]);
 });
 
 test('a disguised file is not shown', async ({ page, tag }) => {
@@ -153,13 +153,16 @@ test('a renamed person waiting for new documents can\'t be approved yet', async 
   const mod = await moderator(tag);
   await restAs(mod, 'POST', 'rpc/mod_decide_verification', { p_user: jana.id, p_decision: 'verify', p_legal_name: name,
                                                             p_adult_confirmed: true });
-  // As the moderator page does after deciding.
+  // As the moderator page does after deciding: list what the decision covered, delete it.
   const { SUPABASE_URL, SUPABASE_ANON_KEY } = stackEnv();
+  const headers = { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${mod.token}`, 'Content-Type': 'application/json' };
+  const listed = await (await fetch(`${SUPABASE_URL}/storage/v1/object/list/id-documents`, {
+    method: 'POST', headers, body: JSON.stringify({ prefix: jana.id, limit: 100, offset: 0 }) })).json();
+  expect(listed.map((o) => shortIdName(o.name)).sort()).toEqual(['document.jpg', 'selfie.png']);
   const del = await fetch(`${SUPABASE_URL}/storage/v1/object/id-documents`, {
-    method: 'DELETE', headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${mod.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prefixes: [`${jana.id}/document.jpg`, `${jana.id}/selfie.png`] }) });
+    method: 'DELETE', headers, body: JSON.stringify({ prefixes: listed.map((o) => `${jana.id}/${o.name}`) }) });
   expect(del.status).toBe(200);
-  expect(await storageListApi('id-documents', `${jana.id}/`)).toEqual([]);
+  expect(await idFolderApi(jana)).toEqual([]);
   await restAs(jana, 'PATCH', `private_details?user_id=eq.${jana.id}`, { full_name: `Jana Nová ${tag}` });
 
   await signInPage(page, mod);

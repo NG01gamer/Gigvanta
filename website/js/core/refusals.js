@@ -44,9 +44,12 @@ export function errorMessage(err, ctx = 'generic') {
   if (HINTS.includes(e.hint)) return { key: `refusal.${e.hint}` };
   // A file refused for its type or size, here (bad_file) or by Storage (413, 415).
   if (e.code === 'bad_file' || (c === 'verification' && (status === 413 || status === 415))) return { key: 'verify.err.file' };
-  // An upload the storage policies refused: the folder is waiting for a moderator,
-  // it holds three files, or ten were uploaded today.
-  if (c === 'verification' && status === 403 && e.code === 'AccessDenied') return { key: 'verify.err.upload' };
+  // An upload the server refused: the folder is waiting for a moderator, the slot
+  // or the folder is full, or ten were uploaded today. A moderator who just
+  // looked at someone's ID files is told why their own upload waits.
+  if (c === 'verification' && status === 403 && e.code === 'AccessDenied') {
+    return { key: /^moderator_block\b/.test(e.message || '') ? 'verify.err.moderatorBlock' : 'verify.err.upload' };
+  }
   if (e.hint === 'id_fixed') return { key: 'error.generic' };
   // 5: refusals recognised by their message
   const age = /minimum age of (\d+)/.exec(text);

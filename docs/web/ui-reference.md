@@ -599,7 +599,11 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   notification when they do." (here, in My jobs and in Settings). Files are checked by their first bytes (JPEG, PNG or
   PDF, up to 8 MB) before anything is sent: "Use a JPEG, PNG or PDF file up to 8 MB."
   Button "Send for verification". Settings gains a Verification section, and Delete account
-  first removes the employer's own unsent ID files.
+  first removes the employer's own unsent ID files. Each upload goes up under a new name
+  (`<slot>-<32 random hex digits>.<ext>`), after the slot's earlier file is deleted. A moderator's
+  own upload in the 15 minutes after a look or a decision on a private person's request reads
+  "Moderators can't upload their own ID files for 15 minutes after opening someone's ID files or
+  deciding on a private person's request. Please try again later."
 - Until `VERIFICATION_OPEN` in `website/js/config.js` is `true`, nothing on the website sends
   a request or uploads an ID file: the My jobs line reads "Verification: Opens soon" (no
   link), and Settings and `#/verification` show "Verification opens soon. Until then your

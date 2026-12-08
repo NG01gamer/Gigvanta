@@ -93,6 +93,12 @@ test('verification and moderation hints, and refused files', () => {
   assert.deepEqual(errorMessage(e({ status: 415, code: 'InvalidMimeType' }), 'verification'), { key: 'verify.err.file' });
   // An upload the storage policies refused (folder locked, three files, ten a day).
   assert.deepEqual(errorMessage(e({ status: 403, code: 'AccessDenied' }), 'verification'), { key: 'verify.err.upload' });
+  // A moderator's own upload during the 15 minutes after a look says why.
+  assert.deepEqual(errorMessage(e({ status: 403, code: 'AccessDenied',
+                                    message: "moderator_block: moderators can't upload their own ID files for 15 minutes" }),
+                                'verification'), { key: 'verify.err.moderatorBlock' });
+  assert.deepEqual(errorMessage(e({ status: 403, code: 'AccessDenied', message: 'rate_limit: that\'s 10 uploads today' }),
+                                'verification'), { key: 'verify.err.upload' });
   assert.deepEqual(errorMessage(e({ status: 0 }), 'verification'), { key: 'error.network' });
   const en = loadStrings('en');
   assert.equal(en['refusal.bad_ico'], "That IČO isn't valid. It has 8 digits; check it in the business register.");

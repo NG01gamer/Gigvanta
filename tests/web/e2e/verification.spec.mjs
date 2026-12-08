@@ -1,7 +1,7 @@
 // Verification (#/verification): a company or a private person asks to be verified,
 // the ID files, and the badges that come from the server once a moderator decides.
-import { test, expect, signUpApi, signInPage, newJobApi, serviceRest, restAs, stackEnv, PASSWORD, axeCheck, stubThirdParties }
-  from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi, serviceRest, restAs, PASSWORD, axeCheck, stubThirdParties,
+  idFolderApi, uploadIdApi, removeIdApi } from './fixtures.mjs';
 
 const FILE_TEXT = 'Use a JPEG, PNG or PDF file up to 8 MB.';
 const JPEG = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01]);
@@ -12,17 +12,8 @@ const COMPANY_DROPS = 'Your uploaded ID files are only for a private person\'s c
 const RENAMED_NOTICE = 'After a change of name there is no Send step:';
 const SAFETY_TIP = "This employer isn't verified yet. Meet in public, never pay anything to apply, and tell a parent or another adult you trust where you're going.";
 
-/** The names in someone's ID folder, read with the service key (tests only). */
-async function folder(user) {
-  const { SUPABASE_URL, SUPABASE_SERVICE_KEY } = stackEnv();
-  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/list/id-documents`, {
-    method: 'POST',
-    headers: { apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prefix: user.id, limit: 100, offset: 0 }),
-  });
-  expect(r.status).toBe(200);
-  return (await r.json()).filter((o) => o.id).map((o) => o.name).sort();
-}
+/** The files in someone's ID folder, named by slot and type ("document.jpg"), read with the service key. */
+const folder = (user) => idFolderApi(user);
 
 const ownRow = async (user) => (await serviceRest('GET',
   `employer_verifications?select=state,kind,company_name,ico,website,legal_name&user_id=eq.${user.id}`))[0] || null;
@@ -301,24 +292,8 @@ test('delete account while ID files wait for a moderator says when they go', asy
 });
 
 /** Uploads a file into the user's own ID folder, as the screen does (tests only). */
-async function uploadApi(user, name, buffer, type) {
-  const { SUPABASE_URL, SUPABASE_ANON_KEY } = stackEnv();
-  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/id-documents/${user.id}/${name}`, {
-    method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${user.token}`, 'Content-Type': type },
-    body: buffer,
-  });
-  expect(r.status, await r.text()).toBe(200);
-}
-
-async function removeApi(user, names) {
-  const { SUPABASE_URL, SUPABASE_SERVICE_KEY } = stackEnv();
-  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/id-documents`, {
-    method: 'DELETE',
-    headers: { apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prefixes: names.map((n) => `${user.id}/${n}`) }),
-  });
-  expect(r.status).toBe(200);
-}
+const uploadApi = (user, name, buffer, type) => uploadIdApi(user, name, buffer, type);
+const removeApi = (user, names) => removeIdApi(user, names);
 
 async function verifiedPerson(name) {
   const employer = await signUpApi({ role: 'employer', age: 30, name });

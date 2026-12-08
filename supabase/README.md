@@ -354,15 +354,26 @@ shows a badge.
   upload new documents for the new check.
 
 **ID documents** live in the private Storage bucket `id-documents` (JPEG,
-PNG or PDF, up to 8 MB), as `<user id>/document|document-back|selfie.<jpg|png|pdf>`,
-at most 3 files and 10 uploads a day. The employer uploads with
-`POST /storage/v1/object/id-documents/<user id>/<slot>.<ext>` and can list,
-read back and remove their own files until they send the request, after a
-decision, and during the new check after a rename. While an ordinary
-request waits, the folder is closed to them. Moderators can open and remove
-anyone's files but their own. There is no overwrite (`x-upsert`): replace a
-file by removing it first. Deleting a file with SQL leaves the file itself
-behind; always delete through the Storage API.
+PNG or PDF, up to 8 MB), as
+`<user id>/<document|document-back|selfie>-<32 lowercase hex digits>.<jpg|png|pdf>`,
+one file per slot, at most 3 files and 10 uploads a day. The random part is
+new for every upload, so a name is never used twice: a signed link to a
+file stops working for good once that file is deleted. The employer uploads
+with `POST /storage/v1/object/id-documents/<user id>/<slot>-<hex>.<ext>` and
+can list, read back and remove their own files until they send the request,
+after a decision, and during the new check after a rename. While an
+ordinary request waits, the folder is closed to them. A request counts only
+the files uploaded after the last decision (`decided_at`, which a new
+request keeps): older ones belong to that decision and wait for the
+clean-up. Moderators reach someone's files only right after a logged look
+or their decision. There is no overwrite (`x-upsert`): replace a file by
+removing it first. The rules hold on every upload route, also for a signed
+upload URL made earlier: a trigger checks each new row and refuses with
+Storage's `AccessDenied` and a message that starts with a code
+(`not_owner`, `bad_name`, `not_employer`, `folder_closed`,
+`moderator_block`, `slot_taken`, `too_many_files`, `rate_limit`).
+Deleting a file with SQL leaves the file itself behind; always delete
+through the Storage API.
 
 ### Moderators decide
 
@@ -373,7 +384,7 @@ With the moderator's own token; anyone else gets 403 with hint
   `{"requests": [...], "overdue_documents": n}`. The waiting requests, oldest
   first (at most 200), each with the details sent, the account's
   `display_name`, `full_name`, `birth_year` and `created_at`, `documents`
-  (the file names, `<user id>/<slot>.<ext>`; empty unless the request is a
+  (the file names, `<user id>/<slot>-<hex>.<ext>`, those uploaded after the last decision; empty unless the request is a
   private person's and both the ID photo and the selfie are there) and `waiting_for_documents` (a
   person without both an ID photo and a selfie, e.g. after a rename).
   `overdue_documents` counts ID files more than a day past their deletion
@@ -406,9 +417,11 @@ decision stands and the clean-up below deletes the files within a day.
 ### Automatic deletion of ID documents
 
 A file in `id-documents` is due for deletion:
-* once a moderator has decided (the files that were there at the decision);
+* once a moderator has decided (the files that were there at the decision,
+  also while a new request or a re-check after a rename waits);
 * a day after upload, when its owner has no waiting request or a company's
-  (an upload that was never sent);
+  (an upload that was never sent), and during the re-check after a rename
+  until the ID photo and the selfie are both there;
 * a day after upload, or at the account's deletion if later, when the account
   is gone (`delete_my_account` needs no change: Storage keeps no foreign key
   to the user);
@@ -631,6 +644,29 @@ If either fails (for example `must be owner of table objects`), don't push
 main yet: the deploy would stop at that file (each file runs in its own
 transaction, so the files before it stay applied and the desktop apps keep
 working, but nothing after it is applied).
+
+**`20261214000100_verification.sql` can't be applied a second time on the
+hosted project.** It ends its trigger section with `drop trigger if exists
+id_documents_count_upload on storage.objects`, which only the table's owner
+(`supabase_storage_admin`) may run once the trigger exists. The first push
+is fine; after a `supabase migration repair` or a manual re-run, skip that
+file. A later migration that changes a trigger on `storage.objects` must use
+`create or replace trigger`, never `drop trigger` (as
+`20261214000600_id_documents_never_reused.sql` does).
+
+**After the push that brings the verification files,** check in the SQL
+editor (read-only):
+```sql
+select jobname, schedule from cron.job;                                   -- gigvanta-id-documents
+select extname from pg_extension where extname in ('pg_cron', 'pg_net');  -- both
+select rolbypassrls, has_table_privilege('postgres', 'storage.objects', 'select')
+  from pg_roles where rolname = 'postgres';                               -- t, t
+```
+The functions that read the ID folders run as `postgres`; without
+`rolbypassrls` they would see no files (every person's request refused as
+`documents_missing`, the clean-up finding nothing). Without the job or the
+extensions, enable them and schedule the job as shown under *Automatic
+deletion of ID documents*; the backup workflow deletes files meanwhile.
 
 **CLI:**
 ```bash

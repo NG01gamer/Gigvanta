@@ -2,7 +2,7 @@
 // verified on a phone in Czech, a moderator on a computer in English looks at
 // the ID files and approves, the files are deleted, and everyone sees the badge.
 import { readFileSync } from 'node:fs';
-import { test, expect, signUpApi, signInPage, newJobApi, makeModerator, storageListApi, stubThirdParties }
+import { test, expect, signUpApi, signInPage, newJobApi, makeModerator, idFolderApi, stubThirdParties }
   from './fixtures.mjs';
 
 const strings = (lang) => JSON.parse(readFileSync(new URL(`../../../website/i18n/${lang}.json`, import.meta.url), 'utf8'));
@@ -38,7 +38,7 @@ test('verification request → moderator approves → badge shows @desktop', asy
   await expect(page.locator('.id-slot').getByText(CS['verify.uploaded'], { exact: true })).toHaveCount(2);
   await page.getByRole('button', { name: CS['verify.send'] }).click();
   await expect(page.locator('.verify-status')).toContainText(CS['verify.status.pending']);
-  expect(await storageListApi('id-documents', `${jana.id}/`)).toEqual(['document.jpg', 'selfie.png']);
+  expect(await idFolderApi(jana)).toEqual(['document.jpg', 'selfie.png']);
 
   // 3. The moderator, on a computer in English.
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en-US', baseURL });
@@ -71,7 +71,7 @@ test('verification request → moderator approves → badge shows @desktop', asy
   await ctx.close();
 
   // 4. The ID files are gone.
-  expect(await storageListApi('id-documents', `${jana.id}/`)).toEqual([]);
+  expect(await idFolderApi(jana)).toEqual([]);
 
   // 5. Signed out, anyone sees the badge on the job and on its card.
   const anon = await browser.newContext({ locale: 'en-US', baseURL });

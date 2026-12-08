@@ -447,6 +447,7 @@
   "verify.err.companyNameLong": "Keep the company name to 200 characters or fewer.",
   "verify.err.file": "Use a JPEG, PNG or PDF file up to 8 MB.",
   "verify.err.upload": "The file couldn't be uploaded. You can upload up to 10 files a day; please try again later.",
+  "verify.err.moderatorBlock": "Moderators can't upload their own ID files for 15 minutes after opening someone's ID files or deciding on a private person's request. Please try again later.",
   "verify.err.load": "Your verification couldn't be loaded. Please try again.",
   "apply.body": "Introduce yourself and say why you're a fit.",
   "apply.cover": "Cover message",

@@ -1,6 +1,8 @@
 // Employer verification: the own request (employer_verifications), asking to be
 // verified (rpc/request_verification) and the ID files in the private bucket
-// id-documents/<uid>/<slot>.<jpg|png|pdf> (server-reference §3 and §4).
+// id-documents/<uid>/<slot>-<32 hex digits>.<jpg|png|pdf> (server-reference §3
+// and §4). Each upload gets a new random part, so a name is never used twice
+// and a link to a deleted file never reads a newer one.
 //
 // A file is checked here by its size and its first bytes before anything is sent;
 // its name and the type the browser reports are never trusted. The server's
@@ -11,7 +13,20 @@ import { sniffType, extensionFor, MAX_BYTES, SNIFF_BYTES } from '../core/fileChe
 
 export const BUCKET = 'id-documents';
 export const SLOTS = ['document', 'document-back', 'selfie'];
-const EXTENSIONS = ['jpg', 'png', 'pdf'];
+const STORED_NAME = /^(document|document-back|selfie)-[0-9a-f]{32}\.(jpg|png|pdf)$/;
+
+/** The slot of a stored file name ("document-back-<32 hex>.pdf" -> "document-back"), or null. */
+export function slotOf(name) {
+  const m = STORED_NAME.exec(String(name));
+  return m ? m[1] : null;
+}
+
+/** 32 random hex digits for a new file name. */
+function randomPart() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 // Every column the owner may read: decided_by is not granted, so select=* is refused.
 const COLUMNS = ['user_id', 'kind', 'state', 'company_name', 'ico', 'business_email', 'website', 'legal_name',
@@ -67,23 +82,25 @@ export async function checkFile(file) {
 }
 
 /**
- * uploadDocument(slot, file) -> Promise<void>. The file goes up as <slot>.<jpg|png|pdf>
- * with the type its bytes show. A file already in that slot (any ending) is
- * deleted first, so a wrong photo can be replaced before the request is sent.
+ * uploadDocument(slot, file) -> Promise<void>. The file goes up as
+ * <slot>-<32 random hex digits>.<jpg|png|pdf> with the type its bytes show. A file
+ * already in that slot is deleted first (the server keeps one per slot), so a
+ * wrong photo can be replaced before the request is sent.
  */
 export async function uploadDocument(slot, file) {
   if (!SLOTS.includes(slot)) throw new ApiError({ status: 400, code: 'bad_slot', message: `unknown slot ${slot}` });
   const id = me();
   const type = await checkFile(file);
-  await storageRemove(BUCKET, EXTENSIONS.map((x) => `${id}/${slot}.${x}`), { asUser: id });
-  await storageUpload(BUCKET, `${id}/${slot}.${extensionFor(type)}`, file, type, { asUser: id });
+  const old = (await storageList(BUCKET, id, { asUser: id })).filter((n) => slotOf(n) === slot);
+  if (old.length) await storageRemove(BUCKET, old.map((n) => `${id}/${n}`), { asUser: id });
+  await storageUpload(BUCKET, `${id}/${slot}-${randomPart()}.${extensionFor(type)}`, file, type, { asUser: id });
 }
 
 /** myDocuments() -> the slots that hold a file (the own folder can be listed while it is open). */
 export async function myDocuments({ signal } = {}) {
   const id = me();
   const names = await storageList(BUCKET, id, { asUser: id, signal });
-  return SLOTS.filter((slot) => names.some((n) => EXTENSIONS.some((x) => n === `${slot}.${x}`)));
+  return SLOTS.filter((slot) => names.some((n) => slotOf(n) === slot));
 }
 
 /**

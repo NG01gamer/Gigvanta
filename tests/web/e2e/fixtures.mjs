@@ -212,10 +212,45 @@ export async function storageListApi(bucket, prefix) {
   return (await r.json()).filter((o) => o.id).map((o) => o.name).sort();
 }
 
-/** Uploads a file into the user's own ID folder with the type given, as a browser could (tests only). */
+// ID files are stored as <slot>-<32 hex digits>.<ext>, a name never used twice. The
+// tests name them by slot and type ("document.jpg").
+const SHORT_ID_NAME = /^(document|document-back|selfie)\.(jpg|png|pdf)$/;
+const STORED_ID_NAME = /^(document|document-back|selfie)-[0-9a-f]{32}\.(jpg|png|pdf)$/;
+
+/** A new stored name for "document.jpg" ("document-<32 hex>.jpg"); any other name as it is. */
+export function storedIdName(name) {
+  const m = SHORT_ID_NAME.exec(name);
+  return m ? `${m[1]}-${randomBytes(16).toString('hex')}.${m[2]}` : name;
+}
+
+/** "document-<32 hex>.jpg" -> "document.jpg"; any other name as it is. */
+export function shortIdName(name) {
+  const m = STORED_ID_NAME.exec(name);
+  return m ? `${m[1]}.${m[2]}` : name;
+}
+
+/** The files in someone's ID folder, named by slot and type ("document.jpg"), read with the service key. */
+export async function idFolderApi(user) {
+  return (await storageListApi('id-documents', `${user.id}/`)).map(shortIdName).sort();
+}
+
+/** Deletes files ("document.jpg", ...) from someone's ID folder with the service key, as the clean-up does. */
+export async function removeIdApi(user, names) {
+  const { SUPABASE_URL, SUPABASE_SERVICE_KEY } = stackEnv();
+  const stored = (await storageListApi('id-documents', `${user.id}/`)).filter((n) => names.includes(shortIdName(n)));
+  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/id-documents`, {
+    method: 'DELETE',
+    headers: { apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prefixes: stored.map((n) => `${user.id}/${n}`) }),
+  });
+  if (!r.ok) throw new Error(`remove ${names} -> ${r.status} ${await r.text()}`);
+}
+
+/** Uploads a file ("document.jpg", stored under a new name) into the user's own ID folder with the type
+ *  given, as a browser could (tests only). */
 export async function uploadIdApi(user, name, buffer, type) {
   const { SUPABASE_URL, SUPABASE_ANON_KEY } = stackEnv();
-  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/id-documents/${user.id}/${name}`, {
+  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/id-documents/${user.id}/${storedIdName(name)}`, {
     method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${user.token}`, 'Content-Type': type },
     body: buffer,
   });
