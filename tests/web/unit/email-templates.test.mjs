@@ -16,7 +16,7 @@ const read = (f) => readFileSync(f, 'utf8');
 //   the site, which never stores tokens from a URL, so it has none.
 // email_change: the link, sent to the current and the new address.
 const TEMPLATES = {
-  'confirmation.html': { config: 'confirmation', dashboard: 'Confirm signup', must: ['{{ .ConfirmationURL }}'], mustNot: ['{{ .Token }}'] },
+  'confirmation.html': { config: 'confirmation', dashboard: 'Confirm sign up', must: ['{{ .ConfirmationURL }}'], mustNot: ['{{ .Token }}'] },
   'recovery.html': { config: 'recovery', dashboard: 'Reset password', must: ['{{ .Token }}'], mustNot: ['{{ .ConfirmationURL }}'] },
   'email_change.html': { config: 'email_change', dashboard: 'Change email address', must: ['{{ .ConfirmationURL }}', '{{ .Email }}', '{{ .NewEmail }}'], mustNot: ['{{ .Token }}'] },
 };
@@ -27,11 +27,15 @@ const SAMPLE = {
   '.Token': '482913',
   '.TokenHash': '0123456789abcdef',
   '.SiteURL': 'https://gigvanta.eu/',
-  '.Email': 'eva.novakova@example.com',
-  '.NewEmail': 'eva.n@example.org',
+  // Long addresses with no hyphen: they must wrap on a phone, not widen the page.
+  '.Email': 'kristyna.novakova2009@seznam.cz',
+  '.NewEmail': 'alzbeta.prochazkova2009@gmail.com',
   '.RedirectTo': 'https://gigvanta.eu/',
 };
 const render = (html) => html.replace(/\{\{\s*(\.[A-Za-z]+)\s*\}\}/g, (_, v) => SAMPLE[v] ?? '');
+
+// The website's privacy page, whose contact section the footer points to.
+const PRIVACY = 'https://gigvanta.eu/#/privacy';
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 
@@ -128,7 +132,7 @@ for (const [file, spec] of Object.entries(TEMPLATES)) {
     // Links go to the confirmation link or to the site itself, never through a tracker.
     for (const a of tags.filter((t) => t.name === 'a')) {
       const href = a.attrs.href;
-      assert.ok(href === '{{ .ConfirmationURL }}' || /^https:\/\/gigvanta\.eu\/[^?#]*$/.test(href), `link ${href}`);
+      assert.ok(href === '{{ .ConfirmationURL }}' || href === PRIVACY || /^https:\/\/gigvanta\.eu\/[^?#]*$/.test(href), `link ${href}`);
     }
     assert.doesNotMatch(html, /utm_|[?&](mc_|trk|track)/i);
     // Images: from the site, described, and never a 1x1 pixel.
@@ -145,6 +149,10 @@ for (const [file, spec] of Object.entries(TEMPLATES)) {
     assert.ok(styles.length <= 1, 'at most one <style>');
     if (styles.length) {
       let css = styles[0].replace(/\/\*[\s\S]*?\*\//g, '');
+      // Apple Mail turns addresses and domains into links in its own blue; this keeps the text colour.
+      css = css.replace(/a\[x-apple-data-detectors\]\s*\{[^{}]*\}/, '');
+      // Outlook on Windows only (other apps skip mso- properties): Arial, not Times New Roman.
+      css = css.replace(/table, td, p, a, span, h1, h2 \{ mso-ascii-font-family: Arial !important; mso-hansi-font-family: Arial !important; \}/, '');
       const queries = [];
       // Strip each @media { ... } block (one level of nested braces).
       css = css.replace(/@media([^{]*)\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/g, (_, q) => { queries.push(q.trim()); return ''; });
@@ -195,10 +203,91 @@ test('a button link always has the address written out below it', () => {
   }
 });
 
-test('the recovery code says it expires', () => {
-  const text = visibleText(read(`${DIR}recovery.html`));
-  assert.match(text, /platí jednu hodinu/);
-  assert.match(text, /valid for one hour/);
+test('every email says its link or code works for one hour (Email OTP Expiration)', () => {
+  for (const file of Object.keys(TEMPLATES)) {
+    const text = visibleText(read(DIR + file));
+    assert.match(text, /platí jednu hodinu/, `${file}: Czech expiry`);
+    assert.match(text, /valid for one hour/, `${file}: English expiry`);
+  }
+  // A link that ran out: the sign-up email says what to do next.
+  const signup = visibleText(read(`${DIR}confirmation.html`));
+  assert.match(signup, /zaregistrujte se znovu/);
+  assert.match(signup, /sign up again/);
+  const change = visibleText(read(`${DIR}email_change.html`));
+  assert.match(change, /požádejte o změnu e-mailu znovu/);
+  assert.match(change, /ask for the change again/);
+  // The README ties the text to the setting, and config.toml uses it.
+  const md = read(`${DIR}README.md`);
+  assert.match(md, /Email OTP Expiration\*?:?\s*\*\*3600\*\*/);
+  assert.match(md, /Email OTP Length\*?:?\s*\*\*6\*\*/);
+  const toml = read(`${ROOT}supabase/config.toml`);
+  assert.match(toml, /^otp_expiry = 3600$/m);
+  assert.match(toml, /^otp_length = 6$/m);
+});
+
+test('long addresses wrap on a phone instead of widening the email', () => {
+  for (const file of Object.keys(TEMPLATES)) {
+    const html = read(DIR + file);
+    const uses = html.split(/\{\{ \.(?:New)?Email \}\}/).length - 1;
+    assert.ok(uses > 0, file);
+    // Each address is the whole content of its own span or td ...
+    const holders = [...html.matchAll(/<(span|td)\b[^>]*\bstyle="([^"]*)"[^>]*>\{\{ \.(?:New)?Email \}\}<\/\1>/g)];
+    assert.equal(holders.length, uses, `${file}: every address sits alone in a styled span or td`);
+    // ... which may break inside the word: overflow-wrap alone does not shrink
+    // a table cell, so an address with no hyphen would push the page wider.
+    for (const [, tag, style] of holders) {
+      assert.match(style, /(^|;)\s*word-break:\s*break-word/, `${file}: <${tag}> ${style}`);
+      assert.match(style, /(^|;)\s*overflow-wrap:\s*break-word/, `${file}: <${tag}> ${style}`);
+    }
+  }
+});
+
+test('"e-mail" never splits at its hyphen in the Czech text', () => {
+  for (const file of Object.keys(TEMPLATES)) {
+    const html = read(DIR + file);
+    let body = html.slice(html.search(/<body/i));
+    body = body.replace(/<div style="display:none;[^"]*">[\s\S]*?<\/div>/, ''); // the hidden preview text
+    body = body.replace(/<span style="white-space:nowrap;">e-mail[a-zěščřžýáíéůú]*<\/span>/g, '');
+    assert.doesNotMatch(visibleText(body), /e-mail/i, `${file}: an "e-mail" outside a nowrap span`);
+  }
+});
+
+test('Outlook on Windows: the card stays 560 px, buttons keep their padding, a safe font', () => {
+  for (const file of Object.keys(TEMPLATES)) {
+    const html = read(DIR + file);
+    // Supabase fills the templates in with Go's html/template, which drops
+    // every HTML comment, so <!--[if mso]> blocks would never reach Outlook.
+    assert.ok(!html.includes('<!--'), `${file}: no HTML comments`);
+    // Outlook ignores max-width: a 560 px middle cell between two empty ones
+    // keeps the card narrow there; everywhere else it shrinks on a phone.
+    const spacer = '<td style="font-size:0;line-height:0;"></td>';
+    const open = html.indexOf(`<tr>${spacer}<td width="560" style="width:560px;">`);
+    const card = html.indexOf('style="width:100%;max-width:560px;"');
+    const close = html.indexOf(`</td>${spacer}</tr></table>`);
+    assert.ok(open > 0 && card > open && close > card, `${file}: the card sits in the 560 px cell`);
+    // Outlook ignores padding on <a>: the button cell carries it too.
+    const buttons = [...html.matchAll(/<td class="(gv-btn2?)"[^>]*style="([^"]*)"/g)];
+    if (html.includes('{{ .ConfirmationURL }}')) assert.equal(buttons.length, 2, file);
+    for (const [, cls, style] of buttons) assert.match(style, /mso-padding-alt:13px 24px;/, `${file}: .${cls}`);
+    assert.match(html, /mso-ascii-font-family: Arial !important; mso-hansi-font-family: Arial !important;/, `${file}: Outlook font`);
+  }
+});
+
+test('the footer says where to ask, on the website\'s privacy page', () => {
+  assert.match(read(`${ROOT}website/js/main.js`), /^\s*privacy: \{/m, 'the website has #/privacy');
+  for (const file of Object.keys(TEMPLATES)) {
+    const tags = parse(read(DIR + file));
+    assert.ok(tags.some((t) => t.name === 'a' && t.attrs.href === PRIVACY), file);
+  }
+});
+
+test('colours are the brand tokens of docs/BRAND.md', () => {
+  const brand = read(`${ROOT}docs/BRAND.md`).toUpperCase();
+  for (const file of Object.keys(TEMPLATES)) {
+    for (const [hex] of read(DIR + file).matchAll(/#[0-9A-Fa-f]{6}\b/g)) {
+      assert.ok(brand.includes(hex.toUpperCase()), `${file}: ${hex} is not a token`);
+    }
+  }
 });
 
 /** [auth.email.template.<name>] tables of supabase/config.toml -> {name: {subject, content_path}} */

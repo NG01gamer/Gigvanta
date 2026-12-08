@@ -298,11 +298,12 @@ later limits); change them there in the SQL editor.
    response without a session.
 3. Optional hardening: *Authentication → Rate limits*, leaked-password protection.
 4. *Authentication → Emails → Templates*: paste the Czech/English emails from
-   `templates/` (Confirm signup, Reset password, Change email address), each
+   `templates/` (Confirm sign up, Reset password, Change email address), each
    with its subject; the table and steps are in `templates/README.md`. "Forgot
    your password?" in the app and on the website asks for the **code** from
    the reset email, so that template must keep `{{ .Token }}`, and *Email OTP
-   Expiration* must stay at 3600 seconds (the email says one hour).
+   Expiration* must stay at 3600 seconds and *Email OTP Length* at 6 (the
+   emails say one hour; the code box fits six digits).
    Sending email needs SMTP (Supabase's built-in sender is rate-limited; use a
    custom SMTP in production).
 5. *Authentication → Sign In / Providers → Email → **Secure email change***:
