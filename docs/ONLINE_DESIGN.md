@@ -186,6 +186,7 @@ always count as adults there. Rules (`20261211000000_youth_safety.sql` and
   | posts | 10 / hour | 20 / hour |
   | comments | 30 / hour | 60 / hour |
   | reports | 15 / hour | 30 / hour |
+  | applications (applying again after withdrawing isn't counted) | 30 / day | 100 / day |
 
   So an account gets at most 200 answers a day about whether someone is
   under 18 (100 from checks and refused chats, 100 from started chats;

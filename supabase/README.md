@@ -181,6 +181,13 @@ stricter rules:
     applications between the two people, without notifications.
     `private.safety_rules_catch_up()` can be run again safely.
 
+26. **Applications are rate limited** (`20261214000300_application_limits.sql`):
+    30 new applications in any 24 hours for a new account, 100 for an
+    established one (see "Rate limits" under Moderation for what counts as
+    established). Over the limit the insert is refused with 429
+    (`code: PT429`, `hint: rate_limit`, `details: application`) and nothing
+    is saved or sent to the employer.
+
 ## Moderation
 
 Reports are reviewed by Gigvanta's **moderators**: accounts named in
@@ -275,8 +282,42 @@ curl -s -X POST "$SUPABASE_URL/rest/v1/rpc/moderation_resolve" \
      -H "Content-Type: application/json" \
      -d '{"p_target_kind":"job","p_target_id":"<uuid>","p_decision":"restore"}'
 ```
-The rate limits live in `private.rate_limits` (kind, window, first-day and
-later limits); change them there in the SQL editor.
+### Rate limits
+
+Every limit is per account and counts only what the person sends from the
+app or the website (rows the server or the service key writes don't count,
+nor a copy the server already has under the same id). Over a limit, the
+request is refused with HTTP 429, `code: PT429`, `hint: rate_limit` and
+`details: <kind>`, and nothing is saved.
+
+**New and established accounts.** An account is *new* for its first 24
+hours and *established* from then on: established means the account's
+profile (`public.profiles.created_at`) was created at least 24 hours ago.
+The profile is made by the server at sign-up and its `created_at` never
+changes afterwards, so an account can't make itself established. An account
+without a profile counts as new. The same rule holds for every kind.
+
+| kind | window | new | established |
+|---|---|---|---|
+| `application` | 24 h | 30 | 100 |
+| `conversation` | 1 h / 24 h | 10 / 20 | 30 / 100 |
+| `contact_check` | 1 h / 24 h | 10 / 20 | 30 / 100 |
+| `message` | 1 min / 1 h | 15 / 150 | 30 / 400 |
+| `post` | 1 h | 10 | 20 |
+| `comment` | 1 h | 30 | 60 |
+| `report` | 1 h | 15 | 30 |
+| `verification` | 24 h | 3 | 3 |
+| `id_upload` | 24 h | 10 | 10 |
+
+The windows roll: an action stops counting 24 hours (or the window) after it
+was sent. For `application`, applying again to a job after withdrawing
+reopens the same application and isn't counted, nor is an application that
+was refused for another reason.
+
+The limits live in `private.rate_limits` (kind, window, `new_account` and
+`established`); change them there in the SQL editor. Counted actions are in
+`private.rate_events` and are kept for a day. `moderation_reset_rate_limits`
+(above) clears all of one account's counts.
 
 ## Employer verification
 

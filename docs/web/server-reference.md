@@ -205,7 +205,9 @@ and profiles, so for U it also applies the age filter and blocks. No `status`/`h
   block either way -> 403 `hint: blocked`; hidden job -> 403 `hint: job_hidden`.
   accepted|in_progress -> completed is still allowed on a hidden job.
 - On completed: `transactions` row (amount = rate x hours for hourly with hours, else payment).
-- Notifications: see 6. No rate limit on applications.
+- Notifications: see 6.
+- Rate limit `application` on new rows (429 `rate_limit`, `details: application`): 30 per 24 h for a new account,
+  100 for an established one. Reopening a withdrawn application (an update) is not counted.
 
 ### transactions (U select only, rows from trigger)
 `id, application_id (unique), amount numeric(12,2), completed_at, created_at, updated_at`. Visible to the
@@ -323,7 +325,7 @@ p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`,
 | `minor_contact` | conversation insert (header only), contact_check | 403 (`[]` body) / 200 JSON | "To keep young people safe, adults can only start a chat with someone under 18 who applied to one of their jobs or wrote to them first." |
 | `minor_reply_needed` | conversation insert (header), message insert (raised), contact_check | 403 / 200 JSON | "Your year of birth was corrected, so you now count as an adult here. To keep young people safe, you can write to this person again once they write to you." |
 | `restricted` | conversation insert (header), message insert to a minor (raised), contact_check | 403 / 200 JSON | "Several people reported this account, so it can't message anyone under 18 until a Gigvanta moderator has reviewed the reports." |
-| `rate_limit` | posts, post_comments, reports, messages, conversations inserts; contact_check | 429, `details` = kind | App (sync queue): "You're sending a lot in a short time. The rest waits here and goes out later, as the limit allows." Server message: "You're sending a lot in a short time. Wait a little and it will go through." (Web has no queue: use the server's wording.) |
+| `rate_limit` | posts, post_comments, reports, messages, conversations, applications inserts; contact_check | 429, `details` = kind | App (sync queue): "You're sending a lot in a short time. The rest waits here and goes out later, as the limit allows." Server message: "You're sending a lot in a short time. Wait a little and it will go through." (Web has no queue: use the server's wording.) |
 | `contact_rate_limit` | app-side label for 429 from contact_check | 429 | "You're starting a lot of chats in a short time. Wait a little and try again." |
 | `job_hidden` | application status -> accepted/in_progress/(pending->completed) on a hidden job | 403 | "This job was hidden after reports. Nobody can be hired for it until a moderator has reviewed it." |
 | `job_hidden_locked` | edit title/description or delete a hidden job | 403 | "This job was hidden after reports. It can't be edited or deleted until a moderator has reviewed it, but you can close it." |
@@ -393,7 +395,7 @@ outcome of `report_reviewed` (only in body). Blocked notifications are filtered 
 
 ---------------------------------------------------------------------------------------------------------
 
-## 7. Rate limits (`private.rate_limits`; "new" = profile created < 24 h ago)
+## 7. Rate limits (`private.rate_limits`; "new" = profile created < 24 h ago, "established" = 24 h or more)
 
 | kind | window | new | established |
 |---|---|---|---|
@@ -403,8 +405,9 @@ outcome of `report_reviewed` (only in body). Blocked notifications are filtered 
 | comment | 1 h | 30 | 60 |
 | report | 1 h | 15 | 30 |
 | contact_check | 1 h / 1 day | 10 / 20 | 30 / 100 |
+| application | 1 day | 30 | 100 |
 
-Only new rows count (re-sending an existing id is free). Not limited: applications, jobs, reviews, likes,
+Only new rows count (re-sending an existing id is free). Not limited: jobs, reviews, likes,
 saved jobs, blocks, profile edits. GoTrue's own auth limits apply separately.
 
 ---------------------------------------------------------------------------------------------------------
@@ -477,6 +480,6 @@ daily clean-up in the database). `delete_my_account` needed no change: `storage.
 8. **Email confirmation already on + no custom SMTP known**: sign-up from the web will hit the built-in
    mailer's tiny hourly limit; set up custom SMTP and the confirm/recovery templates (recovery needs `{{ .Token }}`).
 9. **No Realtime**: polling only (no publication); acceptable for the web (see ../WEB_DESIGN.md).
-10. **Applications are not rate limited**; a public web sign-up makes that more reachable (consider a limit).
+10. **Applications are rate limited** since `20261214000300_application_limits.sql` (30 a day new, 100 established).
 11. Local gateway: if the web ever needs another header (e.g. `x-written-ago`, `range-unit`), add it to
     `gateway.py` `_cors()`.
