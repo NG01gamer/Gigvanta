@@ -340,21 +340,26 @@ export const test = base.extend({
     await use(page);
   },
 
-  // The moderators' queue (mod_verification_queue) lists the 200 oldest waiting
-  // verification requests of the whole stack, which is never reset: requests that
-  // tests leave waiting pile up run after run until a new one is past the end of
-  // the queue and the tests that look for it there fail. So the waiting requests
-  // of the accounts a test made are closed when it ends, as the 30-day clean-up
-  // closes them; nobody else's are touched.
-  closeOwnRequests: [async ({}, use) => {
+  // The moderators' queues are the whole stack's, which is never reset, so what
+  // tests leave open piles up run after run: the verification queue lists the 200
+  // oldest waiting requests (a new one ends up past the end of it), and the report
+  // queue reads every open report each time (the moderator page gets slower with
+  // each run). So when a test ends, the waiting requests of the accounts it made
+  // are closed, as the 30-day clean-up closes them, and the reports they made that
+  // nobody decided are dismissed; nobody else's are touched.
+  closeOwnCases: [async ({}, use) => {
     madeInThisTest = [];
     await use();
     const ids = madeInThisTest;
     madeInThisTest = [];
     if (!ids.length) return;
+    const now = new Date().toISOString();
     await serviceRest('PATCH', `employer_verifications?state=eq.pending&user_id=in.(${ids.join(',')})`, {
       state: 'rejected', rejected_by: 'expired', reject_reason: null, adult_confirmed: false,
-      decided_at: new Date().toISOString(), decided_by: null, documents_deleted_at: null,
+      decided_at: now, decided_by: null, documents_deleted_at: null,
+    });
+    await serviceRest('PATCH', `reports?resolution=is.null&reporter_id=in.(${ids.join(',')})`, {
+      resolution: 'dismissed', reviewed_at: now,
     });
   }, { auto: true }],
 
