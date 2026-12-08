@@ -612,16 +612,25 @@ moderator page and the application limit work either way. To open it:
 create the trigger on `auth.users`.
 
 **Before the first push that brings `20261214000100_verification.sql`:** that
-file creates policies and a trigger on `storage.objects`, which works only if
-`postgres` may do so. Run this once in the SQL editor; both values must be
-`true`:
+file creates policies and a trigger on `storage.objects`. On a hosted project
+`postgres` is not a member of `supabase_storage_admin` and doesn't need to be:
+Supabase lets it create both there. Check it with a dry run in the SQL
+editor, which changes nothing (each block ends with `rollback`); both must
+finish without an error:
 ```sql
-select pg_has_role('postgres', 'supabase_storage_admin', 'member'),
-       has_table_privilege('postgres', 'storage.objects', 'TRIGGER');
+begin;
+create policy gv_dry_run_probe on storage.objects for select to authenticated using (false);
+rollback;
+
+begin;
+create trigger gv_dry_run_probe before update on storage.objects
+  for each row when (false) execute function suppress_redundant_updates_trigger();
+rollback;
 ```
-If either is `false`, don't push main yet: the deploy would stop at that file
-(each file runs in its own transaction, so the files before it stay applied
-and the desktop apps keep working, but nothing after it is applied).
+If either fails (for example `must be owner of table objects`), don't push
+main yet: the deploy would stop at that file (each file runs in its own
+transaction, so the files before it stay applied and the desktop apps keep
+working, but nothing after it is applied).
 
 **CLI:**
 ```bash
