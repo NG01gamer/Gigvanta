@@ -105,9 +105,10 @@ isn't known) and `employerCompanyName`, read from the employer's `users` row
 `verification` and `companyName`, `badgeOf(userId)` gives just the badge, and
 `ownVerification()` the signed-in employer's own status line with its website
 button. `qml/components/VerificationBadge.qml` draws the badge everywhere
-(job rows, the job page, profiles, the chat header), worded as on the website;
-short of room, a company's badge leaves out the name ("Verified company"), and
-on a job row the badge takes a line of its own under the employer.
+(job rows, the job page, profiles, the chat header), worded as on the website.
+Short of room, a company's badge wraps onto a second line on the job page and
+profiles, and leaves out the name ("Verified company") on job rows and in the
+chat header; on a job row the badge takes a line of its own under the employer.
 
 ## Database
 

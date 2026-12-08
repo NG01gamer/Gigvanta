@@ -34,10 +34,17 @@ Item {
     // (truncated is then true).
     property bool elide: false
     readonly property bool truncated: label.truncated
+    // Or, given less width than it asks for, a long label wraps onto more
+    // lines (the dot stays by the first).
+    property bool wrap: false
+    readonly property real _lineHeight: label.lineCount > 0 ? label.implicitHeight / label.lineCount
+                                                            : label.implicitHeight
+    readonly property real _wrapTop: Math.max(0, (18 - _lineHeight) / 2)
 
     implicitWidth: _counter ? Math.max(18, label.implicitWidth + 10)
                             : (_dot ? dot.width + Theme.spacingSM - 2 : 0) + label.implicitWidth
-    implicitHeight: _counter ? 18 : Math.max(18, label.implicitHeight)
+    implicitHeight: _counter ? 18 : wrap ? Math.max(18, _wrapTop + label.implicitHeight)
+                                         : Math.max(18, label.implicitHeight)
 
     Accessible.role: Accessible.StaticText
     Accessible.name: text
@@ -55,17 +62,20 @@ Item {
         width: 6
         height: 6
         radius: 3
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenter: root.wrap ? undefined : parent.verticalCenter
+        y: root._wrapTop + (root._lineHeight - height) / 2
         color: root.color
     }
 
     Text {
         id: label
         textFormat: Text.PlainText
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenter: root.wrap ? undefined : parent.verticalCenter
+        y: root._wrapTop
         x: root._counter ? (parent.width - width) / 2 : root._dot ? dot.width + Theme.spacingSM - 2 : 0
-        width: root.elide ? Math.max(0, root.width - x) : implicitWidth
-        elide: root.elide ? Text.ElideRight : Text.ElideNone
+        width: root.elide || root.wrap ? Math.max(0, root.width - x) : implicitWidth
+        elide: root.elide && !root.wrap ? Text.ElideRight : Text.ElideNone
+        wrapMode: root.wrap ? Text.Wrap : Text.NoWrap
         text: root.text
         color: root.textColor
         font.pixelSize: Theme.fontXS

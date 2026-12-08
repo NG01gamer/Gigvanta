@@ -10,8 +10,9 @@ import MicroWork
 // explain: "text" puts the reason under the badge (job page, profile);
 // "tooltip" shows it on hover (cards, chat header). Either way a screen
 // reader hears the badge and the reason together, and the badge adds no Tab
-// stop: on a card, the employer link names it too. A company's badge with too
-// little room shows "Verified company" without the name.
+// stop: on a card, the employer link names it too. With too little room a
+// company's badge wraps onto a second line under "text", and elsewhere shows
+// "Verified company" without the name.
 Item {
     id: root
     objectName: "verificationBadge"
@@ -28,10 +29,12 @@ Item {
                                  : kind === "person" ? "Verified person"
                                  : kind === "none" ? "Not verified yet" : ""
     readonly property string explanation: kind === "none" ? "Gigvanta hasn't checked who this employer is yet." : ""
-    // Given less room than the whole badge needs, a company's badge leaves
-    // out the name before it cuts a word ("Verified comp…"); the tooltip and
-    // screen readers still have it all.
-    readonly property bool shortened: kind === "company" && width < _fullWidth
+    // Given less room than the whole badge needs, a company's badge on a
+    // card or in the chat header leaves out the name before it cuts a word
+    // ("Verified comp…"); the tooltip and screen readers still have it all.
+    // On the job page and a profile it wraps instead.
+    readonly property bool _wraps: explain === "text"
+    readonly property bool shortened: kind === "company" && !_wraps && width < _fullWidth
     // The whole badge's width, with slack: variable-font metrics round down,
     // and a label given exactly its implicit width can still come out cut.
     readonly property real _fullWidth: Math.ceil(fullBadge.implicitWidth) + 2
@@ -54,7 +57,8 @@ Item {
             id: badge
             objectName: "verificationBadgeLabel"
             width: Math.min(implicitWidth, root.width)
-            elide: true
+            elide: !root._wraps
+            wrap: root._wraps
             text: root.shortened ? "Verified company" : root.text
             color: root.verified ? Theme.success : Theme.textFaint
             Accessible.ignored: true

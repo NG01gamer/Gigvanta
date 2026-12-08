@@ -360,19 +360,13 @@ Item {
                               + "selfie. Only Gigvanta's moderators can open these photos, each opening is recorded, "
                               + "and they are deleted as soon as a moderator decides, or within 30 days."
                     }
-                    Badge {
-                        objectName: "verificationStatus"
-                        visible: verificationSection.status.verified === true
-                        text: verificationSection.status.text || ""
-                        color: Theme.success
-                    }
+                    // Wrapped, as a company's name can be 200 characters.
                     Text {
-                        objectName: verificationSection.status.verified === true ? "" : "verificationStatus"
-                        visible: verificationSection.status.verified !== true
+                        objectName: "verificationStatus"
                         textFormat: Text.PlainText
                         width: parent.width
                         text: verificationSection.status.text || ""
-                        color: Theme.text
+                        color: verificationSection.status.verified === true ? Theme.success : Theme.text
                         font.pixelSize: Theme.fontMD
                         font.weight: Font.Medium
                         font.family: Theme.fontFamily

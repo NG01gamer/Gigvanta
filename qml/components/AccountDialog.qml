@@ -18,6 +18,24 @@ MwDialog {
 
     signal succeeded(string message)
 
+    // What deleting the account removes and what is kept, for an account
+    // online or on this computer only. Only employers send ID documents.
+    function deleteText(onlineAccount, role) {
+        if (!onlineAccount)
+            return "Your profile, jobs, applications, messages, reviews and posts are deleted from this computer. "
+                   + "This can't be undone. Download your data first if you want a copy.";
+        return "Your profile, jobs, applications, messages, reviews, posts and everything else in your account are "
+               + "deleted from Gigvanta's server straight away, and from this computer. This can't be undone. "
+               + "Download your data first if you want a copy. People you were in touch with see \"Former member\" "
+               + "instead of your name. Reports you made or that were made about you, anything reported (also "
+               + "what others wrote in your chats and under your posts), and an adult's chats with under-18s are "
+               + "kept without your name for up to a year, longer only while a report about them is open, so "
+               + "Gigvanta's moderators can keep people safe. Only they can read them. "
+               + (role === "employer" ? "ID documents you sent for verification are deleted within a day. " : "")
+               + "Gigvanta also keeps a one-way fingerprint of your email, and moderators' decisions stay in "
+               + "their log.";
+    }
+
     function openFor(what) {
         // A bot check still waiting for another request ends here: the
         // button would stay off for it with no way to cancel it.
@@ -41,18 +59,7 @@ MwDialog {
           : mode === "email"
           ? (online ? "You sign in with your email. Gigvanta may send a link to the new address to confirm it first."
                     : "You sign in with your email. This account is kept on this computer only.")
-          : (online
-             ? "Your profile, jobs, applications, messages, reviews, posts and everything else in your account are "
-               + "deleted from Gigvanta's server straight away, and from this computer. This can't be undone. "
-               + "Download your data first if you want a copy. People you were in touch with see \"Former member\" "
-               + "instead of your name. Reports you made or that were made about you, anything reported (also "
-               + "what others wrote in your chats and under your posts), and an adult's chats with under-18s are "
-               + "kept without your name for up to a year, longer only while a report about them is open, so "
-               + "Gigvanta's moderators can keep people safe. Only they can read them. ID documents you sent for "
-               + "verification are deleted within a day. Gigvanta also keeps a one-way fingerprint of your "
-               + "email, and moderators' decisions stay in their log."
-             : "Your profile, jobs, applications, messages, reviews and posts are deleted from this computer. "
-               + "This can't be undone. Download your data first if you want a copy.")
+          : deleteText(online, App.session.currentUserRole)
     confirmText: _waiting ? "Please wait…"
                : mode === "password" ? "Change password"
                : mode === "email" ? "Change email"

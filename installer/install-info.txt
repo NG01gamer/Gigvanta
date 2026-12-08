@@ -1,9 +1,9 @@
 Welcome to Gigvanta
 ===================
 
-Start small. Go further. Gigvanta connects young people in Prague with
-short-term jobs, tutoring and freelance work. No payments are made in
-the app.
+Start small. Go further. Gigvanta connects young people in Prague and
+across Czechia with short-term jobs, tutoring and freelance work, some
+of them online. No payments are made in the app.
 
 Gigvanta was called MicroWork. If MicroWork is installed on this PC,
 Gigvanta replaces it. Your MicroWork accounts, jobs, messages and

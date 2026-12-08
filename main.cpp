@@ -652,6 +652,18 @@ void runSmokeTest(QObject* root)
             if (dialog->property("confirmEnabled").toBool())
                 smokeFail("Settings: an account dialog can be confirmed before its password is typed");
             smokeCheckLayouts(root, QStringLiteral("account dialog (%1)").arg(QLatin1String(mode)));
+            // Only employers send ID documents for verification, so only
+            // they are told when those are deleted.
+            if (qstrcmp(mode, "delete") == 0) {
+                QVariant worker, employer;
+                QMetaObject::invokeMethod(dialog, "deleteText", Q_RETURN_ARG(QVariant, worker),
+                                          Q_ARG(QVariant, true), Q_ARG(QVariant, QStringLiteral("worker")));
+                QMetaObject::invokeMethod(dialog, "deleteText", Q_RETURN_ARG(QVariant, employer),
+                                          Q_ARG(QVariant, true), Q_ARG(QVariant, QStringLiteral("employer")));
+                if (worker.toString().isEmpty() || worker.toString().contains(QStringLiteral("ID documents"))
+                    || !employer.toString().contains(QStringLiteral("ID documents you sent for verification")))
+                    smokeFail("Delete account: ID documents are mentioned to workers, or not to employers");
+            }
             if (qstrcmp(mode, "password") != 0) { QMetaObject::invokeMethod(dialog, "close"); return; }
             dialog->setProperty("_waiting", true);   // as if "Change password" had been pressed
             startHumanCheck();
@@ -3729,6 +3741,88 @@ void runSmokeTest(QObject* root)
         auto* section = qobject_cast<QQuickItem*>(smokeFind(root, "verificationSection"));
         if (!section || !section->isVisible())
             smokeFail("Notifications: a verification notification didn't open Settings at Verification");
+    });
+    // Regression: a verified company's status in Settings, with a long name
+    // (the server allows 200 characters), ran past its column and the
+    // window, and the job page and profile left the name out of the badge
+    // though there was room for a second line.
+    const QString longCompany = QStringLiteral("Pražská společnost pro letní brigády, víkendové výpomoci a krátkodobé "
+                                               "práce mladých lidí v Praze, Brně, Ostravě, Plzni a dalších městech "
+                                               "České republiky, s.r.o., organizační složka Dejvice");
+    auto longBadgeSize = std::make_shared<QSize>();
+    steps->push_back([root, longCompany, longBadgeSize] {
+        mw::Database::exec(QStringLiteral("UPDATE own_verification SET state = 'verified', kind = 'company', "
+                                          "company_name = '%1', reject_reason = NULL, rejected_by = NULL")
+                               .arg(longCompany));
+        mw::Database::exec(QStringLiteral("UPDATE users SET verification = 'company', verified_company_name = '%1' "
+                                          "WHERE email = 'employer1@demo.cz'").arg(longCompany));
+        auto* window = qobject_cast<QQuickWindow*>(root);
+        *longBadgeSize = window->size();
+        window->resize(1024, 700);
+        mw::AppContext::instance()->refreshAll();
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("settings:verification")));
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, longCompany] {
+        const QString text = QString::fromUtf8("Verified company · ") + longCompany;
+        auto* section = qobject_cast<QQuickItem*>(smokeFind(root, "verificationSection"));
+        auto* status = qobject_cast<QQuickItem*>(smokeFind(root, "verificationStatus"));
+        if (!section || !status || !status->isVisible() || status->property("text").toString() != text) {
+            smokeFail("Settings: a verified company's status with a long name isn't shown");
+        } else {
+            const QRectF r = status->mapRectToItem(section, QRectF(0, 0, status->width(), status->height()));
+            if (r.right() > section->width() + 0.5)
+                smokeFail(qPrintable(QStringLiteral("Settings at 1024x700: a verified company's status with a long "
+                                                    "name runs %1 px past its section")
+                                         .arg(r.right() - section->width())));
+        }
+        smokeCheckLayouts(root, QStringLiteral("Settings with a long verified company name"));
+    });
+    // On the job page and the profile the whole badge shows, on two lines
+    // if need be, within the page.
+    auto wholeBadge = [longCompany](QObject* root, const QString& where) {
+        auto* window = qobject_cast<QQuickWindow*>(root);
+        const QString text = QString::fromUtf8("Verified company · ") + longCompany;
+        int checked = 0;
+        for (QObject* o : smokePageItems(root, "verificationBadge")) {
+            auto* badge = qobject_cast<QQuickItem*>(o);
+            if (!badge || !badge->isVisible() || badge->property("explain").toString() != QLatin1String("text")) continue;
+            ++checked;
+            auto* label = badge->findChild<QQuickItem*>(QStringLiteral("verificationBadgeLabel"));
+            if (!label || label->property("text").toString() != text || label->property("truncated").toBool())
+                smokeFail(qPrintable(QStringLiteral("%1: a verified company's badge with a long name reads \"%2\"")
+                                         .arg(where, label ? label->property("text").toString() : QString())));
+            const QRectF r = badge->mapRectToItem(window->contentItem(), QRectF(0, 0, badge->width(), badge->height()));
+            if (r.right() > window->width() + 0.5)
+                smokeFail(qPrintable(QStringLiteral("%1: the badge runs past the window").arg(where)));
+            if (label) {
+                const QRectF l = label->mapRectToItem(badge, QRectF(0, 0, label->width(), label->height()));
+                if (l.bottom() > badge->height() + 0.5 || l.right() > badge->width() + 0.5)
+                    smokeFail(qPrintable(QStringLiteral("%1: the badge's text runs out of the badge").arg(where)));
+            }
+        }
+        if (checked == 0) smokeFail(qPrintable(QStringLiteral("%1: no badge to check").arg(where)));
+        smokeCheckLayouts(root, where);
+    };
+    steps->push_back([root, auth, employerJob] {
+        auth->logout();
+        auth->loginAsDemo(QStringLiteral("worker1"));
+        mw::AppContext::instance()->refreshAll();
+        QMetaObject::invokeMethod(root, "navigate",
+                                  Q_ARG(QVariant, QStringLiteral("jobDetail:%1").arg(employerJob("employer1@demo.cz"))));
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, wholeBadge] {
+        wholeBadge(root, QStringLiteral("job details at 1024x700, long company name"));
+        const int employer = smokeScalar(QStringLiteral("SELECT id FROM users WHERE email = 'employer1@demo.cz'"));
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("user:%1").arg(employer)));
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, wholeBadge, longBadgeSize] {
+        wholeBadge(root, QStringLiteral("profile at 1024x700, long company name"));
+        qobject_cast<QQuickWindow*>(root)->resize(*longBadgeSize);
+    });
+    steps->push_back([] {
         mw::Database::exec(QStringLiteral("DELETE FROM own_verification"));
         mw::Database::exec(QStringLiteral("DELETE FROM notifications WHERE kind = 'verification'"));
         mw::Database::exec(QStringLiteral("UPDATE users SET verification = NULL, verified_company_name = NULL"));

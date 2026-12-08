@@ -93,6 +93,11 @@ protected:
                 out->write(data);
                 return;
             }
+            // The app's side must not close with the server's (below) before
+            // the answer is written: the app would see a connection closed
+            // without a reply, send the request again, and could end with
+            // no status at all.
+            QObject::disconnect(out, nullptr, in, nullptr);
             out->abort();
             if (failure == Failure::DropConnection) { in->abort(); return; }
             if (failure == Failure::Status) {
@@ -3654,17 +3659,17 @@ private slots:
             QSignalSpy failed(svc->engine(), &SyncEngine::failed);
             QVERIFY2(syncOn(*svc), qPrintable(QString::number(code)));
             QCOMPARE(failed.count(), 0);
-            QVERIFY(relay.failed > 0);
+            // Asked once, and answered with the code.
+            QCOMPARE(relay.failed, 1);
             QVERIFY(!remoteId("jobs", job).isEmpty());
             QCOMPARE(scalar("SELECT COUNT(*) FROM users WHERE verification IS NOT NULL "
                             "OR verified_company_name IS NOT NULL"), 0);
             QCOMPARE(app->jobs()->jobById(job).value("employerVerification").toString(), QString());
             QVERIFY(!app->profiles()->ownVerification().value("known").toBool());
             // Within the hour it isn't asked again, and syncing goes on.
-            const int asked = relay.failed;
             QVERIFY(syncOn(*svc));
             QVERIFY(syncOn(*svc));
-            QCOMPARE(relay.failed, asked);
+            QCOMPARE(relay.failed, 1);
         }
         QCOMPARE(told.count(), 0);
 

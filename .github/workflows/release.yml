@@ -170,7 +170,7 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Push-Location installer
           & $nsis /V2 "/DVERSION=$env:VERSION" "/DSOURCE_DIR=..\build\deploy" `
-                  "/DOUTFILE=..\dist\Gigvanta-Setup.exe" "/DAPP_URL=https://github.com/${{ github.repository }}" Gigvanta.nsi
+                  "/DOUTFILE=..\dist\Gigvanta-Setup.exe" "/DAPP_URL=${{ env.ONLINE_WEBSITE_URL }}" Gigvanta.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
           Pop-Location
           Compress-Archive -Path build\deploy\* -DestinationPath dist\Gigvanta-Portable.zip
