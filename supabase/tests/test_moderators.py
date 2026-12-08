@@ -210,7 +210,16 @@ def test_mod_log_is_newest_first_and_limited():
         report(worker(), "job", job["id"])
         assert resolve(m, "job", job["id"], "restore").status_code in (200, 204)
         jobs.append(job["id"])
+    # The log is everyone's: other moderators (or other test runs on the same
+    # stack) can decide something between these steps. So the test finds its
+    # own three decisions by target and checks the order and the limit against
+    # them rather than assuming they are the only recent rows.
+    mine = [r for r in ok(rpc("mod_log", {"p_limit": 200}, m)) if r["target_id"] in jobs]
+    assert [r["target_id"] for r in mine] == [jobs[2], jobs[1], jobs[0]]
     rows = ok(rpc("mod_log", {"p_limit": 2}, m))
     assert len(rows) == 2
-    assert [r["target_id"] for r in rows] == [jobs[2], jobs[1]]
+    assert rows[0]["id"] > rows[1]["id"]
+    # The two newest rows: none older than this test's last two decisions
+    # (they are those two when nobody else decided anything meanwhile).
+    assert rows[0]["id"] >= mine[0]["id"] and rows[1]["id"] >= mine[1]["id"]
     assert len(ok(rpc("mod_log", {}, m))) <= 50
