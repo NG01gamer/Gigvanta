@@ -1,9 +1,9 @@
 // Site configuration from the page's meta tags. The publish workflow fills the
 // Supabase tags; the site works as a plain download page without them.
 
-/** Creating accounts on the website. Stays false until email sending (custom
- *  SMTP in Supabase) is confirmed to work; then one commit flips it. */
-export const SIGNUP_OPEN = false;
+/** Creating accounts on the website. Set it to false to close sign-up again
+ *  (the form then points people to signing in). */
+export const SIGNUP_OPEN = true;
 
 /** Where the app's releases and issues live when the page can't tell. */
 export const DEFAULT_REPO = 'NG01gamer/Gigvanta';
@@ -43,8 +43,11 @@ export function readConfig() {
   };
 }
 
-/** SIGNUP_OPEN, or the test server's switch (honoured only on 127.0.0.1). */
+/** SIGNUP_OPEN, unless the test server's switch says otherwise: its
+ *  gigvanta:signup-open tag ("1" open, "0" closed) is honoured only on 127.0.0.1. */
 export function signupOpen() {
-  if (SIGNUP_OPEN) return true;
-  return location.hostname === '127.0.0.1' && meta('gigvanta:signup-open') === '1';
+  const test = location.hostname === '127.0.0.1' ? meta('gigvanta:signup-open') : null;
+  if (test === '0') return false;
+  if (test === '1') return true;
+  return SIGNUP_OPEN;
 }

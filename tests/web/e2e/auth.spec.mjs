@@ -175,12 +175,12 @@ test('the header offers create account while sign-up is open @desktop', async ({
 
 test('sign-up closed hides create account @desktop', async ({ page, tag }) => {
   const job = await newJobApi(await signUpApi({ role: 'employer', age: null }), { title: `Kino ${tag}` });
-  // Without the test server's gigvanta:signup-open tag, SIGNUP_OPEN = false applies.
+  // The test server's gigvanta:signup-open tag set to "0" closes sign-up, as SIGNUP_OPEN = false does.
   // Chromium treats a page a test fulfilled as public, so it needs leave to reach the local stack.
   await page.context().grantPermissions(['local-network-access']);
   await page.route(/\/(index\.html)?(\?.*)?$/, async (route) => {
     const res = await route.fetch();
-    const text = (await res.text()).replace(/<meta name="gigvanta:signup-open" content="1">\n?/, '');
+    const text = (await res.text()).replace('<meta name="gigvanta:signup-open" content="1">', '<meta name="gigvanta:signup-open" content="0">');
     await route.fulfill({ response: res, body: text });
   });
   await page.goto('/');
