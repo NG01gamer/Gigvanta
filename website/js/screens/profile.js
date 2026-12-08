@@ -11,6 +11,7 @@ import { getMe, loadMe } from '../core/store.js';
 import { rest } from '../api/http.js';
 import { signOut } from '../api/auth.js';
 import { myStatus } from '../api/verification.js';
+import { verificationOpen } from '../config.js';
 import { getProfile, getPrivateDetails, updateProfile, updatePrivateDetails, profileReviews, profileStats }
   from '../api/profiles.js';
 import { avatar } from '../ui/avatar.js';
@@ -185,8 +186,10 @@ export async function render({ signal }) {
     const row = (label, value) => el('div', { class: 'detail-row' }, el('dt', {}, label),
       el('dd', { class: value ? '' : 'muted' }, value || t('profile.notSet')));
     mount(page, [
+      // The new files are uploaded on #/verification, which takes none until verification opens.
       data.recheck ? el('div', { class: 'note profile-recheck' },
-        el('p', {}, t('profile.recheck'), ' ', el('a', { attrs: { href: href('verification') } }, t('profile.recheckLink'))))
+        el('p', {}, t('profile.recheck'), ' ', verificationOpen()
+          ? el('a', { attrs: { href: href('verification') } }, t('profile.recheckLink')) : t('verify.closed')))
         : null,
       el('header', { class: 'profile-head' },
         avatar(name, profile.avatar_color, 72),

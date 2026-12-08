@@ -173,7 +173,7 @@ export async function render({ signal }) {
   const employer = me.role === 'employer';
   await Promise.all([
     blockedPeople({ signal }).then((b) => { blocked = b; }, (err) => { if (signal && signal.aborted) throw err; }),
-    employer ? myStatus({ signal }).then((r) => { verificationStatus = r.status; }, (err) => { if (signal && signal.aborted) throw err; })
+    employer ? myStatus({ signal, open: verificationOpen() }).then((r) => { verificationStatus = r.status; }, (err) => { if (signal && signal.aborted) throw err; })
       : null,
   ]);
 
@@ -414,11 +414,11 @@ export async function render({ signal }) {
   if (employer) {
     const s = verificationStatus;
     const ask = !s || ['unverified', 'rejected', 'expired'].includes(s.state);
-    // While requests can't be sent yet, there is nothing to ask for: only a note.
-    const closed = ask && !verificationOpen();
+    // While requests can't be sent yet, there is nothing to ask for or upload: the status and a note.
+    const closed = (ask || s.state === 'renamed') && !verificationOpen();
     verificationSection = section('verification', t('verify.title'),
       el('p', {}, t('verify.settingsBody')),
-      s && !closed ? el('p', { class: 'verify-status' },
+      s && !(closed && s.state === 'unverified') ? el('p', { class: 'verify-status' },
         el('span', { class: s.state === 'verified' ? 'badge badge-verified' : '' }, t(s.key, s.params))) : null,
       closed ? el('p', { class: 'note' }, t('verify.closed'))
         : el('div', { class: 'settings-actions' },

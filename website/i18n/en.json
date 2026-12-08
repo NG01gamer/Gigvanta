@@ -402,6 +402,8 @@
   "verify.status.renamed": "You changed your name, so a moderator has to check it again. Upload a photo of your ID and a new selfie.",
   "verify.status.rejected": "Not approved: {reason}",
   "verify.status.expired": "Nobody reviewed your request within 30 days, so it was closed and your documents will be deleted. You can ask again.",
+  "verify.status.renamedClosed": "You changed your name, so your badge is off until a moderator checks it again.",
+  "verify.status.expiredClosed": "Nobody reviewed your request within 30 days, so it was closed and your documents will be deleted.",
   "verify.pendingBody": "A moderator checks what you sent. You'll get a notification when they decide.",
   "verify.renamedBody": "A moderator sees your new files once the photo of your ID and the selfie are both here.",
   "verify.renamedReadyBody": "Your new files are with a moderator. You can still replace them until a moderator decides, and you'll get a notification when they do.",

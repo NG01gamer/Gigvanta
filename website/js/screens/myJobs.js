@@ -34,12 +34,15 @@ const newCount = (job) => (job.status === 'closed' ? 0 : count(job, 'pending'));
 const isAbortErr = (err) => err && err.name === 'AbortError';
 
 /** "Verification: Waiting for a moderator · See verification" under the intro;
- *  "Verification: Opens soon" while requests can't be sent yet. */
+ *  "Verification: Opens soon" while requests can't be sent yet, after the
+ *  status if there is one (a rejection's reason, a rename). */
 function verifyLine(s) {
   const ask = ['unverified', 'rejected', 'expired'].includes(s.state);
-  if (ask && !verificationOpen()) {
+  if ((ask || s.state === 'renamed') && !verificationOpen()) {
     return el('p', { class: 'verify-line' },
-      el('span', { class: 'verify-label' }, t('verify.myJobsLabel')), el('span', {}, t('verify.closedShort')));
+      el('span', { class: 'verify-label' }, t('verify.myJobsLabel')),
+      s.state !== 'unverified' ? el('span', {}, t(s.key, s.params)) : null,
+      el('span', { class: 'verify-closed' }, t('verify.closedShort')));
   }
   return el('p', { class: 'verify-line' },
     el('span', { class: 'verify-label' }, t('verify.myJobsLabel')),
@@ -52,7 +55,7 @@ export async function render(ctx) {
   const { signal } = ctx;
   let jobs;
   // The verification status line is extra: without it the screen still works.
-  const verification = myStatus({ signal }).catch((err) => {
+  const verification = myStatus({ signal, open: verificationOpen() }).catch((err) => {
     if (!isAbortErr(err)) console.warn('could not load the verification status', err);
     return null;
   });

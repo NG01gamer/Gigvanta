@@ -1,6 +1,7 @@
 // api/verification.js: the own verification row, the request, and the ID files.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { configure } from '../../../website/js/api/http.js';
 import { acceptSession, signOut, accessToken } from '../../../website/js/api/auth.js';
 import { myVerification, requestVerification, uploadDocument, myDocuments, removeOwnDocuments, statusOf, folderOpen,
@@ -184,6 +185,27 @@ test('the status line for each state', () => {
   assert.deepEqual(statusOf({ state: 'rejected', rejected_by: 'moderator', reject_reason: 'Fotka je rozmazaná' }),
     { state: 'rejected', key: 'verify.status.rejected', params: { reason: 'Fotka je rozmazaná' } });
   assert.deepEqual(statusOf({ state: 'rejected', rejected_by: 'expired' }), { state: 'expired', key: 'verify.status.expired' });
+});
+
+test('while verification is closed, no status line asks for files or for a new request', () => {
+  const closed = { open: false };
+  const renamed = { state: 'pending', kind: 'person', name_changed_from: 'Jana Testová' };
+  assert.deepEqual(statusOf(renamed, null, closed), { state: 'renamed', key: 'verify.status.renamedClosed' });
+  assert.deepEqual(statusOf(renamed, ['document', 'selfie'], closed), { state: 'renamedReady', key: 'verify.status.pending' });
+  assert.deepEqual(statusOf({ state: 'rejected', rejected_by: 'expired' }, null, closed),
+    { state: 'expired', key: 'verify.status.expiredClosed' });
+  assert.deepEqual(statusOf({ state: 'rejected', rejected_by: 'moderator', reject_reason: 'Rozmazané' }, null, closed),
+    { state: 'rejected', key: 'verify.status.rejected', params: { reason: 'Rozmazané' } });
+  assert.deepEqual(statusOf(null, null, closed), { state: 'unverified', key: 'verify.status.unverified' });
+  assert.deepEqual(statusOf(renamed, null, { open: true }), { state: 'renamed', key: 'verify.status.renamed' });
+  // The closed wording asks for nothing.
+  for (const lang of ['en', 'cs']) {
+    const strings = JSON.parse(readFileSync(new URL(`../../../website/i18n/${lang}.json`, import.meta.url), 'utf8'));
+    for (const key of ['verify.status.renamedClosed', 'verify.status.expiredClosed']) {
+      assert.ok(strings[key], `${lang} ${key}`);
+      assert.doesNotMatch(strings[key], /upload|ask again|nahrajte|požádat znovu/i, `${lang} ${key}`);
+    }
+  }
 });
 
 test('a renamed person with both new files is waiting for a moderator', () => {

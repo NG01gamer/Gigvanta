@@ -607,9 +607,15 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 - Until `VERIFICATION_OPEN` in `website/js/config.js` is `true`, nothing on the website sends
   a request or uploads an ID file: the My jobs line reads "Verification: Opens soon" (no
   link), and Settings and `#/verification` show "Verification opens soon. Until then your
-  jobs and messages work as usual." instead of the button, the form and the file slots (a
-  waiting request's details and an existing status or badge still show). Badges, the
-  moderator page and the application limit work either way.
+  jobs and messages work as usual." instead of the button, the form and the file slots. A
+  waiting request's details and an existing status or badge still show: a rejection's
+  "Not approved: <reason>" stays in Settings and in My jobs (before "Opens soon"); a
+  closed-as-expired request drops "You can ask again."; and after a verified person's rename
+  the status reads "You changed your name, so your badge is off until a moderator checks it
+  again." with no request for files, and the profile's re-check note ends with "Verification
+  opens soon. …" instead of the upload link. Badges, the moderator page and the application
+  limit work either way. The test server's `gigvanta:verification-open` tag (127.0.0.1 only)
+  overrides the constant either way: `1` opens it, `0` closes it.
 
 ### 5.14 Messages
 - Inbox: "Inbox", "Search conversations", rows (avatar, name, "About <job>", last

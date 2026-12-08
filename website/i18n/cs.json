@@ -416,6 +416,8 @@
   "verify.status.renamed": "Změnili jste si jméno, takže ho moderátor musí ověřit znovu. Nahrajte fotku dokladu totožnosti a novou selfie.",
   "verify.status.rejected": "Neschváleno: {reason}",
   "verify.status.expired": "Vaši žádost během 30 dnů nikdo neposoudil, proto jsme ji uzavřeli a vaše doklady smažeme. Můžete požádat znovu.",
+  "verify.status.renamedClosed": "Změnili jste si jméno, takže se odznak neukazuje, dokud vaše jméno moderátor znovu neověří.",
+  "verify.status.expiredClosed": "Vaši žádost během 30 dnů nikdo neposoudil, proto jsme ji uzavřeli a vaše doklady smažeme.",
   "verify.pendingBody": "Moderátor zkontroluje, co jste poslali. Až rozhodne, přijde vám oznámení.",
   "verify.renamedBody": "Moderátor uvidí nové soubory, jakmile tu bude fotka dokladu i selfie.",
   "verify.renamedReadyBody": "Vaše nové soubory má moderátor. Dokud nerozhodne, můžete je ještě vyměnit, a až rozhodne, přijde vám oznámení.",

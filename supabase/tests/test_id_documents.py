@@ -204,6 +204,29 @@ def test_a_rename_does_not_bring_back_approved_files_not_yet_deleted():
     assert ok(decide(other, p, "verify", legal_name="Jana Nova", adult=True)) == "verified"
 
 
+def test_a_company_decision_opens_no_file_once_a_person_request_follows():
+    e = person_with_documents("Petra Firemni")
+    old = stored_objects(f"{e.id}/")
+    assert len(old) == 2
+    assert ok(company_request(e)) == "pending"
+    m = moderator()
+    assert ok(decide(m, e, "verify")) == "verified"
+    # New files, then a person request within the 15 minutes after the decision.
+    assert upload(e, "document.png", PNG, "image/png").status_code == 200
+    assert upload(e, "selfie.jpg").status_code == 200
+    assert ok(request(e, "person", legal_name="Petra Firemni")) == "pending"
+    new = [p for p in stored_objects(f"{e.id}/") if p not in old]
+    assert len(new) == 2
+    # The company decision opens neither the never-sent old files nor the new ones.
+    for path in old + new:
+        r = S.post(f"{URL}/storage/v1/object/sign/{BUCKET}/{path}",
+                   headers={**_user_headers(m), "Content-Type": "application/json"}, json={"expiresIn": 60})
+        assert r.status_code in (400, 403, 404), (path, r.text)
+    r = S.post(f"{URL}/storage/v1/object/list/{BUCKET}",
+               headers={**_user_headers(m), "Content-Type": "application/json"}, json={"prefix": e.id})
+    assert ok(r) == []
+
+
 def test_files_of_a_rejected_request_cannot_be_sent_again():
     p = pending_person("Jana Zamitnuta")
     m = moderator()
@@ -245,7 +268,11 @@ def _db_as_admin(sql):
     return out.stdout.strip(), out.stderr
 
 
-def test_the_clean_up_finds_pg_net_even_with_a_second_http_delete():
+def test_the_clean_up_finds_pg_net_even_with_an_unrelated_http_delete():
+    """The check for pg_net looks for net.http_delete by name, so another function of
+    that name (here one that shares no parameters with pg_net's) doesn't hide it.
+    One that shares pg_net's defaulted parameters would make the call itself
+    ambiguous ("function ... is not unique"); no pg_net release ships such a pair."""
     if _db_scalar("select count(*) from pg_extension where extname = 'pg_net'") != "1":
         return
     _db_scalar("delete from vault.secrets where name in ('gigvanta_service_key', 'gigvanta_storage_url')")

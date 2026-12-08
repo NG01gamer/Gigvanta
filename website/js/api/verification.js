@@ -128,18 +128,20 @@ export async function removeOwnDocuments() {
 }
 
 /**
- * statusOf(row, docs?) -> {state, key, params?}: the status line for the own request.
+ * statusOf(row, docs?, {open?}) -> {state, key, params?}: the status line for the own request.
  * state: 'unverified' | 'pending' | 'renamed' | 'renamedReady' | 'verified' | 'rejected' | 'expired'.
  * docs, the slots that hold a file, matter only for the re-check after a rename:
  * once the ID photo and the selfie are both there, a moderator has them
- * ('renamedReady', worded as waiting).
+ * ('renamedReady', worded as waiting). With open false (verificationOpen()),
+ * no line asks for an upload or a new request the website doesn't offer yet.
  */
-export function statusOf(row, docs = null) {
+export function statusOf(row, docs = null, { open = true } = {}) {
   const state = row && row.state;
   if (state === 'pending') {
     if (!(row.kind === 'person' && row.name_changed_from)) return { state: 'pending', key: 'verify.status.pending' };
     const ready = Array.isArray(docs) && docs.includes('document') && docs.includes('selfie');
-    return ready ? { state: 'renamedReady', key: 'verify.status.pending' } : { state: 'renamed', key: 'verify.status.renamed' };
+    if (ready) return { state: 'renamedReady', key: 'verify.status.pending' };
+    return { state: 'renamed', key: open ? 'verify.status.renamed' : 'verify.status.renamedClosed' };
   }
   if (state === 'verified') {
     const name = String(row.company_name || '').trim();
@@ -149,18 +151,21 @@ export function statusOf(row, docs = null) {
     return { state, key: 'verify.badge.person' };
   }
   if (state === 'rejected') {
-    if (row.rejected_by === 'expired') return { state: 'expired', key: 'verify.status.expired' };
+    if (row.rejected_by === 'expired') {
+      return { state: 'expired', key: open ? 'verify.status.expired' : 'verify.status.expiredClosed' };
+    }
     return { state, key: 'verify.status.rejected', params: { reason: String(row.reject_reason || '') } };
   }
   return { state: 'unverified', key: 'verify.status.unverified' };
 }
 
 /**
- * myStatus() -> {row, status}: the own row and its status line. The own files
- * are listed only for the re-check after a rename, where they decide whether a
- * moderator has what they need; if they can't be listed, the line asks for them.
+ * myStatus({open?}) -> {row, status}: the own row and its status line (open as
+ * for statusOf). The own files are listed only for the re-check after a rename,
+ * where they decide whether a moderator has what they need; if they can't be
+ * listed, the line asks for them.
  */
-export async function myStatus({ signal } = {}) {
+export async function myStatus({ signal, open = true } = {}) {
   const row = await myVerification({ signal });
   let docs = null;
   if (statusOf(row).state === 'renamed') {
@@ -169,5 +174,5 @@ export async function myStatus({ signal } = {}) {
       console.warn('could not list the own ID files', err);
     }
   }
-  return { row, status: statusOf(row, docs) };
+  return { row, status: statusOf(row, docs, { open }) };
 }

@@ -59,8 +59,11 @@ export function signupOpen() {
   return SIGNUP_OPEN;
 }
 
-/** VERIFICATION_OPEN, or the test server's switch (honoured only on 127.0.0.1). */
+/** VERIFICATION_OPEN, unless the test server's switch (honoured only on
+ *  127.0.0.1) says 0 or 1: the browser tests see both states either way. */
 export function verificationOpen() {
-  if (VERIFICATION_OPEN) return true;
-  return location.hostname === '127.0.0.1' && meta('gigvanta:verification-open') === '1';
+  const test = location.hostname === '127.0.0.1' ? meta('gigvanta:verification-open') : null;
+  if (test === '0') return false;
+  if (test === '1') return true;
+  return VERIFICATION_OPEN;
 }

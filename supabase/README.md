@@ -375,6 +375,23 @@ Storage's `AccessDenied` and a message that starts with a code
 Deleting a file with SQL leaves the file itself behind; always delete
 through the Storage API.
 
+Two limits of Storage itself, not of the rules above:
+* A resumable (TUS) upload is checked only when its last part arrives. If
+  the trigger refuses it then (`slot_taken` or `folder_closed`: the slot was
+  filled or the request sent after the upload started), Storage answers 403
+  but keeps the bytes it received, with no `storage.objects` row, so the
+  clean-up never sees them. The website doesn't use resumable uploads; a
+  refused plain, signed-URL or copy upload leaves nothing behind.
+* Moving or renaming a file (`POST /storage/v1/object/move`) is an UPDATE of
+  `name` and `bucket_id`, which the BEFORE INSERT trigger never sees. It stays
+  closed only because `id-documents` has no UPDATE policy (owners and
+  moderators get `Object not found`). Before adding one, add a second
+  trigger, `before update of name, bucket_id` with
+  `when (old.name is distinct from new.name or old.bucket_id is distinct
+  from new.bucket_id)`, that runs the same checks without counting the moved
+  row itself (one trigger for both events can't have that `when`: an INSERT
+  trigger's condition may not use `old`).
+
 ### Moderators decide
 
 With the moderator's own token; anyone else gets 403 with hint
@@ -640,13 +657,14 @@ create trigger gv_dry_run_probe before update on storage.objects
   for each row when (false) execute function suppress_redundant_updates_trigger();
 rollback;
 ```
-If either fails (for example `must be owner of table objects`), don't push
-main yet: the deploy would stop at that file (each file runs in its own
-transaction, so the files before it stay applied and the desktop apps keep
-working, but nothing after it is applied).
+If either fails (for example `must be owner of table objects`), don't apply
+the migrations yet (nothing applies them on a push to GitHub; they go in with
+`supabase db push` or the SQL editor, below): `supabase db push` would stop at
+that file (each file runs in its own transaction, so the files before it stay
+applied and the desktop apps keep working, but nothing after it is applied).
 
 **`20261214000100_verification.sql` can't be applied a second time on the
-hosted project.** It ends its trigger section with `drop trigger if exists
+hosted project.** It begins its trigger section with `drop trigger if exists
 id_documents_count_upload on storage.objects`, which only the table's owner
 (`supabase_storage_admin`) may run once the trigger exists. The first push
 is fine; after a `supabase migration repair` or a manual re-run, skip that

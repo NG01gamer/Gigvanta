@@ -40,7 +40,8 @@ function statusLine(s) {
 async function loadState(signal) {
   const row = await myVerification({ signal });
   let docs = [];
-  if (verificationOpen() && folderOpen(row)) {
+  // While verification is closed, only a re-check after a rename needs them (to say whether it waits).
+  if (folderOpen(row) && (verificationOpen() || statusOf(row).state === 'renamed')) {
     try { docs = await myDocuments({ signal }); } catch (err) {
       if (isAbort(err)) throw err;
       console.warn('could not list the own ID files', err);
@@ -90,8 +91,11 @@ export async function render({ signal }) {
 
   const BODY = { pending: 'verify.pendingBody', renamed: 'verify.renamedBody', renamedReady: 'verify.renamedReadyBody' };
   function drawStatus() {
-    const s = statusOf(state.row, state.docs);
-    mount(statusBox, [statusLine(s), BODY[s.state] ? el('p', { class: 'muted' }, t(BODY[s.state])) : null]);
+    const open = verificationOpen();
+    const s = statusOf(state.row, state.docs, { open });
+    // The re-check notes speak of uploads, which wait until verification opens.
+    const more = s.state === 'pending' || open ? BODY[s.state] : null;
+    mount(statusBox, [statusLine(s), more ? el('p', { class: 'muted' }, t(more)) : null]);
     return s;
   }
 
@@ -103,8 +107,10 @@ export async function render({ signal }) {
     const s = drawStatus();
     clearFormError = () => {};
     if (s.state === 'pending') mount(body, sentCard(row));
-    // Until requests open, no form and no file upload: only a note.
-    else if (!verificationOpen()) mount(body, el('p', { class: 'note verify-closed' }, t('verify.closed')));
+    // Until requests open, no form and no file upload: only a note (none while new files wait for a moderator).
+    else if (!verificationOpen()) {
+      mount(body, s.state === 'renamedReady' ? [] : el('p', { class: 'note verify-closed' }, t('verify.closed')));
+    }
     else if (s.state === 'renamed' || s.state === 'renamedReady') {
       mount(body, el('section', { class: 'card verify-files' }, ...idFiles({ renamed: true })));
     } else mount(body, requestForm(s.state === 'verified'));
@@ -186,7 +192,7 @@ export async function render({ signal }) {
       mount(stateEl, el('span', { class: 'muted' }, t('verify.uploading')));
       try {
         await uploadDocument(slot, file);
-        // The slot was emptied first: whatever was in it under another ending is gone.
+        // uploadDocument deleted the slot's earlier file (found by slotOf) before this one went up under a new name.
         if (!state.docs.includes(slot)) state.docs = [...state.docs, slot];
         input.value = '';
         input.disabled = !form.understood;
