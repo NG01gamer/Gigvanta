@@ -168,9 +168,11 @@ limits stays with the operator and the service key.
 
 ## Desktop app
 
-The app shows the badges and the employer's own verification status (a local
-schema bump and sync of the new public fields) and links to the website to
-request verification; uploading documents is web-only.
+From 1.2.0 the app shows the badges and the employer's own verification
+status (local schema v15; see ONLINE_DESIGN.md, Client sync) and links to the
+website to request verification; uploading documents is web-only. Its privacy
+text says that only Gigvanta's moderators read reports and kept content, and
+links to the website's privacy page.
 
 ## Later
 

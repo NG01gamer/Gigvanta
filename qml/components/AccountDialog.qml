@@ -47,8 +47,9 @@ MwDialog {
                + "Download your data first if you want a copy. People you were in touch with see \"Former member\" "
                + "instead of your name. Reports you made or that were made about you, anything reported (also "
                + "what others wrote in your chats and under your posts), and an adult's chats with under-18s are "
-               + "kept without your name for at least a year, and while moderators still need them, so they can "
-               + "keep people safe."
+               + "kept without your name for up to a year, longer only while a report about them is open, so "
+               + "Gigvanta's moderators can keep people safe. Only they can read them. ID documents you sent for "
+               + "verification are deleted within a day."
              : "Your profile, jobs, applications, messages, reviews and posts are deleted from this computer. "
                + "This can't be undone. Download your data first if you want a copy.")
     confirmText: _waiting ? "Please wait…"
@@ -135,6 +136,14 @@ MwDialog {
         password: true
         errorText: text.length > 0 && newField.text.length > 0 && text !== newField.text
                    ? "The two new passwords aren't the same." : ""
+    }
+    TextButton {
+        objectName: "accountPrivacyLink"
+        readonly property string page: App.online.websitePage("privacy")
+        visible: dialog.mode === "delete" && dialog.online && page.length > 0
+        text: "How Gigvanta handles your data"
+        link: true
+        onClicked: Qt.openUrlExternally(page)
     }
     MwTextField {
         id: confirmField

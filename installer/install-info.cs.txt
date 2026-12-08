@@ -31,8 +31,11 @@ v nastavení (Settings) zapnout soukromý profil (Private
 profile): pak se ukazuje jen jejich křestní jméno a iniciála
 a na webu Gigvanta se vůbec neobjeví.
 
-Zaměstnavatelé nejsou ověření. Scházejte se na veřejných místech
-a nikdy neplaťte za to, že se přihlásíte.
+Moderátoři Gigvanta mohou ověřit, kdo zaměstnavatel je; takoví
+zaměstnavatelé mají označení „Verified company“ (ověřená firma)
+nebo „Verified person“ (ověřená osoba). Ať pracujete pro kohokoli,
+scházejte se na veřejných místech a nikdy neplaťte za to, že se
+přihlásíte.
 
 Ukázková data
 -------------

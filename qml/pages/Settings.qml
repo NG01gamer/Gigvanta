@@ -286,7 +286,9 @@ Item {
                     visible: accountSection.kind !== "demo"
                     label: "Download my data"
                     help: "A file with your account, profile, jobs, applications, messages, reviews, posts and "
-                          + "notifications (JSON), saved in your Downloads folder."
+                          + (accountSection.kind === "online" ? "notifications, and your verification if you asked "
+                                                                + "for one" : "notifications")
+                          + " (JSON), saved in your Downloads folder."
                     SecondaryButton {
                         objectName: "downloadDataButton"
                         text: App.account.busy && root.exporting ? "Preparing…" : "Download"
@@ -296,6 +298,21 @@ Item {
                             root.exporting = true;
                             App.account.exportData(App.account.suggestedExportFile());
                         }
+                    }
+                }
+                SettingRow {
+                    id: privacyRow
+                    readonly property string page: App.online.websitePage("privacy")
+                    visible: accountSection.kind === "online" && page.length > 0
+                    label: "Privacy"
+                    help: "What Gigvanta keeps and who can see it. Reports and what they keep are read only by "
+                          + "Gigvanta's moderators. ID documents sent for verification are deleted as soon as a "
+                          + "moderator decides, or within 30 days."
+                    SecondaryButton {
+                        objectName: "privacyButton"
+                        text: "Read on the website"
+                        icon: "link"
+                        onClicked: Qt.openUrlExternally(privacyRow.page)
                     }
                 }
                 SettingRow {
@@ -623,10 +640,11 @@ Item {
                     }
                     TextButton {
                         Layout.topMargin: Theme.spacingMD
-                        visible: App.online.websiteUrl.length > 0
+                        readonly property string page: App.online.websitePage("")
+                        visible: page.length > 0
                         text: "Visit the website"
                         link: true
-                        onClicked: Qt.openUrlExternally(App.online.websiteUrl)
+                        onClicked: Qt.openUrlExternally(page)
                     }
                 }
             }

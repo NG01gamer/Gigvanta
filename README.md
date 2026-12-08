@@ -122,7 +122,8 @@ Your old MicroWork data folder stays in place as a backup.
   computer. Your name, profile, reviews, open jobs and posts are public, also on
   the website; your email, year of birth, phone number, applications and
   messages are not. Workers can turn on **Private profile** in Settings to show
-  only their first name and initial and to stay off the public website.
+  only their first name and initial and to stay off the public website. The
+  details are on the website's [privacy page](https://gigvanta.eu/#/privacy).
 
 ---
 
@@ -179,8 +180,10 @@ cmake --build build
 ```
 
 CMake options: `MW_VERSION` (default `1.1.0`), `MW_SUPABASE_URL`,
-`MW_SUPABASE_ANON_KEY`, `MW_WEBSITE_URL`, `MW_UPDATE_URL` (empty = no update
-checks), `MW_BUILD_TESTS` (default `ON`). A local build without the Supabase values
+`MW_SUPABASE_ANON_KEY`, `MW_WEBSITE_URL` (default `https://gigvanta.eu/`, as in
+release builds: share links, the verification and privacy pages and About;
+`-DMW_WEBSITE_URL=` builds one without a website), `MW_UPDATE_URL` (empty = no
+update checks), `MW_BUILD_TESTS` (default `ON`). A local build without the Supabase values
 runs in offline demo mode (CI builds are different; see Going live, step 3).
 
 ### Demo accounts

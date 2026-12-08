@@ -90,7 +90,8 @@ jobs:
         run: python -m pytest -q supabase/tests
       - name: App sync end to end
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          # No website built in, so the test of a build without one runs too.
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMW_WEBSITE_URL=
           cmake --build build --target tst_online
           eval "$(supabase/dev/stack.sh env)"
           MW_SUPABASE_URL=$SUPABASE_URL MW_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY QT_QPA_PLATFORM=offscreen \

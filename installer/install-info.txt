@@ -27,7 +27,9 @@ also to people who are not signed in. Workers can turn on Private
 profile in Settings to show only their first name and initial and to
 stay off the Gigvanta website.
 
-Employers are not verified. Meet in public and never pay to apply.
+Gigvanta's moderators can check who an employer is; such employers
+show "Verified company" or "Verified person". Whoever you work for,
+meet in public and never pay to apply.
 
 Demonstration data
 ------------------

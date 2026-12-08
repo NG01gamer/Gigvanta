@@ -345,9 +345,8 @@ the `private` schema is not served by the API), and they are removed one
 year after the deletion (each later deletion first removes what is past
 `keep_until`), but not while a report about a kept row or a report the
 person filed is still open (those reports go then too). The 1.1 desktop
-app's account text still says that only the operator reads them; it
-changes with the app's next release, while moderators can read kept content
-as soon as the moderator functions are on the server.
+app's account text said that only the operator reads them; from 1.2 it says
+that only Gigvanta's moderators do, as the website's privacy page does.
 Each copy of a text that a report kept (`private.report_snapshots`)
 records whose text it is (`owner_id`): the account's row also stays while
 such a report is open (a job they deleted themselves first included), and
@@ -433,7 +432,10 @@ account (`public.export_my_data`, or the local database) as one JSON file.
 ## 4. Sharing
 
 * Web links: `<site>/#job-<uuid>` and `<site>/#profile-<uuid>` render the job
-  or profile from `public_jobs` / `profiles` with the anon key.
+  or profile from `public_jobs` / `profiles` with the anon key. `<site>` is
+  `MW_WEBSITE_URL` (`https://gigvanta.eu/` unless a build sets another); the
+  app's other website links (`#/verification`, `#/privacy`, About) come from
+  the same address (`OnlineService::websitePage`).
 * App links: `gigvanta://job/<uuid>`, `gigvanta://profile/<uuid>`; the same links
   with `microwork://` (shared before the rename) still open. Both schemes are registered
   by the Windows installer (HKCU\Software\Classes\gigvanta and \microwork) and in the macOS
