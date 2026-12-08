@@ -20,6 +20,7 @@ import http.client
 import http.server
 import json
 import os
+import socket
 import socketserver
 import sys
 import urllib.parse
@@ -145,6 +146,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    # socketserver listens with a backlog of 5. A burst of parallel requests
+    # (the tests send 30 at once) on a busy machine overflows that queue; the
+    # kernel then answers with SYN cookies and now and then resets a
+    # connection the client already wrote its request to.
+    request_queue_size = socket.SOMAXCONN
 
 
 def main(argv):
