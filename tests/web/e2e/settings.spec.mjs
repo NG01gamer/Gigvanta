@@ -142,12 +142,16 @@ test('private profile, language and theme', async ({ page, tag }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await page.evaluate(() => localStorage.getItem('gv.theme'))).toBe('dark');
 
-  // Language: Čeština switches the page.
-  await page.getByRole('region', { name: 'Language' }).getByLabel('Čeština').check();
+  // Language: Čeština switches the page. The page is drawn again in the new language, so the
+  // radio that was clicked is replaced and its section renamed: click, then check the new page
+  // (check() would look for the old radio again under the old section name).
+  await page.getByRole('region', { name: 'Language' }).getByLabel('Čeština').click();
   await expect(page.getByRole('heading', { level: 1, name: 'Nastavení' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'cs');
-  await page.getByRole('region', { name: 'Jazyk' }).getByLabel('English').check();
+  await expect(page.getByRole('region', { name: 'Jazyk' }).getByLabel('Čeština')).toBeChecked();
+  await page.getByRole('region', { name: 'Jazyk' }).getByLabel('English').click();
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Language' }).getByLabel('English')).toBeChecked();
 });
 
 test.describe('czech settings', () => {
