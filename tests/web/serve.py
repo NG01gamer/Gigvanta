@@ -20,6 +20,7 @@ import argparse
 import html
 import os
 import re
+import socket
 import subprocess
 import sys
 from functools import partial
@@ -86,6 +87,14 @@ def rewrite_index(text, sb_url, sb_key, signup_open, verification_open=False):
     return text
 
 
+class Server(ThreadingHTTPServer):
+    # socketserver listens with a backlog of 5. Several browsers loading the
+    # site at once (the tests run in parallel, next to other test runs) overflow
+    # that queue on a busy machine; the kernel then answers with SYN cookies,
+    # as it did on the stack's gateway (supabase/dev/gateway.py).
+    request_queue_size = socket.SOMAXCONN
+
+
 class Handler(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map,
                       '.js': 'text/javascript', '.mjs': 'text/javascript',
@@ -140,7 +149,7 @@ def main():
             return rewrite_index(f.read(), sb_url, sb_key, a.signup_open, a.verification_open).encode('utf-8')
 
     handler = partial(Handler, directory=root, index_bytes=index_bytes)
-    srv = ThreadingHTTPServer(('127.0.0.1', a.port), handler)
+    srv = Server(('127.0.0.1', a.port), handler)
     print('serving %s on http://127.0.0.1:%d/ (Supabase %s)' % (root, a.port, sb_url), flush=True)
     try:
         srv.serve_forever()
