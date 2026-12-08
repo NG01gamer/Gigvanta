@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { detectLang, useStrings, t, getLang } from '../../../website/js/core/i18n.js';
+import { detectLang, useStrings, t, getLang, setLang, onLangChange } from '../../../website/js/core/i18n.js';
 
 const SITE = fileURLToPath(new URL('../../../website/', import.meta.url));
 const load = (lang) => JSON.parse(readFileSync(join(SITE, 'i18n', `${lang}.json`), 'utf8'));
@@ -244,5 +244,34 @@ test('in czech, the block dialog never guesses whether the person is a man or a 
   for (const k of ['block.body.job', 'block.body.feed', 'block.body.chat']) {
     assert.doesNotMatch(cs[k], /(^|\s)(jeho|ho|jí|ji|její|on|ona)(\s|[.,]|$)/i, k);
     assert.match(cs[k], /Zablokování můžete zrušit v Nastavení\.$/, k);
+  }
+});
+
+test('the last language picked wins, even when its file arrives first', async () => {
+  // Czech is picked, then English before cs.json has arrived; en.json comes back first.
+  const replies = {};
+  const saved = { fetch: globalThis.fetch, document: globalThis.document };
+  globalThis.fetch = (url) => new Promise((resolve) => {
+    replies[/(cs|en)\.json$/.exec(url)[1]] = (dict) => resolve({ ok: true, json: async () => dict });
+  });
+  globalThis.document = { documentElement: {} };
+  const told = [];
+  const stop = onLangChange((l) => told.push(l));
+  try {
+    useStrings('en', { hello: 'Hello' });
+    const cs = setLang('cs');
+    const en = setLang('en');
+    replies.en({ hello: 'Hello' });
+    await en;
+    replies.cs({ hello: 'Ahoj' });
+    await cs;
+    assert.equal(getLang(), 'en');
+    assert.equal(t('hello'), 'Hello');
+    assert.equal(globalThis.document.documentElement.lang, 'en');
+    assert.deepEqual(told, ['en']);
+  } finally {
+    stop();
+    globalThis.fetch = saved.fetch;
+    globalThis.document = saved.document;
   }
 });

@@ -34,10 +34,14 @@ export function useStrings(l, dict) {
   strings = dict || {};
 }
 
-export async function loadLang(l) {
+async function fetchStrings(l) {
   const r = await fetch(`i18n/${l}.json`, { cache: 'no-cache' });
   if (!r.ok) throw new Error(`i18n/${l}.json: ${r.status}`);
-  useStrings(l, await r.json());
+  return r.json();
+}
+
+export async function loadLang(l) {
+  useStrings(l, await fetchStrings(l));
 }
 
 function fill(s, params) {
@@ -86,10 +90,17 @@ export function onLangChange(cb) {
   return () => listeners.delete(cb);
 }
 
-/** Loads `l`, remembers it, sets <html lang> and tells the listeners. */
+// Counts setLang() calls, so that only the last choice is applied.
+let choice = 0;
+
+/** Loads `l`, remembers it, sets <html lang> and tells the listeners. A language
+ *  picked while an earlier one is still loading wins, whichever file arrives last. */
 export async function setLang(l) {
   if (!LANGS.includes(l)) l = 'en';
-  await loadLang(l);
+  const mine = ++choice;
+  const dict = await fetchStrings(l);
+  if (mine !== choice) return;
+  useStrings(l, dict);
   try { localStorage.setItem(KEY, l); } catch { /* the site works without storage */ }
   document.documentElement.lang = l;
   for (const cb of [...listeners]) cb(l);
