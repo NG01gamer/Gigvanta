@@ -136,17 +136,28 @@ test('an unread count asked for before a row was marked read never replaces the 
     await route.fulfill({ response: res, headers: { ...headers, 'x-late-count': '1',
       'access-control-expose-headers': [headers['access-control-expose-headers'], 'x-late-count'].filter(Boolean).join(', ') } });
   });
-  // The page counts the late answers it has read. What the site does with an answer once
-  // read (the count, then the bell) happens before the page runs anything else.
+  // The page counts the late answers it has read, and the count requests (notifications
+  // and messages) it has not read yet. A refresh of the counts goes on once both of its
+  // answers are read; what the site then does (the count, then the bell) happens before
+  // the page runs anything else.
   await page.addInitScript(() => {
     window.lateCountsRead = 0;
+    window.countsUnread = 0;
+    const isCount = /\/rest\/v1\/(notifications|messages)\?[^#]*limit=0/;
     const fetch0 = window.fetch;
     window.fetch = async (...args) => {
-      const res = await fetch0(...args);
-      if (res.headers.get('x-late-count')) {
-        const text0 = res.text.bind(res);
-        res.text = async () => { const body = await text0(); window.lateCountsRead += 1; return body; };
-      }
+      if (!isCount.test(String(args[0] instanceof Request ? args[0].url : args[0]))) return fetch0(...args);
+      window.countsUnread += 1;
+      let res;
+      try { res = await fetch0(...args); } catch (e) { window.countsUnread -= 1; throw e; }
+      const late = !!res.headers.get('x-late-count');
+      const text0 = res.text.bind(res);
+      res.text = async () => {
+        try { return await text0(); } finally {
+          window.countsUnread -= 1;
+          if (late) window.lateCountsRead += 1;
+        }
+      };
       return res;
     };
   });
@@ -163,7 +174,7 @@ test('an unread count asked for before a row was marked read never replaces the 
   await expect(bell).toHaveAccessibleName('Notifications, 1 unread');
   // Now the old answers arrive; the bell keeps the newer count.
   release();
-  await expect.poll(() => page.evaluate(() => window.lateCountsRead)).toBe(held);
+  await expect.poll(() => page.evaluate(() => [window.lateCountsRead, window.countsUnread])).toEqual([held, 0]);
   await expect(bell).toHaveAccessibleName('Notifications, 1 unread');
 });
 
