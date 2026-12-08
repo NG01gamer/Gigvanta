@@ -34,7 +34,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `python3 serve.py --port ${PORT} --signup-open`,
+    command: `python3 serve.py --port ${PORT} --signup-open --verification-open`,
     url: BASE,
     reuseExistingServer: !CI,
     stdout: 'ignore',

@@ -455,6 +455,8 @@
   "verify.open": "Nechat se ověřit",
   "verify.view": "Zobrazit ověření",
   "verify.settingsBody": "Ověření zaměstnavatelé mají u svých nabídek a na profilu odznak.",
+  "verify.closed": "Ověření brzy spustíme. Do té doby fungují vaše nabídky i zprávy jako obvykle.",
+  "verify.closedShort": "Brzy ho spustíme",
   "verify.err.companyName": "Zadejte název firmy.",
   "verify.err.companyNameLong": "Název firmy může mít nejvýš 200 znaků.",
   "verify.err.file": "Použijte soubor JPEG, PNG nebo PDF do 8 MB.",

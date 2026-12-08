@@ -5,6 +5,13 @@
  *  (the form then points people to signing in). */
 export const SIGNUP_OPEN = true;
 
+/** Asking to be verified and uploading ID files on the website. Stays false
+ *  until the Vault secrets for the automatic deletion of ID files exist and a
+ *  moderator is chosen (supabase/README.md); then one commit flips it. While it
+ *  is false, the verification screens say it opens soon; badges and the
+ *  moderator page work either way. */
+export const VERIFICATION_OPEN = false;
+
 /** Where the app's releases and issues live when the page can't tell. */
 export const DEFAULT_REPO = 'NG01gamer/Gigvanta';
 
@@ -50,4 +57,10 @@ export function signupOpen() {
   if (test === '0') return false;
   if (test === '1') return true;
   return SIGNUP_OPEN;
+}
+
+/** VERIFICATION_OPEN, or the test server's switch (honoured only on 127.0.0.1). */
+export function verificationOpen() {
+  if (VERIFICATION_OPEN) return true;
+  return location.hostname === '127.0.0.1' && meta('gigvanta:verification-open') === '1';
 }

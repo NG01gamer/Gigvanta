@@ -11,12 +11,15 @@
 // are both there, a moderator has them and the status says it is waiting.
 // "Replace" also waits for "I understand". ID files are only for a person's
 // check: sending a company request deletes any that were uploaded, first.
+// While VERIFICATION_OPEN is false (config.js), the screen shows the status and
+// a note that verification opens soon instead of the form and the files.
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href } from '../core/router.js';
 import { errorMessage } from '../core/refusals.js';
 import * as v from '../core/validate.js';
 import { getMe, loadMe } from '../core/store.js';
+import { verificationOpen } from '../config.js';
 import { myVerification, requestVerification, uploadDocument, myDocuments, removeOwnDocuments, folderOpen, statusOf, SLOTS }
   from '../api/verification.js';
 import { field, focusFirstError } from '../ui/field.js';
@@ -37,7 +40,7 @@ function statusLine(s) {
 async function loadState(signal) {
   const row = await myVerification({ signal });
   let docs = [];
-  if (folderOpen(row)) {
+  if (verificationOpen() && folderOpen(row)) {
     try { docs = await myDocuments({ signal }); } catch (err) {
       if (isAbort(err)) throw err;
       console.warn('could not list the own ID files', err);
@@ -100,6 +103,8 @@ export async function render({ signal }) {
     const s = drawStatus();
     clearFormError = () => {};
     if (s.state === 'pending') mount(body, sentCard(row));
+    // Until requests open, no form and no file upload: only a note.
+    else if (!verificationOpen()) mount(body, el('p', { class: 'note verify-closed' }, t('verify.closed')));
     else if (s.state === 'renamed' || s.state === 'renamedReady') {
       mount(body, el('section', { class: 'card verify-files' }, ...idFiles({ renamed: true })));
     } else mount(body, requestForm(s.state === 'verified'));

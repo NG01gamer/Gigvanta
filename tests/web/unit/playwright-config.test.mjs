@@ -10,6 +10,9 @@ test('the port and results folder come from the environment, with the usual defa
   assert.equal(plain.use.baseURL, 'http://127.0.0.1:8765/');
   assert.match(plain.webServer.command, /--port 8765 /);
   assert.equal(plain.outputDir, undefined, 'Playwright\'s own test-results/');
+  // Sign-up and verification requests are switched on for the tests; their own specs switch them off.
+  assert.match(plain.webServer.command, / --signup-open\b/);
+  assert.match(plain.webServer.command, / --verification-open\b/);
 
   process.env.WEB_TEST_PORT = '8799';
   process.env.WEB_TEST_OUTPUT = '/tmp/web-run-2';

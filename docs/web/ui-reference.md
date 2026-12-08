@@ -600,6 +600,12 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   PDF, up to 8 MB) before anything is sent: "Use a JPEG, PNG or PDF file up to 8 MB."
   Button "Send for verification". Settings gains a Verification section, and Delete account
   first removes the employer's own unsent ID files.
+- Until `VERIFICATION_OPEN` in `website/js/config.js` is `true`, nothing on the website sends
+  a request or uploads an ID file: the My jobs line reads "Verification: Opens soon" (no
+  link), and Settings and `#/verification` show "Verification opens soon. Until then your
+  jobs and messages work as usual." instead of the button, the form and the file slots (a
+  waiting request's details and an existing status or badge still show). Badges, the
+  moderator page and the application limit work either way.
 
 ### 5.14 Messages
 - Inbox: "Inbox", "Search conversations", rows (avatar, name, "About <job>", last

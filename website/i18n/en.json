@@ -441,6 +441,8 @@
   "verify.open": "Get verified",
   "verify.view": "See verification",
   "verify.settingsBody": "Verified employers get a badge on their jobs and profile.",
+  "verify.closed": "Verification opens soon. Until then your jobs and messages work as usual.",
+  "verify.closedShort": "Opens soon",
   "verify.err.companyName": "Enter the company name.",
   "verify.err.companyNameLong": "Keep the company name to 200 characters or fewer.",
   "verify.err.file": "Use a JPEG, PNG or PDF file up to 8 MB.",

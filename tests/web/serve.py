@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Serve website/ for the browser tests, pointed at the local Supabase stack.
 
-    python3 serve.py --port 8765 [--root website] [--signup-open]
+    python3 serve.py --port 8765 [--root website] [--signup-open] [--verification-open]
 
 SUPABASE_URL and SUPABASE_ANON_KEY come from the environment, otherwise from
 `supabase/dev/stack.sh env`. In the served index.html only, this fills the two
@@ -9,8 +9,9 @@ Supabase meta tags (escaped the same way as .github/workflows/pages.yml) and
 replaces the CSP's `https://*.supabase.co` with the local origin, and sets the
 Turnstile site key to Cloudflare's always-passing test key, and sets
 gigvanta:repo to NG01gamer/Gigvanta (the download tests route GitHub's API). With
---signup-open it adds <meta name="gigvanta:signup-open" content="1">, which the
-site honours only on 127.0.0.1. Everything else is served unchanged.
+--signup-open it adds <meta name="gigvanta:signup-open" content="1">, and with
+--verification-open <meta name="gigvanta:verification-open" content="1">; the
+site honours both only on 127.0.0.1. Everything else is served unchanged.
 
 Test-only routes (never part of website/):
     /__frame.html   a page that shows / in a frame (the framing guard test)
@@ -59,7 +60,7 @@ def origin(url):
     return '%s://%s' % (p.scheme, p.netloc)
 
 
-def rewrite_index(text, sb_url, sb_key, signup_open):
+def rewrite_index(text, sb_url, sb_key, signup_open, verification_open=False):
     for name, value in (('supabase-url', sb_url), ('supabase-anon-key', sb_key)):
         old = '<meta name="gigvanta:%s" content="">' % name
         assert old in text, old
@@ -77,9 +78,11 @@ def rewrite_index(text, sb_url, sb_key, signup_open):
     repo_tag = '<meta name="gigvanta:repo" content="">'
     if repo_tag in text:
         text = text.replace(repo_tag, '<meta name="gigvanta:repo" content="%s">' % TEST_REPO, 1)
+    anchor = '<meta name="gigvanta:supabase-url"'
     if signup_open:
-        anchor = '<meta name="gigvanta:supabase-url"'
         text = text.replace(anchor, '<meta name="gigvanta:signup-open" content="1">\n' + anchor, 1)
+    if verification_open:
+        text = text.replace(anchor, '<meta name="gigvanta:verification-open" content="1">\n' + anchor, 1)
     return text
 
 
@@ -127,13 +130,14 @@ def main():
     ap.add_argument('--port', type=int, default=8765)
     ap.add_argument('--root', default=os.path.join(REPO, 'website'))
     ap.add_argument('--signup-open', action='store_true')
+    ap.add_argument('--verification-open', action='store_true')
     a = ap.parse_args()
     root = os.path.abspath(a.root)
     sb_url, sb_key = stack_env()
 
     def index_bytes():  # read on every request, so edits show without a restart
         with open(os.path.join(root, 'index.html'), encoding='utf-8') as f:
-            return rewrite_index(f.read(), sb_url, sb_key, a.signup_open).encode('utf-8')
+            return rewrite_index(f.read(), sb_url, sb_key, a.signup_open, a.verification_open).encode('utf-8')
 
     handler = partial(Handler, directory=root, index_bytes=index_bytes)
     srv = ThreadingHTTPServer(('127.0.0.1', a.port), handler)

@@ -13,6 +13,7 @@ import { categoryLabel, placeText, relativeTime, dateTimeText } from '../core/fo
 import { errorMessage } from '../core/refusals.js';
 import { myJobs, setJobStatus, deleteJob } from '../api/jobs.js';
 import { myStatus } from '../api/verification.js';
+import { verificationOpen } from '../config.js';
 import { payFigure } from '../ui/jobCard.js';
 import { pagedList } from '../ui/profileParts.js';
 import { openDialog } from '../ui/dialog.js';
@@ -32,9 +33,14 @@ const newCount = (job) => (job.status === 'closed' ? 0 : count(job, 'pending'));
 
 const isAbortErr = (err) => err && err.name === 'AbortError';
 
-/** "Verification: Waiting for a moderator · See verification" under the intro. */
+/** "Verification: Waiting for a moderator · See verification" under the intro;
+ *  "Verification: Opens soon" while requests can't be sent yet. */
 function verifyLine(s) {
   const ask = ['unverified', 'rejected', 'expired'].includes(s.state);
+  if (ask && !verificationOpen()) {
+    return el('p', { class: 'verify-line' },
+      el('span', { class: 'verify-label' }, t('verify.myJobsLabel')), el('span', {}, t('verify.closedShort')));
+  }
   return el('p', { class: 'verify-line' },
     el('span', { class: 'verify-label' }, t('verify.myJobsLabel')),
     el('span', { class: s.state === 'verified' ? 'badge badge-verified' : '' }, t(s.key, s.params)),

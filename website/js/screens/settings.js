@@ -15,6 +15,7 @@ import { blockedPeople, unblock } from '../api/blocks.js';
 import { invalidateJobs } from '../api/jobs.js';
 import { exportMyData, exportFileName, deleteMyAccount } from '../api/account.js';
 import { myVerification, myStatus, removeOwnDocuments, folderOpen } from '../api/verification.js';
+import { verificationOpen } from '../config.js';
 import { avatar } from '../ui/avatar.js';
 import { openDialog } from '../ui/dialog.js';
 import { field } from '../ui/field.js';
@@ -412,13 +413,16 @@ export async function render({ signal }) {
   let verificationSection = null;
   if (employer) {
     const s = verificationStatus;
+    const ask = !s || ['unverified', 'rejected', 'expired'].includes(s.state);
+    // While requests can't be sent yet, there is nothing to ask for: only a note.
+    const closed = ask && !verificationOpen();
     verificationSection = section('verification', t('verify.title'),
       el('p', {}, t('verify.settingsBody')),
-      s ? el('p', { class: 'verify-status' },
+      s && !closed ? el('p', { class: 'verify-status' },
         el('span', { class: s.state === 'verified' ? 'badge badge-verified' : '' }, t(s.key, s.params))) : null,
-      el('div', { class: 'settings-actions' },
-        el('a', { class: 'btn', attrs: { href: href('verification') } },
-          t(s && !['unverified', 'rejected', 'expired'].includes(s.state) ? 'verify.view' : 'verify.open'))));
+      closed ? el('p', { class: 'note' }, t('verify.closed'))
+        : el('div', { class: 'settings-actions' },
+          el('a', { class: 'btn', attrs: { href: href('verification') } }, t(ask ? 'verify.open' : 'verify.view'))));
   }
 
   // Delete account

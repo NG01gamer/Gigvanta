@@ -468,6 +468,19 @@ python3 supabase/tools/purge_id_documents.py
 **What the employer can take with them.** `rpc/export_my_data` includes
 `verification`: their own row without the deciding moderator.
 
+### Opening verification on the website
+
+The website shows no way to send a request or upload ID files while
+`VERIFICATION_OPEN` in `website/js/config.js` is `false` (My jobs, Settings
+and `#/verification` say that verification opens soon); badges, the
+moderator page and the application limit work either way. To open it:
+1. add the two Vault secrets above and check that
+   `select private.purge_id_documents_http();` prints no notice about them;
+2. make at least one moderator ([Adding or removing a
+   moderator](#adding-or-removing-a-moderator));
+3. set `export const VERIFICATION_OPEN = true;` in one commit and push `main`
+   (the Website workflow publishes it).
+
 ## Notes for the client author
 
 * **Headers:** every request: `apikey: <anon key>`. Signed-in requests:
