@@ -1,0 +1,83 @@
+# Account emails
+
+The emails Supabase Auth sends for Gigvanta accounts: one HTML file per email
+the desktop app or the website can cause. Each is Czech first, then English,
+works without images, and has no scripts, outside styles, fonts or trackers.
+
+| Dashboard template | File | Subject |
+|---|---|---|
+| Confirm signup | `confirmation.html` | Potvrďte svůj účet Gigvanta / Confirm your Gigvanta account |
+| Reset password | `recovery.html` | Kód pro nové heslo na Gigvantě / Your Gigvanta password code |
+| Change email address | `email_change.html` | Potvrďte změnu e-mailu na Gigvantě / Confirm your Gigvanta email change |
+
+The same subjects and files are set in `supabase/config.toml`
+(`[auth.email.template.*]`) for the Supabase CLI; a test checks that the two
+lists agree.
+
+## Putting them in the hosted project
+
+For each row above:
+
+1. Supabase dashboard → *Authentication → Emails → Templates* → the template.
+2. *Subject*: paste the subject from the table.
+3. *Message body* (the source view): replace everything with the whole file,
+   from `<!doctype html>` to `</html>`.
+4. *Save changes*. *Send test email* (where offered) shows it in your inbox.
+
+Keep the `{{ .Name }}` parts exactly as they are: Supabase fills them in.
+
+These settings must stay as the emails describe them:
+
+* *Authentication → Sign In / Providers → Email → Email OTP Expiration*:
+  **3600** seconds. The reset email says the code is valid for one hour;
+  change the text in both languages if you change this.
+* *Authentication → URL Configuration → Site URL*: `https://gigvanta.eu/`
+  (and `https://gigvanta.eu/**` under *Redirect URLs*). The desktop app signs
+  up without a return address, so its confirmation link lands on the Site URL;
+  the website asks to come back to itself.
+* *Secure email change* on (supabase/README.md, step 5): the change-email
+  message is written for a change that both addresses confirm.
+
+## What each email carries, and why
+
+* **Confirm signup**: a button with `{{ .ConfirmationURL }}`, and the same
+  address written out under it. The website signs up with PKCE, so the link
+  comes back to the site with `?code=` and signs the person in when it is
+  opened in the browser they signed up in; anywhere else (and after a sign-up
+  in the desktop app) the site says the email is confirmed and asks them to
+  sign in. Neither app has a place to type a sign-up code, so there is none.
+* **Reset password**: the code, `{{ .Token }}`, large. "Forgot your password?"
+  in the desktop app and on the website asks for this code
+  (`POST /auth/v1/verify {type: "recovery"}`), then the new password. There is
+  no link: the site never signs anyone in from tokens in a link, so a link
+  would only lead to a dead end.
+* **Change email address**: with *Secure email change* on, Supabase sends this
+  one to the current and to the new address, each with its own link; the
+  change happens once both are opened. It shows both addresses
+  (`{{ .Email }}`, `{{ .NewEmail }}`) so the owner of either one can tell
+  whether they asked for it.
+
+Not here, because nothing in the apps causes them (Supabase's own text stays
+in the dashboard):
+
+* **Magic link**: the apps never sign in by email link or code (`/otp`,
+  `/magiclink`).
+* **Invite user**: the apps never invite. Inviting someone from the dashboard
+  would send Supabase's default English email.
+* **Reauthentication**: before a password change the apps sign in again with
+  the current password; they never ask for a reauthentication code.
+
+## Look
+
+Ink `#111310` on a pale page, one lime button, the olive period of the
+wordmark; dark colours for mail apps that follow the system's dark mode.
+Everything is inline on tables at most 560 px wide; the one `<style>` block
+holds only the dark-mode and narrow-screen rules, which a mail app may ignore.
+The logo is `https://gigvanta.eu/img/apple-touch-icon.png` (the site's own
+file), with the wordmark next to it as text, so nothing is lost when images
+are blocked. Fonts: Space Grotesk and Inter when the reader has them,
+otherwise the system's own.
+
+`tests/web/unit/email-templates.test.mjs` checks every file (variables, no
+script or outside styles, images, the formal Czech "vy", size, HTML that
+parses, these subjects).

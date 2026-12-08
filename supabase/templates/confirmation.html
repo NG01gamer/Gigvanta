@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<meta name="x-apple-disable-message-reformatting">
+<title>Potvrďte svůj účet Gigvanta</title>
+<style>
+  @media (prefers-color-scheme: dark) {
+    .gv-page { background-color: #111310 !important; }
+    .gv-card { background-color: #1A1D18 !important; border-color: #2E332C !important; }
+    .gv-text { color: #F2F3EC !important; }
+    .gv-muted { color: #ABB1A4 !important; }
+    .gv-faint { color: #9DA396 !important; }
+    .gv-rule { border-color: #2E332C !important; }
+    .gv-accent { color: #C5F653 !important; }
+    .gv-box { background-color: #292D27 !important; border-color: #32372F !important; }
+    .gv-btn { border-color: #C5F653 !important; }
+    .gv-btn2 { border-color: #F2F3EC !important; }
+    .gv-btn2 a { color: #F2F3EC !important; }
+  }
+  @media (max-width: 600px) {
+    .gv-outer { padding: 20px 10px !important; }
+    .gv-pad { padding-left: 22px !important; padding-right: 22px !important; }
+    .gv-h1 { font-size: 24px !important; }
+    .gv-code { font-size: 30px !important; letter-spacing: 5px !important; }
+  }
+</style>
+</head>
+<body class="gv-page" style="margin:0;padding:0;width:100%;background-color:#F5F5EF;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#F5F5EF;">Jeden klik a váš účet na Gigvantě je připravený. One click and your Gigvanta account is ready.&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+<table role="presentation" class="gv-page" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F5F5EF;">
+<tr><td class="gv-outer" align="center" style="padding:36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;">
+<tr><td style="padding:0 4px 20px 4px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0">
+<tr>
+<td style="padding:0 10px 0 0;vertical-align:middle;"><img src="https://gigvanta.eu/img/apple-touch-icon.png" width="32" height="32" alt="Logo Gigvanta" style="display:block;width:32px;height:32px;border:0;border-radius:7px;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:10px;color:#50564C;"></td>
+<td class="gv-text" style="vertical-align:middle;font-family:'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:24px;line-height:28px;font-weight:700;letter-spacing:-0.5px;color:#111310;">gigvanta<span class="gv-accent" style="color:#4A6400;">.</span></td>
+</tr></table>
+</td></tr>
+<tr><td class="gv-card" style="background-color:#FFFFFF;border:1px solid #E2E2D9;border-radius:12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="gv-pad" style="padding:36px 36px 12px 36px;">
+<h1 class="gv-text gv-h1" style="margin:0 0 16px 0;font-family:'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-0.5px;color:#111310;">Potvrďte svůj e-mail</h1>
+<p class="gv-text" style="margin:0 0 16px 0;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;line-height:1.55;color:#111310;">Děkujeme, že jste si vytvořili účet na Gigvantě. Zbývá poslední krok: potvrďte, že adresa <span style="font-weight:600;overflow-wrap:break-word;word-wrap:break-word;">{{ .Email }}</span> patří vám.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 24px 0;">
+<tr><td class="gv-btn" bgcolor="#C5F653" style="background-color:#C5F653;border:1px solid #9CC52F;border-radius:8px;"><a href="{{ .ConfirmationURL }}" target="_blank" style="display:inline-block;padding:13px 24px;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;font-weight:600;line-height:20px;color:#111310;text-decoration:none;border-radius:8px;">Potvrdit e-mail&nbsp;&rarr;</a></td></tr></table>
+<p class="gv-text" style="margin:0 0 16px 0;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;line-height:1.55;color:#111310;">Potom se můžete přihlásit v aplikaci Gigvanta i na webu gigvanta.eu.</p>
+<p class="gv-muted" style="margin:0 0 8px 0;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:14px;line-height:1.55;color:#50564C;">Pokud jste si účet nevytvářeli, tento <span style="white-space:nowrap;">e-mail</span> ignorujte. Bez potvrzení se k účtu nikdo nepřihlásí.</p>
+</td></tr>
+<tr><td class="gv-pad" style="padding:8px 36px 0 36px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="gv-rule" style="border-top:1px solid #E2E2D9;font-size:1px;line-height:1px;height:1px;">&nbsp;</td></tr></table>
+</td></tr>
+<tr><td class="gv-pad" lang="en" style="padding:28px 36px 12px 36px;">
+<h2 class="gv-text" style="margin:0 0 16px 0;font-family:'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:24px;line-height:1.15;font-weight:700;letter-spacing:-0.5px;color:#111310;">Confirm your email</h2>
+<p class="gv-text" style="margin:0 0 16px 0;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;line-height:1.55;color:#111310;">Thanks for creating a Gigvanta account. One last step: confirm that <span style="font-weight:600;overflow-wrap:break-word;word-wrap:break-word;">{{ .Email }}</span> is your address.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 24px 0;">
+<tr><td class="gv-btn2" style="border:1px solid #111310;border-radius:8px;"><a href="{{ .ConfirmationURL }}" target="_blank" style="display:inline-block;padding:13px 24px;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;font-weight:600;line-height:20px;color:#111310;text-decoration:none;border-radius:8px;">Confirm email&nbsp;&rarr;</a></td></tr></table>
+<p class="gv-text" style="margin:0 0 16px 0;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;line-height:1.55;color:#111310;">After that, you can sign in to the Gigvanta app or on gigvanta.eu.</p>
+<p class="gv-muted" style="margin:0 0 8px 0;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:14px;line-height:1.55;color:#50564C;">If you didn't create an account, you can ignore this email. Nobody can sign in without this confirmation.</p>
+</td></tr>
+<tr><td class="gv-pad" style="padding:8px 36px 0 36px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="gv-rule" style="border-top:1px solid #E2E2D9;font-size:1px;line-height:1px;height:1px;">&nbsp;</td></tr></table>
+</td></tr>
+<tr><td class="gv-pad" style="padding:20px 36px 32px 36px;">
+<p class="gv-muted" style="margin:0 0 6px 0;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:14px;line-height:1.55;color:#50564C;">Tlačítko nefunguje? Zkopírujte tento odkaz do prohlížeče:<br><span lang="en" style="font-style:normal;">Button not working? Copy this link into your browser:</span></p>
+<p class="gv-muted" style="margin:0;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:13px;line-height:1.55;color:#50564C;word-break:break-all;"><a href="{{ .ConfirmationURL }}" target="_blank" class="gv-accent" style="color:#4A6400;text-decoration:underline;word-break:break-all;">{{ .ConfirmationURL }}</a></p>
+</td></tr>
+</table>
+</td></tr>
+<tr><td class="gv-faint" style="padding:20px 8px 0 8px;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:12px;line-height:1.55;color:#62675C;">
+<p class="gv-faint" style="margin:0 0 8px 0;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:12px;line-height:1.55;color:#62675C;">Tento e-mail vám poslala Gigvanta, <a href="https://gigvanta.eu/" target="_blank" class="gv-faint" style="color:#62675C;text-decoration:underline;">gigvanta.eu</a>. Je to automatická zpráva, neodpovídejte na ni prosím.</p>
+<p class="gv-faint" lang="en" style="margin:0 0 8px 0;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:12px;line-height:1.55;color:#62675C;">Sent by Gigvanta, <a href="https://gigvanta.eu/" target="_blank" class="gv-faint" style="color:#62675C;text-decoration:underline;">gigvanta.eu</a>. This is an automatic message, so please don't reply to it.</p>
+<p class="gv-faint" style="margin:0;font-family:'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:12px;line-height:1.55;font-weight:600;color:#62675C;">Začněte v malém. Dojděte dál. <span lang="en" style="font-weight:600;">Start small. Go further.</span></p>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>

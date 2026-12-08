@@ -39,6 +39,23 @@ secure_password_change = true
 # MVP: no email confirmation, so sign-up returns a session immediately.
 # Production should consider enabling this (see README).
 enable_confirmations = false
+# The reset email says its code is valid for one hour (supabase/templates/).
+otp_length = 6
+otp_expiry = 3600
+
+# The account emails, Czech first, then English (supabase/templates/README.md;
+# the hosted project gets the same subjects and files through the dashboard).
+[auth.email.template.confirmation]
+subject = "Potvrďte svůj účet Gigvanta / Confirm your Gigvanta account"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Kód pro nové heslo na Gigvantě / Your Gigvanta password code"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.email_change]
+subject = "Potvrďte změnu e-mailu na Gigvantě / Confirm your Gigvanta email change"
+content_path = "./supabase/templates/email_change.html"
 
 # Cloudflare Turnstile bot check on sign-up, password sign-in and password
 # reset. Off until the owner switches it on (steps in supabase/README.md):

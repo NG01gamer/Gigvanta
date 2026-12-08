@@ -9,6 +9,7 @@ supabase/
   migrations/20261202010000_canonical_values.sql  fixed job categories / Prague districts (CHECK ... NOT VALID)
   migrations/*.sql                                later migrations apply in file-name order
   config.toml                                     Supabase CLI config (project_id "microwork", the name it was linked with)
+  templates/*.html                                the account emails (pasted into the dashboard; templates/README.md)
   dev/stack.sh, dev/gateway.py                    local Postgres + GoTrue + PostgREST + gateway
   tests/test_backend.py                           integration tests (through the gateway only)
   tools/seed_demo.py                              demo employers, jobs and posts
@@ -296,10 +297,12 @@ later limits); change them there in the SQL editor.
    confirmations* (and a custom SMTP); the app must then handle a sign-up
    response without a session.
 3. Optional hardening: *Authentication → Rate limits*, leaked-password protection.
-4. *Authentication → Emails → Reset Password*: the app's "Forgot your password?"
-   asks for the **code** from this email, so the template must include
-   `{{ .Token }}`, e.g. `<p>Your Gigvanta code: <b>{{ .Token }}</b></p><p>Enter it in
-   the app with your new password. If you didn't ask for it, ignore this email.</p>`.
+4. *Authentication → Emails → Templates*: paste the Czech/English emails from
+   `templates/` (Confirm signup, Reset password, Change email address), each
+   with its subject; the table and steps are in `templates/README.md`. "Forgot
+   your password?" in the app and on the website asks for the **code** from
+   the reset email, so that template must keep `{{ .Token }}`, and *Email OTP
+   Expiration* must stay at 3600 seconds (the email says one hour).
    Sending email needs SMTP (Supabase's built-in sender is rate-limited; use a
    custom SMTP in production).
 5. *Authentication → Sign In / Providers → Email → **Secure email change***:
