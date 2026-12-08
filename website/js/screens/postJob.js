@@ -136,7 +136,7 @@ export async function render({ params, signal }) {
     el('span', {}, t('post_job.field.remote')));
   // An Online job is always remote (the server ticks it too): the switch is
   // ticked and locked while Online is chosen, and gets the person's choice back after.
-  const onlineNote = el('p', { class: 'field-hint', attrs: { id: fid('remote-hint') }, hidden: true },
+  const onlineNote = el('p', { class: 'field-hint', attrs: { id: fid('remote-hint'), 'aria-live': 'polite' }, hidden: true },
     t('post_job.onlineRemote'));
   const remote = el('div', { class: 'field remote-field' }, remoteSwitch, onlineNote);
   let ownRemote = remoteBox.checked;

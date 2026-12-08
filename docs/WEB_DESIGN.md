@@ -63,12 +63,13 @@ text, never HTML.
 
 Screens (mobile first, also good on desktop):
 
-- **Find work** (no sign-in needed): search, category, Prague district, pay
+- **Find work** (no sign-in needed): search, category, place (a Prague district, another
+  Czech city or Online), pay
   (hourly/fixed, minimum), duration, experience, remote, "suitable for my
   age" (from the profile when signed in), sort; a "one-off" chip (from the
   job's duration). Chips for weekend, after school and summer need dates and
   times on jobs, so they come with scheduling. Job cards: pay per hour or
-  fixed, district, age limit, posted ago, verified badge.
+  fixed, place, age limit, posted ago, verified badge.
 - **Job detail**: structured facts block, Apply/Save at top and bottom,
   employer card with badge and rating, report, share (copy link, WhatsApp),
   similar jobs. The existing `#job-<id>` share links open here.

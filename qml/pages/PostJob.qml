@@ -30,8 +30,9 @@ Item {
     // with a place the list doesn't have (an older one) keeps it as a choice.
     readonly property var locations: {
         var list = Array.prototype.slice.call(App.jobs.locationChoices());
+        // An older place on an edited job comes first, above the group headings.
         if (job.location && _locationIndexIn(list, job.location) < 0)
-            list.push({ "text": App.jobs.locationLabel(job.location), "value": job.location, "group": "" });
+            list.unshift({ "text": App.jobs.locationLabel(job.location), "value": job.location, "group": "" });
         return list;
     }
     function _locationIndexIn(list, value) {

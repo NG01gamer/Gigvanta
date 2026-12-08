@@ -12,6 +12,8 @@
 --
 -- Both checks are NOT VALID, as the one they replace: rows from before them
 -- are kept as they are, and new and edited rows are checked.
+-- An older row that is Online but not remote becomes remote the next time it
+-- is changed in any way.
 
 alter table public.jobs drop constraint if exists jobs_location_canonical;
 alter table public.jobs add constraint jobs_location_canonical check (
