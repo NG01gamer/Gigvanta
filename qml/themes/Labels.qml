@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import MicroWork
 
 // Display text and colours for the keys stored on jobs and applications,
 // shared by every page so they always read (and look) the same.
@@ -27,17 +28,19 @@ QtObject {
         return String(s || "").replace(/^\(Demo\)\s*/, "");
     }
 
-    // Where a job happens, as MetaLine parts. The district always shows when
-    // there is one; "remote" only adds that the work can also be done from
-    // home ("Remote possible", or `longForm` "Can be done remotely" on the
-    // job page). Without a district: "Remote", or "In person" for a job that
-    // isn't remote.
+    // Where a job happens, as MetaLine parts. The place always shows when
+    // there is one, as stored except "Jinde v ČR" ("Elsewhere in Czechia");
+    // "remote" only adds that the work can also be done from home ("Remote
+    // possible", or `longForm` "Can be done remotely" on the job page). An
+    // online job is just "Online" (it is always remote). Without a place:
+    // "Remote", or "In person" for a job that isn't remote.
     function placeParts(location, remote, longForm) {
-        if (location && location.length)
-            return remote ? [{ icon: "map-pin", text: location },
-                             { text: longForm ? "Can be done remotely" : "Remote possible" }]
-                          : [{ icon: "map-pin", text: location }];
-        return [{ icon: "map-pin", text: remote ? "Remote" : "In person" }];
+        if (!location || !location.length)
+            return [{ icon: "map-pin", text: remote ? "Remote" : "In person" }];
+        const place = { icon: "map-pin", text: App.jobs.locationLabel(location) };
+        return remote && location !== "Online"
+            ? [place, { text: longForm ? "Can be done remotely" : "Remote possible" }]
+            : [place];
     }
 
     function statusLabel(s) {

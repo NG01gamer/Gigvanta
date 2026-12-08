@@ -923,6 +923,158 @@ private slots:
         QCOMPARE(visibleTitles(m).size(), all);
     }
 
+    // Where a job can be: Praha 1..10, the places outside Prague (13 cities,
+    // then "Jinde v ČR") and "Online", in that order, stored as they read.
+    // Post a job and Find work both list them from JobsService.
+    void locationChoicesInGroups()
+    {
+        const QStringList prague{ "Praha 1", "Praha 2", "Praha 3", "Praha 4", "Praha 5",
+                                  "Praha 6", "Praha 7", "Praha 8", "Praha 9", "Praha 10" };
+        const QStringList outside{ "Brno", "Ostrava", "Plzeň", "Liberec", "Olomouc", "České Budějovice",
+                                   "Hradec Králové", "Ústí nad Labem", "Pardubice", "Zlín", "Jihlava",
+                                   "Karlovy Vary", "Kladno", "Jinde v ČR" };
+        auto column = [](const QVariantList& rows, const char* key) {
+            QStringList out;
+            for (const QVariant& r : rows) out << r.toMap().value(QString::fromLatin1(key)).toString();
+            return out;
+        };
+
+        const QVariantList choices = app->jobs()->locationChoices();
+        QCOMPARE(column(choices, "value"), prague + outside + QStringList{ "Online" });
+        QCOMPARE(column(choices, "group"), QStringList(10, "Prague") + QStringList(14, "Outside Prague")
+                                               + QStringList{ "Online" });
+        // Shown as stored, except "Jinde v ČR" in the English app.
+        QStringList shown = prague + outside + QStringList{ "Online" };
+        shown[23] = "Elsewhere in Czechia";
+        QCOMPARE(column(choices, "text"), shown);
+
+        // Find work adds "Any location" and one option for each area.
+        const QVariantList filters = app->jobs()->locationFilterChoices();
+        const QStringList filterValues = QStringList{ "", "prague" } + prague + QStringList{ "outside" } + outside
+                                         + QStringList{ "Online" };
+        const QStringList filterTexts = QStringList{ "Any location", "All of Prague" } + prague
+                                        + QStringList{ "Anywhere outside Prague" } + shown.mid(10);
+        const QStringList filterGroups = QStringList{ "" } + QStringList(11, "Prague")
+                                         + QStringList(15, "Outside Prague") + QStringList{ "Online" };
+        QCOMPARE(column(filters, "value"), filterValues);
+        QCOMPARE(column(filters, "text"), filterTexts);
+        QCOMPARE(column(filters, "group"), filterGroups);
+
+        QCOMPARE(app->jobs()->locationLabel("Jinde v ČR"), QStringLiteral("Elsewhere in Czechia"));
+        QCOMPARE(app->jobs()->locationLabel("Online"), QStringLiteral("Online"));
+        QCOMPARE(app->jobs()->locationLabel("Plzeň"), QStringLiteral("Plzeň"));
+        QCOMPARE(app->jobs()->locationLabel("Praha 7"), QStringLiteral("Praha 7"));
+        QCOMPARE(app->jobs()->locationLabel("Praha"), QStringLiteral("Praha"));   // older free text, as it is
+        QCOMPARE(app->jobs()->locationFilterLabel("prague"), QStringLiteral("All of Prague"));
+        QCOMPARE(app->jobs()->locationFilterLabel("outside"), QStringLiteral("Anywhere outside Prague"));
+        QCOMPARE(app->jobs()->locationFilterLabel("Jinde v ČR"), QStringLiteral("Elsewhere in Czechia"));
+        QCOMPARE(app->jobs()->locationFilterLabel("Brno"), QStringLiteral("Brno"));
+        QCOMPARE(app->jobs()->locationFilterLabel(""), QString());
+    }
+
+    // An online job is always done remotely, as the server keeps it
+    // (jobs_online_remote): ticked on create and on every edit, even one
+    // that tries to untick it. Moving it elsewhere keeps the tick until the
+    // employer takes it off. Locations the app took before stay accepted.
+    void onlineJobsAreAlwaysRemote()
+    {
+        loginAs("employer1");
+        const QVariantMap base{ { "description", "Online test job" }, { "category", "Programming" },
+                                { "paymentType", "fixed" }, { "payment", 800 }, { "duration", "1 week" },
+                                { "remote", false } };
+        QVariantMap online = base;
+        online.insert("title", "Online only job");
+        online.insert("location", "Online");
+        const int id = app->jobs()->createJob(online);
+        QVERIFY(id > 0);
+        QCOMPARE(app->jobs()->jobById(id).value("location").toString(), QStringLiteral("Online"));
+        QVERIFY(app->jobs()->jobById(id).value("remote").toBool());
+
+        app->jobs()->updateJob(id, { { "remote", false } });
+        QVERIFY(app->jobs()->jobById(id).value("remote").toBool());
+        app->jobs()->updateJob(id, { { "title", "Online only job, renamed" }, { "remote", false } });
+        QVERIFY(app->jobs()->jobById(id).value("remote").toBool());
+
+        // Moved away: the tick stays, and can then come off.
+        app->jobs()->updateJob(id, { { "location", "Brno" } });
+        QVERIFY(app->jobs()->jobById(id).value("remote").toBool());
+        app->jobs()->updateJob(id, { { "remote", false } });
+        QVERIFY(!app->jobs()->jobById(id).value("remote").toBool());
+        // Moved back, with remote off in the same edit.
+        app->jobs()->updateJob(id, { { "location", "Online" }, { "remote", false } });
+        QVERIFY(app->jobs()->jobById(id).value("remote").toBool());
+
+        // Places outside Prague are stored exactly, remote as chosen.
+        QVariantMap city = base;
+        city.insert("title", "Ústí job");
+        city.insert("location", "Ústí nad Labem");
+        const int cityId = app->jobs()->createJob(city);
+        QVERIFY(cityId > 0);
+        QCOMPARE(app->jobs()->jobById(cityId).value("location").toString(), QStringLiteral("Ústí nad Labem"));
+        QVERIFY(!app->jobs()->jobById(cityId).value("remote").toBool());
+
+        // Older free text the app accepted before still saves.
+        QVariantMap legacy = base;
+        legacy.insert("title", "Older place job");
+        legacy.insert("location", "Praha");
+        QVERIFY(app->jobs()->createJob(legacy) > 0);
+    }
+
+    // Find work's areas: "All of Prague" is any Praha N, "Anywhere outside
+    // Prague" any city or "Jinde v ČR"; a place on its own is just that
+    // place. "Remote only" includes online jobs.
+    void locationAreasFilterJobs()
+    {
+        loginAs("employer1");
+        const QList<QPair<QString, QString>> jobs{
+            { "Area test Praha 3", "Praha 3" }, { "Area test Praha 10", "Praha 10" },
+            { "Area test Brno", "Brno" }, { "Area test Karlovy Vary", "Karlovy Vary" },
+            { "Area test elsewhere", "Jinde v ČR" }, { "Area test online", "Online" },
+            { "Area test old Praha", "Praha" } };
+        for (const auto& [title, place] : jobs)
+            QVERIFY(app->jobs()->createJob({ { "title", title }, { "description", "Area test: " + title },
+                                             { "category", "Gardening" }, { "location", place },
+                                             { "paymentType", "hourly" }, { "payment", 200 },
+                                             { "duration", "2 h" }, { "remote", false } }) > 0);
+        // An online row from before the rule (e.g. written by an older copy).
+        Database::exec("UPDATE jobs SET remote = 0 WHERE title = 'Area test online'");
+
+        loginAs("worker1");
+        JobsListModel* m = app->allJobs();
+        m->resetFilters();
+        auto areaTitles = [&](const QString& location) {
+            m->setLocation(location);
+            QStringList out;
+            for (const QString& t : visibleTitles(m))
+                if (t.startsWith("Area test")) out << t;
+            out.sort();
+            return out;
+        };
+        QCOMPARE(areaTitles("prague"), (QStringList{ "Area test Praha 10", "Area test Praha 3" }));
+        QCOMPARE(areaTitles("outside"),
+                 (QStringList{ "Area test Brno", "Area test Karlovy Vary", "Area test elsewhere" }));
+        QCOMPARE(areaTitles("Karlovy Vary"), QStringList{ "Area test Karlovy Vary" });
+        QCOMPARE(areaTitles("Jinde v ČR"), QStringList{ "Area test elsewhere" });
+        QCOMPARE(areaTitles("Online"), QStringList{ "Area test online" });
+        QCOMPARE(areaTitles("Praha 3"), QStringList{ "Area test Praha 3" });
+        QCOMPARE(areaTitles("").size(), jobs.size());
+
+        // Every job any area shows is also in the full list, and the areas
+        // don't overlap.
+        m->setLocation("prague");
+        for (int i = 0; i < m->rowCount(); ++i)
+            QVERIFY(m->get(i).value("location").toString().startsWith("Praha "));
+
+        m->setLocation("");
+        m->setRemoteOnly(true);
+        QStringList remote = visibleTitles(m);
+        QVERIFY(remote.contains("Area test online"));
+        QVERIFY(!remote.contains("Area test Brno"));
+        m->setLocation("outside");
+        QVERIFY(!visibleTitles(m).contains("Area test Brno"));
+        m->resetFilters();
+    }
+
     void resetKeepsSession()
     {
         loginAs("worker1");

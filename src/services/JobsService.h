@@ -74,6 +74,16 @@ public:
     // The rule jobById applies, for other services (e.g. saving a job).
     static bool visibleTo(int jobId, int viewerId, const QString& viewerRole);
 
+    // Where a job can be (core/Locations.h), for Post a job and Find work:
+    // { text, value, group } in the order the lists show them. Find work's
+    // also has "Any location" ("") and the areas "prague" and "outside",
+    // which JobsListModel::location takes as well.
+    Q_INVOKABLE QVariantList locationChoices() const;
+    Q_INVOKABLE QVariantList locationFilterChoices() const;
+    // How a stored location, or a Find work choice, reads in the app.
+    Q_INVOKABLE QString locationLabel(const QString& stored) const;
+    Q_INVOKABLE QString locationFilterLabel(const QString& choice) const;
+
     // Average rating (1..5) for reviews whose target_id equals the given user
     // id. Returns 0 if the user has no reviews yet.
     Q_INVOKABLE double employerRating(int employerId) const;

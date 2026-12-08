@@ -216,6 +216,10 @@ for older rows, so show unknown values as they are), in three groups and this or
 Values are stored in Czech as they read; only "Jinde v ČR" is translated. The filter
 starts with "Any location", then "All of Prague" ("Celá Praha") and Praha 1–10,
 "Anywhere outside Prague" ("Všude mimo Prahu") and each place outside it, then "Online".
+In the app the list comes from `core/Locations` (JobsService::locationChoices and
+locationFilterChoices); its combo boxes show each group's name above its places, as a
+heading that can't be chosen, and a screen reader hears a place with its group ("Brno,
+Outside Prague"). The app is in English, so it shows "Elsewhere in Czechia" too.
 Web addresses: `loc=1`..`loc=10` (Praha N, as before), `loc=prague`, `loc=outside`,
 `loc=online`, `loc=elsewhere`, and a place's name in lower case without accents, spaces
 as hyphens (`loc=plzen`, `loc=usti-nad-labem`).
@@ -881,7 +885,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 
 ### 5.23 Home (signed-in dashboard; the web may make it simpler)
 - "<Weekday d Month> · Worker/Employer". "Hi, <first name>" (employers see the full
-  name). Worker: "Small jobs around Prague that fit around school." with "Find work" /
+  name). Worker: "Small jobs across Czechia that fit around school." with "Find work" /
   "My applications". Employer: "Post a job and pick from the people who apply." with
   "Post a job" / "My jobs".
 - Stats:

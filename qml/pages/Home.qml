@@ -280,7 +280,7 @@ Item {
                         elide: Text.ElideRight
                         lineHeight: 1.0   // centre on the buttons, not on the extra leading
                         text: root.isWorker
-                              ? "Small jobs around Prague that fit around school."
+                              ? "Small jobs across Czechia that fit around school."
                               : "Post a job and pick from the people who apply."
                     }
                     PrimaryButton {

@@ -27,6 +27,8 @@ class JobsListModel : public QAbstractListModel
 
     Q_PROPERTY(QString searchTerm READ searchTerm WRITE setSearchTerm NOTIFY filterChanged)
     Q_PROPERTY(QString category   READ category   WRITE setCategory   NOTIFY filterChanged)
+    // "" = any; a stored place ("Praha 2", "Brno", "Online"), or a whole
+    // area: "prague" (any Praha N) or "outside" (any place outside Prague).
     Q_PROPERTY(QString location   READ location   WRITE setLocation   NOTIFY filterChanged)
     Q_PROPERTY(double  minPayment READ minPayment WRITE setMinPayment NOTIFY filterChanged)
     Q_PROPERTY(bool    remoteOnly READ remoteOnly WRITE setRemoteOnly NOTIFY filterChanged)

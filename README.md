@@ -2,9 +2,9 @@
 <h1 align="center">Gigvanta</h1>
 <p align="center"><b>Start small. Go further.</b></p>
 
-Gigvanta is an app for young people in Prague to find small paid jobs, like
-tutoring, pet sitting or helping at events, and for people who need small jobs
-done to post them. It's free.
+Gigvanta is an app for young people in Prague and across Czechia to find small
+paid jobs, like tutoring, pet sitting or helping at events, and for people who
+need small jobs done to post them. It's free.
 
 Website: **<https://gigvanta.eu/>**
 
@@ -92,7 +92,8 @@ Your old MicroWork data folder stays in place as a backup.
 
 **Looking for work**
 
-* Search jobs by category, Prague district, pay or remote work, and save the ones you like.
+* Search jobs by category, place (a Prague district, another Czech city or online),
+  pay or remote work, and save the ones you like.
 * Apply, and chat with the employer about that job.
 * Collect reviews after each job and build your profile.
 * Join the Community to post and comment.

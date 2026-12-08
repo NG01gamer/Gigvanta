@@ -3377,6 +3377,70 @@ private slots:
         QCOMPARE(q.value(0).toInt(), 1);
         app->online()->signOut();
     }
+
+    // Jobs outside Prague and online reach the server with their names as
+    // stored (accents and all) and an online job stays remote there, even
+    // after an edit that unticks it. A worker finds them by area.
+    void placesOutsidePragueAndOnlineReachTheServer()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the jobs on the server");
+        QVERIFY(need("employerSignsUpAndPosts"));
+        signIn(employerEmail);
+        const QVariantMap base{ { "description", "Somewhere new" }, { "category", "Retail assistance" },
+                                { "paymentType", "hourly" }, { "payment", 200 }, { "duration", "3 h" },
+                                { "remote", false } };
+        const QString cityTitle = "Budějovice shift " + runTag, onlineTitle = "Online help " + runTag,
+                      elsewhereTitle = "Village fair " + runTag, pragueTitle = "Karlín shift " + runTag;
+        const QList<QPair<QString, QString>> jobs{ { cityTitle, QString::fromUtf8("České Budějovice") },
+                                                   { onlineTitle, "Online" },
+                                                   { elsewhereTitle, QString::fromUtf8("Jinde v ČR") },
+                                                   { pragueTitle, "Praha 8" } };
+        for (const auto& [title, place] : jobs) {
+            QVariantMap job = base;
+            job.insert("title", title);
+            job.insert("location", place);
+            QVERIFY(app->jobs()->createJob(job) > 0);
+        }
+        QVERIFY(sync());
+        auto onServer = [this](const QString& title) {
+            return server("GET", "jobs", "select=location,remote&id=eq." + remoteId("jobs", jobIdByTitle(title)))
+                .first().toObject();
+        };
+        for (const auto& [title, place] : jobs) {
+            QVERIFY2(!remoteId("jobs", jobIdByTitle(title)).isEmpty(), qPrintable(title));
+            QCOMPARE(onServer(title).value("location").toString(), place);
+            QCOMPARE(onServer(title).value("remote").toBool(), title == onlineTitle);
+        }
+
+        const int onlineId = jobIdByTitle(onlineTitle);
+        app->jobs()->updateJob(onlineId, { { "remote", false }, { "duration", "4 h" } });
+        QVERIFY(sync());
+        QVERIFY(onServer(onlineTitle).value("remote").toBool());
+        QVERIFY(app->jobs()->jobById(onlineId).value("remote").toBool());
+
+        // A new worker: the first one blocked this employer earlier on.
+        app->online()->signOut();
+        app->online()->createAccount("Lada Places", "lada.places." + runTag + "@example.com", password,
+                                     "worker", QDate::currentDate().year() - 17);
+        QVERIFY(waitForAccount());
+        QVERIFY(sync());
+        JobsListModel* m = app->allJobs();
+        m->resetFilters();
+        m->setLocation("outside");
+        QStringList seen = titles(m);
+        QVERIFY(seen.contains(cityTitle) && seen.contains(elsewhereTitle) && !seen.contains(onlineTitle));
+        QVERIFY(!seen.contains(pragueTitle));
+        m->setLocation("prague");
+        seen = titles(m);
+        QVERIFY(seen.contains(pragueTitle) && !seen.contains(cityTitle) && !seen.contains(onlineTitle));
+        m->setLocation("Online");
+        QCOMPARE(titles(m).filter(runTag), QStringList{ onlineTitle });
+        m->setLocation("");
+        m->setRemoteOnly(true);
+        QVERIFY(titles(m).contains(onlineTitle));
+        m->resetFilters();
+        app->online()->signOut();
+    }
 };
 
 QTEST_MAIN(TestOnline)

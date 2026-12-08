@@ -198,8 +198,8 @@ Item {
                     Layout.fillWidth: true
                     Layout.topMargin: Theme.spacingXL
                     text: root.role === "worker"
-                          ? "Find small jobs in Prague, apply and message the people who post them."
-                          : "Post a small job in Prague and message the people who apply."
+                          ? "Find small jobs in Prague and across Czechia, apply and message the people who post them."
+                          : "Post a small job in Prague, elsewhere in Czechia or online, and message the people who apply."
                     color: Theme.text
                     font.pixelSize: root.statementSize
                     font.family: Theme.headingFamily

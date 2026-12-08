@@ -1720,6 +1720,86 @@ void runSmokeTest(QObject* root)
         jobs->setProperty("paymentType", QString());
     });
 
+    // Find work's Location lists Prague, Outside Prague and Online under
+    // group headings, and an area reads as itself in the box and the summary.
+    steps->push_back([] { mw::AppContext::instance()->allJobs()->setProperty("location", QStringLiteral("outside")); });
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "findWorkPage");
+        QObject* box = smokeFind(root, "locationFilterBox");
+        auto* control = box ? box->property("control").value<QQuickItem*>() : nullptr;
+        QVariant summary;
+        if (!page || !control || !QMetaObject::invokeMethod(page, "_filterSummary", Q_RETURN_ARG(QVariant, summary))) {
+            smokeFail("Find work: page or Location filter not found");
+            return;
+        }
+        if (box->property("currentText").toString() != QLatin1String("Anywhere outside Prague")
+            || !summary.toString().contains(QLatin1String("Anywhere outside Prague")))
+            smokeFail(qPrintable(QStringLiteral("Find work: the outside-Prague area reads \"%1\" / \"%2\"")
+                                     .arg(box->property("currentText").toString(), summary.toString())));
+    });
+    // The open list shows the headings near the chosen item: collected with
+    // the first item chosen, then the last, they are all there, in order.
+    auto headings = std::make_shared<QStringList>();
+    auto openLocations = [](QObject* root, bool open) {
+        QObject* box = smokeFind(root, "locationFilterBox");
+        auto* control = box ? box->property("control").value<QQuickItem*>() : nullptr;
+        if (QObject* popup = control ? control->property("popup").value<QObject*>() : nullptr)
+            popup->setProperty("visible", open);
+    };
+    auto readHeadings = [headings](QObject* root) {
+        QList<QQuickItem*> shown;
+        for (QObject* h : smokeItems(root, "comboSection"))
+            if (auto* item = qobject_cast<QQuickItem*>(h); item && item->isVisible()) shown << item;
+        std::sort(shown.begin(), shown.end(), [](QQuickItem* a, QQuickItem* b) {
+            return a->mapToScene(QPointF()).y() < b->mapToScene(QPointF()).y();
+        });
+        for (QQuickItem* h : std::as_const(shown))
+            if (!headings->contains(h->property("text").toString())) headings->append(h->property("text").toString());
+        // Each place reads as itself ("Brno"), and with its group for a
+        // screen reader ("Brno, Outside Prague").
+        int places = 0;
+        for (QObject* item : smokeItems(root, "comboItem")) {
+            const QString label = item->property("label").toString();
+            const QString name = QAccessible::queryAccessibleInterface(item)
+                                     ? QAccessible::queryAccessibleInterface(item)->text(QAccessible::Name) : QString();
+            if (label.isEmpty()) smokeFail("Find work: an item in the Location list has no text");
+            if (label == QLatin1String("Brno") && name != QLatin1String("Brno, Outside Prague"))
+                smokeFail(qPrintable(QStringLiteral("Find work: Brno is read as \"%1\"").arg(name)));
+            ++places;
+        }
+        if (places == 0) smokeFail("Find work: the Location list didn't open");
+    };
+    for (const QString& location : { QString(), QStringLiteral("Online") }) {
+        steps->push_back([root, location, openLocations] {
+            mw::AppContext::instance()->allJobs()->setProperty("location", location);
+            openLocations(root, true);
+        });
+        steps->push_back([root, location, openLocations, readHeadings] {
+            readHeadings(root);
+            // The chosen item is in sight, also at the end of the list.
+            QObject* box = smokeFind(root, "locationFilterBox");
+            auto* control = box ? box->property("control").value<QQuickItem*>() : nullptr;
+            QObject* popup = control ? control->property("popup").value<QObject*>() : nullptr;
+            auto* list = popup ? popup->property("contentItem").value<QQuickItem*>() : nullptr;
+            const QString chosen = location.isEmpty() ? QStringLiteral("Any location") : location;
+            bool inSight = false;
+            for (QObject* o : smokeItems(root, "comboItem")) {
+                auto* item = qobject_cast<QQuickItem*>(o);
+                if (!list || !item || item->property("label").toString() != chosen) continue;
+                const QRectF r = item->mapRectToItem(list, QRectF(0, 0, item->width(), item->height()));
+                inSight = r.top() >= -0.5 && r.bottom() <= list->height() + 0.5;
+            }
+            if (!inSight) smokeFail(qPrintable(QStringLiteral("Find work: \"%1\" is out of sight in the open Location list").arg(chosen)));
+            openLocations(root, false);
+        });
+    }
+    steps->push_back([headings] {
+        if (*headings != QStringList{ "Prague", "Outside Prague", "Online" })
+            smokeFail(qPrintable(QStringLiteral("Find work: the Location list's groups read \"%1\"")
+                                     .arg(headings->join(QLatin1String(", ")))));
+        mw::AppContext::instance()->allJobs()->setProperty("location", QString());
+    });
+
     // Regression: a category hidden in Settings was still offered, and
     // choosing it blamed "these filters" for the empty list.
     auto savedHidden = std::make_shared<QStringList>();
@@ -2745,6 +2825,48 @@ void runSmokeTest(QObject* root)
         else if (!comboName(root).contains(now))
             smokeFail(qPrintable(QStringLiteral("Post a job: after Down the Location box reads \"%1\", not \"%2\"").arg(comboName(root), now)));
         mw::AppContext::instance()->input()->setKeyboard(false);
+    });
+
+    // Online ticks and locks "Can be done remotely" and says why; another
+    // place gives the employer's own choice back. "Jinde v ČR" reads as
+    // "Elsewhere in Czechia".
+    auto chooseLocation = [](QObject* root, const QString& value) {
+        QObject* box = smokeFind(root, "locationBox");
+        QVariant index;
+        if (!box || !QMetaObject::invokeMethod(box, "indexOfValue", Q_RETURN_ARG(QVariant, index), Q_ARG(QVariant, value))
+            || index.toInt() < 0) {
+            smokeFail(qPrintable(QStringLiteral("Post a job: no \"%1\" in the Location box").arg(value)));
+            return;
+        }
+        box->setProperty("currentIndex", index);
+    };
+    steps->push_back([root, chooseLocation] { chooseLocation(root, QStringLiteral("Online")); });
+    steps->push_back([root, chooseLocation] {
+        QObject* remote = smokeFind(root, "remoteSwitch");
+        QObject* note = smokeFind(root, "onlineNote");
+        QObject* page = smokeFind(root, "postJobPage");
+        QVariant fields;
+        if (!remote || !note || !page || !QMetaObject::invokeMethod(page, "_fields", Q_RETURN_ARG(QVariant, fields))) {
+            smokeFail("Post a job: no remote switch, online note or fields");
+            return;
+        }
+        const QVariantMap f = fields.toMap();
+        if (!remote->property("checked").toBool() || remote->property("enabled").toBool()
+            || !note->property("visible").toBool() || f.value("location").toString() != QLatin1String("Online")
+            || !f.value("remote").toBool())
+            smokeFail("Post a job: choosing Online didn't tick and lock \"Can be done remotely\"");
+        chooseLocation(root, QString::fromUtf8("Jinde v ČR"));
+    });
+    steps->push_back([root] {
+        QObject* remote = smokeFind(root, "remoteSwitch");
+        QObject* note = smokeFind(root, "onlineNote");
+        QObject* box = smokeFind(root, "locationBox");
+        if (!remote || !note || !box) return;
+        if (remote->property("checked").toBool() || !remote->property("enabled").toBool() || note->property("visible").toBool())
+            smokeFail("Post a job: leaving Online didn't give back the unticked, unlocked switch");
+        if (box->property("currentText").toString() != QLatin1String("Elsewhere in Czechia")
+            || box->property("currentValue").toString() != QString::fromUtf8("Jinde v ČR"))
+            smokeFail(qPrintable(QStringLiteral("Post a job: \"Jinde v ČR\" reads \"%1\"").arg(box->property("currentText").toString())));
     });
 
     // Regression: Edit job showed seeded demo text with its raw "(Demo) "

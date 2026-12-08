@@ -1,6 +1,7 @@
 #include "services/JobsService.h"
 
 #include "core/AppContext.h"
+#include "core/Locations.h"
 #include "core/Session.h"
 #include "database/Database.h"
 #include "services/NotificationsService.h"
@@ -129,18 +130,20 @@ struct JobNow {
     QString paymentType;
     double  payment = 0.0;
     int     minAge  = 15;
+    QString location;
 };
 
 bool loadJobNow(int jobId, JobNow& out)
 {
     QSqlQuery q = Database::prepared(QStringLiteral(
-        "SELECT title, payment_type, payment, min_age FROM jobs WHERE id=:id"));
+        "SELECT title, payment_type, payment, min_age, location FROM jobs WHERE id=:id"));
     q.bindValue(QStringLiteral(":id"), jobId);
     if (!q.exec() || !q.next()) return false;
     out.title       = q.value(0).toString();
     out.paymentType = q.value(1).toString();
     out.payment     = q.value(2).toDouble();
     out.minAge      = q.value(3).toInt();
+    out.location    = q.value(4).toString();
     return true;
 }
 
@@ -231,7 +234,8 @@ int JobsService::createJob(const QVariantMap& fields)
     const QString paymentType = fields.value(QStringLiteral("paymentType")).toString().trimmed();
     const double  payment     = fields.value(QStringLiteral("payment")).toDouble();
     const QString duration    = fields.value(QStringLiteral("duration")).toString().trimmed();
-    const bool    remote      = fields.value(QStringLiteral("remote")).toBool();
+    // An online job is always done remotely (the server's jobs_online_remote).
+    const bool    remote      = fields.value(QStringLiteral("remote")).toBool() || location == locations::kOnline;
     const QString skills      = skillsToString(fields.value(QStringLiteral("skills")));
     const int     minAge      = fields.value(QStringLiteral("minAge"), 15).toInt();
     const QString status      = fields.value(QStringLiteral("status"), QStringLiteral("open")).toString();
@@ -373,10 +377,15 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
     addIf("minAge",      "min_age",      fields.value(QStringLiteral("minAge")).toInt());
     addIf("durationKind", "duration_kind", text("durationKind"));
     addIf("experienceLevel", "experience_level", text("experienceLevel"));
-    if (fields.contains(QStringLiteral("remote"))) {
+    // An online job stays remote whatever the edit says, as on the server
+    // (jobs_online_remote, on every update). Moved elsewhere, it keeps the
+    // tick until the employer takes it off.
+    const bool online = (fields.contains(QStringLiteral("location")) ? text("location") : now.location)
+                        == locations::kOnline;
+    if (fields.contains(QStringLiteral("remote")) || online) {
         sets << QStringLiteral("remote=:remote");
         bindings.insert(QStringLiteral(":remote"),
-                        fields.value(QStringLiteral("remote")).toBool() ? 1 : 0);
+                        online || fields.value(QStringLiteral("remote")).toBool() ? 1 : 0);
     }
     if (fields.contains(QStringLiteral("skills"))) {
         sets << QStringLiteral("skills=:skills");
@@ -718,6 +727,26 @@ double JobsService::employerRating(int employerId) const
         return 0.0;
     }
     return q.value(0).toDouble();
+}
+
+QVariantList JobsService::locationChoices() const
+{
+    return locations::choices();
+}
+
+QVariantList JobsService::locationFilterChoices() const
+{
+    return locations::filterChoices();
+}
+
+QString JobsService::locationLabel(const QString& stored) const
+{
+    return locations::label(stored);
+}
+
+QString JobsService::locationFilterLabel(const QString& choice) const
+{
+    return locations::filterLabel(choice);
 }
 
 } // namespace mw

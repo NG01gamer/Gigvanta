@@ -11,6 +11,15 @@ Item {
     property alias currentIndex: cb.currentIndex
     property alias currentText: cb.currentText
     property alias textRole: cb.textRole
+    property alias valueRole: cb.valueRole
+    readonly property alias currentValue: cb.currentValue
+    // With a model of objects: the key naming each item's group. The open
+    // list then shows the group's name above its first item (a heading that
+    // can't be chosen; the arrow keys go past it), and a screen reader
+    // hears an item with its group ("Brno, Outside Prague").
+    property string sectionRole: ""
+
+    function indexOfValue(value) { return cb.indexOfValue(value) }
 
     property color fill: Theme.background
     // The combo box itself (what a screen reader reads and focus lands on).
@@ -91,6 +100,12 @@ Item {
                 width: cb.width
                 implicitHeight: Math.min(contentItem.implicitHeight + Theme.spacingSM * 2, 280)
                 padding: Theme.spacingXS
+                // With group headings the list first places the chosen item
+                // as if they had no height, which left one near the end
+                // (Online) just out of sight: place it again once laid out.
+                onOpened: if (root.sectionRole.length > 0) Qt.callLater(function() {
+                    if (cb.popup.visible) cb.popup.contentItem.positionViewAtIndex(cb.highlightedIndex, ListView.Contain)
+                })
 
                 enter: Transition {
                     NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animMedium; easing.type: Theme.easing }
@@ -113,18 +128,50 @@ Item {
                     model: cb.popup.visible ? cb.delegateModel : null
                     currentIndex: cb.highlightedIndex
                     ScrollIndicator.vertical: ScrollIndicator {}
+                    section.property: root.sectionRole
+                    section.criteria: ViewSection.FullString
+                    section.delegate: Text {
+                        required property string section
+                        objectName: "comboSection"
+                        textFormat: Text.PlainText
+                        width: cb.width - Theme.spacingXS * 2
+                        // Items without a group ("Any location") get none.
+                        height: section.length > 0 ? implicitHeight : 0
+                        visible: section.length > 0
+                        text: section
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontXS
+                        font.weight: Font.DemiBold
+                        font.family: Theme.fontFamily
+                        elide: Text.ElideRight
+                        leftPadding: Theme.spacingSM
+                        topPadding: Theme.spacingSM
+                        bottomPadding: Theme.spacingXS
+                        Accessible.ignored: true
+                    }
                 }
             }
 
             delegate: ItemDelegate {
+                id: item
+                objectName: "comboItem"
                 width: cb.width - Theme.spacingXS * 2
                 height: 34
 
+                readonly property string label: cb.textAt(index)
+                // The item's group (sectionRole) from an object in an array
+                // model, or a role of a list model.
+                readonly property string group: {
+                    if (root.sectionRole.length === 0) return "";
+                    const v = typeof modelData === "object" && modelData !== null && modelData[root.sectionRole] !== undefined
+                              ? modelData[root.sectionRole] : model[root.sectionRole];
+                    return v === undefined || v === null ? "" : String(v);
+                }
+                Accessible.name: group.length > 0 && group !== label ? label + ", " + group : label
+
                 contentItem: Text {
                     textFormat: Text.PlainText
-                    text: cb.textRole
-                          ? (Array.isArray(cb.model) ? modelData[cb.textRole] : model[cb.textRole])
-                          : (Array.isArray(cb.model) ? modelData : (model.modelData !== undefined ? model.modelData : model))
+                    text: item.label
                     color: cb.currentIndex === index ? Theme.accentText : Theme.text
                     font.pixelSize: Theme.fontMD
                     font.weight: cb.currentIndex === index ? Font.Medium : Font.Normal

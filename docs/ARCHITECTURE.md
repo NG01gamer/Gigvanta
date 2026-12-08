@@ -78,7 +78,9 @@ C++ and QML:
   `durationKind`, `experienceLevel`, `status`, `isDemo`,
   `employerAvatarColor`. Filter properties: `searchTerm`, `category`,
   `location`, `minPayment`, `remoteOnly`, `durationKind`, `experienceLevel`,
-  `paymentType`, `sortOrder` (setting one refreshes the list).
+  `paymentType`, `sortOrder` (setting one refreshes the list). `location` is a
+  stored place or a whole area, `prague` or `outside` (`core/Locations.h`, which
+  also holds the list of places and their order).
 - `ApplicationsListModel`: `id`, `jobId`, `jobTitle`, `workerId`,
   `workerName`, `employerId`, `employerName`, `coverMessage`, `status`,
   `createdAt`, `createdAtDisplay`, `updatedAt`, `updatedAtDisplay`,

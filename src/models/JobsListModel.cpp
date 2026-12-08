@@ -1,5 +1,6 @@
 #include "models/JobsListModel.h"
 
+#include "core/Locations.h"
 #include "core/Session.h"
 #include "services/SafetyService.h"
 #include "database/Database.h"
@@ -301,6 +302,7 @@ void JobsListModel::refresh()
     const QString role = m_session ? m_session->currentUserRole() : QString();
 
     QString searchTerm;   // AllOpen / Filtered only
+    const bool filtered = m_mode == AllOpen || m_mode == Filtered;
     QSqlQuery q;
 
     if (m_mode == MyPosted) {
@@ -351,15 +353,14 @@ void JobsListModel::refresh()
             "FROM jobs j JOIN users u ON u.id=j.employer_id "
             "WHERE j.status='open' "
             "  AND (COALESCE(:cat,'')='' OR j.category=:cat) "
-            "  AND (COALESCE(:loc,'')='' OR j.location=:loc) "
             "  AND (COALESCE(:ptype,'')='' OR (j.payment_type=:ptype AND j.payment >= :minpay)) "
             "  AND (COALESCE(:dkind,'')='' OR j.duration_kind=:dkind) "
             "  AND (COALESCE(:exp,'')='' OR j.experience_level=:exp) "
-            "  AND (:rem=0 OR j.remote=1) "
+            "  AND (:rem=0 OR j.remote=1 OR j.location=:online) "
             ) + SafetyService::jobVisibilityClause() + sortClause(m_sortOrder));
         q.bindValue(QStringLiteral(":me"),     me);
         q.bindValue(QStringLiteral(":cat"),    m_category);
-        q.bindValue(QStringLiteral(":loc"),    m_location);
+        q.bindValue(QStringLiteral(":online"), locations::kOnline);
         q.bindValue(QStringLiteral(":minpay"), m_minPayment);
         q.bindValue(QStringLiteral(":ptype"),  m_paymentType);
         q.bindValue(QStringLiteral(":dkind"),  m_durationKind);
@@ -400,6 +401,8 @@ void JobsListModel::refresh()
         r.minAge         = q.value(QStringLiteral("min_age")).toInt();
         r.durationKind   = q.value(QStringLiteral("duration_kind")).toString();
         r.experienceLevel = q.value(QStringLiteral("experience_level")).toString();
+        // The location too, as it may be a whole area (locations::matches).
+        if (filtered && !locations::matches(m_location, r.location)) continue;
         if (!searchTerm.isEmpty()
             && !fmt::foldForSearch(r.title).contains(searchTerm)
             && !fmt::foldForSearch(r.description).contains(searchTerm)

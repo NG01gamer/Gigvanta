@@ -165,7 +165,7 @@ Item {
                     }
                     Text {
                         textFormat: Text.PlainText
-                        text: "Prague · short-term work"
+                        text: "Czechia · short-term work"
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontSM
                         font.family: Theme.headingFamily

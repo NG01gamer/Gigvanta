@@ -42,7 +42,7 @@ Item {
         const term = m.searchTerm.trim()
         if (term !== "") parts.push("\u201C" + term + "\u201D")
         if (m.category !== "") parts.push(m.category)
-        if (m.location !== "") parts.push(m.location)
+        if (m.location !== "") parts.push(App.jobs.locationFilterLabel(m.location))
         if (m.remoteOnly) parts.push("Remote only")
         if (m.durationKind !== "") parts.push(Labels.durationLabel(m.durationKind))
         if (m.experienceLevel !== "") parts.push(Labels.experienceLabel(m.experienceLevel))

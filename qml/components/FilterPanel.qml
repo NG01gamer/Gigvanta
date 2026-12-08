@@ -15,13 +15,17 @@ Item {
 
     property var jobsModel: null
 
-    // Location and "Remote only" are independent filters: a district limits
-    // where the job is, the switch limits it to jobs that can be done remotely.
-    readonly property var _locations: [
-        "Any location",
-        "Praha 1", "Praha 2", "Praha 3", "Praha 4", "Praha 5",
-        "Praha 6", "Praha 7", "Praha 8", "Praha 9", "Praha 10"
-    ]
+    // Location and "Remote only" are independent filters: a place or an
+    // area ("All of Prague", "Anywhere outside Prague") limits where the job
+    // is, the switch limits it to jobs that can be done remotely (online
+    // jobs included). { text, value, group }, grouped Prague, Outside
+    // Prague, Online (JobsService::locationFilterChoices).
+    readonly property var _locations: Array.prototype.slice.call(App.jobs.locationFilterChoices())
+    function _locationIndex(value) {
+        for (var i = 0; i < _locations.length; ++i)
+            if (_locations[i].value === value) return i;
+        return 0;
+    }
     readonly property var _durationKeys:   [""].concat(Labels.durationKinds)
     readonly property var _durationNames:  ["Any duration"].concat(Labels.durationNames)
     readonly property var _experienceKeys: [""].concat(Labels.experienceLevels)
@@ -190,18 +194,18 @@ Item {
 
         MwComboBox {
             id: locationBox
+            objectName: "locationFilterBox"
             Layout.fillWidth: true
             Layout.topMargin: Theme.spacingXL
             labelText: "Location"
             fill: Theme.background
             model: root._locations
-            currentIndex: {
-                if (!root.jobsModel || !root.jobsModel.location) return 0;
-                var idx = root._locations.indexOf(root.jobsModel.location);
-                return idx >= 0 ? idx : 0;
-            }
+            textRole: "text"
+            valueRole: "value"
+            sectionRole: "group"
+            currentIndex: root._locationIndex(root.jobsModel ? root.jobsModel.location : "")
             onActivated: function(idx) {
-                if (root.jobsModel) root.jobsModel.location = idx <= 0 ? "" : root._locations[idx];
+                if (root.jobsModel) root.jobsModel.location = idx <= 0 ? "" : root._locations[idx].value;
             }
         }
 
@@ -372,8 +376,7 @@ Item {
                 search.text = root.jobsModel.searchTerm;
             // Picking an item replaces the combos' bindings, so resync by hand
             // (e.g. after "Reset filters" or a category chosen on Home).
-            var loc = root._locations.indexOf(root.jobsModel.location);
-            locationBox.currentIndex = loc >= 0 ? loc : 0;
+            locationBox.currentIndex = root._locationIndex(root.jobsModel.location);
             durationBox.currentIndex = Math.max(0, root._durationKeys.indexOf(root.jobsModel.durationKind));
             experienceBox.currentIndex = Math.max(0, root._experienceKeys.indexOf(root.jobsModel.experienceLevel));
             payTypeBox.currentIndex = Math.max(0, root._payKeys.indexOf(root.jobsModel.paymentType));

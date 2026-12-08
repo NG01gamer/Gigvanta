@@ -25,12 +25,28 @@ Item {
     property bool _saving: false
     property bool _failed: false
 
+    // Where the job can be, { text, value, group } in the groups Prague,
+    // Outside Prague and Online (JobsService::locationChoices). A job saved
+    // with a place the list doesn't have (an older one) keeps it as a choice.
     readonly property var locations: {
-        var list = ["Praha 1", "Praha 2", "Praha 3", "Praha 4", "Praha 5",
-                    "Praha 6", "Praha 7", "Praha 8", "Praha 9", "Praha 10"];
-        if (job.location && list.indexOf(job.location) < 0) list.push(job.location);
+        var list = Array.prototype.slice.call(App.jobs.locationChoices());
+        if (job.location && _locationIndexIn(list, job.location) < 0)
+            list.push({ "text": App.jobs.locationLabel(job.location), "value": job.location, "group": "" });
         return list;
     }
+    function _locationIndexIn(list, value) {
+        for (var i = 0; i < list.length; ++i)
+            if (list[i].value === value) return i;
+        return -1;
+    }
+    readonly property string _location: locationBox.currentIndex >= 0 && locationBox.currentIndex < locations.length
+                                        ? locations[locationBox.currentIndex].value : ""
+    // An online job is always done remotely (the server ticks it as well):
+    // "Can be done remotely" is ticked and locked while Online is chosen,
+    // and gets the employer's own choice back when they pick a place.
+    readonly property bool online: _location === "Online"
+    property bool _remoteChoice: false
+    onOnlineChanged: remoteSwitch.checked = online || _remoteChoice
     readonly property var minAges: [15, 16, 18]
 
     // What saving would do to the people who applied (editing only): how many
@@ -56,7 +72,7 @@ Item {
             var row = App.categories.get(i);
             if (row && row.name === job.category) { categoryBox.currentIndex = i; break; }
         }
-        locationBox.currentIndex = Math.max(0, locations.indexOf(job.location));
+        locationBox.currentIndex = Math.max(0, _locationIndexIn(locations, job.location));
         paymentType = job.paymentType === "fixed" ? "Fixed" : "Hourly";
         paymentField.text = job.payment ? String(Math.round(job.payment)) : "";
         durationField.text = job.duration || "";
@@ -65,7 +81,8 @@ Item {
         skillsField.text = (job.skills || []).join(", ");
         var age = job.minAge || 15;
         ageBox.currentIndex = age >= 18 ? 2 : (age >= 16 ? 1 : 0);
-        remoteSwitch.checked = !!job.remote;
+        _remoteChoice = !!job.remote;
+        remoteSwitch.checked = !!job.remote || online;
     }
 
     // The field shows whole crowns; an untouched field keeps the job's exact
@@ -99,13 +116,13 @@ Item {
             "title": titleField.text,
             "description": (root.editing && Labels.isDemoText(root.job.description) ? "(Demo) " : "") + descField.text,
             "category": categoryKey,
-            "location": locationBox.currentText,
+            "location": root._location,
             "paymentType": root.paymentType.toLowerCase(),
             "payment": root._payment(),
             "duration": durationField.text,
             "durationKind": Labels.durationKinds[Math.max(0, durationKindBox.currentIndex)],
             "experienceLevel": Labels.experienceLevels[Math.max(0, experienceBox.currentIndex)],
-            "remote": remoteSwitch.checked,
+            "remote": remoteSwitch.checked || root.online,
             "skills": skillsList,
             "minAge": root.minAges[Math.max(0, ageBox.currentIndex)]
         }
@@ -319,12 +336,12 @@ Item {
                 Layout.fillWidth: true
                 objectName: "postJobIntro"
                 text: root.editing && root.job.status === "draft"
-                      ? "This draft stays private until you publish it. Workers see the title, pay and district first, so make those specific."
+                      ? "This draft stays private until you publish it. Workers see the title, pay and place first, so make those specific."
                       : root.editing && root.job.status === "closed"
                       ? "This job is closed, so it's hidden from Find work. Your changes show there once you reopen it."
                       : root.editing
                       ? "Changes show up in Find work as soon as you save them."
-                      : "Workers see the title, pay and district first, so make those specific. You can save a draft and publish it later."
+                      : "Workers see the title, pay and place first, so make those specific. You can save a draft and publish it later."
                 color: Theme.textMuted
                 font.pixelSize: Theme.fontLG
                 font.family: Theme.fontFamily
@@ -393,6 +410,9 @@ Item {
                         Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: "Location"
                         model: root.locations
+                        textRole: "text"
+                        valueRole: "value"
+                        sectionRole: "group"
                     }
 
                     MwTextField {
@@ -550,10 +570,31 @@ Item {
                         wrapMode: Text.Wrap
                     }
 
-                    MwSwitch {
-                        id: remoteSwitch
+                    ColumnLayout {
+                        Layout.fillWidth: true
                         Layout.columnSpan: root.wide ? 2 : 1
-                        text: "Can be done remotely"
+                        spacing: Theme.spacingXS
+
+                        MwSwitch {
+                            id: remoteSwitch
+                            objectName: "remoteSwitch"
+                            text: "Can be done remotely"
+                            enabled: !root.online
+                            onToggled: root._remoteChoice = checked
+                            Accessible.description: root.online ? onlineNote.text : ""
+                        }
+                        Text {
+                            id: onlineNote
+                            objectName: "onlineNote"
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            visible: root.online
+                            text: "An online job is always done remotely."
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                            font.family: Theme.fontFamily
+                            wrapMode: Text.Wrap
+                        }
                     }
 
                     // ----- Actions, bottom-left -----
