@@ -61,6 +61,7 @@ const ROUTES = {
   postJob: { load: () => import('./screens/postJob.js'), title: 'post_job.title', guard: 'employer' },
   myJobs: { load: () => import('./screens/myJobs.js'), title: 'my_jobs.title', guard: 'employer' },
   verification: { load: () => import('./screens/verification.js'), title: 'verify.title', guard: 'employer' },
+  moderation: { load: () => import('./screens/moderation.js'), title: 'mod.title', guard: 'moderator' },
   notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
 };
 

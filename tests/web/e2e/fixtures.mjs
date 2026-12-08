@@ -194,6 +194,42 @@ export async function serviceRest(method, path, body) {
                                        prefer: method === 'GET' ? undefined : 'return=representation' });
 }
 
+/** Makes `user` one of Gigvanta's moderators, as the owner does in the SQL editor. */
+export async function makeModerator(user, note = 'website test') {
+  await serviceRest('POST', 'moderators', { user_id: user.id, note });
+  return user;
+}
+
+/** The names of the files directly in `prefix` of a bucket, read with the service key (tests only). */
+export async function storageListApi(bucket, prefix) {
+  const { SUPABASE_URL, SUPABASE_SERVICE_KEY } = stackEnv();
+  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/list/${bucket}`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prefix: prefix.replace(/\/+$/, ''), limit: 100, offset: 0 }),
+  });
+  if (!r.ok) throw new Error(`storage list ${bucket}/${prefix} -> ${r.status} ${await r.text()}`);
+  return (await r.json()).filter((o) => o.id).map((o) => o.name).sort();
+}
+
+/** Uploads a file into the user's own ID folder with the type given, as a browser could (tests only). */
+export async function uploadIdApi(user, name, buffer, type) {
+  const { SUPABASE_URL, SUPABASE_ANON_KEY } = stackEnv();
+  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/id-documents/${user.id}/${name}`, {
+    method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${user.token}`, 'Content-Type': type },
+    body: buffer,
+  });
+  if (!r.ok) throw new Error(`upload ${name} -> ${r.status} ${await r.text()}`);
+}
+
+/** Three new workers report the item (kind 'job', 'post', 'comment', 'message' or 'user'), so it is hidden. */
+export async function reportThriceApi(kind, id, reason = 'Something else') {
+  for (let i = 0; i < 3; i += 1) {
+    const reporter = await signUpApi({ role: 'worker', age: 20, name: `Reporter ${i + 1}` });
+    await restAs(reporter, 'POST', 'reports', { target_kind: kind, target_id: id, reason });
+  }
+}
+
 /** Runs axe on the page. Use it in a context made with bypassCSP: true, because
  *  axe's own DOM writes can trip require-trusted-types-for 'script'. */
 export async function axeCheck(page, { exclude = [] } = {}) {

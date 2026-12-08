@@ -1,7 +1,8 @@
 // Hardening: user text stays text, nothing scrolls sideways at 360 px, no
 // serious accessibility problems, and the CSP really is enforced.
 import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, axeCheck, stubThirdParties, saveJobApi,
-         conversationApi, messageApi, postApi, commentApi } from './fixtures.mjs';
+         conversationApi, messageApi, postApi, commentApi, makeModerator, uploadIdApi, reportThriceApi, restAs }
+  from './fixtures.mjs';
 
 /** Every screen the checks below visit. `:job` and `:employer` are filled in with
  *  seeded ids. New screens are added here. */
@@ -26,9 +27,43 @@ export const SCREENS_TO_CHECK = [
 export const EMPLOYER_SCREENS = ['#/post-job', '#/post-job/:job', '#/my-jobs', '#/my-jobs/:job', '#/verification'];
 SCREENS_TO_CHECK.push(...EMPLOYER_SCREENS);
 
+/** The moderator page's sections: "page not found" signed out and for the worker,
+ *  and checked signed in as a moderator with requests, reports and a log to show. */
+export const MODERATOR_SCREENS = ['#/moderation', '#/moderation/reports', '#/moderation/log'];
+SCREENS_TO_CHECK.push(...MODERATOR_SCREENS);
+
 /** Who each check signs in as, and which screens they visit. */
 const VISITS = [['signed out', null, SCREENS_TO_CHECK], ['signed in', 'worker', SCREENS_TO_CHECK],
-                ['employer', 'employer', EMPLOYER_SCREENS]];
+                ['employer', 'employer', EMPLOYER_SCREENS], ['moderator', 'moderator', MODERATOR_SCREENS]];
+
+const JPEG = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01]);
+const PNG = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D]);
+
+/** A moderator with something in each section: a person's and a company's request
+ *  waiting, a post by the worker hidden after reports, and a log with a look at ID
+ *  files and a rejected request. `text(n)` gives the seeded strings. */
+async function moderatorCase(worker, text) {
+  const mod = await makeModerator(await signUpApi({ role: 'worker', age: 30, name: text(100, 'mod') }));
+  const person = await signUpApi({ role: 'employer', age: 30, name: text(100, 'person') });
+  await uploadIdApi(person, 'document.jpg', JPEG, 'image/jpeg');
+  await uploadIdApi(person, 'selfie.png', PNG, 'image/png');
+  await restAs(person, 'POST', 'rpc/request_verification', { p_kind: 'person', p_legal_name: person.name });
+  await restAs(mod, 'POST', 'rpc/mod_open_document', { p_user: person.id });
+  for (const decide of [false, true]) {
+    const firm = await signUpApi({ role: 'employer', age: null, name: text(100, 'firm') });
+    await restAs(firm, 'POST', 'rpc/request_verification', {
+      p_kind: 'company', p_company_name: text(200, 'company'), p_ico: '25596641',
+      p_business_email: `${'kontakt'.repeat(8)}.${firm.id}@example.com`,
+      p_website: `https://www.${'dlouhaadresa'.repeat(12)}.cz/${firm.id}` });
+    if (decide) {
+      await restAs(mod, 'POST', 'rpc/mod_decide_verification', { p_user: firm.id, p_decision: 'reject',
+                                                                p_reason: text(500, 'reason') });
+    }
+  }
+  const post = await postApi(worker, text(1000, 'reported'));
+  await reportThriceApi('post', post.id, `Something else: ${text(400, 'why')}`);
+  return mod;
+}
 
 /** The worker's accepted application, so My applications and the notifications
  *  have rows, and the job saved, so Saved jobs has one. */
@@ -126,6 +161,20 @@ test('user text is never markup', async ({ page, tag }) => {
   await expect(page.getByRole('article', { name: `<img src=x onerror=alert(7)>Jan ${tag}` })).toContainText(cover);
   await expect(page.getByRole('article', { name: `<i>Eva</i> ${tag}` })).toBeVisible();
 
+  // The moderator page shows reported text, reasons and names as text too.
+  await reportThriceApi('post', post.id, `<b>Důvod</b><img src=x onerror=alert(8)> ${tag}`);
+  const firm = await signUpApi({ role: 'employer', age: null, name: `<i>Firma</i> ${tag}` });
+  await restAs(firm, 'POST', 'rpc/request_verification', { p_kind: 'company', p_company_name: `<b>Firma</b> ${tag}`,
+                                                           p_ico: '25596641', p_website: `https://x.cz/<script>${tag}` });
+  await signInPage(page, await makeModerator(await signUpApi({ role: 'worker', age: 30, name: `Mod ${tag}` })));
+  await page.goto('/#/moderation');
+  const request = page.getByRole('article', { name: `<i>Firma</i> ${tag}` });
+  await expect(request).toContainText(`<b>Firma</b> ${tag}`);
+  await expect(request.getByRole('link', { name: `https://x.cz/<script>${tag}` })).toBeVisible();
+  await page.goto('/#/moderation/reports');
+  const reported = page.getByRole('article').filter({ hasText: postText });
+  await expect(reported).toContainText(`<b>Důvod</b><img src=x onerror=alert(8)> ${tag}`);
+
   expect(await page.evaluate(() => document.querySelectorAll('img[src="x"], main b, main script').length)).toBe(0);
   expect(dialogs).toEqual([]);
 });
@@ -167,12 +216,15 @@ test.describe('long Czech text on a phone', () => {
     const post = await postWithComment(worker, employer, `${long(1000 - tag.length - 1, 'Příspěvekbezmezer')} ${tag}`,
                                        long(500, 'Komentářbezmezer'));
     const ids = { job: job.id, employer: employer.id, conv: conv.id, worker: worker.id, post: post.id };
+    const moderator = await moderatorCase(worker, (n, what) => `${long(n - tag.length - 1, `Dlouhýtext${what}`)} ${tag}`);
+    const users = { worker, employer, moderator };
     const problems = [];
     for (const [who, as, screens] of VISITS) {
-      if (as) await signInPage(page, as === 'worker' ? worker : employer);
+      if (as) await signInPage(page, users[as]);
       for (const hash of screens.map((h) => fill(h, ids))) {
         // Find work is a global list that other tests add to: search for this test's job.
         await openScreen(page, hash === '#/jobs' ? `#/jobs?q=${tag}` : hash);
+        if (as === 'moderator') await expect(page.locator('main .moderation')).toBeVisible();
         if (hash === '#/jobs') await expect(page.getByRole('heading', { name: title })).toBeVisible();
         for (const f of await widthProblems(page)) problems.push(`${who} ${hash}: ${f}`);
       }
@@ -189,6 +241,8 @@ test('no serious accessibility problems', async ({ browser, tag }) => {
   const conv = await acceptedApplication(employer, worker, job);
   const post = await postWithComment(worker, employer, `Mám volno o víkendu ${tag}`, `Super ${tag}`);
   const ids = { job: job.id, employer: employer.id, conv: conv.id, worker: worker.id, post: post.id };
+  const moderator = await moderatorCase(worker, (n, what) => `${what} ${tag}`);
+  const users = { worker, employer, moderator };
   const problems = [];
   for (const theme of ['light', 'dark']) {
     const context = await browser.newContext({ bypassCSP: true, viewport: { width: 360, height: 740 }, locale: 'en-US' });
@@ -196,9 +250,10 @@ test('no serious accessibility problems', async ({ browser, tag }) => {
     await context.addInitScript((t) => { try { localStorage.setItem('gv.theme', t); } catch {} }, theme);
     const page = await context.newPage();
     for (const [who, as, screens] of VISITS) {
-      if (as) await signInPage(page, as === 'worker' ? worker : employer);
+      if (as) await signInPage(page, users[as]);
       for (const hash of screens.map((h) => fill(h, ids))) {
         await openScreen(page, hash);
+        if (as === 'moderator') await expect(page.locator('main .moderation')).toBeVisible();
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         for (const v of await axeCheck(page)) {
           const where = v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ');

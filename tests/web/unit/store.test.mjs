@@ -3,7 +3,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
-import { acceptSession } from '../../../website/js/api/auth.js';
+import { acceptSession, accessToken } from '../../../website/js/api/auth.js';
 import { loadMe, getMe, clearMe } from '../../../website/js/core/store.js';
 
 const ADULT = '11111111-1111-4111-8111-111111111111';
@@ -15,6 +15,8 @@ const ROWS = {
 };
 
 let detailsDown = false;
+let moderators = new Set();
+let moderatorDown = false;
 
 beforeEach(() => {
   const map = new Map();
@@ -26,8 +28,15 @@ beforeEach(() => {
     removeItem: (k) => map.delete(k),
   };
   detailsDown = false;
-  globalThis.fetch = async (url) => {
+  moderators = new Set();
+  moderatorDown = false;
+  globalThis.fetch = async (url, init = {}) => {
     const u = new URL(String(url));
+    if (u.pathname.endsWith('/rpc/am_i_moderator')) {
+      if (moderatorDown) return new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } });
+      const who = String((init.headers || {}).Authorization || '').replace('Bearer at-', '');
+      return Response.json(moderators.has(who));
+    }
     const id = (u.searchParams.get('id') || u.searchParams.get('user_id') || '').replace(/^eq\./, '');
     if (u.pathname.endsWith('/private_details')) {
       if (detailsDown) return new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } });
@@ -36,7 +45,7 @@ beforeEach(() => {
     if (u.pathname.endsWith('/profiles')) return Response.json(ROWS[id] ? [ROWS[id].profile] : []);
     return new Response('', { status: 204 });
   };
-  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: async () => 'at' });
+  configure({ url: 'http://sb.test', anonKey: 'anon', getToken: (o) => accessToken(o) });
   clearMe();
 });
 
@@ -75,4 +84,15 @@ test('a failed reload for the same account keeps what was loaded', async () => {
   detailsDown = true;
   await assert.rejects(loadMe());
   assert.equal(getMe().id, MINOR);
+});
+
+test('isModerator comes from the server, and is false when it can\'t say', async () => {
+  signInAs(ADULT);
+  assert.equal((await loadMe()).isModerator, false);
+  moderators.add(ADULT);
+  assert.equal((await loadMe()).isModerator, true);
+  moderatorDown = true;
+  const me = await loadMe();
+  assert.equal(me.id, ADULT, 'the profile still loads');
+  assert.equal(me.isModerator, false);
 });

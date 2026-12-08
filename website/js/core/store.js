@@ -1,10 +1,12 @@
 // What the signed-in person looks like to the screens (`me`) and the unread
 // counters, with change listeners. loadMe() reads the profile and the private
-// details (the birth year, the full name and the hidden categories).
+// details (the birth year, the full name and the hidden categories), and asks the
+// server whether the account is one of Gigvanta's moderators.
 import { rest } from '../api/http.js';
 import { getSession } from '../api/auth.js';
 import { unreadCount as unreadNotifications } from '../api/notifications.js';
 import { unreadCount as unreadMessages } from '../api/messages.js';
+import { amIModerator } from '../api/moderation.js';
 import { ageFromBirthYear } from './format.js';
 
 let me = null;
@@ -52,7 +54,7 @@ export async function refreshCounts() {
 }
 
 /** The Me shape from the two rows (exported for tests). */
-export function toMe(session, profile, details) {
+export function toMe(session, profile, details, isModerator = false) {
   const birthYear = details && details.birth_year ? Number(details.birth_year) : null;
   return {
     id: session.user.id,
@@ -65,7 +67,7 @@ export function toMe(session, profile, details) {
     privateProfile: !!(profile && profile.private_profile),
     hiddenCategories: details && Array.isArray(details.hidden_categories) ? details.hidden_categories : [],
     avatarColor: profile ? profile.avatar_color : null,
-    isModerator: false,
+    isModerator: isModerator === true,
   };
 }
 
@@ -78,10 +80,12 @@ export async function loadMe() {
   }
   let p;
   let d;
+  let moderator;
   try {
-    [p, d] = await Promise.all([
+    [p, d, moderator] = await Promise.all([
       rest('GET', 'profiles', { query: { select: '*', id: `eq.${s.user.id}` } }),
       rest('GET', 'private_details', { query: { select: '*', user_id: `eq.${s.user.id}` } }),
+      amIModerator(), // never throws: false when the server can't say
     ]);
   } catch (err) {
     // A failed reload keeps the same person's profile; another account's goes.
@@ -94,7 +98,7 @@ export async function loadMe() {
   const profile = Array.isArray(p.data) ? p.data[0] : null;
   const details = Array.isArray(d.data) ? d.data[0] : null;
   if (getSession()?.user.id !== s.user.id) return getMe(); // signed out or switched while loading
-  me = profile ? toMe(s, profile, details) : null;
+  me = profile ? toMe(s, profile, details, moderator) : null;
   emit('me', me);
   return me;
 }

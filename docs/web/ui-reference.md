@@ -854,6 +854,28 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   "Payments" (6-month bars from `transactions`; "Gigvanta doesn't handle money; employers
   pay workers directly."), "Applications sent/received, last 7 days".
 
+### 5.24 Moderation (web only, Gigvanta's moderators)
+- `#/moderation` (Verifications), `#/moderation/reports`, `#/moderation/log`; anyone who
+  isn't a moderator (`rpc/am_i_moderator`) gets "Page not found". The account menu shows
+  "Moderation" for moderators. No polling: a "Refresh" button.
+- Verifications: a warning when ID files are overdue for deletion ("<n> ID files are past
+  their deletion date. The automatic clean-up may have stopped; tell the site owner."). Each
+  card: the account name, "Company" or "Private person", "Asked <when> · Member since …",
+  full name, year of birth with the age; for a company the name, IČO with "Check in ARES",
+  business email and website (a link only when it starts with http:// or https://). "Show
+  documents" loads the files only when pressed (each look is logged): images as pictures, a
+  PDF as a download link, anything else "This file isn't a JPEG, PNG or PDF, so it isn't
+  shown." A person has "Legal name as checked" (the account's full name) and "18 or over
+  confirmed"; "Approve", "Reason for rejecting (the employer sees it)" and "Reject". A
+  renamed person shows "Name before the change: <name>" and "Waiting for new documents", and
+  can't be approved yet. The decision is saved first and the files deleted after; if that
+  fails, the card says the files go within a day.
+- Reports: the kind, "Reported by <n> people", the reasons, the text that was reported,
+  "Hidden now" or "Can't message under-18s now", "Note for the log (optional)", "Restore" and
+  "Uphold". Reports about the moderator are shown with both buttons off and "You can't decide
+  on your own verification or on reports about you. Another moderator has to."
+- Log: the newest 50 decisions and looks at ID files, with who and when.
+
 ---
 
 ## 6. Global UI behaviour to carry over

@@ -198,6 +198,10 @@ const CS_PLURALS = {
   'my_jobs.new': ['0 nových', '1 nová', '2 nové', '5 nových', '1,5 nové'],
   'my_jobs.deleteBody': ['Smaže se i 0 přihlášek', 'Smaže se i 1 přihláška', 'Smažou se i 2 přihlášky',
     'Smaže se i 5 přihlášek', 'Smaže se i 1,5 přihlášky'],
+  'mod.overdue': ['0 souborů s doklady je', '1 soubor s dokladem je', '2 soubory s doklady jsou', '5 souborů s doklady je',
+    '1,5 souboru s doklady je'],
+  'mod.report.reporters': ['Nahlásilo 0 osob', 'Nahlásila 1 osoba', 'Nahlásily 2 osoby', 'Nahlásilo 5 osob',
+    'Nahlásilo 1,5 osoby'],
 };
 
 test('every czech plural reads right for 0, 1, 2, 5 and 1,5', () => {

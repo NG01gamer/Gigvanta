@@ -33,7 +33,7 @@ const TABLE = [
   ['verification', 'verification'],
   ['moderation', 'moderation', 'section?'],
 ];
-const MOD_SECTIONS = ['verifications', 'reports'];
+const MOD_SECTIONS = ['verifications', 'reports', 'log'];
 const BY_NAME = new Map(TABLE.map((r) => [r[0], r]));
 const BY_PATH = new Map(TABLE.map((r) => [r[1], r]));
 const UUID_RE = new RegExp(`^${UUID}$`);

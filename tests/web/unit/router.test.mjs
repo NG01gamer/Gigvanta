@@ -37,6 +37,7 @@ test('routes parse', () => {
   assert.equal(parseRoute(`#/my-jobs/${ID}`).name, 'myJobs');
   assert.equal(parseRoute(`#/post-job/${ID}`).params.id, ID);
   assert.deepEqual(parseRoute('#/moderation/reports').params, { section: 'reports' });
+  assert.deepEqual(parseRoute('#/moderation/log').params, { section: 'log' });
   assert.equal(parseRoute('#/moderation/other').name, 'notFound');
 });
 
