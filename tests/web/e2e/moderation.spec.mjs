@@ -214,3 +214,20 @@ test('Refresh shows what came in since the list was opened', async ({ page, tag 
   await expect(page.getByRole('article', { name: jana.name })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Refresh' })).toBeFocused();
 });
+
+test.describe('in Czech', () => {
+  test.use({ locale: 'cs-CZ' });
+
+  test('report reasons are shown in Czech, with the reporter\'s own words as written', async ({ page, tag }) => {
+    const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+    const title = `Brigáda se zálohou ${tag}`;
+    const job = await newJobApi(employer, { title });
+    await reportThriceApi('job', job.id, 'Scam, or asks me to pay money: chce zálohu 500 Kč');
+
+    await signInPage(page, await moderator(tag));
+    await page.goto('/#/moderation/reports');
+    const card = page.getByRole('article').filter({ hasText: title });
+    await expect(card).toContainText('Podvod nebo po mně chce peníze: chce zálohu 500 Kč (3×)');
+    await expect(card).not.toContainText('Scam, or asks me to pay money');
+  });
+});

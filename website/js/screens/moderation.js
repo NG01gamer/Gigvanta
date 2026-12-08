@@ -19,6 +19,7 @@ import { field } from '../ui/field.js';
 import { formError } from '../ui/authForm.js';
 import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
+import { reasonParts } from '../api/reports.js';
 
 const SECTIONS = ['verifications', 'reports', 'log'];
 const ACCOUNT_KINDS = new Set(['user', 'message']);
@@ -300,10 +301,18 @@ export async function render({ params, signal }) {
     ];
   }
 
+  // A known reason in this page's language, with the reporter's own words as written.
+  function reasonText(stored) {
+    const parts = reasonParts(stored);
+    if (!parts) return stored;
+    const label = t(`report.reason.${parts.key}`);
+    return parts.details ? `${label}: ${parts.details}` : label;
+  }
+
   function reasonList(reasons) {
     const counts = new Map();
     for (const x of Array.isArray(reasons) ? reasons : []) {
-      const k = String(x || '').trim();
+      const k = reasonText(String(x || '').trim());
       if (k) counts.set(k, (counts.get(k) || 0) + 1);
     }
     return el('ul', { class: 'mod-reasons' },

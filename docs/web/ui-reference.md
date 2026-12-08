@@ -879,7 +879,8 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   renamed person shows "Name before the change: <name>" and "Waiting for new documents", and
   can't be approved yet. The decision is saved first and the files deleted after; if that
   fails, the card says the files go within a day.
-- Reports: the kind, "Reported by <n> people", the reasons, the text that was reported,
+- Reports: the kind, "Reported by <n> people", the reasons (a known reason in the page's
+  language, the reporter's own words as written), the text that was reported,
   "Hidden now" or "Can't message under-18s now", "Note for the log (optional)", "Restore" and
   "Uphold". Reports about the moderator are shown with both buttons off and "You can't decide
   on your own verification or on reports about you. Another moderator has to."

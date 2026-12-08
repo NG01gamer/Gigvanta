@@ -12,6 +12,20 @@ export const REPORT_REASONS = {
   other: 'Something else',
 };
 
+/**
+ * reasonParts(stored) -> {key, details} | null: a stored reason ("<Label>" or
+ * "<Label>: <details>") read back as its REPORT_REASONS key and the reporter's
+ * own words, unchanged. null for any other text, which is shown as stored.
+ */
+export function reasonParts(stored) {
+  const text = String(stored ?? '');
+  for (const [key, label] of Object.entries(REPORT_REASONS)) {
+    if (text === label) return { key, details: '' };
+    if (text.startsWith(`${label}: `)) return { key, details: text.slice(label.length + 2) };
+  }
+  return null;
+}
+
 function me() {
   const s = getSession();
   if (!s) throw new ApiError({ status: 401, message: 'signed out' });
