@@ -389,6 +389,7 @@ def test_uploader_and_other_users_cannot_read_documents():
     assert r.status_code in (400, 403, 404), r.text
 
     m = make_moderator(worker(age=30))
+    assert ok(rpc("mod_open_document", {"p_user": p.id}, m)) is None
     r = sign(m, path)
     assert r.status_code == 200, r.text
     signed = r.json()["signedURL"]
@@ -413,9 +414,10 @@ def test_uploader_can_replace_and_remove_before_sending():
     assert r.status_code in (400, 403, 404), r.text
     assert objects(f"{p.id}/") == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]
 
-    # Another employer can't remove them either; a moderator can.
+    # Another employer can't remove them either; a moderator who has looked can.
     assert remove(employer(), "selfie.png", folder=p.id).status_code in (400, 403, 404)
     m = make_moderator(worker(age=30))
+    assert ok(rpc("mod_open_document", {"p_user": p.id}, m)) is None
     assert remove(m, "selfie.png", folder=p.id).status_code == 200
     assert objects(f"{p.id}/") == [f"{p.id}/document.jpg"]
 
@@ -829,10 +831,132 @@ def test_stale_requests_expire_and_documents_are_purged():
     notes = [n for n in notifications(p) if n["kind"] == "verification"]
     assert [(n["title"], n["body"]) for n in notes] == [
         ("Verification request expired",
-         "Nobody reviewed your documents within 30 days, so we deleted them. You can ask again.")]
+         "Nobody reviewed your request within 30 days, so it was closed and your documents will be deleted."
+         " You can ask again.")]
     r = run_purge_script()
     assert r.returncode == 0, r.stdout + r.stderr
     assert len([n for n in notifications(p) if n["kind"] == "verification"]) == 1
+
+
+def list_folder(user, prefix):
+    return S.post(f"{URL}/storage/v1/object/list/{BUCKET}",
+                  headers={**_user_headers(user), "Content-Type": "application/json"},
+                  json={"prefix": prefix, "limit": 100, "offset": 0})
+
+
+def backdate_log(m, user, action, interval):
+    _db_scalar(f"update public.moderation_log set created_at = created_at - interval '{interval}'"
+               f" where moderator_id = '{m.id}' and target_id = '{user.id}' and action = '{action}'")
+
+
+def moderator_can(m, user, name="document.jpg"):
+    """(list, sign, delete): what the moderator may do with the user's file now."""
+    listed = list_folder(m, user.id)
+    assert listed.status_code == 200, listed.text
+    can_list = name in [o["name"] for o in listed.json()]
+    r = sign(m, f"{user.id}/{name}")
+    can_sign = r.status_code == 200
+    if can_sign:
+        assert r.json().get("signedURL"), r.text
+    before = objects(f"{user.id}/")
+    remove(m, name, folder=user.id)
+    can_delete = objects(f"{user.id}/") != before
+    return can_list, can_sign, can_delete
+
+
+def test_moderator_cannot_reach_an_unsent_folder():
+    e = person()
+    assert upload(e, "document.jpg").status_code == 200
+    m = moderator()
+    r = list_folder(m, "")
+    assert r.status_code == 200 and r.json() == [], r.text
+    assert hint(open_documents(m, e)) == "not_pending"
+    assert moderator_can(m, e) == (False, False, False)
+    r = S.post(f"{URL}/storage/v1/object/sign/{BUCKET}/{e.id}/document.jpg",
+               headers={**_user_headers(m), "Content-Type": "application/json"}, json={"expiresIn": 31536000})
+    assert r.status_code in (400, 403, 404), r.text
+    assert objects(f"{e.id}/") == [f"{e.id}/document.jpg"]
+
+
+def test_moderator_needs_a_recent_look_to_reach_a_waiting_request():
+    p = pending_person()
+    m, other = moderator(), moderator()
+    assert list_folder(m, "").json() == []
+    assert moderator_can(m, p, "document-back.jpg") == (False, False, False)
+    assert moderator_can(m, p) == (False, False, False)
+    assert objects(f"{p.id}/") == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]
+
+    assert ok(open_documents(m, p)) is None
+    # The look opens the folder to this moderator only, and only the folder.
+    assert [o["name"] for o in list_folder(m, "").json()] == [p.id]
+    assert sign(m, f"{p.id}/document.jpg").status_code == 200
+    assert moderator_can(other, p) == (False, False, False)
+    assert list_folder(other, "").json() == []
+
+    # Five minutes later the look no longer counts.
+    backdate_log(m, p, "view", "6 minutes")
+    assert moderator_can(m, p) == (False, False, False)
+    assert objects(f"{p.id}/") == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]
+
+    # A fresh look counts again, and lets the moderator remove a file.
+    assert ok(open_documents(m, p)) is None
+    assert moderator_can(m, p, "selfie.png") == (True, True, True)
+
+
+def test_a_look_counts_only_while_the_request_waits():
+    p = pending_person()
+    m = moderator()
+    assert ok(open_documents(m, p)) is None
+    # The request is closed without this moderator (it expired).
+    backdate_request(p, "31 days")
+    _db_scalar("select private.verification_housekeeping()")
+    assert my_row(p)["state"] == "rejected"
+    assert moderator_can(m, p) == (False, False, False)
+
+
+def test_a_decision_lets_its_moderator_delete_the_files_for_a_while():
+    p, q = pending_person(), pending_person()
+    m, other = moderator(), moderator()
+    assert ok(decide(m, p, "reject", reason="Rozmazane")) == "rejected"
+    assert ok(decide(m, q, "reject", reason="Rozmazane")) == "rejected"
+    assert moderator_can(other, p) == (False, False, False)
+
+    backdate_log(m, q, "verification", "16 minutes")
+    assert moderator_can(m, q) == (False, False, False)
+    assert objects(f"{q.id}/") == [f"{q.id}/document.jpg", f"{q.id}/selfie.png"]
+
+    assert moderator_can(m, p) == (True, True, True)
+    remove(m, "selfie.png", folder=p.id)
+    assert objects(f"{p.id}/") == []
+    assert ok(documents_deleted(m, p)) is None
+
+    # A file uploaded after the decision, for a new request not yet sent, is
+    # not covered by it.
+    assert upload(p, "document.jpg").status_code == 200
+    assert moderator_can(m, p) == (False, False, False)
+    assert list_folder(m, "").json() == []
+    assert objects(f"{p.id}/") == [f"{p.id}/document.jpg"]
+
+
+def test_a_moderator_never_reaches_their_own_folder():
+    m = make_moderator(pending_person())
+    _db_scalar(f"insert into public.moderation_log (moderator_id, action, target_kind, target_id, decision)"
+               f" values ('{m.id}', 'view', 'verification', '{m.id}', 'opened')")
+    assert moderator_can(m, m) == (False, False, False)
+    assert objects(f"{m.id}/") == [f"{m.id}/document.jpg", f"{m.id}/selfie.png"]
+
+
+def test_the_storage_check_is_locked_down():
+    def can(role):
+        return _db_scalar(f"select has_function_privilege('{role}', 'private.moderator_may_open(text, timestamptz)', 'execute')")
+
+    assert (can("anon"), can("authenticated")) == ("f", "t")
+    conf = _db_scalar("select prosecdef::text || ' ' || provolatile::text || ' ' || array_to_string(proconfig, ',') "
+                      "from pg_proc where oid = 'private.moderator_may_open(text, timestamptz)'::regprocedure")
+    assert conf == 'true s search_path=""', conf
+    assert _db_scalar("select private.moderator_may_open('not-a-uuid', now())") == "f"
+    assert rpc("moderator_may_open", {"p_folder": str(uuid.uuid4()), "p_uploaded_at": "2026-01-01T00:00:00Z"},
+               moderator()).status_code == 404
 
 
 def test_housekeeping_marks_emptied_folders():
@@ -985,3 +1109,6 @@ def test_export_includes_verification_without_moderator_id():
     assert "decided_by" not in v and v["decided_at"]
     for key in ("profile", "private_details", "jobs", "notifications"):
         assert key in data
+    conf = _db_scalar("select prosecdef::text || ' ' || array_to_string(proconfig, ',') "
+                      "from pg_proc where oid = 'public.export_my_data()'::regprocedure")
+    assert conf == 'true search_path=""', conf
