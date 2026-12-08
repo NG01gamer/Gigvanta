@@ -10,12 +10,6 @@ Website: **<https://gigvanta.eu/>**
 
 ## Download
 
-> [!NOTE]
-> Gigvanta 1.1.0 isn't released yet, so the download links below don't work
-> yet. Until then, get MicroWork 1.0.0 from the
-> [Releases page](https://github.com/NG01gamer/Gigvanta/releases/latest). It
-> updates itself to Gigvanta once 1.1.0 is out.
-
 | Your computer | Download |
 |---|---|
 | **Windows** 10 or 11 | [Gigvanta-Setup.exe](https://github.com/NG01gamer/Gigvanta/releases/latest/download/Gigvanta-Setup.exe) |
@@ -179,7 +173,7 @@ cmake --build build
 ./build/gigvanta
 ```
 
-CMake options: `MW_VERSION` (default `1.1.0`), `MW_SUPABASE_URL`,
+CMake options: `MW_VERSION` (default `1.2.0`), `MW_SUPABASE_URL`,
 `MW_SUPABASE_ANON_KEY`, `MW_WEBSITE_URL` (default `https://gigvanta.eu/`, as in
 release builds: share links, the verification and privacy pages and About;
 `-DMW_WEBSITE_URL=` builds one without a website), `MW_UPDATE_URL` (empty = no
@@ -259,7 +253,7 @@ and setup: [`supabase/README.md`](supabase/README.md).
 4. **Pages:** *Settings → Pages → Source: GitHub Actions*, then *Actions →
    Website → Run workflow*. Run it again after changing the variables. It also
    runs on pushes that change `website/` and after each release build.
-5. **Release:** `git tag v1.1.0 && git push origin v1.1.0` (see
+5. **Release:** `git tag v1.2.0 && git push origin v1.2.0` (see
    [Releasing and auto-update](#releasing-and-auto-update) for later versions).
 6. **Employer verification on the website** stays closed (the screens say it
    opens soon) until `VERIFICATION_OPEN` in `website/js/config.js` is `true`.

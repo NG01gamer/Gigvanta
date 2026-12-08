@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 # CI passes -DMW_VERSION=<tag> so the exe, installer and About text agree.
-set(MW_VERSION "1.1.0" CACHE STRING "Gigvanta version (MAJOR.MINOR.PATCH)")
+set(MW_VERSION "1.2.0" CACHE STRING "Gigvanta version (MAJOR.MINOR.PATCH)")
 # macOS 12 is the oldest version Qt 6.5+ supports. Must be set before project().
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 project(gigvanta VERSION ${MW_VERSION} LANGUAGES CXX)
