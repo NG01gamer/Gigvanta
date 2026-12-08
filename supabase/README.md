@@ -275,6 +275,51 @@ curl -s -X POST "$SUPABASE_URL/rest/v1/rpc/moderation_resolve" \
 The rate limits live in `private.rate_limits` (kind, window, first-day and
 later limits); change them there in the SQL editor.
 
+## Employer verification
+
+Companies are checked by their IČO, private persons by a photo of their ID
+and a selfie. Unverified employers reach everyone as before; a verified one
+shows a badge.
+
+* `POST /rest/v1/rpc/request_verification` (signed in) with
+  `{"p_kind": "company", "p_company_name": "…", "p_ico": "12345678", "p_business_email": "optional", "p_website": "optional, https://…"}`
+  or `{"p_kind": "person", "p_legal_name": "optional, the account's full name by default"}`
+  returns the new state, `pending`. Refusals (403, code `42501`, by hint):
+  `not_employer`; `bad_ico` (a company without a name, or an IČO whose check
+  digit is wrong); `under_18` (a person whose birth year says under 18);
+  `documents_missing` (a person without both `document` and `selfie` files,
+  below). Over 3 requests a day: 429 with hint `rate_limit`. A website that
+  doesn't start with `http://` or `https://`: 400 (`23514`). Sending the same
+  details as the waiting or approved request changes nothing and isn't
+  counted; new details from a verified employer take the badge away until a
+  moderator approves them.
+* `GET /rest/v1/employer_verifications?select=kind,state,…` — the caller's
+  own row: `kind`, `state` (`unverified`, `pending`, `verified`,
+  `rejected`), the details sent, `legal_name`, `adult_confirmed`,
+  `reject_reason`, `rejected_by` (`moderator` or `expired`),
+  `name_changed_from`, `requested_at`, `decided_at`, `documents_deleted_at`.
+  Name the columns: the deciding moderator (`decided_by`) is not readable, so
+  `select=*` answers 403. Clients can't write the row.
+* `profiles.verification` (`company`, `person` or null) and
+  `profiles.verified_company_name` are the public badge, readable by
+  everyone (also as `public_jobs.employer_verification` and
+  `employer_company_name`). Only the server sets them: values a client sends
+  are replaced by the stored ones without an error.
+* A verified person whose full name changes (not just its case or spacing)
+  goes back to `pending` with `name_changed_from`, loses the badge and can
+  upload new documents for the new check.
+
+**ID documents** live in the private Storage bucket `id-documents` (JPEG,
+PNG or PDF, up to 8 MB), as `<user id>/document|document-back|selfie.<jpg|png|pdf>`,
+at most 3 files and 10 uploads a day. The employer uploads with
+`POST /storage/v1/object/id-documents/<user id>/<slot>.<ext>` and can list,
+read back and remove their own files until they send the request, after a
+decision, and during the new check after a rename. While an ordinary
+request waits, the folder is closed to them. Moderators can open and remove
+anyone's files but their own. There is no overwrite (`x-upsert`): replace a
+file by removing it first. Deleting a file with SQL leaves the file itself
+behind; always delete through the Storage API.
+
 ## Notes for the client author
 
 * **Headers:** every request: `apikey: <anon key>`. Signed-in requests:
@@ -323,7 +368,8 @@ later limits); change them there in the SQL editor.
   code from the email) and `PUT /auth/v1/user {password}`. Deleting and
   exporting: `rpc/delete_my_account`, `rpc/export_my_data` (above).
 * **Views:** `public_jobs` (job columns + `employer_name`, `employer_avatar_color`,
-  `employer_rating`, `employer_review_count`) and `public_feed`
+  `employer_rating`, `employer_review_count`, and at the end
+  `employer_verification`, `employer_company_name`) and `public_feed`
   (`author_name`, `author_avatar_color`, `body`, `like_count`, `comment_count`).
 * `viewer_max_age()` is 999 for employers, as designed: a minor who signs up
   as an employer can *see* 18+ jobs but can never apply.

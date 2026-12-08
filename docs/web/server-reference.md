@@ -33,10 +33,12 @@ Production facts marked **[prod, checked 2026-12-07]** come from read-only calls
 4. **Storage locally and in production.** Local stack = Postgres + GoTrue + PostgREST + Storage
    (`storage-api:v1.100.1`, the version production reports at `/storage/v1/version`, file backend) + a Python
    gateway mapping `/auth/v1`, `/rest/v1` and `/storage/v1` (everything else 404 "no Route matched"). No
-   `/realtime/v1`, no `/functions/v1`, no mail server. Production answers `GET /storage/v1/bucket` with `200 []`
-   (Storage service exists, **no buckets yet**). The verification design's private bucket needs a migration
-   creating the bucket + `storage.objects` policies. In this Storage version `storage.objects` has no foreign key
-   to `auth.users`.
+   `/realtime/v1`, no `/functions/v1`, no mail server. Production answered `GET /storage/v1/bucket` with `200 []`
+   before `20261214000100_verification.sql`, which creates the private bucket `id-documents` and its
+   `storage.objects` policies (section 3, "employer_verifications"). Storage checks an upload's insert policy in a
+   transaction it rolls back and then writes the row as its own role, so anything an upload must count is counted
+   by a trigger on `storage.objects`, not in the policy. In this Storage version `storage.objects` has no foreign
+   key to `auth.users`.
 5. **No Realtime use.** No table is in a `supabase_realtime` publication in any migration; the app polls every
    20 s. Web: poll (messages/notifications) while visible.
 6. **Notification text is English, written by the server.** Kinds + `actor_id` + `link_id` let the web compose
@@ -106,7 +108,9 @@ A has **column-level** SELECT only (a new column is invisible to anon until gran
 ### profiles
 Columns: `id` (= auth uid), `display_name` (server-computed: full name, or "First L." when private; client
 value ignored), `role` (`worker|employer`, immutable), `avatar_color` (<=32, random at sign-up), `bio` (<=2000),
-`skills` (<=1000), `location` (<=200, free text), `private_profile` bool, `experience` (<=2000), `created_at`, `updated_at`.
+`skills` (<=1000), `location` (<=200, free text), `private_profile` bool, `experience` (<=2000), `created_at`, `updated_at`,
+`verification` (`company|person`, null = not verified), `verified_company_name` (<=200). The last two are the
+public badge: server only (a client's value is replaced by the stored one without an error).
 - Grants: A select (all listed columns); U select/insert/update.
 - RLS: A sees only `not private_profile`; U sees all. U insert/update own row only (`id = uid`).
 - Rules: id/role can't change (403; id -> `hint id_fixed`). Changing display name (via full_name or private
@@ -158,8 +162,23 @@ free text), `duration_kind` (`hours|day|days|ongoing`, default hours), `experien
 ### public_jobs (view, security_invoker) — A and U select
 `id, employer_id, employer_name, employer_avatar_color, employer_rating (avg, 2 dp), employer_review_count,
 title, description, category, location, payment_type, payment, duration, remote, skills, min_age, created_at,
-updated_at, duration_kind, experience_level`, where `status='open' and not hidden`. Caller's RLS applies to jobs
+updated_at, duration_kind, experience_level, employer_verification, employer_company_name`, where `status='open' and not hidden`. Caller's RLS applies to jobs
 and profiles, so for U it also applies the age filter and blocks. No `status`/`hidden` columns.
+
+### employer_verifications (owner only)
+`user_id` (PK), `kind` (`company|person`), `state` (`unverified|pending|verified|rejected`), `company_name`
+(1..200), `ico` (8 digits), `business_email` (<=254), `website` (<=200, `http(s)://…`, else 400/23514),
+`legal_name` (2..100), `adult_confirmed`, `reject_reason` (<=500), `rejected_by` (`moderator|expired`),
+`name_changed_from`, `requested_at`, `decided_at`, `decided_by` (not readable by U), `documents_deleted_at`,
+`created_at`, `updated_at`.
+- U select own row, **naming columns** (column grant without `decided_by`; `select=*` -> 403 42501). No client
+  writes: `rpc/request_verification` (section 4) and the moderators' functions only.
+- A verified person whose `private_details.full_name` really changes (compared lower-cased with spaces folded)
+  goes back to `pending` with `name_changed_from` and loses the badge.
+- Storage bucket `id-documents` (private, 8 MB, JPEG/PNG/PDF): `<uid>/(document|document-back|selfie).(jpg|png|pdf)`,
+  at most 3 files, 10 uploads a day (rate kind `id_upload`), employers only. The uploader can insert, select and
+  delete in their own folder while it is open (no row, `unverified`, `rejected`, `verified`, or `pending` after a
+  rename); moderators can select and delete in others' folders. No update policy, so no `x-upsert`.
 
 ### applications
 `id`, `job_id`, `worker_id` (default uid), `cover_message` (<=2000), `status`
@@ -277,6 +296,7 @@ p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`;
 | `POST rpc/export_my_data {}` | One JSON object: `format: "gigvanta-export-1"`, `exported_at`, `account` {id, email, new_email, created_at, last_sign_in_at}, `profile`, `private_details`, `jobs`, `applications`, `conversations`, `messages`, `reviews_written`, `reviews_received`, `transactions`, `saved_jobs`, `blocked_users`, `reports`, `posts`, `post_comments`, `post_likes`, `notifications`. (Must be extended for verification data.) |
 | `POST rpc/viewer_max_age {}` | int: workers with birth year -> `prague_year - birth_year - 1`; everyone else 999 (employers see 18+ jobs but can't apply). |
 | `POST rpc/is_blocked {a, b}` | bool, only answers for pairs including the caller (else false). |
+| `POST rpc/request_verification {p_kind 'company'\|'person', p_company_name, p_ico, p_business_email, p_website, p_legal_name}` | JSON string, the new state (`"pending"`, or the current `"pending"`/`"verified"` when the same details are sent again, not counted). 403 hints `not_employer`, `bad_ico`, `under_18`, `documents_missing`; 429 `rate_limit` (kind `verification`, 3 a day); 400 for an unknown kind or a bad website. New details from a verified employer clear the badge. |
 | `POST rpc/am_i_moderator {}` | bool: the caller is in `public.moderators`. Never refused for a signed-in account. |
 | `POST rpc/mod_report_queue {}` | Moderators only (else 403 hint `not_moderator`). JSON array of `moderation_queue` rows (`target_kind, target_id, reporters, first_reported, last_reported, reasons, acted_on, account_id, content, reported_versions`), most recently reported first, at most 500, each with `own_case` bool (the item or account is the caller's own). |
 | `POST rpc/mod_resolve_report {p_target_kind, p_target_id, p_decision 'restore'\|'uphold', p_note}` | Moderators only. Same effect as `moderation_resolve`, plus a `moderation_log` row (`action 'report'`). Returns nothing (204). The caller's own item or account -> 403 hint `own_case`; a bad decision or kind -> 400 (22023). |
@@ -296,6 +316,10 @@ p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`;
 | `job_hidden` | application status -> accepted/in_progress/(pending->completed) on a hidden job | 403 | "This job was hidden after reports. Nobody can be hired for it until a moderator has reviewed it." |
 | `job_hidden_locked` | edit title/description or delete a hidden job | 403 | "This job was hidden after reports. It can't be edited or deleted until a moderator has reviewed it, but you can close it." |
 | `repost` | job insert / title-description change matching a hidden job's text | 403 | "A job with this title or description was hidden after reports, so it can't be posted again until a moderator has reviewed it." |
+| `not_employer` | rpc/request_verification by a worker | 403 | (web) "Only employer accounts can be verified." |
+| `bad_ico` | rpc/request_verification: company without a name or with an IČO failing its check digit | 403 | (web) "That IČO isn't valid. It has 8 digits; check it in the business register." |
+| `under_18` | rpc/request_verification: a person whose birth year says under 18 | 403 | (web) "You need to be 18 or over to be verified as a private person." |
+| `documents_missing` | rpc/request_verification: a person without `document` and `selfie` files | 403 | (web) "Upload a photo of your ID and a selfie holding it first." |
 | `blocked` | application status -> accepted/in_progress across a block | 403 | "One of you has blocked the other, so this application can't go ahead." |
 | `id_fixed` | any client UPDATE changing id / pair key (jobs, applications, conversations, messages, posts, post_comments, notifications, profiles, private_details.user_id, post_likes, saved_jobs, blocked_users) | 403 | none in the app (it never changes ids); web: generic "couldn't be saved". |
 
@@ -403,6 +427,9 @@ saved jobs, blocks, profile edits. GoTrue's own auth limits apply separately.
 ---------------------------------------------------------------------------------------------------------
 
 ## 11. What the web (and ../WEB_DESIGN.md) needs that the server lacks
+
+Items 1 and 2 are partly done: `20261214000100_verification.sql` adds the state, the request, the badge fields and
+the bucket with its policies; moderators' decisions, the clean-up and the export/deletion changes come next.
 
 1. **Verification (all new):** `verification` state per employer (`unverified|pending|verified|rejected` +
    reason), kind (`company|person`), company name + IČO, optional business email/website, legal name as checked,
