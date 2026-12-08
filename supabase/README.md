@@ -187,6 +187,15 @@ stricter rules:
     established). Over the limit the insert is refused with 429
     (`code: PT429`, `hint: rate_limit`, `details: application`) and nothing
     is saved or sent to the employer.
+27. **Jobs outside Prague and online** (`20261214000800_locations_outside_prague.sql`):
+    a job's `location` is one of `Praha 1` .. `Praha 10`, `Brno`, `Ostrava`,
+    `Plzeň`, `Liberec`, `Olomouc`, `České Budějovice`, `Hradec Králové`,
+    `Ústí nad Labem`, `Pardubice`, `Zlín`, `Jihlava`, `Karlovy Vary`, `Kladno`,
+    `Jinde v ČR` (elsewhere in Czechia) or `Online`, stored as written (CHECK
+    `jobs_location_canonical`, NOT VALID as before). An Online job is always
+    remote: a trigger sets `remote = true` for it (a request with
+    `remote: false` isn't refused) and the CHECK `jobs_online_is_remote` holds
+    it. The released 1.0 and 1.1 apps offer only Praha 1-10 and send nothing new.
 
 ## Moderation
 

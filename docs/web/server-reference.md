@@ -136,8 +136,10 @@ public badge: server only (a client's value is replaced by the stored one withou
 `id`, `employer_id` (default uid; immutable), `title` (1..200 trimmed), `description` (<=10000),
 `category` (CHECK, new/edited rows: one of `Tutoring, Programming, Graphic design, Pet sitting, Gardening,
 Photography, Event assistance, Retail assistance, Social media management, Freelancing, Household assistance`;
-legacy "Social media" renamed on the way in), `location` (CHECK `^Praha ([1-9]|10)$` on new/edited rows, so even
-remote jobs need a district), `payment_type` (`hourly|fixed`), `payment` numeric(12,2) > 0, `duration` (<=100
+legacy "Social media" renamed on the way in), `location` (CHECK on new/edited rows: `Praha 1`..`Praha 10`, `Brno`, `Ostrava`,
+`Plzeň`, `Liberec`, `Olomouc`, `České Budějovice`, `Hradec Králové`, `Ústí nad Labem`, `Pardubice`, `Zlín`,
+`Jihlava`, `Karlovy Vary`, `Kladno`, `Jinde v ČR` or `Online`, stored as written; an Online job is always
+remote: the server sets `remote = true` for it, `20261214000800_locations_outside_prague.sql`), `payment_type` (`hourly|fixed`), `payment` numeric(12,2) > 0, `duration` (<=100
 free text), `duration_kind` (`hours|day|days|ongoing`, default hours), `experience_level`
 (`none|some|experienced`, default none), `remote` bool, `skills` (<=1000), `status` (`open|closed|draft`),
 `min_age` 15..21 (default 15), `hidden` (moderation only; silently kept), `created_at`, `updated_at`.
