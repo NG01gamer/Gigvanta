@@ -40,14 +40,22 @@ export function setCounts(next) {
   emit('counts', counts);
 }
 
+// Counts refreshCounts() calls: only the answer to the last one is shown.
+let countsAsked = 0;
+
 /**
  * refreshCounts() -> the unread notifications and messages, read again from the
  * server. Signed out it clears them. A failure is thrown (polling backs off).
+ * Answers can come back out of order (a poll that set out before a row was marked
+ * read, and the refresh after it); an answer to an earlier call that comes last
+ * is not shown, so an older count never replaces a newer one.
  */
 export async function refreshCounts() {
+  const asked = ++countsAsked;
   const s = getSession();
   if (!s) { setCounts({ notifications: 0, messages: 0 }); return counts; }
   const [notifications, messages] = await Promise.all([unreadNotifications(), unreadMessages()]);
+  if (asked !== countsAsked) return counts; // a later call is on its way; its answer is newer
   if (getSession()?.user.id !== s.user.id) return counts; // signed out or switched meanwhile
   setCounts({ notifications, messages });
   return counts;

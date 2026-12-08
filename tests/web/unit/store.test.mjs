@@ -4,7 +4,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
 import { acceptSession, accessToken } from '../../../website/js/api/auth.js';
-import { loadMe, getMe, clearMe } from '../../../website/js/core/store.js';
+import { loadMe, getMe, clearMe, refreshCounts, getCounts } from '../../../website/js/core/store.js';
 
 const ADULT = '11111111-1111-4111-8111-111111111111';
 const MINOR = '22222222-2222-4222-8222-222222222222';
@@ -95,4 +95,29 @@ test('isModerator comes from the server, and is false when it can\'t say', async
   const me = await loadMe();
   assert.equal(me.id, ADULT, 'the profile still loads');
   assert.equal(me.isModerator, false);
+});
+
+test('an older unread count that comes back last does not replace a newer one', async () => {
+  // A poll asks while a notification is still unread (2); the row is marked read and the
+  // refresh after it asks again (1). The second answer comes back first.
+  signInAs(ADULT);
+  const held = [];
+  globalThis.fetch = (url) => new Promise((resolve) => {
+    const u = new URL(String(url));
+    held.push({ notifications: u.pathname.endsWith('/notifications'),
+                answer: (n) => resolve(new Response('[]', { status: 200,
+                  headers: { 'content-type': 'application/json', 'content-range': `*/${n}` } })) });
+  });
+  const answer = (calls, n) => { for (const c of calls) c.answer(c.notifications ? n : 0); };
+  const first = refreshCounts();
+  await new Promise((r) => setTimeout(r, 0));
+  const firstCalls = held.splice(0);
+  const second = refreshCounts();
+  await new Promise((r) => setTimeout(r, 0));
+  answer(held.splice(0), 1);
+  await second;
+  assert.equal(getCounts().notifications, 1);
+  answer(firstCalls, 2);
+  await first;
+  assert.equal(getCounts().notifications, 1, 'the newer count stays');
 });

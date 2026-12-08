@@ -113,6 +113,48 @@ test('a notification opens at once on a slow network and is marked read meanwhil
     .toEqual([{ read: true }, { read: true }]);
 });
 
+test('an unread count asked for before a row was marked read never replaces the one after', async ({ page, context, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const worker = await signUpApi({ role: 'worker', age: 18, name: `Petr ${tag}` });
+  const job = await newJobApi(employer, { title: `Pozdní počet ${tag}` });
+  const app = await applyApi(worker, job);
+  await setStatusApi(employer, app.id, 'accepted');
+  await setStatusApi(employer, app.id, 'completed');
+  // The counts the page asks for on the way in are read at once (2 unread) but answered
+  // only later, as on a busy network: they come back after the row was marked read.
+  const COUNT = /\/rest\/v1\/notifications\?[^#]*limit=0/;
+  let early = true;
+  let held = 0;
+  let release;
+  const late = new Promise((r) => { release = r; });
+  await page.route(COUNT, async (route) => {
+    if (!early) { await route.continue(); return; }
+    held += 1;
+    const res = await route.fetch();
+    await late;
+    await route.fulfill({ response: res });
+  });
+  let finished = 0;
+  page.on('requestfinished', (r) => { if (COUNT.test(r.url())) finished += 1; });
+  await signInPage(page, worker);
+  await page.goto('/#/notifications');
+  const links = page.locator('.notif-list > li a');
+  await expect(links).toHaveCount(2);
+  await expect.poll(() => held).toBeGreaterThan(0);
+  early = false;
+  const opened = context.waitForEvent('page');
+  await links.nth(1).click({ modifiers: ['ControlOrMeta'] });
+  (await opened).close();
+  const bell = page.getByRole('link', { name: /^Notifications, \d+ unread$/ });
+  await expect(bell).toHaveAccessibleName('Notifications, 1 unread');
+  // Now the old answers arrive; the bell keeps the newer count.
+  const done = finished;
+  release();
+  await expect.poll(() => finished).toBe(done + held);
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 0)));
+  await expect(bell).toHaveAccessibleName('Notifications, 1 unread');
+});
+
 test('a notification opened in a new tab shows as read here too, or unread again if that failed', async ({ page, context, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
   const worker = await signUpApi({ role: 'worker', age: 18, name: `Petr ${tag}` });
