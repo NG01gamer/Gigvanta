@@ -10,6 +10,7 @@ from `stack.sh env`. The service key (which bypasses row-level security) is
 used only to reach server-side guards that RLS already stands in front of,
 and the dev database container only to read function privileges.
 """
+import contextlib
 import datetime
 import os
 import subprocess
@@ -752,17 +753,35 @@ def test_applicant_keeps_reading_job_closed_hidden_or_over_age_unless_blocked():
     assert ok(get("jobs", teen, params=jid)) == []
 
 
+def reconcile_rows(table, user):
+    """Every row of `table` the user can read, with select=id in pages of 1000
+    ordered by id, as the app's reconcile reads them. The server sends at most
+    1000 rows per request (db-max-rows), so a single request misses rows once a
+    database that isn't reset between runs holds more than that. Each page
+    starts after the last id seen, so rows other tests add or hide meanwhile
+    can't shift a page over this test's row."""
+    rows = []
+    while True:
+        params = {"select": "id", "order": "id", "limit": 1000}
+        if rows:
+            params["id"] = f"gt.{rows[-1]['id']}"
+        page = ok(get(table, user, params=params))
+        rows += page
+        if len(page) < 1000:
+            return rows
+
+
 def test_reconcile_with_select_id():
     e, w = employer(), worker()
     job = new_job(e)
     p = ok(post("posts", {"body": "reconcile"}, e), 201)[0]
-    ids = {r["id"] for r in ok(get("jobs", w, params={"select": "id"}))}
+    ids = {r["id"] for r in reconcile_rows("jobs", w)}
     assert job["id"] in ids
-    rows = ok(get("posts", w, params={"select": "id"}))
+    rows = reconcile_rows("posts", w)
     assert all(set(r) == {"id"} for r in rows) and p["id"] in {r["id"] for r in rows}
     ok(post("blocked_users", {"blocked_id": e.id}, w), 201)
-    assert job["id"] not in {r["id"] for r in ok(get("jobs", w, params={"select": "id"}))}
-    assert p["id"] not in {r["id"] for r in ok(get("posts", w, params={"select": "id"}))}
+    assert job["id"] not in {r["id"] for r in reconcile_rows("jobs", w)}
+    assert p["id"] not in {r["id"] for r in reconcile_rows("posts", w)}
 
 
 SYNCED = ["profiles", "jobs", "applications", "conversations", "messages", "reviews", "transactions",
@@ -1130,6 +1149,31 @@ def _db_scalar(sql):
                           "-U", "postgres", "-d", "postgres", "-c", sql],
                          capture_output=True, text=True, check=True).stdout
     return out.strip()
+
+
+@contextlib.contextmanager
+def _db_lock(name, shared):
+    """Holds a Postgres advisory lock (shared or exclusive) until the block ends.
+
+    The lock belongs to a psql session kept open for the block, so it is
+    released even when this process dies."""
+    take = "pg_advisory_lock_shared" if shared else "pg_advisory_lock"
+    psql = subprocess.Popen(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db",
+                             "psql", "-X", "-qtA", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
+                             "-U", "postgres", "-d", "postgres"],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        psql.stdin.write(f"select {take}(hashtext('{name}')); select 'held';\n")
+        psql.stdin.flush()
+        for line in psql.stdout:
+            if line.strip() == "held":
+                break
+        else:
+            raise RuntimeError(f"advisory lock {name!r} not taken (psql exited {psql.wait()})")
+        yield
+    finally:
+        psql.stdin.close()
+        psql.wait(timeout=60)
 
 
 @pytest.mark.parametrize("role", ["anon", "authenticated"])
@@ -3418,6 +3462,8 @@ def test_a_report_is_dated_when_the_server_gets_it():
 
 _BACKFILL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations",
                          "20261213000200_own_report_backfill_and_reused_ids.sql")
+# Where the backfill (part 1 of that file) ends.
+_BACKFILL_PART_2 = "\n-- 2. A reported row is there only while it is still its owner's\n"
 
 
 def test_own_reports_filed_before_own_was_recorded_are_closed():
@@ -3436,11 +3482,21 @@ def test_own_reports_filed_before_own_was_recorded_are_closed():
     _delete(author)
     assert _db_scalar(f"select count(*) from private.retained_records where account_id = '{author.id}' "
                       f"and kind = 'reported_post'") == "1"
+    # The backfill again: only its first part, in one transaction as stack.sh
+    # applies a migration. The rest of the file re-creates functions and the
+    # triggers on jobs, posts and comments; run again while other sessions
+    # write (another test run on the same stack), that deadlocks with them or
+    # fails with "tuple concurrently updated". Statement by statement, a
+    # report saved meanwhile would also miss reports_own_fixed, switched off
+    # for the backfill.
     with open(_BACKFILL) as f:
-        subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db",
-                        "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
-                        "-U", "postgres", "-d", "postgres", "-f", "-"],
-                       stdin=f, capture_output=True, check=True)
+        backfill, rest = f.read().split(_BACKFILL_PART_2, 1)
+    assert "own = true" in backfill and "reports_own_fixed" not in rest
+    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db",
+                          "psql", "-X", "-q", "-1", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
+                          "-U", "postgres", "-d", "postgres", "-f", "-"],
+                         input=backfill, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
     row = _service_get("reports", id=f"eq.{rep['id']}")[0]
     assert row["own"] is True and row["resolution"] == "dismissed", row
     assert _db_scalar(f"select count(*) from private.retained_records where account_id = '{author.id}' "
@@ -3574,7 +3630,19 @@ def _as_old_schema(sql):
     _db_scalar(f"set session_replication_role = replica; {sql}")
 
 
-def test_the_safety_rules_catch_up_on_what_was_there_before_them():
+@pytest.fixture
+def safety_rules_catch_up_alone():
+    """private.safety_rules_catch_up() goes over every account, which takes
+    a while on a stack that is never reset. When another run of the test
+    below starts it after this run's "lifted" account has its three reports
+    but before its lifted row is in, it restricts that account again once
+    it gets to it (or "rogue" before this run has checked that nothing caught
+    up yet). So one run at a time."""
+    with _db_lock("gigvanta tests: safety rules catch-up", shared=False):
+        yield
+
+
+def test_the_safety_rules_catch_up_on_what_was_there_before_them(safety_rules_catch_up_alone):
     # An account three people reported before the rule existed.
     rogue, kid = employer("Rogue Employer"), worker(15)
     job = new_job(rogue)

@@ -7,12 +7,17 @@ Start the stack first (`supabase/dev/stack.sh up`), as for test_backend.py.
 import subprocess
 import uuid
 
+import pytest
+
 from test_backend import S, URL, ANON, ok, rpc, _db_scalar, _svc
 from test_moderators import make_moderator
 from test_verification import (BUCKET, JPEG, PNG, upload, remove, sign, objects, stored_objects, stored_path,
                                stored_name, request, company_request, person, person_with_documents,
                                pending_person, moderator, decide, open_documents, set_full_name, queued, hint,
                                my_row, due_hours, backdate_log, _user_headers, _db_with_notices)
+# The fixtures that keep runs on a shared stack apart (see test_verification.py).
+from test_verification import (no_requests_left_from_earlier_runs, runs_the_clean_up,  # noqa: F401
+                               id_documents_lock)  # noqa: F401
 
 JPEG_A = b"\xff\xd8\xff\xe0" + b"A" * 64
 JPEG_B = b"\xff\xd8\xff\xe0" + b"B-NEWER-FILE" * 4
@@ -268,6 +273,7 @@ def _db_as_admin(sql):
     return out.stdout.strip(), out.stderr
 
 
+@pytest.mark.usefixtures("runs_the_clean_up")
 def test_the_clean_up_finds_pg_net_even_with_an_unrelated_http_delete():
     """The check for pg_net looks for net.http_delete by name, so another function of
     that name (here one that shares no parameters with pg_net's) doesn't hide it.

@@ -12,7 +12,7 @@ import uuid
 import pytest
 
 from test_backend import (worker, employer, signup, new_job, get, post, patch, ok, rpc, YEAR, URL, ANON,
-                          SERVICE, S, _svc, _db_scalar)
+                          SERVICE, S, _svc, _db_scalar, _db_lock)
 from test_moderators import make_moderator
 
 BUCKET = "id-documents"
@@ -151,6 +151,47 @@ def force_verified(user, kind, company_name=None, legal_name=None):
         f" where id = '{user.id}';")
     for path in objects(f"{user.id}/"):
         remove_as_service(path)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def no_requests_left_from_earlier_runs():
+    """Expires the requests earlier runs left pending, as the 30-day clean-up would.
+
+    The moderator queue (mod_verification_queue) lists the 200 oldest pending
+    requests. Each run of the server tests leaves about 50 behind, and the
+    website's tests leave some too. On a stack that isn't reset between runs,
+    a fresh request falls off the end of the queue by the fourth run and the
+    tests that look for it there fail. Only requests nobody has changed for
+    ten minutes count (any write, a backdating one too, moves updated_at), so
+    a run going on at the same time keeps the requests its tests work with."""
+    _db_scalar(
+        "select set_config('gigvanta.verification_write', 'on', true);"
+        "update public.employer_verifications set state = 'rejected', rejected_by = 'expired',"
+        " reject_reason = null, adult_confirmed = false, decided_at = now(), decided_by = null,"
+        " documents_deleted_at = null"
+        " where state = 'pending' and updated_at < now() - interval '10 minutes';")
+
+
+@pytest.fixture
+def runs_the_clean_up():
+    """Marks a test that runs the clean-up for every account's ID files (the
+    script, the database job or its housekeeping), changes the Vault secrets
+    that job reads, or counts every account's overdue files."""
+
+
+@pytest.fixture(autouse=True)
+def id_documents_lock(request):
+    """Keeps the bucket-wide clean-up of one test run away from the tests of
+    another run on the same stack.
+
+    The clean-up deletes every file that is due, any account's, and the Vault
+    secrets are one pair for the whole database. A test that runs it (marked
+    with runs_the_clean_up) takes this lock alone; every other test here takes
+    it shared. Without it, a run deletes the files a parallel run's test has
+    just had decided and checks, or drops the secrets that test has just
+    created, and that test fails."""
+    with _db_lock("gigvanta tests: id-document clean-up", shared="runs_the_clean_up" not in request.fixturenames):
+        yield
 
 
 def set_full_name(user, full_name, **extra):
@@ -850,6 +891,7 @@ def test_files_uploaded_after_a_decision_wait_for_the_new_request():
     assert f"{p.id}/document.jpg" not in to_purge()
 
 
+@pytest.mark.usefixtures("runs_the_clean_up")
 def test_stale_requests_expire_and_documents_are_purged():
     p = pending_person()
     backdate_request(p, "31 days")
@@ -938,6 +980,7 @@ def test_moderator_needs_a_recent_look_to_reach_a_waiting_request():
     assert moderator_can(m, p, "selfie.png") == (True, True, True)
 
 
+@pytest.mark.usefixtures("runs_the_clean_up")
 def test_a_look_counts_only_while_the_request_waits():
     p = pending_person()
     m = moderator()
@@ -994,6 +1037,7 @@ def test_the_storage_check_is_locked_down():
                moderator()).status_code == 404
 
 
+@pytest.mark.usefixtures("runs_the_clean_up")
 def test_housekeeping_marks_emptied_folders():
     p = pending_person()
     m = moderator()
@@ -1026,6 +1070,7 @@ def test_purge_script_fails_loudly_on_a_wrong_key():
     assert r.returncode != 0
 
 
+@pytest.mark.usefixtures("runs_the_clean_up")
 def test_database_job_without_vault_secrets_does_nothing_and_says_so():
     _drop_vault_secrets()
     p = person()
@@ -1048,6 +1093,7 @@ def _has_cron_and_net():
     return _db_scalar("select count(*) from pg_extension where extname in ('pg_cron', 'pg_net')") == "2"
 
 
+@pytest.mark.usefixtures("runs_the_clean_up")
 def test_database_job_deletes_files_through_storage():
     if not _has_cron_and_net():
         pytest.skip("pg_cron or pg_net isn't available in this database")
@@ -1072,6 +1118,7 @@ def test_database_job_deletes_files_through_storage():
         _drop_vault_secrets()
 
 
+@pytest.mark.usefixtures("runs_the_clean_up")
 def test_watchdog_counts_overdue_documents():
     p = person()
     assert upload(p, "document.jpg").status_code == 200
@@ -1081,6 +1128,7 @@ def test_watchdog_counts_overdue_documents():
     assert queue(m)["overdue_documents"] >= before + 1
 
 
+@pytest.mark.usefixtures("runs_the_clean_up")
 def test_delete_account_with_pending_documents():
     p = pending_person()
     uid = p.id
