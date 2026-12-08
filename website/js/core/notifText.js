@@ -63,7 +63,7 @@ const RULES = {
     { title: 'Verification approved', body: /^Your account now shows the "Verified (company|person)" badge\.$/,
       variant: 'approved', fields: ['badge'] },
     { title: 'Verification not approved', body: /^([\s\S]*)$/, variant: 'notApproved', fields: ['reason'] },
-    { title: 'Verification request expired', body: /^Nobody reviewed your documents within 30 days/, variant: 'expired', fields: [] },
+    { title: 'Verification request expired', body: /^Nobody reviewed your (documents|request) within 30 days/, variant: 'expired', fields: [] },
   ],
   report_reviewed: [
     { title: 'Your report was reviewed', body: /moderator agreed and took action\.$/, variant: 'upheld', fields: [] },

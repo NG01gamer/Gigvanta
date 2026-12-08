@@ -75,6 +75,9 @@ const CASES = [
     body: 'Fotka je rozmazaná' }), {}, '#/verification', ['Fotka je rozmazaná']],
   ['verification expired', row({ kind: 'verification', title: 'Verification request expired', link_id: null,
     body: 'Nobody reviewed your documents within 30 days, so we deleted them. You can ask again.' }), {}, '#/verification', ['30']],
+  ['verification expired, closed', row({ kind: 'verification', title: 'Verification request expired', link_id: null,
+    body: 'Nobody reviewed your request within 30 days, so it was closed and your documents will be deleted. You can ask again.' }),
+    {}, '#/verification', ['30']],
 ];
 
 const strings = { en: loadStrings('en'), cs: loadStrings('cs') };
@@ -172,4 +175,14 @@ test('user text is kept as text', () => {
   const r = notificationText(n, { actorName: '<b>x</b>' });
   assert.equal(r.body, '<img src=x onerror=alert(1)>');
   assert.ok(r.title.includes('<b>x</b>'));
+});
+
+test('an expired request does not claim its files are already gone', () => {
+  // The clean-up deletes them later; until it has run they may still be there.
+  for (const key of ['notif.verification.expired.body', 'verify.status.expired']) {
+    assert.doesNotMatch(strings.en[key], /we deleted/i, `en ${key}`);
+    assert.match(strings.en[key], /will be deleted/, `en ${key}`);
+    assert.doesNotMatch(strings.cs[key], /smazali/, `cs ${key}`);
+    assert.match(strings.cs[key], /smažeme/, `cs ${key}`);
+  }
 });
