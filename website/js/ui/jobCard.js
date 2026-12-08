@@ -88,7 +88,7 @@ export function jobCard(job, { savedIds = new Set(), myStatusByJob = new Map(), 
   }
 
   // The badge's explanation travels with the job link rather than adding a Tab stop per card.
-  const badge = verificationBadge(job.employer_verification, job.verified_company_name,
+  const badge = verificationBadge(job.employer_verification, job.employer_company_name,
                                   { explain: 'tooltip', describeId: `${id}-why` });
   const link = el('a', { class: 'job-link', attrs: { href: jobHref } }, job.title);
   if (badge.querySelector(`#${id}-why`)) link.setAttribute('aria-describedby', `${id}-why`);

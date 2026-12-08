@@ -12,6 +12,7 @@ import { href } from '../core/router.js';
 import { categoryLabel, placeText, relativeTime, dateTimeText } from '../core/format.js';
 import { errorMessage } from '../core/refusals.js';
 import { myJobs, setJobStatus, deleteJob } from '../api/jobs.js';
+import { myVerification, statusOf } from '../api/verification.js';
 import { payFigure } from '../ui/jobCard.js';
 import { pagedList } from '../ui/profileParts.js';
 import { openDialog } from '../ui/dialog.js';
@@ -29,10 +30,27 @@ const hasWork = (job) => count(job, 'in_progress', 'completed') > 0;
 // A closed job's waiting applicants aren't new: it no longer takes applications.
 const newCount = (job) => (job.status === 'closed' ? 0 : count(job, 'pending'));
 
+const isAbortErr = (err) => err && err.name === 'AbortError';
+
+/** "Verification: Waiting for a moderator · See verification" under the intro. */
+function verifyLine(row) {
+  const s = statusOf(row);
+  const ask = ['unverified', 'rejected', 'expired'].includes(s.state);
+  return el('p', { class: 'verify-line' },
+    el('span', { class: 'verify-label' }, t('verify.myJobsLabel')),
+    el('span', { class: s.state === 'verified' ? 'badge badge-verified' : '' }, t(s.key, s.params)),
+    el('a', { attrs: { href: href('verification') } }, t(ask ? 'verify.open' : 'verify.view')));
+}
+
 export async function render(ctx) {
   if (ctx.params && ctx.params.id) return renderApplicants(ctx);
   const { signal } = ctx;
   let jobs;
+  // The verification status line is extra: without it the screen still works.
+  const verification = myVerification({ signal }).then((row) => ({ row }), (err) => {
+    if (!isAbortErr(err)) console.warn('could not load the verification status', err);
+    return null;
+  });
   try {
     jobs = await myJobs({ signal });
   } catch (err) {
@@ -43,6 +61,7 @@ export async function render(ctx) {
               action: { label: t('form.retry'), href: href('myJobs'), retry: true } }));
   }
 
+  const verified = await verification;
   const n = ++seq;
   const h1 = el('h1', { attrs: { tabindex: '-1' } }, t('my_jobs.title'));
   const content = el('div', { class: 'my-jobs-content' });
@@ -188,7 +207,7 @@ export async function render(ctx) {
   draw();
   return el('section', { class: 'wrap screen my-jobs' },
     el('div', { class: 'my-jobs-head' },
-      el('div', {}, h1, el('p', { class: 'muted' }, t('my_jobs.intro'))),
+      el('div', {}, h1, el('p', { class: 'muted' }, t('my_jobs.intro')), verified ? verifyLine(verified.row) : null),
       postButton),
     content);
 }

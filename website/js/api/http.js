@@ -139,3 +139,124 @@ export async function authRequest(method, path, body, { token, signal } = {}) {
   const { data } = await send(`${cfg.url}/auth/v1/${String(path).replace(/^\/+/, '')}`, { method, headers, body, signal });
   return data;
 }
+
+// ---------------------------------------------------------------------------
+// Storage (only the private bucket for ID files uses it). Storage answers most
+// refusals with HTTP 400 and the real status in the body's statusCode, so the
+// error carries that one. Nothing here sends x-upsert: replacing a file is a
+// delete and then an upload.
+// ---------------------------------------------------------------------------
+
+const storagePath = (bucket, path) => [bucket, ...String(path).split('/')].map(encodeURIComponent).join('/');
+
+function storageError(status, body) {
+  const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  const inner = Number(b.statusCode);
+  return new ApiError({
+    status: Number.isInteger(inner) && inner >= 400 && inner < 600 ? inner : status,
+    code: typeof b.code === 'string' ? b.code : b.error,
+    message: b.message || (typeof body === 'string' ? body : undefined),
+    body,
+  });
+}
+
+const expiredToken = (err) => err.status === 401 || /jwt|token/i.test(`${err.message || ''} ${err.code || ''}`);
+
+/**
+ * The signed-in user's request to Storage, sent once and, when the token was
+ * refused as expired, once more with a fresh one. raw: the body as it is (a Blob);
+ * otherwise it goes as JSON. asUser: only that account's token will do.
+ */
+async function storageRequest(method, path, { body, raw, contentType, asUser, signal, bytes = false } = {}) {
+  if (!isConfigured()) throw offline();
+  const tokenFor = async (o) => {
+    const tk = await cfg.getToken(asUser ? { ...o, asUser } : o);
+    if (!tk) throw new ApiError({ status: 401, message: 'signed out' });
+    return tk;
+  };
+  const once = async (token) => {
+    const headers = { apikey: cfg.anonKey, Authorization: `Bearer ${token}` };
+    if (raw !== undefined) headers['Content-Type'] = contentType;
+    else if (body !== undefined) headers['Content-Type'] = 'application/json';
+    let r;
+    try {
+      r = await fetch(`${cfg.url}/storage/v1/${path}`, {
+        method, headers, signal, body: raw !== undefined ? raw : body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch (e) {
+      if (signal && signal.aborted) throw e;
+      throw new ApiError({ status: 0, message: (e && e.message) || 'network' });
+    }
+    if (r.ok && bytes) return r.arrayBuffer();
+    const data = await parse(r);
+    if (!r.ok) throw storageError(r.status, data);
+    return data;
+  };
+  const token = await tokenFor({});
+  try {
+    return await once(token);
+  } catch (err) {
+    if (!(err instanceof ApiError) || !expiredToken(err)) throw err;
+    const fresh = await tokenFor({ forceRefresh: true });
+    if (fresh === token) throw err;
+    return once(fresh);
+  }
+}
+
+/**
+ * storageUpload(bucket, path, file, contentType) -> Promise<void>. contentType is
+ * the type the caller checked from the file's bytes, never file.type unchecked.
+ */
+export async function storageUpload(bucket, path, file, contentType, { asUser, signal } = {}) {
+  if (!contentType || typeof contentType !== 'string') throw new Error('storageUpload needs the checked content type');
+  await storageRequest('POST', `object/${storagePath(bucket, path)}`, { raw: file, contentType, asUser, signal });
+}
+
+/** storageSign(bucket, path, expiresIn = 60) -> the signed path ("/object/sign/…?token=…") for storageFetch. */
+export async function storageSign(bucket, path, expiresIn = 60, { asUser, signal } = {}) {
+  const data = await storageRequest('POST', `object/sign/${storagePath(bucket, path)}`,
+                                    { body: { expiresIn }, asUser, signal });
+  const url = data && (data.signedURL || data.signedUrl);
+  if (typeof url !== 'string') throw new ApiError({ status: 500, message: 'no signed URL' });
+  return url;
+}
+
+/**
+ * storageFetch(signedPath) -> Promise<ArrayBuffer>: the file's bytes, never a Blob
+ * typed by the server's Content-Type (that type is whatever the uploader declared).
+ * Only a signed object path of this project is fetched.
+ */
+export async function storageFetch(signedPath, { signal } = {}) {
+  if (!isConfigured()) throw offline();
+  if (typeof signedPath !== 'string' || !/^\/object\/sign\/[^?#]+\?token=/.test(signedPath)) {
+    throw new Error('storageFetch takes a signed object path');
+  }
+  let r;
+  try {
+    r = await fetch(`${cfg.url}/storage/v1${signedPath}`, { method: 'GET', headers: { apikey: cfg.anonKey }, signal });
+  } catch (e) {
+    if (signal && signal.aborted) throw e;
+    throw new ApiError({ status: 0, message: (e && e.message) || 'network' });
+  }
+  if (!r.ok) throw storageError(r.status, await parse(r));
+  return r.arrayBuffer();
+}
+
+/** storageList(bucket, prefix) -> the names of the files directly in the folder `prefix` that the caller may see. */
+export async function storageList(bucket, prefix, { asUser, signal } = {}) {
+  const data = await storageRequest('POST', `object/list/${encodeURIComponent(bucket)}`,
+                                    { body: { prefix, limit: 100, offset: 0 }, asUser, signal });
+  return (Array.isArray(data) ? data : []).filter((o) => o && o.id && typeof o.name === 'string').map((o) => o.name);
+}
+
+/**
+ * storageRemove(bucket, paths) -> the paths Storage deleted. Paths that aren't
+ * there, or that the caller may not delete, are left out without an error.
+ */
+export async function storageRemove(bucket, paths, { asUser, signal } = {}) {
+  const list = [...paths];
+  if (!list.length) return [];
+  const data = await storageRequest('DELETE', `object/${encodeURIComponent(bucket)}`,
+                                    { body: { prefixes: list }, asUser, signal });
+  return (Array.isArray(data) ? data : []).map((o) => o && o.name).filter((n) => typeof n === 'string');
+}

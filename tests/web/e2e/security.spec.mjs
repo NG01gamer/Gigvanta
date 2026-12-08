@@ -23,7 +23,7 @@ export const SCREENS_TO_CHECK = [
 /** The employer's screens: signed out they lead to sign-in and for the worker they
  *  say they are for employers; they are also checked signed in as the employer,
  *  whose job has the worker's accepted application. */
-export const EMPLOYER_SCREENS = ['#/post-job', '#/post-job/:job', '#/my-jobs', '#/my-jobs/:job'];
+export const EMPLOYER_SCREENS = ['#/post-job', '#/post-job/:job', '#/my-jobs', '#/my-jobs/:job', '#/verification'];
 SCREENS_TO_CHECK.push(...EMPLOYER_SCREENS);
 
 /** Who each check signs in as, and which screens they visit. */

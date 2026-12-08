@@ -117,6 +117,22 @@ export function ico(s) {
   return c === d[7] ? null : err('verify.err.ico');
 }
 
+/** The company name on a verification request: 1 to 200 characters. */
+export function companyName(s) {
+  const v = str(s).trim();
+  if (!v) return err('verify.err.companyName');
+  return tooLong(v, 200, 'verify.err.companyNameLong');
+}
+
+/** The optional business email on a verification request. */
+export function businessEmail(s) {
+  const v = str(s).trim();
+  if (!v) return null;
+  if (len(v) > 254) return err('form.err.email');
+  return email(v);
+}
+
+/** The optional company website: the full address, http:// or https://, as the server checks it. */
 export function website(s) {
   const v = str(s).trim();
   if (!v) return null;

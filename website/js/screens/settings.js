@@ -1,6 +1,6 @@
 // Settings (#/settings, ui-reference §5.22 without the app-only items): the account,
-// password and email, private profile and hidden categories (workers), blocked
-// people, language, theme, download my data and delete account.
+// password and email, private profile and hidden categories (workers), verification
+// (employers), blocked people, language, theme, download my data and delete account.
 import { el, mount } from '../core/dom.js';
 import { t, getLang, setLang } from '../core/i18n.js';
 import { href, navigate } from '../core/router.js';
@@ -14,6 +14,7 @@ import { updateProfile, updatePrivateDetails } from '../api/profiles.js';
 import { blockedPeople, unblock } from '../api/blocks.js';
 import { invalidateJobs } from '../api/jobs.js';
 import { exportMyData, exportFileName, deleteMyAccount } from '../api/account.js';
+import { myVerification, removeOwnDocuments, folderOpen, statusOf } from '../api/verification.js';
 import { avatar } from '../ui/avatar.js';
 import { openDialog } from '../ui/dialog.js';
 import { field } from '../ui/field.js';
@@ -110,7 +111,13 @@ async function emailDialog(current) {
   return ok ? result : null;
 }
 
-function deleteDialog() {
+/**
+ * Delete account. An employer's own unsent ID files are removed first; files a
+ * moderator is still to look at can't be, and the dialog says when they go
+ * (`idsLocked`). Removing them never stands in the way of deleting the account:
+ * whatever is left is deleted by the clean-up within a day.
+ */
+function deleteDialog({ employer = false, idsLocked = false } = {}) {
   const n = ++seq;
   const userId = accountId();
   const pw = field({ id: `del-${n}-pw`, label: t('settings.del.password'), type: 'password', autocomplete: 'current-password' });
@@ -119,12 +126,16 @@ function deleteDialog() {
   word.input.setAttribute('spellcheck', 'false');
   return openDialog({
     title: t('settings.del.title'),
-    body: el('div', { class: 'stack' }, el('p', {}, t('settings.del.body')), pw.root, word.root),
+    body: el('div', { class: 'stack' }, el('p', {}, t('settings.del.body')),
+      idsLocked ? el('p', { class: 'note' }, t('settings.del.idsLocked')) : null, pw.root, word.root),
     confirmLabel: t('settings.del.button'),
     danger: true,
     onConfirm: async () => {
       if (!pw.input.value) return t('form.err.passwordRequired');
       if (word.input.value.trim().toUpperCase() !== 'DELETE') return t('settings.del.confirmErr');
+      if (employer && accountId() === userId) {
+        try { await removeOwnDocuments(); } catch (err) { console.warn('could not remove the own ID files first', err); }
+      }
       try {
         const answer = await deleteMyAccount(pw.input.value, { userId });
         return answer === 'deleted' ? null : t(`settings.del.${answer}`);
@@ -156,7 +167,14 @@ export async function render({ signal }) {
       empty({ title: t('error.screen'), level: 1, action: { label: t('form.retry'), href: '#/settings', retry: true } }));
   }
   let blocked = null;
-  try { blocked = await blockedPeople({ signal }); } catch (err) { if (signal && signal.aborted) throw err; }
+  // An employer's verification (null when there is none, undefined when it couldn't be read).
+  let verification;
+  const employer = me.role === 'employer';
+  await Promise.all([
+    blockedPeople({ signal }).then((b) => { blocked = b; }, (err) => { if (signal && signal.aborted) throw err; }),
+    employer ? myVerification({ signal }).then((r) => { verification = r; }, (err) => { if (signal && signal.aborted) throw err; })
+      : null,
+  ]);
 
   const n = ++seq;
   const worker = me.role === 'worker';
@@ -390,9 +408,30 @@ export async function render({ signal }) {
   const download = section('data', t('settings.data'), el('p', {}, t('settings.dataBody')),
     el('div', { class: 'settings-actions' }, dlButton));
 
+  // Verification (employers)
+  let verificationSection = null;
+  if (employer) {
+    const s = verification === undefined ? null : statusOf(verification);
+    verificationSection = section('verification', t('verify.title'),
+      el('p', {}, t('verify.settingsBody')),
+      s ? el('p', { class: 'verify-status' },
+        el('span', { class: s.state === 'verified' ? 'badge badge-verified' : '' }, t(s.key, s.params))) : null,
+      el('div', { class: 'settings-actions' },
+        el('a', { class: 'btn', attrs: { href: href('verification') } },
+          t(s && !['unverified', 'rejected', 'expired'].includes(s.state) ? 'verify.view' : 'verify.open'))));
+  }
+
   // Delete account
   const delButton = button(t('settings.del.button'), async () => {
-    if (await deleteDialog()) {
+    // Read again now: a request may have been sent from another tab meanwhile.
+    let idsLocked = false;
+    if (employer) {
+      try {
+        const row = await myVerification();
+        idsLocked = !folderOpen(row) && row.kind === 'person';
+      } catch (err) { console.warn('could not read the verification state', err); }
+    }
+    if (await deleteDialog({ employer, idsLocked })) {
       toast(t('settings.del.done'), 'success');
       navigate('#/', { replace: true });
     } else if (delButton.isConnected) delButton.focus();
@@ -403,5 +442,6 @@ export async function render({ signal }) {
   return el('section', { class: 'wrap screen settings-screen' },
     el('h1', { attrs: { tabindex: '-1' } }, t('settings.title')),
     el('div', { class: 'settings-list' },
-      account, password, emailSection, privateSection, hiddenSection, blockedSection, language, appearance, download, del));
+      account, password, emailSection, privateSection, hiddenSection, verificationSection, blockedSection, language, appearance,
+      download, del));
 }

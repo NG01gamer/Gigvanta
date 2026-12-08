@@ -67,6 +67,14 @@ const CASES = [
     body: 'Thanks for reporting. A Gigvanta moderator agreed and took action.' }), {}, null, []],
   ['report_reviewed dismissed', row({ kind: 'report_reviewed', title: 'Your report was reviewed', link_id: null,
     body: 'Thanks for reporting. A Gigvanta moderator looked at it and found no rule broken.' }), {}, null, []],
+  ['verification approved company', row({ kind: 'verification', title: 'Verification approved', link_id: null,
+    body: 'Your account now shows the "Verified company" badge.' }), {}, '#/verification', []],
+  ['verification approved person', row({ kind: 'verification', title: 'Verification approved', link_id: null,
+    body: 'Your account now shows the "Verified person" badge.' }), {}, '#/verification', []],
+  ['verification not approved', row({ kind: 'verification', title: 'Verification not approved', link_id: null,
+    body: 'Fotka je rozmazaná' }), {}, '#/verification', ['Fotka je rozmazaná']],
+  ['verification expired', row({ kind: 'verification', title: 'Verification request expired', link_id: null,
+    body: 'Nobody reviewed your documents within 30 days, so we deleted them. You can ask again.' }), {}, '#/verification', ['30']],
 ];
 
 const strings = { en: loadStrings('en'), cs: loadStrings('cs') };
@@ -107,6 +115,22 @@ test('review gives the rating', () => {
   useStrings('cs', strings.cs);
   const r = notificationText(CASES.find((c) => c[0] === 'review')[1], { actorName: NAME, jobTitle: T });
   assert.ok(r.body.includes('4'), r.body);
+});
+
+test('verification: the badge is named in the reader\'s language, the reason as written', () => {
+  const approved = (b) => CASES.find((c) => c[0] === `verification approved ${b}`)[1];
+  useStrings('en', strings.en);
+  assert.equal(notificationText(approved('company'), {}).title, 'Verification approved');
+  assert.ok(notificationText(approved('company'), {}).body.includes(strings.en['verify.badge.companyNoName']));
+  assert.ok(notificationText(approved('person'), {}).body.includes(strings.en['verify.badge.person']));
+  useStrings('cs', strings.cs);
+  assert.ok(notificationText(approved('company'), {}).body.includes(strings.cs['verify.badge.companyNoName']));
+  assert.ok(notificationText(approved('person'), {}).body.includes(strings.cs['verify.badge.person']));
+  const rejected = CASES.find((c) => c[0] === 'verification not approved')[1];
+  assert.equal(notificationText(rejected, {}).body, 'Fotka je rozmazaná');
+  // A verification text that doesn't parse still opens the verification screen.
+  const odd = row({ kind: 'verification', title: 'Verification changed', body: 'Something else.', link_id: null });
+  assert.deepEqual(notificationText(odd, {}), { title: 'Verification changed', body: 'Something else.', href: '#/verification' });
 });
 
 test('an unknown kind comes back as the server wrote it', () => {

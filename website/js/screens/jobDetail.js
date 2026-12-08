@@ -220,7 +220,7 @@ export async function render({ params, signal }) {
           avatar(job.employer_name, job.employer_avatar_color, 44),
           el('a', { attrs: { href: href('profile', { id: job.employer_id }) } }, job.employer_name || '')),
         el('p', { class: 'muted' }, reviews ? `${ratingText(job)} · ${t('job.reviews', { count: reviews })}` : t('job.noRatings')),
-        verificationBadge(job.employer_verification, job.verified_company_name),
+        verificationBadge(job.employer_verification, job.employer_company_name),
         isWorker && !own && routeAvailable('messages')
           ? messageButton({ otherId: job.employer_id, jobId: job.id, label: t('applications.message') }) : null)),
     similarSection);

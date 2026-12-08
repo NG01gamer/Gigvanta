@@ -584,7 +584,17 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   "Completion confirmed and the payment recorded."
 - Empty: "You haven't posted any jobs yet" / "Post a job and the applications will show
   up here."
-- The web adds verification status and a request button here.
+- The web adds a line under the intro: "Verification:" with the status ("Not verified",
+  "Waiting for a moderator", the badge once verified, "Not approved: <reason>") and a link
+  to `#/verification` ("Get verified" or "See verification").
+- Web only, `#/verification` (employers): "A company" (company name, IČO, optional business
+  email and website starting with http:// or https://) or "A private person" (the account's
+  full name, read-only; the ID-file notice; "I understand" enables "Photo of your ID",
+  "Back of your ID (optional)" and "Selfie holding your ID"; each slot shows "Uploaded" with
+  "Replace" until the request is sent). Files are checked by their first bytes (JPEG, PNG or
+  PDF, up to 8 MB) before anything is sent: "Use a JPEG, PNG or PDF file up to 8 MB."
+  Button "Send for verification". Settings gains a Verification section, and Delete account
+  first removes the employer's own unsent ID files.
 
 ### 5.14 Messages
 - Inbox: "Inbox", "Search conversations", rows (avatar, name, "About <job>", last

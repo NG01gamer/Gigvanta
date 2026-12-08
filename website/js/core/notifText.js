@@ -59,6 +59,12 @@ const RULES = {
   account_restricted: [
     { title: 'Messaging limited', body: /^Several people reported your account/, variant: 'limited', fields: [] },
   ],
+  verification: [
+    { title: 'Verification approved', body: /^Your account now shows the "Verified (company|person)" badge\.$/,
+      variant: 'approved', fields: ['badge'] },
+    { title: 'Verification not approved', body: /^([\s\S]*)$/, variant: 'notApproved', fields: ['reason'] },
+    { title: 'Verification request expired', body: /^Nobody reviewed your documents within 30 days/, variant: 'expired', fields: [] },
+  ],
   report_reviewed: [
     { title: 'Your report was reviewed', body: /moderator agreed and took action\.$/, variant: 'upheld', fields: [] },
     { title: 'Your report was reviewed', body: /found no rule broken\.$/, variant: 'dismissed', fields: [] },
@@ -83,6 +89,7 @@ function hrefFor(n, variant) {
     case 'message': return id ? `#/messages/${id}` : '#/messages';
     case 'comment': return id ? `#/community/${id}` : '#/community';
     case 'review': return '#/me';
+    case 'verification': return '#/verification';
     default: return null;
   }
 }
@@ -136,6 +143,9 @@ export function notificationText(n, facts = {}) {
   if ('pay' in parsed) params.pay = parsed.pay;
   if ('rating' in parsed) params.rating = parsed.rating;
   if ('text' in parsed) params.text = parsed.text;
+  // The badge's name in the reader's language; the moderator's reason as written.
+  if ('badge' in parsed) params.badge = t(parsed.badge === 'company' ? 'verify.badge.companyNoName' : 'verify.badge.person');
+  if ('reason' in parsed) params.reason = parsed.reason;
 
   const base = `notif.${n.kind}.${rule.variant}`;
   return { title: t(`${base}.title`, params), body: t(`${base}.body`, params), href: hrefFor(n, rule.variant) };

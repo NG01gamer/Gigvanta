@@ -5,7 +5,8 @@ import { rest, ApiError } from './http.js';
 import { getSession } from './auth.js';
 import { blockedEitherWay } from './blocks.js';
 
-export const PROFILE_COLUMNS = 'id,display_name,role,avatar_color,bio,skills,location,private_profile,experience,created_at';
+export const PROFILE_COLUMNS = 'id,display_name,role,avatar_color,bio,skills,location,private_profile,experience,created_at,'
+  + 'verification,verified_company_name';
 
 // What a person may change on their own rows (display_name is computed by the server).
 const PROFILE_FIELDS = ['bio', 'skills', 'location', 'experience', 'private_profile'];

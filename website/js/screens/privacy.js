@@ -1,13 +1,13 @@
 // "How Gigvanta handles your data" (#/privacy). Built from the account deletion
-// and retained-records facts in docs/ONLINE_DESIGN.md. A section on ID documents
-// comes with employer verification.
+// and retained-records facts in docs/ONLINE_DESIGN.md, and the ID documents that
+// employers upload to be verified (docs/web/server-reference.md §3).
 import { el } from '../core/dom.js';
 import { t, tList } from '../core/i18n.js';
 import { longDate } from '../core/format.js';
 import { readConfig, DEFAULT_REPO } from '../config.js';
 
-export const LAST_UPDATED = '2026-12-07';
-const SECTIONS = ['keep', 'chats', 'reports', 'delete', 'browser'];
+export const LAST_UPDATED = '2026-12-08';
+const SECTIONS = ['keep', 'chats', 'reports', 'ids', 'delete', 'browser'];
 
 const paras = (key) => tList(key).map((p) => el('p', {}, p));
 

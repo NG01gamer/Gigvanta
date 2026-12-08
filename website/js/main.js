@@ -60,6 +60,7 @@ const ROUTES = {
   community: { load: () => import('./screens/feed.js'), title: 'feed.title' },
   postJob: { load: () => import('./screens/postJob.js'), title: 'post_job.title', guard: 'employer' },
   myJobs: { load: () => import('./screens/myJobs.js'), title: 'my_jobs.title', guard: 'employer' },
+  verification: { load: () => import('./screens/verification.js'), title: 'verify.title', guard: 'employer' },
   notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
 };
 

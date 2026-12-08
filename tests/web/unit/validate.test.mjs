@@ -99,6 +99,11 @@ test('hours, IČO, website, phone and skills', () => {
   assert.ok(v.ico('1234567'));
   assert.equal(v.website(''), null);
   assert.equal(v.website('https://example.cz/firma'), null);
+  assert.equal(v.website('https://firma.cz'), null);
+  assert.equal(v.website('http://firma.cz'), null);
+  assert.ok(check(v.website('javascript:alert(1)')));
+  assert.ok(check(v.website('firma.cz')));
+  assert.equal(v.website('javascript:alert(1)').key, 'verify.err.website');
   assert.ok(check(v.website('example.cz')));
   assert.ok(v.website(`https://${'x'.repeat(200)}`));
   assert.equal(v.phone('+420 777 123 456'), null);
@@ -106,6 +111,17 @@ test('hours, IČO, website, phone and skills', () => {
   assert.equal(v.skillsList('a, b, A'), null);
   assert.ok(check(v.skillsList(Array.from({ length: 16 }, (_, i) => `s${i}`).join(','))));
   assert.ok(check(v.skillsList('x'.repeat(41))));
+});
+
+test('verification: the company name and the optional business email', () => {
+  assert.equal(v.companyName('Firma Test s.r.o.'), null);
+  assert.equal(check(v.companyName('  ')).key, 'verify.err.companyName');
+  assert.equal(check(v.companyName('x'.repeat(201))).key, 'verify.err.companyNameLong');
+  assert.equal(v.companyName('x'.repeat(200)), null);
+  assert.equal(v.businessEmail(''), null);
+  assert.equal(v.businessEmail('info@firma.cz'), null);
+  assert.equal(v.businessEmail('firma.cz').key, 'form.err.email');
+  assert.ok(check(v.businessEmail(`${'a'.repeat(250)}@b.cz`)));
 });
 
 test('every key a check gives has text in both languages', () => {

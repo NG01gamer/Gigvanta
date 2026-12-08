@@ -41,7 +41,7 @@ async function peopleAndJobs(people, jobs, { signal } = {}) {
   const quiet = (p) => p.then(rows).catch((err) => { if (isAbort(err)) throw err; return []; });
   const [ps, js] = await Promise.all([
     people.size ? quiet(rest('GET', 'profiles', {
-      query: { select: 'id,display_name,avatar_color,role', id: inList(people) }, signal })) : [],
+      query: { select: 'id,display_name,avatar_color,role,verification,verified_company_name', id: inList(people) }, signal })) : [],
     jobs.size ? quiet(rest('GET', 'jobs', { query: { select: 'id,title', id: inList(jobs) }, signal })) : [],
   ]);
   return { people: new Map(ps.map((p) => [p.id, p])), jobs: new Map(js.map((j) => [j.id, j])) };

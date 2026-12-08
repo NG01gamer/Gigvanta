@@ -80,11 +80,36 @@ test('conflicts, sign-up failures and fallbacks', () => {
   assert.deepEqual(errorMessage(null, 'job'), { key: 'error.job' });
 });
 
+test('verification and moderation hints, and refused files', () => {
+  const VERIFY = ['not_employer', 'bad_ico', 'under_18', 'documents_missing', 'not_moderator', 'own_case', 'not_pending',
+    'reason_needed', 'name_mismatch', 'documents_remain'];
+  for (const h of VERIFY) {
+    assert.ok(HINTS.includes(h), h);
+    assert.deepEqual(errorMessage(e({ status: 403, code: '42501', hint: h }), 'verification'), { key: `refusal.${h}` });
+  }
+  // A file the browser refused before sending, and Storage's "too large" and "wrong type".
+  assert.deepEqual(errorMessage(e({ status: 400, code: 'bad_file' }), 'verification'), { key: 'verify.err.file' });
+  assert.deepEqual(errorMessage(e({ status: 413, code: 'EntityTooLarge' }), 'verification'), { key: 'verify.err.file' });
+  assert.deepEqual(errorMessage(e({ status: 415, code: 'InvalidMimeType' }), 'verification'), { key: 'verify.err.file' });
+  // An upload the storage policies refused (folder locked, three files, ten a day).
+  assert.deepEqual(errorMessage(e({ status: 403, code: 'AccessDenied' }), 'verification'), { key: 'verify.err.upload' });
+  assert.deepEqual(errorMessage(e({ status: 0 }), 'verification'), { key: 'error.network' });
+  const en = loadStrings('en');
+  assert.equal(en['refusal.bad_ico'], "That IČO isn't valid. It has 8 digits; check it in the business register.");
+  assert.equal(en['refusal.documents_missing'], 'Upload a photo of your ID and a selfie holding it first.');
+  assert.equal(en['refusal.reason_needed_person'],
+    'Confirm the person is 18 or over and enter their legal name as checked.');
+  assert.equal(en['verify.err.file'], 'Use a JPEG, PNG or PDF file up to 8 MB.');
+  // The form's own IČO check says the same as the server.
+  assert.equal(en['verify.err.ico'], en['refusal.bad_ico']);
+  assert.equal(en['verify.err.website'], 'Enter the full address, starting with https://');
+});
+
 test('every key it can give has text in both languages', () => {
   const en = loadStrings('en');
   const cs = loadStrings('cs');
   const src = readFileSync(join(SITE, 'js/core/refusals.js'), 'utf8');
-  const keys = new Set([...src.matchAll(/'((?:refusal|error|auth|apply|review|report)\.[\w.]+)'/g)].map((m) => m[1]));
+  const keys = new Set([...src.matchAll(/'((?:refusal|error|auth|apply|review|report|verify)\.[\w.]+)'/g)].map((m) => m[1]));
   for (const h of HINTS) keys.add(`refusal.${h}`);
   for (const c of CONTEXTS) keys.add(`error.${c}`);
   assert.ok(keys.size > 30, `${keys.size} keys`);

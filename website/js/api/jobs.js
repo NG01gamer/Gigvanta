@@ -36,7 +36,8 @@ export async function getJob(id, { signal } = {}) {
   const job = Array.isArray(own.data) ? own.data[0] : null;
   if (!job) return null;
   const p = await getProfile(job.employer_id, { signal }).catch(() => null);
-  return { ...job, employer_name: p ? p.display_name : '', employer_avatar_color: p ? p.avatar_color : null };
+  return { ...job, employer_name: p ? p.display_name : '', employer_avatar_color: p ? p.avatar_color : null,
+           employer_verification: p ? p.verification : null, employer_company_name: p ? p.verified_company_name : null };
 }
 
 // ---------------------------------------------------------------------------

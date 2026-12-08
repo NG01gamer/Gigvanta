@@ -151,3 +151,77 @@ test('asUser: only a token for that account is sent, also on the retry', async (
   assert.equal(calls.length, 1);
   assert.equal(n, 2);
 });
+
+// ---------------------------------------------------------------------------
+// Storage
+// ---------------------------------------------------------------------------
+
+test('storage upload: raw bytes, the checked type, no x-upsert', async () => {
+  const { storageUpload } = await import('../../../website/js/api/http.js');
+  reply(200, { Key: 'id-documents/u1/document.jpg' });
+  const file = new Blob([new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0])], { type: 'text/html' });
+  await storageUpload('id-documents', 'u1/document.jpg', file, 'image/jpeg');
+  const c = calls[0];
+  assert.equal(c.method, 'POST');
+  assert.equal(c.url, 'http://sb.test/storage/v1/object/id-documents/u1/document.jpg');
+  assert.equal(c.headers['content-type'], 'image/jpeg');
+  assert.equal(c.headers.authorization, 'Bearer tok-1');
+  assert.ok(!('x-upsert' in c.headers));
+  for (const h of Object.keys(c.headers)) assert.ok(ALLOWED.has(h), `header ${h}`);
+  assert.equal(c.body, file);
+  // Without a checked type nothing is sent.
+  await assert.rejects(storageUpload('id-documents', 'u1/x.jpg', file, ''), /type/);
+  assert.equal(calls.length, 1);
+});
+
+test('storage errors carry the status Storage meant', async () => {
+  const { storageUpload, storageRemove } = await import('../../../website/js/api/http.js');
+  reply(400, { statusCode: '403', error: 'Unauthorized', message: 'new row violates row-level security policy', code: 'AccessDenied' });
+  await assert.rejects(storageUpload('id-documents', 'u1/document.jpg', new Blob(['x']), 'image/jpeg'),
+    (e) => e instanceof ApiError && e.status === 403 && e.code === 'AccessDenied');
+  reply(400, { statusCode: '413', error: 'Payload too large', message: 'too big', code: 'EntityTooLarge' });
+  await assert.rejects(storageUpload('id-documents', 'u1/document.jpg', new Blob(['x']), 'image/jpeg'),
+    (e) => e.status === 413);
+  reply(500, 'oops');
+  await assert.rejects(storageRemove('id-documents', ['u1/a.jpg']), (e) => e.status === 500);
+});
+
+test('storage sign, fetch, list and remove', async () => {
+  const { storageSign, storageFetch, storageList, storageRemove } = await import('../../../website/js/api/http.js');
+  reply(200, { signedURL: '/object/sign/id-documents/u1/document.jpg?token=abc' });
+  assert.equal(await storageSign('id-documents', 'u1/document.jpg'), '/object/sign/id-documents/u1/document.jpg?token=abc');
+  assert.equal(calls[0].url, 'http://sb.test/storage/v1/object/sign/id-documents/u1/document.jpg');
+  assert.deepEqual(JSON.parse(calls[0].body), { expiresIn: 60 });
+
+  // The bytes, never a Blob typed by whatever the uploader declared.
+  replies.push({ status: 200, body: '<html>', headers: { 'Content-Type': 'text/html' } });
+  const buf = await storageFetch('/object/sign/id-documents/u1/document.jpg?token=abc');
+  assert.ok(buf instanceof ArrayBuffer);
+  assert.equal(new TextDecoder().decode(buf), '<html>');
+  assert.equal(calls[1].url, 'http://sb.test/storage/v1/object/sign/id-documents/u1/document.jpg?token=abc');
+  // Only a signed object path of this project is fetched.
+  await assert.rejects(storageFetch('https://evil.example/x'), /signed/);
+  await assert.rejects(storageFetch('//evil.example/object/sign/x'), /signed/);
+  assert.equal(calls.length, 2);
+
+  reply(200, [{ name: 'document.jpg', id: '1' }, { name: 'selfie.png', id: '2' }, { name: 'sub', id: null }]);
+  assert.deepEqual(await storageList('id-documents', 'u1'), ['document.jpg', 'selfie.png']);
+  assert.equal(calls[2].url, 'http://sb.test/storage/v1/object/list/id-documents');
+  assert.equal(JSON.parse(calls[2].body).prefix, 'u1');
+
+  reply(200, [{ name: 'u1/document.jpg' }]);
+  assert.deepEqual(await storageRemove('id-documents', ['u1/document.jpg', 'u1/document.png']), ['u1/document.jpg']);
+  assert.equal(calls[3].method, 'DELETE');
+  assert.equal(calls[3].url, 'http://sb.test/storage/v1/object/id-documents');
+  assert.deepEqual(JSON.parse(calls[3].body), { prefixes: ['u1/document.jpg', 'u1/document.png'] });
+  // Nothing to remove sends nothing.
+  assert.deepEqual(await storageRemove('id-documents', []), []);
+  assert.equal(calls.length, 4);
+});
+
+test('storage paths are encoded one part at a time', async () => {
+  const { storageUpload } = await import('../../../website/js/api/http.js');
+  reply(200, {});
+  await storageUpload('id-documents', 'u1/a b#?.jpg', new Blob(['x']), 'image/jpeg');
+  assert.equal(calls[0].url, 'http://sb.test/storage/v1/object/id-documents/u1/a%20b%23%3F.jpg');
+});

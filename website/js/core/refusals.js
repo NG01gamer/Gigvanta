@@ -8,9 +8,10 @@
 export const CONTEXTS = ['message', 'conversation', 'contact', 'job', 'post', 'comment', 'review', 'application',
   'save', 'report', 'profile', 'account', 'auth', 'verification', 'moderation', 'generic'];
 
-/** Server hints with their own sentence refusal.<hint>. Verification and moderation have their own hints too. */
+/** Server hints with their own sentence refusal.<hint>, also those of verification and moderation. */
 export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_hidden', 'job_hidden_locked',
-  'repost', 'blocked'];
+  'repost', 'blocked', 'not_employer', 'bad_ico', 'under_18', 'documents_missing', 'not_moderator', 'own_case',
+  'not_pending', 'reason_needed', 'name_mismatch', 'documents_remain'];
 
 const CONFLICT = { application: 'apply.already', review: 'review.already', report: 'report.already' };
 
@@ -41,6 +42,11 @@ export function errorMessage(err, ctx = 'generic') {
   }
   // 4: server hints
   if (HINTS.includes(e.hint)) return { key: `refusal.${e.hint}` };
+  // A file refused for its type or size, here (bad_file) or by Storage (413, 415).
+  if (e.code === 'bad_file' || (c === 'verification' && (status === 413 || status === 415))) return { key: 'verify.err.file' };
+  // An upload the storage policies refused: the folder is waiting for a moderator,
+  // it holds three files, or ten were uploaded today.
+  if (c === 'verification' && status === 403 && e.code === 'AccessDenied') return { key: 'verify.err.upload' };
   if (e.hint === 'id_fixed') return { key: 'error.generic' };
   // 5: refusals recognised by their message
   const age = /minimum age of (\d+)/.exec(text);

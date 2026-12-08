@@ -401,3 +401,28 @@ a.post-author { min-height: 44px; display: inline-flex; align-items: center; mar
 .applicant-cover { margin: 0; padding-left: 12px; border-left: 2px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
 .applicant-error { margin: 0; }
 .payment-total { margin: 0; font-weight: 600; min-height: 1.5em; font-variant-numeric: tabular-nums; }
+
+/* Verification ------------------------------------------------------------------- */
+.verification { max-width: 760px; display: grid; gap: 16px; }
+.verification .lede { margin: 0; }
+.verify-status-card, .verify-sent, .verify-files { display: grid; gap: 10px; min-width: 0; }
+.verify-status-card h2, .verify-sent h2, .verify-form h2, .verify-files > h2 { font-size: 1.25rem; margin: 0; }
+.verify-status, .verify-status-card p, .verify-sent p { margin: 0; overflow-wrap: anywhere; }
+.verify-status { font-weight: 600; }
+.verify-status .badge { white-space: normal; }
+.verify-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.verify-details dt { color: var(--muted); font-weight: 600; }
+.verify-details dd { margin: 0; }
+.verify-form { min-width: 0; }
+.verify-kind { display: grid; gap: 4px; min-width: 0; }
+.verify-kind p { margin: 0; }
+.verify-notice h3 { font-size: 1rem; margin: 0 0 6px; }
+.verify-notice p { margin: 0; overflow-wrap: anywhere; }
+.id-slots { display: grid; gap: 16px; }
+.id-slot { display: grid; gap: 6px; min-width: 0; }
+.id-slot .field-label, .id-slot p { margin: 0; }
+.id-slot input[type="file"] { max-width: 100%; min-height: 44px; }
+.id-slot-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.id-slot-row:empty { display: none; }
+.verify-line { margin: 8px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; overflow-wrap: anywhere; }
+.verify-line .verify-label { color: var(--muted); font-weight: 600; }
