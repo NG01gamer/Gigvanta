@@ -65,7 +65,7 @@ function passwordDialog() {
       if (short) return t(short.key);
       if (next !== f.again.input.value) return t('settings.pw.mismatch');
       if (next === cur) return t('settings.pw.same');
-      const c = bot.take();
+      const c = await bot.takeWhenReady();
       if (c.wait) return t('auth.check.wait');
       try {
         await auth.changePassword(cur, next, { captchaToken: c.token, userId });
@@ -97,11 +97,12 @@ async function emailDialog(current) {
       const bad = v.email(email);
       if (bad) return t(bad.key);
       if (email.toLowerCase() === String(current || '').toLowerCase()) return t('settings.em.same');
-      if (!f.password.input.value) return t('form.err.passwordRequired');
-      const c = bot.take();
+      const password = f.password.input.value;
+      if (!password) return t('form.err.passwordRequired');
+      const c = await bot.takeWhenReady();
       if (c.wait) return t('auth.check.wait');
       try {
-        const r = await auth.changeEmail(email, f.password.input.value, { captchaToken: c.token, userId });
+        const r = await auth.changeEmail(email, password, { captchaToken: c.token, userId });
         result = { email, pending: r.pending };
         return null;
       } catch (err) {

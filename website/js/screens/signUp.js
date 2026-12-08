@@ -79,16 +79,16 @@ export async function render() {
       role === 'worker' ? check(year, validate.birthYear(year.input.value, role)) : true,
     ];
     if (ok.includes(false)) { focusFirstError(fields); return; }
-    const c = bot.take();
-    if (c.wait) { error.show(t('auth.check.wait')); return; }
     busy = true;
     submit.busy();
     const address = email.input.value.trim();
+    // What was checked is what goes, even if a field changes while the bot check finishes.
+    const details = { email: address, password: password.input.value, fullName: name.input.value, role,
+                      birthYear: role === 'worker' ? year.input.value.trim() : undefined };
     try {
-      const r = await auth.signUp({
-        email: address, password: password.input.value, fullName: name.input.value, role,
-        birthYear: role === 'worker' ? year.input.value.trim() : undefined, captchaToken: c.token,
-      });
+      const c = await bot.takeWhenReady();
+      if (c.wait) { error.show(t('auth.check.wait')); return; }
+      const r = await auth.signUp({ ...details, captchaToken: c.token });
       if (r.needsConfirmation) {
         const done = el('div', { class: 'auth-done' },
           el('p', { class: 'success', attrs: { role: 'status' } }, t('auth.checkEmail', { email: address })),

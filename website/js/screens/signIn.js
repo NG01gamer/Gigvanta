@@ -29,12 +29,14 @@ export async function render({ query }) {
       check(password, validate.signInPassword(password.input.value)),
     ];
     if (ok.includes(false)) { focusFirstError([email, password]); return; }
-    const c = bot.take();
-    if (c.wait) { error.show(t('auth.check.wait')); return; }
+    // What was checked is what goes, even if a field changes while the bot check finishes.
+    const [address, pw] = [email.input.value, password.input.value];
     busy = true;
     submit.busy();
     try {
-      await auth.signIn(email.input.value, password.input.value, { captchaToken: c.token });
+      const c = await bot.takeWhenReady();
+      if (c.wait) { error.show(t('auth.check.wait')); return; }
+      await auth.signIn(address, pw, { captchaToken: c.token });
       try { await loadMe(); } catch (err) { console.warn('could not load the signed-in profile', err); }
       navigate(next, { replace: true });
     } catch (err) {

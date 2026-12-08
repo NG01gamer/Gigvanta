@@ -242,6 +242,55 @@ test('sign-up server failure is explained', async ({ page }) => {
   await expect(page.getByText('Database error')).toHaveCount(0);
 });
 
+/** Holds the Turnstile script back until release() is called, as a slow network or a busy
+ *  computer does; a form filled in at once (a password manager) is sent before the check is done. */
+async function holdBotCheck(page) {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await page.context().route('https://challenges.cloudflare.com/**', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  return release;
+}
+
+test('a form sent before the bot check is done waits for it, then goes', async ({ page }) => {
+  const recovers = [];
+  page.on('request', (r) => { if (r.url().includes('/auth/v1/recover')) recovers.push(r.postDataJSON()); });
+  const release = await holdBotCheck(page);
+  const user = await signUpApi({ role: 'worker' });
+  await page.goto('/#/forgot');
+  await page.getByLabel('Email').fill(user.email);
+  await page.getByRole('button', { name: 'Send code' }).click();
+  // Waiting for the check, not asking to try again; nothing is sent yet.
+  await expect(page.getByRole('button', { name: 'Please wait…' })).toBeDisabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(recovers).toEqual([]);
+  release();
+  await expect(page.getByText(new RegExp(`^If ${user.email.replace(/[.+]/g, '\\$&')} has a Gigvanta account`))).toBeVisible();
+  expect(recovers).toEqual([expect.objectContaining({
+    email: user.email, gotrue_meta_security: { captcha_token: expect.stringMatching(/^stub-token-\d+$/) } })]);
+});
+
+test.describe('a bot check that never finishes', () => {
+  test.use({ clock: true });
+  test('asks to wait after ten seconds, and sends nothing', async ({ page }) => {
+    const tokens = [];
+    page.on('request', (r) => { if (r.url().includes('/auth/v1/token')) tokens.push(r.url()); });
+    await holdBotCheck(page);
+    const user = await signUpApi({ role: 'worker' });
+    await page.goto('/#/sign-in');
+    await page.getByLabel('Email').fill(user.email);
+    await page.getByLabel('Password').fill(user.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Signing in…' })).toBeDisabled();
+    await page.clock.runFor(10000);
+    await expect(page.getByText("Wait a moment for the check that you're not a bot to finish, then try again.")).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+    expect(tokens).toEqual([]);
+  });
+});
+
 test('the bot check token goes with sign-in, sign-up and reset', async ({ page }) => {
   const sent = {};
   page.on('request', (r) => {
@@ -265,9 +314,8 @@ test('the bot check token goes with sign-in, sign-up and reset', async ({ page }
 
   const renders = await page.evaluate(() => window.__turnstile.renders.length);
   await page.goto('/#/forgot');
-  // The form's own bot check is there and has given its token (pressing first rightly asks to wait).
+  // The form has its own bot check.
   await expect.poll(() => page.evaluate(() => window.__turnstile.renders.length)).toBeGreaterThan(renders);
-  await page.evaluate(() => new Promise((r) => setTimeout(r, 0)));
   await page.getByLabel('Email').fill(user.email);
   await page.getByRole('button', { name: 'Send code' }).click();
   await expect(page.getByLabel('Code from the email')).toBeVisible();

@@ -29,12 +29,12 @@ export async function render() {
       if (busy) return;
       error.clear();
       if (!check(email, validate.email(email.input.value))) { focusFirstError([email]); return; }
-      const c = bot.take();
-      if (c.wait) { error.show(t('auth.check.wait')); return; }
       busy = true;
       submit.busy();
       try {
         address = email.input.value.trim();
+        const c = await bot.takeWhenReady();
+        if (c.wait) { error.show(t('auth.check.wait')); return; }
         await auth.sendRecoveryCode(address, { captchaToken: c.token });
         stepTwo();
       } catch (err) {
