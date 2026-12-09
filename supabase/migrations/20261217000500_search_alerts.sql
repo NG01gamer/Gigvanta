@@ -12,7 +12,8 @@
 --
 -- private.email_texts, private.email_run and public.email_unsubscribe are
 -- redefined from their bodies in 20261216000100_email_sending.sql and
--- 20261216000000_email_settings.sql. Additive only: existing tables keep their
+-- 20261216000000_email_settings.sql, private.saved_searches_guard from
+-- 20261217000400_saved_searches.sql. Additive only: existing tables keep their
 -- columns, so apps that read with select=* keep working.
 --
 -- Safe to run twice.
@@ -465,65 +466,6 @@ $$;
 
 revoke all on function private.job_visible_to(public.jobs, uuid) from public, anon, authenticated;
 
--- The new jobs of each saved search with a daily alert at p_now: (user_id,
--- search_id, job_ids, cutoff). A search counts while it was opened in the
--- last 90 days. Its new jobs were created after its last alert (or after it
--- was saved) and at least 3 hours before p_now (cutoff = p_now - 3 hours, so a
--- job hidden after early reports is rarely mailed), are visible to its owner
--- (job_visible_to) and match its filters as Find work would show them to the
--- owner now: their availability and skills, Prague's today. For someone
--- under 18, a job with a report still waiting for a moderator is left out.
--- At most 50 jobs per search, newest first; a search without one is left out.
--- p_users, when given, narrows it to those people's searches.
-create or replace function private.saved_search_digest(p_now timestamptz default now(), p_users uuid[] default null)
-returns table (user_id uuid, search_id uuid, job_ids uuid[], cutoff timestamptz)
-language sql stable
-set search_path = ''
-as $$
-  with s as (
-    select s.id, s.user_id, s.filters,
-           coalesce(s.last_alert_at, s.created_at) as since,
-           p_now - interval '3 hours' as cutoff,
-           jsonb_build_object('availability', to_jsonb(d.availability), 'skills', coalesce(pr.skills, '')) as me,
-           private.worker_max_age(s.user_id) < 18 as minor
-      from public.saved_searches s
-      join public.profiles pr on pr.id = s.user_id
-      left join public.private_details d on d.user_id = s.user_id
-     where s.alert = 'daily'
-       and s.last_seen_at > p_now - interval '90 days'
-       and (p_users is null or s.user_id = any (p_users))
-  )
-  select s.user_id, s.id, m.ids, s.cutoff
-    from s
-   cross join lateral (
-     select array_agg(x.id order by x.created_at desc, x.id desc) as ids
-       from (select j.id, j.created_at
-               from public.jobs j
-               join public.profiles p on p.id = j.employer_id
-              where j.created_at > s.since
-                and j.created_at <= s.cutoff
-                and private.job_visible_to(j, s.user_id)
-                and not (s.minor and exists (select 1 from public.reports r
-                                              where r.target_kind = 'job' and r.target_id = j.id
-                                                and r.resolution is null))
-                and private.job_matches(s.filters, to_jsonb(j) || jsonb_build_object('employer_name', p.display_name),
-                                        s.me, private.prague_today(p_now))
-              order by j.created_at desc, j.id desc
-              limit 50) x
-   ) m
-   where m.ids is not null;
-$$;
-
-revoke all on function private.saved_search_digest(timestamptz, uuid[]) from public, anon, authenticated;
-
--- -----------------------------------------------------------------------------
--- 3. The alert emails
--- -----------------------------------------------------------------------------
-
--- A fourth email group, alerts.
-alter table private.emails drop constraint if exists emails_grp_check,
-  add constraint emails_grp_check check (grp in ('applications', 'messages', 'account', 'alerts'));
-
 -- Which searches an alert email covered: all of each search's new jobs
 -- (job_ids), the ones it listed by title (shown; none to someone under 18,
 -- who gets counts), and the cutoff the search was planned with. Once Resend
@@ -540,6 +482,138 @@ create table if not exists private.email_alert_items (
 create index if not exists email_alert_items_search_idx on private.email_alert_items (search_id);
 
 revoke all on table private.email_alert_items from public, anon, authenticated;
+
+-- The new jobs of each saved search with a daily alert at p_now: (user_id,
+-- search_id, job_ids, cutoff). A search counts while it was opened in the
+-- last 90 days. Its new jobs were created after its last alert (or after it
+-- was saved) and at least 3 hours before p_now (cutoff = p_now - 3 hours, so a
+-- job hidden after early reports is rarely mailed), are visible to its owner
+-- (job_visible_to) and match its filters as Find work would show them to the
+-- owner now: their availability and skills, Prague's today. For someone
+-- under 18, a job with a report still waiting for a moderator is left out.
+-- A job already counted in an alert email Resend took for that person is
+-- never new again, whichever search it came under. At most 50 jobs per
+-- search, newest first, and total, how many there are in all; a search
+-- without one is left out. p_users, when given, narrows it to those
+-- people's searches.
+create or replace function private.saved_search_digest(p_now timestamptz default now(), p_users uuid[] default null)
+returns table (user_id uuid, search_id uuid, job_ids uuid[], cutoff timestamptz, total int)
+language sql stable
+set search_path = ''
+as $$
+  with s as (
+    select s.id, s.user_id, s.filters,
+           coalesce(s.last_alert_at, s.created_at) as since,
+           p_now - interval '3 hours' as cutoff,
+           jsonb_build_object('availability', to_jsonb(d.availability), 'skills', coalesce(pr.skills, '')) as me,
+           private.worker_max_age(s.user_id) < 18 as minor,
+           array(select distinct x.j
+                   from private.emails e
+                   join private.email_alert_items i on i.email_id = e.id
+                  cross join unnest(i.job_ids) x(j)
+                  where e.user_id = s.user_id and e.grp = 'alerts' and e.state = 'sent') as mailed
+      from public.saved_searches s
+      join public.profiles pr on pr.id = s.user_id
+      left join public.private_details d on d.user_id = s.user_id
+     where s.alert = 'daily'
+       and s.last_seen_at > p_now - interval '90 days'
+       and (p_users is null or s.user_id = any (p_users))
+  )
+  select s.user_id, s.id, m.ids, s.cutoff, m.total
+    from s
+   cross join lateral (
+     select (array_agg(x.id order by x.created_at desc, x.id desc))[1:50] as ids, count(*)::int as total
+       from (select j.id, j.created_at
+               from public.jobs j
+               join public.profiles p on p.id = j.employer_id
+              where j.status = 'open' and not j.hidden
+                and j.created_at > s.since
+                and j.created_at <= s.cutoff
+                and j.id <> all (s.mailed)
+                and private.job_visible_to(j, s.user_id)
+                and not (s.minor and exists (select 1 from public.reports r
+                                              where r.target_kind = 'job' and r.target_id = j.id
+                                                and r.resolution is null))
+                and private.job_matches(s.filters, to_jsonb(j) || jsonb_build_object('employer_name', p.display_name),
+                                        s.me, private.prague_today(p_now))) x
+   ) m
+   where m.ids is not null;
+$$;
+
+revoke all on function private.saved_search_digest(timestamptz, uuid[]) from public, anon, authenticated;
+
+-- The saved searches' guard: as in 20261217000400_saved_searches.sql, and a
+-- search whose alert is switched from off to daily moves its last_alert_at to
+-- now (never back), so its first email holds only jobs posted after that,
+-- not everything since it was saved or since its last email.
+create or replace function private.saved_searches_guard()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  -- Every writer: the filters as the website keeps them in its address.
+  if jsonb_typeof(new.filters) is distinct from 'object'
+     or (select count(*) from jsonb_object_keys(new.filters)) > 15
+     or exists (select 1 from jsonb_each(new.filters) f
+                 where f.key !~ '^[a-z]{1,20}$'
+                    or jsonb_typeof(f.value) <> 'string'
+                    or char_length(f.value #>> '{}') > 200) then
+    raise exception using errcode = '23514', hint = 'bad_filters',
+      message = 'saved_searches.filters: at most 15 keys a-z (1-20 letters), each with text of at most 200 characters';
+  end if;
+
+  if not private.from_client() then
+    return new;
+  end if;
+
+  if tg_op = 'INSERT' then
+    -- Held until the request's transaction ends, so a second save at the
+    -- same moment counts this one.
+    perform pg_advisory_xact_lock(hashtextextended(auth.uid()::text || ':saved_searches', 0));
+    if (select count(*) from public.saved_searches s where s.user_id = auth.uid()) >= 10 then
+      raise exception using errcode = '42501', hint = 'too_many_searches',
+        message = 'You can keep up to 10 saved searches. Delete one first.';
+    end if;
+    new.created_at := now();
+    new.last_seen_at := now();
+    new.last_alert_at := null;
+  else
+    if new.id is distinct from old.id then
+      raise exception 'id cannot change' using errcode = '42501', hint = 'id_fixed';
+    end if;
+    if new.user_id is distinct from old.user_id then
+      raise exception 'user_id cannot change' using errcode = '42501', hint = 'id_fixed';
+    end if;
+    if new.last_seen_at is distinct from old.last_seen_at then
+      new.last_seen_at := now();
+    end if;
+    new.last_alert_at := old.last_alert_at;
+    -- Switched on (again): its emails start with the jobs posted from now.
+    if old.alert = 'off' and new.alert = 'daily' then
+      new.last_alert_at := greatest(coalesce(old.last_alert_at, '-infinity'), now());
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function private.saved_searches_guard() from public, anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 3. The alert emails
+-- -----------------------------------------------------------------------------
+
+-- A fourth email group, alerts.
+alter table private.emails drop constraint if exists emails_grp_check,
+  add constraint emails_grp_check check (grp in ('applications', 'messages', 'account', 'alerts'));
+
+-- How much of the quota's room the alert emails leave to the notification
+-- emails: alerts go out in the morning, the others come all day, and the
+-- daily quota counts the last 24 hours. With no limits it does nothing.
+alter table private.email_config add column if not exists alerts_keep int not null default 25;
+alter table private.email_config drop constraint if exists email_config_alerts_keep_check,
+  add constraint email_config_alerts_keep_check check (alerts_keep >= 0);
 
 -- Text for a link's query, as the website's URLSearchParams writes it: letters,
 -- digits and * - . _ stay, a space is +, every other byte of its UTF-8 is %XX.
@@ -577,13 +651,14 @@ revoke all on function private.email_query_text(text) from public, anon, authent
 revoke all on function private.email_search_link(uuid, jsonb) from public, anon, authenticated;
 
 -- The alert emails due at p_now, one row per person: searches is
--- [{search_id, name, link, job_ids, shown, more, cutoff}], the person's
+-- [{search_id, name, link, job_ids, shown, total, more, cutoff}], the person's
 -- searches with new jobs (saved_search_digest) in the order they were saved.
 -- Not in quiet hours (21:00 to 07:00 in Prague), only to a proven address, at
 -- most one a Prague day (an alert email that failed counts too) and not once
 -- the person has had 6 emails that day. One email lists at most 10 jobs:
 -- each search its jobs newest first, leaving out a job an earlier search
--- already listed; more is how many of its jobs it didn't list.
+-- already listed; more is how many of its jobs it didn't list (also those
+-- past the 50 the digest keeps; total counts them all).
 create or replace function private.email_alerts_due(p_now timestamptz)
 returns table (user_id uuid, searches jsonb)
 language plpgsql stable
@@ -622,7 +697,7 @@ begin
     return;
   end if;
   for r in
-    select d.user_id as who, d.search_id, d.job_ids, d.cutoff, s.name, s.filters,
+    select d.user_id as who, d.search_id, d.job_ids, d.cutoff, d.total, s.name, s.filters,
            min(s.created_at) over (partition by d.user_id) as first_saved
       from private.saved_search_digest(p_now, v_users) d
       join public.saved_searches s on s.id = d.search_id
@@ -645,8 +720,8 @@ begin
     v_left := v_left - cardinality(v_shown);
     v_searches := v_searches || jsonb_build_array(jsonb_build_object(
       'search_id', r.search_id, 'name', r.name, 'link', private.email_search_link(r.search_id, r.filters),
-      'job_ids', to_jsonb(r.job_ids), 'shown', to_jsonb(v_shown),
-      'more', cardinality(v_cand) - cardinality(v_shown), 'cutoff', r.cutoff));
+      'job_ids', to_jsonb(r.job_ids), 'shown', to_jsonb(v_shown), 'total', r.total,
+      'more', r.total - cardinality(r.job_ids) + cardinality(v_cand) - cardinality(v_shown), 'cutoff', r.cutoff));
   end loop;
   if v_user is not null then
     user_id := v_user;
@@ -664,8 +739,9 @@ revoke all on function private.email_alerts_due(timestamptz) from public, anon, 
 -- search's name, the titles of the jobs it lists (made safe, as now; each
 -- links to the search), then "and n more"; a search whose jobs were all
 -- listed under an earlier one is left out. To anyone else, each search's
--- name and how many jobs are new, with its link: no job titles. A name that
--- email_clean leaves out reads "One of your saved searches". The stop link
+-- name and how many jobs are new, with its link: no job titles. The button
+-- opens the search when the email shows only one, else Saved searches. A
+-- name that email_clean leaves out reads "One of your saved searches". The stop link
 -- (g=alerts) turns off the alerts of every saved search of the account.
 create or replace function private.email_compose_alerts(p_to text, p_user uuid, p_adult boolean, p_searches jsonb)
 returns jsonb
@@ -678,7 +754,8 @@ declare
   c_heading constant text := $f$'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif$f$;
   v_t       jsonb := private.email_texts();
   v_w       jsonb := private.email_wrapper();
-  v_count   int := coalesce(jsonb_array_length(p_searches), 0);
+  v_shown   jsonb;
+  v_count   int;
   v_subject text;
   v_link    text;
   v_stop    text;
@@ -702,11 +779,19 @@ declare
   v_faint   text;
   v_a       text;
 begin
+  -- The searches the email shows: to an adult, not one whose jobs were all
+  -- listed under an earlier search.
+  v_shown := (select coalesce(jsonb_agg(e.value order by e.o), '[]')
+                from jsonb_array_elements(coalesce(p_searches, '[]')) with ordinality e(value, o)
+               where not p_adult
+                  or coalesce(jsonb_array_length(e.value -> 'shown'), 0) > 0
+                  or coalesce((e.value ->> 'more')::int, 0) > 0);
+  v_count := jsonb_array_length(v_shown);
   if v_count = 0 then
     raise exception 'email_compose_alerts: no searches';
   end if;
   v_subject := (v_t -> 'subject.alerts' ->> 'cs') || ' / ' || (v_t -> 'subject.alerts' ->> 'en');
-  v_link := c_site || case when v_count = 1 then p_searches -> 0 ->> 'link' else '#/saved?tab=searches' end;
+  v_link := c_site || case when v_count = 1 then v_shown -> 0 ->> 'link' else '#/saved?tab=searches' end;
   v_stop := c_site || '#/email-off?t='
             || private.email_stop_token(coalesce(p_user, '00000000-0000-0000-0000-000000000000'::uuid))
             || '&g=alerts';
@@ -746,11 +831,8 @@ begin
     v_text := v_text || array[v_t -> 'subject.alerts' ->> v_lang, '', v_t -> 'alerts.intro' ->> v_lang];
     v_html := v_html || v_p || private.email_html(v_t -> 'alerts.intro' ->> v_lang) || '</p>' || chr(10);
 
-    for v_search in select e.value from jsonb_array_elements(p_searches) with ordinality e order by e.ordinality loop
+    for v_search in select e.value from jsonb_array_elements(v_shown) with ordinality e order by e.ordinality loop
       v_more := coalesce((v_search ->> 'more')::int, 0);
-      if p_adult and coalesce(jsonb_array_length(v_search -> 'shown'), 0) = 0 and v_more = 0 then
-        continue;
-      end if;
       v_href := c_site || (v_search ->> 'link');
       v_name := coalesce(private.email_clean(v_search ->> 'name', 60), v_t -> 'alerts.someSearch' ->> v_lang);
       v_html := v_html || v_name_p || private.email_html(v_name) || '</p>' || chr(10);
@@ -774,7 +856,7 @@ begin
         end if;
       else
         v_line := replace(v_t -> 'alerts.count' ->> v_lang, '{n}',
-                          coalesce(jsonb_array_length(v_search -> 'job_ids'), 0)::text);
+                          coalesce((v_search ->> 'total')::int, jsonb_array_length(v_search -> 'job_ids'), 0)::text);
         v_html := v_html || v_item_p || '<a href="' || private.email_html(v_href) || v_item_a
                   || private.email_html(v_line) || '</a></p>' || chr(10);
         v_text := v_text || (v_line || ': ' || v_href);
@@ -918,8 +1000,9 @@ $fn$;
 revoke all on function private.email_texts() from public, anon, authenticated;
 
 -- The minute job: as in 20261216000100_email_sending.sql, then the alert
--- emails due at p_now in the room the quota leaves after the notification
--- emails of the same run, in the same batch.
+-- emails due at p_now, in the same batch, in the room the quota leaves after
+-- the notification emails of the same run less alerts_keep (the share kept
+-- for the notification emails still to come that day).
 create or replace function private.email_run(p_now timestamptz default now())
 returns jsonb
 language plpgsql volatile
@@ -928,6 +1011,7 @@ as $$
 declare
   v_collect jsonb;
   v_missing text[];
+  v_quota   int;
   v_limit   int;
   v_batch   uuid;
   v_payload jsonb := '[]';
@@ -957,7 +1041,8 @@ begin
                               'missing', to_jsonb(v_missing));
   end if;
 
-  v_limit := least(100, coalesce(private.email_quota_left(p_now), 100));
+  v_quota := private.email_quota_left(p_now);
+  v_limit := least(100, coalesce(v_quota, 100));
   if v_limit > 0 then
     insert into private.email_batches (created_at) values (p_now) returning id into v_batch;
     for d in select * from private.email_due(p_now) limit v_limit loop
@@ -990,9 +1075,12 @@ begin
       end if;
       v_taken := v_taken + 1;
     end loop;
-    -- Then the alert emails, in the room that is left: they are the first to
-    -- wait when the quota runs low.
-    for a in select * from private.email_alerts_due(p_now) limit greatest(v_limit - v_taken, 0) loop
+    -- Then the alert emails, in the room that is left above alerts_keep: they
+    -- are the first to wait when the quota runs low.
+    for a in select * from private.email_alerts_due(p_now)
+              limit greatest(0, least(v_limit - v_taken,
+                                      v_quota - v_taken - (select c.alerts_keep from private.email_config c where c.id)))
+    loop
       v_adult := private.email_adult(a.user_id);
       begin
         v_mail := private.email_compose_alerts(private.email_address(a.user_id), a.user_id, v_adult, a.searches);
@@ -1008,7 +1096,9 @@ begin
                            from jsonb_array_elements(a.searches) x)
                    else (select count(distinct j)
                            from jsonb_array_elements(a.searches) x
-                          cross join jsonb_array_elements_text(x -> 'job_ids') j) end,
+                          cross join jsonb_array_elements_text(x -> 'job_ids') j)
+                        + (select coalesce(sum((x ->> 'total')::int - jsonb_array_length(x -> 'job_ids')), 0)
+                             from jsonb_array_elements(a.searches) x) end,
               case when v_mail is null then 'failed' else 'sending' end,
               case when v_mail is null then 'compose' end,
               case when v_mail is not null then v_batch end,

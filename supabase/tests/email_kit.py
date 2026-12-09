@@ -469,7 +469,8 @@ def email_env():
         db_scalar(f"delete from private.email_batches where created_at >= '{t0}'")
         db_scalar("update private.email_config set sending = default, sending_since = default, "
                   "from_address = default, api_url = default, daily_limit = default, monthly_limit = default, "
-                  "daily_reserve = default, monthly_reserve = default, request_timeout_ms = default, "
+                  "daily_reserve = default, monthly_reserve = default, alerts_keep = default, "
+                  "request_timeout_ms = default, "
                   "paused_reason = default, paused_until = default where id")
         db_scalar("delete from vault.secrets where name = 'gigvanta_resend_key'")
         if had_job:

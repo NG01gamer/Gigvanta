@@ -366,7 +366,8 @@ the other groups keep their value (`on` for a new row). Another value than `on|o
 `filters` jsonb (default `{}`; the Find work address filters as `{key: text}`: at most 15 keys matching
 `^[a-z]{1,20}$`, text values of at most 200 characters, else 400/23514 `hint: bad_filters`; any writer), `alert`
 (`off|daily`, default `off`), `last_seen_at` (a client's value is replaced by `now()`; send any value when the
-search is opened), `last_alert_at` (server only; a client's value is ignored), `created_at`, `updated_at` (server).
+search is opened), `last_alert_at` (server only; a client's value is ignored; a client's change of `alert` from `off`
+to `daily` moves it to `now()`, never back), `created_at`, `updated_at` (server).
 U select/insert/update/delete own; A nothing. At most 10 per person: the 11th insert -> 403 `too_many_searches`
 (counted under a per-person lock). `id`/`user_id` can't change (`id_fixed`). Real deletes. Part of
 `export_my_data`; deleted with the account. `alert: 'daily'` (the owner PATCHes it) asks for the daily alert email
@@ -527,12 +528,14 @@ email-change email was really sent) and not on a reserved domain. Reading a noti
 stops its email; the web needs to do nothing else.
 
 **Alert emails** (group **alerts**, `20261217000500_search_alerts.sql`): for each saved search with
-`alert: 'daily'` opened in the last 90 days, the jobs created since its last alert email (or since it was saved) and at
-least 3 hours ago, that its owner may see (open, not hidden, their age, no block either way, not in a hidden
+`alert: 'daily'` opened in the last 90 days, the jobs created since its last alert email (or since it was saved, or
+since its alert was last switched from `off` to `daily`) and at least 3 hours ago, not already in an alert email to
+that person, that its owner may see (open, not hidden, their age, no block either way, not in a hidden
 category, not reported by them; under 18 also no report still waiting for a moderator) and that match its filters
 as Find work would (`private.job_matches`, the server's copy of `filterJobs`, checked against it with
 `supabase/tests/fixtures/job_filter_cases.json`). At most one alert email a day per person, planned after every
-notification email (the first to wait for the quota), within the same quiet hours and 6 a day. It lists at most 10
+notification email and only in the quota's room above `email_config.alerts_keep` (default 25, kept for the
+notification emails of the rest of the day), within the same quiet hours and 6 a day. It lists at most 10
 jobs by title (each job once, under the oldest search; then "and n more" per search); under 18 (or without a birth
 year) only each search's name and how many jobs are new. Every link is the search's
 `#/jobs?<its filters>&saved=<id>`, so opening one counts as opening the search. The stop link is
