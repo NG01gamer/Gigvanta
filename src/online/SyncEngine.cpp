@@ -1501,7 +1501,13 @@ void SyncEngine::pullTable(const QString& remote, const QStringList& keys,
                 any << QStringLiteral("and(%1,%2.gt.%3)").arg(same.join(','), k, quoted(after.value(k)));
                 same << k + ".eq." + quoted(after.value(k));
             }
-            filter = "or=" + SupabaseClient::enc(QLatin1Char('(') + any.join(',') + QLatin1Char(')'));
+            // The same rows, with their lower bound also given on its own:
+            // the database then starts reading at the page in the index on
+            // updated_at, instead of reading every row from the start and
+            // leaving out the ones before it (a cost that grew with each
+            // page, so pulling a table cost the square of its size).
+            filter = "updated_at=gte." + SupabaseClient::enc(after.value("updated_at").toString()) + "&or="
+                     + SupabaseClient::enc(QLatin1Char('(') + any.join(',') + QLatin1Char(')'));
         }
         const QString query = "select=*&" + filter + "&order=" + order + "&limit=" + QString::number(kPageSize);
         m_client->request("GET", remote, query, {}, {}, [=, this](const SupabaseClient::Reply& r) {
