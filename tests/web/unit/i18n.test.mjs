@@ -191,6 +191,7 @@ const CS_PLURALS = {
   'notif.unread': ['0 nepřečtených', '1 nepřečtené', '2 nepřečtená', '5 nepřečtených', '1,5 nepřečteného'],
   'review.star': ['0 hvězdiček', '1 hvězdička', '2 hvězdičky', '5 hvězdiček', '1,5 hvězdičky'],
   'saved.count': ['0 uložených nabídek', '1 uložená nabídka', '2 uložené nabídky', '5 uložených nabídek', '1,5 uložené nabídky'],
+  'saved.search.new': ['0 nových', '1 nová', '2 nové', '5 nových', '1,5 nové'],
   'msg.found': ['Nalezeno 0 konverzací', 'Nalezena 1 konverzace', 'Nalezeny 2 konverzace', 'Nalezeno 5 konverzací', 'Nalezeno 1,5 konverzace'],
   'msg.unread': ['0 nepřečtených', '1 nepřečtená', '2 nepřečtené', '5 nepřečtených', '1,5 nepřečtené'],
   'nav.messagesUnread': ['Zprávy, 0 nepřečtených', 'Zprávy, 1 nepřečtená', 'Zprávy, 2 nepřečtené', 'Zprávy, 5 nepřečtených', 'Zprávy, 1,5 nepřečtené'],

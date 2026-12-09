@@ -1,8 +1,9 @@
 // Find work (#/jobs?…filters): search, filters, sort and the job cards, 20 at a time.
-// The filters live in the address, so a link or a reload keeps them.
+// The filters live in the address, so a link or a reload keeps them. Workers can
+// save the filters as a search; opening one (…&saved=<id>) marks it as seen.
 import { el, clear, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
-import { href, replaceQuietly } from '../core/router.js';
+import { href, replaceQuietly, routeAvailable } from '../core/router.js';
 import {
   CATEGORIES, DURATION_KINDS, EXPERIENCE_LEVELS, LOCATION_GROUPS, categoryLabel, locationGroupLabel, locationLabel,
   payText,
@@ -10,10 +11,14 @@ import {
 import { filterJobs, sortJobs, filtersFromQuery, filtersToQuery, filterSummary, skillItems, WHEN } from '../core/jobFilter.js';
 import { errorMessage } from '../core/refusals.js';
 import { listOpenJobs } from '../api/jobs.js';
+import { createSearch, markSearchSeen } from '../api/searches.js';
+import { getSession } from '../api/auth.js';
+import { openSaveSearchDialog } from './saved.js';
 import { jobCard } from '../ui/jobCard.js';
 import { cardContext } from '../ui/jobActions.js';
 import { empty } from '../ui/empty.js';
 import { optionNodes } from '../ui/field.js';
+import { toast } from '../ui/toast.js';
 
 const PAGE = 20;
 const SORTS = ['newest', 'pay_desc', 'pay_asc'];
@@ -71,8 +76,13 @@ export async function render({ query, signal }) {
   let ctx;
   let jobs;
   let loadError = null;
+  // A saved search being opened: what it finds from now on is no longer new.
+  // Done before the list shows, so going back to Saved counts from here.
+  const opened = query.get('saved');
+  const seen = opened && getSession() && /^[0-9a-f-]{36}$/i.test(opened)
+    ? markSearchSeen(opened, { signal }).catch(() => null) : null;
   try {
-    [jobs, ctx] = await Promise.all([listOpenJobs({ signal }), cardContext({ signal, onChange: () => draw() })]);
+    [jobs, ctx] = await Promise.all([listOpenJobs({ signal }), cardContext({ signal, onChange: () => draw() }), seen]);
   } catch (err) {
     if (signal && signal.aborted) throw err;
     loadError = err;
@@ -236,11 +246,23 @@ export async function render({ query, signal }) {
   sortSelect.addEventListener('change', () => { sort = sortSelect.value; changed(); });
   const count = el('h2', { class: 'results-count' });
   const summary = el('p', { class: 'muted results-summary' });
+  // Signed-in workers keep their filters as a saved search (in Saved).
+  const saveSearch = ctx.isWorker && routeAvailable('saved')
+    ? el('button', { class: 'btn btn-sm save-search', attrs: { type: 'button' } }, t('saved.search.save')) : null;
+  if (saveSearch) {
+    saveSearch.addEventListener('click', async () => {
+      const filters = Object.fromEntries(filtersToQuery(f));
+      const done = await openSaveSearchDialog({ summary: filterSummary(f), onSave: (name) => createSearch(name, filters) });
+      if (done) toast(t('saved.search.saved'), 'success');
+      saveSearch.focus();
+    });
+  }
   const list = el('div', { class: 'job-list' });
   const more = el('div', { class: 'list-more' });
   const status = el('p', { class: 'visually-hidden', attrs: { role: 'status' } });
 
   function draw({ focusFrom = null } = {}) {
+    if (saveSearch) saveSearch.hidden = !!loadError || filtersToQuery(f).toString() === '';
     if (loadError) {
       const m = errorMessage(loadError, 'generic');
       const key = loadError.status === 0 || loadError.code === 'offline_site' ? m.key : 'jobs.loadFailed';
@@ -316,7 +338,7 @@ export async function render({ query, signal }) {
       search, toggle),
     panel,
     el('div', { class: 'results-head' },
-      el('div', {}, count, summary),
+      el('div', {}, count, summary, saveSearch),
       el('div', { class: 'field sort-field' },
         el('label', { class: 'field-label', attrs: { for: sortId } }, t('jobs.sort')), sortSelect, sortHint)),
     status,

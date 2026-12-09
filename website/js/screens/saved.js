@@ -1,31 +1,57 @@
-// Saved jobs (#/saved, workers, ui-reference §5.11): the jobs this person starred, newest
-// save first. The star takes a job off the list. A job that closed or was hidden
-// stays here as "No longer listed" until it is removed, so nothing vanishes
-// without a word.
+// Saved (#/saved, workers, ui-reference §5.11), two tabs.
+// Saved jobs: the jobs this person starred, newest save first. The star takes a
+// job off the list. A job that closed or was hidden stays here as "No longer
+// listed" until it is removed, so nothing vanishes without a word.
+// Saved searches (#/saved?tab=searches): each search's name, its filters and how
+// many open jobs matching it were posted since it was last opened; rename, delete.
 import { el, icon, mount, clear } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href } from '../core/router.js';
 import { errorMessage } from '../core/refusals.js';
 import { savedJobs } from '../api/saved.js';
+import { listOpenJobs } from '../api/jobs.js';
+import { listSearches, renameSearch, deleteSearch, newCount, searchSummary, searchHref } from '../api/searches.js';
 import { jobCard } from '../ui/jobCard.js';
 import { cardContext } from '../ui/jobActions.js';
 import { empty } from '../ui/empty.js';
+import { field } from '../ui/field.js';
+import { openDialog } from '../ui/dialog.js';
+import { toast } from '../ui/toast.js';
 
 const PAGE = 20;
 const STAR = 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9L12 3.5Z';
 let seq = 0;
 
-export async function render({ signal }) {
+const TABS = ['jobs', 'searches'];
+const tabHref = (tab) => (tab === 'jobs' ? href('saved') : href('saved', {}, { tab }));
+
+function tabs(tab) {
+  return el('nav', { class: 'pills saved-tabs', attrs: { 'aria-label': t('saved.tabs') } },
+    ...TABS.map((x) => el('a', {
+      class: 'pill', attrs: { href: tabHref(x), ...(x === tab ? { 'aria-current': 'page' } : {}) },
+    }, t(`saved.tab.${x}`))));
+}
+
+function failed(err, tab) {
+  const m = errorMessage(err, 'generic');
+  return el('section', { class: 'wrap screen' },
+    empty({ title: t(err.status === 0 || err.status === 401 ? m.key : 'error.screen'), level: 1,
+            action: { label: t('form.retry'), href: tabHref(tab), retry: true } }));
+}
+
+export async function render({ query, signal }) {
+  const tab = query && query.get('tab') === 'searches' ? 'searches' : 'jobs';
+  return tab === 'searches' ? renderSearches({ signal }) : renderJobs({ signal });
+}
+
+async function renderJobs({ signal }) {
   let jobs;
   let ctx;
   try {
     [jobs, ctx] = await Promise.all([savedJobs({ signal }), cardContext({ signal, onChange: () => draw() })]);
   } catch (err) {
     if (signal && signal.aborted) throw err;
-    const m = errorMessage(err, 'generic');
-    return el('section', { class: 'wrap screen' },
-      empty({ title: t(err.status === 0 || err.status === 401 ? m.key : 'error.screen'), level: 1,
-              action: { label: t('form.retry'), href: href('saved'), retry: true } }));
+    return failed(err, 'jobs');
   }
   // Jobs in a hidden category, or that this person reported, are left out, as everywhere else.
   jobs = jobs.filter((j) => j.unlisted || (!ctx.hidden.has(j.category) && !ctx.reportedIds.has(j.id)));
@@ -112,5 +138,111 @@ export async function render({ signal }) {
   }
 
   draw();
-  return el('section', { class: 'wrap screen saved-screen' }, h1, count, hint, list, more);
+  return el('section', { class: 'wrap screen saved-screen' }, h1, tabs('jobs'), count, hint, list, more);
+}
+
+/** A dialog with one name field; resolves true once onSave(name) went through. */
+function nameDialog({ title, confirmLabel, value, onSave }) {
+  const f = field({ id: `sv-${++seq}-name`, label: t('saved.search.name'), value, maxLength: 60,
+                    autocomplete: 'off' });
+  return openDialog({
+    title, body: f.root, confirmLabel,
+    onConfirm: async () => {
+      const name = f.input.value.trim();
+      if (!name) { f.input.focus(); return t('saved.search.err.name'); }
+      try {
+        await onSave(name);
+        return null;
+      } catch (err) {
+        const m = errorMessage(err, 'save');
+        return t(m.key, m.params);
+      }
+    },
+  });
+}
+
+/** Find work's "Save this search": the name starts as the filters' summary. */
+export function openSaveSearchDialog({ summary, onSave }) {
+  return nameDialog({ title: t('saved.search.save'), confirmLabel: t('saved.search.save'),
+                      value: [...summary].slice(0, 60).join(''), onSave });
+}
+
+async function renderSearches({ signal }) {
+  let searches;
+  let jobs;
+  let ctx;
+  try {
+    [searches, jobs, ctx] = await Promise.all([
+      listSearches({ signal }), listOpenJobs({ signal }), cardContext({ signal })]);
+  } catch (err) {
+    if (signal && signal.aborted) throw err;
+    return failed(err, 'searches');
+  }
+  // Counted as Find work would show them to this person.
+  const me = ctx.me;
+  const filterCtx = {
+    hiddenCategories: ctx.hidden, reportedJobIds: ctx.reportedIds,
+    availability: ctx.isWorker && me && Array.isArray(me.availability) ? new Set(me.availability) : null,
+    mySkills: ctx.isWorker && me ? me.skills || '' : '',
+  };
+  const n = ++seq;
+  const h1 = el('h1', { attrs: { tabindex: '-1' } }, t('saved.tab.searches'));
+  const list = el('div', { class: 'saved-searches' });
+
+  function row(search) {
+    const id = `ss-${n}-${search.id}`;
+    const fresh = newCount(search, jobs, filterCtx);
+    const rename = el('button', { class: 'btn btn-sm search-rename', attrs: { type: 'button' } }, t('saved.search.rename'));
+    const remove = el('button', { class: 'btn btn-sm btn-danger-quiet', attrs: { type: 'button' } }, t('saved.search.delete'));
+    rename.addEventListener('click', async () => {
+      const done = await nameDialog({
+        title: t('saved.search.rename'), confirmLabel: t('saved.search.rename'), value: search.name,
+        onSave: async (name) => { await renameSearch(search.id, name); search.name = name; },
+      });
+      if (!done) return;
+      draw();
+      const again = list.querySelector(`[data-search="${search.id}"] .search-rename`);
+      if (again) again.focus();
+    });
+    remove.addEventListener('click', async () => {
+      if (remove.disabled) return;
+      remove.disabled = true;
+      const index = searches.indexOf(search);
+      try {
+        await deleteSearch(search.id);
+      } catch (err) {
+        remove.disabled = false;
+        const m = errorMessage(err, 'save');
+        toast(t(m.key, m.params), 'danger');
+        return;
+      }
+      searches = searches.filter((x) => x !== search);
+      draw();
+      const links = list.querySelectorAll('.search-link');
+      const next = links[Math.min(index, links.length - 1)];
+      if (next) next.focus(); else h1.focus();
+    });
+    return el('li', { attrs: { 'data-search': search.id } },
+      el('article', { class: 'job-row card search-row', attrs: { 'aria-labelledby': id } },
+        el('div', { class: 'job-row-head' },
+          el('div', { class: 'job-row-titles' },
+            el('h2', { attrs: { id } },
+              el('a', { class: 'job-row-link search-link', attrs: { href: searchHref(search) } }, search.name)),
+            el('p', { class: 'muted search-summary' }, searchSummary(search))),
+          fresh ? el('span', { class: 'badge badge-new' }, t('saved.search.new', { count: fresh })) : null),
+        el('div', { class: 'job-row-actions' }, rename, remove)));
+  }
+
+  function draw() {
+    if (!searches.length) {
+      mount(list, el('div', { class: 'empty' }, el('p', { class: 'muted' }, t('saved.search.empty')),
+        el('div', { class: 'empty-action' }, el('a', { class: 'btn', attrs: { href: href('jobs') } }, t('nav.findWork')))));
+      return;
+    }
+    mount(list, el('ul', { class: 'job-rows search-rows' }, ...searches.map(row)));
+  }
+
+  draw();
+  return el('section', { class: 'wrap screen saved-screen', attrs: { 'data-screen-title': t('saved.tab.searches') } },
+    h1, tabs('searches'), list);
 }

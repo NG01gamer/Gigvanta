@@ -697,6 +697,10 @@
   "privacy.availability.body": [
     "If you fill in when you're free, only you can see it. Gigvanta uses it only to filter jobs for you; employers never see it, not even for jobs you applied to. It is in your data download and is deleted with your account."
   ],
+  "privacy.searches.title": "Saved searches",
+  "privacy.searches.body": [
+    "Your saved searches are visible only to you. They are in your data download and are deleted with your account."
+  ],
   "privacy.reports.title": "Reports",
   "privacy.reports.body": [
     "When you report a job, a person, a message, a post or a comment, Gigvanta's moderators see the report and what was reported.",
@@ -914,6 +918,20 @@
   "saved.emptyBody": "Tap or click the star on a job to keep it here for later.",
   "saved.unlisted": "No longer listed",
   "saved.more": "Show more saved jobs",
+  "saved.tabs": "Saved jobs and searches",
+  "saved.tab.jobs": "Saved jobs",
+  "saved.tab.searches": "Saved searches",
+  "saved.search.save": "Save this search",
+  "saved.search.saved": "Search saved.",
+  "saved.search.name": "Name",
+  "saved.search.err.name": "Enter a name.",
+  "saved.search.new": {
+    "one": "{count} new",
+    "other": "{count} new"
+  },
+  "saved.search.rename": "Rename",
+  "saved.search.delete": "Delete",
+  "saved.search.empty": "No saved searches yet. On Find work, choose filters and press Save this search.",
   "msg.title": "Messages",
   "msg.inbox": "Inbox",
   "msg.search": "Search conversations",

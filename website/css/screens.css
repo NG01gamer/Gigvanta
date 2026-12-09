@@ -489,3 +489,9 @@ a.pill { text-decoration: none; }
 .mod-log { gap: 12px; }
 .mod-log-row { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .mod-log-row p { margin: 0; }
+
+/* Saved searches */
+.saved-tabs { margin: 0 0 20px; }
+.search-row h2 { margin: 0; font-size: 1.0625rem; overflow-wrap: anywhere; }
+.search-row .badge-new { flex: none; }
+.results-head .save-search { margin-top: 8px; }

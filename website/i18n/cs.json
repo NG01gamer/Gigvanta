@@ -713,6 +713,10 @@
   "privacy.availability.body": [
     "Pokud vyplníte, kdy máte volno, vidíte to jen vy. Gigvanta to používá jen k filtrování nabídek pro vás; zaměstnavatelé to nevidí, ani u nabídek, na které jste se přihlásili. Je součástí stažených dat a smaže se s vaším účtem."
   ],
+  "privacy.searches.title": "Uložená hledání",
+  "privacy.searches.body": [
+    "Vaše uložená hledání vidíte jen vy. Jsou součástí stažených dat a smažou se s vaším účtem."
+  ],
   "privacy.reports.title": "Nahlášení",
   "privacy.reports.body": [
     "Když nahlásíte nabídku, člověka, zprávu, příspěvek nebo komentář, moderátoři Gigvanty uvidí nahlášení i to, co jste nahlásili.",
@@ -938,6 +942,22 @@
   "saved.emptyBody": "Klepněte nebo klikněte na hvězdičku u nabídky a najdete ji tu později.",
   "saved.unlisted": "Už není zveřejněná",
   "saved.more": "Zobrazit další uložené nabídky",
+  "saved.tabs": "Uložené nabídky a hledání",
+  "saved.tab.jobs": "Uložené nabídky",
+  "saved.tab.searches": "Uložená hledání",
+  "saved.search.save": "Uložit hledání",
+  "saved.search.saved": "Hledání je uložené.",
+  "saved.search.name": "Název",
+  "saved.search.err.name": "Zadejte název.",
+  "saved.search.new": {
+    "one": "{count} nová",
+    "few": "{count} nové",
+    "many": "{count} nové",
+    "other": "{count} nových"
+  },
+  "saved.search.rename": "Přejmenovat",
+  "saved.search.delete": "Smazat",
+  "saved.search.empty": "Zatím nemáte žádná uložená hledání. Na stránce Najít práci zvolte filtry a stiskněte Uložit hledání.",
   "msg.title": "Zprávy",
   "msg.inbox": "Doručené",
   "msg.search": "Hledat v konverzacích",
