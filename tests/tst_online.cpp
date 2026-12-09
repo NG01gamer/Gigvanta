@@ -4307,6 +4307,52 @@ private slots:
                  QStringLiteral("weekly 6,7 08:00:00-12:00:00"));
         QCOMPARE(scalar("SELECT COUNT(*) FROM jobs WHERE dirty = 1 AND id = " + QString::number(id)), 0);
     }
+
+    // The same, for a job whose edit is older than the record of the
+    // server's values (a copy from before 1.1 that never sent it): with no
+    // record, the push sends every field, so an emptied field gets there
+    // too, and the schedule set on the website goes back as it is.
+    void unsentEditWithoutAServerRecordStillEmptiesAField()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to change the server's copy");
+        QVERIFY(need("employerSignsUpAndPosts"));
+        Relay relay;
+        auto svc = signedInThrough(relay, employerEmail);
+        QVERIFY(svc);
+        auto done = qScopeGuard([&] { svc->signOut(); relay.stop(); });
+        const QString title = "Shop window cleaning " + runTag;
+        const int id = app->jobs()->createJob({ { "title", title }, { "description", "Cleaning the shop windows" },
+                                                { "category", "Retail assistance" }, { "location", "Praha 5" },
+                                                { "paymentType", "hourly" }, { "payment", 180 },
+                                                { "skills", "Ladder work" }, { "duration", "Weekends" } });
+        QVERIFY(id > 0);
+        QVERIFY(syncOn(*svc));
+        const QString rid = remoteId("jobs", id);
+        QVERIFY(!rid.isEmpty());
+        QCOMPARE(server("GET", "jobs", "select=skills&id=eq." + rid).first().toObject().value("skills").toString(),
+                 QStringLiteral("Ladder work"));
+
+        QVERIFY(downgradeToV15());
+        QVERIFY(run("DELETE FROM sync_base WHERE table_name = 'jobs' AND remote_id = '" + rid + "'"));
+        QVERIFY(run(QStringLiteral("UPDATE jobs SET skills = '' WHERE id = %1").arg(id)));
+        QCOMPARE(server("PATCH", "jobs", "id=eq." + rid,
+                        { { "schedule_kind", "weekly" }, { "weekdays", QJsonArray{ 6, 7 } },
+                          { "start_time", "08:00" }, { "end_time", "12:00" } }).size(), 1);
+
+        QVERIFY(Migrations::migrate());
+        QVERIFY(syncOn(*svc));
+        const QJsonObject stored = server("GET", "jobs", "select=*&id=eq." + rid).first().toObject();
+        QVERIFY2(stored.value("skills").toString().isEmpty(),
+                 qPrintable("skills on the server: " + stored.value("skills").toString()));
+        QCOMPARE(stored.value("schedule_kind").toString(), QStringLiteral("weekly"));
+        QCOMPARE(stored.value("weekdays").toArray(), (QJsonArray{ 6, 7 }));
+        QCOMPARE(stored.value("start_time").toString(), QStringLiteral("08:00:00"));
+        QCOMPARE(stored.value("end_time").toString(), QStringLiteral("12:00:00"));
+        QCOMPARE(localText(QStringLiteral("SELECT schedule_kind || ' ' || weekdays || ' ' || start_time || '-' || end_time "
+                                          "FROM jobs WHERE id = %1").arg(id)),
+                 QStringLiteral("weekly 6,7 08:00:00-12:00:00"));
+        QCOMPARE(scalar("SELECT COUNT(*) FROM jobs WHERE dirty = 1 AND id = " + QString::number(id)), 0);
+    }
     // A job open to under-18s with an evening shift past 22:00: the server
     // refuses it (youth_hours), and the app says why.
     void youthRefusalShowsItsText()

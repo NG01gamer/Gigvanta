@@ -739,7 +739,7 @@ void SyncEngine::backfillV6(Next next)
 // server's schedule its push would send the empty one over it (or a pull
 // would keep the empty one as changed here). So fetch the schedules of
 // those jobs first: into the row, unless the schedule was set here since
-// the upgrade, and into the record of the server's values either way.
+// the upgrade, and into the record of the server's values when there is one.
 void SyncEngine::backfillV16(Next next)
 {
     QSqlQuery flag = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = 'sync_backfill_v16'"));
@@ -787,9 +787,14 @@ void SyncEngine::backfillV16(Next next)
                 for (auto it = values.cbegin(); it != values.cend(); ++it) u.bindValue(":" + it.key(), it.value());
                 u.bindValue(QStringLiteral(":r"), rid);
                 u.exec();
+                // Without a record a push sends every field, the server's
+                // schedule now among them. A record of these six alone
+                // would make it leave out every other field left empty.
                 QVariantMap known = base(QStringLiteral("jobs"), rid);
-                known.insert(values);
-                setBase(QStringLiteral("jobs"), rid, known);
+                if (!known.isEmpty()) {
+                    known.insert(values);
+                    setBase(QStringLiteral("jobs"), rid, known);
+                }
             }
             setGuard(false);
             (*step)(from + kChunk);
