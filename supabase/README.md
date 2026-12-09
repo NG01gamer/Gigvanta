@@ -781,15 +781,17 @@ itself, and the emails it held back are planned again).
 **Alert emails.** Someone who turns on "Email me new jobs once a day" for a
 saved search on the website gets at most one email a day (07:00 to 21:00
 Prague time) with the jobs posted since that search's last email (or since
-its email was switched on) that match it, that they may see and that no
-earlier alert email to them counted. A job is mailed once it is 3 hours old,
+its email was switched on, and never before the emails were first switched
+on with `private.email_switch(true)`) that match it, that they may see and
+that no earlier alert email to them counted. A job is mailed once it is 3 hours old,
 so one hidden after early reports is rarely sent; the search's
 `last_alert_at` moves to that cutoff (the run's time less 3 hours) only once
 Resend has taken the email, so a job younger than that comes the next day
 and a failed email loses nothing. One email lists at most 10 jobs by title
-(each job once), then "and n more" per search with its link; someone under
-18 (or without a birth year) gets only each search's name, how many jobs are
-new and the link. A search nobody opened for 90 days stops sending until it
+(each job once, under the oldest search that has it), then "and n more"
+per search with its link; someone under 18 (or without a birth year) gets
+only each search's name, how many jobs are new (each job counted once too)
+and the link. A search nobody opened for 90 days stops sending until it
 is opened again; its next email then starts with the jobs posted after that.
 Alerts share the limits of the other emails and are planned
 after all of them, and they only use the quota's room above `alerts_keep`
