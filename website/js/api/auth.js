@@ -323,13 +323,15 @@ async function mustToken() {
 /**
  * emailFacts({signal}) -> {email, proven}: the account's current address as Auth
  * has it, and whether a confirmation was ever sent to it and opened (an address
- * set without one is never emailed).
+ * set without one is never emailed). An email change counts only once it is
+ * confirmed: while one waits (new_email set), it proves nothing. The server's
+ * private.email_address uses the same rule.
  */
 export async function emailFacts({ signal } = {}) {
   const u = (await authRequest('GET', 'user', undefined, { token: await mustToken(), signal })) || {};
   return {
     email: typeof u.email === 'string' ? u.email : '',
-    proven: !!u.email_confirmed_at && !!(u.confirmation_sent_at || u.email_change_sent_at),
+    proven: !!u.email_confirmed_at && !!(u.confirmation_sent_at || (u.email_change_sent_at && !u.new_email)),
   };
 }
 

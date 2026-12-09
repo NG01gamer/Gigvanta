@@ -78,6 +78,17 @@ test('an address counts as proven only when a confirmation was sent to it', asyn
   assert.equal((await emailFacts()).proven, false);
 });
 
+test('a change still waiting for its confirmation does not prove the current address', async () => {
+  reply(200, { email: 'me@seznam.cz', new_email: 'new@seznam.cz', email_confirmed_at: 'x', confirmation_sent_at: null,
+    email_change_sent_at: 'x' });
+  assert.equal((await emailFacts()).proven, false);
+  reply(200, { email: 'me@seznam.cz', new_email: '', email_confirmed_at: 'x', confirmation_sent_at: null, email_change_sent_at: 'x' });
+  assert.equal((await emailFacts()).proven, true);
+  reply(200, { email: 'me@seznam.cz', new_email: 'new@seznam.cz', email_confirmed_at: 'x', confirmation_sent_at: 'x',
+    email_change_sent_at: 'x' });
+  assert.equal((await emailFacts()).proven, true);
+});
+
 test('reserved addresses: the same list as the server', () => {
   for (const row of ADDRESSES) assert.equal(isReservedAddress(row.email), row.reserved, row.email);
   assert.equal(isReservedAddress(''), true);
