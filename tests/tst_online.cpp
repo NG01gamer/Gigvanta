@@ -690,8 +690,20 @@ class TestOnline : public QObject
 
     // ---- Schedules and shortlists ------------------------------------------------
 
-    // A new job of the employer's and the worker's application to it, both on
-    // the server; signed in as the worker afterwards. Their server ids.
+    // A worker of its own for these, signed in: earlier slots leave the
+    // usual worker blocked from the employer's jobs.
+    QString scheduleWorker;
+    bool signInScheduleWorker()
+    {
+        if (scheduleWorker.isEmpty()) {
+            scheduleWorker = freshAccount("schedule-worker");
+            return !scheduleWorker.isEmpty();
+        }
+        signIn(scheduleWorker);
+        return !QTest::currentTestFailed();
+    }
+    // A new job of the employer's and a worker's application to it, both on
+    // the server; signed in as that worker afterwards. Their server ids.
     QPair<QString, QString> jobWithApplication(const QString& title, const QVariantMap& extra = {})
     {
         signIn(employerEmail);
@@ -703,8 +715,7 @@ class TestOnline : public QObject
         const int job = app->jobs()->createJob(fields);
         if (job <= 0 || !sync()) return {};
         const QString jobRid = remoteId("jobs", job);
-        signIn(workerEmail);
-        if (QTest::currentTestFailed() || !sync()) return {};
+        if (!signInScheduleWorker() || !sync()) return {};
         QSignalSpy created(app->applications(), &ApplicationsService::applicationCreated);
         app->applications()->apply(localIdByRemote("jobs", jobRid), "I can help");
         if (created.count() != 1 || !sync()) return {};
