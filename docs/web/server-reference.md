@@ -65,6 +65,7 @@ Production facts marked **[prod, checked 2026-12-07]** come from read-only calls
 - Status mapping used by the server:
   - `42501` (RLS / guard / safety raise) -> **403** for authenticated (401 for anon).
   - `PT429` (rate limit) -> **429**, `hint: "rate_limit"`, `details: <kind>`.
+  - `PT403` (a stop link that isn't valid) -> **403** for anon too, `hint: "bad_link"`.
   - `23505` unique violation -> **409** (also "this id is already in use").
   - `23514` CHECK violation -> **400**. `22023` (sign-up meta) -> GoTrue **500** "Database error saving new user".
   - PATCH whose row RLS hides / doesn't match -> **200 `[]`** (nothing changed, no error).
@@ -299,6 +300,15 @@ Unique (reporter_id, target_kind, target_id). U select own, insert own; no updat
 read, created_at, updated_at`. U select/update own; **only `read` may change** (403 otherwise). Created by
 triggers only. Mark all read: `PATCH notifications?user_id=eq.<me>&read=eq.false {read:true}`.
 
+### email_settings (owner only)
+`user_id (PK, default uid, FK profiles on delete cascade), applications, messages, account` (each `on|off`,
+default `on`), `created_at`, `updated_at` (both server-set). No row = all three groups `on` (emails are on by
+default for everyone, under-18s included). U select own; insert own (`user_id, applications, messages, account`);
+update own (`applications, messages, account`); A nothing. Save one group with
+`POST email_settings?on_conflict=user_id` + `Prefer: resolution=merge-duplicates` and only that group in the body:
+the other groups keep their value (`on` for a new row). Another value than `on|off` -> 400; writing
+`created_at`/`updated_at` or another account's row -> 403. Deleted with the account.
+
 ### posts / post_comments / post_likes (community)
 - posts: `id, author_id (default uid), body 1..1000, deleted, hidden (moderation), timestamps`.
 - post_comments: `id, post_id, author_id, body 1..500, deleted, hidden, timestamps`; created_at >= post's.
@@ -326,13 +336,14 @@ p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`,
 
 ---------------------------------------------------------------------------------------------------------
 
-## 4. RPCs callable by authenticated (none by anon)
+## 4. RPCs callable by authenticated (and the one anon RPC)
 
 | RPC | Returns / raises |
 |---|---|
 | `POST rpc/contact_check {p_other uuid}` (volatile) | `{"refusal": null | "minor_contact" | "minor_reply_needed" | "restricted"}`. Not signed in -> 42501. Caller a minor sender -> always null, not counted. Existing general chat with them -> refusal for sending a message (not counted). Only a job chat with them -> checks `contact_check` + `conversation` limits without counting (429 `rate_limit` possible) and answers. Otherwise counts one `contact_check` (429 over limit). App: on 429 shows "You're starting a lot of chats in a short time. Wait a little and try again." unless it already has the general chat. |
 | `POST rpc/delete_my_account {p_password}` | JSON string: `"deleted"`, `"wrong_password"`, `"too_many_attempts"` (5 wrong in 15 min; slow on purpose), `"password_changed_recently"` (within 1 day of any password change). App wording: "That password isn't right." / "Too many wrong passwords. Wait 15 minutes, then try again." / "Your password was changed less than a day ago. To keep your account safe, it can be deleted a day after that change. Try again tomorrow." / "Your account and everything in it has been deleted." Then sign out locally. Other people's notifications from the person say "Former member". Reported content, reports filed, adult–minor chats kept one year for moderators. |
 | `POST rpc/export_my_data {}` | One JSON object: `format: "gigvanta-export-1"`, `exported_at`, `account` {id, email, new_email, created_at, last_sign_in_at}, `profile`, `private_details`, `jobs`, `applications`, `conversations`, `messages`, `reviews_written`, `reviews_received`, `transactions`, `saved_jobs`, `blocked_users`, `reports`, `posts`, `post_comments`, `post_likes`, `notifications`, `verification` (the own `employer_verifications` row without `decided_by`, or null). |
+| `POST rpc/email_unsubscribe {p_token, p_group}` (**anon and authenticated**) | The stop link in an email (`#/email-off?t=<token>&g=<group>`): turns `p_group` (`applications`, `messages`, `account`, or `all` = all three) off for the account the token was made for, without signing in. Always `{"group": p_group}`, also for an account that no longer exists (nothing is written then). 400 hint `bad_group` (22023) for another or a missing group; 403 hint `bad_link` (PT403) for a token that isn't valid. The token (44 characters, base64url) is signed by the server and names no account to the page. |
 | `POST rpc/viewer_max_age {}` | int: workers with birth year -> `prague_year - birth_year - 1`; everyone else 999 (employers see 18+ jobs but can't apply). |
 | `POST rpc/is_blocked {a, b}` | bool, only answers for pairs including the caller (else false). |
 | `POST rpc/request_verification {p_kind 'company'\|'person', p_company_name, p_ico, p_business_email, p_website, p_legal_name}` | JSON string, the new state (`"pending"`, or the current `"pending"`/`"verified"` when the same details are sent again, not counted). 403 hints `not_employer`, `bad_ico`, `under_18`, `documents_missing`; 429 `rate_limit` (kind `verification`, 3 a day); 400 for an unknown kind or a bad website. New details from a verified employer clear the badge. |
@@ -370,6 +381,8 @@ p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`,
 | `reason_needed` | rpc/mod_decide_verification: reject without a reason; person approval without 18+ and legal name | 403 | (web) "Write a reason the employer will see." / "Confirm the person is 18 or over and enter their legal name as checked." |
 | `name_mismatch` | rpc/mod_decide_verification: legal name isn't the account's full name | 403 | (web) "The legal name must match the name on the account. Reject with a reason if the ID shows another name." |
 | `documents_remain` | rpc/mod_documents_deleted while files are left | 403 | (web) "The decision is saved, but the documents couldn't be deleted yet. They'll be deleted automatically within a day." |
+| `bad_link` | rpc/email_unsubscribe: a token that isn't one the server signed (damaged, cut short, missing) | 403 | (web) the `#/email-off` page's "this link isn't valid" text. |
+| `bad_group` | rpc/email_unsubscribe: a group other than `applications`, `messages`, `account`, `all` | 400 | (web) never sent: the page checks the group first. |
 | `blocked` | application status -> accepted/in_progress across a block | 403 | "One of you has blocked the other, so this application can't go ahead." |
 | `id_fixed` | any client UPDATE changing id / pair key (jobs, applications, conversations, messages, posts, post_comments, notifications, profiles, private_details.user_id, post_likes, saved_jobs, blocked_users) | 403 | none in the app (it never changes ids); web: generic "couldn't be saved". |
 
