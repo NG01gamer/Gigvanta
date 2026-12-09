@@ -6,12 +6,15 @@
 #include "database/Database.h"
 #include "services/JobsService.h"
 #include "utils/Formatting.h"
+#include "utils/Schedule.h"
 
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QSqlRecord>
 #include <QVariant>
 #include <QDateTime>
+
+#include <algorithm>
 
 namespace mw {
 
@@ -98,7 +101,22 @@ QHash<int, QByteArray> JobsListModel::roleNames() const
         { EmployerAvatarColorRole, "employerAvatarColor" },
         { EmployerVerificationRole, "employerVerification" },
         { EmployerCompanyNameRole, "employerCompanyName" },
+        { ScheduleKindRole,      "scheduleKind" },
+        { StartDateRole,         "startDate" },
+        { EndDateRole,           "endDate" },
+        { WeekdaysRole,          "weekdays" },
+        { StartTimeRole,         "startTime" },
+        { EndTimeRole,           "endTime" },
+        { ScheduleTextRole,      "scheduleText" },
     };
+}
+
+// A job row's schedule (utils/Schedule.h).
+static schedule::Schedule scheduleOf(const Job& r)
+{
+    return schedule::fromRow({ { "schedule_kind", r.scheduleKind }, { "start_date", r.startDate },
+                               { "end_date", r.endDate }, { "weekdays", r.weekdays },
+                               { "start_time", r.startTime }, { "end_time", r.endTime } });
 }
 
 QVariant JobsListModel::roleValue(const Job& r, int role) const
@@ -132,6 +150,17 @@ QVariant JobsListModel::roleValue(const Job& r, int role) const
     case EmployerVerificationRole: return r.employerVerification;
     case EmployerCompanyNameRole: return r.employerCompanyName;
     case IsDemoRole:            return r.description.startsWith(QLatin1String("(Demo)"));
+    case ScheduleKindRole:      return r.scheduleKind;
+    case StartDateRole:         return r.startDate;
+    case EndDateRole:           return r.endDate;
+    case WeekdaysRole: {
+        QVariantList days;
+        for (int d : scheduleOf(r).weekdays) days << d;
+        return days;
+    }
+    case StartTimeRole:         return r.startTime.left(5);
+    case EndTimeRole:           return r.endTime.left(5);
+    case ScheduleTextRole:      return schedule::text(scheduleOf(r));
     default:                    return {};
     }
 }
@@ -193,6 +222,7 @@ void JobsListModel::clearFilterFields()
     m_durationKind.clear();
     m_experienceLevel.clear();
     m_paymentType.clear();
+    m_when.clear();
 }
 
 void JobsListModel::resetFilters()
@@ -257,6 +287,17 @@ void JobsListModel::setPaymentType(const QString& v)
     applyFilters();
 }
 
+void JobsListModel::setWhen(const QStringList& v)
+{
+    // Known values only, each once, in a fixed order.
+    QStringList when;
+    for (const char* w : { "weekend", "afterschool", "summer" })
+        if (v.contains(QLatin1String(w))) when << QString::fromLatin1(w);
+    if (m_when == when) return;
+    m_when = when;
+    applyFilters();
+}
+
 void JobsListModel::setSortOrder(const QString& v)
 {
     if (m_sortOrder == v) return;
@@ -306,6 +347,7 @@ void JobsListModel::refresh()
     const QString role = m_session ? m_session->currentUserRole() : QString();
 
     QString searchTerm;   // AllOpen / Filtered only
+    const QDate today = schedule::pragueToday();
     const bool filtered = m_mode == AllOpen || m_mode == Filtered;
     QSqlQuery q;
 
@@ -313,7 +355,9 @@ void JobsListModel::refresh()
         q = Database::prepared(QStringLiteral(
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
-            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
+            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
+            "       j.schedule_kind, j.start_date, j.end_date, j.weekdays, j.start_time, j.end_time, "
+            "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
             "       u.verification AS employer_verification, u.verified_company_name AS employer_company_name, "
             "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating, "
             "       0 AS saved "
@@ -325,7 +369,9 @@ void JobsListModel::refresh()
         q = Database::prepared(QStringLiteral(
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
-            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
+            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
+            "       j.schedule_kind, j.start_date, j.end_date, j.weekdays, j.start_time, j.end_time, "
+            "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
             "       u.verification AS employer_verification, u.verified_company_name AS employer_company_name, "
             "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating, "
             "       (CASE WHEN EXISTS(SELECT 1 FROM saved_jobs sj "
@@ -352,7 +398,9 @@ void JobsListModel::refresh()
         q = Database::prepared(QStringLiteral(
             "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
-            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
+            "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
+            "       j.schedule_kind, j.start_date, j.end_date, j.weekdays, j.start_time, j.end_time, "
+            "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
             "       u.verification AS employer_verification, u.verified_company_name AS employer_company_name, "
             "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating, "
             "       (CASE WHEN EXISTS(SELECT 1 FROM saved_jobs sj "
@@ -411,6 +459,22 @@ void JobsListModel::refresh()
         r.minAge         = q.value(QStringLiteral("min_age")).toInt();
         r.durationKind   = q.value(QStringLiteral("duration_kind")).toString();
         r.experienceLevel = q.value(QStringLiteral("experience_level")).toString();
+        r.scheduleKind   = q.value(QStringLiteral("schedule_kind")).toString();
+        r.startDate      = q.value(QStringLiteral("start_date")).toString();
+        r.endDate        = q.value(QStringLiteral("end_date")).toString();
+        r.weekdays       = q.value(QStringLiteral("weekdays")).toString();
+        r.startTime      = q.value(QStringLiteral("start_time")).toString();
+        r.endTime        = q.value(QStringLiteral("end_time")).toString();
+        if (m_mode != MyPosted) {
+            // A job whose last day has passed takes no more applications
+            // (the server closes it at night): it leaves the lists now.
+            const schedule::Schedule sched = scheduleOf(r);
+            if (schedule::hasEnded(sched, today)) continue;
+            if (filtered && !std::all_of(m_when.cbegin(), m_when.cend(), [&](const QString& w) {
+                    return schedule::matchesWhen(sched, w, today);
+                }))
+                continue;
+        }
         // The location too, as it may be a whole area (locations::matches).
         if (filtered && !locations::matches(m_location, r.location)) continue;
         if (!searchTerm.isEmpty()

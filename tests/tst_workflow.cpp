@@ -34,6 +34,7 @@
 #include "services/SafetyService.h"
 #include "services/SeedData.h"
 #include "utils/Formatting.h"
+#include "utils/Schedule.h"
 
 using namespace mw;
 
@@ -1023,6 +1024,92 @@ private slots:
     // Find work's areas: "All of Prague" is any Praha N, "Anywhere outside
     // Prague" any city or "Jinde v ČR"; a place on its own is just that
     // place. "Remote only" includes online jobs.
+    // Find work's When chips: each narrows to the jobs it fits, a job
+    // without a schedule never fits, and a job whose last day has passed
+    // leaves every list but its owner's. Each row reads its schedule.
+    void whenChipsNarrowFindWork()
+    {
+        loginAs("employer1");
+        const QDate today = schedule::pragueToday();
+        // The next Saturday and the next Monday, as Prague counts days.
+        const QDate saturday = today.addDays((6 - today.dayOfWeek() + 7) % 7 + 7);
+        const QDate monday = today.addDays((1 - today.dayOfWeek() + 7) % 7 + 7);
+        const QDate summer(today.year() + 1, 7, 6);
+        struct Row { const char* title; QString kind, start, end, weekdays, from, to; };
+        const QList<Row> rows{
+            { "When test Saturdays", "weekly", {}, {}, "6", "09:00:00", "13:00:00" },
+            { "When test one Saturday", "once", saturday.toString(Qt::ISODate), {}, {}, {}, {} },
+            { "When test after school", "once", monday.toString(Qt::ISODate), {}, {}, "15:00:00", "19:00:00" },
+            { "When test summer camp", "dates", summer.toString(Qt::ISODate), summer.addDays(4).toString(Qt::ISODate),
+              {}, "08:00:00", "14:00:00" },
+            { "When test flexible", "flexible", {}, {}, {}, {}, {} },
+            { "When test no schedule", {}, {}, {}, {}, {}, {} },
+            { "When test passed", "once", today.addDays(-1).toString(Qt::ISODate), {}, {}, "09:00:00", "12:00:00" },
+        };
+        for (const Row& r : rows) {
+            const int id = app->jobs()->createJob({ { "title", r.title }, { "description", QStringLiteral("When test") },
+                                                    { "category", "Gardening" }, { "location", "Praha 5" },
+                                                    { "paymentType", "hourly" }, { "payment", 200 },
+                                                    { "duration", "2 h" } });
+            QVERIFY(id > 0);
+            QSqlQuery u = Database::prepared(QStringLiteral(
+                "UPDATE jobs SET schedule_kind = :k, start_date = :s, end_date = :e, weekdays = :w, "
+                "start_time = :a, end_time = :b WHERE id = :id"));
+            const auto orNull = [](const QString& v) { return v.isEmpty() ? QVariant() : QVariant(v); };
+            u.bindValue(":k", orNull(r.kind));
+            u.bindValue(":s", orNull(r.start));
+            u.bindValue(":e", orNull(r.end));
+            u.bindValue(":w", orNull(r.weekdays));
+            u.bindValue(":a", orNull(r.from));
+            u.bindValue(":b", orNull(r.to));
+            u.bindValue(":id", id);
+            QVERIFY(u.exec());
+        }
+        auto cleanup = qScopeGuard([] { Database::exec(QStringLiteral("DELETE FROM jobs WHERE title LIKE 'When test%'")); });
+        app->myPostedJobs()->refresh();
+        QStringList mine;
+        for (int i = 0; i < app->myPostedJobs()->rowCount(); ++i) mine << app->myPostedJobs()->get(i).value("title").toString();
+        QVERIFY2(mine.contains("When test passed"), "the owner still sees a job that has ended");
+
+        loginAs("worker1");
+        JobsListModel* m = app->allJobs();
+        m->resetFilters();
+        auto whenTitles = [&](const QStringList& when) {
+            m->setWhen(when);
+            QStringList out;
+            for (const QString& t : visibleTitles(m))
+                if (t.startsWith("When test")) out << t;
+            out.sort();
+            return out;
+        };
+        QCOMPARE(whenTitles({}), (QStringList{ "When test Saturdays", "When test after school", "When test flexible",
+                                               "When test no schedule", "When test one Saturday",
+                                               "When test summer camp" }));
+        QCOMPARE(whenTitles({ "weekend" }), (QStringList{ "When test Saturdays", "When test one Saturday" }));
+        QCOMPARE(whenTitles({ "afterschool" }), QStringList{ "When test after school" });
+        QCOMPARE(whenTitles({ "summer" }), QStringList{ "When test summer camp" });
+        QCOMPARE(whenTitles({ "summer", "weekend" }), QStringList());
+        QCOMPARE(m->when(), (QStringList{ "weekend", "summer" }));
+        m->resetFilters();
+        QCOMPARE(m->when(), QStringList());
+
+        m->refresh();
+        for (int i = 0; i < m->rowCount(); ++i) {
+            const QVariantMap row = m->get(i);
+            if (row.value("title").toString() == QLatin1String("When test Saturdays")) {
+                QCOMPARE(row.value("scheduleKind").toString(), QStringLiteral("weekly"));
+                QCOMPARE(row.value("weekdays").toList(), QVariantList{ 6 });
+                QCOMPARE(row.value("startTime").toString(), QStringLiteral("09:00"));
+                QCOMPARE(row.value("endTime").toString(), QStringLiteral("13:00"));
+                QCOMPARE(row.value("scheduleText").toString(), QStringLiteral("Every Saturday, 9:00–13:00"));
+            } else if (row.value("title").toString() == QLatin1String("When test no schedule")) {
+                QCOMPARE(row.value("scheduleKind").toString(), QString());
+                QCOMPARE(row.value("weekdays").toList(), QVariantList());
+                QCOMPARE(row.value("scheduleText").toString(), QString());
+            }
+        }
+    }
+
     void locationAreasFilterJobs()
     {
         loginAs("employer1");
