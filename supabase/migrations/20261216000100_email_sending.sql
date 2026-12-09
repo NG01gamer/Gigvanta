@@ -851,6 +851,20 @@ begin
 end;
 $$;
 
+-- Text as JSON, or null when it isn't JSON (a proxy's HTML error page, an
+-- empty body): an answer that can't be read never stops the run.
+create or replace function private.email_json(p_text text)
+returns jsonb
+language plpgsql immutable
+set search_path = ''
+as $$
+begin
+  return p_text::jsonb;
+exception when others then
+  return null;
+end;
+$$;
+
 -- Closes a batch: its payload (addresses and content) is cleared, and the
 -- emails it still has in "sending" get p_error when one is given.
 create or replace function private.email_close(p_batch uuid, p_state text, p_error text)
@@ -911,6 +925,11 @@ $$;
 --   409 (the same Idempotency-Key still being worked on), other 429s, 5xx,
 --   a time-out, a failed connection, or no answer within 10 minutes: retried.
 --   Any other 4xx (422 included): all failed with http_<code>.
+-- A body that isn't JSON counts as one without data or name. A batch that
+-- can't be read for any other reason is closed (its emails fail with
+-- internal) and the others are still read. A retry goes out only while
+-- nothing is missing (a test email also while sending is off) and is given
+-- up when it could not go within 6 hours of the batch being made.
 -- Returns {collected, posted}.
 create or replace function private.email_collect(p_now timestamptz)
 returns jsonb
@@ -923,6 +942,7 @@ declare
   v_body      jsonb;
   v_refused   int[];
   v_collected int := 0;
+  v_missing   text[];
   v_retry     uuid;
 begin
   for v_batch in
@@ -938,6 +958,7 @@ begin
   for v_batch in
     select b.* from private.email_batches b where b.state = 'waiting' order by b.created_at, b.posted_at
   loop
+   begin
     select r.status_code, r.content, r.timed_out, r.error_msg into v_response
       from net._http_response r where r.id = v_batch.net_request_id;
     if not found then
@@ -948,7 +969,7 @@ begin
       continue;
     end if;
     v_collected := v_collected + 1;
-    v_body := v_response.content::jsonb;
+    v_body := private.email_json(v_response.content);
 
     if v_response.status_code is null then
       perform private.email_retry_later(v_batch.id, p_now,
@@ -995,11 +1016,29 @@ begin
     else
       perform private.email_retry_later(v_batch.id, p_now, 'http_' || v_response.status_code);
     end if;
+   exception when others then
+    -- Only the error code: the message could hold an address or content.
+    perform private.email_close(v_batch.id, 'failed', 'internal');
+    raise notice 'Email batch % not read (%).', v_batch.id, sqlstate;
+   end;
   end loop;
 
+  -- A retry that could not go out for 6 hours is given up; Resend keeps an
+  -- Idempotency-Key for 24 hours, and the news would be stale by then.
+  for v_batch in
+    select b.* from private.email_batches b where b.state = 'retry' and b.created_at < p_now - interval '6 hours'
+  loop
+    perform private.email_close(v_batch.id, 'failed', 'stale');
+    v_collected := v_collected + 1;
+  end loop;
+
+  -- A retry goes only while nothing is missing (switched off, no key, a
+  -- pause); a test email also while sending is off, as it was sent.
+  v_missing := private.email_missing();
   select b.id into v_retry
     from private.email_batches b
    where b.state = 'retry' and b.next_try_at <= p_now
+     and (cardinality(v_missing) = 0 or (b.is_test and v_missing = array['sending is off']))
    order by b.next_try_at, b.created_at
    limit 1;
   if v_retry is not null then
@@ -1056,19 +1095,33 @@ begin
   if v_limit > 0 then
     insert into private.email_batches (created_at) values (p_now) returning id into v_batch;
     for d in select * from private.email_due(p_now) limit v_limit loop
-      v_mail := private.email_compose(
-        private.email_address(d.user_id), d.grp,
-        (select p.role from public.profiles p where p.id = d.user_id),
-        private.email_items_for(d.user_id, d.notification_ids),
-        private.may_be_minor(d.user_id), d.user_id);
-      insert into private.emails (user_id, grp, item_count, state, batch_id, batch_index, created_at, updated_at)
-      values (d.user_id, d.grp, cardinality(d.notification_ids), 'sending', v_batch,
-              jsonb_array_length(v_payload), p_now, now())
+      -- One email that can't be written is recorded as failed (so it is not
+      -- planned again) and left out; the others still go.
+      begin
+        v_mail := private.email_compose(
+          private.email_address(d.user_id), d.grp,
+          (select p.role from public.profiles p where p.id = d.user_id),
+          private.email_items_for(d.user_id, d.notification_ids),
+          private.may_be_minor(d.user_id), d.user_id);
+      exception when others then
+        v_mail := null;
+        raise notice 'Email for one group not written (%).', sqlstate;
+      end;
+      insert into private.emails (user_id, grp, item_count, state, error, batch_id, batch_index, created_at,
+                                  updated_at)
+      values (d.user_id, d.grp, cardinality(d.notification_ids),
+              case when v_mail is null then 'failed' else 'sending' end,
+              case when v_mail is null then 'compose' end,
+              case when v_mail is not null then v_batch end,
+              case when v_mail is not null then jsonb_array_length(v_payload) end,
+              p_now, now())
       returning id into v_email;
       insert into private.email_items (notification_id, email_id)
       select unnest(d.notification_ids), v_email;
-      v_payload := v_payload || jsonb_build_array(v_mail);
-      v_users := v_users || d.user_id;
+      if v_mail is not null then
+        v_payload := v_payload || jsonb_build_array(v_mail);
+        v_users := v_users || d.user_id;
+      end if;
     end loop;
     if jsonb_array_length(v_payload) = 0 then
       delete from private.email_batches b where b.id = v_batch;
@@ -1085,6 +1138,7 @@ $$;
 
 revoke all on function private.email_missing() from public, anon, authenticated;
 revoke all on function private.email_post(uuid, timestamptz) from public, anon, authenticated;
+revoke all on function private.email_json(text) from public, anon, authenticated;
 revoke all on function private.email_close(uuid, text, text) from public, anon, authenticated;
 revoke all on function private.email_retry_later(uuid, timestamptz, text) from public, anon, authenticated;
 revoke all on function private.email_collect(timestamptz) from public, anon, authenticated;

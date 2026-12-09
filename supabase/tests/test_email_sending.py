@@ -322,3 +322,112 @@ def test_a_retry_never_goes_to_a_deleted_account():
     run(now + timedelta(minutes=3))
     assert len(fake_requests()) == before
     assert _batch(batch) == "failed true"
+
+
+# ----------------------------------------------------------------------------
+# one bad answer or email never stops the run; retries obey the switch
+# ----------------------------------------------------------------------------
+
+def test_an_answer_that_is_not_json_does_not_stop_the_run():
+    fake_script({"status": 502, "raw": "<html>Bad gateway</html>", "content_type": "text/html"},
+                {"status": 200, "raw": "<html>OK</html>", "content_type": "text/html"})
+    users, batch, now = _sent_batch(1)
+    later, t2 = due_message()                                  # due when the 502 is read
+    before = len(fake_requests())
+    out = run(now + timedelta(minutes=1))
+    assert db_scalar(f"select state from private.email_batches where id = '{batch}'") == "retry"
+    assert out["sent"] == 1 and any(e["to"] == [later.email] for e in _requests_after(before)[-1]["body"])
+    b2 = db_scalar(f"select batch_id from private.emails where user_id = '{later.id}'")
+    wait_response(b2); run(now + timedelta(minutes=2))
+    assert db_scalar(f"select state || ' ' || error from private.emails where batch_id = '{b2}'") == "sent bad_answer"
+
+
+def test_text_that_is_not_json_reads_as_nothing():
+    assert db_scalar("select private.email_json('<html>') is null and private.email_json(null) is null "
+                     "and private.email_json('{\"a\": 1}') = '{\"a\": 1}'::jsonb") == "t"
+
+
+def test_one_email_that_cannot_be_written_does_not_stop_the_others():
+    (bad, good), now = due_messages(2)
+    tx = PgTx()
+    tx.run("alter function private.email_compose(text, text, text, jsonb, boolean, uuid) rename to email_compose_real;")
+    tx.run(f"""create function private.email_compose(p_to text, p_grp text, p_role text, p_items jsonb, p_minor boolean,
+               p_user uuid) returns jsonb language plpgsql set search_path = '' as $f$ begin
+               if p_to = {lit(bad.email)} then raise exception 'boom'; end if;
+               return private.email_compose_real(p_to, p_grp, p_role, p_items, p_minor, p_user); end $f$;""")
+    tx.run(f"select private.email_run({ts(now)});")
+    tx.run(f"select string_agg(user_id || ':' || state || ':' || coalesce(error, ''), ',') from private.emails "
+           f"where user_id in ('{bad.id}', '{good.id}');")
+    tx.run(f"select jsonb_array_length(b.payload) || ' ' || (b.user_ids = array['{good.id}'::uuid]) "
+           f"from private.email_batches b join private.emails e on e.batch_id = b.id where e.user_id = '{good.id}';")
+    tx.run(f"select count(*) from private.email_due({ts(now + timedelta(minutes=1))}) d where d.user_id = '{bad.id}';")
+    _wait_for(tx)
+    out = tx.rollback()
+    assert f"{bad.id}:failed:compose" in out and f"{good.id}:sending:" in out, out
+    assert "Email for one group not written (P0001)." in out and "boom" not in out
+    assert "\n1 true\n" in f"\n{out}\n" and "\n0\n" in f"\n{out}\n", out
+
+
+def test_one_batch_that_cannot_be_read_does_not_stop_the_run():
+    users, batch, now = _sent_batch(1)
+    db_scalar(f"update private.email_batches set net_request_id = -2 where id = '{batch}'")   # no answer
+    db_scalar("create or replace function private.email_test_fail() returns trigger language plpgsql as "
+              "$f$ begin raise exception 'boom'; end $f$")
+    db_scalar("create trigger email_test_fail before update on private.email_batches for each row "
+              f"when (old.id = '{batch}' and new.state is distinct from 'failed') execute function private.email_test_fail()")
+    try:
+        later, _ = due_message()
+        out, err = db_with_notices(f"select private.email_run({ts(now + timedelta(minutes=11))})")
+    finally:
+        db_scalar("drop trigger email_test_fail on private.email_batches; drop function private.email_test_fail()")
+    assert json.loads(out)["sent"] == 1
+    assert f"Email batch {batch} not read" in err and "boom" not in err
+    assert _batch(batch) == "failed true" and _states(batch) == "failed:internal"
+
+
+def test_switching_off_stops_retries():
+    fake_script({"status": 500, "body": {}})
+    users, batch, now = _sent_batch(1)
+    run(now + timedelta(minutes=1))                            # 500: retry in 1 minute
+    set_config(sending=False)
+    before = len(fake_requests())
+    run(now + timedelta(minutes=3))
+    time.sleep(1)
+    assert len(fake_requests()) == before
+    set_config(sending=True, paused_reason="key")
+    run(now + timedelta(minutes=4))
+    time.sleep(1)
+    assert len(fake_requests()) == before                      # paused for the key
+    set_config(paused_reason=None)
+    run(now + timedelta(minutes=5))
+    _requests_after(before)
+    assert db_scalar(f"select state || ' ' || attempts from private.email_batches where id = '{batch}'") == "waiting 2"
+
+
+def test_a_retry_not_sent_within_6_hours_is_given_up():
+    fake_script({"status": 500, "body": {}})
+    users, batch, now = _sent_batch(1)
+    run(now + timedelta(minutes=1))                            # 500: retry in 1 minute
+    set_config(sending=False)
+    run(now + timedelta(hours=6))
+    assert db_scalar(f"select state from private.email_batches where id = '{batch}'") == "retry"
+    set_config(sending=True)
+    before = len(fake_requests())
+    run(now + timedelta(hours=6, minutes=1))
+    time.sleep(1)
+    assert len(fake_requests()) == before
+    assert _batch(batch) == "failed true" and _states(batch) == "failed:stale"
+
+
+def test_a_test_email_is_retried_while_sending_is_off():
+    fake_script({"status": 500, "body": {}})
+    users, batch, now = _sent_batch(1)
+    db_scalar(f"update private.email_batches set is_test = true where id = '{batch}'")
+    set_config(sending=False)
+    run(now + timedelta(minutes=1))                            # 500: retry in 1 minute
+    before = len(fake_requests())
+    run(now + timedelta(minutes=2))
+    _requests_after(before)
+    break_piece("key")
+    wait_response(batch); run(now + timedelta(minutes=3))
+    assert db_scalar(f"select state from private.email_batches where id = '{batch}'") == "answered"
