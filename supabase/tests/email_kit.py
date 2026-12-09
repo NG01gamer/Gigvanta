@@ -39,7 +39,7 @@ __all__ = [
     "proven", "app_id", "send_message", "notes", "set_created", "age_all", "due_account_note",
     "due_application_note", "due_message", "due_messages", "fake_sent_email",
     # clock and SQL
-    "anchor", "ts", "lit", "rows", "db_with_notices", "PgTx", "migrate_again",
+    "anchor", "ts", "lit", "rows", "db_with_notices", "PgTx", "migrate_again", "reapply_later",
     # email functions
     "run", "due", "cands", "items", "compose", "compose_for", "set_config", "break_piece",
     # the fake Resend
@@ -188,10 +188,27 @@ class PgTx:
         return self._end("rollback;", timeout)
 
 
-def migrate_again(path):
-    """Pipes a migration file through psql once more, in one transaction."""
+def _pipe(path):
     return subprocess.run(_PSQL + ["-q", "-v", "ON_ERROR_STOP=1", "-1", "-f", "-"],
                           input=open(path, encoding="utf-8").read(), capture_output=True, text=True)
+
+
+def reapply_later(path):
+    """Applies every migration after `path` once more, in order, so the
+    functions a later file redefines are as the stack has them again (running
+    an older file again puts back its own bodies)."""
+    name = os.path.basename(path)
+    for later in sorted(f for f in os.listdir(MIGRATIONS) if f.endswith(".sql") and f > name):
+        out = _pipe(os.path.join(MIGRATIONS, later))
+        assert out.returncode == 0, (later, out.stderr)
+
+
+def migrate_again(path):
+    """Pipes a migration file through psql once more, in one transaction, then
+    the files after it (reapply_later)."""
+    out = _pipe(path)
+    reapply_later(path)
+    return out
 
 
 # ----------------------------------------------------------------------------
