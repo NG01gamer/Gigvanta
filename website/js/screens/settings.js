@@ -7,7 +7,7 @@ import { t, getLang, setLang } from '../core/i18n.js';
 import { href, navigate } from '../core/router.js';
 import { CATEGORIES, categoryLabel } from '../core/format.js';
 import { AVAILABILITY_CODES, PARTS } from '../core/schedule.js';
-import { weekdayNames } from '../core/scheduleText.js';
+import { weekdayFullNames, weekdayNames } from '../core/scheduleText.js';
 import { errorMessage } from '../core/refusals.js';
 import * as v from '../core/validate.js';
 import { getTheme, setTheme, THEMES } from '../core/theme.js';
@@ -375,22 +375,27 @@ export async function render({ signal }) {
     let again = false;
     const parts = Object.keys(PARTS);
     const days = weekdayNames(getLang());
+    const fullDays = weekdayFullNames(getLang());
+    let savedToast = null;
     const grid = el('table', { class: 'availability-grid' });
     const syncPressed = () => {
       for (const b of grid.querySelectorAll('[data-code]')) b.setAttribute('aria-pressed', String(wanted.has(b.dataset.code)));
     };
     // Taps made while a save is on its way are saved right after it, as one
-    // list; a failed save puts back what the server has.
+    // list; a failed save puts back what the server has. Only the newest
+    // "Saved." stays on screen, so a run of taps doesn't pile them over the grid.
     async function save() {
       if (saving) { again = true; return; }
       saving = true;
       let failed = false;
+      let savedOne = false;
       do {
         again = false;
         const list = AVAILABILITY_CODES.filter((c) => wanted.has(c));
         try {
           await updatePrivateDetails({ availability: list });
           stored = list;
+          savedOne = true;
         } catch (err) {
           failed = true;
           wanted = new Set(stored || []);
@@ -401,10 +406,14 @@ export async function render({ signal }) {
         }
       } while (again);
       saving = false;
-      if (!failed) {
-        // Find work filters with the profile in the store: read it before saying "saved".
+      // Find work filters with the profile in the store: read it before saying
+      // "saved", and also when a later save failed after an earlier one went through.
+      if (savedOne) {
         try { await loadMe(); } catch { /* Find work reads it again on the next load */ }
-        toast(t('settings.availability.saved'), 'success');
+      }
+      if (!failed) {
+        savedToast?.remove();
+        savedToast = toast(t('settings.availability.saved'), 'success');
       }
     }
     const cell = (dayIndex, part) => {
@@ -412,7 +421,7 @@ export async function render({ signal }) {
       const b = el('button', {
         class: 'availability-toggle',
         attrs: { type: 'button', 'aria-pressed': String(wanted.has(code)), 'data-code': code,
-                 'aria-label': `${days[dayIndex]}, ${t(`settings.availability.${part}`)}` },
+                 'aria-label': `${fullDays[dayIndex]}, ${t(`settings.availability.${part}`)}` },
       }, el('span', { class: 'availability-mark', attrs: { 'aria-hidden': 'true' } }, '✓'));
       b.addEventListener('click', () => {
         if (wanted.has(code)) wanted.delete(code); else wanted.add(code);
@@ -421,12 +430,22 @@ export async function render({ signal }) {
       });
       return el('td', {}, b);
     };
+    // "Mornings 6–12": the name over the hours, so narrow columns wrap between them, not inside a word.
+    const columnHeader = (part) => {
+      const text = t(`settings.availability.${part}`);
+      const cut = text.lastIndexOf(' ');
+      return el('th', { attrs: { scope: 'col' } }, cut < 0 ? text : [
+        el('span', { class: 'availability-part' }, text.slice(0, cut)), ' ',
+        el('span', { class: 'availability-hours' }, text.slice(cut + 1))]);
+    };
     mount(grid, [
       el('thead', {}, el('tr', {},
         el('td', {}),
-        ...parts.map((p) => el('th', { attrs: { scope: 'col' } }, t(`settings.availability.${p}`))))),
+        ...parts.map(columnHeader))),
       el('tbody', {}, ...days.map((d, i) => el('tr', {},
-        el('th', { attrs: { scope: 'row' } }, d),
+        el('th', { attrs: { scope: 'row' } },
+          el('span', { attrs: { 'aria-hidden': 'true' } }, d),
+          el('span', { class: 'visually-hidden' }, fullDays[i])),
         ...parts.map((p) => cell(i, p))))),
     ]);
     availabilitySection = section('availability', t('settings.availability.title'),

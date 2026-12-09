@@ -294,9 +294,13 @@
 /* When I'm free: days down, parts of the day across; 44 px targets that fit a 360 px phone. */
 .availability-wrap { min-width: 0; }
 .availability-grid { width: 100%; max-width: 480px; border-collapse: separate; border-spacing: 6px; table-layout: fixed; margin: 0 -6px; }
-.availability-grid th { font-size: .8125rem; font-weight: 600; text-align: center; overflow-wrap: anywhere; vertical-align: bottom; }
-.availability-grid th[scope="row"] { text-align: left; width: 2.75rem; vertical-align: middle; }
-.availability-grid thead td { width: 2.75rem; }
+.availability-grid th { font-size: .8125rem; font-weight: 600; text-align: center; vertical-align: bottom; }
+/* Column headers: the part of the day over its hours; words never break inside. */
+.availability-part, .availability-hours { display: block; white-space: nowrap; }
+@media (max-width: 374px) { .availability-grid th[scope="col"] { font-size: .75rem; } }
+@media (max-width: 339px) { .availability-grid th[scope="col"] { font-size: .6875rem; } }
+.availability-grid th[scope="row"] { text-align: left; width: 2.25rem; vertical-align: middle; }
+.availability-grid thead td { width: 2.25rem; }
 .availability-toggle {
   display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 0;
   border: 1px solid var(--line-strong); border-radius: var(--r-control); background: transparent; color: var(--fg); cursor: pointer;

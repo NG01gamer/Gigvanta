@@ -11,6 +11,7 @@ import { hhmm, isoWeekday, shiftMinutes } from './schedule.js';
 const WORDS = {
   en: {
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+    fullDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
     every: ['Every Monday', 'Every Tuesday', 'Every Wednesday', 'Every Thursday', 'Every Friday',
       'Every Saturday', 'Every Sunday'],
     everyWeek: 'Every week',
@@ -24,6 +25,7 @@ const WORDS = {
   },
   cs: {
     days: ['po', 'út', 'st', 'čt', 'pá', 'so', 'ne'],
+    fullDays: ['pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota', 'neděle'],
     every: ['Každé pondělí', 'Každé úterý', 'Každou středu', 'Každý čtvrtek', 'Každý pátek',
       'Každou sobotu', 'Každou neděli'],
     everyWeek: 'Každý týden',
@@ -80,6 +82,11 @@ function timesText(job, w) {
 /** Short weekday names, Monday first: 'Mon' … 'Sun', 'po' … 'ne'. */
 export function weekdayNames(lang) {
   return [...(WORDS[lang] || WORDS.en).days];
+}
+
+/** Monday..Sunday written out, for screen readers ('ne' alone reads as "no"). */
+export function weekdayFullNames(lang) {
+  return [...(WORDS[lang] || WORDS.en).fullDays];
 }
 
 /** The schedule as one line in `lang` ('cs' | 'en'); '' when the job has no schedule. */

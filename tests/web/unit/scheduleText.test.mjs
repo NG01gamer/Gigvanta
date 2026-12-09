@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scheduleText, durationFor, derivedDurationKind, weekdayNames } from '../../../website/js/core/scheduleText.js';
+import { scheduleText, durationFor, derivedDurationKind, weekdayNames, weekdayFullNames } from '../../../website/js/core/scheduleText.js';
 
 const once = { schedule_kind: 'once', start_date: '2026-12-12', start_time: '18:00:00', end_time: '22:00:00' };
 
@@ -43,6 +43,10 @@ test('more shapes', () => {
     'Mon 1 Mar, 8:00–8:15');
   assert.equal(scheduleText({ schedule_kind: 'weekly', weekdays: null }, 'en'), 'Every week');
   assert.deepEqual(weekdayNames('cs'), ['po', 'út', 'st', 'čt', 'pá', 'so', 'ne']);
+  // Screen readers read the full names: 'ne' alone is the word "no".
+  assert.deepEqual(weekdayFullNames('cs'), ['pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota', 'neděle']);
+  assert.deepEqual(weekdayFullNames('en'), ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']);
+  assert.deepEqual(weekdayFullNames('xx'), weekdayFullNames('en'));
   for (const lang of ['en', 'cs']) {
     const noDates = { schedule_kind: 'dates', start_time: '09:00', end_time: '13:00' };
     assert.equal(scheduleText(noDates, lang), '', 'From-to without dates has no text yet');
