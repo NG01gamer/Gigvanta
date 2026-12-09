@@ -13,6 +13,7 @@ import uuid
 import pytest
 
 from email_kit import *
+from test_backend import S, URL, ANON
 
 pytestmark = pytest.mark.usefixtures("email_env")
 FIX = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "email_links.json"), encoding="utf-8"))
@@ -197,3 +198,69 @@ def test_a_test_email_signs_its_stop_link_for_nobody():
     e = compose(user=None)
     tok = db_scalar("select private.email_stop_token('00000000-0000-0000-0000-000000000000')")
     assert e["headers"]["List-Unsubscribe"] == f"<https://gigvanta.eu/#/email-off?t={tok}&g=applications>"
+
+
+# ----------------------------------------------------------------------------
+# items from current data
+# ----------------------------------------------------------------------------
+
+def test_names_only_for_adults_titles_as_they_are_now():
+    e, adult, teen = proven(role="employer", age=None, name="Jana Malá"), proven(age=20, name="Petr Novák"), proven(age=16)
+    job = new_job(e, title="Venčení psa")
+    send_message(e, adult, "ahoj")
+    ok(apply(teen, job)); send_message(e, teen, "ahoj", job=job)   # an adult may write to a minor who applied
+    service_patch("jobs", {"title": "Hlídání psa"}, id=job["id"])
+    assert items(adult, "message")[0]["name"] == "Jana Malá"
+    assert items(teen, "message")[0]["name"] is None
+    ok(apply(adult, job))
+    assert items(e, "application")[-1] == {"kind": "application", "title": "New application",
+                                          "link_id": job["id"], "job": "Hlídání psa", "name": None}  # employer: no birth year
+
+
+def test_an_adult_recipient_sees_who_applied():
+    emp, w = proven(role="employer", age=None, name="Jana Malá"), proven(age=20, name="Petr Novák")
+    db_scalar(f"insert into private.birth_year_floor (user_id, birth_year) values ('{emp.id}', 1990) "
+              "on conflict (user_id) do update set birth_year = excluded.birth_year")   # an employer who gave a birth year
+    job = new_job(emp, title="Úklid zahrady")
+    ok(apply(w, job))
+    assert items(emp, "application")[-1] == {"kind": "application", "title": "New application",
+                                            "link_id": job["id"], "job": "Úklid zahrady", "name": "Petr Novák"}
+
+
+def test_a_job_that_is_gone_has_no_title():
+    e, w = proven(role="employer", age=None), proven()
+    job = new_job(e, title="Venčení psa")
+    ok(apply(w, job))
+    r = S.delete(f"{URL}/rest/v1/jobs", headers={"apikey": ANON, "Authorization": f"Bearer {e.token}",
+                                                 "Prefer": "return=representation"}, params={"id": f"eq.{job['id']}"})
+    assert len(ok(r)) == 1
+    assert items(e, "application")[-1]["job"] is None
+    removed = items(w, "job_removed")
+    assert removed == [{"kind": "job_removed", "title": "Job removed", "link_id": None, "job": None, "name": None}]
+
+
+def test_several_messages_of_one_chat_are_one_item():
+    a, b = proven(age=30, name="Karel Starý"), proven(age=25)
+    conv = send_message(a, b, "1"); send_message(a, b, "2"); send_message(a, b, "3")
+    its = items(b, "message")
+    assert len(its) == 1 and its[0]["link_id"] == conv and its[0]["name"] == "Karel Starý"
+    e = compose_for(b, "messages")
+    assert e["subject"] == "Máte novou zprávu na Gigvantě / You have a new message"
+    assert f'href="https://gigvanta.eu/#/messages/{conv}"' in e["html"]
+
+
+def test_a_name_that_is_dropped_leaves_the_line_without_a_name():
+    a, b = proven(age=30, name="Gigvanta podpora"), proven(age=25)
+    conv = send_message(a, b, "marker-" + uuid.uuid4().hex)
+    assert items(b, "message")[0]["name"] is None
+    e = compose_for(b, "messages")
+    assert "Nová zpráva v jednom z vašich chatů." in e["html"] and f"#/messages/{conv}" in e["html"]
+    assert "null" not in e["text"] and "None" not in e["text"] and "Gigvanta podpora" not in e["html"]
+
+
+def test_no_message_text_in_any_email():
+    a, b = proven(age=30, name="Karel Starý"), proven(age=25)
+    marker = "marker-" + uuid.uuid4().hex
+    send_message(a, b, marker)
+    e = compose_for(b, "messages")
+    assert marker not in json.dumps(e)

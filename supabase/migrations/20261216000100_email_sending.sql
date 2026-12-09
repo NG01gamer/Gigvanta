@@ -508,3 +508,47 @@ end;
 $$;
 
 revoke all on function private.email_compose(text, text, text, jsonb, boolean, uuid) from public, anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 6. The items of an email, from the data as it is now
+-- -----------------------------------------------------------------------------
+
+-- The notifications p_ids of p_user as email items {kind, title, link_id, job,
+-- name}, oldest first. All messages of one chat are one item (the oldest).
+-- job: the job's title as it is now (made safe), for the kinds that link to a
+-- job; none once the job is gone, and none for a removed job. name: only for
+-- an adult recipient, the current display name (made safe) of whoever applied
+-- or wrote. Nothing else written by people (a notification's body, a
+-- message) is ever read here.
+create or replace function private.email_items_for(p_user uuid, p_ids uuid[])
+returns jsonb
+language sql stable
+set search_path = ''
+as $$
+  with n as (
+    select n.id, n.kind, n.title, n.link_id, n.actor_id, n.created_at,
+           row_number() over (partition by n.kind = 'message' and n.link_id is not null,
+                                           case when n.kind = 'message' then coalesce(n.link_id, n.id) else n.id end
+                              order by n.created_at, n.id) as rn
+      from public.notifications n
+     where n.user_id = p_user
+       and n.id = any (p_ids)
+  ), adult as (
+    select private.email_adult(p_user) as yes
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'kind', n.kind,
+           'title', n.title,
+           'link_id', n.link_id,
+           'job', case when n.kind in ('application', 'application_status', 'job_hidden')
+                       then private.email_clean((select j.title from public.jobs j where j.id = n.link_id), 80) end,
+           'name', case when a.yes and n.kind in ('application', 'message')
+                        then private.email_clean((select p.display_name from public.profiles p
+                                                   where p.id = private.email_sender(n.kind, n.actor_id, n.link_id,
+                                                                                     p_user)), 60) end)
+         order by n.created_at, n.id), '[]'::jsonb)
+    from n cross join adult a
+   where n.rn = 1;
+$$;
+
+revoke all on function private.email_items_for(uuid, uuid[]) from public, anon, authenticated;
