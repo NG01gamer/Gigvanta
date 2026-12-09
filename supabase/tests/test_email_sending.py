@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from email_kit import *
+from email_kit import PRAGUE, _due_message_to
 
 pytestmark = pytest.mark.usefixtures("email_env")
 
@@ -310,10 +311,37 @@ def test_401_pauses_with_reason_key(status):
 
 def test_deleted_account_in_an_unanswered_batch_clears_the_payload():
     users, batch, now = _sent_batch(2)
+    db_scalar(f"update private.email_batches set net_request_id = -1 where id = '{batch}'")     # no answer yet
     ok(rpc("delete_my_account", {"p_password": PASSWORD}, users[0]))
     run(now + timedelta(minutes=1))
     assert _batch(batch) == "failed true"
     assert db_scalar(f"select state || ' ' || error from private.emails where batch_id = '{batch}'") == "failed account_deleted"
+
+
+def _counted(now):
+    return int(db_scalar(f"select sent from private.email_counts({ts(now)}, interval '24 hours')"))
+
+
+def test_an_answer_already_in_keeps_its_emails_when_an_account_goes():
+    users, batch, now = _sent_batch(2)                                 # Resend's 200 is already in
+    first = db_scalar(f"select user_id from private.emails where batch_id = '{batch}' and batch_index = 0")
+    gone = next(u for u in users if u.id == first)
+    t = now + timedelta(minutes=1)
+    before = _counted(t)
+    ok(rpc("delete_my_account", {"p_password": PASSWORD}, gone))       # its email row goes with it
+    run(t)
+    assert db_scalar(f"select batch_index || ' ' || state || ' ' || resend_id || ' ' || coalesce(error, '-') "
+                     f"from private.emails where batch_id = '{batch}'") == "1 sent fake-1 -"
+    assert _batch(batch) == "answered true"
+    assert _counted(t) == before - 1
+
+
+def test_any_2xx_answer_reads_as_200():
+    users, batch, now = _sent_batch(2, {"status": 202, "body": {"data": [{"id": "r-0"}, {"id": "r-1"}]}})
+    run(now + timedelta(minutes=1))
+    assert db_scalar(f"select string_agg(state || ':' || resend_id, ',' order by batch_index) from private.emails "
+                     f"where batch_id = '{batch}'") == "sent:r-0,sent:r-1"
+    assert _batch(batch) == "answered true"
 
 
 def test_a_retry_never_goes_to_a_deleted_account():
@@ -429,11 +457,60 @@ def test_a_test_email_is_retried_while_sending_is_off():
     set_config(sending=False)
     run(now + timedelta(minutes=1))                            # 500: retry in 1 minute
     before = len(fake_requests())
-    run(now + timedelta(minutes=2))
+    out = run(now + timedelta(minutes=2))
     _requests_after(before)
+    assert out["missing"] == ["sending is off"]                # the retry went, but sending is still off
     break_piece("key")
     wait_response(batch); run(now + timedelta(minutes=3))
     assert db_scalar(f"select state from private.email_batches where id = '{batch}'") == "answered"
+
+
+def _next_prague(month, day, hour, minute):
+    """That wall time in Prague on the next such date at least 2 hours from now."""
+    now = datetime.now(PRAGUE)
+    year = now.year
+    while True:
+        at = datetime(year, month, day, hour, minute, tzinfo=PRAGUE)
+        if at >= now + timedelta(hours=2):
+            return at
+        year += 1
+
+
+@pytest.mark.parametrize("month", [1, 7])                    # winter and summer time
+def test_a_retry_never_goes_at_night(month):
+    fake_script({"status": 500, "body": {}}, {"status": 500, "body": {}})
+    now = _next_prague(month, 15, 20, 57)
+    r = proven()
+    _due_message_to(r, now, 20)
+    run(now)
+    batch = db_scalar(f"select batch_id from private.emails where user_id = '{r.id}'")
+    wait_response(batch)
+    run(now + timedelta(minutes=1))                            # 20:58 reads the 500: retry at 20:59
+    before = len(fake_requests())
+    run(now + timedelta(minutes=2))                            # 20:59: still day, the retry goes
+    _requests_after(before)
+    wait_response(batch)
+    night = now + timedelta(minutes=3)                         # 21:00 Prague, 20:00 or 19:00 UTC
+    assert night.astimezone(timezone.utc).hour == (20 if month == 1 else 19)
+    before = len(fake_requests())
+    run(night)                                                 # reads the second 500
+    time.sleep(1)
+    assert len(fake_requests()) == before
+    assert _batch(batch) == "failed true" and _states(batch) == "failed:night"
+
+
+def test_a_test_email_is_retried_at_night():
+    fake_script({"status": 500, "body": {}})
+    night = _next_prague(1, 15, 23, 0)
+    res = json.loads(db_scalar("select private.email_send_test('nobody-here@testy.gigvanta.eu')"))
+    batch = res["batch"]
+    db_scalar(f"update private.email_batches set created_at = {ts(night - timedelta(minutes=5))} where id = '{batch}'")
+    wait_response(batch)
+    run(night)                                                 # 500: retry in 1 minute
+    before = len(fake_requests())
+    run(night + timedelta(minutes=1))
+    _requests_after(before)
+    assert db_scalar(f"select state || ' ' || attempts from private.email_batches where id = '{batch}'") == "waiting 2"
 
 
 # ----------------------------------------------------------------------------
@@ -469,6 +546,22 @@ def test_test_email_works_with_sending_off_and_is_collected():
     run(anchor())
     assert db_scalar(f"select string_agg(grp || ':' || state, ',' order by batch_index) from private.emails "
                      f"where batch_id = '{res['batch']}'") == "applications:sent,messages:sent,account:sent"
+
+
+def test_a_test_email_never_holds_back_real_ones():
+    u = proven()
+    t = anchor()
+    c0 = _counted(t)
+    res = json.loads(db_scalar(f"select private.email_send_test('{u.email}')"))
+    db_scalar(f"update private.emails set created_at = {ts(t - timedelta(minutes=10))} "
+              f"where batch_id = '{res['batch']}'")
+    assert db_scalar(f"select count(*) from private.emails where batch_id = '{res['batch']}' "
+                     "and user_id is null") == "3"
+    for i in range(4):                                         # 4 real emails earlier this Prague day
+        fake_sent_email(u, "messages", [], t - timedelta(hours=5, minutes=i))
+    due_account_note(u, t - timedelta(minutes=30))
+    assert any(d["user_id"] == u.id and d["grp"] == "account" for d in due(t))   # no gap, not over 6
+    assert _counted(t) - c0 == 7                               # the test emails still use up quota
 
 
 def test_test_email_to_an_address_without_an_account_signs_for_nobody():
@@ -510,7 +603,28 @@ def test_health_reports_every_piece():
                       "monthly_reserve", "quota_left", "waiting_over_1h", "failed_24h", "paused_reason", "paused_until",
                       "missing", "unproven_accounts"}
     assert int(h["unproven_accounts"]) >= 1
-    assert h["missing"] == [] and h["daily_limit"] is None and h["quota_left"] is None
+    assert h["missing"] == [JOB_OFF] and h["daily_limit"] is None and h["quota_left"] is None   # the fixture's pause
+
+
+JOB_OFF = "the gigvanta-email job is missing or inactive"
+_JOB_ON = "select cron.alter_job(jobid, active := true) from cron.job where jobname = 'gigvanta-email';"
+
+
+def _health_missing_in_tx(change):
+    tx = PgTx()
+    tx.run(change)
+    tx.run("select private.email_health()->'missing';")
+    _wait_for(tx)
+    return tx.rollback()
+
+
+def test_health_names_a_missing_or_inactive_job():
+    assert JOB_OFF in json.loads(db_scalar("select private.email_health()"))["missing"]      # paused by the fixture
+    out = _health_missing_in_tx(_JOB_ON)
+    assert "[]" in out and JOB_OFF not in out, out
+    out = _health_missing_in_tx("select cron.unschedule('gigvanta-email');")
+    assert JOB_OFF in out, out
+    assert db_scalar("select private.email_missing()") == "{}"                                # not a run's business
 
 
 def test_health_counts_what_waits_and_what_failed():
@@ -523,7 +637,7 @@ def test_health_counts_what_waits_and_what_failed():
     set_config(sending=False, daily_limit=100)
     h = json.loads(db_scalar("select private.email_health()"))
     assert h["waiting_over_1h"] == h0["waiting_over_1h"] + 1 and h["failed_24h"] == h0["failed_24h"] + 1
-    assert h["missing"] == ["sending is off"] and h["daily_limit"] == 100 and h["account_24h"] >= 1
+    assert h["missing"] == ["sending is off", JOB_OFF] and h["daily_limit"] == 100 and h["account_24h"] >= 1
 
 
 def test_housekeeping_deletes_old_rows():

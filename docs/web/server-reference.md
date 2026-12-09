@@ -446,7 +446,7 @@ outcome of `report_reviewed` (only in body). Blocked notifications are filtered 
 `job_hidden` "Job hidden after reports". Everything else (withdrawals, pay changed, job closed, started or completed,
 the applicants' "Job on hold", reviews, comments, reviewed reports, any later kind) stays in the app only. Only
 unread notifications are emailed, after a wait (applications 10 min, messages 15, account 5), never between 21:00
-and 07:00 Prague time, at most one email per group per 3 hours (account: per hour), 6 a day, one per chat until it
+and 07:00 Prague time (a retry after a failed send neither: one still open at 21:00 is given up), at most one email per group per 3 hours (account: per hour), 6 a day, one per chat until it
 is opened, never across a block, and only to an address that was proven (confirmed after a confirmation or
 email-change email was really sent) and not on a reserved domain. Reading a notification (`read:true`) is what
 stops its email; the web needs to do nothing else.

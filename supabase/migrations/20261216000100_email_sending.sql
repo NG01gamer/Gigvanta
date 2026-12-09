@@ -741,7 +741,10 @@ revoke all on function private.email_due(timestamptz) from public, anon, authent
 -- test emails too) and the account emails Auth sent (confirmation and
 -- password reset once each, a secure email change twice: one to each
 -- address). Auth keeps only the latest time of each per person, so the
--- second number undercounts; the reserve covers that.
+-- second number undercounts; the reserve covers that. It also covers two
+-- kinds of email that went out but are no longer counted: those of a deleted
+-- account (its rows go with it) and those given up after a time-out, no
+-- answer or six hours of waiting, which Resend may still have sent.
 create or replace function private.email_counts(p_now timestamptz, p_span interval)
 returns table(sent bigint, account bigint)
 language sql stable
@@ -917,12 +920,11 @@ $$;
 -- Reads Resend's answers to earlier batches (pg_net keeps them in
 -- net._http_response), then re-posts at most one batch whose retry is due.
 -- Runs even while sending is off, so a test email is collected too.
---   A batch with someone who has since deleted their account, while it is
---   unanswered or waiting for a retry: closed at once, payload cleared, never
---   posted again (its emails fail with account_deleted).
---   200: the emails named in errors[] fail (refused); the others, in order,
---   take the ids in data[] and are sent. Without a data array Resend still
---   took the request: all sent, with error bad_answer.
+--   200 (or any other 2xx): the emails named in errors[] fail (refused); the
+--   others take the ids in data[] in index order, each counting past the
+--   refused ones before it (an email whose account was deleted since has no
+--   row, but still has its place), and are sent. Without a data array Resend
+--   still took the request: all sent, with error bad_answer.
 --   429 quota: Resend sent nothing. The emails are deleted, so their
 --   notifications are planned again, and sending pauses for an hour (daily
 --   quota) or a day (monthly).
@@ -933,10 +935,20 @@ $$;
 --   Any other 4xx (422 included): all failed with http_<code>.
 -- A body that isn't JSON counts as one without data or name. A batch that
 -- can't be read for any other reason is closed (its emails fail with
--- internal) and the others are still read. A retry goes out only while
--- nothing is missing (a test email also while sending is off) and is given
--- up when it could not go within 6 hours of the batch being made.
--- Returns {collected, posted}.
+-- internal) and the others are still read.
+-- Once the answers are read, what still waits for an answer or a retry is
+-- closed (payload cleared, never posted again) when:
+--   it is quiet hours (21:00 to 07:00 in Prague) and it is not a test email:
+--   a retry never reaches anyone at night (its emails fail with night);
+--   it could not go within 6 hours of the batch being made (stale);
+--   someone in it has since deleted their account (account_deleted).
+-- A retry carries the same payload under the same Idempotency-Key, so no one
+-- can be taken out of it: someone who turned the group off with the stop
+-- link, blocked the sender or changed their address after the email was
+-- written may still get it, within about 2 hours of the first try (6 with a
+-- pause) and never at night.
+-- A retry goes out only while nothing is missing (a test email also while
+-- sending is off). Returns {collected, posted}.
 create or replace function private.email_collect(p_now timestamptz)
 returns jsonb
 language plpgsql volatile
@@ -951,16 +963,6 @@ declare
   v_missing   text[];
   v_retry     uuid;
 begin
-  for v_batch in
-    select b.* from private.email_batches b
-     where b.state in ('waiting', 'retry')
-       and exists (select 1 from unnest(b.user_ids) u(id)
-                    where not exists (select 1 from public.profiles p where p.id = u.id))
-  loop
-    perform private.email_close(v_batch.id, 'failed', 'account_deleted');
-    v_collected := v_collected + 1;
-  end loop;
-
   for v_batch in
     select b.* from private.email_batches b where b.state = 'waiting' order by b.created_at, b.posted_at
   loop
@@ -981,7 +983,7 @@ begin
       perform private.email_retry_later(v_batch.id, p_now,
         case when v_response.timed_out or v_response.error_msg ilike '%timeout%' or v_response.error_msg ilike '%timed out%'
              then 'timeout' else 'no_answer' end);
-    elsif v_response.status_code = 200 then
+    elsif v_response.status_code between 200 and 299 then
       if jsonb_typeof(v_body -> 'data') = 'array' then
         v_refused := array(select (x ->> 'index')::int
                              from jsonb_array_elements(case when jsonb_typeof(v_body -> 'errors') = 'array'
@@ -993,7 +995,8 @@ begin
         update private.emails e
            set state = 'sent', resend_id = left(v_body -> 'data' -> (o.k::int) ->> 'id', 100),
                sent_at = v_batch.posted_at, updated_at = now()
-          from (select x.id, row_number() over (order by x.batch_index) - 1 as k
+          from (select x.id, x.batch_index - (select count(*) from unnest(v_refused) r(i)
+                                               where r.i < x.batch_index) as k
                   from private.emails x
                  where x.batch_id = v_batch.id and x.state = 'sending') o
          where e.id = o.id;
@@ -1029,6 +1032,16 @@ begin
    end;
   end loop;
 
+  -- Quiet hours: no retry of a notification email goes out at night.
+  if extract(hour from p_now at time zone 'Europe/Prague') not between 7 and 20 then
+    for v_batch in
+      select b.* from private.email_batches b where b.state = 'retry' and not b.is_test
+    loop
+      perform private.email_close(v_batch.id, 'failed', 'night');
+      v_collected := v_collected + 1;
+    end loop;
+  end if;
+
   -- A retry that could not go out for 6 hours is given up; Resend keeps an
   -- Idempotency-Key for 24 hours, and the news would be stale by then.
   for v_batch in
@@ -1038,12 +1051,25 @@ begin
     v_collected := v_collected + 1;
   end loop;
 
+  -- Someone in a batch that is still unanswered or waiting for a retry has
+  -- deleted their account: an answer already in was read above.
+  for v_batch in
+    select b.* from private.email_batches b
+     where b.state in ('waiting', 'retry')
+       and exists (select 1 from unnest(b.user_ids) u(id)
+                    where not exists (select 1 from public.profiles p where p.id = u.id))
+  loop
+    perform private.email_close(v_batch.id, 'failed', 'account_deleted');
+    v_collected := v_collected + 1;
+  end loop;
+
   -- A retry goes only while nothing is missing (switched off, no key, a
   -- pause); a test email also while sending is off, as it was sent.
   v_missing := private.email_missing();
   select b.id into v_retry
     from private.email_batches b
    where b.state = 'retry' and b.next_try_at <= p_now
+     and (b.is_test or extract(hour from p_now at time zone 'Europe/Prague') between 7 and 20)
      and (cardinality(v_missing) = 0 or (b.is_test and v_missing = array['sending is off']))
    order by b.next_try_at, b.created_at
    limit 1;
@@ -1058,7 +1084,8 @@ $$;
 -- The minute job (cron gigvanta-email). One run at a time: a second one at
 -- the same moment (the job, the owner in the SQL editor, a test email)
 -- returns at once. It first reads the answers to earlier batches, and stops
--- there when that re-posted one (one request a minute). Then, unless
+-- there when that re-posted one (one request a minute; missing still says
+-- what would stop new emails). Then, unless
 -- something is missing (email_missing), it writes the emails due at p_now,
 -- most urgent first and only as many as the quota leaves room for (at most
 -- 100), each from the data as it is now, and posts them to Resend in one
@@ -1087,7 +1114,7 @@ begin
   v_collect := private.email_collect(p_now);
   if (v_collect ->> 'posted')::boolean then
     return jsonb_build_object('busy', false, 'collected', (v_collect ->> 'collected')::int, 'sent', 0,
-                              'missing', '[]'::jsonb);
+                              'missing', to_jsonb(private.email_missing()));
   end if;
 
   v_missing := private.email_missing();
@@ -1181,7 +1208,9 @@ $$;
 -- is off and at night, but needs pg_net, the Vault key and room for 3 emails
 -- in the quota, and counts toward it. It waits for a minute run under way.
 -- The next minute run reads Resend's answer (see email_health). The stop
--- links are signed for the account with that address, if there is one.
+-- links are signed for the account with that address, if there is one. Its
+-- emails are recorded for no account (user_id null): they count toward the
+-- quota but never hold back that account's own emails (gaps, six a day).
 -- Returns {batch}, or null with a notice saying why nothing was sent.
 create or replace function private.email_send_test(p_to text)
 returns jsonb
@@ -1231,7 +1260,7 @@ begin
         false, v_user)
     end;
     insert into private.emails (user_id, grp, item_count, state, batch_id, batch_index, created_at, updated_at)
-    values (v_user, v_grp, 1, 'sending', v_batch, i, now(), now());
+    values (null, v_grp, 1, 'sending', v_batch, i, now(), now());
     v_payload := v_payload || jsonb_build_array(v_mail);
     i := i + 1;
   end loop;
@@ -1245,19 +1274,25 @@ $$;
 -- 24 hours and 31 days (and Auth's account emails) against the limits and
 -- reserves, room left, groups waiting over an hour past their wait (quiet
 -- hours, gaps, the daily cap or the quota hold them), emails that failed in
--- the last 24 hours, a pause, what is missing, and accounts that get no
--- emails because their address was never proven.
+-- the last 24 hours, a pause, what is missing (also when the minute job is
+-- missing or switched off), and accounts that get no emails because their
+-- address was never proven.
 create or replace function private.email_health()
 returns jsonb
 language plpgsql stable
 set search_path = ''
 as $$
 declare
-  v_config private.email_config;
-  v_day    record;
-  v_month  record;
+  v_config  private.email_config;
+  v_day     record;
+  v_month   record;
+  v_missing text[] := private.email_missing();
 begin
   select * into v_config from private.email_config c where c.id;
+  if to_regclass('cron.job') is null
+     or not exists (select 1 from cron.job j where j.jobname = 'gigvanta-email' and j.active) then
+    v_missing := v_missing || 'the gigvanta-email job is missing or inactive'::text;
+  end if;
   select * into v_day from private.email_counts(now(), interval '24 hours');
   select * into v_month from private.email_counts(now(), interval '31 days');
   return jsonb_build_object(
@@ -1283,7 +1318,7 @@ begin
                     where e.state = 'failed' and e.updated_at > now() - interval '24 hours'),
     'paused_reason', v_config.paused_reason,
     'paused_until', v_config.paused_until,
-    'missing', to_jsonb(private.email_missing()),
+    'missing', to_jsonb(v_missing),
     'unproven_accounts', (select count(*) from auth.users u join public.profiles p on p.id = u.id
                            where u.email_confirmed_at is not null
                              and u.confirmation_sent_at is null and u.email_change_sent_at is null));

@@ -608,7 +608,8 @@ select private.email_health()->'missing';
 select jobname, schedule from cron.job where jobname like 'gigvanta-email%';
 -- gigvanta-email * * * * *, gigvanta-email-daily 47 3 * * *
 ```
-If the jobs are missing (`pg_cron` wasn't enabled when the migration ran),
+If the jobs are missing (`pg_cron` wasn't enabled when the migration ran;
+`missing` then also says "the gigvanta-email job is missing or inactive"),
 enable `pg_cron` and `pg_net` (Database → Extensions) and schedule them:
 ```sql
 select cron.schedule('gigvanta-email', '* * * * *', 'select private.email_run()');
@@ -737,6 +738,11 @@ answered and the row is deleted after 24 hours.
 
 ## 2. Apply the migrations
 
+**On the live project nothing needs doing:** a push to `main` applies new
+files in `migrations/` in file-name order through Supabase's GitHub
+integration. The SQL editor and the CLI below are only for a new project that
+isn't connected to the repository.
+
 **SQL editor:** open *SQL Editor → New query*, paste the whole
 `migrations/20261202000000_microwork.sql`, *Run*; then the same with
 `migrations/20261202010000_canonical_values.sql`, and so on for every file in
@@ -759,11 +765,10 @@ create trigger gv_dry_run_probe before update on storage.objects
   for each row when (false) execute function suppress_redundant_updates_trigger();
 rollback;
 ```
-If either fails (for example `must be owner of table objects`), don't apply
-the migrations yet (nothing applies them on a push to GitHub; they go in with
-`supabase db push` or the SQL editor, below): `supabase db push` would stop at
-that file (each file runs in its own transaction, so the files before it stay
-applied and the desktop apps keep working, but nothing after it is applied).
+If either fails (for example `must be owner of table objects`), don't push
+`main` yet: applying the migrations would stop at that file (each file runs in
+its own transaction, so the files before it stay applied and the desktop apps
+keep working, but nothing after it is applied).
 
 **`20261214000100_verification.sql` can't be applied a second time on the
 hosted project.** It begins its trigger section with `drop trigger if exists
@@ -788,7 +793,7 @@ The functions that read the ID folders run as `postgres`; without
 extensions, enable them and schedule the job as shown under *Automatic
 deletion of ID documents*; the backup workflow deletes files meanwhile.
 
-**CLI:**
+**CLI** (a new project not connected to the repository only):
 ```bash
 supabase login
 supabase link --project-ref <ref>      # from the project URL
