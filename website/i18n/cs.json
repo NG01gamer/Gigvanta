@@ -1548,5 +1548,6 @@
   "emailOff.stopAll": "Zrušit všechny e-maily od Gigvanty",
   "emailOff.done": "Hotovo. Tyto e-maily už nedostanete. Znovu je můžete zapnout v Nastavení.",
   "emailOff.doneAlerts": "Hotovo. Upozornění na nabídky už nedostanete. Znovu je můžete zapnout u každého hledání v Uložených hledáních.",
+  "emailOff.doneAll": "Hotovo. Od Gigvanty už nedostanete žádné e-maily. Znovu je můžete zapnout v Nastavení a upozornění na nabídky u každého hledání v Uložených hledáních.",
   "emailOff.bad": "Tento odkaz nefunguje. Přihlaste se a e-maily změňte v Nastavení."
 }

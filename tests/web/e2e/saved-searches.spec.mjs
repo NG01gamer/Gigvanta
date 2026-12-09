@@ -227,22 +227,24 @@ test('daily emails for a search: the switch, the pause and the stop link', async
   expect(await axeCheck(page)).toEqual([]);
 });
 
-test('stop all from an alert email names every email, also after a reload', async ({ page, tag }) => {
+test('stop all from an alert email says where each email goes back on, also after a reload', async ({ page, tag }) => {
   const worker = await signUpApi({ role: 'worker', age: 20, name: `Eva ${tag}` });
   await restAs(worker, 'POST', 'saved_searches', { name: 'Weekend', filters: { when: 'weekend' }, alert: 'daily' });
   const tok = dbScalar(`select private.email_stop_token('${worker.id}')`);
   await page.goto(`/#/email-off?t=${tok}&g=alerts`);
   await page.getByRole('button', { name: 'Stop all emails from Gigvanta' }).click();
   const status = page.locator('main').getByRole('status');
-  await expect(status).toHaveText(/^Done\. You won't get these emails any more\./);
+  const said = "Done. You won't get any emails from Gigvanta any more. You can turn them back on in Settings, "
+    + 'and job alerts for each search in Saved searches.';
+  await expect(status).toHaveText(said);
   expect(page.url()).not.toContain(tok);
   for (const again of [false, true]) {
     if (again) {
       await page.reload();
-      await expect(status).toHaveText(/^Done\. You won't get these emails any more\./);
+      await expect(status).toHaveText(said);
     }
     await expect(page.locator('main').getByRole('link', { name: 'Settings' })).toBeVisible();
-    await expect(page.locator('main').getByRole('link', { name: 'Saved searches' })).toHaveCount(0);
+    await expect(page.locator('main').getByRole('link', { name: 'Saved searches' })).toBeVisible();
   }
   expect(await axeCheck(page)).toEqual([]);
   expect((await restAs(worker, 'GET', 'saved_searches?select=alert')).map((s) => s.alert)).toEqual(['off']);
