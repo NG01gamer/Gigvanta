@@ -182,6 +182,11 @@ the start is the next day).
   - `weekdays` unique, 1..7, not empty; both times or neither; a shift from 15 minutes to 12 hours.
   - A date that is set or changed is not before today in Prague; `start_date` at most 365 days ahead. A date
     that has passed since is fine while it stays as it is (send it again unchanged, or leave it out).
+- Youth hours (insert, or an update that changes `min_age` or a schedule column; every writer; after the schedule
+  checks) -> 403 `42501` `hint: youth_hours`: with `min_age < 18` and both times set, refused when the work starts
+  before 06:00, ends after 22:00 or past midnight (`end_time <= start_time`), a shift is over 8 hours, or the
+  schedule asks for over 40 hours in any 7 days (`weekly`: days x shift; `dates`: the busiest 7 consecutive days
+  of the run). Per job; jobs without times are not checked.
 
 ### public_jobs (view, security_invoker) — A and U select
 `id, employer_id, employer_name, employer_avatar_color, employer_rating (avg, 2 dp), employer_review_count,
@@ -404,6 +409,7 @@ owner's email tools for the SQL editor: `private.email_switch(true|false)`, `pri
 | `bad_link` | rpc/email_unsubscribe: a token that isn't one the server signed (damaged, cut short, missing) | 403 | (web) the `#/email-off` page's "this link isn't valid" text. |
 | `bad_group` | rpc/email_unsubscribe: a group other than `applications`, `messages`, `account`, `all` | 400 | (web) never sent: the page checks the group first. |
 | `blocked` | application status -> accepted/in_progress across a block | 403 | "One of you has blocked the other, so this application can't go ahead." |
+| `youth_hours` | job insert / change of `min_age` or schedule on a job open to under-18s with night work, a shift over 8 h or over 40 h in 7 days (§3 jobs) | 403 | "Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for people 18 or over on Gigvanta. Set the minimum age to 18, or change the times." (the server's message; Czech: "Práce mezi 22:00 a 6:00, směny delší než 8 hodin a víc než 40 hodin týdně jsou na Gigvantě jen pro lidi od 18 let. Nastavte minimální věk 18, nebo změňte čas.") |
 | `bad_schedule` | job insert / schedule change breaking a schedule check (§3 jobs) | 400 (`23514`) | none in 1.0-1.2 (they send no schedule); web: the form's own checks come first, then a generic "couldn't be saved". |
 | `id_fixed` | any client UPDATE changing id / pair key (jobs, applications, conversations, messages, posts, post_comments, notifications, profiles, private_details.user_id, post_likes, saved_jobs, blocked_users) | 403 | none in the app (it never changes ids); web: generic "couldn't be saved". |
 
@@ -495,6 +501,8 @@ saved jobs, blocks, profile edits. GoTrue's own auth limits apply separately.
 - Minor (for being protected) = any account whose current birth year gives < 18. Minor *sender* (may write to
   minors freely) = worker whose **oldest** given birth year gives < 18; employers and no-birth-year accounts are adults.
 - `minor_adult` on a conversation = one side minor and the other not a minor sender.
+- Youth hours: a job with `min_age < 18` and times can't ask for work between 22:00 and 06:00, a shift over 8 h or
+  over 40 h in any 7 days (403 `youth_hours`, §3 jobs).
 
 ---------------------------------------------------------------------------------------------------------
 

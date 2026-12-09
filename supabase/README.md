@@ -212,6 +212,16 @@ stricter rules:
     The checks run for every writer, but only when a job is posted or its
     schedule changes, so a save from an app that doesn't know schedules
     keeps working, and a date that has since passed stays until it changes.
+29. **Hours for people under 18** (`20261217000000_job_schedules.sql`): a
+    job open to people under 18 (`min_age` below 18) can't ask for work
+    between 22:00 and 06:00 (a start before 06:00, an end after 22:00, or
+    past midnight), a shift over 8 hours, or over 40 hours in any 7 days
+    (weekly: days x shift; a run of dates: its busiest 7 consecutive days).
+    Refused with 403 (`42501`, `hint: youth_hours`). The rule is per job:
+    hours across several jobs aren't added up. Jobs without times aren't
+    checked. It runs for every writer when a job is posted or its `min_age`
+    or schedule changes, so jobs from before it are kept as they are, and
+    a save that leaves both alone goes through.
 
 ## Moderation
 

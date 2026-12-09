@@ -20,6 +20,9 @@
 -- never refused for a save that leaves their schedule as it is, and a date
 -- that has since passed is fine until it changes.
 --
+-- A job open to people under 18 can't ask for night work, shifts over 8
+-- hours or over 40 hours a week (section 4).
+--
 -- Safe to run twice.
 
 -- -----------------------------------------------------------------------------
@@ -185,7 +188,95 @@ create trigger jobs_schedule_check before insert or update on public.jobs
   for each row execute function private.jobs_schedule_check();
 
 -- -----------------------------------------------------------------------------
--- 4. public_jobs: the latest definition (20261214000100_verification.sql), with
+-- 4. Hours for people under 18 (403, 42501, hint youth_hours)
+-- -----------------------------------------------------------------------------
+--
+-- A job open to people under 18 (min_age below 18) can't ask for work between
+-- 22:00 and 06:00, a shift over 8 hours, or over 40 hours in any 7 days. Only
+-- jobs with times are checked: without times there is nothing to count. The
+-- rule is per job. It runs for every writer when a job is posted or its
+-- min_age or schedule changes, so rows from before it are kept as they are.
+
+-- The most minutes of work a schedule asks for in any 7 days, or null without
+-- times. weekly: days x shift; dates: the busiest 7 consecutive days of the
+-- run (its days on the chosen weekdays, or every day without weekdays).
+create or replace function private.schedule_week_minutes(p_kind text, p_start date, p_end date,
+                                                         p_weekdays smallint[], p_start_time time,
+                                                         p_end_time time)
+returns int
+language plpgsql immutable
+set search_path = ''
+as $$
+declare
+  v_shift int := private.shift_minutes(p_start_time, p_end_time);
+  v_day date;
+  v_days int;
+  v_most int := 0;
+begin
+  if v_shift is null then
+    return null;
+  elsif p_kind = 'once' then
+    return v_shift;
+  elsif p_kind = 'weekly' then
+    return coalesce(cardinality(p_weekdays), 0) * v_shift;
+  elsif p_kind = 'dates' and p_start is not null and p_end is not null and p_end >= p_start then
+    -- A run is at most 31 days, so at most 31 windows of 7 days.
+    for v_day in select g::date from generate_series(p_start, least(p_end, p_start + 30), interval '1 day') g loop
+      select count(*)::int into v_days
+        from generate_series(v_day, least(v_day + 6, p_end), interval '1 day') x
+       where p_weekdays is null or extract(isodow from x)::int = any (p_weekdays);
+      v_most := greatest(v_most, v_days);
+    end loop;
+    return v_most * v_shift;
+  end if;
+  return null;
+end;
+$$;
+
+revoke all on function private.schedule_week_minutes(text, date, date, smallint[], time, time)
+  from public, anon, authenticated;
+grant execute on function private.schedule_week_minutes(text, date, date, smallint[], time, time)
+  to authenticated, service_role;
+
+create or replace function private.jobs_youth_hours()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'UPDATE'
+     and (new.min_age, new.schedule_kind, new.start_date, new.end_date, new.weekdays, new.start_time, new.end_time)
+         is not distinct from
+         (old.min_age, old.schedule_kind, old.start_date, old.end_date, old.weekdays, old.start_time, old.end_time) then
+    return new;
+  end if;
+  if new.min_age is null or new.min_age >= 18 or new.start_time is null or new.end_time is null then
+    return new;
+  end if;
+  if new.start_time < time '06:00'
+     or new.end_time > time '22:00'
+     or new.end_time <= new.start_time
+     or private.shift_minutes(new.start_time, new.end_time) > 480
+     or coalesce(private.schedule_week_minutes(new.schedule_kind, new.start_date, new.end_date, new.weekdays,
+                                               new.start_time, new.end_time), 0) > 2400 then
+    raise exception using errcode = '42501', hint = 'youth_hours',
+      message = 'Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for '
+                'people 18 or over on Gigvanta. Set the minimum age to 18, or change the times.';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function private.jobs_youth_hours() from public, anon, authenticated;
+
+-- Named to run after jobs_schedule_check, so a schedule is first checked as a
+-- schedule.
+drop trigger if exists jobs_youth_hours on public.jobs;
+create trigger jobs_youth_hours before insert or update on public.jobs
+  for each row execute function private.jobs_youth_hours();
+
+-- -----------------------------------------------------------------------------
+-- 5. public_jobs: the latest definition (20261214000100_verification.sql), with
 --    the schedule at the end
 -- -----------------------------------------------------------------------------
 
