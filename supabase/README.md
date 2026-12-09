@@ -306,8 +306,11 @@ stricter rules:
     `private.saved_search_digest` read who may see a job without
     `auth.uid()` (empty in a cron job). `private.email_alert_items` records
     which searches an email covered. `email_unsubscribe` takes `alerts`
-    (and `all` includes it). `email_texts`, `email_run` and
-    `email_unsubscribe` are redefined from their newest bodies.
+    (and `all` includes it). `private.email_config.alerts_keep` (default 25)
+    is the quota room alerts leave to the notification emails.
+    `email_texts`, `email_run`, `email_unsubscribe` and
+    `private.saved_searches_guard` (switching a search's alert on moves its
+    `last_alert_at` to now) are redefined from their newest bodies.
 
 ## Moderation
 
@@ -776,27 +779,33 @@ itself, and the emails it held back are planned again).
 
 **Alert emails.** Someone who turns on "Email me new jobs once a day" for a
 saved search on the website gets at most one email a day (07:00 to 21:00
-Prague time) with the jobs posted since that search's last email that match
-it and that they may see. A job is mailed once it is 3 hours old, so one
-hidden after early reports is rarely sent; the search's `last_alert_at`
-moves to that cutoff (the run's time less 3 hours) only once Resend has
-taken the email, so a job younger than that comes the next day and a failed
-email loses nothing. One email lists at most 10 jobs by title (each job
-once), then "and n more" per search with its link; someone under 18 (or
-without a birth year) gets only each search's name, how many jobs are new
-and the link. A search nobody opened for 90 days stops sending until it is
-opened again. Alerts share the limits of the other emails and are planned
-after all of them, so they are the first to wait when the quota runs low;
-an alert email counts toward the 6 a day. The stop link in an alert email
-turns alerts off for every saved search of that account.
+Prague time) with the jobs posted since that search's last email (or since
+its email was switched on) that match it, that they may see and that no
+earlier alert email to them counted. A job is mailed once it is 3 hours old,
+so one hidden after early reports is rarely sent; the search's
+`last_alert_at` moves to that cutoff (the run's time less 3 hours) only once
+Resend has taken the email, so a job younger than that comes the next day
+and a failed email loses nothing. One email lists at most 10 jobs by title
+(each job once), then "and n more" per search with its link; someone under
+18 (or without a birth year) gets only each search's name, how many jobs are
+new and the link. A search nobody opened for 90 days stops sending until it
+is opened again. Alerts share the limits of the other emails and are planned
+after all of them, and they only use the quota's room above `alerts_keep`
+(in `private.email_config`, default 25), which stays for the notification
+emails of the rest of the day; so they are the first to wait when the quota
+runs low. An alert email counts toward the 6 a day. The stop link in an
+alert email turns alerts off for every saved search of that account.
 
 Before alerts go out, check: the notification emails are switched on as
 above (the same Resend key and sender; nothing new in Resend or Vault), and
 Supabase → *Authentication* → *Sign In / Providers* → *Email* has *Confirm
 email* on (alerts go only to a proven address; while it is off, nobody gets
-them). Once alerts are in use, `select private.email_health();` shows
-whether the free plan's room is enough: if emails keep waiting for the quota,
-a paid Resend plan and higher limits (above) are the fix.
+them). The website's switch for these emails should go live only once
+sending is on; before that, people could turn on emails that never come.
+Once alerts are in use, watch `quota_left` in `select private.email_health();`
+(its `waiting_over_1h` counts only notification emails): if it keeps
+reaching `alerts_keep` or 0 in the mornings, alerts are waiting for the
+quota, and a paid Resend plan and higher limits (above) are the fix.
 
 | SQL editor | what it does |
 |---|---|

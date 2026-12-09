@@ -479,6 +479,110 @@ def test_last_alert_at_moves_only_after_a_200():
     assert len(alert_emails(w2)) == 1
 
 
+@pytest.mark.usefixtures("email_env")
+def test_alerts_leave_room_for_the_notification_emails_of_the_day():
+    morning = anchor(hour=7)
+    a, b, other, e = proven(), proven(), proven(), proven(role="employer", age=None)
+    for w in (a, b):
+        mark = marker()
+        search(w, {"q": mark})
+        new_job(e, title=f"Pomoc {mark}")
+    waiting = int(db_scalar(f"select count(*) from private.email_due({ts(morning)})"))
+    set_config(daily_limit=10_000_000, monthly_limit=None, alerts_keep=1)
+    left = int(db_scalar(f"select private.email_quota_left({ts(morning)})"))
+    set_config(daily_limit=10_000_000 - left + waiting + 2)     # room for two more today
+    run(morning)
+    assert len(alert_emails(a)) + len(alert_emails(b)) == 1     # one of the two is kept back
+    later = morning.replace(hour=11)
+    due_account_note(other, later - datetime.timedelta(minutes=10))
+    run(later)
+    assert rows(f"select grp from private.emails where user_id = '{other.id}'") == [("account",)]
+    assert len(alert_emails(a)) + len(alert_emails(b)) == 1
+
+
+@pytest.mark.usefixtures("email_env")
+def test_a_job_is_mailed_once_even_when_another_search_takes_it_later():
+    w, e = proven(), proven(role="employer", age=None)
+    mark = marker()
+    search(w, {"q": mark}, name="Prvni")
+    b = search(w, {"q": mark}, name="Druhe", alert="off")
+    x = new_job(e, title=f"Stejna {mark}")
+    now = anchor()
+    before = len(fake_requests())
+    run(now)
+    assert f"Stejna {mark}" in mail_to(w, before)["text"]
+    answered(w, now)
+    # Switched on by the server, so its window still starts when it was saved.
+    _db_scalar(f"update public.saved_searches set alert = 'daily' where id = '{b['id']}'")
+    y = new_job(e, title=f"Nova {mark}")
+    date_job(y, now + datetime.timedelta(hours=1))
+    next_day = now + datetime.timedelta(days=1)
+    assert [r[1] for r in digest(next_day, w)] == [[y["id"]], [y["id"]]]
+    before = len(fake_requests())
+    run(next_day)
+    mail = mail_to(w, before)
+    assert f"Nova {mark}" in mail["text"] and x["title"] not in mail["text"]
+
+
+def test_switching_alerts_on_starts_from_then():
+    w, e = worker(), employer()
+    mark = marker()
+    s = search(w, {"q": mark}, alert="off")
+    old = new_job(e, title=f"Stara {mark}")
+    now = at(old["created_at"]) + datetime.timedelta(hours=4)
+    ok(patch("saved_searches", {"alert": "daily"}, w, params={"id": f"eq.{s['id']}"}))
+    assert last_alert(s) >= at(old["created_at"])
+    assert digest(now, w) == []
+    # Off and on again (the stop link turns it off) never moves it back.
+    _db_scalar(f"update public.saved_searches set alert = 'off', last_alert_at = '2030-01-01T00:00:00Z' "
+               f"where id = '{s['id']}'")
+    ok(patch("saved_searches", {"alert": "daily"}, w, params={"id": f"eq.{s['id']}"}))
+    assert last_alert(s) == at("2030-01-01T00:00:00+00:00")
+    # Other changes keep it, and a new search starts when it is saved.
+    _db_scalar(f"update public.saved_searches set last_alert_at = null where id = '{s['id']}'")
+    ok(patch("saved_searches", {"name": "Jine", "alert": "daily"}, w, params={"id": f"eq.{s['id']}"}))
+    assert last_alert(s) is None
+    assert last_alert(search(w, {"q": mark})) is None
+
+
+def copies(job, n):
+    """n more jobs like `job`, made at the same moment."""
+    _db_scalar("insert into public.jobs select (jsonb_populate_record(null::public.jobs, to_jsonb(j) "
+               "|| jsonb_build_object('id', gen_random_uuid(), 'title', j.title || ' ' || i))).* "
+               f"from public.jobs j, generate_series(1, {n}) i where j.id = '{job['id']}'")
+
+
+@pytest.mark.usefixtures("email_env")
+@pytest.mark.parametrize("age", [30, 16])
+def test_counts_go_past_the_50_jobs_a_search_keeps(age):
+    w, e = proven(age=age), proven(role="employer", age=None)
+    mark = marker()
+    search(w, {"q": mark})
+    copies(new_job(e, title=f"Pomoc {mark}"), 59)
+    before = len(fake_requests())
+    run(anchor())
+    mail = mail_to(w, before)
+    for lang in ("cs", "en"):
+        line = text("alerts.more", lang, n=50) if age >= 18 else text("alerts.count", lang, n=60)
+        assert line in mail["text"]
+    assert alert_emails(w)[0][2] == ("10" if age >= 18 else "60")
+
+
+@pytest.mark.usefixtures("email_env")
+def test_the_button_opens_the_only_search_listed():
+    w, e = proven(), proven(role="employer", age=None)
+    mark = marker()
+    a = search(w, {"q": mark}, name="Prvni")
+    search(w, {"q": mark}, name="Druhe")
+    new_job(e, title=f"Jedina {mark}")
+    before = len(fake_requests())
+    run(anchor())
+    mail = mail_to(w, before)
+    assert "Druhe" not in mail["text"]
+    for lang in ("cs", "en"):
+        assert f"{text('button', lang)}: {link(a)}" in mail["text"]
+
+
 def test_stop_link_turns_alerts_off():
     a, b, c = worker(), worker(), worker()
     mine = [search(a, {"q": "a"}), search(a, {"q": "b"})]
