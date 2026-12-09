@@ -21,7 +21,7 @@ READERS = {
     "private.blocked_users_after_change",
     "private.handle_new_user",
     "private.is_minor",
-    "private.job_visible_to",
+    "private.jobs_visible_to",
     "private.notification_names",
     "private.private_details_availability_check",
     "private.private_details_guard",

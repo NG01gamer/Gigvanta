@@ -302,10 +302,11 @@ stricter rules:
     email group `alerts` (see *Email notifications*, *Alert emails*). The
     website's Find work filters have a copy in SQL, `private.job_matches`,
     checked against the website's with the shared cases in
-    `supabase/tests/fixtures/job_filter_cases.json`; `private.job_visible_to` and
+    `supabase/tests/fixtures/job_filter_cases.json`; `private.jobs_visible_to` and
     `private.saved_search_digest` read who may see a job without
     `auth.uid()` (empty in a cron job). `private.email_alert_items` records
-    which searches an email covered. `email_unsubscribe` takes `alerts`
+    which searches an email covered; `private.alert_checks` who was checked
+    and had nothing new (deleted with the account). `email_unsubscribe` takes `alerts`
     (and `all` includes it). `private.email_config.alerts_keep` (default 25)
     is the quota room alerts leave to the notification emails.
     `email_texts`, `email_run`, `email_unsubscribe` and
@@ -794,7 +795,8 @@ only each search's name, how many jobs are new (each job counted once too)
 and the link. A search nobody opened for 90 days stops sending until it
 is opened again; its next email then starts with the jobs posted after that.
 Alerts share the limits of the other emails and are planned
-after all of them, and they only use the quota's room above `alerts_keep`
+only once every notification email due has been (a notification email that
+couldn't be written leaves its room to alerts only then), and they only use the quota's room above `alerts_keep`
 (in `private.email_config`, default 25), which stays for the notification
 emails of the rest of the day; so they are the first to wait when the quota
 runs low. People take turns: whoever had an alert email longest ago (or
@@ -810,13 +812,21 @@ first. If Supabase moves `pg_net` to a new version, check that limit again
 with the local stack's tests; the version in use (read only):
 `select extversion from pg_extension where extname = 'pg_net';`
 
-From 07:00 to 21:00 every minute's run works out the new jobs of everyone
-with a daily search who has had no alert email that day, also when nothing
-new matches (then nobody is mailed and the same check runs again a minute
-later). That is cheap at today's number of searches; if the minute job
-starts taking seconds (`select * from cron.job_run_details where jobid =
-(select jobid from cron.job where jobname = 'gigvanta-email') order by
-start_time desc limit 20;`), the check is the place to make lighter.
+From 07:00 to 21:00 each minute's run goes through the people with a daily
+search who have had no alert email that day, in turn, and works out one
+person's new jobs at a time, only as long as the run still has room (quota
+and the 60,000 bytes) and for at most 50 people or 5 seconds; whoever is
+left comes the next minute. Someone with nothing new is noted in
+`private.alert_checks` and not checked again that Prague day: jobs posted
+after that check come in the next day's email. So once everyone has been
+checked or mailed, a run costs a few milliseconds. On the local stack, 25
+people with 10 daily searches each over 1,300 open jobs: about 0.4 s for
+one person whose searches match many jobs, 0.08 s for one with nothing new;
+a run checking all 25 with nothing new about 1.8 s, every later run that
+day about 5 ms. If the minute job starts taking seconds (`select * from
+cron.job_run_details where jobid = (select jobid from cron.job where
+jobname = 'gigvanta-email') order by start_time desc limit 20;`), look at
+how many people and searches have alerts and at `private.job_matches`.
 
 Before alerts go out, check: the notification emails are switched on as
 above (the same Resend key and sender; nothing new in Resend or Vault), and

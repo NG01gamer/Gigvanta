@@ -3,8 +3,10 @@
 -- A saved search whose alert is 'daily' gets at most one email a day listing
 -- the jobs posted since its last email that match its filters and that its
 -- owner may see. The emails go through the notification email pipeline of
--- 20261216000100_email_sending.sql as a fourth group, alerts, planned after
--- every notification email of a run.
+-- 20261216000100_email_sending.sql as a fourth group, alerts, planned once
+-- every notification email due has been. Each person is checked at most once
+-- a Prague day when they have nothing new (private.alert_checks), and a run
+-- works out one person's email at a time, only as far as it has room.
 --
 -- The filters are a copy of Find work's (website/js/core/jobFilter.js
 -- filterJobs and filtersFromQuery), checked against the website's with the
@@ -27,6 +29,10 @@
 -- A job is an object with the public.jobs columns as to_jsonb writes them
 -- (dates 'YYYY-MM-DD', times 'HH:MM:SS', weekdays a number array) plus
 -- employer_name.
+--
+-- Most are plpgsql, also where one query would do: a SQL function that calls
+-- other functions plans them again on every call, and the digest calls these
+-- for every saved search and job (plpgsql keeps its plans).
 
 -- 'Hlídání PSA' -> 'hlidani psa': decomposed (NFKD), lower case, the
 -- combining marks U+0300-U+036F removed (every mark a Czech letter
@@ -72,6 +78,11 @@ begin
   if v_text ~ '^[+-]?Infinity$' then
     return case when v_text like '-%' then '-Infinity' else 'Infinity' end::double precision;
   end if;
+  -- Up to 15 digits fit a double precision without any risk (no block
+  -- needed: a block with an exception handler costs a subtransaction).
+  if v_text ~ '^[+-]?[0-9]{1,15}(\.[0-9]{0,15})?$' then
+    return v_text::double precision;
+  end if;
   if v_text ~ '^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$' then
     begin
       return v_text::double precision;
@@ -109,35 +120,77 @@ begin
   if p_text is null or p_text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
     return null;
   end if;
-  return p_text::date;
-exception when others then
-  return null;
+  -- Days 1-28 of a month of year 1 or later are always a date; only the
+  -- rest needs the (slower) check by casting.
+  if substr(p_text, 1, 4) <> '0000' and substr(p_text, 6, 2) between '01' and '12'
+     and substr(p_text, 9, 2) between '01' and '28' then
+    return p_text::date;
+  end if;
+  begin
+    return p_text::date;
+  exception when others then
+    return null;
+  end;
 end;
 $$;
 
 -- '09:30:00' -> 570 (minutes from midnight); null when it isn't a time.
 create or replace function private.filter_minutes(p_text text)
 returns int
-language sql immutable
+language plpgsql immutable
 set search_path = ''
 as $$
-  select m[1]::int * 60 + m[2]::int
-    from (select regexp_match(p_text, '^([0-9]{1,2}):([0-9]{2})') as m) x;
+declare
+  m text[] := regexp_match(p_text, '^([0-9]{1,2}):([0-9]{2})');
+begin
+  return m[1]::int * 60 + m[2]::int;
+end;
+$$;
+
+-- An int array sorted, small and without nulls (an insertion sort: no query
+-- per call).
+create or replace function private.sorted_ints(p_items int[])
+returns int[]
+language plpgsql immutable
+set search_path = ''
+as $$
+declare
+  v_out int[] := '{}';
+  v_item int;
+  i int;
+begin
+  foreach v_item in array coalesce(p_items, '{}') loop
+    i := cardinality(v_out);
+    while i > 0 and v_out[i] > v_item loop
+      i := i - 1;
+    end loop;
+    v_out := v_out[1:i] || v_item || v_out[i + 1:cardinality(v_out)];
+  end loop;
+  return v_out;
+end;
 $$;
 
 -- The job's weekdays, each once and sorted; null when none.
 create or replace function private.filter_weekdays(p_job jsonb)
 returns int[]
-language sql immutable
+language plpgsql immutable
 set search_path = ''
 as $$
-  select case when jsonb_typeof(p_job -> 'weekdays') = 'array' then
-    (select nullif(array_agg(distinct d order by d), '{}')
-       from (select private.filter_number(e #>> '{}') as v
-               from jsonb_array_elements(p_job -> 'weekdays') e) x
-      cross join lateral (select x.v::int as d) y
-      where x.v = trunc(x.v) and abs(x.v) < 1e9)
-  end;
+declare
+  v_days int[] := '{}';
+  v      double precision;
+begin
+  if jsonb_typeof(p_job -> 'weekdays') is distinct from 'array' then
+    return null;
+  end if;
+  for i in 0 .. jsonb_array_length(p_job -> 'weekdays') - 1 loop
+    v := private.filter_number(p_job -> 'weekdays' -> i #>> '{}');
+    if v = trunc(v) and abs(v) < 1e9 and not (v::int = any (v_days)) then
+      v_days := v_days || v::int;
+    end if;
+  end loop;
+  return nullif(private.sorted_ints(v_days), '{}');
+end;
 $$;
 
 -- The ISO weekdays the job works on, sorted; empty without a schedule
@@ -145,28 +198,39 @@ $$;
 -- narrowed to its chosen weekdays.
 create or replace function private.schedule_days(p_job jsonb)
 returns int[]
-language sql immutable
+language plpgsql immutable
 set search_path = ''
 as $$
-  with v as (
-    select p_job ->> 'schedule_kind' as kind,
-           private.filter_date(p_job ->> 'start_date') as s,
-           private.filter_date(p_job ->> 'end_date') as e,
-           private.filter_weekdays(p_job) as chosen
-  )
-  select case v.kind
-    when 'once' then case when v.s is null then '{}' else array[extract(isodow from v.s)::int] end
-    when 'weekly' then coalesce(v.chosen, '{}')
-    when 'dates' then
-      case when v.s is null or v.e is null or v.e < v.s then '{}'::int[]
-           else coalesce((select array_agg(distinct x.d order by x.d)
-                            from generate_series(0, least(v.e - v.s, 6)) i
-                           cross join lateral (select extract(isodow from v.s + i)::int as d) x
-                           where v.chosen is null or x.d = any (v.chosen)), '{}')
-      end
-    else '{}'
-  end
-  from v;
+declare
+  v_kind   text := p_job ->> 'schedule_kind';
+  v_start  date;
+  v_end    date;
+  v_chosen int[];
+  v_days   int[] := '{}';
+  v_day    int;
+begin
+  if v_kind = 'once' then
+    v_start := private.filter_date(p_job ->> 'start_date');
+    return case when v_start is null then '{}' else array[extract(isodow from v_start)::int] end;
+  elsif v_kind = 'weekly' then
+    return coalesce(private.filter_weekdays(p_job), '{}');
+  elsif v_kind = 'dates' then
+    v_start := private.filter_date(p_job ->> 'start_date');
+    v_end := private.filter_date(p_job ->> 'end_date');
+    if v_start is null or v_end is null or v_end < v_start then
+      return '{}';
+    end if;
+    v_chosen := private.filter_weekdays(p_job);
+    for i in 0 .. least(v_end - v_start, 6) loop
+      v_day := extract(isodow from v_start + i)::int;
+      if (v_chosen is null or v_day = any (v_chosen)) and not (v_day = any (v_days)) then
+        v_days := v_days || v_day;
+      end if;
+    end loop;
+    return private.sorted_ints(v_days);
+  end if;
+  return '{}';
+end;
 $$;
 
 -- Find work's When filter: 'weekend', 'afterschool' or 'summer'
@@ -175,37 +239,43 @@ $$;
 -- 1 July - 31 August of one year.
 create or replace function private.schedule_matches_when(p_job jsonb, p_when text)
 returns boolean
-language sql immutable
+language plpgsql immutable
 set search_path = ''
 as $$
-  with v as (
-    select p_job ->> 'schedule_kind' as kind,
-           private.schedule_days(p_job) as days,
-           private.filter_minutes(p_job ->> 'start_time') as s,
-           private.filter_minutes(p_job ->> 'end_time') as e,
-           p_job ->> 'start_date' as sd,
-           p_job ->> 'end_date' as ed
-  ), summer as (
-    select v.*,
-           private.filter_date(v.sd) is not null and substr(v.sd, 6) collate "C" between '07-01' and '08-31'
-             as s_in,
-           private.filter_date(v.ed) is not null and substr(v.ed, 6) collate "C" between '07-01' and '08-31'
-             as e_in
-      from v
-  )
-  select coalesce(case
-    when kind is null or kind not in ('once', 'dates', 'weekly', 'flexible') then false
-    when p_when = 'weekend' then cardinality(days) > 0 and 6 <= all (days)
-    when p_when = 'afterschool' then s is not null and e is not null and 5 >= any (days)
-                                     and s >= 840 and e <= 1200 and e > s
-    when p_when = 'summer' then case kind
-      when 'once' then s_in
-      when 'dates' then s_in and e_in and left(sd, 4) = left(ed, 4)
-      when 'weekly' then s_in and e_in and left(sd, 4) = left(ed, 4)
-      else false end
-    else false
-  end, false)
-  from summer;
+declare
+  v_kind text := p_job ->> 'schedule_kind';
+  v_days int[];
+  v_s    int;
+  v_e    int;
+  v_sd   text := p_job ->> 'start_date';
+  v_ed   text := p_job ->> 'end_date';
+  v_s_in boolean;
+  v_e_in boolean;
+begin
+  if v_kind is null or v_kind not in ('once', 'dates', 'weekly', 'flexible') then
+    return false;
+  end if;
+  if p_when = 'weekend' then
+    v_days := private.schedule_days(p_job);
+    return cardinality(v_days) > 0 and 6 <= all (v_days);
+  elsif p_when = 'afterschool' then
+    v_s := private.filter_minutes(p_job ->> 'start_time');
+    v_e := private.filter_minutes(p_job ->> 'end_time');
+    if v_s is null or v_e is null or not (v_s >= 840 and v_e <= 1200 and v_e > v_s) then
+      return false;
+    end if;
+    return coalesce(5 >= any (private.schedule_days(p_job)), false);
+  elsif p_when = 'summer' then
+    v_s_in := private.filter_date(v_sd) is not null and substr(v_sd, 6) collate "C" between '07-01' and '08-31';
+    v_e_in := private.filter_date(v_ed) is not null and substr(v_ed, 6) collate "C" between '07-01' and '08-31';
+    return coalesce(case v_kind
+      when 'once' then v_s_in
+      when 'dates' then v_s_in and v_e_in and left(v_sd, 4) = left(v_ed, 4)
+      when 'weekly' then v_s_in and v_e_in and left(v_sd, 4) = left(v_ed, 4)
+      else false end, false);
+  end if;
+  return false;
+end;
 $$;
 
 -- "Fits my week" (schedule.js fitsWeek): p_free holds codes like 'sat-am'. A
@@ -215,35 +285,55 @@ $$;
 -- part that day. A shift before 06:00, after 22:00 or overnight never fits.
 create or replace function private.schedule_fits_week(p_job jsonb, p_free text[])
 returns boolean
-language sql immutable
+language plpgsql immutable
 set search_path = ''
 as $$
-  with v as (
-    select p_job ->> 'schedule_kind' as kind,
-           private.schedule_days(p_job) as days,
-           private.filter_minutes(p_job ->> 'start_time') as s,
-           private.filter_minutes(p_job ->> 'end_time') as e
-  ), parts(part, starts, ends) as (
-    values ('am', 360, 720), ('pm', 720, 1020), ('eve', 1020, 1320)
-  ), free(day, part) as (
-    select d, p.part
-      from v cross join unnest(v.days) d cross join parts p
-     where (case when d between 1 and 7
-                 then (array['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])[d] else 'undefined' end)
-           || '-' || p.part = any (coalesce(p_free, '{}'))
-  )
-  select case
-    when v.kind is null or v.kind not in ('once', 'dates', 'weekly', 'flexible') then false
-    when v.kind = 'flexible' then true
-    when cardinality(v.days) = 0 then false
-    when v.s is null or v.e is null then
-      not exists (select 1 from unnest(v.days) d where not exists (select 1 from free f where f.day = d))
-    when v.e <= v.s or v.s < 360 or v.e > 1320 then false
-    else not exists (select 1 from unnest(v.days) d cross join parts p
-                      where v.s < p.ends and v.e > p.starts
-                        and not exists (select 1 from free f where f.day = d and f.part = p.part))
-  end
-  from v;
+declare
+  c_names  constant text[] := array['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+  c_parts  constant text[] := array['am', 'pm', 'eve'];
+  c_starts constant int[] := array[360, 720, 1020];
+  c_ends   constant int[] := array[720, 1020, 1320];
+  v_kind   text := p_job ->> 'schedule_kind';
+  v_free   text[] := coalesce(p_free, '{}');
+  v_days   int[];
+  v_s      int;
+  v_e      int;
+  v_day    int;
+  v_name   text;
+  v_any    boolean;
+begin
+  if v_kind is null or v_kind not in ('once', 'dates', 'weekly', 'flexible') then
+    return false;
+  end if;
+  if v_kind = 'flexible' then
+    return true;
+  end if;
+  v_days := private.schedule_days(p_job);
+  if cardinality(v_days) = 0 then
+    return false;
+  end if;
+  v_s := private.filter_minutes(p_job ->> 'start_time');
+  v_e := private.filter_minutes(p_job ->> 'end_time');
+  if v_s is not null and v_e is not null and (v_e <= v_s or v_s < 360 or v_e > 1320) then
+    return false;
+  end if;
+  foreach v_day in array v_days loop
+    v_name := case when v_day between 1 and 7 then c_names[v_day] else 'undefined' end;
+    v_any := false;
+    for p in 1 .. 3 loop
+      if v_s is null or v_e is null then
+        -- Without times, one free part of the day is enough.
+        v_any := v_any or (v_name || '-' || c_parts[p]) = any (v_free);
+      elsif v_s < c_ends[p] and v_e > c_starts[p] and not ((v_name || '-' || c_parts[p]) = any (v_free)) then
+        return false;
+      end if;
+    end loop;
+    if (v_s is null or v_e is null) and not v_any then
+      return false;
+    end if;
+  end loop;
+  return true;
+end;
 $$;
 
 -- The skills of a profile as "Matches my skills" uses them (jobFilter.js
@@ -252,13 +342,22 @@ $$;
 -- counts 2).
 create or replace function private.skill_items(p_skills text)
 returns text[]
-language sql immutable
+language plpgsql immutable
 set search_path = ''
 as $$
-  select coalesce(array_agg(f.item order by o), '{}')
-    from unnest(string_to_array(coalesce(p_skills, ''), ',')) with ordinality s(x, o)
-   cross join lateral (select private.fold(btrim(s.x, private.filter_space())) as item) f
-   where char_length(f.item) + char_length(regexp_replace(f.item, E'[^\U00010000-\U0010ffff]', '', 'g')) >= 2;
+declare
+  v_items text[] := '{}';
+  v_part  text;
+  v_item  text;
+begin
+  foreach v_part in array string_to_array(coalesce(p_skills, ''), ',') loop
+    v_item := private.fold(btrim(v_part, private.filter_space()));
+    if char_length(v_item) + char_length(regexp_replace(v_item, E'[^\U00010000-\U0010ffff]', '', 'g')) >= 2 then
+      v_items := v_items || v_item;
+    end if;
+  end loop;
+  return v_items;
+end;
 $$;
 
 -- True when one of the profile's skills appears as a whole word or phrase in
@@ -266,36 +365,116 @@ $$;
 -- digits are word characters; anything else is a boundary.
 create or replace function private.skill_match(p_skills text, p_job jsonb)
 returns boolean
+language plpgsql immutable
+set search_path = ''
+as $$
+declare
+  v_hay  text := private.fold(coalesce(p_job ->> 'skills', '') || E'\n' || coalesce(p_job ->> 'title', ''));
+  v_item text;
+begin
+  foreach v_item in array private.skill_items(p_skills) loop
+    if v_hay ~ ('(^|[^[:alnum:]])' || regexp_replace(v_item, '([^[:alnum:]])', '\\\1', 'g') || '($|[^[:alnum:]])') then
+      return true;
+    end if;
+  end loop;
+  return false;
+end;
+$$;
+
+-- The parts of Find work's filters that a saved search's digest also checks
+-- on its own, before job_matches, to pass over most jobs cheaply. job_matches
+-- uses the same functions, so the two never disagree.
+
+-- cat=<slug>: the category it stands for, or null (no category filter).
+create or replace function private.filter_category(p_slug text)
+returns text
 language sql immutable
 set search_path = ''
 as $$
-  select exists (
-    select 1
-      from unnest(private.skill_items(p_skills)) i
-     where private.fold(coalesce(p_job ->> 'skills', '') || E'\n' || coalesce(p_job ->> 'title', ''))
-           ~ ('(^|[^[:alnum:]])' || regexp_replace(i, '([^[:alnum:]])', '\\\1', 'g') || '($|[^[:alnum:]])'));
+  select case p_slug
+         when 'tutoring' then 'Tutoring' when 'programming' then 'Programming'
+         when 'graphic-design' then 'Graphic design' when 'pet-sitting' then 'Pet sitting'
+         when 'gardening' then 'Gardening' when 'photography' then 'Photography'
+         when 'event-assistance' then 'Event assistance' when 'retail-assistance' then 'Retail assistance'
+         when 'social-media' then 'Social media management' when 'freelancing' then 'Freelancing'
+         when 'household-assistance' then 'Household assistance' end;
+$$;
+
+-- loc=1..10 | prague | outside | <place slug>: the job locations it takes,
+-- or null (no location filter).
+create or replace function private.filter_area(p_loc text)
+returns text[]
+language plpgsql immutable
+set search_path = ''
+as $$
+begin
+  if p_loc is null then
+    return null;
+  elsif p_loc ~ '^([1-9]|10)$' then
+    return array['Praha ' || p_loc];
+  end if;
+  return case p_loc
+    when 'prague' then array['Praha 1', 'Praha 2', 'Praha 3', 'Praha 4', 'Praha 5', 'Praha 6', 'Praha 7',
+                             'Praha 8', 'Praha 9', 'Praha 10']
+    when 'outside' then array['Brno', 'Ostrava', 'Plzeň', 'Liberec', 'Olomouc', 'České Budějovice',
+                              'Hradec Králové', 'Ústí nad Labem', 'Pardubice', 'Zlín', 'Jihlava', 'Karlovy Vary',
+                              'Kladno', 'Jinde v ČR']
+    when 'brno' then array['Brno'] when 'ostrava' then array['Ostrava'] when 'plzen' then array['Plzeň']
+    when 'liberec' then array['Liberec'] when 'olomouc' then array['Olomouc']
+    when 'ceske-budejovice' then array['České Budějovice'] when 'hradec-kralove' then array['Hradec Králové']
+    when 'usti-nad-labem' then array['Ústí nad Labem'] when 'pardubice' then array['Pardubice']
+    when 'zlin' then array['Zlín'] when 'jihlava' then array['Jihlava'] when 'karlovy-vary' then array['Karlovy Vary']
+    when 'kladno' then array['Kladno'] when 'elsewhere' then array['Jinde v ČR'] when 'online' then array['Online']
+  end;
+end;
+$$;
+
+-- q=<words>: the words, folded; a job matches when its text (filter_text)
+-- has every one of them.
+create or replace function private.filter_words(p_filters jsonb)
+returns text[]
+language plpgsql immutable
+set search_path = ''
+as $$
+declare
+  c_space constant text := private.filter_space();
+  v_q     text := btrim(coalesce(p_filters ->> 'q', ''), c_space);
+begin
+  if v_q = '' then
+    return '{}';
+  end if;
+  return array(select w from regexp_split_to_table(private.fold(v_q), '[' || c_space || ']+') w where w <> '');
+end;
+$$;
+
+-- The text q searches: the job's title, description, skills and employer's
+-- name, folded.
+create or replace function private.filter_text(p_job jsonb)
+returns text
+language sql immutable
+set search_path = ''
+as $$
+  select private.fold(concat_ws(E'\n', nullif(p_job ->> 'title', ''), nullif(p_job ->> 'description', ''),
+                                nullif(p_job ->> 'skills', ''), nullif(p_job ->> 'employer_name', '')));
 $$;
 
 -- Find work's filters (as a saved search keeps them: the address's keys and
 -- texts) applied to one job: filtersFromQuery then filterJobs. p_me is
 -- {"availability": [...] or null, "skills": "..."}; p_today is Prague's today.
 -- A job whose last day is before p_today never matches. Hidden categories,
--- reports, age and blocks are job_visible_to's part.
+-- reports, age and blocks are jobs_visible_to's part.
 create or replace function private.job_matches(p_filters jsonb, p_job jsonb, p_me jsonb, p_today date)
 returns boolean
 language plpgsql immutable
 set search_path = ''
 as $$
 declare
-  c_space    constant text := private.filter_space();
   v_f        jsonb := case when jsonb_typeof(p_filters) = 'object' then p_filters else '{}' end;
   v_kind     text := p_job ->> 'schedule_kind';
   v_last     text;
-  v_q        text;
   v_words    text[];
   v_hay      text;
   v_category text;
-  v_loc      text;
   v_area     text[];
   v_min      double precision;
   v_age      text;
@@ -310,60 +489,41 @@ begin
   end if;
 
   -- when=weekend,afterschool,summer: each one given.
-  foreach v_when in array array['weekend', 'afterschool', 'summer'] loop
-    if v_when = any (string_to_array(coalesce(v_f ->> 'when', ''), ','))
-       and not private.schedule_matches_when(p_job, v_when) then
-      return false;
-    end if;
-  end loop;
+  if coalesce(v_f ->> 'when', '') <> '' then
+    foreach v_when in array array['weekend', 'afterschool', 'summer'] loop
+      if v_when = any (string_to_array(v_f ->> 'when', ','))
+         and not private.schedule_matches_when(p_job, v_when) then
+        return false;
+      end if;
+    end loop;
+  end if;
 
   -- fit=1, once the person has set when they're free.
-  if v_f ->> 'fit' = '1' and jsonb_typeof(p_me -> 'availability') = 'array'
-     and not private.schedule_fits_week(p_job, array(select jsonb_array_elements_text(p_me -> 'availability'))) then
-    return false;
+  if v_f ->> 'fit' = '1' and jsonb_typeof(p_me -> 'availability') = 'array' then
+    if not private.schedule_fits_week(p_job, array(select jsonb_array_elements_text(p_me -> 'availability'))) then
+      return false;
+    end if;
   end if;
 
   -- myskills=1, once the profile has a skill of 2 characters or more.
-  if v_f ->> 'myskills' = '1' and cardinality(private.skill_items(p_me ->> 'skills')) > 0
-     and not private.skill_match(p_me ->> 'skills', p_job) then
-    return false;
+  if v_f ->> 'myskills' = '1' then
+    if cardinality(private.skill_items(p_me ->> 'skills')) > 0 and not private.skill_match(p_me ->> 'skills', p_job) then
+      return false;
+    end if;
   end if;
 
   -- cat=<slug>
-  v_category := case v_f ->> 'cat'
-    when 'tutoring' then 'Tutoring' when 'programming' then 'Programming'
-    when 'graphic-design' then 'Graphic design' when 'pet-sitting' then 'Pet sitting'
-    when 'gardening' then 'Gardening' when 'photography' then 'Photography'
-    when 'event-assistance' then 'Event assistance' when 'retail-assistance' then 'Retail assistance'
-    when 'social-media' then 'Social media management' when 'freelancing' then 'Freelancing'
-    when 'household-assistance' then 'Household assistance' end;
+  v_category := private.filter_category(v_f ->> 'cat');
   if v_category is not null and (p_job ->> 'category') is distinct from v_category then
     return false;
   end if;
 
   -- loc=1..10 | prague | outside | <place slug>
-  v_loc := v_f ->> 'loc';
-  v_area := case v_loc
-    when 'prague' then array['Praha 1', 'Praha 2', 'Praha 3', 'Praha 4', 'Praha 5', 'Praha 6', 'Praha 7',
-                             'Praha 8', 'Praha 9', 'Praha 10']
-    when 'outside' then array['Brno', 'Ostrava', 'Plzeň', 'Liberec', 'Olomouc', 'České Budějovice',
-                              'Hradec Králové', 'Ústí nad Labem', 'Pardubice', 'Zlín', 'Jihlava', 'Karlovy Vary',
-                              'Kladno', 'Jinde v ČR'] end;
-  if v_area is null then
-    v_area := case
-      when v_loc ~ '^([1-9]|10)$' then array['Praha ' || v_loc]
-      else (select array[p.place]
-              from (values ('brno', 'Brno'), ('ostrava', 'Ostrava'), ('plzen', 'Plzeň'), ('liberec', 'Liberec'),
-                           ('olomouc', 'Olomouc'), ('ceske-budejovice', 'České Budějovice'),
-                           ('hradec-kralove', 'Hradec Králové'), ('usti-nad-labem', 'Ústí nad Labem'),
-                           ('pardubice', 'Pardubice'), ('zlin', 'Zlín'), ('jihlava', 'Jihlava'),
-                           ('karlovy-vary', 'Karlovy Vary'), ('kladno', 'Kladno'), ('elsewhere', 'Jinde v ČR'),
-                           ('online', 'Online')) p(slug, place)
-             where p.slug = v_loc)
-    end;
-  end if;
-  if v_area is not null and not coalesce((p_job ->> 'location') = any (v_area), false) then
-    return false;
+  v_area := private.filter_area(v_f ->> 'loc');
+  if v_area is not null then
+    if not coalesce((p_job ->> 'location') = any (v_area), false) then
+      return false;
+    end if;
   end if;
 
   -- remote=1: remote possible, or Online.
@@ -408,11 +568,9 @@ begin
   end if;
 
   -- q=<words>: every word in the title, description, skills or employer's name.
-  v_q := btrim(coalesce(v_f ->> 'q', ''), c_space);
-  v_words := array(select w from regexp_split_to_table(private.fold(v_q), '[' || c_space || ']+') w where w <> '');
+  v_words := private.filter_words(v_f);
   if cardinality(v_words) > 0 then
-    v_hay := private.fold(concat_ws(E'\n', nullif(p_job ->> 'title', ''), nullif(p_job ->> 'description', ''),
-                                    nullif(p_job ->> 'skills', ''), nullif(p_job ->> 'employer_name', '')));
+    v_hay := private.filter_text(p_job);
     if exists (select 1 from unnest(v_words) w where strpos(v_hay, w) = 0) then
       return false;
     end if;
@@ -427,44 +585,55 @@ revoke all on function private.filter_space() from public, anon, authenticated;
 revoke all on function private.filter_number(text) from public, anon, authenticated;
 revoke all on function private.filter_date(text) from public, anon, authenticated;
 revoke all on function private.filter_minutes(text) from public, anon, authenticated;
+revoke all on function private.sorted_ints(int[]) from public, anon, authenticated;
 revoke all on function private.filter_weekdays(jsonb) from public, anon, authenticated;
 revoke all on function private.schedule_days(jsonb) from public, anon, authenticated;
 revoke all on function private.schedule_matches_when(jsonb, text) from public, anon, authenticated;
 revoke all on function private.schedule_fits_week(jsonb, text[]) from public, anon, authenticated;
 revoke all on function private.skill_items(text) from public, anon, authenticated;
 revoke all on function private.skill_match(text, jsonb) from public, anon, authenticated;
+revoke all on function private.filter_category(text) from public, anon, authenticated;
+revoke all on function private.filter_area(text) from public, anon, authenticated;
+revoke all on function private.filter_words(jsonb) from public, anon, authenticated;
+revoke all on function private.filter_text(jsonb) from public, anon, authenticated;
 revoke all on function private.job_matches(jsonb, jsonb, jsonb, date) from public, anon, authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 2. Who may see a job, and the daily list of new jobs per saved search
 -- -----------------------------------------------------------------------------
 
--- True when p_user, signed in, would find p_job on Find work: open, not
--- hidden, open to their age (private.worker_max_age; 999 for employers), not
--- their own, no block either way, not in a category they hid and not reported
--- by them. A private employer's jobs count: only anon is limited to public
--- employers. It reads the tables itself: public.is_blocked and
--- public.viewer_max_age answer for auth.uid(), which is empty in a cron job.
-create or replace function private.job_visible_to(p_job public.jobs, p_user uuid)
-returns boolean
+-- The jobs p_user, signed in, would find on Find work that were created in
+-- (p_after, p_upto]: open, not hidden, open to their age
+-- (private.worker_max_age; 999 for employers), not their own, no block either
+-- way, not in a category they hid and not reported by them. A private
+-- employer's jobs count: only anon is limited to public employers. It reads
+-- the tables itself: public.is_blocked and public.viewer_max_age answer for
+-- auth.uid(), which is empty in a cron job. One query for all of a person's
+-- jobs, so the digest never asks job by job.
+create or replace function private.jobs_visible_to(p_user uuid, p_after timestamptz, p_upto timestamptz)
+returns setof public.jobs
 language sql stable security definer
 set search_path = ''
 as $$
-  select p_job.status = 'open'
-     and not p_job.hidden
-     and coalesce(p_job.min_age, 15) <= private.worker_max_age(p_user)
-     and p_job.employer_id is distinct from p_user
+  select j.*
+    from public.jobs j
+   where j.status = 'open'
+     and not j.hidden
+     and j.created_at > p_after
+     and j.created_at <= p_upto
+     and coalesce(j.min_age, 15) <= (select private.worker_max_age(p_user))
+     and j.employer_id is distinct from p_user
      and not exists (select 1 from public.blocked_users b
                       where not b.deleted
-                        and ((b.blocker_id = p_user and b.blocked_id = p_job.employer_id)
-                             or (b.blocker_id = p_job.employer_id and b.blocked_id = p_user)))
-     and not exists (select 1 from public.private_details d
-                      where d.user_id = p_user and p_job.category = any (d.hidden_categories))
+                        and ((b.blocker_id = p_user and b.blocked_id = j.employer_id)
+                             or (b.blocker_id = j.employer_id and b.blocked_id = p_user)))
+     and not coalesce(j.category = any ((select d.hidden_categories from public.private_details d
+                                          where d.user_id = p_user)::text[]), false)
      and not exists (select 1 from public.reports r
-                      where r.reporter_id = p_user and r.target_kind = 'job' and r.target_id = p_job.id);
+                      where r.reporter_id = p_user and r.target_kind = 'job' and r.target_id = j.id);
 $$;
 
-revoke all on function private.job_visible_to(public.jobs, uuid) from public, anon, authenticated;
+revoke all on function private.jobs_visible_to(uuid, timestamptz, timestamptz) from public, anon, authenticated;
 
 -- Which searches an alert email covered: all of each search's new jobs
 -- (job_ids, also those it only counted), the ones it listed by title (shown;
@@ -485,63 +654,78 @@ create index if not exists email_alert_items_search_idx on private.email_alert_i
 revoke all on table private.email_alert_items from public, anon, authenticated;
 
 -- The new jobs of each saved search with a daily alert at p_now: (user_id,
--- search_id, job_ids, cutoff, total). A search counts while it was opened in
--- the last 90 days. Its new jobs were created after its last alert (or after
--- it was saved), after the emails were first switched on
+-- search_id, job_ids, cutoff). A search counts while it was opened in the
+-- last 90 days. Its new jobs were created after its last alert (or after it
+-- was saved), after the emails were first switched on
 -- (email_config.sending_since) and at least 3 hours before p_now (cutoff =
 -- p_now - 3 hours, so a job hidden after early reports is rarely mailed), are
--- visible to its owner (job_visible_to) and match its filters as Find work
+-- visible to its owner (jobs_visible_to) and match its filters as Find work
 -- would show them to the owner now: their availability and skills, Prague's
 -- today. For someone who may be under 18 (by their birth year now or by an
 -- earlier one, as the email decides), a job with a report still waiting for
 -- a moderator is left out. A job already counted in an alert email Resend
--- took for that person is never new again, whichever search it came under.
--- All of a search's new jobs, newest first, and total, how many there are; a
--- search without one is left out. p_users, when given, narrows it to those
--- people's searches.
+-- took for that person is never new again, whichever search it came under
+-- (only emails whose cutoff is after the person's oldest window start can
+-- hold one: the rest hold only older jobs). All of a search's new jobs,
+-- newest first (how many: cardinality(job_ids)); a search without one is
+-- left out. p_users, when given, narrows it to those people's searches.
+--
+-- Each person's visible jobs are read once, and each search first passes
+-- over the jobs outside its category or place or without its words
+-- (filter_category, filter_area, filter_words: job_matches checks the same),
+-- so job_matches runs only for the jobs that may match.
 create or replace function private.saved_search_digest(p_now timestamptz default now(), p_users uuid[] default null)
-returns table (user_id uuid, search_id uuid, job_ids uuid[], cutoff timestamptz, total int)
+returns table (user_id uuid, search_id uuid, job_ids uuid[], cutoff timestamptz)
 language sql stable
 set search_path = ''
 as $$
-  with s as (
-    select s.id, s.user_id, s.filters,
+  with s as materialized (
+    select s.id, s.user_id, s.filters, s.created_at,
            greatest(coalesce(s.last_alert_at, s.created_at),
                     (select c.sending_since from private.email_config c where c.id)) as since,
-           p_now - interval '3 hours' as cutoff,
-           jsonb_build_object('availability', to_jsonb(d.availability), 'skills', coalesce(pr.skills, '')) as me,
-           private.worker_max_age(s.user_id) < 18 or private.may_be_minor(s.user_id) as minor,
+           private.filter_category(s.filters ->> 'cat') as category,
+           private.filter_area(s.filters ->> 'loc') as area,
+           private.filter_words(s.filters) as words
+      from public.saved_searches s
+     where s.alert = 'daily'
+       and s.last_seen_at > p_now - interval '90 days'
+       and (p_users is null or s.user_id = any (p_users))
+  ), u as materialized (
+    select g.user_id, g.since,
+           private.worker_max_age(g.user_id) < 18 or private.may_be_minor(g.user_id) as minor,
+           (select jsonb_build_object('availability', to_jsonb(d.availability), 'skills', coalesce(pr.skills, ''))
+              from public.profiles pr
+              left join public.private_details d on d.user_id = pr.id
+             where pr.id = g.user_id) as me,
            array(select distinct x.j
                    from private.emails e
                    join private.email_alert_items i on i.email_id = e.id
                   cross join unnest(i.job_ids) x(j)
-                  where e.user_id = s.user_id and e.grp = 'alerts' and e.state = 'sent') as mailed
-      from public.saved_searches s
-      join public.profiles pr on pr.id = s.user_id
-      left join public.private_details d on d.user_id = s.user_id
-     where s.alert = 'daily'
-       and s.last_seen_at > p_now - interval '90 days'
-       and (p_users is null or s.user_id = any (p_users))
+                  where e.user_id = g.user_id and e.grp = 'alerts' and e.state = 'sent'
+                    and i.cutoff > g.since) as mailed
+      from (select s.user_id, min(s.since) as since from s group by s.user_id) g
+  ), c as materialized (
+    select u.user_id, j.id, j.created_at, j.category, j.location, x.doc, private.filter_text(x.doc) as hay
+      from u
+     cross join lateral private.jobs_visible_to(u.user_id, u.since, p_now - interval '3 hours') j
+      join public.profiles p on p.id = j.employer_id
+     cross join lateral (select to_jsonb(j) || jsonb_build_object('employer_name', p.display_name) as doc) x
+     where j.id <> all (u.mailed)
+       and not (u.minor and exists (select 1 from public.reports r
+                                     where r.target_kind = 'job' and r.target_id = j.id and r.resolution is null))
+  ), t as (
+    select private.prague_today(p_now) as today
   )
-  select s.user_id, s.id, m.ids, s.cutoff, m.total
+  select s.user_id, s.id, array_agg(c.id order by c.created_at desc, c.id desc), p_now - interval '3 hours'
     from s
-   cross join lateral (
-     select array_agg(x.id order by x.created_at desc, x.id desc) as ids, count(*)::int as total
-       from (select j.id, j.created_at
-               from public.jobs j
-               join public.profiles p on p.id = j.employer_id
-              where j.status = 'open' and not j.hidden
-                and j.created_at > s.since
-                and j.created_at <= s.cutoff
-                and j.id <> all (s.mailed)
-                and private.job_visible_to(j, s.user_id)
-                and not (s.minor and exists (select 1 from public.reports r
-                                              where r.target_kind = 'job' and r.target_id = j.id
-                                                and r.resolution is null))
-                and private.job_matches(s.filters, to_jsonb(j) || jsonb_build_object('employer_name', p.display_name),
-                                        s.me, private.prague_today(p_now))) x
-   ) m
-   where m.ids is not null;
+    join u on u.user_id = s.user_id
+    join c on c.user_id = s.user_id and c.created_at > s.since
+   cross join t
+   where (s.category is null or c.category = s.category)
+     and (s.area is null or c.location = any (s.area))
+     and not exists (select 1 from unnest(s.words) w where strpos(c.hay, w) = 0)
+     and private.job_matches(s.filters, c.doc, u.me, t.today)
+   group by s.user_id, s.id;
 $$;
 
 revoke all on function private.saved_search_digest(timestamptz, uuid[]) from public, anon, authenticated;
@@ -659,74 +843,87 @@ $$;
 revoke all on function private.email_query_text(text) from public, anon, authenticated;
 revoke all on function private.email_search_link(uuid, jsonb) from public, anon, authenticated;
 
--- The alert emails due at p_now, one row per person: searches is
--- [{search_id, name, link, job_ids, shown, total, more, cutoff}], the person's
--- searches with new jobs (saved_search_digest) in the order they were saved.
--- Not in quiet hours (21:00 to 07:00 in Prague), only to a proven address, at
--- most one a Prague day (an alert email that failed counts too) and not once
--- the person has had 6 emails that day. People come in turn: whoever had an
--- alert email longest ago (or never) first, so when the quota has room for
--- only some of them, the others are first the next time. A job comes under
--- the first search of the email that has it. One email lists at most 10 jobs:
--- each search its jobs that no earlier search has, newest first (shown), and
--- more is how many of those it didn't list (total counts all its jobs).
+-- Who was checked for an alert email and found to have nothing new
+-- (email_run notes it): checked once a Prague day at most. Alerts are daily, so whoever has no new jobs at their
+-- first check of the day hears about the jobs posted later the next day (in
+-- that day's email, which starts where the last one ended). Without it, a
+-- person with nothing new would be looked at again every minute all day.
+create table if not exists private.alert_checks (
+  user_id    uuid primary key references public.profiles (id) on delete cascade,
+  checked_at timestamptz not null
+);
+
+revoke all on table private.alert_checks from public, anon, authenticated;
+
+-- Who has daily alerts: the people email_alerts_due goes through each minute.
+create index if not exists saved_searches_daily_idx on public.saved_searches (user_id) where alert = 'daily';
+
+-- Who may have an alert email due at p_now, in turn. Not in quiet hours
+-- (21:00 to 07:00 in Prague), only to a proven address, at most one a Prague
+-- day (an alert email that failed counts too), not once the person has had 6
+-- emails that day and not to anyone checked that day (alert_checks). People
+-- come in turn: whoever had an alert email longest ago (or never) first, so
+-- when the quota has room for only some of them, the others are first the
+-- next time. Nothing is matched here: email_run works out each person's
+-- email (email_alert_searches) one at a time, only as far as it has room.
 create or replace function private.email_alerts_due(p_now timestamptz)
-returns table (user_id uuid, searches jsonb)
+returns table (user_id uuid)
+language sql stable
+set search_path = ''
+as $$
+  with day as (
+    select date_trunc('day', p_now at time zone 'Europe/Prague') at time zone 'Europe/Prague' as starts,
+           (date_trunc('day', p_now at time zone 'Europe/Prague') + interval '1 day') at time zone 'Europe/Prague'
+             as ends
+  )
+  select s.user_id
+    from public.saved_searches s
+   cross join day
+   where s.alert = 'daily'
+     and s.last_seen_at > p_now - interval '90 days'
+     and extract(hour from p_now at time zone 'Europe/Prague') between 7 and 20
+   group by s.user_id, day.starts, day.ends
+  having not exists (select 1 from private.alert_checks k
+                      where k.user_id = s.user_id and k.checked_at >= day.starts and k.checked_at < day.ends)
+     and not exists (select 1 from private.emails e
+                      where e.user_id = s.user_id and e.grp = 'alerts'
+                        and e.created_at >= day.starts and e.created_at < day.ends)
+     and (select count(*) from private.emails e
+           where e.user_id = s.user_id and e.state in ('sending', 'sent')
+             and e.created_at >= day.starts and e.created_at < day.ends) < 6
+     and private.email_address(s.user_id) is not null
+   order by (select max(e.created_at) from private.emails e
+              where e.user_id = s.user_id and e.grp = 'alerts' and e.state in ('sending', 'sent')) asc nulls first,
+            min(s.created_at), s.user_id;
+$$;
+
+revoke all on function private.email_alerts_due(timestamptz) from public, anon, authenticated;
+
+-- One person's alert email at p_now: [{search_id, name, link, job_ids,
+-- shown, more, cutoff}], their searches with new jobs (saved_search_digest)
+-- in the order they were saved, or null when nothing is new. A job comes
+-- under the first search of the email that has it. One email lists at most
+-- 10 jobs: each search its jobs that no earlier search has, newest first
+-- (shown), and more is how many of those it didn't list.
+create or replace function private.email_alert_searches(p_now timestamptz, p_user uuid)
+returns jsonb
 language plpgsql stable
 set search_path = ''
 as $$
 declare
-  v_starts   timestamptz := date_trunc('day', p_now at time zone 'Europe/Prague') at time zone 'Europe/Prague';
-  v_ends     timestamptz := (date_trunc('day', p_now at time zone 'Europe/Prague') + interval '1 day')
-                            at time zone 'Europe/Prague';
   r          record;
-  v_users    uuid[];
-  v_user     uuid;
-  v_covered  uuid[];
-  v_left     int;
+  v_covered  uuid[] := '{}';
+  v_left     int := 10;
   v_cand     uuid[];
   v_shown    uuid[];
-  v_searches jsonb;
+  v_searches jsonb := '[]';
 begin
-  if extract(hour from p_now at time zone 'Europe/Prague') not between 7 and 20 then
-    return;
-  end if;
-  -- Who may get one today, before any job is matched.
-  v_users := array(
-    select distinct s.user_id
-      from public.saved_searches s
-     where s.alert = 'daily'
-       and s.last_seen_at > p_now - interval '90 days'
-       and private.email_address(s.user_id) is not null
-       and not exists (select 1 from private.emails e
-                        where e.user_id = s.user_id and e.grp = 'alerts'
-                          and e.created_at >= v_starts and e.created_at < v_ends)
-       and (select count(*) from private.emails e
-             where e.user_id = s.user_id and e.state in ('sending', 'sent')
-               and e.created_at >= v_starts and e.created_at < v_ends) < 6);
-  if cardinality(v_users) = 0 then
-    return;
-  end if;
   for r in
-    select d.user_id as who, d.search_id, d.job_ids, d.cutoff, d.total, s.name, s.filters,
-           min(s.created_at) over (partition by d.user_id) as first_saved,
-           (select max(e.created_at) from private.emails e
-             where e.user_id = d.user_id and e.grp = 'alerts' and e.state in ('sending', 'sent')) as last_mailed
-      from private.saved_search_digest(p_now, v_users) d
+    select d.search_id, d.job_ids, d.cutoff, s.name, s.filters
+      from private.saved_search_digest(p_now, array[p_user]) d
       join public.saved_searches s on s.id = d.search_id
-     order by last_mailed asc nulls first, first_saved, d.user_id, s.created_at, s.id
+     order by s.created_at, s.id
   loop
-    if v_user is distinct from r.who then
-      if v_user is not null then
-        user_id := v_user;
-        searches := v_searches;
-        return next;
-      end if;
-      v_user := r.who;
-      v_covered := '{}';
-      v_left := 10;
-      v_searches := '[]';
-    end if;
     -- A job an earlier search listed or counted is neither listed nor
     -- counted again (an earlier search counts jobs only once the 10 lines
     -- are taken, so nothing it counted could have been listed here).
@@ -736,22 +933,18 @@ begin
     v_left := v_left - cardinality(v_shown);
     v_searches := v_searches || jsonb_build_array(jsonb_build_object(
       'search_id', r.search_id, 'name', r.name, 'link', private.email_search_link(r.search_id, r.filters),
-      'job_ids', to_jsonb(r.job_ids), 'shown', to_jsonb(v_shown), 'total', r.total,
+      'job_ids', to_jsonb(r.job_ids), 'shown', to_jsonb(v_shown),
       'more', cardinality(v_cand) - cardinality(v_shown), 'cutoff', r.cutoff));
   end loop;
-  if v_user is not null then
-    user_id := v_user;
-    searches := v_searches;
-    return next;
-  end if;
+  return nullif(v_searches, '[]');
 end;
 $$;
 
-revoke all on function private.email_alerts_due(timestamptz) from public, anon, authenticated;
+revoke all on function private.email_alert_searches(timestamptz, uuid) from public, anon, authenticated;
 
 -- One alert email to p_to, as email_compose writes the others (the same
 -- wrapper and look, Czech first, then English, then the footer in both).
--- p_searches as email_alerts_due gives them. To an adult (p_adult), each
+-- p_searches as email_alert_searches gives them. To an adult (p_adult), each
 -- search's name, the titles of the jobs it lists (made safe, as now; each
 -- links to the search), then "and n more". To anyone else, each search's
 -- name and how many of its jobs are new and came under no earlier search of
@@ -1054,6 +1247,11 @@ declare
   v_email   uuid;
   v_mail    jsonb;
   v_taken   int := 0;
+  v_seen    int := 0;
+  v_more    boolean := false;
+  v_room    int;
+  v_began   timestamptz;
+  v_alert   jsonb;
   v_adult   boolean;
   v_full    boolean := false;
   d         record;
@@ -1081,7 +1279,13 @@ begin
   v_limit := least(100, coalesce(v_quota, 100));
   if v_limit > 0 then
     insert into private.email_batches (created_at) values (p_now) returning id into v_batch;
-    for d in select * from private.email_due(p_now) limit v_limit loop
+    -- One row more than the room, to know whether email_due has more.
+    for d in select * from private.email_due(p_now) limit v_limit + 1 loop
+      if v_seen = v_limit then
+        v_more := true;
+        exit;
+      end if;
+      v_seen := v_seen + 1;
       -- One email that can't be written is recorded as failed (so it is not
       -- planned again) and left out; the others still go.
       begin
@@ -1116,16 +1320,27 @@ begin
         v_taken := v_taken + 1;
       end if;
     end loop;
-    -- Then the alert emails, in the room that is left above alerts_keep: they
-    -- are the first to wait when the quota runs low.
-    for a in select * from private.email_alerts_due(p_now)
-              limit greatest(0, least(v_limit - v_taken,
-                                      v_quota - v_taken - (select c.alerts_keep from private.email_config c where c.id)))
-    loop
-      exit when v_full;
+    -- Then the alert emails, once every notification email due has been
+    -- planned (a failed one's room goes to alerts only then), in the room that
+    -- is left above alerts_keep: they are the first to wait when the quota runs
+    -- low. People are checked one at a time, in turn, until the room or the
+    -- batch is full, 50 people were checked or 5 seconds have passed; whoever
+    -- has nothing new is noted, so they are not checked again that day.
+    v_room := case when v_more or v_full then 0
+                   else least(v_limit - v_taken,
+                              v_quota - v_taken - (select c.alerts_keep from private.email_config c where c.id)) end;
+    v_began := clock_timestamp();
+    for a in select * from private.email_alerts_due(p_now) limit 50 loop
+      exit when v_room <= 0 or clock_timestamp() - v_began > interval '5 seconds';
+      v_alert := private.email_alert_searches(p_now, a.user_id);
+      if v_alert is null then
+        insert into private.alert_checks (user_id, checked_at) values (a.user_id, p_now)
+        on conflict (user_id) do update set checked_at = excluded.checked_at;
+        continue;
+      end if;
       v_adult := private.email_adult(a.user_id);
       begin
-        v_mail := private.email_compose_alerts(private.email_address(a.user_id), a.user_id, v_adult, a.searches);
+        v_mail := private.email_compose_alerts(private.email_address(a.user_id), a.user_id, v_adult, v_alert);
       exception when others then
         v_mail := null;
         raise notice 'Alert email not written (%).', sqlstate;
@@ -1138,9 +1353,9 @@ begin
       values (a.user_id, 'alerts',
               case when v_adult
                    then (select coalesce(sum(jsonb_array_length(x -> 'shown')), 0)
-                           from jsonb_array_elements(a.searches) x)
+                           from jsonb_array_elements(v_alert) x)
                    else (select count(distinct j)
-                           from jsonb_array_elements(a.searches) x
+                           from jsonb_array_elements(v_alert) x
                           cross join jsonb_array_elements_text(x -> 'job_ids') j) end,
               case when v_mail is null then 'failed' else 'sending' end,
               case when v_mail is null then 'compose' end,
@@ -1156,11 +1371,12 @@ begin
                               order by o)
                   else '{}' end,
              (x ->> 'cutoff')::timestamptz
-        from jsonb_array_elements(a.searches) x;
+        from jsonb_array_elements(v_alert) x;
       if v_mail is not null then
         v_payload := v_payload || jsonb_build_array(v_mail);
         v_users := v_users || a.user_id;
       end if;
+      v_room := v_room - 1;
     end loop;
     if jsonb_array_length(v_payload) = 0 then
       delete from private.email_batches b where b.id = v_batch;

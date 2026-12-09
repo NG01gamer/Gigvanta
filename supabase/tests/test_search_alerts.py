@@ -57,7 +57,8 @@ def test_sql_and_browser_agree():
 # ----------------------------------------------------------------------------
 
 def visible(job, user):
-    return _db_scalar(f"select private.job_visible_to(j, '{user.id}') from public.jobs j where j.id = '{job['id']}'")
+    return _db_scalar(f"select exists (select 1 from private.jobs_visible_to('{user.id}', '-infinity', 'infinity') j "
+                      f"where j.id = '{job['id']}')")
 
 
 def test_visible_to_a_signed_in_worker_also_from_a_private_employer():
@@ -254,6 +255,7 @@ def _alerts_off_afterwards():
     t0 = _db_scalar("select clock_timestamp()")
     yield
     _db_scalar(f"update public.saved_searches set alert = 'off' where created_at >= '{t0}' and alert <> 'off'")
+    _db_scalar("delete from private.alert_checks where checked_at > now()")     # only tests check in the future
 
 
 def texts():
@@ -589,6 +591,143 @@ rollback;""")
     assert out.splitlines()[-1] == "account:failed,alerts:sending", out
 
 
+@pytest.mark.usefixtures("email_env")
+def test_a_failed_email_s_room_waits_for_the_notification_emails_still_due():
+    now = anchor()
+    w, e = proven(), proven(role="employer", age=None)
+    mark = marker()
+    search(w, {"q": mark})
+    new_job(e, title=f"Pomoc {mark}")
+    bad, first, second = proven(), proven(), proven()
+    for minutes, who in ((30, bad), (20, first), (10, second)):
+        due_account_note(who, now - datetime.timedelta(minutes=minutes))
+    room_for(-1, now)                      # room for all that is due but one
+    out = _db_stdin(f"""begin;
+alter function private.email_compose(text, text, text, jsonb, boolean, uuid) rename to email_compose_real;
+create function private.email_compose(p_to text, p_grp text, p_role text, p_items jsonb, p_minor boolean, p_user uuid)
+  returns jsonb language plpgsql set search_path = '' as $f$ begin
+  if p_to = {lit(bad.email)} then raise exception 'boom'; end if;
+  return private.email_compose_real(p_to, p_grp, p_role, p_items, p_minor, p_user); end $f$;
+select private.email_run({ts(now)}) is not null;
+select string_agg(case user_id when '{bad.id}' then 'bad' when '{first.id}' then 'first'
+                               when '{second.id}' then 'second' else 'alert' end || ':' || state, ','
+                  order by created_at, user_id)
+  from private.emails where user_id in ('{bad.id}', '{first.id}', '{second.id}', '{w.id}');
+rollback;""")
+    # The failed email's room is not an alert's while an email is still due:
+    # the second account email goes in the next run, alerts after it.
+    assert sorted(out.splitlines()[-1].split(",")) == ["bad:failed", "first:sending"], out
+
+
+@pytest.mark.usefixtures("email_env")
+def test_nothing_new_is_checked_once_a_day():
+    w, e = proven(), proven(role="employer", age=None)
+    mark = marker()
+    search(w, {"q": mark})
+    now = anchor(hour=8)
+    run(now)
+    assert alert_emails(w) == []
+    assert rows(f"select checked_at = {ts(now)} from private.alert_checks where user_id = '{w.id}'") == [("t",)]
+    job = new_job(e, title=f"Pozdeji {mark}")
+    date_job(job, now - datetime.timedelta(hours=1))
+    later = now + datetime.timedelta(hours=5)
+    assert [r[1] for r in digest(later, w)] == [[job["id"]]]
+    assert rows(f"select 1 from private.email_alerts_due({ts(later)}) d where d.user_id = '{w.id}'") == []
+    run(later)                             # checked today: the job waits for tomorrow's email
+    assert alert_emails(w) == []
+    before = len(fake_requests())
+    run(now + datetime.timedelta(days=1))
+    assert f"Pozdeji {mark}" in mail_to(w, before)["text"]
+
+
+@pytest.mark.usefixtures("email_env")
+def test_whoever_has_nothing_new_leaves_the_room_to_the_next_in_turn():
+    empty, full, e = proven(), proven(), proven(role="employer", age=None)
+    search(empty, {"q": marker()})         # saved first, so first in turn
+    mark = marker()
+    search(full, {"q": mark})
+    new_job(e, title=f"Pomoc {mark}")
+    now = anchor()
+    room_for(1, now)
+    run(now)
+    assert alert_emails(empty) == [] and [r[1] for r in alert_emails(full)] == ["sending"]
+    assert rows(f"select user_id from private.alert_checks where user_id in ('{empty.id}', '{full.id}')") \
+        == [(empty.id,)]
+
+
+def test_deleting_the_account_removes_its_alert_check():
+    w = worker()
+    _db_scalar(f"insert into private.alert_checks (user_id, checked_at) values ('{w.id}', now())")
+    assert ok(rpc("delete_my_account", {"p_password": PASSWORD}, w)) == "deleted"
+    assert rows(f"select count(*) from private.alert_checks where user_id = '{w.id}'") == [("0",)]
+
+
+@pytest.mark.usefixtures("email_env")
+def test_a_run_stays_quick_with_many_searches_and_jobs():
+    """Scaled down from 25 people x 10 searches over 1,300 jobs: 5 people x 10
+    searches over 300 jobs, made and timed in one transaction that is rolled
+    back. Before the digest was reworked, its share alone took about 7 s."""
+    now = anchor()
+    filters = ['{"q":"zahrada"}', '{"cat":"gardening"}', '{"loc":"prague"}', '{"when":"weekend"}', '{"remote":"1"}',
+               '{"q":"pes hlidani"}', '{"pay":"hourly","min":"150"}', '{"fit":"1"}', '{"myskills":"1"}',
+               '{"loc":"brno","cat":"tutoring"}']
+    tag = uuid.uuid4().hex[:8]
+    out = _db_stdin(f"""begin;
+insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, confirmation_sent_at,
+                        raw_user_meta_data, created_at, updated_at)
+select gen_random_uuid(), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+       'v{tag}-' || i || '@testy.gigvanta.eu', '', now(), now(),
+       case when i <= 5 then jsonb_build_object('full_name', 'Eva ' || i, 'role', 'worker', 'birth_year', 1990)
+            else jsonb_build_object('full_name', 'Firma ' || i, 'role', 'employer') end, now(), now()
+  from generate_series(1, 6) i;
+update private.email_config set sending_since = {ts(now)} - interval '5 days' where id;
+create temp table people as
+  select u.id, (u.raw_user_meta_data ->> 'role') as role from auth.users u where u.email like 'v{tag}-%';
+update public.profiles p set skills = 'zahrada' from people x where x.id = p.id and x.role = 'worker';
+insert into public.saved_searches (user_id, name, filters, alert, last_seen_at, created_at)
+select x.id, 'S' || k, (array[{", ".join(f"'{f}'" for f in filters)}])[k]::jsonb, 'daily', now(),
+       {ts(now)} - interval '3 days' + k * interval '1 second'
+  from people x, generate_series(1, 10) k where x.role = 'worker';
+set session_replication_role = replica;
+insert into public.jobs (employer_id, title, description, category, location, payment_type, payment, remote, skills,
+                         created_at, schedule_kind, start_date, weekdays, start_time, end_time)
+select (select id from people where role = 'employer'),
+       (array['Pomoc na zahrade', 'Hlidani psa', 'Doucovani', 'Web', 'Foceni'])[1 + i % 5] || ' ' || i,
+       'Popis ' || repeat('text ', 40),
+       (array['Gardening', 'Pet sitting', 'Tutoring', 'Programming', 'Photography'])[1 + i % 5],
+       (array['Praha 1', 'Brno', 'Praha 5', 'Online', 'Ostrava'])[1 + i % 5],
+       case when i % 2 = 0 then 'hourly' else 'fixed' end, 100 + i, i % 5 = 3, 'zahrada',
+       {ts(now)} - interval '2 days' + i * interval '1 minute',
+       case when i % 3 = 0 then 'weekly' end, case when i % 3 = 0 then ({ts(now)} at time zone 'Europe/Prague')::date end,
+       case when i % 3 = 0 then '{{6,7}}'::smallint[] end, case when i % 3 = 0 then '09:00'::time end,
+       case when i % 3 = 0 then '12:00'::time end
+  from generate_series(1, 300) i;
+set session_replication_role = origin;
+create temp table took (what text, ms float8, n int);
+do $t$
+declare t0 timestamptz; n int;
+begin
+  t0 := clock_timestamp();
+  select count(*) into n from private.saved_search_digest({ts(now)}, array(select id from people));
+  insert into took values ('digest', extract(epoch from clock_timestamp() - t0) * 1000, n);
+  update public.saved_searches s set filters = '{{"q":"nicnenajde"}}' from people x where x.id = s.user_id;
+  t0 := clock_timestamp();
+  perform private.email_run({ts(now)});
+  insert into took values ('run', extract(epoch from clock_timestamp() - t0) * 1000,
+                           (select count(*) from private.alert_checks k join people x on x.id = k.user_id));
+  t0 := clock_timestamp();
+  perform private.email_run({ts(now + datetime.timedelta(minutes=1))});
+  insert into took values ('next', extract(epoch from clock_timestamp() - t0) * 1000, 0);
+end $t$;
+select jsonb_object_agg(what, jsonb_build_array(ms, n)) from took;
+rollback;""")
+    took = json.loads(out.splitlines()[-1])
+    assert took["digest"][1] >= 25, took           # most searches have new jobs: the digest has real work
+    assert took["run"][1] == 5, took               # all five checked, nothing new
+    assert took["digest"][0] < 2500 and took["run"][0] < 2500, took
+    assert took["next"][0] < 500, took
+
+
 def room_for(n, now):
     """Leaves the quota room for exactly n more emails at `now` (with what is due before them)."""
     waiting = int(db_scalar(f"select count(*) from private.email_due({ts(now)})"))
@@ -711,7 +850,7 @@ def copies(job, n):
 
 @pytest.mark.usefixtures("email_env")
 @pytest.mark.parametrize("age", [30, 16])
-def test_counts_go_past_the_50_jobs_a_search_keeps(age):
+def test_counts_take_every_new_job(age):
     w, e = proven(age=age), proven(role="employer", age=None)
     mark = marker()
     search(w, {"q": mark})
@@ -726,7 +865,7 @@ def test_counts_go_past_the_50_jobs_a_search_keeps(age):
 
 
 @pytest.mark.usefixtures("email_env")
-def test_two_searches_past_50_jobs_count_each_job_once():
+def test_two_searches_with_many_jobs_count_each_job_once():
     w, e = proven(), proven(role="employer", age=None)
     mark = marker()
     search(w, {"q": mark}, name="Prvni")

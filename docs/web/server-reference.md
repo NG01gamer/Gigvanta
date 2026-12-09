@@ -536,15 +536,17 @@ that person, that its owner may see (open, not hidden, their age, no block eithe
 category, not reported by them; under 18, by the birth year now or an earlier one, also no report still waiting
 for a moderator) and that match its filters
 as Find work would (`private.job_matches`, the server's copy of `filterJobs`, checked against it with
-`supabase/tests/fixtures/job_filter_cases.json`). At most one alert email a day per person, planned after every
-notification email and only in the quota's room above `email_config.alerts_keep` (default 25, kept for the
+`supabase/tests/fixtures/job_filter_cases.json`). At most one alert email a day per person, planned once every
+notification email due has been and only in the quota's room above `email_config.alerts_keep` (default 25, kept for the
 notification emails of the rest of the day), within the same quiet hours and 6 a day. It lists at most 10
 jobs by title (each job once, under the oldest search; then "and n more" per search, never counting a job an earlier
 search of the email listed or counted); when the quota has room for only some people, whoever had an alert email
 longest ago goes first; under 18 (or without a birth
 year) only each search's name and how many of its jobs are new, again counting each job once, under the oldest search. Every link is the search's
 `#/jobs?<its filters>&saved=<id>`, so opening one counts as opening the search. The stop link is
-`#/email-off?t=<token>&g=alerts`. `last_alert_at` moves only once Resend has taken the email.
+`#/email-off?t=<token>&g=alerts`. `last_alert_at` moves only once Resend has taken the email. Someone checked with
+nothing new is not checked again that Prague day (`private.alert_checks`, deleted with the account): a job posted after
+that check comes in the next day's email.
 
 ---------------------------------------------------------------------------------------------------------
 
