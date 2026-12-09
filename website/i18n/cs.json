@@ -1409,5 +1409,6 @@
   "mod.log.uphold": "Nahlášení: potvrzeno",
   "mod.log.by": "{name} · {when}",
   "mod.log.note": "Poznámka: {note}",
-  "mod.log.formerModerator": "Bývalý moderátor"
+  "mod.log.formerModerator": "Bývalý moderátor",
+  "emailOff.pageTitle": "E-maily"
 }

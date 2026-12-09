@@ -1341,5 +1341,6 @@
   "mod.log.uphold": "Reports: upheld",
   "mod.log.by": "{name} · {when}",
   "mod.log.note": "Note: {note}",
-  "mod.log.formerModerator": "Former moderator"
+  "mod.log.formerModerator": "Former moderator",
+  "emailOff.pageTitle": "Emails"
 }

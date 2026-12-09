@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseRoute, legacyRedirect, isAuthFragment, authCodeFromSearch, href, guardDecision, safeNext,
+  parseRoute, legacyRedirect, isAuthFragment, authCodeFromSearch, href, guardDecision, safeNext, sectionAnchor,
 } from '../../../website/js/core/router.js';
 
 const ID = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
@@ -109,4 +109,21 @@ test('next only accepts this site\'s own screens', () => {
   assert.equal(safeNext('#/sign-in?next=x'), null);
   assert.equal(safeNext('#/nope'), null);
   assert.equal(safeNext(null), null);
+});
+
+test('settings sections and the email-off page', () => {
+  assert.deepEqual(parseRoute('#/settings/emails').params, { section: 'emails' });
+  assert.equal(parseRoute('#/settings/emails').name, 'settings');
+  assert.equal(sectionAnchor(parseRoute('#/settings/emails')), 'settings-emails');
+  assert.equal(sectionAnchor(parseRoute('#/settings')), null);
+  assert.equal(parseRoute('#/settings/blocked').name, 'notFound');
+  assert.deepEqual(parseRoute('#/moderation/reports').params, { section: 'reports' });
+  assert.equal(parseRoute('#/moderation/emails').name, 'notFound');
+  const r = parseRoute('#/email-off?t=AbC-_9&g=messages');
+  assert.equal(r.name, 'emailOff');
+  assert.equal(r.query.get('t'), 'AbC-_9');
+  assert.equal(r.query.get('g'), 'messages');
+  assert.equal(href('settings', { section: 'emails' }), '#/settings/emails');
+  assert.equal(safeNext('#/settings/emails'), '#/settings/emails');
+  assert.equal(isAuthFragment('#/email-off?t=x&g=messages'), false);
 });

@@ -26,14 +26,16 @@ const TABLE = [
   ['messages', 'messages', 'id?'],
   ['notifications', 'notifications'],
   ['me', 'me'],
-  ['settings', 'settings'],
+  ['settings', 'settings', 'section?'],
   ['community', 'community', 'id?'],
   ['postJob', 'post-job', 'id?'],
   ['myJobs', 'my-jobs', 'id?'],
   ['verification', 'verification'],
   ['moderation', 'moderation', 'section?'],
+  ['emailOff', 'email-off'],
 ];
-const MOD_SECTIONS = ['verifications', 'reports', 'log'];
+// The sections a `section?` route accepts; any other section is notFound.
+const SECTIONS = { moderation: ['verifications', 'reports', 'log'], settings: ['emails'] };
 const BY_NAME = new Map(TABLE.map((r) => [r[0], r]));
 const BY_PATH = new Map(TABLE.map((r) => [r[1], r]));
 const UUID_RE = new RegExp(`^${UUID}$`);
@@ -61,9 +63,14 @@ export function parseRoute(hash) {
   if (!param) return notFound;
   const value = parts[1];
   if (param.startsWith('section')) {
-    return MOD_SECTIONS.includes(value) ? { name, params: { section: value }, query } : notFound;
+    return (SECTIONS[name] || []).includes(value) ? { name, params: { section: value }, query } : notFound;
   }
   return UUID_RE.test(value) ? { name, params: { id: value.toLowerCase() }, query } : notFound;
+}
+
+/** sectionAnchor(parseRoute('#/settings/emails')) -> 'settings-emails': the id of the section to scroll to, or null. */
+export function sectionAnchor(route) {
+  return route && route.params && route.params.section ? `${route.name}-${route.params.section}` : null;
 }
 
 const OLD_ANCHORS = ['top', 'live', 'what', 'faq'];
@@ -284,9 +291,9 @@ export function startRouter(routes, ctx) {
     const main = ctx.mount(node);
     if (ctx.onRoute) ctx.onRoute(route);
 
-    if (scrollTo) {
-      const target = document.getElementById(scrollTo);
-      if (target) target.scrollIntoView();
+    const target = scrollTo ? document.getElementById(scrollTo) : null;
+    if (target) {
+      target.scrollIntoView();
     } else if (restore !== null) {
       window.scrollTo(0, restore);
     } else if (!keepScroll) {
@@ -345,7 +352,10 @@ export function startRouter(routes, ctx) {
     const route = parseRoute(location.hash);
     state.route = route;
     state.hash = location.hash;
-    await render(route, { scrollTo: legacy && legacy.scrollTo, restore });
+    // A section in the address (#/settings/emails) scrolls to it, unless Back has
+    // a position to restore.
+    const scrollTo = (legacy && legacy.scrollTo) || (restore === null ? sectionAnchor(route) : null);
+    await render(route, { scrollTo, restore });
   }
 
   const onHash = () => { go(); };
