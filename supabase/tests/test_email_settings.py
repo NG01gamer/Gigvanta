@@ -138,7 +138,7 @@ SETTINGS_MIGRATION = os.path.join(MIGRATIONS, "20261216000000_email_settings.sql
 def test_export_keeps_every_key_and_adds_emails():
     u = worker()
     data = ok(rpc("export_my_data", {}, u))
-    assert set(data) == EXPORT_KEYS | {"email_settings", "emails"}
+    assert EXPORT_KEYS | {"email_settings", "emails"} <= set(data)
     assert data["email_settings"] == {"applications": "on", "messages": "on", "account": "on", "updated_at": None}
     assert data["emails"] == []
     _db_scalar(f"insert into private.emails (user_id, grp, item_count, state, created_at) "

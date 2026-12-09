@@ -279,6 +279,24 @@ stricter rules:
     see it, not even for jobs the person applied to, and no moderator view
     shows it. It is in the data download and is deleted with the account.
     Released apps don't read or send it.
+34. **Saved searches** (`20261217000400_saved_searches.sql`): table
+    `public.saved_searches` (`id`, `user_id`, `name` 1-60 characters after
+    trimming, `filters` jsonb, `alert` `off`/`daily`, `last_seen_at`,
+    `last_alert_at`, `created_at`, `updated_at`), owner only (select,
+    insert, update, delete; anon nothing). `filters` holds the Find work
+    filters as the website writes them into its address: an object of at
+    most 15 keys `a`-`z` (1-20 letters) with text values of at most 200
+    characters, else 400 (`23514`, `hint: bad_filters`) for every writer;
+    the website ignores keys it doesn't know, so a new filter needs no
+    migration. At most 10 per person: the 11th is refused with 403
+    (`42501`, `hint: too_many_searches`), counted under a per-person
+    advisory lock, so two saves at the same moment can't both pass. A
+    client's `last_seen_at` is replaced by the server's time (the website
+    sends it when the search is opened, and counts the matching jobs
+    created after it as "new"); `last_alert_at` is server only (kept for
+    the alert emails); `id` and `user_id` can't change (`id_fixed`). In the
+    data download (`saved_searches`) and deleted with the account.
+    Released apps don't read or send it.
 
 ## Moderation
 
@@ -903,6 +921,14 @@ select has_function_privilege('anon', 'public.confirm_completed(uuid)', 'execute
 editor (read-only):
 ```sql
 select count(*) from pg_trigger where tgname = 'private_details_availability_check';  -- 1
+```
+
+**Once `20261217000400_saved_searches.sql` is applied,** check in the SQL
+editor (read-only):
+```sql
+select count(*) from pg_trigger where tgname = 'saved_searches_guard';                    -- 1
+select relrowsecurity from pg_class where oid = 'public.saved_searches'::regclass;        -- t
+select has_table_privilege('anon', 'public.saved_searches', 'select');                    -- f
 ```
 
 **CLI** (a new project not connected to the repository only):
