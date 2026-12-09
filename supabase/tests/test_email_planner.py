@@ -142,3 +142,112 @@ def test_one_email_per_chat_until_it_is_opened():
     ok(patch("notifications", {"read": True}, b, params={"kind": "eq.message", "link_id": f"eq.{conv}"}))
     send_message(a, b, "3"); age_all(b, now - timedelta(minutes=5), only_new=True)
     assert len(cands(b, now)) == 1
+
+
+# ----------------------------------------------------------------------------
+# when a group is due
+# ----------------------------------------------------------------------------
+
+def _note(grp, dt):
+    """A new proven account with one waiting notification of `grp` dated `dt`;
+    returns (account, notification id)."""
+    if grp == "applications":
+        e = proven(role="employer", age=None)
+        return e, due_application_note(e, dt)
+    if grp == "messages":
+        a, b = proven(), proven()
+        send_message(a, b, "Dobrý den")
+        nid = notes(b, "message")[0]["id"]
+        set_created(nid, dt)
+        return b, nid
+    u = proven()
+    return u, due_account_note(u, dt)
+
+
+def _due_groups(user, now):
+    return [d["grp"] for d in due(now) if d["user_id"] == user.id]
+
+
+@pytest.mark.parametrize("grp,wait", [("applications", 10), ("messages", 15), ("account", 5)])
+def test_wait_times_per_group(grp, wait):
+    now = anchor()
+    u, nid = _note(grp, now - timedelta(minutes=wait) + timedelta(seconds=1))
+    assert _due_groups(u, now) == []
+    set_created(nid, now - timedelta(minutes=wait))
+    assert _due_groups(u, now) == [grp]
+
+
+@pytest.mark.parametrize("grp,gap", [("applications", 3), ("messages", 3), ("account", 1)])
+def test_gaps_three_hours_and_one_hour_for_account(grp, gap):
+    now = anchor(hour=15)
+    u, _ = _note(grp, now - timedelta(minutes=30))
+    eid = fake_sent_email(u, grp, [], now - timedelta(hours=gap) + timedelta(minutes=1))
+    assert _due_groups(u, now) == []
+    db_scalar(f"update private.emails set created_at = {ts(now - timedelta(hours=gap))}, updated_at = now() "
+              f"where id = '{eid}'")
+    assert _due_groups(u, now) == [grp]
+    db_scalar(f"update private.emails set created_at = {ts(now - timedelta(minutes=10))}, state = 'failed', "
+              f"updated_at = now() where id = '{eid}'")
+    assert _due_groups(u, now) == [grp]                       # an email that failed leaves no gap
+
+
+def test_the_group_holds_every_waiting_item_and_dates_it_by_the_oldest():
+    now = anchor()
+    e = proven(role="employer", age=None)
+    old = due_application_note(e, now - timedelta(minutes=11))
+    young = due_application_note(e, now - timedelta(minutes=1))
+    got = [d for d in due(now) if d["user_id"] == e.id]
+    assert len(got) == 1 and sorted(got[0]["notification_ids"]) == sorted([old, young])
+    assert datetime.fromisoformat(got[0]["oldest"]) == now - timedelta(minutes=11)
+    assert got[0]["priority"] == 3
+
+
+def test_daily_cap_counts_groups_due_in_the_same_run():
+    u = proven(role="employer", age=None)
+    now = anchor(hour=15)
+    for h in range(5): fake_sent_email(u, "messages", [], now - timedelta(hours=5 - h, minutes=1))  # another group: no gap
+    due_account_note(u, now - timedelta(minutes=6)); due_application_note(u, now - timedelta(minutes=11))
+    assert [d["grp"] for d in due(now) if d["user_id"] == u.id] == ["account"]
+    db_scalar(f"update private.emails set created_at = {ts(now - timedelta(days=1))}, updated_at = now() "
+              f"where user_id = '{u.id}'")
+    assert [d["grp"] for d in due(now) if d["user_id"] == u.id] == ["account", "applications"]
+
+
+def test_a_group_not_yet_due_does_not_take_the_last_slot():
+    u = proven(role="employer", age=None)
+    now = anchor(hour=15)
+    for h in range(5): fake_sent_email(u, "messages", [], now - timedelta(hours=5 - h, minutes=1))
+    due_account_note(u, now - timedelta(minutes=2))          # account waits 5 minutes: not eligible yet
+    due_application_note(u, now - timedelta(minutes=11))
+    assert [d["grp"] for d in due(now) if d["user_id"] == u.id] == ["applications"]
+
+
+def test_six_a_day_is_counted_on_the_prague_date():
+    u = proven(role="employer", age=None)
+    now = anchor(hour=7, minute=30)
+    for h in range(6): fake_sent_email(u, "messages", [], now - timedelta(hours=8 + h))   # yesterday in Prague
+    due_application_note(u, now - timedelta(minutes=11))
+    assert _due_groups(u, now) == ["applications"]
+    db_scalar(f"update private.emails set created_at = created_at + interval '7 hours', updated_at = now() "
+              f"where user_id = '{u.id}'")                                                  # 00:30 to 05:30 today
+    assert _due_groups(u, now) == []
+
+
+@pytest.mark.parametrize("utc,quiet", [("2030-03-30 05:30Z", True), ("2030-03-31 05:30Z", False),
+                                       ("2030-01-15 20:30Z", True), ("2030-01-15 19:59Z", False),
+                                       ("2030-07-15 18:59Z", False), ("2030-07-15 19:00Z", True)])
+def test_quiet_hours_follow_prague_time_across_dst(utc, quiet):
+    u = proven()
+    now = datetime.fromisoformat(utc.replace("Z", "+00:00"))
+    set_config(sending_since=now - timedelta(days=1))
+    due_account_note(u, now - timedelta(minutes=30))
+    assert any(d["user_id"] == u.id for d in due(now)) is (not quiet)
+
+
+def test_priority_order():
+    now = anchor()
+    ua, _ = _note("applications", now - timedelta(minutes=40))
+    um, _ = _note("messages", now - timedelta(minutes=30))
+    uc, _ = _note("account", now - timedelta(minutes=20))
+    mine = [(d["user_id"], d["grp"], d["priority"]) for d in due(now) if d["user_id"] in (ua.id, um.id, uc.id)]
+    assert mine == [(uc.id, "account", 1), (um.id, "messages", 2), (ua.id, "applications", 3)]

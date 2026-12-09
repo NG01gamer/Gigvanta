@@ -679,3 +679,56 @@ as $$
 $$;
 
 revoke all on function private.email_candidates(timestamptz) from public, anon, authenticated;
+
+-- The emails due at p_now, one row per person and group, most urgent first
+-- (account, messages, applications; oldest first within each). A group is
+-- eligible when its oldest waiting notification has waited long enough
+-- (applications 10 minutes, messages 15, account 5), it is not quiet hours
+-- (21:00 to 07:00 in Prague) and that group's last email went 3 hours ago or
+-- more (account: 1 hour). An eligible group is due while the person's emails
+-- this Prague day plus its place among their eligible groups stays within 6,
+-- so two groups chosen in one run count, and a group that is not eligible yet
+-- never takes a place. notification_ids holds everything the group has
+-- waiting, also what has not waited long enough on its own.
+create or replace function private.email_due(p_now timestamptz)
+returns table(user_id uuid, grp text, notification_ids uuid[], oldest timestamptz, priority int)
+language sql stable
+set search_path = ''
+as $$
+  with groups as (
+    select c.user_id, c.grp,
+           array_agg(c.notification_id order by c.created_at, c.notification_id) as notification_ids,
+           min(c.created_at) as oldest,
+           case c.grp when 'account' then 1 when 'messages' then 2 else 3 end as priority
+      from private.email_candidates(p_now) c
+     group by c.user_id, c.grp
+  ), eligible as (
+    select g.*,
+           row_number() over (partition by g.user_id order by g.priority, g.oldest) as place
+      from groups g
+     where extract(hour from p_now at time zone 'Europe/Prague') between 7 and 20
+       and p_now - g.oldest >= case g.grp when 'applications' then interval '10 minutes'
+                                          when 'messages' then interval '15 minutes'
+                                          else interval '5 minutes' end
+       and not exists (select 1 from private.emails e
+                        where e.user_id = g.user_id
+                          and e.grp = g.grp
+                          and e.state in ('sending', 'sent')
+                          and e.created_at > p_now - case g.grp when 'account' then interval '1 hour'
+                                                                 else interval '3 hours' end)
+  ), today as (
+    select date_trunc('day', p_now at time zone 'Europe/Prague') at time zone 'Europe/Prague' as starts,
+           (date_trunc('day', p_now at time zone 'Europe/Prague') + interval '1 day') at time zone 'Europe/Prague'
+             as ends
+  )
+  select el.user_id, el.grp, el.notification_ids, el.oldest, el.priority
+    from eligible el cross join today t
+   where el.place + (select count(*) from private.emails e
+                      where e.user_id = el.user_id
+                        and e.state in ('sending', 'sent')
+                        and e.created_at >= t.starts
+                        and e.created_at < t.ends) <= 6
+   order by el.priority, el.oldest, el.user_id;
+$$;
+
+revoke all on function private.email_due(timestamptz) from public, anon, authenticated;
