@@ -7,7 +7,7 @@
 // The filters are kept as Find work writes them into its address
 // ({when: 'weekend', remote: '1'}). Keys this website doesn't know are ignored,
 // so a search saved by a newer version still opens here.
-import { rest } from './http.js';
+import { rest, ApiError } from './http.js';
 import { filterJobs, filtersFromQuery, filtersToQuery, filterSummary } from '../core/jobFilter.js';
 import { href } from '../core/router.js';
 
@@ -54,11 +54,12 @@ export async function markSearchSeen(id, { signal } = {}) {
   return Array.isArray(data) ? data[0] : data;
 }
 
-/** setAlert(id, on): the daily email with the search's new jobs on or off. */
+/** setAlert(id, on): the daily email with the search's new jobs on or off; a search that is gone fails (404). */
 export async function setAlert(id, on) {
-  await rest('PATCH', 'saved_searches', {
-    query: BY_ID(id), body: { alert: on ? 'daily' : 'off' }, prefer: 'return=minimal',
+  const { data } = await rest('PATCH', 'saved_searches', {
+    query: BY_ID(id), body: { alert: on ? 'daily' : 'off' }, prefer: 'return=representation',
   });
+  if (!Array.isArray(data) || !data[0]) throw new ApiError({ status: 404, message: 'search not found' });
 }
 
 /** True when the search asks for daily emails but wasn't opened for 90 days: none go until it is opened. */
