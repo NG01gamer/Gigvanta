@@ -851,14 +851,162 @@ begin
 end;
 $$;
 
--- Reads Resend's answers to earlier batches.
+-- Closes a batch: its payload (addresses and content) is cleared, and the
+-- emails it still has in "sending" get p_error when one is given.
+create or replace function private.email_close(p_batch uuid, p_state text, p_error text)
+returns void
+language plpgsql volatile
+set search_path = ''
+as $$
+begin
+  update private.email_batches b
+     set payload = null, state = p_state, next_try_at = null
+   where b.id = p_batch;
+  if p_error is not null then
+    update private.emails e
+       set state = 'failed', error = p_error, updated_at = now()
+     where e.batch_id = p_batch and e.state = 'sending';
+  end if;
+end;
+$$;
+
+-- A batch that got no usable answer: tried again with the same payload and
+-- Idempotency-Key 1, 5, 15 and 60 minutes after attempts 1 to 4; after the
+-- fifth it is given up and its emails fail with p_error.
+create or replace function private.email_retry_later(p_batch uuid, p_now timestamptz, p_error text)
+returns void
+language plpgsql volatile
+set search_path = ''
+as $$
+declare
+  v_attempts int;
+begin
+  select b.attempts into v_attempts from private.email_batches b where b.id = p_batch;
+  if v_attempts >= 5 then
+    perform private.email_close(p_batch, 'failed', p_error);
+  else
+    update private.email_batches b
+       set state = 'retry',
+           next_try_at = p_now + (array[interval '1 minute', interval '5 minutes', interval '15 minutes',
+                                        interval '60 minutes'])[greatest(v_attempts, 1)]
+     where b.id = p_batch;
+  end if;
+end;
+$$;
+
+-- Reads Resend's answers to earlier batches (pg_net keeps them in
+-- net._http_response), then re-posts at most one batch whose retry is due.
+-- Runs even while sending is off, so a test email is collected too.
+--   A batch with someone who has since deleted their account, while it is
+--   unanswered or waiting for a retry: closed at once, payload cleared, never
+--   posted again (its emails fail with account_deleted).
+--   200: the emails named in errors[] fail (refused); the others, in order,
+--   take the ids in data[] and are sent. Without a data array Resend still
+--   took the request: all sent, with error bad_answer.
+--   429 quota: Resend sent nothing. The emails are deleted, so their
+--   notifications are planned again, and sending pauses for an hour (daily
+--   quota) or a day (monthly).
+--   401/403: the key was refused. The emails are deleted and sending pauses
+--   until the owner switches it on again.
+--   409 (the same Idempotency-Key still being worked on), other 429s, 5xx,
+--   a time-out, a failed connection, or no answer within 10 minutes: retried.
+--   Any other 4xx (422 included): all failed with http_<code>.
+-- Returns {collected, posted}.
 create or replace function private.email_collect(p_now timestamptz)
 returns jsonb
 language plpgsql volatile
 set search_path = ''
 as $$
+declare
+  v_batch     private.email_batches;
+  v_response  record;
+  v_body      jsonb;
+  v_refused   int[];
+  v_collected int := 0;
+  v_retry     uuid;
 begin
-  return jsonb_build_object('collected', 0, 'posted', false);
+  for v_batch in
+    select b.* from private.email_batches b
+     where b.state in ('waiting', 'retry')
+       and exists (select 1 from unnest(b.user_ids) u(id)
+                    where not exists (select 1 from public.profiles p where p.id = u.id))
+  loop
+    perform private.email_close(v_batch.id, 'failed', 'account_deleted');
+    v_collected := v_collected + 1;
+  end loop;
+
+  for v_batch in
+    select b.* from private.email_batches b where b.state = 'waiting' order by b.created_at, b.posted_at
+  loop
+    select r.status_code, r.content, r.timed_out, r.error_msg into v_response
+      from net._http_response r where r.id = v_batch.net_request_id;
+    if not found then
+      if p_now - v_batch.posted_at >= interval '10 minutes' then
+        perform private.email_retry_later(v_batch.id, p_now, 'no_answer');
+        v_collected := v_collected + 1;
+      end if;
+      continue;
+    end if;
+    v_collected := v_collected + 1;
+    v_body := v_response.content::jsonb;
+
+    if v_response.status_code is null then
+      perform private.email_retry_later(v_batch.id, p_now,
+        case when v_response.timed_out or v_response.error_msg ilike '%timeout%' or v_response.error_msg ilike '%timed out%'
+             then 'timeout' else 'no_answer' end);
+    elsif v_response.status_code = 200 then
+      if jsonb_typeof(v_body -> 'data') = 'array' then
+        v_refused := array(select (x ->> 'index')::int
+                             from jsonb_array_elements(case when jsonb_typeof(v_body -> 'errors') = 'array'
+                                                            then v_body -> 'errors' else '[]'::jsonb end) x
+                            where jsonb_typeof(x -> 'index') = 'number');
+        update private.emails e
+           set state = 'failed', error = 'refused', updated_at = now()
+         where e.batch_id = v_batch.id and e.state = 'sending' and e.batch_index = any (v_refused);
+        update private.emails e
+           set state = 'sent', resend_id = left(v_body -> 'data' -> (o.k::int) ->> 'id', 100),
+               sent_at = v_batch.posted_at, updated_at = now()
+          from (select x.id, row_number() over (order by x.batch_index) - 1 as k
+                  from private.emails x
+                 where x.batch_id = v_batch.id and x.state = 'sending') o
+         where e.id = o.id;
+      else
+        update private.emails e
+           set state = 'sent', error = 'bad_answer', sent_at = v_batch.posted_at, updated_at = now()
+         where e.batch_id = v_batch.id and e.state = 'sending';
+      end if;
+      perform private.email_close(v_batch.id, 'answered', null);
+    elsif v_response.status_code = 429 and v_body ->> 'name' in ('daily_quota_exceeded', 'monthly_quota_exceeded') then
+      delete from private.emails e where e.batch_id = v_batch.id and e.state = 'sending';
+      update private.email_config c
+         set paused_until = greatest(coalesce(c.paused_until, p_now),
+                                     p_now + case when v_body ->> 'name' = 'daily_quota_exceeded'
+                                                  then interval '1 hour' else interval '24 hours' end)
+       where c.id;
+      raise notice 'Emails paused: Resend''s % is used up.', replace(v_body ->> 'name', '_exceeded', '');
+      perform private.email_close(v_batch.id, 'answered', null);
+    elsif v_response.status_code in (401, 403) then
+      delete from private.emails e where e.batch_id = v_batch.id and e.state = 'sending';
+      update private.email_config c set paused_reason = 'key' where c.id;
+      raise notice 'Emails paused: Resend refused the key (HTTP %).', v_response.status_code;
+      perform private.email_close(v_batch.id, 'answered', null);
+    elsif v_response.status_code between 400 and 499 and v_response.status_code not in (409, 429) then
+      perform private.email_close(v_batch.id, 'answered', 'http_' || v_response.status_code);
+    else
+      perform private.email_retry_later(v_batch.id, p_now, 'http_' || v_response.status_code);
+    end if;
+  end loop;
+
+  select b.id into v_retry
+    from private.email_batches b
+   where b.state = 'retry' and b.next_try_at <= p_now
+   order by b.next_try_at, b.created_at
+   limit 1;
+  if v_retry is not null then
+    perform private.email_post(v_retry, p_now);
+  end if;
+
+  return jsonb_build_object('collected', v_collected, 'posted', v_retry is not null);
 end;
 $$;
 
@@ -937,5 +1085,7 @@ $$;
 
 revoke all on function private.email_missing() from public, anon, authenticated;
 revoke all on function private.email_post(uuid, timestamptz) from public, anon, authenticated;
+revoke all on function private.email_close(uuid, text, text) from public, anon, authenticated;
+revoke all on function private.email_retry_later(uuid, timestamptz, text) from public, anon, authenticated;
 revoke all on function private.email_collect(timestamptz) from public, anon, authenticated;
 revoke all on function private.email_run(timestamptz) from public, anon, authenticated;
