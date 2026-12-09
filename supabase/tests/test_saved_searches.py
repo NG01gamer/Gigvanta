@@ -122,8 +122,12 @@ def test_bad_filters():
 
 def test_name_limits():
     w = worker()
-    for name in ("", "   ", "x" * 61, None):
-        assert save(w, name=name).status_code == 400, name
+    for name in ("", "   ", "x" * 61, None, "\n\n\n", "\t \r\n", " " * 61 + "a", "\u00a0\u3000"):
+        assert save(w, name=name).status_code == 400, repr(name)
+    s = ok(save(w, name="Ok"), 201)[0]
+    for name in ("\n\n", " " * 61 + "a"):
+        r = patch("saved_searches", {"name": name}, w, params={"id": f"eq.{s['id']}"})
+        assert r.status_code == 400, repr(name)
     assert ok(save(w, name="x" * 60), 201)
     assert ok(save(w, name="Víkend u Prahy"), 201)
 
@@ -139,6 +143,14 @@ def test_last_seen_at_is_set_by_the_server():
     _db_scalar(f"update public.saved_searches set last_seen_at = '2020-01-01T00:00:00Z' where id = '{s['id']}'")
     p = ok(patch("saved_searches", {"name": "Jinak"}, w, params={"id": f"eq.{s['id']}"}))[0]
     assert p["last_seen_at"].startswith("2020-01-01")
+
+
+def test_created_at_is_set_by_the_server():
+    w = worker()
+    s = ok(save(w, created_at="2000-01-01T00:00:00Z"), 201)[0]
+    assert near_now(s["created_at"])
+    p = ok(patch("saved_searches", {"created_at": "2000-01-01T00:00:00Z"}, w, params={"id": f"eq.{s['id']}"}))[0]
+    assert p["created_at"] == s["created_at"]
 
 
 def test_last_alert_at_is_server_only():

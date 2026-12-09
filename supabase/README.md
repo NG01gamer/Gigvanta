@@ -280,9 +280,9 @@ stricter rules:
     shows it. It is in the data download and is deleted with the account.
     Released apps don't read or send it.
 34. **Saved searches** (`20261217000400_saved_searches.sql`): table
-    `public.saved_searches` (`id`, `user_id`, `name` 1-60 characters after
-    trimming, `filters` jsonb, `alert` `off`/`daily`, `last_seen_at`,
-    `last_alert_at`, `created_at`, `updated_at`), owner only (select,
+    `public.saved_searches` (`id`, `user_id`, `name` at most 60 characters,
+    not only spaces or line breaks, `filters` jsonb, `alert` `off`/`daily`,
+    `last_seen_at`, `last_alert_at`, `created_at`, `updated_at`), owner only (select,
     insert, update, delete; anon nothing). `filters` holds the Find work
     filters as the website writes them into its address: an object of at
     most 15 keys `a`-`z` (1-20 letters) with text values of at most 200

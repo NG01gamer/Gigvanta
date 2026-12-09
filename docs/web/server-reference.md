@@ -362,7 +362,7 @@ the other groups keep their value (`on` for a new row). Another value than `on|o
 `created_at`/`updated_at` or another account's row -> 403. Deleted with the account.
 
 ### saved_searches (owner only)
-`id` (PK, default random), `user_id` (default uid, FK profiles on delete cascade), `name` (1..60 after trimming),
+`id` (PK, default random), `user_id` (default uid, FK profiles on delete cascade), `name` (at most 60 characters, not only spaces or line breaks, else 400/23514),
 `filters` jsonb (default `{}`; the Find work address filters as `{key: text}`: at most 15 keys matching
 `^[a-z]{1,20}$`, text values of at most 200 characters, else 400/23514 `hint: bad_filters`; any writer), `alert`
 (`off|daily`, default `off`), `last_seen_at` (a client's value is replaced by `now()`; send any value when the

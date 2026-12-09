@@ -24,7 +24,9 @@
 create table if not exists public.saved_searches (
   id            uuid primary key default gen_random_uuid(),
   user_id       uuid not null default auth.uid() references public.profiles(id) on delete cascade,
-  name          text not null check (char_length(btrim(name)) between 1 and 60),
+  -- At most 60 characters, not only spaces or line breaks (as JavaScript's trim() sees them).
+  name          text not null check (char_length(name) <= 60
+                                     and name ~ '[^[:space:]\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]'),
   filters       jsonb not null default '{}',
   alert         text not null default 'off' check (alert in ('off', 'daily')),
   last_seen_at  timestamptz not null default now(),
