@@ -269,6 +269,16 @@ stricter rules:
     that job, and `confirm_completed` turns it on for the reviews the two
     wrote about that job before. A review of another job between the same
     two is left as it is.
+33. **When I'm free** (`20261217000300_availability.sql`):
+    `private_details.availability text[]`, null until the person sets it,
+    else at most the 21 codes `mon-am` .. `sun-eve` (day `mon`..`sun`, part
+    `am` 6-12, `pm` 12-17, `eve` 17-22), each once, as a plain list; anything
+    else (a nested list too) is refused for every writer with 400 (`23514`,
+    `hint: bad_availability`). Like the
+    rest of `private_details`, only its owner can read it: employers never
+    see it, not even for jobs the person applied to, and no moderator view
+    shows it. It is in the data download and is deleted with the account.
+    Released apps don't read or send it.
 
 ## Moderation
 
@@ -887,6 +897,12 @@ SQL editor (read-only):
 ```sql
 select count(*) from pg_trigger where tgname in ('applications_guard_schedule', 'reviews_confirmed_job'); -- 2
 select has_function_privilege('anon', 'public.confirm_completed(uuid)', 'execute');                     -- f
+```
+
+**Once `20261217000300_availability.sql` is applied,** check in the SQL
+editor (read-only):
+```sql
+select count(*) from pg_trigger where tgname = 'private_details_availability_check';  -- 1
 ```
 
 **CLI** (a new project not connected to the repository only):

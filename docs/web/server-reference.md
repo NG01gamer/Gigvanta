@@ -125,7 +125,12 @@ public badge: server only (a client's value is replaced by the stored one withou
 ### private_details (owner only, never readable by anyone else)
 `user_id` (PK), `full_name` (1..100 trimmed), `birth_year` (1900..2100, nullable), `phone` (<=32),
 `blocks_changed_at` (server only), `unblocked_by_others_at` (server only), `hidden_categories text[]`
-(NULL = never chosen; <=50 entries of <=100 chars, else 400/23514), `created_at`, `updated_at`.
+(NULL = never chosen; <=50 entries of <=100 chars, else 400/23514), `created_at`, `updated_at`,
+`availability text[]` (when the person is free; NULL = never set; each of `mon`..`sun` + `-am` (6-12) /
+`-pm` (12-17) / `-eve` (17-22), at most once, in a plain one-dimensional list, else 400/23514
+`hint: bad_availability`; any writer).
+- availability is for the owner only: no other function returns it (employers of an application, moderator
+  queues), and the website uses it only to filter jobs for its owner. Part of `export_my_data`.
 - U select/insert/update own (`user_id = uid`).
 - birth_year: may be filled if empty; afterwards only moved **later** (younger), never earlier or to null
   (403 "birth_year can only be corrected to a later year"); never in the future, workers never under 15
@@ -439,6 +444,7 @@ and `private.close_past_jobs()` (the nightly job `gigvanta-past-jobs`; returns h
 | `youth_hours` | job insert / change of `min_age` or schedule on a job open to under-18s with night work, a shift over 8 h or over 40 h in 7 days (§3 jobs) | 403 | "Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for people 18 or over on Gigvanta. Set the minimum age to 18, or change the times." (the server's message; Czech: "Práce mezi 22:00 a 6:00, směny delší než 8 hodin a víc než 40 hodin týdně jsou na Gigvantě jen pro lidi od 18 let. Nastavte minimální věk 18, nebo změňte čas.") |
 | `job_ended` | job update setting `status` to open on a closed or draft job whose last day has passed (§3 jobs) | 403 | "This job's last day has passed. Change the dates before you open it again." (the server's message; Czech: "Poslední den této nabídky už uplynul. Než ji znovu otevřete, změňte termín."). 1.0 takes the server's version; 1.2 shows its generic "couldn't be saved". |
 | `bad_schedule` | job insert / schedule change breaking a schedule check (§3 jobs) | 400 (`23514`) | none in 1.0-1.2 (they send no schedule); web: the form's own checks come first, then a generic "couldn't be saved". |
+| `bad_availability` | private_details insert/update with an availability code other than `mon`..`sun` + `-am`/`-pm`/`-eve`, a null, a repeat or a nested list (§3 private_details) | 400 (`23514`) | none in 1.0-1.2 (they don't send it); web: the grid sends only valid codes, else a generic "couldn't be saved". |
 | `not_yours` | rpc/confirm_completed on an application that isn't the caller's (as its worker), or none | 403 | (web) generic "couldn't be saved". |
 | `not_completed` | rpc/confirm_completed before the employer marked the application completed | 403 | (web) generic "couldn't be saved". |
 | `id_fixed` | any client UPDATE changing id / pair key (jobs, applications, conversations, messages, posts, post_comments, notifications, profiles, private_details.user_id, post_likes, saved_jobs, blocked_users) | 403 | none in the app (it never changes ids); web: generic "couldn't be saved". |
