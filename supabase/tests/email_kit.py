@@ -367,7 +367,7 @@ def break_piece(piece):
     elif piece == "reason":
         set_config(paused_reason="key")
     elif piece == "until":
-        db_scalar("update private.email_config set paused_until = now() + interval '1 hour' where id")
+        db_scalar("update private.email_config set paused_until = now() + interval '7 days' where id")
     else:
         raise ValueError(piece)
 

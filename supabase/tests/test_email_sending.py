@@ -627,6 +627,25 @@ def test_health_names_a_missing_or_inactive_job():
     assert db_scalar("select private.email_missing()") == "{}"                                # not a run's business
 
 
+def test_health_without_pg_cron_names_the_job_instead_of_failing():
+    # The same function with the cron schema named as one that isn't there,
+    # as in a database where pg_cron was never enabled.
+    tx = PgTx()
+    tx.run("do $$ begin execute replace(replace(pg_get_functiondef('private.email_health()'::regprocedure), "
+           "'private.email_health()', 'pg_temp.email_health_nocron()'), 'cron.job', 'nocron.job'); end $$;")
+    tx.run("select pg_temp.email_health_nocron()->'missing';")
+    _wait_for(tx)
+    out = tx.rollback()
+    assert "ERROR" not in out and JOB_OFF in out, out
+
+
+def test_a_pause_is_judged_at_the_runs_time():
+    now = datetime.now(timezone.utc)
+    set_config(paused_until=now + timedelta(minutes=30))
+    assert not any(m.startswith("paused until") for m in run(now + timedelta(hours=1))["missing"])
+    assert any(m.startswith("paused until") for m in run(now + timedelta(minutes=20))["missing"])
+
+
 def test_health_counts_what_waits_and_what_failed():
     set_config(sending_since=datetime.now(timezone.utc) - timedelta(hours=2))
     h0 = json.loads(db_scalar("select private.email_health()"))
@@ -667,6 +686,19 @@ def test_housekeeping_deletes_old_rows():
     finally:
         db_scalar(f"delete from private.email_batches where id = '{kept_b}'")
         db_scalar(f"delete from cron.job_run_details where runid in ({', '.join(runs)})")
+
+
+def test_housekeeping_closes_a_batch_still_open_before_deleting_it():
+    u = proven()
+    for state in ("waiting", "retry"):
+        b = db_scalar("insert into private.email_batches (state, payload, created_at) "
+                      f"values ('{state}', '[]'::jsonb, now() - interval '25 hours') returning id").splitlines()[0]
+        e = db_scalar("insert into private.emails (user_id, grp, item_count, state, batch_id, batch_index, created_at) "
+                      f"values ('{u.id}', 'messages', 1, 'sending', '{b}', 0, now() - interval '25 hours') "
+                      "returning id").splitlines()[0]
+        db_scalar("select private.email_housekeeping()")
+        assert db_scalar(f"select count(*) from private.email_batches where id = '{b}'") == "0"
+        assert db_scalar(f"select state || ' ' || error from private.emails where id = '{e}'") == "failed stale"
 
 
 def test_jobs_exist_with_their_schedules():

@@ -741,10 +741,14 @@ revoke all on function private.email_due(timestamptz) from public, anon, authent
 -- test emails too) and the account emails Auth sent (confirmation and
 -- password reset once each, a secure email change twice: one to each
 -- address). Auth keeps only the latest time of each per person, so the
--- second number undercounts; the reserve covers that. It also covers two
--- kinds of email that went out but are no longer counted: those of a deleted
--- account (its rows go with it) and those given up after a time-out, no
--- answer or six hours of waiting, which Resend may still have sent.
+-- second number undercounts; the reserve covers that. It also covers emails
+-- that may have gone out but are no longer counted: those of a deleted
+-- account (its rows go with it); those failed after a time-out, no answer,
+-- six hours of waiting (stale), at night (a retry closed at 21:00) or with
+-- an answer that could not be read (internal), which Resend may still have
+-- sent; and the others in a batch closed unanswered because someone in it
+-- deleted their account (account_deleted), whose request was already
+-- posted.
 create or replace function private.email_counts(p_now timestamptz, p_span interval)
 returns table(sent bigint, account bigint)
 language sql stable
@@ -787,10 +791,10 @@ revoke all on function private.email_quota_left(timestamptz) from public, anon, 
 -- 9. Sending: the minute run
 -- -----------------------------------------------------------------------------
 
--- What stops emails from going out, in words for the owner; empty when
--- nothing does. pg_net, cron and Vault are named only inside plpgsql bodies,
--- which are read when they run, so this file applies without them.
-create or replace function private.email_missing()
+-- What stops emails from going out at p_now, in words for the owner; empty
+-- when nothing does. pg_net, cron and Vault are named only inside plpgsql
+-- bodies, which are read when they run, so this file applies without them.
+create or replace function private.email_missing(p_now timestamptz default now())
 returns text[]
 language plpgsql stable
 set search_path = ''
@@ -818,7 +822,7 @@ begin
     v_missing := v_missing
       || ('paused (' || v_config.paused_reason || '): run select private.email_switch(true) once it is fixed');
   end if;
-  if v_config.paused_until > now() then
+  if v_config.paused_until > p_now then
     v_missing := v_missing || ('paused until ' || v_config.paused_until::text);
   end if;
   return v_missing;
@@ -1065,7 +1069,7 @@ begin
 
   -- A retry goes only while nothing is missing (switched off, no key, a
   -- pause); a test email also while sending is off, as it was sent.
-  v_missing := private.email_missing();
+  v_missing := private.email_missing(p_now);
   select b.id into v_retry
     from private.email_batches b
    where b.state = 'retry' and b.next_try_at <= p_now
@@ -1114,10 +1118,10 @@ begin
   v_collect := private.email_collect(p_now);
   if (v_collect ->> 'posted')::boolean then
     return jsonb_build_object('busy', false, 'collected', (v_collect ->> 'collected')::int, 'sent', 0,
-                              'missing', to_jsonb(private.email_missing()));
+                              'missing', to_jsonb(private.email_missing(p_now)));
   end if;
 
-  v_missing := private.email_missing();
+  v_missing := private.email_missing(p_now);
   if cardinality(v_missing) > 0 then
     raise notice 'Emails not sent: %', array_to_string(v_missing, '; ');
     return jsonb_build_object('busy', false, 'collected', (v_collect ->> 'collected')::int, 'sent', 0,
@@ -1169,7 +1173,7 @@ begin
 end;
 $$;
 
-revoke all on function private.email_missing() from public, anon, authenticated;
+revoke all on function private.email_missing(timestamptz) from public, anon, authenticated;
 revoke all on function private.email_post(uuid, timestamptz) from public, anon, authenticated;
 revoke all on function private.email_json(text) from public, anon, authenticated;
 revoke all on function private.email_close(uuid, text, text) from public, anon, authenticated;
@@ -1289,8 +1293,11 @@ declare
   v_missing text[] := private.email_missing();
 begin
   select * into v_config from private.email_config c where c.id;
-  if to_regclass('cron.job') is null
-     or not exists (select 1 from cron.job j where j.jobname = 'gigvanta-email' and j.active) then
+  -- Two statements: plpgsql reads all of one condition before it runs it, so
+  -- cron.job may be named only once it is known to exist.
+  if to_regclass('cron.job') is null then
+    v_missing := v_missing || 'the gigvanta-email job is missing or inactive'::text;
+  elsif not exists (select 1 from cron.job j where j.jobname = 'gigvanta-email' and j.active) then
     v_missing := v_missing || 'the gigvanta-email job is missing or inactive'::text;
   end if;
   select * into v_day from private.email_counts(now(), interval '24 hours');
@@ -1328,7 +1335,9 @@ $$;
 -- The daily job (cron gigvanta-email-daily): the record of each email is
 -- kept 90 days, a batch (its payload is already cleared once answered) 24
 -- hours, and the minute job's run log 7 days. Returns how many of each it
--- deleted.
+-- deleted. A batch still open after 24 hours (the minute job was stopped
+-- that long) is closed first, its emails failed with stale, so none is left
+-- sending for good.
 create or replace function private.email_housekeeping()
 returns jsonb
 language plpgsql volatile
@@ -1338,7 +1347,14 @@ declare
   v_emails  int;
   v_batches int;
   v_runs    int := 0;
+  v_batch   uuid;
 begin
+  for v_batch in
+    select b.id from private.email_batches b
+     where b.state in ('waiting', 'retry') and b.created_at < now() - interval '24 hours'
+  loop
+    perform private.email_close(v_batch, 'failed', 'stale');
+  end loop;
   delete from private.emails e where e.created_at < now() - interval '90 days';
   get diagnostics v_emails = row_count;
   delete from private.email_batches b where b.created_at < now() - interval '24 hours';
