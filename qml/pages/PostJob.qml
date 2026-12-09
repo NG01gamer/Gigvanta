@@ -21,6 +21,26 @@ Item {
 
     property string paymentType: "Hourly"
 
+    // When the work is: "once" | "dates" | "weekly" | "flexible", "" until
+    // chosen (a new job needs one; an older job may have none and keeps
+    // none until one is chosen). weekdays are ISO numbers, 1 = Monday.
+    property string scheduleKind: ""
+    property var weekdays: []
+    readonly property var _kinds: ["once", "dates", "weekly", "flexible"]
+    readonly property var _kindNames: ["One day", "From–to dates", "Every week", "Flexible, no set times"]
+    readonly property var _dayNames: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    readonly property var _dayFullNames: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    readonly property bool _hasDates: scheduleKind === "once" || scheduleKind === "dates" || scheduleKind === "weekly"
+    readonly property bool _hasDays: scheduleKind === "dates" || scheduleKind === "weekly"
+    // "Schedule details" follows the schedule while it is still the text of
+    // the schedule it was made from (as stored, then as chosen here); the
+    // employer's own words stay, with a note.
+    property var _generatedFrom: ({})
+    property bool _ownDetails: false
+    property bool _loading: false
+    // The schedule problems shown beside the kind buttons and the days.
+    property var _whenErrors: ({})
+
     property string _lastStatus: "open"
     property bool _saving: false
     property bool _failed: false
@@ -76,8 +96,17 @@ Item {
         locationBox.currentIndex = Math.max(0, _locationIndexIn(locations, job.location));
         paymentType = job.paymentType === "fixed" ? "Fixed" : "Hourly";
         paymentField.text = job.payment ? String(Math.round(job.payment)) : "";
+        root._loading = true;
+        root.scheduleKind = job.scheduleKind || "";
+        root.weekdays = Array.prototype.slice.call(job.weekdays || []);
+        startDateField.text = job.startDate || "";
+        endDateField.text = job.endDate || "";
+        startTimeField.text = job.startTime || "";
+        endTimeField.text = job.endTime || "";
+        root._generatedFrom = root._schedule();
         durationField.text = job.duration || "";
         durationKindBox.currentIndex = Math.max(0, Labels.durationKinds.indexOf(job.durationKind));
+        root._loading = false;
         experienceBox.currentIndex = Math.max(0, Labels.experienceLevels.indexOf(job.experienceLevel));
         skillsField.text = (job.skills || []).join(", ");
         var age = job.minAge || 15;
@@ -97,6 +126,49 @@ Item {
         return root.editing && root.job.payment && typed === Math.round(root.job.payment) ? root.job.payment : typed
     }
 
+    // The schedule as chosen, under JobsService's keys.
+    function _schedule() {
+        return {
+            "scheduleKind": root.scheduleKind,
+            "startDate": startDateField.text.trim(),
+            "endDate": endDateField.text.trim(),
+            "weekdays": root.weekdays,
+            "startTime": startTimeField.text.trim(),
+            "endTime": endTimeField.text.trim()
+        }
+    }
+
+    function _setKind(kind) {
+        root.scheduleKind = kind
+        root._whenErrors = ({})
+        root._scheduleChanged()
+    }
+    function _toggleDay(day) {
+        var list = Array.prototype.slice.call(root.weekdays)
+        var i = list.indexOf(day)
+        if (i >= 0) list.splice(i, 1); else list.push(day)
+        list.sort()
+        root.weekdays = list
+        root._scheduleChanged()
+    }
+
+    // The schedule changed: "Schedule details" follows it while it is still
+    // generated text, and the duration kind follows it (Flexible keeps the
+    // employer's choice).
+    function _scheduleChanged() {
+        if (root._loading) return
+        var next = root._schedule()
+        var r = App.jobs.scheduleDetails(durationField.text, root._generatedFrom, next)
+        if (!r.own && r.text !== durationField.text) durationField.text = r.text
+        // Only a schedule with text of its own becomes the reference: One day
+        // before its date keeps the earlier text until the date is there.
+        if (!r.own && App.jobs.scheduleText(next) !== "") root._generatedFrom = next
+        root._ownDetails = r.own
+        var chosen = Labels.durationKinds[Math.max(0, durationKindBox.currentIndex)]
+        var derived = App.jobs.derivedDurationKind(next, chosen)
+        if (derived !== chosen) durationKindBox.currentIndex = Math.max(0, Labels.durationKinds.indexOf(derived))
+    }
+
     function _fields() {
         var categoryKey = ""
         if (categoryBox.currentIndex >= 0 && App.categories && App.categories.count > 0) {
@@ -113,7 +185,7 @@ Item {
                 skillsList.push(s)
         }
 
-        return {
+        var out = {
             "title": titleField.text,
             "description": (root.editing && Labels.isDemoText(root.job.description) ? "(Demo) " : "") + descField.text,
             "category": categoryKey,
@@ -125,8 +197,17 @@ Item {
             "experienceLevel": Labels.experienceLevels[Math.max(0, experienceBox.currentIndex)],
             "remote": remoteSwitch.checked || root.online,
             "skills": skillsList,
-            "minAge": root.minAges[Math.max(0, ageBox.currentIndex)]
+            "minAge": root.minAges[Math.max(0, ageBox.currentIndex)],
+            // An edit's dates may stay as they were, even past (fieldErrors).
+            "editJobId": root.editJobId
         }
+        // A new job says when the work is; an older job without a schedule
+        // keeps none until one is chosen.
+        if (!root.editing || root.scheduleKind !== "") {
+            var when = root._schedule()
+            for (var k in when) out[k] = when[k]
+        }
+        return out
     }
 
     // Marks every field that needs fixing (the service's own rules) and
@@ -137,12 +218,24 @@ Item {
         if (errors.payment && paymentField.text.trim() !== "" && App.wholeNumber(paymentField.text) === undefined)
             errors.payment = "Enter the pay in whole crowns, for example 1500"
         var marked = [[titleField, "title"], [descField, "description"], [skillsField, "skills"],
-                      [paymentField, "payment"], [durationField, "duration"]]
+                      [paymentField, "payment"], [startDateField, "startDate"], [endDateField, "endDate"],
+                      [startTimeField, "startTime"], [endTimeField, "endTime"], [durationField, "duration"]]
         var first = null
         for (var i = 0; i < marked.length; ++i) {
             var message = errors[marked[i][1]] || ""
             marked[i][0].errorText = message
             if (message.length > 0 && !first) first = marked[i][0]
+        }
+        // The kind and the days are buttons: their problem shows under them.
+        root._whenErrors = { "scheduleKind": errors.scheduleKind || "", "weekdays": errors.weekdays || "" }
+        if (!first && (errors.scheduleKind || errors.weekdays)) {
+            var button = errors.scheduleKind ? kindButtons.itemAt(0) : dayButtons.itemAt(0)
+            if (button) {
+                if (button.activeFocus && typeof toast !== "undefined" && toast !== null)
+                    toast.announce(errors.scheduleKind || errors.weekdays)
+                button.forceActiveFocus()
+            }
+            return false
         }
         if (first) {
             // The form scrolls to the first marked field and focuses it; a
@@ -397,6 +490,7 @@ Item {
 
                     MwComboBox {
                         id: categoryBox
+                        objectName: "categoryBox"
                         Layout.fillWidth: true; Layout.preferredWidth: 100   // equal columns
                         Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: "Category"
@@ -500,6 +594,174 @@ Item {
                         wrapMode: Text.Wrap
                     }
 
+                    // ----- When is the work? -----
+                    ColumnLayout {
+                        id: whenBlock
+                        objectName: "whenBlock"
+                        Layout.fillWidth: true
+                        Layout.columnSpan: root.wide ? 2 : 1
+                        spacing: Theme.spacingSM
+
+                        Text {
+                            textFormat: Text.PlainText
+                            text: "When is the work?"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSM
+                            font.weight: Font.Medium
+                            font.family: Theme.fontFamily
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: Theme.spacingSM
+                            Accessible.role: Accessible.Grouping
+                            Accessible.name: "When is the work?"
+                            Repeater {
+                                id: kindButtons
+                                model: root._kinds.length
+                                delegate: SecondaryButton {
+                                    required property int index
+                                    objectName: "whenKind_" + root._kinds[index]
+                                    text: root._kindNames[index]
+                                    selected: root.scheduleKind === root._kinds[index]
+                                    onClicked: root._setKind(root._kinds[index])
+                                }
+                            }
+                        }
+                        Text {
+                            objectName: "whenKindError"
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            visible: text.length > 0
+                            text: root._whenErrors.scheduleKind || ""
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontSM
+                            font.family: Theme.fontFamily
+                            wrapMode: Text.Wrap
+                        }
+
+                        GridLayout {
+                            Layout.fillWidth: true
+                            visible: root._hasDates
+                            columns: root.wide ? 2 : 1
+                            columnSpacing: Theme.spacingLG
+                            rowSpacing: Theme.spacingMD
+                            MwTextField {
+                                id: startDateField
+                                objectName: "startDateField"
+                                Layout.fillWidth: true; Layout.preferredWidth: 100
+                                Layout.alignment: Qt.AlignTop
+                                labelText: root.scheduleKind === "once" ? "Date"
+                                           : root.scheduleKind === "dates" ? "First day" : "From (optional)"
+                                placeholder: "YYYY-MM-DD"
+                                validator: RegularExpressionValidator { regularExpression: /^[0-9]{0,4}(-[0-9]{0,2}(-[0-9]{0,2})?)?$/ }
+                                onTextChanged: { errorText = ""; root._scheduleChanged() }
+                            }
+                            MwTextField {
+                                id: endDateField
+                                objectName: "endDateField"
+                                Layout.fillWidth: true; Layout.preferredWidth: 100
+                                Layout.alignment: Qt.AlignTop
+                                visible: root._hasDays
+                                labelText: root.scheduleKind === "dates" ? "Last day" : "Until (optional)"
+                                placeholder: "YYYY-MM-DD"
+                                validator: RegularExpressionValidator { regularExpression: /^[0-9]{0,4}(-[0-9]{0,2}(-[0-9]{0,2})?)?$/ }
+                                onTextChanged: { errorText = ""; root._scheduleChanged() }
+                            }
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            visible: root._hasDays
+                            text: "On these days"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSM
+                            font.weight: Font.Medium
+                            font.family: Theme.fontFamily
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            visible: root._hasDays
+                            spacing: Theme.spacingXS
+                            Accessible.role: Accessible.Grouping
+                            Accessible.name: "On these days"
+                            Repeater {
+                                id: dayButtons
+                                model: 7
+                                delegate: SecondaryButton {
+                                    required property int index
+                                    objectName: "whenDay_" + (index + 1)
+                                    compact: true
+                                    text: root._dayNames[index]
+                                    accessibleName: root._dayFullNames[index]
+                                    selected: root.weekdays.indexOf(index + 1) >= 0
+                                    onClicked: root._toggleDay(index + 1)
+                                }
+                            }
+                        }
+                        Text {
+                            objectName: "whenDaysError"
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            visible: root._hasDays && text.length > 0
+                            text: root._whenErrors.weekdays || ""
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontSM
+                            font.family: Theme.fontFamily
+                            wrapMode: Text.Wrap
+                        }
+
+                        GridLayout {
+                            Layout.fillWidth: true
+                            visible: root._hasDates
+                            columns: root.wide ? 2 : 1
+                            columnSpacing: Theme.spacingLG
+                            rowSpacing: Theme.spacingMD
+                            MwTextField {
+                                id: startTimeField
+                                objectName: "startTimeField"
+                                Layout.fillWidth: true; Layout.preferredWidth: 100
+                                Layout.alignment: Qt.AlignTop
+                                labelText: "Starts"
+                                placeholder: "e.g. 9:00"
+                                validator: RegularExpressionValidator { regularExpression: /^[0-9]{0,2}(:[0-9]{0,2})?$/ }
+                                onTextChanged: { errorText = ""; root._scheduleChanged() }
+                            }
+                            MwTextField {
+                                id: endTimeField
+                                objectName: "endTimeField"
+                                Layout.fillWidth: true; Layout.preferredWidth: 100
+                                Layout.alignment: Qt.AlignTop
+                                labelText: "Ends"
+                                placeholder: "e.g. 13:00"
+                                validator: RegularExpressionValidator { regularExpression: /^[0-9]{0,2}(:[0-9]{0,2})?$/ }
+                                onTextChanged: { errorText = ""; root._scheduleChanged() }
+                            }
+                        }
+                        Text {
+                            objectName: "whenPublicNote"
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            visible: root._hasDates
+                            text: "Everyone can see these times. For a job at your home, you can choose "
+                                  + "\u201CFlexible\u201D and agree the times in chat."
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                            font.family: Theme.fontFamily
+                            wrapMode: Text.Wrap
+                        }
+                        Text {
+                            objectName: "whenEndedNote"
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            visible: root.editing && !!root.job.ended
+                            text: "This job's last day has passed. Change the dates before you open it again."
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontSM
+                            font.family: Theme.fontFamily
+                            wrapMode: Text.Wrap
+                        }
+                    }
+
                     MwComboBox {
                         id: durationKindBox
                         objectName: "durationKindBox"
@@ -507,6 +769,8 @@ Item {
                         Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: "How long is the job?"
                         model: Labels.durationNames
+                        // Set by the schedule, except for Flexible (or none yet).
+                        enabled: !root._hasDates
                     }
 
                     MwTextField {
@@ -518,6 +782,19 @@ Item {
                         placeholder: "e.g. 2 h / week, Saturday morning"
                         onTextChanged: errorText = text.length > 100 ? "Keep the schedule details to 100 characters or fewer ("
                                                                        + text.length + " now)." : ""
+                    }
+
+                    Text {
+                        objectName: "ownDetailsNote"
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        Layout.columnSpan: root.wide ? 2 : 1
+                        visible: root._ownDetails
+                        text: "You wrote your own schedule details. Check they still match."
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSM
+                        font.family: Theme.fontFamily
+                        wrapMode: Text.Wrap
                     }
 
                     // ----- Who can apply -----

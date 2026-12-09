@@ -290,6 +290,8 @@ Item {
                             readonly property int jobId: app.jobId || 0
                             readonly property bool isDemo: !!app.isDemo
                             readonly property bool jobClosed: app.jobStatus === "closed"
+                            // The employer shortlisted it (on the website); pending only.
+                            readonly property bool shortlisted: !!app.shortlisted
                             function focusTitle() { titleMouse.forceActiveFocus(Qt.TabFocusReason); }
                             readonly property bool talking: status === "accepted" || status === "in_progress"
                             readonly property bool reviewable: status === "completed"
@@ -380,6 +382,12 @@ Item {
                                                 Layout.minimumWidth: 96
                                                 text: Labels.statusLabel(appRow.status)
                                                 color: Labels.statusColor(appRow.status)
+                                            }
+                                            Badge {
+                                                objectName: "shortlistedBadge"
+                                                visible: appRow.shortlisted && appRow.status === "pending"
+                                                text: "Shortlisted"
+                                                color: Theme.success
                                             }
                                             // The employer closed the job while this waited.
                                             Badge {

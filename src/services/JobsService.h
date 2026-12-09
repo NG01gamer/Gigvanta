@@ -57,7 +57,28 @@ public:
     Q_INVOKABLE void deleteJob(int jobId);
     // Each problem with a new job's fields by key ("title", "duration", ...),
     // so the form can mark every field that needs fixing; empty when valid.
+    // With editJobId (an edit), a date the job already had may have passed.
     Q_INVOKABLE QVariantMap fieldErrors(const QVariantMap& fields) const;
+
+    // When the work is. createJob and updateJob take it as scheduleKind
+    // ("once" | "dates" | "weekly" | "flexible"), startDate and endDate
+    // ("YYYY-MM-DD"), weekdays (ISO numbers, 1 = Monday), startTime and
+    // endTime ("HH:MM"); what the kind doesn't use is dropped. A new job
+    // from Post a job needs a kind; without scheduleKind it has no schedule
+    // (as before), and an edit without it keeps the stored one. The duration
+    // kind follows the schedule (the employer's choice for Flexible), and an
+    // empty "Schedule details" takes the schedule's text.
+    // The schedule as one line ("Every Saturday, 9:00–13:00"), in English
+    // unless lang is "cs".
+    Q_INVOKABLE QString scheduleText(const QVariantMap& fields, const QString& lang = QString()) const;
+    // "Schedule details" after the schedule changed from `previous` to
+    // `next`: { text, own }. The text is the new schedule's while `current`
+    // is empty or still the text of `previous` in either language; own when
+    // it is the employer's own words, kept.
+    Q_INVOKABLE QVariantMap scheduleDetails(const QString& current, const QVariantMap& previous,
+                                            const QVariantMap& next) const;
+    // The duration kind the schedule implies; `chosen` for Flexible or none.
+    Q_INVOKABLE QString derivedDurationKind(const QVariantMap& fields, const QString& chosen) const;
 
     // Owner only: "open" | "closed" | "draft". Returns false (and emits
     // jobFailed) otherwise.

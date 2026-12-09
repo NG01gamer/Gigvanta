@@ -1021,6 +1021,178 @@ private slots:
         QVERIFY(app->jobs()->createJob(legacy) > 0);
     }
 
+    // A shortlisted application shows as "Shortlisted" while it is
+    // pending, and a review of a job the worker confirmed as "Confirmed by
+    // both sides", from the rows a sync leaves.
+    void shortlistedAndConfirmedShow()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Shortlist mark job", &jobId);
+        QVERIFY(appId > 0);
+        auto shortlistedOf = [this, appId] {
+            app->myApplications()->refresh();
+            for (int i = 0; i < app->myApplications()->rowCount(); ++i) {
+                const QVariantMap row = app->myApplications()->get(i);
+                if (row.value("id").toInt() == appId) return row;
+            }
+            return QVariantMap();
+        };
+        QCOMPARE(shortlistedOf().value("shortlisted").toBool(), false);
+        Database::exec(QStringLiteral("UPDATE applications SET shortlisted_at = 1765000000 WHERE id = %1").arg(appId));
+        QVariantMap row = shortlistedOf();
+        QCOMPARE(row.value("status").toString(), QStringLiteral("pending"));
+        QCOMPARE(row.value("shortlisted").toBool(), true);
+        QCOMPARE(row.value("shortlistedAt").toLongLong(), 1765000000LL);
+        // Once it has moved on, it isn't "Shortlisted" any more.
+        Database::exec(QStringLiteral("UPDATE applications SET status = 'accepted' WHERE id = %1").arg(appId));
+        QCOMPARE(shortlistedOf().value("shortlisted").toBool(), false);
+
+        const int target = scalar(QStringLiteral("SELECT target_id FROM reviews GROUP BY target_id "
+                                                 "ORDER BY COUNT(*) DESC, target_id LIMIT 1"));
+        QVERIFY(target > 0);
+        const int confirmed = scalar(QStringLiteral("SELECT MIN(id) FROM reviews WHERE target_id = %1").arg(target));
+        Database::exec(QStringLiteral("UPDATE reviews SET confirmed_job = 1 WHERE id = %1").arg(confirmed));
+        auto cleanup = qScopeGuard([] { Database::exec(QStringLiteral("UPDATE reviews SET confirmed_job = 0")); });
+        ReviewsListModel reviews;
+        reviews.setTargetUserId(target);
+        reviews.refresh();
+        QVERIFY(reviews.rowCount() >= 1);
+        int marked = 0;
+        for (int i = 0; i < reviews.rowCount(); ++i) {
+            const QVariantMap r = reviews.get(i);
+            QCOMPARE(r.value("confirmedJob").toBool(), r.value("id").toInt() == confirmed);
+            marked += r.value("confirmedJob").toBool() ? 1 : 0;
+        }
+        QCOMPARE(marked, 1);
+    }
+
+    // A new job says when the work is, by the server's rules; "Schedule
+    // details" left empty takes the schedule's text, and the duration kind
+    // follows the schedule.
+    void newJobNeedsWhenItIs()
+    {
+        loginAs("employer1");
+        const QVariantMap base{ { "title", "Schedule rules job" }, { "description", "Schedule rules" },
+                                { "category", "Gardening" }, { "location", "Praha 6" }, { "paymentType", "hourly" },
+                                { "payment", 200 }, { "duration", "" }, { "scheduleKind", "" } };
+        QVariantMap errors = app->jobs()->fieldErrors(base);
+        QVERIFY(errors.contains("scheduleKind"));
+        QVERIFY(errors.contains("duration"));
+
+        const QDate today = schedule::pragueToday();
+        QVariantMap weekly = base;
+        weekly.insert("scheduleKind", "weekly");
+        errors = app->jobs()->fieldErrors(weekly);
+        QCOMPARE(errors.value("weekdays").toString(), QStringLiteral("Choose at least one day."));
+        QVERIFY(!errors.contains("duration"));   // "Every week" fills it in
+        weekly.insert("weekdays", QVariantList{ 6 });
+        weekly.insert("startTime", "09:00");
+        errors = app->jobs()->fieldErrors(weekly);
+        QCOMPARE(errors.value("endTime").toString(), QStringLiteral("Choose the dates and times, or choose Flexible."));
+        weekly.insert("endTime", "09:05");
+        QCOMPARE(app->jobs()->fieldErrors(weekly).value("endTime").toString(),
+                 QStringLiteral("A shift can be 15 minutes to 12 hours long."));
+        weekly.insert("endTime", "13:00");
+        QVariantMap once = base;
+        once.insert("scheduleKind", "once");
+        once.insert("startDate", today.addDays(-1).toString(Qt::ISODate));
+        QCOMPARE(app->jobs()->fieldErrors(once).value("startDate").toString(), QStringLiteral("Choose a date from today on."));
+        QVariantMap dates = base;
+        dates.insert("scheduleKind", "dates");
+        dates.insert("startDate", today.addDays(5).toString(Qt::ISODate));
+        dates.insert("endDate", today.addDays(40).toString(Qt::ISODate));
+        QVERIFY(app->jobs()->fieldErrors(dates).value("endDate").toString().startsWith("A run of dates can be at most 31 days"));
+        QVERIFY(app->jobs()->fieldErrors(weekly).isEmpty());
+
+        const int id = app->jobs()->createJob(weekly);
+        QVERIFY(id > 0);
+        auto cleanup = qScopeGuard([id] { Database::exec(QStringLiteral("DELETE FROM jobs WHERE id = %1").arg(id)); });
+        const QVariantMap job = app->jobs()->jobById(id);
+        QCOMPARE(job.value("duration").toString(), QStringLiteral("Every Saturday, 9:00–13:00"));
+        QCOMPARE(job.value("durationKind").toString(), QStringLiteral("ongoing"));
+        QCOMPARE(job.value("scheduleText").toString(), QStringLiteral("Every Saturday, 9:00–13:00"));
+        QCOMPARE(job.value("durationDiffers").toBool(), false);
+        QCOMPARE(job.value("weekdays").toList(), QVariantList{ 6 });
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id = %1 AND schedule_kind = 'weekly' "
+                                       "AND weekdays = '6' AND start_time = '09:00:00' AND end_time = '13:00:00' "
+                                       "AND start_date IS NULL AND end_date IS NULL").arg(id)), 1);
+        // Flexible keeps only its kind, and the employer's duration kind.
+        QVariantMap flexible = weekly;
+        flexible.insert("scheduleKind", "flexible");
+        flexible.insert("durationKind", "days");
+        flexible.insert("title", "Schedule rules flexible");
+        const int flex = app->jobs()->createJob(flexible);
+        QVERIFY(flex > 0);
+        auto cleanupFlex = qScopeGuard([flex] { Database::exec(QStringLiteral("DELETE FROM jobs WHERE id = %1").arg(flex)); });
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id = %1 AND schedule_kind = 'flexible' "
+                                       "AND weekdays IS NULL AND start_time IS NULL AND end_time IS NULL "
+                                       "AND duration_kind = 'days' AND duration = 'Flexible hours'").arg(flex)), 1);
+    }
+
+    // The employer's own "Schedule details" stay when the schedule changes;
+    // the schedule's own text follows it. An edit of something else leaves
+    // the schedule alone.
+    void postFormKeepsOwnScheduleText()
+    {
+        loginAs("employer1");
+        QVariantMap fields{ { "title", "Own details job" }, { "description", "Own schedule details" },
+                            { "category", "Gardening" }, { "location", "Praha 6" }, { "paymentType", "hourly" },
+                            { "payment", 200 }, { "duration", "Mornings, ask me first" }, { "scheduleKind", "weekly" },
+                            { "weekdays", QVariantList{ 6 } }, { "startTime", "09:00" }, { "endTime", "13:00" } };
+        const int own = app->jobs()->createJob(fields);
+        fields.insert("title", "Generated details job");
+        fields.insert("duration", "");
+        const int generated = app->jobs()->createJob(fields);
+        QVERIFY(own > 0 && generated > 0);
+        auto cleanup = qScopeGuard([own, generated] {
+            Database::exec(QStringLiteral("DELETE FROM jobs WHERE id IN (%1, %2)").arg(own).arg(generated));
+        });
+        const QVariantMap sunday{ { "scheduleKind", "weekly" }, { "weekdays", QVariantList{ 7 } },
+                                  { "startTime", "09:00" }, { "endTime", "13:00" } };
+        app->jobs()->updateJob(own, sunday);
+        app->jobs()->updateJob(generated, sunday);
+        QCOMPARE(app->jobs()->jobById(own).value("duration").toString(), QStringLiteral("Mornings, ask me first"));
+        QCOMPARE(app->jobs()->jobById(own).value("durationDiffers").toBool(), true);
+        QCOMPARE(app->jobs()->jobById(own).value("weekdays").toList(), QVariantList{ 7 });
+        QCOMPARE(app->jobs()->jobById(generated).value("duration").toString(), QStringLiteral("Every Sunday, 9:00–13:00"));
+
+        // The form's live rule says the same.
+        const QVariantMap saturday{ { "scheduleKind", "weekly" }, { "weekdays", QVariantList{ 6 } },
+                                    { "startTime", "09:00" }, { "endTime", "13:00" } };
+        QVariantMap details = app->jobs()->scheduleDetails("Mornings, ask me first", saturday, sunday);
+        QCOMPARE(details.value("own").toBool(), true);
+        QCOMPARE(details.value("text").toString(), QStringLiteral("Mornings, ask me first"));
+        details = app->jobs()->scheduleDetails("Every Saturday, 9:00–13:00", saturday, sunday);
+        QCOMPARE(details.value("own").toBool(), false);
+        QCOMPARE(details.value("text").toString(), QStringLiteral("Every Sunday, 9:00–13:00"));
+
+        // An edit of the title only: the schedule and its text stay.
+        app->jobs()->updateJob(generated, { { "title", "Generated details job, renamed" } });
+        QCOMPARE(app->jobs()->jobById(generated).value("duration").toString(), QStringLiteral("Every Sunday, 9:00–13:00"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id = %1 AND weekdays = '7'").arg(generated)), 1);
+    }
+
+    // "Schedule details" still in the Czech text of the stored schedule (as
+    // the website writes it) is the schedule's own text too: a new schedule
+    // gives it the new English text.
+    void czechScheduleTextIsRegenerated()
+    {
+        loginAs("employer1");
+        const int id = app->jobs()->createJob({ { "title", "Czech details job" }, { "description", "Czech details" },
+                                                { "category", "Gardening" }, { "location", "Praha 6" },
+                                                { "paymentType", "hourly" }, { "payment", 200 },
+                                                { "duration", QStringLiteral("Každou sobotu, 9:00–13:00") },
+                                                { "scheduleKind", "weekly" }, { "weekdays", QVariantList{ 6 } },
+                                                { "startTime", "09:00" }, { "endTime", "13:00" } });
+        QVERIFY(id > 0);
+        auto cleanup = qScopeGuard([id] { Database::exec(QStringLiteral("DELETE FROM jobs WHERE id = %1").arg(id)); });
+        QCOMPARE(app->jobs()->jobById(id).value("durationDiffers").toBool(), false);
+        app->jobs()->updateJob(id, { { "duration", QStringLiteral("Každou sobotu, 9:00–13:00") },
+                                     { "scheduleKind", "weekly" }, { "weekdays", QVariantList{ 7 } },
+                                     { "startTime", "10:00" }, { "endTime", "13:00" } });
+        QCOMPARE(app->jobs()->jobById(id).value("duration").toString(), QStringLiteral("Every Sunday, 10:00–13:00"));
+    }
+
     // Find work's areas: "All of Prague" is any Praha N, "Anywhere outside
     // Prague" any city or "Jinde v ČR"; a place on its own is just that
     // place. "Remote only" includes online jobs.

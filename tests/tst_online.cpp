@@ -37,6 +37,8 @@
 #include "database/Migrations.h"
 #include "online/OnlineService.h"
 #include "online/SupabaseClient.h"
+#include "services/SafetyService.h"
+#include "utils/Schedule.h"
 
 using namespace mw;
 
@@ -125,6 +127,9 @@ public:
     QList<QByteArray> failMatching;
     Failure failure = Failure::DropConnection;
     int failStatus = 404;
+    // The hint a Status answer carries, as a refusal from one of the
+    // server's rules does (empty: none).
+    QByteArray failHint;
     int failed = 0;
     // What the app sent, as it reached the relay (request lines, headers
     // and bodies).
@@ -198,7 +203,9 @@ protected:
             if (failure == Failure::DropConnection) { in->abort(); return; }
             if (failure == Failure::Status) {
                 const QByteArray body = "{\"code\":\"" + QByteArray(failStatus == 403 ? "42501" : "PGRST")
-                                        + "\",\"message\":\"failed by the test relay\"}";
+                                        + "\",\"message\":\"failed by the test relay\""
+                                        + (failHint.isEmpty() ? QByteArray() : ",\"hint\":\"" + failHint + "\"")
+                                        + "}";
                 in->write("HTTP/1.1 " + QByteArray::number(failStatus) + " Failed\r\nContent-Type: application/json\r\n"
                           "Content-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
                 in->disconnectFromHost();
@@ -4288,6 +4295,64 @@ private slots:
                                           "FROM jobs WHERE id = %1").arg(id)),
                  QStringLiteral("weekly 6,7 08:00:00-12:00:00"));
         QCOMPARE(scalar("SELECT COUNT(*) FROM jobs WHERE dirty = 1 AND id = " + QString::number(id)), 0);
+    }
+    // A job open to under-18s with an evening shift past 22:00: the server
+    // refuses it (youth_hours), and the app says why.
+    void youthRefusalShowsItsText()
+    {
+        QVERIFY(need("employerSignsUpAndPosts"));
+        signIn(employerEmail);
+        const QString title = "Late kitchen shift " + runTag;
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        const int id = app->jobs()->createJob({ { "title", title }, { "description", "Washing up after dinner" },
+                                                { "category", "Retail assistance" }, { "location", "Praha 2" },
+                                                { "paymentType", "hourly" }, { "payment", 220 }, { "minAge", 15 },
+                                                { "scheduleKind", "once" },
+                                                { "startDate", schedule::pragueToday().addDays(10).toString(Qt::ISODate) },
+                                                { "startTime", "18:00" }, { "endTime", "23:00" } });
+        QVERIFY(id > 0);
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(rejected.first().first().toString(), SafetyService::refusalText(QStringLiteral("youth_hours")));
+        QVERIFY(rejected.first().first().toString().contains(QLatin1String("18 or over")));
+        QCOMPARE(jobIdByTitle(title), 0);
+    }
+
+    // Opening again a job whose last day has passed: the server refuses
+    // (job_ended), the job stays closed, and the app says to move its dates.
+    void endedReopenShowsItsText()
+    {
+        QVERIFY(need("employerSignsUpAndPosts"));
+        Relay relay;
+        auto svc = signedInThrough(relay, employerEmail);
+        QVERIFY(svc);
+        auto done = qScopeGuard([&] { svc->signOut(); relay.stop(); });
+        const QString title = "Christmas market stall " + runTag;
+        const int id = app->jobs()->createJob({ { "title", title }, { "description", "Selling mulled wine" },
+                                                { "category", "Retail assistance" }, { "location", "Praha 1" },
+                                                { "paymentType", "hourly" }, { "payment", 230 }, { "minAge", 18 },
+                                                { "scheduleKind", "once" },
+                                                { "startDate", schedule::pragueToday().addDays(2).toString(Qt::ISODate) },
+                                                { "startTime", "10:00" }, { "endTime", "14:00" } });
+        QVERIFY(id > 0);
+        QVERIFY(app->jobs()->setJobStatus(id, "closed"));
+        QVERIFY(syncOn(*svc));
+        const QString rid = remoteId("jobs", id);
+        QVERIFY(!rid.isEmpty());
+
+        // Its day has passed by the time it is opened again.
+        relay.failMatching = { "PATCH /rest/v1/jobs?id=eq." + rid.toUtf8() };
+        relay.failure = Relay::Failure::Status;
+        relay.failStatus = 403;
+        relay.failHint = "job_ended";
+        QSignalSpy rejected(svc->engine(), &SyncEngine::rejected);
+        QVERIFY(app->jobs()->setJobStatus(id, "open"));
+        QVERIFY(syncOn(*svc));
+        QCOMPARE(relay.failed, 1);
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(rejected.first().first().toString(),
+                 QStringLiteral("This job's last day has passed. Change the dates before you open it again."));
+        QCOMPARE(localText(QStringLiteral("SELECT status FROM jobs WHERE id = %1").arg(id)), QStringLiteral("closed"));
     }
 };
 

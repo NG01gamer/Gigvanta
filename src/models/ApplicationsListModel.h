@@ -51,7 +51,11 @@ public:
         IsDemoRole,
         WorkerAvatarColorRole,
         EmployerAvatarColorRole,
-        JobStatusRole
+        JobStatusRole,
+        // Set by the employer on the website while the application is
+        // pending: shortlisted, and since when (0 = not).
+        ShortlistedRole,
+        ShortlistedAtRole
     };
 
     explicit ApplicationsListModel(Mode mode,

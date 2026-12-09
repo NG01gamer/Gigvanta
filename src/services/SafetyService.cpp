@@ -352,6 +352,14 @@ QString SafetyService::refusalText(const QString& hint)
                   "until a moderator has reviewed it.");
     if (hint == QLatin1String("blocked"))
         return tr("One of you has blocked the other, so this application can't go ahead.");
+    // When the work is (20261217000000_job_schedules.sql, 20261217000100_ended_jobs.sql).
+    if (hint == QLatin1String("youth_hours"))
+        return tr("Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for "
+                  "people 18 or over on Gigvanta. Set the minimum age to 18, or change the times.");
+    if (hint == QLatin1String("job_ended"))
+        return tr("This job's last day has passed. Change the dates before you open it again.");
+    if (hint == QLatin1String("bad_schedule"))
+        return tr("The dates or times of this job can't be saved. Check them and try again.");
     return {};
 }
 

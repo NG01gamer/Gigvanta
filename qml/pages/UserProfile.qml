@@ -99,6 +99,8 @@ Item {
         property string comment: ""
         property string jobTitle: ""
         property string when: ""
+        // The worker confirmed the job happened (on the website).
+        property bool confirmed: false
 
         implicitHeight: reviewBody.implicitHeight + Theme.spacingLG * 2 + 1
 
@@ -177,6 +179,20 @@ Item {
                 font.pixelSize: Theme.fontSM
                 font.family: Theme.fontFamily
                 elide: Text.ElideRight
+            }
+            Row {
+                objectName: "confirmedMark"
+                visible: reviewRow.confirmed
+                spacing: Theme.spacingXS
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: "check"; size: 14; color: Theme.success }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: "Confirmed by both sides"
+                    color: Theme.textMuted
+                    font.pixelSize: Theme.fontSM
+                    font.family: Theme.fontFamily
+                }
             }
         }
         Divider { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom }
@@ -462,6 +478,7 @@ Item {
                     comment: model.comment || ""
                     jobTitle: model.jobTitle || ""
                     when: model.createdAtDisplay || ""
+                    confirmed: !!model.confirmedJob
                 }
             }
             EmptyState {
