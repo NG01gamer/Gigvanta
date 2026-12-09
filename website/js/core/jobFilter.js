@@ -7,6 +7,10 @@ import {
   CATEGORIES, DISTRICTS, OUTSIDE_PRAGUE, ELSEWHERE, ONLINE, DURATION_KINDS, EXPERIENCE_LEVELS,
   categorySlug, categoryFromSlug, categoryLabel, locationLabel, payParts,
 } from './format.js';
+import { matchesWhen, lastDay, pragueToday } from './schedule.js';
+
+/** Find work's When values, in the order the address and the summary list them. */
+export const WHEN = ['weekend', 'afterschool', 'summer'];
 
 /** 'Hlídání PSA' -> 'hlidani psa' */
 export function fold(s) {
@@ -37,15 +41,21 @@ function inLocation(job, loc) {
 
 /**
  * f = {q, category (stored value), location (a stored place, or 'prague' / 'outside'), remote,
- *      duration, oneOff, experience, payType, minPay, maxAge}
- * ctx = {hiddenCategories: Set, reportedJobIds: Set}
+ *      duration, oneOff, experience, payType, minPay, maxAge, when: ['weekend'|'afterschool'|'summer']}
+ * ctx = {hiddenCategories: Set, reportedJobIds: Set, today: 'YYYY-MM-DD' (Prague's today by default)}
+ * Jobs whose last day has passed are left out (the server closes them at night).
  */
 export function filterJobs(jobs, f = {}, ctx = {}) {
   const words = terms(f.q);
   const hidden = ctx.hiddenCategories || new Set();
   const reported = ctx.reportedJobIds || new Set();
+  const today = ctx.today || pragueToday();
+  const when = whenList(f.when);
   return jobs.filter((j) => {
     if (hidden.has(j.category) || reported.has(j.id)) return false;
+    const last = lastDay(j);
+    if (last && last < today) return false;
+    if (!when.every((w) => matchesWhen(j, w))) return false;
     if (f.category && j.category !== f.category) return false;
     if (f.location && !inLocation(j, f.location)) return false;
     if (f.remote && !j.remote && j.location !== ONLINE) return false;
@@ -87,6 +97,9 @@ export function sortJobs(jobs, how = 'newest') {
   return out;
 }
 
+/** Known When values only, each once, in the order of WHEN. */
+const whenList = (list) => WHEN.filter((w) => Array.isArray(list) && list.includes(w));
+
 const positive = (v) => {
   const n = Number(v);
   return v !== null && v !== '' && Number.isFinite(n) && n > 0 ? n : null;
@@ -94,7 +107,7 @@ const positive = (v) => {
 
 /**
  * #/jobs?q=&cat=<slug>&loc=1..10|prague|outside|<place slug>|elsewhere|online&remote=1&dur=&oneoff=1&exp=
- *   &pay=hourly|fixed&min=&age= -> f
+ *   &pay=hourly|fixed&min=&age=&when=weekend,afterschool,summer -> f
  */
 export function filtersFromQuery(q) {
   const f = {};
@@ -113,6 +126,8 @@ export function filtersFromQuery(q) {
   if (min) f.minPay = min;
   const age = q.get('age');
   if (/^\d{2}$/.test(age || '') && Number(age) >= 15 && Number(age) <= 99) f.maxAge = Number(age);
+  const when = whenList((q.get('when') || '').split(','));
+  if (when.length) f.when = when;
   return f;
 }
 
@@ -129,6 +144,8 @@ export function filtersToQuery(f = {}) {
   if (f.payType === 'hourly' || f.payType === 'fixed') q.set('pay', f.payType);
   if (positive(f.minPay)) q.set('min', String(f.minPay));
   if (f.maxAge) q.set('age', String(f.maxAge));
+  const when = whenList(f.when);
+  if (when.length) q.set('when', when.join(','));
   return q;
 }
 
@@ -147,6 +164,7 @@ export function filterSummary(f = {}) {
   else if (f.payType === 'fixed') parts.push(amount ? t('jobs.sum.fixedFrom', { amount }) : t('jobs.sum.fixed'));
   else if (amount) parts.push(t('jobs.sum.payFrom', { amount }));
   if (f.maxAge) parts.push(t('jobs.sum.age', { age: f.maxAge }));
+  for (const w of whenList(f.when)) parts.push(t(`jobs.when.${w}`));
   return parts.length ? parts.join(' · ') : t('jobs.sum.none');
 }
 

@@ -1,0 +1,1115 @@
+[
+  {
+    "name": "saturday-only weekly is weekend",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "weekend"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "weekly",
+      "start_date": null,
+      "end_date": null,
+      "weekdays": [
+        6
+      ],
+      "start_time": "09:00:00",
+      "end_time": "13:00:00"
+    },
+    "match": true
+  },
+  {
+    "name": "saturday-only weekly is not after school",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "afterschool"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "weekly",
+      "start_date": null,
+      "end_date": null,
+      "weekdays": [
+        6
+      ],
+      "start_time": "09:00:00",
+      "end_time": "13:00:00"
+    },
+    "match": false
+  },
+  {
+    "name": "weekday 15-19 is after school",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "afterschool"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "weekly",
+      "start_date": null,
+      "end_date": null,
+      "weekdays": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "start_time": "15:00:00",
+      "end_time": "19:00:00"
+    },
+    "match": true
+  },
+  {
+    "name": "14:00-20:00 is after school",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "afterschool"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "weekly",
+      "start_date": null,
+      "end_date": null,
+      "weekdays": [
+        3
+      ],
+      "start_time": "14:00:00",
+      "end_time": "20:00:00"
+    },
+    "match": true
+  },
+  {
+    "name": "13:59 start is not",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "afterschool"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "weekly",
+      "start_date": null,
+      "end_date": null,
+      "weekdays": [
+        3
+      ],
+      "start_time": "13:59:00",
+      "end_time": "18:00:00"
+    },
+    "match": false
+  },
+  {
+    "name": "20:01 end is not",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "afterschool"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000006",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "weekly",
+      "start_date": null,
+      "end_date": null,
+      "weekdays": [
+        3
+      ],
+      "start_time": "14:00:00",
+      "end_time": "20:01:00"
+    },
+    "match": false
+  },
+  {
+    "name": "midnight end is not",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "afterschool"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "weekly",
+      "start_date": null,
+      "end_date": null,
+      "weekdays": [
+        3
+      ],
+      "start_time": "18:00:00",
+      "end_time": "00:00:00"
+    },
+    "match": false
+  },
+  {
+    "name": "weekend days ignored",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "afterschool"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000008",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "weekly",
+      "start_date": null,
+      "end_date": null,
+      "weekdays": [
+        5,
+        6
+      ],
+      "start_time": "16:00:00",
+      "end_time": "19:00:00"
+    },
+    "match": true
+  },
+  {
+    "name": "after school needs times",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "afterschool"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "weekly",
+      "start_date": null,
+      "end_date": null,
+      "weekdays": [
+        3
+      ],
+      "start_time": null,
+      "end_time": null
+    },
+    "match": false
+  },
+  {
+    "name": "july run is summer",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "summer"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000010",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "dates",
+      "start_date": "2027-07-01",
+      "end_date": "2027-07-05",
+      "weekdays": null,
+      "start_time": null,
+      "end_time": null
+    },
+    "match": true
+  },
+  {
+    "name": "june into july is not",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "summer"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000011",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "dates",
+      "start_date": "2027-06-30",
+      "end_date": "2027-07-03",
+      "weekdays": null,
+      "start_time": null,
+      "end_time": null
+    },
+    "match": false
+  },
+  {
+    "name": "weekly without until is not summer",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "summer"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000012",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "weekly",
+      "start_date": "2027-07-03",
+      "end_date": null,
+      "weekdays": [
+        6
+      ],
+      "start_time": null,
+      "end_time": null
+    },
+    "match": false
+  },
+  {
+    "name": "weekly within the holidays is summer",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "summer"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000013",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "weekly",
+      "start_date": "2027-07-03",
+      "end_date": "2027-08-28",
+      "weekdays": [
+        6
+      ],
+      "start_time": null,
+      "end_time": null
+    },
+    "match": true
+  },
+  {
+    "name": "fri-sun run without weekdays is not weekend",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "weekend"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000014",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "dates",
+      "start_date": "2027-06-04",
+      "end_date": "2027-06-06",
+      "weekdays": null,
+      "start_time": null,
+      "end_time": null
+    },
+    "match": false
+  },
+  {
+    "name": "sat-sun run is weekend",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "weekend"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000015",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "dates",
+      "start_date": "2027-06-05",
+      "end_date": "2027-06-06",
+      "weekdays": null,
+      "start_time": null,
+      "end_time": null
+    },
+    "match": true
+  },
+  {
+    "name": "a run on its saturdays only is weekend",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "weekend"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000016",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "dates",
+      "start_date": "2027-06-04",
+      "end_date": "2027-06-13",
+      "weekdays": [
+        6
+      ],
+      "start_time": null,
+      "end_time": null
+    },
+    "match": true
+  },
+  {
+    "name": "both values narrow",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "weekend,summer"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000017",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "once",
+      "start_date": "2027-07-10",
+      "end_date": null,
+      "weekdays": null,
+      "start_time": null,
+      "end_time": null
+    },
+    "match": true
+  },
+  {
+    "name": "both values narrow, one fails",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "weekend,summer"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000018",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "once",
+      "start_date": "2027-07-12",
+      "end_date": null,
+      "weekdays": null,
+      "start_time": null,
+      "end_time": null
+    },
+    "match": false
+  },
+  {
+    "name": "flexible never matches when",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "weekend"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000019",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "flexible",
+      "start_date": null,
+      "end_date": null,
+      "weekdays": null,
+      "start_time": null,
+      "end_time": null
+    },
+    "match": false
+  },
+  {
+    "name": "no schedule never matches when",
+    "today": "2027-06-01",
+    "filters": {
+      "when": "summer"
+    },
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000020",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": null,
+      "start_date": null,
+      "end_date": null,
+      "weekdays": null,
+      "start_time": null,
+      "end_time": null
+    },
+    "match": false
+  },
+  {
+    "name": "ended job is left out",
+    "today": "2027-06-01",
+    "filters": {},
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000021",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "once",
+      "start_date": "2027-05-31",
+      "end_date": null,
+      "weekdays": null,
+      "start_time": null,
+      "end_time": null
+    },
+    "match": false
+  },
+  {
+    "name": "a job on today is kept",
+    "today": "2027-06-01",
+    "filters": {},
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000022",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "once",
+      "start_date": "2027-06-01",
+      "end_date": null,
+      "weekdays": null,
+      "start_time": null,
+      "end_time": null
+    },
+    "match": true
+  },
+  {
+    "name": "an ended run is left out",
+    "today": "2027-06-01",
+    "filters": {},
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000023",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "dates",
+      "start_date": "2027-05-20",
+      "end_date": "2027-05-31",
+      "weekdays": null,
+      "start_time": null,
+      "end_time": null
+    },
+    "match": false
+  },
+  {
+    "name": "weekly that has ended is left out",
+    "today": "2027-06-01",
+    "filters": {},
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000024",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "weekly",
+      "start_date": null,
+      "end_date": "2027-05-29",
+      "weekdays": [
+        6
+      ],
+      "start_time": null,
+      "end_time": null
+    },
+    "match": false
+  },
+  {
+    "name": "weekly without until is kept",
+    "today": "2027-06-01",
+    "filters": {},
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000025",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": "weekly",
+      "start_date": "2027-01-02",
+      "end_date": null,
+      "weekdays": [
+        6
+      ],
+      "start_time": null,
+      "end_time": null
+    },
+    "match": true
+  },
+  {
+    "name": "a job without a schedule is kept",
+    "today": "2027-06-01",
+    "filters": {},
+    "me": {
+      "availability": null,
+      "skills": ""
+    },
+    "job": {
+      "id": "00000000-0000-4000-8000-000000000026",
+      "employer_id": "00000000-0000-4000-8000-000000000001",
+      "employer_name": "Eva Nováková",
+      "employer_avatar_color": "#7A8B2E",
+      "employer_rating": null,
+      "employer_review_count": 0,
+      "title": "Pomoc na zahradě",
+      "description": "Hrabání listí a úklid zahrady.",
+      "category": "Gardening",
+      "location": "Praha 6",
+      "payment_type": "hourly",
+      "payment": 200,
+      "duration": "",
+      "remote": false,
+      "skills": "",
+      "min_age": 15,
+      "created_at": "2027-05-20T08:00:00+00:00",
+      "updated_at": "2027-05-20T08:00:00+00:00",
+      "duration_kind": "hours",
+      "experience_level": "none",
+      "employer_verification": "none",
+      "employer_company_name": null,
+      "schedule_kind": null,
+      "start_date": null,
+      "end_date": null,
+      "weekdays": null,
+      "start_time": null,
+      "end_time": null
+    },
+    "match": true
+  }
+]

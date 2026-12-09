@@ -174,3 +174,27 @@ test('summary names the place or the area', () => {
   assert.equal(filterSummary({ location: 'outside' }), 'Všude mimo Prahu');
   assert.equal(filterSummary({ location: 'Jinde v ČR' }), 'Jinde v ČR');
 });
+
+test('when in the address and the summary', () => {
+  assert.deepEqual(filtersFromQuery(new URLSearchParams('when=summer,bogus,weekend')).when, ['weekend', 'summer']);
+  assert.equal(filtersFromQuery(new URLSearchParams('when=bogus')).when, undefined);
+  assert.equal(filtersToQuery({ when: ['summer', 'weekend'] }).toString(), 'when=weekend%2Csummer');
+  assert.equal(filtersToQuery({ maxAge: 16, when: ['afterschool'] }).toString(), 'age=16&when=afterschool');
+  assert.equal(filtersToQuery({ when: [] }).toString(), '');
+  useStrings('en', loadStrings('en'));
+  assert.ok(filterSummary({ when: ['weekend'] }).includes(loadStrings('en')['jobs.when.weekend']));
+  assert.equal(filterSummary({ remote: true, when: ['weekend', 'summer'] }), 'Remote only · Weekend · Summer holidays');
+});
+
+test('when narrows, and ended jobs are left out', () => {
+  const today = '2027-06-01';
+  const sat = job({ schedule_kind: 'weekly', weekdays: [6], start_time: '09:00:00', end_time: '13:00:00' });
+  const july = job({ schedule_kind: 'once', start_date: '2027-07-10' });
+  const old = job({ schedule_kind: 'once', start_date: '2027-05-31' });
+  const plain = job();
+  const all = [sat, july, old, plain];
+  assert.deepEqual(ids(filterJobs(all, {}, { ...ctx, today })), [sat.id, july.id, plain.id]);
+  assert.deepEqual(ids(filterJobs(all, { when: ['weekend'] }, { ...ctx, today })), [sat.id, july.id]);
+  assert.deepEqual(ids(filterJobs(all, { when: ['weekend', 'summer'] }, { ...ctx, today })), [july.id]);
+  assert.deepEqual(ids(filterJobs([old], {}, { ...ctx, today: '2027-05-31' })), [old.id]);
+});
