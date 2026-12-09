@@ -25,6 +25,13 @@ struct Job
     int         minAge         = 15;
     QString     durationKind   = QStringLiteral("hours");   // "hours" | "day" | "days" | "ongoing"
     QString     experienceLevel = QStringLiteral("none");   // "none" | "some" | "experienced"
+    // When the work is, as the server keeps it; all empty without a schedule.
+    QString     scheduleKind;   // "once" | "dates" | "weekly" | "flexible" | ""
+    QString     startDate;      // "YYYY-MM-DD"
+    QString     endDate;
+    QString     weekdays;       // "1,3,5" (ISO: 1 = Monday)
+    QString     startTime;      // "HH:MM:SS"
+    QString     endTime;
 
     // Joined / computed:
     QString     employerName;

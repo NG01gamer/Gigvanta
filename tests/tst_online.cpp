@@ -34,6 +34,7 @@
 #include "core/Settings.h"
 #include "models/ReviewsListModel.h"
 #include "database/Database.h"
+#include "database/Migrations.h"
 #include "online/OnlineService.h"
 #include "online/SupabaseClient.h"
 
@@ -678,6 +679,72 @@ class TestOnline : public QObject
     void forgetBotCheckSetup()
     {
         qunsetenv("MW_WEBSITE_URL");
+    }
+
+    // ---- Schedules and shortlists ------------------------------------------------
+
+    // A new job of the employer's and the worker's application to it, both on
+    // the server; signed in as the worker afterwards. Their server ids.
+    QPair<QString, QString> jobWithApplication(const QString& title, const QVariantMap& extra = {})
+    {
+        signIn(employerEmail);
+        if (QTest::currentTestFailed()) return {};
+        QVariantMap fields{ { "title", title }, { "description", "Help with " + title },
+                            { "category", "Retail assistance" }, { "location", "Praha 2" },
+                            { "paymentType", "hourly" }, { "payment", 200 }, { "duration", "4 h" } };
+        fields.insert(extra);
+        const int job = app->jobs()->createJob(fields);
+        if (job <= 0 || !sync()) return {};
+        const QString jobRid = remoteId("jobs", job);
+        signIn(workerEmail);
+        if (QTest::currentTestFailed() || !sync()) return {};
+        QSignalSpy created(app->applications(), &ApplicationsService::applicationCreated);
+        app->applications()->apply(localIdByRemote("jobs", jobRid), "I can help");
+        if (created.count() != 1 || !sync()) return {};
+        return { jobRid, remoteId("applications", created.first().first().toInt()) };
+    }
+    // The open copy as 1.2 leaves it (schema v15): no schedule, shortlist or
+    // confirmation columns, and every pull where it stopped.
+    bool downgradeToV15()
+    {
+        for (const char* sql : { "ALTER TABLE jobs DROP COLUMN schedule_kind", "ALTER TABLE jobs DROP COLUMN start_date",
+                                 "ALTER TABLE jobs DROP COLUMN end_date", "ALTER TABLE jobs DROP COLUMN weekdays",
+                                 "ALTER TABLE jobs DROP COLUMN start_time", "ALTER TABLE jobs DROP COLUMN end_time",
+                                 "ALTER TABLE applications DROP COLUMN shortlisted_at",
+                                 "ALTER TABLE reviews DROP COLUMN confirmed_job",
+                                 "UPDATE meta SET value = '15' WHERE key = 'schema_version'" }) {
+            if (!run(QString::fromLatin1(sql))) {
+                qWarning("downgradeToV15: %s failed", sql);
+                return false;
+            }
+        }
+        return true;
+    }
+    QString localText(const QString& sql)
+    {
+        QSqlQuery q = Database::prepared(sql);
+        if (!q.exec() || !q.next()) return QStringLiteral("(no row)");
+        return q.value(0).isNull() ? QStringLiteral("(null)") : q.value(0).toString();
+    }
+    // The JSON bodies of the requests that reached `relay` and start with
+    // `start` (e.g. "PATCH /rest/v1/jobs?"). A sync sends one request at a
+    // time, so a body that came in a read of its own is the next read.
+    static QList<QJsonObject> requestBodies(const Relay& relay, const QByteArray& start)
+    {
+        QList<QJsonObject> out;
+        for (qsizetype i = 0; i < relay.sent.size(); ++i) {
+            const QByteArray& data = relay.sent.at(i);
+            if (!data.startsWith(start)) continue;
+            const qsizetype head = data.indexOf("\r\n\r\n");
+            if (head < 0) continue;
+            static const QRegularExpression length(QStringLiteral("(?i)content-length:\\s*(\\d+)"));
+            const QRegularExpressionMatch m = length.match(QString::fromLatin1(data.left(head)));
+            const qsizetype size = m.hasMatch() ? m.captured(1).toLongLong() : 0;
+            QByteArray body = data.mid(head + 4);
+            for (qsizetype k = i + 1; body.size() < size && k < relay.sent.size(); ++k) body += relay.sent.at(k);
+            out << QJsonDocument::fromJson(body.left(size)).object();
+        }
+        return out;
     }
 
 private slots:
@@ -3992,6 +4059,72 @@ private slots:
         QVERIFY(ok);
         QCOMPARE(pages, 2);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE remote_id = '%1'").arg(firstOfPageTwo)), 1);
+    }
+    // Nothing set on the server is nothing here: no shortlist, no
+    // confirmation and no schedule, never '' or the time of the pull.
+    void nullShortlistStaysEmpty()
+    {
+        QVERIFY(need("employerCompletesAndBothReview"));
+        signIn(workerEmail);
+        QVERIFY(sync());
+        const QString job = QString::number(jobIdByTitle(jobTitle));
+        QCOMPARE(scalar("SELECT COUNT(*) FROM applications WHERE shortlisted_at IS NULL AND job_id = " + job), 1);
+        const int reviews = scalar("SELECT COUNT(*) FROM reviews WHERE job_id = " + job);
+        QVERIFY(reviews > 0);
+        QCOMPARE(scalar("SELECT COUNT(*) FROM reviews WHERE confirmed_job = 0 AND job_id = " + job), reviews);
+        QCOMPARE(scalar("SELECT COUNT(*) FROM jobs WHERE schedule_kind IS NULL AND start_date IS NULL "
+                        "AND end_date IS NULL AND weekdays IS NULL AND start_time IS NULL AND end_time IS NULL "
+                        "AND id = " + job), 1);
+    }
+
+    // A copy that 1.2 synced holds no schedules or shortlists, and its pulls
+    // went past the rows that have them: after the upgrade, one sync brings
+    // them in.
+    void upgradeRepullsSchedules()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to change the server's copy");
+        QVERIFY(need("workerSeesJobsAndApplies"));
+        const auto [jobRid, appRid] = jobWithApplication("Saturday garden " + runTag);
+        QVERIFY(!jobRid.isEmpty() && !appRid.isEmpty());
+        // On the website: the employer says when the work is and shortlists the worker.
+        QCOMPARE(server("PATCH", "jobs", "id=eq." + jobRid,
+                        { { "schedule_kind", "weekly" }, { "weekdays", QJsonArray{ 6 } },
+                          { "start_time", "09:00" }, { "end_time", "13:00" } }).size(), 1);
+        QCOMPARE(server("PATCH", "applications", "id=eq." + appRid,
+                        { { "shortlisted_at", QDateTime::currentDateTimeUtc().toString(Qt::ISODate) } }).size(), 1);
+        // 1.2 pulls both rows and keeps neither field.
+        QVERIFY(sync());
+        QVERIFY(downgradeToV15());
+
+        QVERIFY(Migrations::migrate());
+        QVERIFY(sync());
+        const QString job = QString::number(localIdByRemote("jobs", jobRid));
+        QCOMPARE(localText("SELECT schedule_kind FROM jobs WHERE id = " + job), QStringLiteral("weekly"));
+        QCOMPARE(localText("SELECT weekdays FROM jobs WHERE id = " + job), QStringLiteral("6"));
+        QCOMPARE(localText("SELECT start_time FROM jobs WHERE id = " + job), QStringLiteral("09:00:00"));
+        QCOMPARE(localText("SELECT end_time FROM jobs WHERE id = " + job), QStringLiteral("13:00:00"));
+        QCOMPARE(localText("SELECT start_date FROM jobs WHERE id = " + job), QStringLiteral("(null)"));
+        QCOMPARE(localText("SELECT end_date FROM jobs WHERE id = " + job), QStringLiteral("(null)"));
+        QCOMPARE(scalar("SELECT COUNT(*) FROM applications WHERE shortlisted_at > 0 AND remote_id = '" + appRid + "'"), 1);
+        QCOMPARE(scalar("SELECT COUNT(*) FROM meta WHERE key = 'sync_backfill_v16'"), 0);
+    }
+
+    // A shortlisted application is still pending; the shortlist is a mark
+    // on it, at the server's time.
+    void shortlistedStaysPending()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to change the server's copy");
+        QVERIFY(need("workerSeesJobsAndApplies"));
+        const auto [jobRid, appRid] = jobWithApplication("Shortlist check " + runTag);
+        QVERIFY(!appRid.isEmpty());
+        const QJsonArray rows = server("PATCH", "applications", "id=eq." + appRid,
+                                       { { "shortlisted_at", QDateTime::currentDateTimeUtc().toString(Qt::ISODate) } });
+        QCOMPARE(rows.size(), 1);
+        const qint64 at = SyncEngine::parseTime(rows.first().toObject().value("shortlisted_at").toString());
+        QVERIFY(sync());
+        const QString local = QString::number(localIdByRemote("applications", appRid));
+        QCOMPARE(localText("SELECT status FROM applications WHERE id = " + local), QStringLiteral("pending"));
+        QCOMPARE(localText("SELECT shortlisted_at FROM applications WHERE id = " + local), QString::number(at));
     }
 };
 

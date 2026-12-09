@@ -434,6 +434,32 @@ CREATE TABLE IF NOT EXISTS own_verification (
 DELETE FROM sync_state WHERE table_name = 'profiles'
 )SQL";
 
+// v16: when the work is, shortlists and confirmed reviews (server:
+// 20261217000000_job_schedules.sql, 20261217000200_shortlist_and_confirm.sql).
+// jobs gets the six schedule columns as the server sends them: schedule_kind
+// ('once', 'dates', 'weekly', 'flexible'), start_date and end_date
+// ('YYYY-MM-DD'), weekdays ('1,3,5', ISO: 1 = Monday), start_time and
+// end_time ('HH:MM:SS'), all NULL when not set (an older job has none).
+// applications.shortlisted_at is when the employer shortlisted it (NULL when
+// not); reviews.confirmed_job says the worker confirmed the job happened.
+// Those two are pulled only. Rows pulled by the previous version lack them
+// and the pulls are incremental: the jobs, applications and reviews pulls
+// start over, and the next sync first fetches the schedules of jobs with
+// unsent edits (SyncEngine::backfillV16), so those edits never send an empty
+// schedule over the one the server has.
+static const char* kSchemaV16 = R"SQL(
+ALTER TABLE jobs ADD COLUMN schedule_kind TEXT;
+ALTER TABLE jobs ADD COLUMN start_date TEXT;
+ALTER TABLE jobs ADD COLUMN end_date TEXT;
+ALTER TABLE jobs ADD COLUMN weekdays TEXT;
+ALTER TABLE jobs ADD COLUMN start_time TEXT;
+ALTER TABLE jobs ADD COLUMN end_time TEXT;
+ALTER TABLE applications ADD COLUMN shortlisted_at INTEGER;
+ALTER TABLE reviews ADD COLUMN confirmed_job INTEGER NOT NULL DEFAULT 0;
+DELETE FROM sync_state WHERE table_name IN ('jobs', 'applications', 'reviews');
+INSERT OR REPLACE INTO meta(key, value) VALUES('sync_backfill_v16', '1')
+)SQL";
+
 bool Migrations::applyStatements(int version, const char* sql)
 {
     return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
@@ -684,6 +710,13 @@ bool Migrations::migrate()
             return false;
         }
         current = 15;
+    }
+
+    if (current < 16) {
+        if (!applyStatements(16, kSchemaV16)) {
+            return false;
+        }
+        current = 16;
     }
 
     if (current != kCurrentVersion) {
