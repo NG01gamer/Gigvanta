@@ -144,6 +144,50 @@ private slots:
         QVERIFY2(checked >= 15, qPrintable(QString::number(checked)));
     }
 
+    // Hours a job open to under-18s can't have (the server's youth_hours,
+    // the website's youthClash): before 06:00 or after 22:00, over 8 hours
+    // a day or over 40 hours in any week.
+    void youthClashFollowsTheServer_data()
+    {
+        QTest::addColumn<QVariantMap>("job");
+        QTest::addColumn<int>("minAge");
+        QTest::addColumn<bool>("clash");
+        const QVariantMap once{ { "schedule_kind", "once" }, { "start_date", "2027-03-10" } };
+        auto with = [](QVariantMap m, const char* from, const char* to) {
+            m.insert("start_time", from);
+            m.insert("end_time", to);
+            return m;
+        };
+        QTest::newRow("evening past 22:00") << with(once, "18:00", "23:00") << 15 << true;
+        QTest::newRow("day shift") << with(once, "06:00", "14:00") << 15 << false;
+        QTest::newRow("before 06:00") << with(once, "05:30", "10:00") << 16 << true;
+        QTest::newRow("ends at 22:00") << with(once, "14:00", "22:00") << 15 << false;
+        QTest::newRow("over 8 hours") << with(once, "08:00", "16:30") << 15 << true;
+        QTest::newRow("18 or over") << with(once, "18:00", "23:00") << 18 << false;
+        QTest::newRow("overnight")
+            << with({ { "schedule_kind", "weekly" }, { "weekdays", days({ 6 }) } }, "21:00", "01:00") << 16 << true;
+        QTest::newRow("40 hours a week")
+            << with({ { "schedule_kind", "weekly" }, { "weekdays", days({ 1, 2, 3, 4, 5 }) } }, "08:00", "16:00") << 15
+            << false;
+        QTest::newRow("48 hours a week")
+            << with({ { "schedule_kind", "weekly" }, { "weekdays", days({ 1, 2, 3, 4, 5, 6 }) } }, "08:00", "16:00")
+            << 15 << true;
+        const QVariantMap run{ { "schedule_kind", "dates" }, { "start_date", "2027-07-05" }, { "end_date", "2027-07-11" } };
+        QTest::newRow("a run, every day") << with(run, "08:00", "14:00") << 15 << true;
+        QVariantMap weekdaysOnly = run;
+        weekdaysOnly.insert("weekdays", days({ 1, 2, 3, 4, 5 }));
+        QTest::newRow("a run, weekdays only") << with(weekdaysOnly, "08:00", "14:00") << 15 << false;
+        QTest::newRow("no times") << once << 15 << false;
+        QTest::newRow("flexible") << QVariantMap{ { "schedule_kind", "flexible" } } << 15 << false;
+    }
+    void youthClashFollowsTheServer()
+    {
+        QFETCH(QVariantMap, job);
+        QFETCH(int, minAge);
+        QFETCH(bool, clash);
+        QCOMPARE(schedule::youthClash(schedule::fromRow(job), minAge), clash);
+    }
+
     void nullRowIsNoSchedule()
     {
         const QVariantMap nulls{ { "schedule_kind", QVariant() }, { "start_date", QVariant() }, { "end_date", QVariant() },

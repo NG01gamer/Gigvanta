@@ -48,6 +48,16 @@ QString text(const Schedule& s, const QString& lang = QStringLiteral("en"));
 // the next day); -1 without both times.
 int shiftMinutes(const Schedule& s);
 
+// The most minutes of work in any 7 days in a row: the shift times the days
+// it falls on (for a run of dates, in its busiest week); -1 when unknown
+// (no times, flexible, an incomplete run).
+int weekMinutes(const Schedule& s);
+
+// Hours a job open to under-18s (minAge below 18) can't have, by the
+// server's rule (youth_hours): starting before 06:00, ending after 22:00
+// or the next day, over 8 hours a day or over 40 hours a week.
+bool youthClash(const Schedule& s, int minAge);
+
 // The ISO weekdays the job works on, sorted; empty without days.
 QList<int> days(const Schedule& s);
 

@@ -819,6 +819,12 @@ Item {
                         Layout.alignment: Qt.AlignTop   // an error under the field beside it must not shift this one
                         labelText: "Minimum age"
                         model: ["15+ (anyone)", "16+", "18+ (alcohol, late evenings)"]
+                        // Hours only for people 18 or over are marked on the
+                        // end time; a new age marks it again or clears it.
+                        onCurrentIndexChanged: {
+                            if (endTimeField.errorText.length > 0)
+                                endTimeField.errorText = App.jobs.fieldErrors(root._fields()).endTime || ""
+                        }
                     }
 
                     Text {
