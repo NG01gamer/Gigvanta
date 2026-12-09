@@ -191,6 +191,11 @@ the start is the next day).
   before 06:00, ends after 22:00 or past midnight (`end_time <= start_time`), a shift is over 8 hours, or the
   schedule asks for over 40 hours in any 7 days (`weekly`: days x shift; `dates`: the busiest 7 consecutive days
   of the run). Per job; jobs without times are not checked.
+- Ended jobs (`20261217000100_ended_jobs.sql`; every writer) -> 403 `42501` `hint: job_ended`: a save that sets
+  `status = 'open'` on a job that wasn't open (closed or draft) is refused when its last day is before today in
+  Prague. Last day: `once` -> `start_date`; `dates` -> `end_date`; `weekly` -> `end_date` if set; flexible, weekly
+  without an until date and jobs without a schedule never end. The check reads the row as it would be stored, so
+  the same save may move the dates forward and reopen it. A save that leaves an open job open is never refused.
 
 ### public_jobs (view, security_invoker) — A and U select
 `id, employer_id, employer_name, employer_avatar_color, employer_rating (avg, 2 dp), employer_review_count,
@@ -414,6 +419,7 @@ owner's email tools for the SQL editor: `private.email_switch(true|false)`, `pri
 | `bad_group` | rpc/email_unsubscribe: a group other than `applications`, `messages`, `account`, `all` | 400 | (web) never sent: the page checks the group first. |
 | `blocked` | application status -> accepted/in_progress across a block | 403 | "One of you has blocked the other, so this application can't go ahead." |
 | `youth_hours` | job insert / change of `min_age` or schedule on a job open to under-18s with night work, a shift over 8 h or over 40 h in 7 days (§3 jobs) | 403 | "Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for people 18 or over on Gigvanta. Set the minimum age to 18, or change the times." (the server's message; Czech: "Práce mezi 22:00 a 6:00, směny delší než 8 hodin a víc než 40 hodin týdně jsou na Gigvantě jen pro lidi od 18 let. Nastavte minimální věk 18, nebo změňte čas.") |
+| `job_ended` | job update setting `status` to open on a closed or draft job whose last day has passed (§3 jobs) | 403 | "This job's last day has passed. Change the dates before you open it again." (the server's message; Czech: "Poslední den této nabídky už uplynul. Než ji znovu otevřete, změňte termín."). 1.0 takes the server's version; 1.2 shows its generic "couldn't be saved". |
 | `bad_schedule` | job insert / schedule change breaking a schedule check (§3 jobs) | 400 (`23514`) | none in 1.0-1.2 (they send no schedule); web: the form's own checks come first, then a generic "couldn't be saved". |
 | `id_fixed` | any client UPDATE changing id / pair key (jobs, applications, conversations, messages, posts, post_comments, notifications, profiles, private_details.user_id, post_likes, saved_jobs, blocked_users) | 403 | none in the app (it never changes ids); web: generic "couldn't be saved". |
 

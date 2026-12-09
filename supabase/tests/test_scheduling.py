@@ -312,3 +312,69 @@ def test_a_client_time_zone_does_not_change_the_checks():
     pair = {"schedule_kind": "dates", "start_date": day(0), "end_date": day(1), "weekdays": [iso_wd(day(1))]}
     r = post("jobs", youth(**pair), employer(), prefer=None, extra=tz)
     assert r.status_code == 201, r.text
+
+
+# ----------------------------------------------------------------------------
+# ended jobs
+# ----------------------------------------------------------------------------
+
+def past_job(status="closed"):
+    """A one-day job whose day was the day before yesterday."""
+    emp = employer()
+    job = new_job(emp, schedule_kind="once", start_date=d(2))
+    backdate(job["id"], start_date=d(-2), status=status)
+    return emp, ok(get("jobs", emp, params={"id": f"eq.{job['id']}"}))[0]
+
+
+def test_a_1_0_save_cannot_reopen_an_ended_job():
+    emp, job = past_job()
+    r = patch("jobs", v1_0_body(job, status="open", title="Jine"), emp, params={"id": f"eq.{job['id']}"})
+    bad(r, "job_ended", 403)
+    assert r.json()["message"] == ("This job's last day has passed. Change the dates before you open it again.")
+    row = ok(get("jobs", emp, params={"id": f"eq.{job['id']}"}))[0]
+    assert (row["status"], row["title"]) == ("closed", job["title"])
+
+
+def test_an_ended_run_or_weekly_job_cannot_be_reopened():
+    emp = employer()
+    for s in ({"schedule_kind": "dates", "start_date": d(2), "end_date": d(4)},
+              {"schedule_kind": "weekly", "weekdays": [6], "start_date": d(2), "end_date": d(30)}):
+        job = new_job(emp, **s)
+        backdate(job["id"], start_date=d(-30), end_date=d(-1), status="closed")
+        bad(patch("jobs", {"status": "open"}, emp, params={"id": f"eq.{job['id']}"}), "job_ended", 403)
+    draft = new_job(emp, schedule_kind="once", start_date=d(2), status="draft")
+    backdate(draft["id"], start_date=d(-1))
+    bad(patch("jobs", {"status": "open"}, emp, params={"id": f"eq.{draft['id']}"}), "job_ended", 403)
+
+
+def test_moving_the_dates_forward_reopens_it():
+    emp, job = past_job()
+    r = patch("jobs", {"status": "open", "start_date": d(5)}, emp, params={"id": f"eq.{job['id']}"})
+    assert ok(r)[0]["status"] == "open"
+
+
+def test_a_job_whose_last_day_is_today_reopens():
+    emp, job = past_job()
+    backdate(job["id"], start_date=d(0))
+    assert ok(patch("jobs", {"status": "open"}, emp, params={"id": f"eq.{job['id']}"}))[0]["status"] == "open"
+
+
+def test_open_past_job_still_saves_before_the_close():   # guard
+    emp, job = past_job(status="open")
+    ok(patch("jobs", v1_0_body(job, title="Jine"), emp, params={"id": f"eq.{job['id']}"}))
+    ok(patch("jobs", {"status": "closed"}, emp, params={"id": f"eq.{job['id']}"}))
+
+
+def test_jobs_without_an_end_reopen():
+    emp = employer()
+    plain = new_job(emp)
+    weekly = new_job(emp, schedule_kind="weekly", weekdays=[6], start_date=d(2))
+    backdate(weekly["id"], start_date=d(-60))
+    for job in (plain, weekly):
+        q = {"id": f"eq.{job['id']}"}
+        ok(patch("jobs", {"status": "closed"}, emp, params=q))
+        assert ok(patch("jobs", {"status": "open"}, emp, params=q))[0]["status"] == "open"
+
+
+def test_ended_jobs_file_applies_twice():
+    apply_twice("supabase/migrations/20261217000100_ended_jobs.sql")
