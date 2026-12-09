@@ -1,18 +1,21 @@
 // My applications (#/applications?status=, workers, ui-reference §5.10): filter tabs with
 // counts, "Active" and "Finished" groups, each row with its progress timeline,
 // and the row's actions: Withdraw (pending), Message employer (accepted or in
-// progress), Leave review / Reviewed (completed).
+// progress), Leave review / Reviewed (completed). A completed job the worker
+// hasn't confirmed asks "Did this job happen?": Yes confirms it, "Something went
+// wrong" opens the report form about the employer.
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href, replaceQuietly, routeAvailable } from '../core/router.js';
 import { relativeTime, dateTimeText } from '../core/format.js';
 import { errorMessage } from '../core/refusals.js';
 import { hasEnded } from '../core/schedule.js';
-import { myApplications, withdraw } from '../api/applications.js';
+import { myApplications, withdraw, confirmCompleted } from '../api/applications.js';
 import { myReviewKeys } from '../api/reviews.js';
 import { statusBadge } from '../ui/badges.js';
 import { applicationTimeline } from '../ui/timeline.js';
 import { openReviewDialog } from '../ui/reviewDialog.js';
+import { openReportDialog } from '../ui/reportDialog.js';
 import { openDialog } from '../ui/dialog.js';
 import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
@@ -97,6 +100,22 @@ export async function render({ query, signal }) {
     return job.status === 'closed' ? el('span', { class: 'badge badge-closed' }, t('applications.jobClosed')) : null;
   }
 
+  /** "Did this job happen?" for a completed job the worker hasn't confirmed yet. */
+  function confirmPanel(a) {
+    if (a.status !== 'completed' || a.worker_confirmed_at) return null;
+    const job = a.job;
+    const qid = `app-${n}-${a.id}-confirm`;
+    return el('div', { class: 'app-confirm', attrs: { role: 'group', 'aria-labelledby': qid } },
+      el('p', { class: 'app-confirm-question', attrs: { id: qid } }, t('applications.confirm.question')),
+      el('div', { class: 'app-actions' },
+        el('button', { class: 'btn btn-sm btn-primary', attrs: { type: 'button' },
+                       on: { click: (e) => confirmJob(a, e.currentTarget) } }, t('applications.confirm.yes')),
+        job && job.employer_id
+          ? el('button', { class: 'btn btn-sm', attrs: { type: 'button' },
+                           on: { click: (e) => reportProblem(a, e.currentTarget) } }, t('applications.confirm.wrong'))
+          : null));
+  }
+
   function row(a) {
     const job = a.job;
     const titleId = `app-${n}-${a.id}`;
@@ -115,7 +134,8 @@ export async function render({ query, signal }) {
             : t('applications.metaNoEmployer', { ago }),
           ' ', el('time', { class: 'visually-hidden', attrs: { datetime: a.created_at } }, `(${dateTimeText(a.created_at)})`)),
         pendingNote(a),
-        applicationTimeline(a.status),
+        applicationTimeline(a.status, { shortlisted: !!a.shortlisted_at, confirmed: !!a.worker_confirmed_at }),
+        confirmPanel(a),
         actions(a)));
   }
 
@@ -180,9 +200,39 @@ export async function render({ query, signal }) {
     redrawAt(a);
   }
 
+  async function confirmJob(a, button) {
+    if (button.getAttribute('aria-disabled') === 'true') return;
+    button.setAttribute('aria-disabled', 'true');
+    try {
+      await confirmCompleted(a.id);
+    } catch (err) {
+      button.removeAttribute('aria-disabled');
+      if (signal && signal.aborted) return;
+      const m = errorMessage(err, 'generic');
+      toast(t(m.key, m.params), 'error');
+      button.focus();
+      return;
+    }
+    a.worker_confirmed_at = new Date().toISOString();
+    toast(t('timeline.confirmed'), 'success');
+    redrawAt(a);
+  }
+
+  async function reportProblem(a, button) {
+    const job = a.job;
+    const sent = await openReportDialog({ kind: 'user', targetId: job.employer_id, subject: job.employer_name || job.title });
+    if (sent) toast(t('profile.reportSent'), 'success');
+    if (button.isConnected) button.focus();
+  }
+
   async function review(a) {
     const job = a.job;
-    const ok = await openReviewDialog({ jobId: job.id, targetId: job.employer_id, name: job.employer_name });
+    const ok = await openReviewDialog({
+      jobId: job.id, targetId: job.employer_id, name: job.employer_name,
+      // Not confirmed yet: the review form asks whether the job happened.
+      applicationId: a.worker_confirmed_at ? null : a.id,
+      onConfirmed: () => { a.worker_confirmed_at = new Date().toISOString(); },
+    });
     if (!ok) return;
     reviewed.add(`${job.id}:${job.employer_id}`);
     toast(t('review.posted'), 'success');

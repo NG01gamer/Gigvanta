@@ -34,7 +34,8 @@ test('applications timeline, saved jobs, withdraw and review', async ({ page, ta
   // The pending one waits on the employer: "Accepted" is the current step.
   await expect(pendingRow.locator('[aria-current="step"]')).toHaveCount(1);
   await expect(pendingRow.locator('[aria-current="step"]')).toContainText('Accepted');
-  await expect(doneRow.locator('[aria-current="step"]')).toHaveCount(0);
+  // The completed one waits on the worker's confirmation.
+  await expect(doneRow.locator('[aria-current="step"]')).toContainText('Confirmed');
 
   // A filter tab narrows the list and is kept in the address.
   await tabs.getByRole('button', { name: 'Completed (1)' }).click();

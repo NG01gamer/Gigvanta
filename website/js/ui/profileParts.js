@@ -68,6 +68,7 @@ export function reviewItem(r) {
   return el('article', { class: 'review-item' },
     el('div', { class: 'review-head' }, el('h3', { class: 'review-who' }, who), starsLine(r.rating)),
     r.job_title ? el('p', { class: 'muted small' }, t('profile.reviewFor', { job: r.job_title })) : null,
+    r.confirmed_job ? el('p', { class: 'success small review-confirmed' }, '✓ ', t('review.confirmed')) : null,
     r.comment ? el('p', { class: 'prewrap' }, r.comment) : null,
     r.created_at ? el('p', { class: 'muted small' },
       el('time', { attrs: { datetime: r.created_at, title: dateTimeText(r.created_at) } }, relativeTime(r.created_at))) : null);

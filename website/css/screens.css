@@ -206,6 +206,8 @@
 .app-row h3 { font-size: 1.125rem; min-width: 0; overflow-wrap: anywhere; }
 .app-meta { margin: 0; overflow-wrap: anywhere; }
 .app-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.app-confirm { display: grid; gap: 8px; }
+.app-confirm-question { margin: 0; font-weight: 600; }
 .app-job-link { color: var(--fg); text-decoration: none; }
 .app-job-link:hover { text-decoration: underline; }
 

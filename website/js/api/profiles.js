@@ -63,7 +63,7 @@ export async function updatePrivateDetails(patch) {
  */
 export async function profileReviews(id, { signal } = {}) {
   let list = rows(await rest('GET', 'reviews', {
-    query: { select: 'id,job_id,reviewer_id,target_id,rating,comment,created_at', target_id: `eq.${id}`,
+    query: { select: 'id,job_id,reviewer_id,target_id,rating,comment,created_at,confirmed_job', target_id: `eq.${id}`,
              order: 'created_at.desc', limit: '1000' }, signal }));
   const s = getSession();
   if (s && list.length) {

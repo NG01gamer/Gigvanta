@@ -91,6 +91,8 @@ test('profile reviews: names and job titles, leaving out people blocked either w
   assert.equal(list[0].reviewer_name, 'Firma');
   assert.equal(list[0].job_title, 'Stěhování');
   assert.ok(path(sent('GET', '/rest/v1/reviews')[0]).includes(`target_id=eq.${OTHER}`));
+  const select = new URL(sent('GET', '/rest/v1/reviews')[0].url).searchParams.get('select');
+  assert.ok(select.endsWith(',confirmed_job'), select);
 });
 
 test('profile reviews signed out: no block checks, unknown names stay null', async () => {

@@ -1,6 +1,6 @@
 // Applications: mine for a job, mine by job, applying, my list with the jobs and
 // withdrawing; for employers, a job's applicants and moving each one on a step.
-import { rest, ApiError } from './http.js';
+import { rest, rpc, ApiError } from './http.js';
 import { getSession } from './auth.js';
 
 function me() {
@@ -87,6 +87,15 @@ export async function withdraw(appId) {
   });
   if (!Array.isArray(data) || !data[0]) throw new ApiError({ status: 403, message: 'not changed' });
   return data[0];
+}
+
+/**
+ * confirmCompleted(appId) -> 'confirmed'. The worker says a completed job really
+ * happened; reviews of it between the two then read "Confirmed by both sides".
+ * Asking again changes nothing. Refused (403) with hint not_yours or not_completed.
+ */
+export async function confirmCompleted(appId) {
+  return rpc('confirm_completed', { p_application: appId }, { asUser: me() });
 }
 
 // ---------------------------------------------------------------------------
