@@ -580,6 +580,93 @@ then shows no badges and no status.
 * `viewer_max_age()` is 999 for employers, as designed: a minor who signs up
   as an employer can *see* 18+ jobs but can never apply.
 
+## Email notifications
+
+Short emails, Czech first and then English, tell people that something on
+Gigvanta waits for them: a new application or an answer to theirs, a message
+they haven't opened for 15 minutes, news about their verification or account.
+They never carry message, comment, post or review text; names only reach
+adults. Everyone gets them until they turn a group off in Settings → Emails on
+the website or with the stop link in every email. Everything runs in the
+database: the minute job `gigvanta-email` plans the due emails, writes them
+and posts them to Resend in one request through `pg_net`, with the API key in
+Vault; the next run reads Resend's answer. **Sending stays off until the owner
+switches it on** (below).
+
+**Getting it to production.** A push to `main` applies new files in
+`migrations/` to production (Supabase's GitHub integration) and publishes the
+website. Order on `main`: `20261215000000_report_lookups_by_uuid.sql`, then
+`20261216000000_email_settings.sql` (settings, stop links, the email record
+in the data export; the website's Emails section needs it), then
+`20261216000100_email_sending.sql` (sending, off). Any later `20261217*` file
+goes to `main` only after `20261216000100_email_sending.sql` is applied: a
+migration older than one already applied is refused. After the push, check in
+the SQL editor:
+```sql
+select private.email_health()->'missing';
+-- ["sending is off", "Vault secret gigvanta_resend_key is missing"]
+select jobname, schedule from cron.job where jobname like 'gigvanta-email%';
+-- gigvanta-email * * * * *, gigvanta-email-daily 47 3 * * *
+```
+If the jobs are missing (`pg_cron` wasn't enabled when the migration ran),
+enable `pg_cron` and `pg_net` (Database → Extensions) and schedule them:
+```sql
+select cron.schedule('gigvanta-email', '* * * * *', 'select private.email_run()');
+select cron.schedule('gigvanta-email-daily', '47 3 * * *', 'select private.email_housekeeping()');
+```
+
+**Switching it on (about 10 minutes), in this order:**
+1. Privacy page: open Resend's data processing agreement and replace the
+   `[[OWNER: …]]` paragraph in both `website/i18n/en.json` and
+   `website/i18n/cs.json` with the safeguard it names for the transfer to the
+   US (the EU–US Data Privacy Framework or standard contractual clauses), in
+   each language, and push it before switching on. Until then the page leaves
+   that paragraph out; the tests accept the filled sentence as it is.
+2. Resend → *API Keys* → *Create API key*: name `gigvanta-notifications`,
+   permission **Sending access**, domain `gigvanta.eu`. Copy it.
+3. Supabase → *Authentication* → *SMTP Settings*: check that the sender's
+   domain is `gigvanta.eu`. If it is another one, set the same sender here:
+   `update private.email_config set from_address = 'Gigvanta <upozorneni@…>';`
+4. SQL editor: `select vault.create_secret('re_…', 'gigvanta_resend_key');`
+5. `select private.email_send_test('<your address>');` sends one sample email
+   of each group (it works while sending is off). Two minutes later,
+   `select private.email_health();` should show `failed_24h` 0 and nothing
+   missing but "sending is off". Check that the three emails arrived and look
+   right on your phone, and that "Stop these emails" opens the website.
+6. Resend → *Domains* → `gigvanta.eu`: open tracking and click tracking
+   **off**.
+7. `select private.email_switch(true);` Only notifications made from now on
+   are emailed.
+
+**First week:** `select private.email_health();` daily; in Resend's
+dashboard the bounce rate stays under 2 % and complaints under 0.1 %. When
+emails wait for the quota (`quota_left` 0, `waiting_over_1h` growing),
+upgrade the Resend plan and raise the limits in one update:
+`update private.email_config set daily_limit = …, monthly_limit = …;`
+(null means no limit; `daily_reserve` and `monthly_reserve` keep room for
+sign-up and password emails, which go through Resend too).
+
+**Stopping.** `select private.email_switch(false);` stops at the next minute,
+retries included (the kill switch). The job pauses by itself when Resend
+refuses the key (`paused_reason` `key`: put the new key in with
+`select vault.update_secret((select id from vault.secrets where name = 'gigvanta_resend_key'), 're_…');`,
+then `select private.email_switch(true);`) and for an hour or a day when
+Resend's daily or monthly quota is used up (`paused_until`; it goes on by
+itself, and the emails it held back are planned again).
+
+| SQL editor | what it does |
+|---|---|
+| `private.email_switch(true / false)` | sending on (clears a pause) / off |
+| `private.email_send_test('<address>')` | one sample email of each group to that address |
+| `private.email_health()` | sent against the limits, room left, waiting, failed, pauses, what is missing, accounts whose address was never proven (they get no emails) |
+| `private.email_run()` | the minute job by hand; prints why nothing went |
+| `private.email_housekeeping()` | the daily job by hand |
+
+The record of each email (`private.emails`: when, which group, how many
+notifications, whether it went; no address or content) is kept 90 days and
+is in the person's data export; a batch's content is cleared once Resend has
+answered and the row is deleted after 24 hours.
+
 ## 1. Create the Supabase project
 
 1. <https://supabase.com/dashboard> → *New project* (region: Central EU / Frankfurt).

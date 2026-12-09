@@ -408,6 +408,20 @@ def _cron_job_exists():
                      "exists (select 1 from cron.job where jobname = 'gigvanta-email')") == "t"
 
 
+def _wait_until_no_job_runs(timeout=60):
+    """Waits until no run of the minute job is starting or under way (one
+    may have been launched just before the job was switched off)."""
+    sql = ("select count(*) from cron.job_run_details d join cron.job j on j.jobid = d.jobid "
+           "where j.jobname = 'gigvanta-email' and d.status not in ('succeeded', 'failed') "
+           "and coalesce(d.start_time, now()) > now() - interval '10 minutes'")
+    deadline = time.time() + timeout
+    quiet = 0
+    while quiet < 2:
+        assert time.time() < deadline, "the minute job is still running"
+        quiet = quiet + 1 if db_scalar(sql) == "0" else 0
+        time.sleep(0.3)
+
+
 @pytest.fixture
 def email_env():
     t0 = db_scalar("select clock_timestamp()")
@@ -415,7 +429,13 @@ def email_env():
     had_job = _cron_job_exists()
     if had_job:
         db_scalar(_JOB_ACTIVE.format("false"))
+        _wait_until_no_job_runs()
     db_scalar(f"select pg_advisory_xact_lock({LOCK_KEY})")    # a run already under way has finished
+    # What a run that was stopped half-way left behind: only tests date
+    # notifications, emails and batches in the future.
+    db_scalar("update public.notifications set read = true where not read and created_at > now()")
+    db_scalar("delete from private.emails where created_at > now()")
+    db_scalar("delete from private.email_batches where created_at > now()")
     requests.post(f"{FAKE}/_fake/reset", timeout=10).raise_for_status()
     db_scalar(f"update private.email_config set api_url = {lit(FAKE_IN_STACK)}, sending = true, "
               "sending_since = now() - interval '1 hour', daily_limit = null, monthly_limit = null, "

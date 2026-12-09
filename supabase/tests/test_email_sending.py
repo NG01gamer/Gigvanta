@@ -8,9 +8,12 @@ test tells it.
 Start the stack first (`supabase/dev/stack.sh up`), as for test_backend.py.
 """
 import json
+import re
+import subprocess
+import threading
 import time
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -389,16 +392,16 @@ def test_switching_off_stops_retries():
     fake_script({"status": 500, "body": {}})
     users, batch, now = _sent_batch(1)
     run(now + timedelta(minutes=1))                            # 500: retry in 1 minute
-    set_config(sending=False)
+    db_scalar("select private.email_switch(false)")
     before = len(fake_requests())
     run(now + timedelta(minutes=3))
     time.sleep(1)
     assert len(fake_requests()) == before
-    set_config(sending=True, paused_reason="key")
+    db_scalar("update private.email_config set sending = true, paused_reason = 'key'")
     run(now + timedelta(minutes=4))
     time.sleep(1)
     assert len(fake_requests()) == before                      # paused for the key
-    set_config(paused_reason=None)
+    db_scalar("select private.email_switch(true)")
     run(now + timedelta(minutes=5))
     _requests_after(before)
     assert db_scalar(f"select state || ' ' || attempts from private.email_batches where id = '{batch}'") == "waiting 2"
@@ -431,3 +434,166 @@ def test_a_test_email_is_retried_while_sending_is_off():
     break_piece("key")
     wait_response(batch); run(now + timedelta(minutes=3))
     assert db_scalar(f"select state from private.email_batches where id = '{batch}'") == "answered"
+
+
+# ----------------------------------------------------------------------------
+# owner tools and the jobs
+# ----------------------------------------------------------------------------
+
+def test_switch_sets_since_once_and_clears_pauses():
+    db_scalar("update private.email_config set sending = false, sending_since = null, paused_reason = 'key', "
+              "paused_until = now() + interval '1 hour'")
+    assert db_scalar("select private.email_switch(true)") == "Emails are on."
+    since = db_scalar("select sending_since from private.email_config")
+    assert since and db_scalar("select paused_reason is null and paused_until is null and sending "
+                               "from private.email_config") == "t"
+    assert db_scalar("select private.email_switch(false)") == "Emails are off."
+    assert db_scalar("select sending from private.email_config") == "f"
+    db_scalar("select private.email_switch(true)")
+    assert db_scalar("select sending_since from private.email_config") == since
+
+
+def test_test_email_works_with_sending_off_and_is_collected():
+    set_config(sending=False)
+    u = proven()
+    res = json.loads(db_scalar(f"select private.email_send_test('{u.email}')"))
+    wait_response(res["batch"])
+    body = fake_requests()[-1]["body"]
+    assert [e["to"] for e in body] == [[u.email]] * 3 and "v chatu Nahlásit" in body[1]["html"]
+    assert [e["subject"] for e in body] == ["Nová přihláška na Gigvantě / New application",
+                                            "Máte novou zprávu na Gigvantě / You have a new message",
+                                            "K vašemu ověření na Gigvantě / About your verification"]
+    tok = db_scalar(f"select private.email_stop_token('{u.id}')")
+    assert f"t={tok}" in body[0]["headers"]["List-Unsubscribe"]
+    assert db_scalar(f"select is_test from private.email_batches where id = '{res['batch']}'") == "t"
+    run(anchor())
+    assert db_scalar(f"select string_agg(grp || ':' || state, ',' order by batch_index) from private.emails "
+                     f"where batch_id = '{res['batch']}'") == "applications:sent,messages:sent,account:sent"
+
+
+def test_test_email_to_an_address_without_an_account_signs_for_nobody():
+    res = json.loads(db_scalar("select private.email_send_test('nobody-here@testy.gigvanta.eu')"))
+    wait_response(res["batch"])
+    nil = db_scalar("select private.email_stop_token('00000000-0000-0000-0000-000000000000')")
+    assert f"t={nil}" in fake_requests()[-1]["body"][2]["headers"]["List-Unsubscribe"]
+    assert db_scalar(f"select count(*) from private.emails where batch_id = '{res['batch']}' "
+                     "and user_id is null") == "3"
+
+
+@pytest.mark.parametrize("piece,expect", [("key", "Vault secret gigvanta_resend_key is missing"),
+                                          ("quota", "room for 3 emails")])
+def test_test_email_refuses_without_the_key_or_room(piece, expect):
+    if piece == "key":
+        break_piece("key")
+    else:
+        set_config(daily_limit=0)
+    before = len(fake_requests())
+    out, err = db_with_notices("select private.email_send_test('x@testy.gigvanta.eu')")
+    assert out == "" and expect in err
+    time.sleep(1)
+    assert len(fake_requests()) == before
+
+
+def test_test_email_waits_for_a_run_instead_of_giving_up():
+    u = proven()
+    first = PgTx(); first.run(f"select private.email_run({ts(anchor())});")
+    _wait_for(first)
+    threading.Timer(1.0, first.commit).start()
+    res = json.loads(db_scalar(f"select private.email_send_test('{u.email}')"))
+    assert res["batch"]
+
+
+def test_health_reports_every_piece():
+    worker()                                       # confirmed while confirmation was off: never proven
+    h = json.loads(db_scalar("select private.email_health()"))
+    assert set(h) == {"sent_24h", "sent_31d", "account_24h", "account_31d", "daily_limit", "monthly_limit", "daily_reserve",
+                      "monthly_reserve", "quota_left", "waiting_over_1h", "failed_24h", "paused_reason", "paused_until",
+                      "missing", "unproven_accounts"}
+    assert int(h["unproven_accounts"]) >= 1
+    assert h["missing"] == [] and h["daily_limit"] is None and h["quota_left"] is None
+
+
+def test_health_counts_what_waits_and_what_failed():
+    set_config(sending_since=datetime.now(timezone.utc) - timedelta(hours=2))
+    h0 = json.loads(db_scalar("select private.email_health()"))
+    u = proven()
+    due_account_note(u, datetime.now(timezone.utc) - timedelta(hours=1, minutes=6))    # 1 h past its 5 minutes
+    db_scalar("insert into private.emails (user_id, grp, item_count, state, error, created_at) "
+              f"values ('{u.id}', 'account', 1, 'failed', 'http_422', now() - interval '1 hour')")
+    set_config(sending=False, daily_limit=100)
+    h = json.loads(db_scalar("select private.email_health()"))
+    assert h["waiting_over_1h"] == h0["waiting_over_1h"] + 1 and h["failed_24h"] == h0["failed_24h"] + 1
+    assert h["missing"] == ["sending is off"] and h["daily_limit"] == 100 and h["account_24h"] >= 1
+
+
+def test_housekeeping_deletes_old_rows():
+    u = proven()
+    now = datetime.now(timezone.utc)
+    old = fake_sent_email(u, "messages", [], now - timedelta(days=91))
+    kept = fake_sent_email(u, "messages", [], now - timedelta(days=89))
+    gone_b = db_scalar("insert into private.email_batches (state, created_at) "
+                       "values ('answered', now() - interval '25 hours') returning id").splitlines()[0]
+    kept_b = db_scalar("insert into private.email_batches (state, created_at) "
+                       "values ('answered', now() - interval '23 hours') returning id").splitlines()[0]
+    ours = db_scalar("select jobid from cron.job where jobname = 'gigvanta-email'")
+    other = db_scalar("select jobid from cron.job where jobname = 'gigvanta-id-documents'") or "0"
+    base = 9_000_000_000 + uuid.uuid4().int % 1_000_000_000      # runid_seq is not ours to use
+    runs = [db_scalar(f"insert into cron.job_run_details (jobid, runid, username, command, status, start_time, "
+                      f"end_time) values ({j}, {base + k}, current_user, 'x', 'succeeded', "
+                      f"now() - interval '{d} days', now() - interval '{d} days') returning runid").splitlines()[0]
+            for k, (j, d) in enumerate(((ours, 8), (ours, 6), (other, 8)))]
+    try:
+        res = json.loads(db_scalar("select private.email_housekeeping()"))
+        assert res["emails"] >= 1 and res["batches"] >= 1 and res["runs"] >= 1
+        left = lambda t, k, ids: db_scalar(f"select string_agg({k}::text, ',' order by {k}::text) from {t} "
+                                           f"where {k}::text in ({', '.join(repr(str(i)) for i in ids)})") or ""
+        assert left("private.emails", "id", [old, kept]) == kept
+        assert left("private.email_batches", "id", [gone_b, kept_b]) == kept_b
+        assert left("cron.job_run_details", "runid", runs) == ",".join(sorted(runs[1:]))
+    finally:
+        db_scalar(f"delete from private.email_batches where id = '{kept_b}'")
+        db_scalar(f"delete from cron.job_run_details where runid in ({', '.join(runs)})")
+
+
+def test_jobs_exist_with_their_schedules():
+    assert db_scalar("select string_agg(jobname || '=' || schedule, ',' order by jobname) from cron.job "
+                     "where jobname like 'gigvanta-email%'") == "gigvanta-email=* * * * *,gigvanta-email-daily=47 3 * * *"
+    assert db_scalar("select string_agg(command, ' | ' order by jobname) from cron.job "
+                     "where jobname like 'gigvanta-email%'") == \
+        "select private.email_run() | select private.email_housekeeping()"
+
+
+def test_the_jobs_blocks_never_fail_a_database_without_pg_cron():
+    block = re.search(r"-- jobs: begin\n(.*?)-- jobs: end", open(SENDING_MIGRATION, encoding="utf-8").read(), re.S).group(1)
+    db_scalar("drop database if exists email_nocron"); db_scalar("create database email_nocron")
+    try:
+        out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db", "psql", "-X", "-v",
+                              "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "postgres", "-d", "email_nocron"],
+                             input=block, capture_output=True, text=True)
+        assert out.returncode == 0 and "email jobs not scheduled" in out.stderr, out.stderr
+    finally:
+        db_scalar("drop database if exists email_nocron")
+
+
+def test_no_sql_function_names_an_optional_extension():
+    assert db_scalar("select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+                     "where n.nspname = 'private' and p.proname like 'email%' "
+                     "and p.prolang = (select oid from pg_language where lanname = 'sql') "
+                     r"and p.prosrc ~ '\m(cron|net|vault)\.'") == "0"
+
+
+def test_sending_migration_runs_twice():
+    u = proven(); before = db_scalar(f"select private.email_stop_token('{u.id}')")
+    out = migrate_again(SENDING_MIGRATION)
+    assert out.returncode == 0, out.stderr
+    assert db_scalar("select count(*) from cron.job where jobname like 'gigvanta-email%'") == "2"
+    assert db_scalar(f"select private.email_stop_token('{u.id}')") == before
+
+
+@pytest.mark.parametrize("role", ["anon", "authenticated"])
+def test_no_email_function_is_open_to_clients_but_the_stop_link(role):
+    names = db_scalar("select string_agg(p.oid::regprocedure::text, '|') from pg_proc p join pg_namespace n "
+                      "on n.oid = p.pronamespace where n.nspname = 'private' and p.proname like 'email%'").split("|")
+    assert len(names) >= 20
+    for fn in names:
+        assert db_scalar(f"select has_function_privilege('{role}', '{fn}', 'execute')") == "f", fn

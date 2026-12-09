@@ -332,7 +332,10 @@ Tables `moderators`, `moderation_log` (RLS on, no client grants; moderators read
 Views `moderation_queue`, `moderation_restrictions`; RPCs `moderation_resolve(p_target_kind, p_target_id,
 p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`, `verification_expire_stale()`
 (the clean-up's housekeeping; returns how many requests expired), `verification_documents_to_purge()` (the
-`id-documents` names due for deletion); everything in schema `private` (not exposed by the API).
+`id-documents` names due for deletion); everything in schema `private` (not exposed by the API), among it the
+owner's email tools for the SQL editor: `private.email_switch(true|false)`, `private.email_send_test(address)`,
+`private.email_health()`, `private.email_run()` (the minute job `gigvanta-email`) and
+`private.email_housekeeping()` (the daily job `gigvanta-email-daily`); see `supabase/README.md`, *Email notifications*.
 
 ---------------------------------------------------------------------------------------------------------
 
@@ -436,6 +439,18 @@ web needs the job title (fetch by link_id; for `job_removed` the job is gone: on
 the new pay (only in the body), the rating (only in body), the age (only in body), and the upheld/dismissed
 outcome of `report_reviewed` (only in body). Blocked notifications are filtered client-side by actor_id.
 
+**Which notifications are emailed** (`private.email_group`; the emails' links are `hrefFor`'s, kept equal by
+`supabase/tests/fixtures/email_links.json`): group **applications** = `application`, `application_status` with
+"Application accepted" / "Application rejected" / "Place cancelled" / "Application closed", `job_removed`;
+**messages** = `message`; **account** = `verification` (all three titles), `account_restricted`, and the employer's
+`job_hidden` "Job hidden after reports". Everything else (withdrawals, pay changed, job closed, started or completed,
+the applicants' "Job on hold", reviews, comments, reviewed reports, any later kind) stays in the app only. Only
+unread notifications are emailed, after a wait (applications 10 min, messages 15, account 5), never between 21:00
+and 07:00 Prague time, at most one email per group per 3 hours (account: per hour), 6 a day, one per chat until it
+is opened, never across a block, and only to an address that was proven (confirmed after a confirmation or
+email-change email was really sent) and not on a reserved domain. Reading a notification (`read:true`) is what
+stops its email; the web needs to do nothing else.
+
 ---------------------------------------------------------------------------------------------------------
 
 ## 7. Rate limits (`private.rate_limits`; "new" = profile created < 24 h ago, "established" = 24 h or more)
@@ -488,6 +503,7 @@ saved jobs, blocks, profile edits. GoTrue's own auth limits apply separately.
 | CORS allow headers | fixed list (no `x-written-ago`) | reflects requested headers |
 | CORS expose | content-range, content-location | PostgREST list (no custom headers) |
 | Secure password change | on | on per README (not visible anonymously) |
+| Notification emails | `private.email_config.api_url` points the tests at a fake Resend (container `microwork-fake-resend`, `http://microwork-fake-resend:8025` inside the stack, `127.0.0.1:54334` from the host) that records each request and answers as a test tells it; sending is off unless a test switches it on | Resend (`https://api.resend.com`), off until the owner runs `private.email_switch(true)` |
 
 ---------------------------------------------------------------------------------------------------------
 

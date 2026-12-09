@@ -737,41 +737,47 @@ revoke all on function private.email_due(timestamptz) from public, anon, authent
 -- 8. Quota: room left at Resend
 -- -----------------------------------------------------------------------------
 
+-- The emails that left in the p_span before p_now: ours (sending or sent,
+-- test emails too) and the account emails Auth sent (confirmation and
+-- password reset once each, a secure email change twice: one to each
+-- address). Auth keeps only the latest time of each per person, so the
+-- second number undercounts; the reserve covers that.
+create or replace function private.email_counts(p_now timestamptz, p_span interval)
+returns table(sent bigint, account bigint)
+language sql stable
+set search_path = ''
+as $$
+  select (select count(*) from private.emails e
+           where e.state in ('sending', 'sent')
+             and e.created_at > p_now - p_span and e.created_at <= p_now),
+         (select count(*) filter (where u.confirmation_sent_at > p_now - p_span and u.confirmation_sent_at <= p_now)
+                 + count(*) filter (where u.recovery_sent_at > p_now - p_span and u.recovery_sent_at <= p_now)
+                 + 2 * count(*) filter (where u.email_change_sent_at > p_now - p_span
+                                          and u.email_change_sent_at <= p_now)
+            from auth.users u);
+$$;
+
 -- How many more notification emails Resend's plan has room for at p_now, or
 -- null when both limits are null (no limit). For the last 24 hours and the
--- last 31 days: the limit, less the reserve kept for account emails, less the
--- emails we sent (test emails too), less the account emails Auth sent
--- (confirmation and password reset once each, a secure email change twice).
--- Auth keeps only the latest time of each per person, so this undercounts;
--- the reserve covers that. The smaller side wins; never below 0.
+-- last 31 days: the limit, less the reserve kept for account emails, less
+-- the emails sent in that time (email_counts). The smaller side wins; never
+-- below 0.
 create or replace function private.email_quota_left(p_now timestamptz)
 returns int
 language sql stable
 set search_path = ''
 as $$
-  with used as (
-    select w.span,
-           (select count(*) from private.emails e
-             where e.state in ('sending', 'sent')
-               and e.created_at > p_now - w.span and e.created_at <= p_now)
-           + (select count(*) filter (where u.confirmation_sent_at > p_now - w.span
-                                        and u.confirmation_sent_at <= p_now)
-                   + count(*) filter (where u.recovery_sent_at > p_now - w.span
-                                        and u.recovery_sent_at <= p_now)
-                   + 2 * count(*) filter (where u.email_change_sent_at > p_now - w.span
-                                            and u.email_change_sent_at <= p_now)
-                from auth.users u) as n
-      from (values (interval '24 hours'), (interval '31 days')) w(span)
-  )
   select case when c.daily_limit is null and c.monthly_limit is null then null
-              else greatest(0, least(
-                c.daily_limit - c.daily_reserve - (select u.n from used u where u.span = interval '24 hours'),
-                c.monthly_limit - c.monthly_reserve - (select u.n from used u where u.span = interval '31 days')))::int
+              else greatest(0, least(c.daily_limit - c.daily_reserve - d.sent - d.account,
+                                     c.monthly_limit - c.monthly_reserve - m.sent - m.account))::int
          end
     from private.email_config c
+   cross join private.email_counts(p_now, interval '24 hours') d
+   cross join private.email_counts(p_now, interval '31 days') m
    where c.id;
 $$;
 
+revoke all on function private.email_counts(timestamptz, interval) from public, anon, authenticated;
 revoke all on function private.email_quota_left(timestamptz) from public, anon, authenticated;
 
 -- -----------------------------------------------------------------------------
@@ -1143,3 +1149,206 @@ revoke all on function private.email_close(uuid, text, text) from public, anon, 
 revoke all on function private.email_retry_later(uuid, timestamptz, text) from public, anon, authenticated;
 revoke all on function private.email_collect(timestamptz) from public, anon, authenticated;
 revoke all on function private.email_run(timestamptz) from public, anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 10. The owner's tools (SQL editor) and the jobs
+-- -----------------------------------------------------------------------------
+
+-- The switch: select private.email_switch(true) to start sending,
+-- select private.email_switch(false) to stop at the next minute (the kill
+-- switch; retries stop too). Switching on clears a pause, and the first time
+-- also sets sending_since: only notifications made after it are emailed.
+create or replace function private.email_switch(p_on boolean)
+returns text
+language plpgsql volatile
+set search_path = ''
+as $$
+begin
+  if p_on then
+    update private.email_config c
+       set sending = true, sending_since = coalesce(c.sending_since, now()), paused_reason = null,
+           paused_until = null
+     where c.id;
+    return 'Emails are on.';
+  end if;
+  update private.email_config c set sending = false where c.id;
+  return 'Emails are off.';
+end;
+$$;
+
+-- One sample email of each group to p_to, in one batch, to see how they look:
+-- select private.email_send_test('you@example.org'). It works while sending
+-- is off and at night, but needs pg_net, the Vault key and room for 3 emails
+-- in the quota, and counts toward it. It waits for a minute run under way.
+-- The next minute run reads Resend's answer (see email_health). The stop
+-- links are signed for the account with that address, if there is one.
+-- Returns {batch}, or null with a notice saying why nothing was sent.
+create or replace function private.email_send_test(p_to text)
+returns jsonb
+language plpgsql volatile
+set search_path = ''
+as $$
+declare
+  v_missing text[];
+  v_left    int;
+  v_user    uuid;
+  v_batch   uuid;
+  v_payload jsonb := '[]';
+  v_grp     text;
+  v_mail    jsonb;
+  i         int := 0;
+begin
+  perform pg_advisory_xact_lock(2026121600);
+  v_missing := array(select m from unnest(private.email_missing()) m
+                      where m in ('pg_net is missing', 'Vault secret gigvanta_resend_key is missing'));
+  if cardinality(v_missing) > 0 then
+    raise notice 'Test email not sent: %', array_to_string(v_missing, '; ');
+    return null;
+  end if;
+  v_left := private.email_quota_left(now());
+  if v_left < 3 then
+    raise notice 'Test email not sent: the quota has room for % emails, it needs room for 3 emails.', v_left;
+    return null;
+  end if;
+
+  select p.id into v_user
+    from auth.users u join public.profiles p on p.id = u.id
+   where lower(u.email) = lower(btrim(p_to))
+   limit 1;
+  insert into private.email_batches (is_test, user_ids)
+  values (true, case when v_user is null then '{}'::uuid[] else array[v_user] end)
+  returning id into v_batch;
+
+  foreach v_grp in array array['applications', 'messages', 'account'] loop
+    v_mail := case v_grp
+      when 'applications' then private.email_compose(btrim(p_to), v_grp, 'employer',
+        '[{"kind": "application", "title": "New application", "link_id": null, "job": "Venčení psa", "name": null}]',
+        false, v_user)
+      when 'messages' then private.email_compose(btrim(p_to), v_grp, 'worker',
+        '[{"kind": "message", "title": null, "link_id": null, "job": null, "name": null}]', true, v_user)
+      else private.email_compose(btrim(p_to), v_grp, 'employer',
+        '[{"kind": "verification", "title": "Verification approved", "link_id": null, "job": null, "name": null}]',
+        false, v_user)
+    end;
+    insert into private.emails (user_id, grp, item_count, state, batch_id, batch_index, created_at, updated_at)
+    values (v_user, v_grp, 1, 'sending', v_batch, i, now(), now());
+    v_payload := v_payload || jsonb_build_array(v_mail);
+    i := i + 1;
+  end loop;
+  update private.email_batches b set payload = v_payload where b.id = v_batch;
+  perform private.email_post(v_batch, now());
+  return jsonb_build_object('batch', v_batch);
+end;
+$$;
+
+-- How sending goes: select private.email_health(). Emails sent in the last
+-- 24 hours and 31 days (and Auth's account emails) against the limits and
+-- reserves, room left, groups waiting over an hour past their wait (quiet
+-- hours, gaps, the daily cap or the quota hold them), emails that failed in
+-- the last 24 hours, a pause, what is missing, and accounts that get no
+-- emails because their address was never proven.
+create or replace function private.email_health()
+returns jsonb
+language plpgsql stable
+set search_path = ''
+as $$
+declare
+  v_config private.email_config;
+  v_day    record;
+  v_month  record;
+begin
+  select * into v_config from private.email_config c where c.id;
+  select * into v_day from private.email_counts(now(), interval '24 hours');
+  select * into v_month from private.email_counts(now(), interval '31 days');
+  return jsonb_build_object(
+    'sent_24h', v_day.sent,
+    'sent_31d', v_month.sent,
+    'account_24h', v_day.account,
+    'account_31d', v_month.account,
+    'daily_limit', v_config.daily_limit,
+    'monthly_limit', v_config.monthly_limit,
+    'daily_reserve', v_config.daily_reserve,
+    'monthly_reserve', v_config.monthly_reserve,
+    'quota_left', private.email_quota_left(now()),
+    'waiting_over_1h', (
+      select count(*) from (
+        select c.grp, min(c.created_at) as oldest
+          from private.email_candidates(now()) c
+         group by c.user_id, c.grp) g
+       where now() - g.oldest > interval '1 hour'
+                                + case g.grp when 'applications' then interval '10 minutes'
+                                             when 'messages' then interval '15 minutes'
+                                             else interval '5 minutes' end),
+    'failed_24h', (select count(*) from private.emails e
+                    where e.state = 'failed' and e.updated_at > now() - interval '24 hours'),
+    'paused_reason', v_config.paused_reason,
+    'paused_until', v_config.paused_until,
+    'missing', to_jsonb(private.email_missing()),
+    'unproven_accounts', (select count(*) from auth.users u join public.profiles p on p.id = u.id
+                           where u.email_confirmed_at is not null
+                             and u.confirmation_sent_at is null and u.email_change_sent_at is null));
+end;
+$$;
+
+-- The daily job (cron gigvanta-email-daily): the record of each email is
+-- kept 90 days, a batch (its payload is already cleared once answered) 24
+-- hours, and the minute job's run log 7 days. Returns how many of each it
+-- deleted.
+create or replace function private.email_housekeeping()
+returns jsonb
+language plpgsql volatile
+set search_path = ''
+as $$
+declare
+  v_emails  int;
+  v_batches int;
+  v_runs    int := 0;
+begin
+  delete from private.emails e where e.created_at < now() - interval '90 days';
+  get diagnostics v_emails = row_count;
+  delete from private.email_batches b where b.created_at < now() - interval '24 hours';
+  get diagnostics v_batches = row_count;
+  if to_regclass('cron.job_run_details') is not null then
+    delete from cron.job_run_details d
+     using cron.job j
+     where j.jobid = d.jobid and j.jobname like 'gigvanta-email%'
+       and coalesce(d.end_time, d.start_time) < now() - interval '7 days';
+    get diagnostics v_runs = row_count;
+  end if;
+  return jsonb_build_object('emails', v_emails, 'batches', v_batches, 'runs', v_runs);
+end;
+$$;
+
+revoke all on function private.email_switch(boolean) from public, anon, authenticated;
+revoke all on function private.email_send_test(text) from public, anon, authenticated;
+revoke all on function private.email_health() from public, anon, authenticated;
+revoke all on function private.email_housekeeping() from public, anon, authenticated;
+
+-- pg_net and the two jobs, where they are available; neither may stop this
+-- migration (as in 20261214000600_id_documents_never_reused.sql). Running it
+-- again changes nothing: cron.schedule replaces a job of the same name.
+-- jobs: begin
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_net') then
+    create extension if not exists pg_net with schema extensions;
+  else
+    raise notice 'pg_net is not available: no notification emails can be sent';
+  end if;
+exception when others then
+  raise notice 'pg_net not enabled: %', sqlerrm;
+end $$;
+
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron with schema pg_catalog;
+    perform cron.schedule('gigvanta-email', '* * * * *', 'select private.email_run()');
+    perform cron.schedule('gigvanta-email-daily', '47 3 * * *', 'select private.email_housekeeping()');
+  else
+    raise notice 'email jobs not scheduled: pg_cron is not available';
+  end if;
+exception when others then
+  raise notice 'email jobs not scheduled: %', sqlerrm;
+end $$;
+-- jobs: end
