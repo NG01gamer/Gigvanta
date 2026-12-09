@@ -3,14 +3,17 @@
 // job off the list. A job that closed or was hidden stays here as "No longer
 // listed" until it is removed, so nothing vanishes without a word.
 // Saved searches (#/saved?tab=searches): each search's name, its filters and how
-// many open jobs matching it were posted since it was last opened; rename, delete.
+// many open jobs matching it were posted since it was last opened; the daily
+// email switch (paused once the search wasn't opened for 90 days); rename, delete.
 import { el, icon, mount, clear } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href } from '../core/router.js';
 import { errorMessage } from '../core/refusals.js';
 import { savedJobs } from '../api/saved.js';
 import { listOpenJobs } from '../api/jobs.js';
-import { listSearches, renameSearch, deleteSearch, newCount, searchSummary, searchHref } from '../api/searches.js';
+import {
+  listSearches, renameSearch, deleteSearch, newCount, searchSummary, searchHref, setAlert, alertPaused,
+} from '../api/searches.js';
 import { jobCard } from '../ui/jobCard.js';
 import { cardContext } from '../ui/jobActions.js';
 import { empty } from '../ui/empty.js';
@@ -230,7 +233,39 @@ async function renderSearches({ signal }) {
               el('a', { class: 'job-row-link search-link', attrs: { href: searchHref(search) } }, search.name)),
             el('p', { class: 'muted search-summary' }, searchSummary(search))),
           fresh ? el('span', { class: 'badge badge-new' }, t('saved.search.new', { count: fresh })) : null),
+        alertSwitch(search, id),
         el('div', { class: 'job-row-actions' }, rename, remove)));
+  }
+
+  /** "Email me new jobs once a day", and why none come while the search goes unopened. */
+  function alertSwitch(search, id) {
+    const boxId = `${id}-alert`;
+    const paused = el('p', { class: 'note search-paused', attrs: { id: `${boxId}-paused` } }, t('saved.search.paused'));
+    const box = el('input', { attrs: { type: 'checkbox', id: boxId } });
+    const show = () => {
+      box.checked = search.alert === 'daily';
+      paused.hidden = !alertPaused(search);
+      if (paused.hidden) box.removeAttribute('aria-describedby');
+      else box.setAttribute('aria-describedby', paused.id);
+    };
+    box.addEventListener('change', async () => {
+      const want = box.checked;
+      box.disabled = true;
+      try {
+        await setAlert(search.id, want);
+        search.alert = want ? 'daily' : 'off';
+        toast(t(want ? 'saved.search.alertOn' : 'saved.search.alertOff'), 'success');
+      } catch (err) {
+        const m = errorMessage(err, 'search');
+        toast(t(m.key, m.params), 'danger');
+      }
+      show();
+      box.disabled = false;
+      box.focus();
+    });
+    show();
+    return el('div', { class: 'search-alert' },
+      el('label', { class: 'switch', attrs: { for: boxId } }, box, el('span', {}, t('saved.search.alert'))), paused);
   }
 
   function draw() {

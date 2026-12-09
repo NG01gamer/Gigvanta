@@ -1,7 +1,8 @@
 // Saved searches: "Save this search" on Find work, the Saved searches tab with
-// how many jobs are new, rename and delete, the limit of 10, and the privacy
-// page's paragraph about them.
-import { test, expect, signUpApi, signInPage, newJobApi, restAs, axeCheck } from './fixtures.mjs';
+// how many jobs are new, the daily email switch, rename and delete, the limit
+// of 10, the stop link of the alert emails, and the privacy page's paragraphs
+// about them.
+import { test, expect, signUpApi, signInPage, newJobApi, restAs, serviceRest, dbScalar, axeCheck } from './fixtures.mjs';
 
 const SATURDAY = { schedule_kind: 'weekly', weekdays: [6], start_time: '09:00', end_time: '13:00',
   duration: 'Every Saturday, 9:00–13:00' };
@@ -163,10 +164,67 @@ test('only workers can save a search, and only with a filter set', async ({ page
   await expect(page.getByRole('button', { name: 'Save this search' })).toBeVisible();
 });
 
-test('the privacy page says who sees saved searches', async ({ page }) => {
+test('the privacy page says who sees saved searches and what their emails hold', async ({ page }) => {
   await page.goto('/#/privacy');
   await expect(page.locator('#privacy-searches h2')).toHaveText('Saved searches');
   await expect(page.locator('#privacy-searches')).toContainText('Your saved searches are visible only to you.');
+  await expect(page.locator('#privacy-searches')).toContainText(
+    'If you turn on emails for a search, we send at most one a day with the titles of new jobs');
+  await expect(page.locator('#privacy-searches')).toContainText('under 18, the email gives only how many jobs are new');
+});
+
+test('daily emails for a search: the switch, the pause and the stop link', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 20, name: `Ivo ${tag}` });
+  const [search] = await restAs(worker, 'POST', 'saved_searches', { name: 'Weekend', filters: { when: 'weekend' } });
+  const alertOf = async () => (await restAs(worker, 'GET', `saved_searches?select=alert&id=eq.${search.id}`))[0].alert;
+  await signInPage(page, worker);
+  await page.goto('/#/saved?tab=searches');
+  const weekend = row(page, 'Weekend');
+  const box = weekend.getByRole('checkbox', { name: 'Email me new jobs once a day' });
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await expect(page.locator('.toast').filter({ hasText: 'Daily emails are on.' })).toBeVisible();
+  await expect.poll(alertOf).toBe('daily');
+  await page.reload();
+  await expect(box).toBeChecked();
+  await expect(weekend.locator('.search-paused')).toBeHidden();
+
+  // Not opened for 91 days: no emails until it is opened again.
+  await serviceRest('PATCH', `saved_searches?id=eq.${search.id}`,
+    { last_seen_at: new Date(Date.now() - 91 * 864e5).toISOString() });
+  await page.reload();
+  await expect(weekend.locator('.search-paused')).toHaveText('Alerts paused: open this search to restart them.');
+  await expect(box).toHaveAccessibleDescription('Alerts paused: open this search to restart them.');
+  expect(await axeCheck(page)).toEqual([]);
+  await box.uncheck();
+  await expect.poll(alertOf).toBe('off');
+  await expect(weekend.locator('.search-paused')).toBeHidden();
+
+  // The stop link in an alert email turns them off for every search.
+  await restAs(worker, 'PATCH', `saved_searches?id=eq.${search.id}`, { alert: 'daily' });
+  await restAs(worker, 'POST', 'saved_searches', { name: 'Summer', filters: { when: 'summer' }, alert: 'daily' });
+  const tok = dbScalar(`select private.email_stop_token('${worker.id}')`);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`/#/email-off?t=${tok}&g=alerts`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Stop job alerts?');
+  await page.getByRole('button', { name: 'Stop these emails' }).click();
+  await expect(page.locator('main').getByRole('status')).toHaveText(/^Done\. You won't get job alerts any more\./);
+  await expect(page.locator('main').getByRole('link', { name: 'Saved searches' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(await axeCheck(page)).toEqual([]);
+  expect((await restAs(worker, 'GET', 'saved_searches?select=alert')).map((s) => s.alert)).toEqual(['off', 'off']);
+  expect(await serviceRest('GET', `email_settings?user_id=eq.${worker.id}`)).toEqual([]);
+
+  // In Czech
+  await page.evaluate(() => localStorage.setItem('gv.lang', 'cs'));
+  await page.goto(`/#/email-off?t=${tok}&g=alerts`);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Zrušit upozornění na nabídky?');
+  await page.goto('/#/saved?tab=searches');
+  await expect(row(page, 'Weekend').getByRole('checkbox', { name: 'Posílat mi nové nabídky e-mailem jednou denně' }))
+    .not.toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(await axeCheck(page)).toEqual([]);
 });
 
 test('in Czech at 360 px nothing scrolls sideways, and axe finds nothing', async ({ page, tag }) => {

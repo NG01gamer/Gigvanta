@@ -1,5 +1,6 @@
-// Saved searches: a person's Find work filters under a name (at most 10), and
-// how many jobs are new since each was last opened. Only the owner reads and
+// Saved searches: a person's Find work filters under a name (at most 10), how
+// many jobs are new since each was last opened, and whether new jobs come by
+// email once a day. Only the owner reads and
 // writes them (RLS); the server sets last_seen_at itself and refuses an 11th
 // search (403, hint too_many_searches).
 //
@@ -11,6 +12,8 @@ import { filterJobs, filtersFromQuery, filtersToQuery, filterSummary } from '../
 import { href } from '../core/router.js';
 
 export const MAX_SEARCHES = 10;
+/** A search not opened for this many days gets no more daily emails until it is opened (the server's rule). */
+export const ALERT_IDLE_DAYS = 90;
 /** The longest filter value the server keeps (characters); Find work's search box stops there too. */
 export const MAX_FILTER_LENGTH = 200;
 const BY_ID = (id) => ({ id: `eq.${id}` });
@@ -49,6 +52,20 @@ export async function markSearchSeen(id, { signal } = {}) {
     query: BY_ID(id), body: { last_seen_at: new Date().toISOString() }, prefer: 'return=representation', signal,
   });
   return Array.isArray(data) ? data[0] : data;
+}
+
+/** setAlert(id, on): the daily email with the search's new jobs on or off. */
+export async function setAlert(id, on) {
+  await rest('PATCH', 'saved_searches', {
+    query: BY_ID(id), body: { alert: on ? 'daily' : 'off' }, prefer: 'return=minimal',
+  });
+}
+
+/** True when the search asks for daily emails but wasn't opened for 90 days: none go until it is opened. */
+export function alertPaused(search, now = new Date()) {
+  if (!search || search.alert !== 'daily') return false;
+  const seen = Date.parse(search.last_seen_at);
+  return !Number.isNaN(seen) && now.getTime() - seen >= ALERT_IDLE_DAYS * 864e5;
 }
 
 /** The search's filters as filterJobs takes them; unknown keys are left out. */

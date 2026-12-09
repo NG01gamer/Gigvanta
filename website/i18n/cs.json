@@ -716,7 +716,8 @@
   ],
   "privacy.searches.title": "Uložená hledání",
   "privacy.searches.body": [
-    "Vaše uložená hledání vidíte jen vy. Jsou součástí stažených dat a smažou se s vaším účtem."
+    "Vaše uložená hledání vidíte jen vy. Jsou součástí stažených dat a smažou se s vaším účtem.",
+    "Když u hledání zapnete e-maily, pošleme nejvýš jeden denně s názvy nových nabídek a odkazy na ně, přes naši e-mailovou službu; lidem pod 18 let jen počet nových nabídek a odkaz. Zastaví se, když hledání 90 dní neotevřete, a v každém e-mailu je odkaz, kterým je vypnete."
   ],
   "privacy.reports.title": "Nahlášení",
   "privacy.reports.body": [
@@ -960,6 +961,10 @@
   "saved.search.rename": "Přejmenovat",
   "saved.search.delete": "Smazat",
   "saved.search.empty": "Zatím nemáte žádná uložená hledání. Na stránce Najít práci zvolte filtry a stiskněte Uložit hledání.",
+  "saved.search.alert": "Posílat mi nové nabídky e-mailem jednou denně",
+  "saved.search.alertOn": "Denní e-maily jsou zapnuté.",
+  "saved.search.alertOff": "Denní e-maily jsou vypnuté.",
+  "saved.search.paused": "Upozornění jsou pozastavená: otevřete toto hledání a znovu se zapnou.",
   "msg.title": "Zprávy",
   "msg.inbox": "Doručené",
   "msg.search": "Hledat v konverzacích",
@@ -1538,8 +1543,10 @@
   "emailOff.group.applications": "e-maily o přihláškách",
   "emailOff.group.messages": "e-maily o zprávách",
   "emailOff.group.account": "e-maily o vašem účtu",
+  "emailOff.group.alerts": "upozornění na nabídky",
   "emailOff.stopOne": "Zrušit tyto e-maily",
   "emailOff.stopAll": "Zrušit všechny e-maily od Gigvanty",
   "emailOff.done": "Hotovo. Tyto e-maily už nedostanete. Znovu je můžete zapnout v Nastavení.",
+  "emailOff.doneAlerts": "Hotovo. Upozornění na nabídky už nedostanete. Znovu je můžete zapnout u každého hledání v Uložených hledáních.",
   "emailOff.bad": "Tento odkaz nefunguje. Přihlaste se a e-maily změňte v Nastavení."
 }

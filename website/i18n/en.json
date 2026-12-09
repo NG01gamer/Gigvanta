@@ -700,7 +700,8 @@
   ],
   "privacy.searches.title": "Saved searches",
   "privacy.searches.body": [
-    "Your saved searches are visible only to you. They are in your data download and are deleted with your account."
+    "Your saved searches are visible only to you. They are in your data download and are deleted with your account.",
+    "If you turn on emails for a search, we send at most one a day with the titles of new jobs and links to them, through our email service; under 18, the email gives only how many jobs are new and a link. They stop after 90 days in which you didn't open the search, and every email has a link that turns them off."
   ],
   "privacy.reports.title": "Reports",
   "privacy.reports.body": [
@@ -934,6 +935,10 @@
   "saved.search.rename": "Rename",
   "saved.search.delete": "Delete",
   "saved.search.empty": "No saved searches yet. On Find work, choose filters and press Save this search.",
+  "saved.search.alert": "Email me new jobs once a day",
+  "saved.search.alertOn": "Daily emails are on.",
+  "saved.search.alertOff": "Daily emails are off.",
+  "saved.search.paused": "Alerts paused: open this search to restart them.",
   "msg.title": "Messages",
   "msg.inbox": "Inbox",
   "msg.search": "Search conversations",
@@ -1468,8 +1473,10 @@
   "emailOff.group.applications": "emails about applications",
   "emailOff.group.messages": "emails about messages",
   "emailOff.group.account": "emails about your account",
+  "emailOff.group.alerts": "job alerts",
   "emailOff.stopOne": "Stop these emails",
   "emailOff.stopAll": "Stop all emails from Gigvanta",
   "emailOff.done": "Done. You won't get these emails any more. You can turn them back on in Settings.",
+  "emailOff.doneAlerts": "Done. You won't get job alerts any more. You can turn them back on for each search in Saved searches.",
   "emailOff.bad": "This link doesn't work. Sign in and change your emails in Settings."
 }
