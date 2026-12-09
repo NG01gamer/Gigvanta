@@ -290,15 +290,14 @@ def test_week_minutes_count_whole_days_in_any_time_zone(tz):
 
 def havana_jump():
     """The next day from today on which Havana's midnight doesn't exist (the
-    clocks jump from 00:00 to 01:00)."""
-    havana = zoneinfo.ZoneInfo("America/Havana")
-    for n in range(0, 366):
-        day = today() + datetime.timedelta(days=n)
-        before = datetime.datetime.combine(day, datetime.time(0, fold=0), havana).utcoffset()
-        after = datetime.datetime.combine(day, datetime.time(0, fold=1), havana).utcoffset()
-        if after > before:
-            return day
-    raise AssertionError("no clock change within a year")
+    clocks jump from 00:00 to 01:00), by the database's own time zone data,
+    which is what the checks run on."""
+    got = _db_scalar(
+        "select min(d)::date from (select g::date::timestamp d from generate_series(current_date, current_date + 366, interval '1 day') g) s "
+        "where ((d + interval '12 hours') - ((d + interval '12 hours') at time zone 'America/Havana' at time zone 'UTC')) "
+        "    > ((d - interval '12 hours') - ((d - interval '12 hours') at time zone 'America/Havana' at time zone 'UTC'))")
+    assert got, "no clock change in Havana within a year"
+    return datetime.date.fromisoformat(got)
 
 
 def test_a_client_time_zone_does_not_change_the_checks():
