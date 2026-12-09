@@ -71,8 +71,9 @@ const RULES = {
   ],
 };
 
-// Kinds sent to the employer about their own job open it in My jobs.
-function hrefFor(n, variant) {
+// Kinds sent to the employer about their own job open it in My jobs. Emails
+// about notifications link the same way (supabase/tests/fixtures/email_links.json).
+export function hrefFor(n, variant) {
   const id = n.link_id;
   switch (n.kind) {
     case 'application':
