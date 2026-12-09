@@ -9,6 +9,9 @@
 #include <QSet>
 #include <QString>
 #include <functional>
+#include <memory>
+
+class QSqlQuery;
 
 namespace mw {
 
@@ -159,6 +162,12 @@ private:
     bool serverHasVerification() const;   // meta.verification_seen
     static QString keepSqlFor(const QString& local);
 
+    // The statement for `sql`. While a pull applies a page (pullTable), one
+    // statement per text serves all the page's rows; otherwise a new one.
+    // Asking for the same text again resets it, so a caller is done with it
+    // before it (or what it calls) asks again.
+    std::shared_ptr<QSqlQuery> statement(const QString& sql) const;
+
     // Mapping
     QString remoteIdOf(const QString& table, int localId) const;
     int localIdOf(const QString& table, const QString& remoteId) const;
@@ -193,6 +202,8 @@ private:
     bool m_rateLimitedThisRun = false;
     bool m_toldRateLimit = false;
     quint64 m_run = 0;   // bumped to abandon the run under way (setLocalUserId)
+    // The statements of the page being applied (statement()); null between pages.
+    QHash<QString, std::shared_ptr<QSqlQuery>>* m_pageStatements = nullptr;
     QDateTime m_lastSynced;
     QString m_lastError;
 };

@@ -376,12 +376,21 @@ QString SyncEngine::remoteIdOf(const QString& table, int localId) const
     return (q.exec() && q.next()) ? q.value(0).toString() : QString();
 }
 
+std::shared_ptr<QSqlQuery> SyncEngine::statement(const QString& sql) const
+{
+    if (!m_pageStatements) return std::make_shared<QSqlQuery>(Database::prepared(sql));
+    std::shared_ptr<QSqlQuery>& q = (*m_pageStatements)[sql];
+    if (q) q->finish();
+    else q = std::make_shared<QSqlQuery>(Database::prepared(sql));
+    return q;
+}
+
 int SyncEngine::localIdOf(const QString& table, const QString& remoteId) const
 {
     if (remoteId.isEmpty()) return 0;
-    QSqlQuery q = Database::prepared(QStringLiteral("SELECT id FROM %1 WHERE remote_id = :r").arg(table));
-    q.bindValue(QStringLiteral(":r"), remoteId);
-    return (q.exec() && q.next()) ? q.value(0).toInt() : 0;
+    const auto q = statement(QStringLiteral("SELECT id FROM %1 WHERE remote_id = :r").arg(table));
+    q->bindValue(QStringLiteral(":r"), remoteId);
+    return (q->exec() && q->next()) ? q->value(0).toInt() : 0;
 }
 
 int SyncEngine::ensureUser(const QString& remoteId)
@@ -389,18 +398,18 @@ int SyncEngine::ensureUser(const QString& remoteId)
     if (remoteId.isEmpty()) return 0;
     if (const int id = localIdOf("users", remoteId)) return id;
     // A placeholder until the profile arrives; it can't sign in locally.
-    QSqlQuery q = Database::prepared(QStringLiteral(
+    const auto q = statement(QStringLiteral(
         "INSERT INTO users(email, full_name, password_hash, role, avatar_color, created_at, remote_id) "
         "VALUES(:email, 'Gigvanta user', '!', 'worker', :color, :now, :r)"));
-    q.bindValue(QStringLiteral(":color"), fmt::stableColor(remoteId));
-    q.bindValue(QStringLiteral(":email"), remoteId + QStringLiteral("@users.gigvanta.invalid"));
-    q.bindValue(QStringLiteral(":now"), Database::now());
-    q.bindValue(QStringLiteral(":r"), remoteId);
-    if (!q.exec()) return 0;
-    const int id = q.lastInsertId().toInt();
-    QSqlQuery p = Database::prepared(QStringLiteral("INSERT OR IGNORE INTO profiles(user_id) VALUES(:id)"));
-    p.bindValue(QStringLiteral(":id"), id);
-    p.exec();
+    q->bindValue(QStringLiteral(":color"), fmt::stableColor(remoteId));
+    q->bindValue(QStringLiteral(":email"), remoteId + QStringLiteral("@users.gigvanta.invalid"));
+    q->bindValue(QStringLiteral(":now"), Database::now());
+    q->bindValue(QStringLiteral(":r"), remoteId);
+    if (!q->exec()) return 0;
+    const int id = q->lastInsertId().toInt();
+    const auto p = statement(QStringLiteral("INSERT OR IGNORE INTO profiles(user_id) VALUES(:id)"));
+    p->bindValue(QStringLiteral(":id"), id);
+    p->exec();
     return id;
 }
 
@@ -472,14 +481,14 @@ QVariantMap SyncEngine::base(const QString& table, const QString& remoteId) cons
 void SyncEngine::setBase(const QString& table, const QString& remoteId, const QVariantMap& values)
 {
     if (remoteId.isEmpty()) return;
-    QSqlQuery q = Database::prepared(QStringLiteral(
+    const auto q = statement(QStringLiteral(
         "INSERT INTO sync_base(table_name, remote_id, data) VALUES(:t, :r, :d) "
         "ON CONFLICT(table_name, remote_id) DO UPDATE SET data = excluded.data"));
-    q.bindValue(QStringLiteral(":t"), table);
-    q.bindValue(QStringLiteral(":r"), remoteId);
-    q.bindValue(QStringLiteral(":d"), QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(values))
-                                                            .toJson(QJsonDocument::Compact)));
-    q.exec();
+    q->bindValue(QStringLiteral(":t"), table);
+    q->bindValue(QStringLiteral(":r"), remoteId);
+    q->bindValue(QStringLiteral(":d"), QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(values))
+                                                             .toJson(QJsonDocument::Compact)));
+    q->exec();
 }
 
 void SyncEngine::dropBase(const QString& table, const QString& remoteId)
@@ -1507,6 +1516,12 @@ void SyncEngine::pullTable(const QString& remote, const QStringList& keys,
                 QSqlDatabase db = Database::db();
                 db.transaction();
                 setGuard(true);
+                // The page's rows share their statements: preparing one
+                // costs more than running it (an insert or update compiles
+                // the table's triggers in), and a first sync applies every
+                // job and profile the account can see.
+                QHash<QString, std::shared_ptr<QSqlQuery>> statements;
+                m_pageStatements = &statements;
                 for (const QJsonValue& v : rows) {
                     const QJsonObject o = v.toObject();
                     QStringList parts;
@@ -1520,6 +1535,8 @@ void SyncEngine::pullTable(const QString& remote, const QStringList& keys,
                     if (before.value(key) != at) changed = true;
                     seen->insert(key, at);
                 }
+                m_pageStatements = nullptr;
+                statements.clear();   // finished before the commit
                 setGuard(false);
                 db.commit();
                 setCursor(remote, rows.last().toObject().value("updated_at").toString());
@@ -1544,15 +1561,15 @@ bool SyncEngine::applyProfile(const QJsonObject& r)
     const int id = ensureUser(r.value("id").toString());
     if (!id) return false;
     // Our own full name comes from private_details; others get the public name.
-    QSqlQuery u = Database::prepared(QStringLiteral(
+    const auto u = statement(QStringLiteral(
         "UPDATE users SET role = :role, avatar_color = :color, created_at = :created %1 WHERE id = :id")
             .arg(id == m_me ? QString() : QStringLiteral(", full_name = :name")));
-    u.bindValue(QStringLiteral(":role"), r.value("role").toString());
-    u.bindValue(QStringLiteral(":color"), r.value("avatar_color").toString(fmt::stableColor(r.value("id").toString())));
-    u.bindValue(QStringLiteral(":created"), parseTime(r.value("created_at").toString()));
-    if (id != m_me) u.bindValue(QStringLiteral(":name"), r.value("display_name").toString());
-    u.bindValue(QStringLiteral(":id"), id);
-    u.exec();
+    u->bindValue(QStringLiteral(":role"), r.value("role").toString());
+    u->bindValue(QStringLiteral(":color"), r.value("avatar_color").toString(fmt::stableColor(r.value("id").toString())));
+    u->bindValue(QStringLiteral(":created"), parseTime(r.value("created_at").toString()));
+    if (id != m_me) u->bindValue(QStringLiteral(":name"), r.value("display_name").toString());
+    u->bindValue(QStringLiteral(":id"), id);
+    u->exec();
     // The badge, from a server that has it (an older one sends neither key,
     // and the row stays "not known"). Only the server sets it: it is never
     // sent back.
@@ -1561,12 +1578,12 @@ bool SyncEngine::applyProfile(const QJsonObject& r)
         const bool verified = kind == QLatin1String("company") || kind == QLatin1String("person");
         const QString company = kind == QLatin1String("company") ? r.value("verified_company_name").toString().trimmed()
                                                                  : QString();
-        QSqlQuery v = Database::prepared(QStringLiteral(
+        const auto v = statement(QStringLiteral(
             "UPDATE users SET verification = :v, verified_company_name = :n WHERE id = :id"));
-        v.bindValue(QStringLiteral(":v"), verified ? kind : QString(QLatin1String("")));
-        v.bindValue(QStringLiteral(":n"), company.isEmpty() ? QVariant() : QVariant(company));
-        v.bindValue(QStringLiteral(":id"), id);
-        v.exec();
+        v->bindValue(QStringLiteral(":v"), verified ? kind : QString(QLatin1String("")));
+        v->bindValue(QStringLiteral(":n"), company.isEmpty() ? QVariant() : QVariant(company));
+        v->bindValue(QStringLiteral(":id"), id);
+        v->exec();
         noteServerHasVerification();
     }
     const QVariantMap server{ { "bio", r.value("bio").toString() }, { "skills", r.value("skills").toString() },
@@ -1582,12 +1599,12 @@ bool SyncEngine::applyProfile(const QJsonObject& r)
         setBase(QStringLiteral("profiles"), r.value("id").toString(), server);
         return true;
     }
-    QSqlQuery p = Database::prepared(QStringLiteral(
+    const auto p = statement(QStringLiteral(
         "UPDATE profiles SET bio = :bio, skills = :skills, location = :location, private_profile = :private_profile, "
         "experience = :experience WHERE user_id = :id AND dirty = 0"));
-    for (auto it = server.cbegin(); it != server.cend(); ++it) p.bindValue(":" + it.key(), it.value());
-    p.bindValue(QStringLiteral(":id"), id);
-    return p.exec();
+    for (auto it = server.cbegin(); it != server.cend(); ++it) p->bindValue(":" + it.key(), it.value());
+    p->bindValue(QStringLiteral(":id"), id);
+    return p->exec();
 }
 
 // The account's own verification request (employer_verifications), for the
@@ -1775,20 +1792,22 @@ bool SyncEngine::applyRow(const RowSpec& spec, const QJsonObject& r)
     // (insert_id), until the answer to its insert gives it the server id:
     // it may come back in a pull first (sent by another window, or by a
     // run that never heard back).
-    QSqlQuery existing = Database::prepared(QStringLiteral("SELECT id, dirty%1 FROM %2 WHERE remote_id = :r%3")
-                                                .arg(updatable.isEmpty() ? QString() : ", " + updatable.join(", "),
-                                                     spec.local,
-                                                     spec.ownerSql.isEmpty()
-                                                         ? QString()
-                                                         : QStringLiteral(" OR (remote_id IS NULL AND insert_id = :r)")));
-    existing.bindValue(QStringLiteral(":r"), rid);
     int localId = 0;
     bool dirty = false;
     QVariantMap mine;   // this copy's editable fields, when it has unsent edits
-    if (existing.exec() && existing.next()) {
-        localId = existing.value(0).toInt();
-        dirty = existing.value(1).toInt() != 0;
-        for (int i = 0; i < updatable.size(); ++i) mine.insert(updatable.at(i), existing.value(2 + i));
+    {
+        const auto existing = statement(QStringLiteral("SELECT id, dirty%1 FROM %2 WHERE remote_id = :r%3")
+                                            .arg(updatable.isEmpty() ? QString() : ", " + updatable.join(", "),
+                                                 spec.local,
+                                                 spec.ownerSql.isEmpty()
+                                                     ? QString()
+                                                     : QStringLiteral(" OR (remote_id IS NULL AND insert_id = :r)")));
+        existing->bindValue(QStringLiteral(":r"), rid);
+        if (existing->exec() && existing->next()) {
+            localId = existing->value(0).toInt();
+            dirty = existing->value(1).toInt() != 0;
+            for (int i = 0; i < updatable.size(); ++i) mine.insert(updatable.at(i), existing->value(2 + i));
+        }
     }
 
     QStringList cols;
@@ -1837,30 +1856,30 @@ bool SyncEngine::applyRow(const RowSpec& spec, const QJsonObject& r)
 
     // A transaction recorded locally before the server's arrived: adopt it.
     if (!localId && spec.local == QLatin1String("transactions")) {
-        QSqlQuery adopt = Database::prepared(QStringLiteral(
+        const auto adopt = statement(QStringLiteral(
             "SELECT id FROM transactions WHERE remote_id IS NULL AND application_id = :a"));
-        adopt.bindValue(QStringLiteral(":a"), values.at(cols.indexOf("application_id")));
-        if (adopt.exec() && adopt.next()) localId = adopt.value(0).toInt();
+        adopt->bindValue(QStringLiteral(":a"), values.at(cols.indexOf("application_id")));
+        if (adopt->exec() && adopt->next()) localId = adopt->value(0).toInt();
     }
 
-    QSqlQuery q;
+    std::shared_ptr<QSqlQuery> q;
     if (localId) {
         QStringList sets;
         for (const QString& c : cols) sets << c + " = :" + c;
-        q = Database::prepared(QStringLiteral("UPDATE %1 SET %2, remote_id = :rid WHERE id = :id")
-                                   .arg(spec.local, sets.join(", ")));
-        q.bindValue(QStringLiteral(":id"), localId);
+        q = statement(QStringLiteral("UPDATE %1 SET %2, remote_id = :rid WHERE id = :id")
+                          .arg(spec.local, sets.join(", ")));
+        q->bindValue(QStringLiteral(":id"), localId);
     } else {
         QStringList params;
         for (const QString& c : cols) params << ":" + c;
-        q = Database::prepared(QStringLiteral("INSERT INTO %1(%2, remote_id) VALUES(%3, :rid)")
-                                   .arg(spec.local, cols.join(", "), params.join(", ")));
+        q = statement(QStringLiteral("INSERT INTO %1(%2, remote_id) VALUES(%3, :rid)")
+                          .arg(spec.local, cols.join(", "), params.join(", ")));
     }
-    for (int i = 0; i < cols.size(); ++i) q.bindValue(":" + cols.at(i), values.at(i));
-    q.bindValue(QStringLiteral(":rid"), rid);
-    if (!q.exec()) {
+    for (int i = 0; i < cols.size(); ++i) q->bindValue(":" + cols.at(i), values.at(i));
+    q->bindValue(QStringLiteral(":rid"), rid);
+    if (!q->exec()) {
         qWarning("SyncEngine: could not store %s %s: %s", qUtf8Printable(spec.local), qUtf8Printable(rid),
-                 qUtf8Printable(q.lastError().text()));
+                 qUtf8Printable(q->lastError().text()));
         return false;
     }
     if (!updatable.isEmpty()) setBase(spec.local, rid, server);
@@ -1875,18 +1894,18 @@ bool SyncEngine::applyPair(const PairSpec& spec, const QJsonObject& r)
     const int a = mapKey(spec.a, r.value(spec.a.remote).toString());
     const int b = mapKey(spec.b, r.value(spec.b.remote).toString());
     if (!a || !b) return false;
-    QSqlQuery q;
+    std::shared_ptr<QSqlQuery> q;
     if (r.value("deleted").toBool()) {
-        q = Database::prepared(QStringLiteral("DELETE FROM %1 WHERE %2 = :a AND %3 = :b AND dirty = 0")
-                                   .arg(spec.local, spec.a.local, spec.b.local));
+        q = statement(QStringLiteral("DELETE FROM %1 WHERE %2 = :a AND %3 = :b AND dirty = 0")
+                          .arg(spec.local, spec.a.local, spec.b.local));
     } else {
-        q = Database::prepared(QStringLiteral("INSERT OR IGNORE INTO %1(%2, %3, %4) VALUES(:a, :b, :t)")
-                                   .arg(spec.local, spec.a.local, spec.b.local, spec.localTime));
-        q.bindValue(QStringLiteral(":t"), parseTime(r.value("created_at").toString()));
+        q = statement(QStringLiteral("INSERT OR IGNORE INTO %1(%2, %3, %4) VALUES(:a, :b, :t)")
+                          .arg(spec.local, spec.a.local, spec.b.local, spec.localTime));
+        q->bindValue(QStringLiteral(":t"), parseTime(r.value("created_at").toString()));
     }
-    q.bindValue(QStringLiteral(":a"), a);
-    q.bindValue(QStringLiteral(":b"), b);
-    return q.exec();
+    q->bindValue(QStringLiteral(":a"), a);
+    q->bindValue(QStringLiteral(":b"), b);
+    return q->exec();
 }
 
 QString SyncEngine::keepSqlFor(const QString& local)
