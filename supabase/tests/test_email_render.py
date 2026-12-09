@@ -71,6 +71,20 @@ def test_only_proven_unreserved_addresses_are_used():
     assert db_scalar(f"select private.email_address('{u.id}')").endswith("@posta.testy.gigvanta.eu")
 
 
+def test_a_pending_change_does_not_prove_the_old_address():
+    u = proven()
+    db_scalar(f"update auth.users set confirmation_sent_at = null, email_change_sent_at = null where id = '{u.id}'")
+    assert db_scalar(f"select private.email_address('{u.id}') is null") == "t"
+    db_scalar(f"update auth.users set email_change = 'y-{u.id[:8]}@testy.gigvanta.eu', email_change_sent_at = now() "
+              f"where id = '{u.id}'")
+    assert db_scalar(f"select private.email_address('{u.id}') is null") == "t"
+    db_scalar(f"update auth.users set email = email_change, email_change = '' where id = '{u.id}'")
+    assert db_scalar(f"select private.email_address('{u.id}')") == f"y-{u.id[:8]}@testy.gigvanta.eu"
+    db_scalar(f"update auth.users set confirmation_sent_at = now(), email_change = 'z-{u.id[:8]}@testy.gigvanta.eu' "
+              f"where id = '{u.id}'")   # proven first, then a change asked for: the current address still counts
+    assert db_scalar(f"select private.email_address('{u.id}')") == f"y-{u.id[:8]}@testy.gigvanta.eu"
+
+
 def test_an_unconfirmed_address_is_never_used():
     u = proven()
     db_scalar(f"update auth.users set email_confirmed_at = null where id = '{u.id}'")
@@ -111,13 +125,33 @@ ZW = "\u200b"
     ("a" * 80, 80, "a" * 80),
     ('<b>"Pes" & 3.třída</b>', 80, f'<b>"Pes" & 3.{ZW}třída</b>'),
     ("Eva\u202eNováková", 60, "EvaNováková"),
+    ("Eva\u00a0\u3000Nováková", 60, "Eva Nováková"),
+    ("Eva\u034f\ufe0f\U000E0020\u3164 Nová", 60, "Eva Nová"),
+    ("Andrew Williams", 60, "Andrew Williams"),
+    ("Úklid 3.třída", 80, f"Úklid 3.{ZW}třída"),
+    ("Doučování 2.ročník", 80, f"Doučování 2.{ZW}ročník"),
 ])
 def test_clean_keeps_safe_text(raw, n, out):
     assert db_scalar(f"select private.email_clean({lit(raw)}, {n})") == out
 
 
 @pytest.mark.parametrize("raw", ["x@y.cz", "Gigvanta podpora", "GIGVANTA", "ověřte na xyz.cz", "http://a", "www",
-                                 '<script>"x.cz', "   ", "gig\u200bvanta", "xyz.\u200bcz"])
+                                 '<script>"x.cz', "   ", "gig\u200bvanta", "xyz.\u200bcz",
+    # characters that show nothing, between the letters
+    "Gig\u034fvanta podpora", "Gig\ufe00vanta", "Gig\ufe0fvanta", "Gig\U000E0067vanta", "Gig\U000E0020vanta",
+    "Gig\U000E0100vanta", "Gig\u180bvanta", "Gig\u17b4vanta", "Gig\u3164vanta", "Gig\uffa0vanta", "Gig\u115fvanta",
+    "Gig\u0301vanta", "xyz.\u034fcz", "xyz\U000E0020.cz", "w\u034fww",
+    # letters and signs that look like others
+    "\uff27\uff49\uff47\uff56\uff41\uff4e\uff54\uff41", "\U0001D420\U0001D422\U0001D420\U0001D42F\U0001D41A\U0001D427\U0001D42D\U0001D41A",
+    "G\u0456gvanta", "Gigv\u0430nta", "G\u0131gvanta", "\u0262\u0406GVANTA", "\u0261igvanta", "Gigva\u03b7ta",
+    "Gígvanta", "G1gvanta", "Glgvanta", "Gig vanta",
+    "x\uff20y", "x\ufe6by", "xyz\uff0ecz", "xyz\u3002cz", "xyz\uff61cz", "xyz\ufe52cz", "xyz\u2024cz",
+    "http\uff1a//a", "http:\u2215\u2215a",
+    # a domain with a digit before the dot
+    "ověřte na xyz1.cz", "Ověřte účet na overeni24.cz",
+    # nothing left that can be read
+    "\u00a0\u00a0", "\u3164", "\u2800", "\u3000 \u2003", "\u034f\ufe0f", "...",
+])
 def test_clean_drops_what_looks_like_an_address_or_us(raw):
     assert db_scalar(f"select private.email_clean({lit(raw)}, 80) is null") == "t"
 
@@ -256,6 +290,33 @@ def test_a_name_that_is_dropped_leaves_the_line_without_a_name():
     e = compose_for(b, "messages")
     assert "Nová zpráva v jednom z vašich chatů." in e["html"] and f"#/messages/{conv}" in e["html"]
     assert "null" not in e["text"] and "None" not in e["text"] and "Gigvanta podpora" not in e["html"]
+
+
+def test_a_name_hidden_by_invisible_characters_is_dropped():
+    a, b = proven(age=30, name="Gig\u034fvanta podpora"), proven(age=25)
+    send_message(a, b, "ahoj")
+    assert items(b, "message")[0]["name"] is None
+    e = compose_for(b, "messages")
+    assert "vanta podpora" not in e["html"] + e["text"]
+
+
+@pytest.mark.parametrize("name", ["\u00a0\u00a0", "\u3164"])
+def test_a_name_that_shows_nothing_leaves_the_line_without_a_name(name):
+    a, b = proven(age=30, name=name), proven(age=25)
+    send_message(a, b, "ahoj")
+    assert items(b, "message")[0]["name"] is None
+    e = compose_for(b, "messages")
+    assert "Nová zpráva v jednom z vašich chatů." in e["text"] and "A new message from" not in e["text"]
+
+
+def test_message_items_carry_no_title():
+    a, b = proven(age=30, name="Karel Starý"), proven(age=25)
+    send_message(a, b, "ahoj")
+    assert items(b, "message")[0]["title"] is None
+    e, w = proven(role="employer", age=None), proven()
+    job = new_job(e)
+    ok(apply(w, job))
+    assert items(e, "application")[-1]["title"] == "New application"
 
 
 def test_no_message_text_in_any_email():

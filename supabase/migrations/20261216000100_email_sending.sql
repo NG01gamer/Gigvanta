@@ -82,7 +82,10 @@ revoke all on function private.email_group_link(text, text) from public, anon, a
 
 -- The address to email, or null. Only an address that was proven: confirmed,
 -- after a confirmation or an email change was really sent to it (accounts made
--- while confirmation was off never proved theirs). Domains that can never
+-- while confirmation was off never proved theirs). An email change proves the
+-- address only once it is done: while one waits (email_change set), the old
+-- address is still the one that was never proven. The website's emailFacts
+-- (website/js/api/auth.js) uses the same rule. Domains that can never
 -- receive mail (RFC 2606, RFC 6761) are skipped, as the website's
 -- isReservedAddress (website/js/api/emailSettings.js) skips them.
 create or replace function private.email_address(p_user uuid)
@@ -94,7 +97,8 @@ as $$
     from auth.users u
    where u.id = p_user
      and u.email_confirmed_at is not null
-     and (u.confirmation_sent_at is not null or u.email_change_sent_at is not null)
+     and (u.confirmation_sent_at is not null
+          or (u.email_change_sent_at is not null and coalesce(u.email_change, '') = ''))
      and coalesce(substring(lower(btrim(u.email)) from '@([^@]*)$'), 'localhost')
          !~ '(^|\.)(example\.(com|net|org)|example|test|invalid|localhost)$';
 $$;
@@ -136,13 +140,26 @@ revoke all on function private.email_sender(text, uuid, uuid, uuid) from public,
 -- -----------------------------------------------------------------------------
 
 -- A name or job title made safe for an email, or null when it must be left
--- out (the email then uses its line without it). Left out: blank text, and
--- text that could pose as a link or as Gigvanta (an @, ://, www, a
--- letter-dot-letter run such as xyz.cz, or the word gigvanta in any case),
--- checked before and after the clean-up so hidden characters can't split
--- such a run. Invisible formatting characters (zero-width, bidi) are dropped,
--- control characters and line breaks become spaces, spaces are collapsed,
--- and the text is cut to p_max characters (ending in … when longer). A
+-- out (the email then uses its line without it).
+--
+-- The text is first brought to its plain form (NFKC: fullwidth and
+-- mathematical letters, ＠ and ． become their ASCII selves, a no-break space
+-- a space). Characters that show nothing (zero-width, bidi, joiners,
+-- variation selectors, tag characters, Hangul fillers) are dropped; control
+-- characters, line breaks and other spaces become one space; the text is
+-- trimmed.
+--
+-- Left out: text with no letter or digit left, and text that could pose as
+-- a link or as Gigvanta. That check reads a skeleton of the text (lower
+-- case, Cyrillic, Greek and other letters that look like Latin ones folded
+-- to them, look-alike dots, @, colon and slash folded to the ASCII ones,
+-- every other sign removed so nothing can sit inside a run): an @, ://,
+-- www, a letter-dot-letter run such as xyz.cz, a letter or digit before a
+-- dot and two or more ASCII letters ending a word (xyz1.cz), and, with
+-- accents and everything but the letters removed, the word gigvanta. Both
+-- the text as given and the cleaned text are checked.
+--
+-- What is kept is cut to p_max characters (ending in … when longer), and a
 -- zero-width space after every . and @ stops mail clients making a link.
 -- Callers use 60 for names and 80 for job titles.
 create or replace function private.email_clean(p_text text, p_max int)
@@ -151,19 +168,40 @@ language sql immutable
 set search_path = ''
 as $$
   with t as (
-    select btrim(regexp_replace(regexp_replace(regexp_replace(p_text,
-             '[­؜᠎​-‏‪-‮⁠-⁤⁦-⁯﻿]', '', 'g'),
-             '[[:cntrl:]  ]', ' ', 'g'),
+    select normalize(p_text, NFKC) as raw
+  ), c as (
+    select t.raw,
+           btrim(regexp_replace(regexp_replace(regexp_replace(t.raw,
+             E'[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e'
+               || E'\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb\U0001bca0-\U0001bca3'
+               || E'\U0001d173-\U0001d17a\U000e0000-\U000e007f\U000e0100-\U000e01ef]', '', 'g'),
+             E'[[:cntrl:][:space:]\u00a0\u2028\u2029\u2800]', ' ', 'g'),
              ' {2,}', ' ', 'g')) as s
+      from t
+  ), k as (
+    -- Cyrillic, Greek and IPA letters that look like Latin ones, 。 and the
+    -- division and fraction slashes, each with what it looks like.
+    select translate(lower(v.x),
+             E'\u0430\u0435\u0456\u043e\u0440\u0441\u0443\u0445\u0455\u0458\u04bb\u0501\u051b\u051d\u04cf\u0475'
+               || E'\u0410\u0415\u0406\u041e\u0420\u0421\u0423\u0425\u0405\u0408\u04ba\u0500\u051a\u051c\u04c0\u0474'
+               || E'\u03b1\u03bf\u03b9\u03bd\u03b7\u03ba\u03c1\u03c4\u0391\u039f\u0399\u039d\u0397\u039a\u03a1\u03a4'
+               || E'\u0131\u0261\u0262\u026a\u3002\u2215\u2044',
+             'aeiopcyxsjhdqwlv' || 'aeiopcyxsjhdqwlv' || 'aoivnkptaoinhkpt' || 'iggi.//') as k
+      from c
+     cross join lateral (values (c.raw), (c.s)) v(x)
   )
   select case
-    when p_text is null or t.s = '' then null
-    when p_text ~* '(@|://|www|[[:alpha:]]\.[[:alpha:]]|gigvanta)'
-      or t.s ~* '(@|://|www|[[:alpha:]]\.[[:alpha:]]|gigvanta)' then null
-    else regexp_replace(case when char_length(t.s) > p_max then left(t.s, p_max - 1) || '…' else t.s end,
+    when p_text is null or c.s !~ '[[:alnum:]]' then null
+    when exists (
+      select 1 from k
+       where regexp_replace(k.k, '[^[:alnum:][:space:].@:/]', '', 'g')
+               ~ '(@|://|www|[[:alpha:]]\.[[:alpha:]]|[[:alnum:]]\.[a-z]{2,}\M)'
+          or regexp_replace(translate(lower(normalize(k.k, NFD)), '1l', 'ii'), '[^a-z]', '', 'g') ~ 'gigvanta'
+    ) then null
+    else regexp_replace(case when char_length(c.s) > p_max then left(c.s, p_max - 1) || '…' else c.s end,
                         '([.@])', '\1' || chr(8203), 'g')
   end
-  from t;
+  from c;
 $$;
 
 -- Text escaped for HTML: & < > " and '.
@@ -518,8 +556,9 @@ revoke all on function private.email_compose(text, text, text, jsonb, boolean, u
 -- job: the job's title as it is now (made safe), for the kinds that link to a
 -- job; none once the job is gone, and none for a removed job. name: only for
 -- an adult recipient, the current display name (made safe) of whoever applied
--- or wrote. Nothing else written by people (a notification's body, a
--- message) is ever read here.
+-- or wrote. title: the notification's fixed title, which picks the line and
+-- the link; none for a message, whose title names the sender. Nothing else
+-- written by people (a notification's body, a message) is ever read here.
 create or replace function private.email_items_for(p_user uuid, p_ids uuid[])
 returns jsonb
 language sql stable
@@ -538,7 +577,7 @@ as $$
   )
   select coalesce(jsonb_agg(jsonb_build_object(
            'kind', n.kind,
-           'title', n.title,
+           'title', case when n.kind <> 'message' then n.title end,
            'link_id', n.link_id,
            'job', case when n.kind in ('application', 'application_status', 'job_hidden')
                        then private.email_clean((select j.title from public.jobs j where j.id = n.link_id), 80) end,
