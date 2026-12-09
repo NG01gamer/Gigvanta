@@ -198,6 +198,13 @@ export async function serviceRest(method, path, body) {
                                        prefer: method === 'GET' ? undefined : 'return=representation' });
 }
 
+/** One value from the dev database, as the postgres role (tests only; pytest's _db_scalar). */
+export function dbScalar(sql) {
+  return execFileSync('docker', ['exec', '-i', '-e', 'PGPASSWORD=postgres', 'microwork-db',
+    'psql', '-X', '-qtA', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'postgres', '-c', sql],
+  { encoding: 'utf8' }).trim();
+}
+
 /** Makes `user` one of Gigvanta's moderators, as the owner does in the SQL editor. */
 export async function makeModerator(user, note = 'website test') {
   await serviceRest('POST', 'moderators', { user_id: user.id, note });

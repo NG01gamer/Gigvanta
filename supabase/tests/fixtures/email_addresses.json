@@ -1,0 +1,14 @@
+[
+  {"email": "x@microwork-demo.example", "reserved": true},
+  {"email": "x@a.test", "reserved": true},
+  {"email": "x@b.invalid", "reserved": true},
+  {"email": "x@localhost", "reserved": true},
+  {"email": "x@a.localhost", "reserved": true},
+  {"email": "x@example.org", "reserved": true},
+  {"email": "x@m.example.net", "reserved": true},
+  {"email": "x@EXAMPLE.COM", "reserved": true},
+  {"email": "x@testy.gigvanta.eu", "reserved": false},
+  {"email": "x@seznam.cz", "reserved": false},
+  {"email": "x@example.com.cz", "reserved": false},
+  {"email": "x@myexample.com", "reserved": false}
+]

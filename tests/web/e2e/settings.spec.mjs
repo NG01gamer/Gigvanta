@@ -193,7 +193,7 @@ test('change password and email', async ({ page, tag }) => {
   // Still signed in, as the same person.
   expect(await page.evaluate(() => window.__gv.whoami())).toBe(worker.id);
 
-  const mail = page.getByRole('region', { name: 'Email' });
+  const mail = page.getByRole('region', { name: 'Email', exact: true });
   await expect(mail).toContainText(`You sign in with ${worker.email}.`);
   await mail.getByRole('button', { name: 'Change email' }).click();
   const em = page.getByRole('dialog', { name: 'Change email' });
@@ -240,7 +240,7 @@ test('changing the password or email sends a new bot check token each try', asyn
   await dlg.getByRole('button', { name: 'Change password' }).click();
   await expect(dlg).toHaveCount(0);
 
-  await page.getByRole('region', { name: 'Email' }).getByRole('button', { name: 'Change email' }).click();
+  await page.getByRole('region', { name: 'Email', exact: true }).getByRole('button', { name: 'Change email' }).click();
   const em = page.getByRole('dialog', { name: 'Change email' });
   await expect(em.getByRole('group', { name: "Check that you're not a bot" })).toBeVisible();
   await em.getByLabel('New email').fill(`new-${worker.email}`);

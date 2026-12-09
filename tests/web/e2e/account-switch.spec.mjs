@@ -46,7 +46,7 @@ test('Change email and Change password close on a switch; a sign-out closes them
   const b = await signUpApi({ role: 'worker', age: 22, name: `Bara ${tag}` });
   await signInPage(page, a);
   await page.goto('/#/settings');
-  await page.getByRole('region', { name: 'Email' }).getByRole('button', { name: 'Change email' }).click();
+  await page.getByRole('region', { name: 'Email', exact: true }).getByRole('button', { name: 'Change email' }).click();
   const em = page.getByRole('dialog', { name: 'Change email' });
   await em.getByLabel('New email').fill(`moved-${tag}@example.com`);
   await em.getByLabel('Your password').fill(PASSWORD);

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { assertFormalCzech } from './czech.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const DIR = `${ROOT}supabase/templates/`;
@@ -174,14 +175,7 @@ for (const [file, spec] of Object.entries(TEMPLATES)) {
   test(`${file}: Czech first with vykání, then English; says who sent it and that it can be ignored`, () => {
     const html = read(DIR + file);
     const text = visibleText(html);
-    // Informal (ty) forms that must never appear in the Czech text.
-    const TY = ['ty', 'tě', 'tebe', 'tobě', 'tebou', 'ti', 'tvůj', 'tvoje', 'tvoji', 'tvá', 'tvou', 'tvého', 'tvému', 'tvém', 'tvým', 'tvých', 'tvé',
-      'potvrď', 'klikni', 'klepni', 'zadej', 'otevři', 'ignoruj', 'změň', 'zvol', 'zkopíruj', 'použij', 'neposílej', 'neotvírej', 'přihlas',
-      'jsi', 'máš', 'nemáš', 'můžeš', 'chceš', 'nežádal jsi', 'nežádala jsi', 'založil sis', 'sis'];
-    for (const w of TY) {
-      const re = new RegExp(`(?<![\\p{L}])${w}(?![\\p{L}])`, 'iu');
-      assert.doesNotMatch(text, re, `informal "${w}" in ${file}`);
-    }
+    assertFormalCzech(text, file);
     const cs = text.search(/[ěščřžýáíéůú]/i);
     const en = text.search(/\b(the|your|you)\b/i);
     assert.ok(cs >= 0 && en > cs, 'Czech comes before English');

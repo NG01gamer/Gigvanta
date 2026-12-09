@@ -1,5 +1,5 @@
 // Settings (#/settings, ui-reference §5.22 without the app-only items): the account,
-// password and email, private profile and hidden categories (workers), verification
+// password and email, which emails Gigvanta sends (#/settings/emails), private profile and hidden categories (workers), verification
 // (employers), blocked people, language, theme, download my data and delete account.
 import { el, mount } from '../core/dom.js';
 import { t, getLang, setLang } from '../core/i18n.js';
@@ -14,6 +14,7 @@ import { updateProfile, updatePrivateDetails } from '../api/profiles.js';
 import { blockedPeople, unblock } from '../api/blocks.js';
 import { invalidateJobs } from '../api/jobs.js';
 import { exportMyData, exportFileName, deleteMyAccount } from '../api/account.js';
+import { GROUPS, getEmailSettings, setEmailSetting, isReservedAddress } from '../api/emailSettings.js';
 import { myVerification, myStatus, removeOwnDocuments, folderOpen } from '../api/verification.js';
 import { verificationOpen } from '../config.js';
 import { avatar } from '../ui/avatar.js';
@@ -169,11 +170,17 @@ export async function render({ signal }) {
       empty({ title: t('error.screen'), level: 1, action: { label: t('form.retry'), href: '#/settings', retry: true } }));
   }
   let blocked = null;
+  // Which emails this account gets, and the address they go to (null when either couldn't be read).
+  let emailChoices = null;
+  let emailFacts = null;
   // An employer's verification status line (null when it couldn't be read).
   let verificationStatus = null;
   const employer = me.role === 'employer';
+  const keepGoing = (err) => { if (signal && signal.aborted) throw err; };
   await Promise.all([
-    blockedPeople({ signal }).then((b) => { blocked = b; }, (err) => { if (signal && signal.aborted) throw err; }),
+    blockedPeople({ signal }).then((b) => { blocked = b; }, keepGoing),
+    getEmailSettings({ signal }).then((c) => { emailChoices = c; }, keepGoing),
+    auth.emailFacts({ signal }).then((f) => { emailFacts = f; }, keepGoing),
     employer ? myStatus({ signal, open: verificationOpen() }).then((r) => { verificationStatus = r.status; }, (err) => { if (signal && signal.aborted) throw err; })
       : null,
   ]);
@@ -214,10 +221,59 @@ export async function render({ signal }) {
       }
       emailLine.textContent = t('settings.emailBody', { email: email() });
       account.querySelector('p').textContent = t('settings.signedInAs', { email: email() });
+      // The emails go to the new address once it counts: read it again.
+      try { emailFacts = await auth.emailFacts(); } catch { /* the old line stays until the next load */ }
+      drawNotify();
     }
     emButton.focus();
   });
   const emailSection = section('email', t('settings.email'), emailLine, el('div', { class: 'settings-actions' }, emButton));
+
+  // Emails from Gigvanta (#/settings/emails): one switch per group, saved at once.
+  // An address no email can reach, or one never confirmed, gets a sentence instead.
+  const owner = accountId();
+  const notifyBody = el('div', { class: 'stack' });
+  const groupLabel = (g) => t(g === 'applications'
+    ? (employer ? 'settings.notifyEmails.applicationsEmployer' : 'settings.notifyEmails.applicationsWorker')
+    : `settings.notifyEmails.${g}`);
+  function notifySwitch(g) {
+    const id = `st-${n}-notify-${g}`;
+    const box = el('input', { attrs: { type: 'checkbox', id } });
+    box.checked = emailChoices[g] !== 'off';
+    box.addEventListener('change', async () => {
+      const want = box.checked;
+      box.disabled = true;
+      try {
+        await setEmailSetting(g, want ? 'on' : 'off', { asUser: owner });
+        emailChoices = { ...emailChoices, [g]: want ? 'on' : 'off' };
+        toast(t('settings.notifyEmails.saved'), 'success');
+      } catch (err) {
+        box.checked = !want;
+        const m = errorMessage(err, 'generic');
+        toast(t(m.key, m.params), 'danger');
+      }
+      box.disabled = false;
+      box.focus();
+    });
+    return el('label', { class: 'switch', attrs: { for: id } }, box, el('span', {}, groupLabel(g)));
+  }
+  function drawNotify() {
+    const lede = el('p', {}, t('settings.notifyEmails.lede'));
+    if (!emailChoices || !emailFacts) {
+      mount(notifyBody, el('p', { class: 'muted' }, t('settings.notifyEmails.loadError')));
+    } else if (isReservedAddress(emailFacts.email)) {
+      mount(notifyBody, [lede, el('p', { class: 'note' }, t('settings.notifyEmails.reserved', { email: emailFacts.email }))]);
+    } else if (!emailFacts.proven) {
+      mount(notifyBody, [lede, el('p', { class: 'note' }, t('settings.notifyEmails.unproven', { email: emailFacts.email }))]);
+    } else {
+      mount(notifyBody, [lede, el('p', {}, t('settings.notifyEmails.sendTo', { email: emailFacts.email })),
+        ...GROUPS.map(notifySwitch),
+        el('p', { class: 'muted' }, t('settings.notifyEmails.quiet'))]);
+    }
+  }
+  drawNotify();
+  const notifySection = section('notifyEmails', t('settings.notifyEmails.title'), notifyBody);
+  notifySection.id = 'settings-emails';
 
   // Private profile (workers)
   let privateSection = null;
@@ -447,6 +503,6 @@ export async function render({ signal }) {
   return el('section', { class: 'wrap screen settings-screen' },
     el('h1', { attrs: { tabindex: '-1' } }, t('settings.title')),
     el('div', { class: 'settings-list' },
-      account, password, emailSection, privateSection, hiddenSection, verificationSection, blockedSection, language, appearance,
+      account, password, emailSection, notifySection, privateSection, hiddenSection, verificationSection, blockedSection, language, appearance,
       download, del));
 }

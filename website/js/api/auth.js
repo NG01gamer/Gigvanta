@@ -320,6 +320,19 @@ async function mustToken() {
   return token;
 }
 
+/**
+ * emailFacts({signal}) -> {email, proven}: the account's current address as Auth
+ * has it, and whether a confirmation was ever sent to it and opened (an address
+ * set without one is never emailed).
+ */
+export async function emailFacts({ signal } = {}) {
+  const u = (await authRequest('GET', 'user', undefined, { token: await mustToken(), signal })) || {};
+  return {
+    email: typeof u.email === 'string' ? u.email : '',
+    proven: !!u.email_confirmed_at && !!(u.confirmation_sent_at || u.email_change_sent_at),
+  };
+}
+
 export async function setPassword(pw) {
   await authRequest('PUT', 'user', { password: pw }, { token: await mustToken() });
 }
