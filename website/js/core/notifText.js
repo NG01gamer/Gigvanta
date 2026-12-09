@@ -28,6 +28,7 @@ const RULES = {
     { title: 'Application rejected', body: q(': rejected$'), variant: 'rejected', fields: ['job'] },
     { title: 'Job started', body: q(': in progress$'), variant: 'started', fields: ['job'] },
     { title: 'Job completed', body: q(': completed$'), variant: 'completed', fields: ['job'] },
+    { title: 'Shortlisted', body: q(': shortlisted$'), variant: 'shortlisted', fields: ['job'] },
     { title: 'Place cancelled', body: /^The employer cancelled your place on ([\s\S]*)\.$/, variant: 'cancelled', fields: ['job'] },
     { title: 'Place cancelled', body: q(' is now only open to people aged (\\d+) or over, so your place was cancelled\\.$'),
       variant: 'cancelledAge', fields: ['job', 'age'] },

@@ -117,6 +117,22 @@ export async function applicantsFor(jobId, { signal } = {}) {
 }
 
 /**
+ * setShortlisted(appId, on) -> the application. Puts a pending applicant on the
+ * job's shortlist or takes them off it. The server keeps its own time (or the
+ * one already stored) and refuses it once the application isn't pending, or on
+ * a job hidden after reports (hint job_hidden).
+ */
+export async function setShortlisted(appId, on) {
+  const asUser = me();
+  const { data } = await rest('PATCH', 'applications', {
+    query: { id: `eq.${appId}` }, body: { shortlisted_at: on ? new Date().toISOString() : null },
+    prefer: 'return=representation', asUser,
+  });
+  if (!Array.isArray(data) || !data[0]) throw new ApiError({ status: 403, message: 'not changed' });
+  return data[0];
+}
+
+/**
  * The steps an employer can take from each status, one at a time as the app
  * does (the server also allows forward jumps, which the website never makes).
  */

@@ -2,6 +2,8 @@
 // applied, in "Waiting on you", "Accepted or under way" and "Finished", and the
 // next step for each: Accept or Reject, Start job, Confirm completion (hourly
 // jobs ask for the hours and show the payment as they are typed), then Review.
+// Pending applicants can be put on a shortlist; once someone is on it, "Waiting
+// on you" has All and Shortlisted.
 //
 // Each step moves one status at a time and only from the status shown here, so
 // a step pressed on a list that is out of date changes nothing: the list is read
@@ -13,7 +15,7 @@ import { payParts, payText, placeText, relativeTime, dateTimeText } from '../cor
 import { errorMessage } from '../core/refusals.js';
 import { hours as hoursError } from '../core/validate.js';
 import { myJob } from '../api/jobs.js';
-import { applicantsFor, setStatus } from '../api/applications.js';
+import { applicantsFor, setStatus, setShortlisted } from '../api/applications.js';
 import { myReviewKeys } from '../api/reviews.js';
 import { statusBadge } from '../ui/badges.js';
 import { avatar } from '../ui/avatar.js';
@@ -40,6 +42,37 @@ const crowns = (amount) => `${payParts(amount, 'fixed').number} Kč`;
 const payment = (rate, h) => Math.round(Number(rate) * h * 100) / 100;
 
 const parseHours = (s) => Number(String(s).trim().replace(',', '.'));
+
+/** The applicants a tab of "Waiting on you" shows: all of them, or the shortlisted ones. */
+export function waitingRows(rows, tab) {
+  return tab === 'shortlisted' ? rows.filter((a) => a.shortlisted_at) : rows;
+}
+
+/** All | Shortlisted, above the pending applicants. onPick('all' | 'shortlisted'). */
+export function shortlistTabs(tab, onPick) {
+  const pill = (value, key) => {
+    const b = el('button', { class: 'pill', attrs: { type: 'button', 'aria-pressed': String(tab === value), 'data-tab': value } }, t(key));
+    b.addEventListener('click', () => onPick(value));
+    return b;
+  };
+  return el('div', { class: 'pills shortlist-tabs' },
+    pill('all', 'applicants.tab.all'), pill('shortlisted', 'applicants.tab.shortlisted'));
+}
+
+/**
+ * A pending applicant's place on the shortlist: "Shortlisted" while they are on
+ * it, and the button that adds or removes them (described by their name, nameId).
+ * onToggle(on, button).
+ */
+export function shortlistToggle(a, { nameId, onToggle }) {
+  const on = !!a.shortlisted_at;
+  const b = el('button', { class: 'btn btn-sm shortlist-button', attrs: { type: 'button', 'aria-describedby': nameId } },
+    t(on ? 'applicants.unshortlist' : 'applicants.shortlist'));
+  b.addEventListener('click', () => onToggle(!on, b));
+  return el('div', { class: 'shortlist-toggle' },
+    on ? el('span', { class: 'badge badge-shortlisted' }, t('applicants.shortlisted')) : null,
+    b);
+}
 
 function backLink() {
   return el('p', { class: 'back-row' },
@@ -72,6 +105,7 @@ export async function render({ params, signal }) {
   }
 
   const n = ++seq;
+  let tab = 'all';
   const content = el('div', { class: 'applicants-content' });
   const nameOf = (a) => a.worker.display_name || t('notif.formerMember');
 
@@ -193,6 +227,41 @@ export async function render({ params, signal }) {
     });
   }
 
+  /** Puts a pending applicant on the shortlist or takes them off it. */
+  async function toggleShortlist(a, on, b) {
+    if (b.getAttribute('aria-disabled') === 'true') return;
+    b.setAttribute('aria-disabled', 'true');
+    try {
+      Object.assign(a, await setShortlisted(a.id, on));
+    } catch (err) {
+      b.removeAttribute('aria-disabled');
+      if (signal && signal.aborted) return;
+      // Refused without a reason: the application isn't pending any more.
+      if (err && err.status === 403 && !err.hint) { await changedMeanwhile(a); return; }
+      const m = errorMessage(err, 'application');
+      const row = rowNode(a.id);
+      const alert = row && row.querySelector('.applicant-error');
+      if (alert) {
+        alert.textContent = t(m.key === 'error.application' || m.key === 'apply.already' ? 'applicants.err.change' : m.key, m.params);
+        alert.hidden = false;
+      }
+      b.focus();
+      return;
+    }
+    if (tab === 'shortlisted' && !apps.some((x) => x.status === 'pending' && x.shortlisted_at)) tab = 'all';
+    draw();
+    const r = rowNode(a.id);
+    const target = (r && r.querySelector('.shortlist-button')) || content.querySelector('.shortlist-tabs [aria-pressed="true"]');
+    if (target) target.focus();
+  }
+
+  function pickTab(value) {
+    tab = value;
+    draw();
+    const pressed = content.querySelector('.shortlist-tabs [aria-pressed="true"]');
+    if (pressed) pressed.focus();
+  }
+
   async function review(a) {
     const ok = await openReviewDialog({ jobId: job.id, targetId: a.worker_id, name: a.worker.display_name });
     if (!ok) return;
@@ -254,6 +323,7 @@ export async function render({ params, signal }) {
           el('p', { class: 'muted small' }, t('applicants.updated', { ago: relativeTime(changed) }), ' ',
             el('time', { class: 'visually-hidden', attrs: { datetime: changed } }, `(${dateTimeText(changed)})`))),
         statusBadge(a.status)),
+      a.status === 'pending' ? shortlistToggle(a, { nameId, onToggle: (on, b) => toggleShortlist(a, on, b) }) : null,
       cover ? el('p', { class: 'applicant-cover' }, cover) : null,
       actions(a),
       el('p', { class: 'field-error applicant-error', attrs: { role: 'alert' }, hidden: true }));
@@ -263,10 +333,14 @@ export async function render({ params, signal }) {
     const rows = apps.filter((a) => statuses.includes(a.status));
     if (!rows.length) return null;
     const id = `ap-${n}-g-${key}`;
+    // The tabs show once someone is on the shortlist, so Shortlisted is never empty.
+    const tabs = key === 'waiting' && rows.some((a) => a.shortlisted_at);
+    if (key === 'waiting' && !tabs) tab = 'all';
     return el('section', { class: 'job-group', attrs: { 'aria-labelledby': id } },
       el('h2', { attrs: { id } }, t(`applicants.group.${key}`), ' ', el('span', { class: 'muted group-count' }, String(rows.length))),
       el('p', { class: 'muted' }, t(`applicants.group.${key}Body`)),
-      pagedList(rows, row, { className: 'job-rows' }));
+      tabs ? shortlistTabs(tab, pickTab) : null,
+      pagedList(key === 'waiting' ? waitingRows(rows, tab) : rows, row, { className: 'job-rows' }));
   }
 
   function draw() {

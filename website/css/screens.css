@@ -410,6 +410,9 @@ a.post-author { min-height: 44px; display: inline-flex; align-items: center; mar
 .applicant-who p { margin: 4px 0 0; }
 .applicant-cover { margin: 0; padding-left: 12px; border-left: 2px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
 .applicant-error { margin: 0; }
+.shortlist-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.badge-shortlisted { color: var(--accent-text); border-color: var(--accent-text); }
+.shortlist-tabs { margin-bottom: 12px; }
 .payment-total { margin: 0; font-weight: 600; min-height: 1.5em; font-variant-numeric: tabular-nums; }
 
 /* Verification ------------------------------------------------------------------- */

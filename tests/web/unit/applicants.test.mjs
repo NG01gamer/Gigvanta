@@ -2,9 +2,16 @@
 // application on one step at a time.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { fakeDocument } from './fakedom.mjs';
+import { setDocument } from '../../../website/js/core/dom.js';
+import { useStrings } from '../../../website/js/core/i18n.js';
 import { configure } from '../../../website/js/api/http.js';
 import { acceptSession, signOut, accessToken } from '../../../website/js/api/auth.js';
-import { applicantsFor, setStatus, stepRefusal, NEXT_STEPS } from '../../../website/js/api/applications.js';
+import { applicantsFor, setStatus, setShortlisted, stepRefusal, NEXT_STEPS } from '../../../website/js/api/applications.js';
+import { shortlistTabs, shortlistToggle, waitingRows } from '../../../website/js/screens/applicants.js';
+import { loadStrings } from './helpers.mjs';
+
+setDocument(fakeDocument());
 
 const ME = '11111111-1111-4111-8111-111111111111';
 const JOB = '22222222-2222-4222-8222-222222222222';
@@ -126,4 +133,77 @@ test('signed out, nothing is sent', async () => {
   await assert.rejects(setStatus('a1', 'accepted', { from: 'pending' }), (e) => e.status === 401);
   await assert.rejects(applicantsFor(JOB), (e) => e.status === 401);
   assert.equal(calls.length, 0);
+});
+
+test('shortlisting is one PATCH of shortlisted_at: a time to add, null to take off', async () => {
+  signIn();
+  reply(200, [{ id: 'a1', status: 'pending', shortlisted_at: '2026-12-09T10:00:00+00:00' }]);
+  const before = Date.now();
+  const row = await setShortlisted('a1', true);
+  assert.equal(row.shortlisted_at, '2026-12-09T10:00:00+00:00');
+  assert.equal(calls[0].method, 'PATCH');
+  assert.equal(path(calls[0]), '/rest/v1/applications?id=eq.a1');
+  assert.deepEqual(Object.keys(calls[0].body), ['shortlisted_at']);
+  const sent = Date.parse(calls[0].body.shortlisted_at);
+  assert.ok(sent >= before - 1000 && sent <= Date.now() + 1000, calls[0].body.shortlisted_at);
+  assert.equal(calls[0].body.shortlisted_at, new Date(sent).toISOString());
+  assert.match(calls[0].headers.Prefer, /return=representation/);
+  assert.equal(calls[0].headers.Authorization, `Bearer at-${ME}`);
+  calls = [];
+  reply(200, [{ id: 'a1', status: 'pending', shortlisted_at: null }]);
+  assert.equal((await setShortlisted('a1', false)).shortlisted_at, null);
+  assert.deepEqual(calls[0].body, { shortlisted_at: null });
+});
+
+test('a shortlist change that matched nothing, or was refused, says so', async () => {
+  signIn();
+  reply(200, []);
+  await assert.rejects(setShortlisted('a1', true), (e) => e.status === 403);
+  reply(403, { code: '42501', hint: 'job_hidden', message: 'This job was hidden after reports.' });
+  await assert.rejects(setShortlisted('a1', true), (e) => e.status === 403 && e.hint === 'job_hidden');
+});
+
+const find = (n, pred) => (pred(n) ? n : (n.childNodes || []).map((c) => find(c, pred)).find(Boolean) || null);
+const all = (n, pred, out = []) => { if (pred(n)) out.push(n); for (const c of n.childNodes || []) all(c, pred, out); return out; };
+const buttons = (n) => all(n, (x) => x.tagName === 'BUTTON');
+const click = (b) => b.listeners.click.forEach((fn) => fn({ preventDefault() {} }));
+
+for (const lang of ['en', 'cs']) {
+  test(`"Waiting on you" shows All and Shortlisted, and a shortlist toggle per applicant (${lang})`, () => {
+    const s = loadStrings(lang);
+    useStrings(lang, s);
+    const picked = [];
+    const tabs = shortlistTabs('all', (v) => picked.push(v));
+    const [allPill, shortPill] = buttons(tabs);
+    assert.equal(allPill.textContent, s['applicants.tab.all']);
+    assert.equal(shortPill.textContent, s['applicants.tab.shortlisted']);
+    assert.equal(s['applicants.tab.shortlisted'], s['applicants.shortlisted']);
+    assert.equal(allPill.getAttribute('aria-pressed'), 'true');
+    assert.equal(shortPill.getAttribute('aria-pressed'), 'false');
+    click(shortPill);
+    assert.deepEqual(picked, ['shortlisted']);
+    const other = shortlistTabs('shortlisted', () => {});
+    assert.deepEqual(buttons(other).map((b) => b.getAttribute('aria-pressed')), ['false', 'true']);
+
+    const toggled = [];
+    const off = shortlistToggle({ id: 'a1', status: 'pending', shortlisted_at: null }, { nameId: 'n1', onToggle: (on, b) => toggled.push(on) });
+    const offButton = buttons(off)[0];
+    assert.equal(offButton.textContent, s['applicants.shortlist']);
+    assert.equal(offButton.getAttribute('aria-describedby'), 'n1');
+    assert.ok(!off.textContent.includes(s['applicants.shortlisted']));
+    click(offButton);
+    const on = shortlistToggle({ id: 'a2', status: 'pending', shortlisted_at: '2026-12-09T10:00:00Z' },
+                               { nameId: 'n2', onToggle: (v) => toggled.push(v) });
+    assert.ok(on.textContent.includes(s['applicants.shortlisted']));
+    const onButton = buttons(on)[0];
+    assert.equal(onButton.textContent, s['applicants.unshortlist']);
+    click(onButton);
+    assert.deepEqual(toggled, [true, false]);
+  });
+}
+
+test('the Shortlisted tab keeps the shortlisted applicants only', () => {
+  const rows = [{ id: 'a', shortlisted_at: null }, { id: 'b', shortlisted_at: '2026-12-09T10:00:00Z' }];
+  assert.deepEqual(waitingRows(rows, 'all').map((r) => r.id), ['a', 'b']);
+  assert.deepEqual(waitingRows(rows, 'shortlisted').map((r) => r.id), ['b']);
 });

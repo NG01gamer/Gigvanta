@@ -33,6 +33,8 @@ const CASES = [
    { jobTitle: T }, `#/job/${JOB}`, [T]],
   ['application_status completed', row({ kind: 'application_status', title: 'Job completed', body: `"${T}": completed` }),
    { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['application_status shortlisted', row({ kind: 'application_status', title: 'Shortlisted', body: `"${T}": shortlisted` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T]],
   ['application_status cancelled', row({ kind: 'application_status', title: 'Place cancelled', body: `The employer cancelled your place on ${T}.` }),
    { jobTitle: T }, `#/job/${JOB}`, [T]],
   ['application_status cancelled for age', row({ kind: 'application_status', title: 'Place cancelled',
@@ -214,4 +216,19 @@ test('the employer\'s "Job ended" opens the job in My jobs', () => {
   assert.equal(r.href, '#/my-jobs/x');
   assert.equal(r.title, strings.cs['notif.job_ended.ended.title']);
   assert.equal(r.body, strings.cs['notif.job_ended.ended.body'].replace('{job}', 'Hlídání'));
+});
+
+test('a shortlist notice reads as the employer shortlisting you', () => {
+  const n = row({ kind: 'application_status', title: 'Shortlisted', body: '"Hlídání": shortlisted', link_id: 'j' });
+  for (const lang of ['en', 'cs']) {
+    useStrings(lang, strings[lang]);
+    const r = notificationText(n, {});
+    assert.equal(r.href, '#/job/j');
+    assert.equal(r.title, strings[lang]['notif.application_status.shortlisted.title']);
+    assert.equal(r.body, strings[lang]['notif.application_status.shortlisted.body'].replace('{job}', 'Hlídání'));
+  }
+  assert.equal(strings.en['notif.application_status.shortlisted.title'], "You're on the shortlist");
+  assert.equal(strings.en['notif.application_status.shortlisted.body'], 'The employer shortlisted you for “{job}”.');
+  assert.equal(strings.cs['notif.application_status.shortlisted.title'], 'Jste v užším výběru');
+  assert.equal(strings.cs['notif.application_status.shortlisted.body'], 'Zaměstnavatel vás zařadil do užšího výběru na „{job}“.');
 });
