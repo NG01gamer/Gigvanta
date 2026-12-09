@@ -256,6 +256,19 @@ stricter rules:
     `"<title>": shortlisted`; not emailed); `private.shortlist_notices`
     remembers it. Released apps show the notice with the server's text and
     a shortlisted application as pending.
+32. **Confirmed jobs** (`20261217000200_shortlist_and_confirm.sql`): the
+    worker of a completed application says the job really happened with
+    `rpc/confirm_completed {p_application}` (`"confirmed"`, also when it was
+    confirmed before; the first time is kept). Refused with 403 (`42501`)
+    `hint: not_yours` for someone else's application or none, `hint:
+    not_completed` before completion. `worker_confirmed_at` is set only
+    there: any client change through PATCH is refused with 403, sending the
+    stored value again is fine, and it is never cleared. `reviews` gains
+    `confirmed_job` (at the end, readable by anon): the server sets it on
+    insert, whatever the client sends, to whether the worker had confirmed
+    that job, and `confirm_completed` turns it on for the reviews the two
+    wrote about that job before. A review of another job between the same
+    two is left as it is.
 
 ## Moderation
 
@@ -868,6 +881,13 @@ select count(*) from pg_trigger where tgname = 'jobs_ended_guard';        -- 1
 ```
 Without the job, schedule it as shown under *Automatic deletion of ID
 documents*.
+
+**Once `20261217000200_shortlist_and_confirm.sql` is applied,** check in the
+SQL editor (read-only):
+```sql
+select count(*) from pg_trigger where tgname in ('applications_guard_schedule', 'reviews_confirmed_job'); -- 2
+select has_function_privilege('anon', 'public.confirm_completed(uuid)', 'execute');                     -- f
+```
 
 **CLI** (a new project not connected to the repository only):
 ```bash

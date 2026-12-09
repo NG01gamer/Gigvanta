@@ -5,7 +5,9 @@ Run against the local stack (`supabase/dev/stack.sh up`), like test_backend.py.
 """
 import datetime
 
-from test_backend import (employer, worker, new_job, apply, notifications, set_status,
+import uuid
+
+from test_backend import (employer, worker, new_job, apply, notifications, set_status, complete_application,
                           get, post, patch, ok, denied, _db_scalar)
 from test_scheduling import columns, apply_twice
 
@@ -133,6 +135,96 @@ def test_old_client_shape():
     assert columns("applications") == ("id:uuid job_id:uuid worker_id:uuid cover_message:text status:text "
                                        "created_at:timestamptz updated_at:timestamptz hours:numeric "
                                        "shortlisted_at:timestamptz worker_confirmed_at:timestamptz")
+
+
+# ----------------------------------------------------------------------------
+# the worker confirms; reviews show it
+# ----------------------------------------------------------------------------
+
+def confirm(user, app_id):
+    return post("rpc/confirm_completed", {"p_application": app_id}, user)
+
+
+def review(user, job, target, rating=5, **extra):
+    body = {"job_id": job["id"], "target_id": target.id, "rating": rating, **extra}
+    return ok(post("reviews", body, user), 201)[0]
+
+
+def review_marks(job):
+    rows = ok(get("reviews", params={"job_id": f"eq.{job['id']}", "select": "reviewer_id,confirmed_job"}))
+    return {r["reviewer_id"]: r["confirmed_job"] for r in rows}
+
+
+def test_confirm_completed():
+    emp, w = employer(), worker()
+    job, app = complete_application(emp, w)
+    assert ok(confirm(w, app["id"])) == "confirmed"
+    first = app_row(w, app["id"])["worker_confirmed_at"]
+    assert first is not None
+    assert abs((ts(first) - db_now()).total_seconds()) < 60
+    assert ok(confirm(w, app["id"])) == "confirmed"
+    assert app_row(emp, app["id"])["worker_confirmed_at"] == first
+
+
+def test_confirm_refusals():
+    emp, w = employer(), worker()
+    job, app = complete_application(emp, w)
+    refused(confirm(emp, app["id"]), "not_yours")
+    refused(confirm(w, str(uuid.uuid4())), "not_yours")
+    refused(confirm(worker(name="Jana Novakova"), app["id"]), "not_yours")
+    _, _, _, waiting = pending_app(w=w)
+    refused(confirm(w, waiting["id"]), "not_completed")
+    assert app_row(w, waiting["id"])["worker_confirmed_at"] is None
+    assert app_row(w, app["id"])["worker_confirmed_at"] is None
+    assert post("rpc/confirm_completed", {"p_application": app["id"]}).status_code in (401, 403)
+
+
+def test_worker_confirmed_at_is_rpc_only():
+    emp, w = employer(), worker()
+    job, app = complete_application(emp, w)
+    where = {"id": f"eq.{app['id']}"}
+    refused(patch("applications", {"worker_confirmed_at": "2026-01-01T00:00:00Z"}, w, params=where))
+    refused(patch("applications", {"worker_confirmed_at": "2026-01-01T00:00:00Z"}, emp, params=where))
+    assert ok(patch("applications", {"worker_confirmed_at": None}, w, params=where), 200)
+    ok(confirm(w, app["id"]))
+    stored = app_row(w, app["id"])["worker_confirmed_at"]
+    refused(patch("applications", {"worker_confirmed_at": None}, w, params=where))
+    refused(patch("applications", {"worker_confirmed_at": None}, emp, params=where))
+    assert ok(patch("applications", {"worker_confirmed_at": stored}, w, params=where), 200)[0][
+        "worker_confirmed_at"] == stored
+    assert ok(patch("applications", {"worker_confirmed_at": stored}, emp, params=where), 200)
+
+
+def test_review_mark():
+    emp, w = employer(), worker()
+    job, app = complete_application(emp, w)
+    other_job, other_app = complete_application(emp, w)
+    review(w, job, emp, confirmed_job=True)
+    review(emp, job, w, confirmed_job=True)
+    review(w, other_job, emp, confirmed_job=True)
+    assert review_marks(job) == {w.id: False, emp.id: False}
+    ok(confirm(w, app["id"]))
+    assert review_marks(job) == {w.id: True, emp.id: True}
+    assert review_marks(other_job) == {w.id: False}
+    # a review written after the worker confirmed is marked from the start
+    later_job, later_app = complete_application(emp, w)
+    ok(confirm(w, later_app["id"]))
+    assert review(emp, later_job, w)["confirmed_job"] is True
+    assert review(w, later_job, emp, confirmed_job=False)["confirmed_job"] is True
+    # another job between the same two stays as it was
+    assert review(emp, other_job, w)["confirmed_job"] is False
+    assert review_marks(other_job) == {w.id: False, emp.id: False}
+
+
+def test_anon_reads_the_mark():
+    emp, w = employer(), worker()
+    job, app = complete_application(emp, w)
+    review(w, job, emp)
+    ok(confirm(w, app["id"]))
+    rows = ok(get("reviews", params={"job_id": f"eq.{job['id']}", "select": "*"}))
+    assert len(rows) == 1 and rows[0]["confirmed_job"] is True
+    assert columns("reviews") == ("id:uuid job_id:uuid reviewer_id:uuid target_id:uuid rating:int4 comment:text "
+                                  "created_at:timestamptz updated_at:timestamptz confirmed_job:bool")
 
 
 def test_shortlist_file_applies_twice():

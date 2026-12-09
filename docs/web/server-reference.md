@@ -276,6 +276,8 @@ Unique (job_id, worker_id).
   keeps the stored one) and `null` to remove. Cleared by the server whenever the status leaves pending
   (accepted, rejected, withdrawn, ...), so a re-applied application starts off the shortlist. The worker is told
   once per application, ever (see 6). A client insert stores null in `shortlisted_at` and `worker_confirmed_at`.
+- `worker_confirmed_at`: set only by `rpc/confirm_completed` (see 4); any PATCH changing it -> 403, the stored
+  value sent again is fine. Never cleared.
 - On completed: `transactions` row (amount = rate x hours for hourly with hours, else payment).
 - Notifications: see 6.
 - Rate limit `application` on new rows (429 `rate_limit`, `details: application`): 30 per 24 h for a new account,
@@ -307,7 +309,10 @@ Unique (user_a, user_b, job_id) NULLS NOT DISTINCT -> one general chat per pair 
 - Insert bumps `last_message_at` and notifies the other side (`message`).
 
 ### reviews
-`id, job_id, reviewer_id (default uid), target_id, rating 1..5, comment (<=1000 new rows), timestamps`.
+`id, job_id, reviewer_id (default uid), target_id, rating 1..5, comment (<=1000 new rows), timestamps,
+confirmed_job` bool (A and U select). `confirmed_job` is the server's: on insert it is whether the worker of that
+job's completed application between the two had confirmed it (`rpc/confirm_completed`), whatever the client sends;
+confirming later turns it on for the reviews the two wrote about that job. Show "Confirmed by both sides" when true.
 Unique (job_id, reviewer_id, target_id). No update. A select: only when both profiles are public. U select all.
 U insert: as self, not self-review, only the two sides of a **completed** application for that job, not
 across a block. Re-push: `Prefer: resolution=ignore-duplicates` or treat 409 as done. Notifies target (`review`).
@@ -390,6 +395,7 @@ and `private.close_past_jobs()` (the nightly job `gigvanta-past-jobs`; returns h
 | `POST rpc/delete_my_account {p_password}` | JSON string: `"deleted"`, `"wrong_password"`, `"too_many_attempts"` (5 wrong in 15 min; slow on purpose), `"password_changed_recently"` (within 1 day of any password change). App wording: "That password isn't right." / "Too many wrong passwords. Wait 15 minutes, then try again." / "Your password was changed less than a day ago. To keep your account safe, it can be deleted a day after that change. Try again tomorrow." / "Your account and everything in it has been deleted." Then sign out locally. Other people's notifications from the person say "Former member". Reported content, reports filed, adult–minor chats kept one year for moderators. |
 | `POST rpc/export_my_data {}` | One JSON object: `format: "gigvanta-export-1"`, `exported_at`, `account` {id, email, new_email, created_at, last_sign_in_at}, `profile`, `private_details`, `jobs`, `applications`, `conversations`, `messages`, `reviews_written`, `reviews_received`, `transactions`, `saved_jobs`, `blocked_users`, `reports`, `posts`, `post_comments`, `post_likes`, `notifications`, `verification` (the own `employer_verifications` row without `decided_by`, or null), `email_settings` {applications, messages, account, updated_at} (`on, on, on, null` without a row), `emails` (each email sent to the account, oldest first: {group, item_count, state, created_at, sent_at}; never its address, subject or content). |
 | `POST rpc/email_unsubscribe {p_token, p_group}` (**anon and authenticated**) | The stop link in an email (`#/email-off?t=<token>&g=<group>`): turns `p_group` (`applications`, `messages`, `account`, or `all` = all three) off for the account the token was made for, without signing in. Always `{"group": p_group}`, also for an account that no longer exists (nothing is written then). 400 hint `bad_group` (22023) for another or a missing group; 403 hint `bad_link` (PT403) for a token that isn't valid. The token (44 characters, base64url) is signed by the server and names no account to the page. |
+| `POST rpc/confirm_completed {p_application}` | JSON string `"confirmed"`: the worker says a completed job happened. Sets `applications.worker_confirmed_at` (once; again -> `"confirmed"`, the first time kept) and `confirmed_job` on the reviews between that worker and the employer for that job. 403 hints `not_yours` (not the caller's application, or none), `not_completed` (status isn't `completed`). |
 | `POST rpc/viewer_max_age {}` | int: workers with birth year -> `prague_year - birth_year - 1`; everyone else 999 (employers see 18+ jobs but can't apply). |
 | `POST rpc/is_blocked {a, b}` | bool, only answers for pairs including the caller (else false). |
 | `POST rpc/request_verification {p_kind 'company'\|'person', p_company_name, p_ico, p_business_email, p_website, p_legal_name}` | JSON string, the new state (`"pending"`, or the current `"pending"`/`"verified"` when the same details are sent again, not counted). 403 hints `not_employer`, `bad_ico`, `under_18`, `documents_missing`; 429 `rate_limit` (kind `verification`, 3 a day); 400 for an unknown kind or a bad website. New details from a verified employer clear the badge. |
@@ -413,7 +419,7 @@ and `private.close_past_jobs()` (the nightly job `gigvanta-past-jobs`; returns h
 | `restricted` | conversation insert (header), message insert to a minor (raised), contact_check | 403 / 200 JSON | "Several people reported this account, so it can't message anyone under 18 until a Gigvanta moderator has reviewed the reports." |
 | `rate_limit` | posts, post_comments, reports, messages, conversations, applications inserts; contact_check | 429, `details` = kind | App (sync queue): "You're sending a lot in a short time. The rest waits here and goes out later, as the limit allows." Server message: "You're sending a lot in a short time. Wait a little and it will go through." (Web has no queue: use the server's wording.) |
 | `contact_rate_limit` | app-side label for 429 from contact_check | 429 | "You're starting a lot of chats in a short time. Wait a little and try again." |
-| `job_hidden` | application status -> accepted/in_progress/(pending->completed) on a hidden job | 403 | "This job was hidden after reports. Nobody can be hired for it until a moderator has reviewed it." |
+| `job_hidden` | application status -> accepted/in_progress/(pending->completed) on a hidden job; setting or clearing `shortlisted_at` on one | 403 | "This job was hidden after reports. Nobody can be hired for it until a moderator has reviewed it." |
 | `job_hidden_locked` | edit title/description or delete a hidden job | 403 | "This job was hidden after reports. It can't be edited or deleted until a moderator has reviewed it, but you can close it." |
 | `repost` | job insert / title-description change matching a hidden job's text | 403 | "A job with this title or description was hidden after reports, so it can't be posted again until a moderator has reviewed it." |
 | `not_employer` | rpc/request_verification by a worker | 403 | (web) "Only employer accounts can be verified." |
@@ -433,6 +439,8 @@ and `private.close_past_jobs()` (the nightly job `gigvanta-past-jobs`; returns h
 | `youth_hours` | job insert / change of `min_age` or schedule on a job open to under-18s with night work, a shift over 8 h or over 40 h in 7 days (§3 jobs) | 403 | "Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for people 18 or over on Gigvanta. Set the minimum age to 18, or change the times." (the server's message; Czech: "Práce mezi 22:00 a 6:00, směny delší než 8 hodin a víc než 40 hodin týdně jsou na Gigvantě jen pro lidi od 18 let. Nastavte minimální věk 18, nebo změňte čas.") |
 | `job_ended` | job update setting `status` to open on a closed or draft job whose last day has passed (§3 jobs) | 403 | "This job's last day has passed. Change the dates before you open it again." (the server's message; Czech: "Poslední den této nabídky už uplynul. Než ji znovu otevřete, změňte termín."). 1.0 takes the server's version; 1.2 shows its generic "couldn't be saved". |
 | `bad_schedule` | job insert / schedule change breaking a schedule check (§3 jobs) | 400 (`23514`) | none in 1.0-1.2 (they send no schedule); web: the form's own checks come first, then a generic "couldn't be saved". |
+| `not_yours` | rpc/confirm_completed on an application that isn't the caller's (as its worker), or none | 403 | (web) generic "couldn't be saved". |
+| `not_completed` | rpc/confirm_completed before the employer marked the application completed | 403 | (web) generic "couldn't be saved". |
 | `id_fixed` | any client UPDATE changing id / pair key (jobs, applications, conversations, messages, posts, post_comments, notifications, profiles, private_details.user_id, post_likes, saved_jobs, blocked_users) | 403 | none in the app (it never changes ids); web: generic "couldn't be saved". |
 
 Refusals recognised by message (no hint):

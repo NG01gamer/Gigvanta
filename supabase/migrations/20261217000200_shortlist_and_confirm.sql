@@ -11,9 +11,19 @@
 -- 2. The worker is told once per application, ever: the first time it is
 --    shortlisted (private.shortlist_notices remembers it). Never on removal,
 --    a repeat or after a reopen.
+-- 3. applications.worker_confirmed_at: the worker says a completed job really
+--    happened, only through rpc/confirm_completed (which sets the
+--    transaction-local flag gigvanta.confirm_write around its update). Any
+--    client change through PATCH: 403; sending the stored value again is
+--    fine. Never cleared.
+-- 4. reviews.confirmed_job: true when the job's application between the
+--    review's two people is completed and the worker confirmed it. Set by
+--    the server on insert (whatever the client sends) and by
+--    confirm_completed for the reviews written before it. Public, like the
+--    rest of a review.
 --
--- The columns are appended at the end of applications, so `select=*` keeps
--- every key the released apps and the website read.
+-- The columns are appended at the end of applications and reviews, so
+-- `select=*` keeps every key the released apps and the website read.
 --
 -- Safe to run twice.
 
@@ -55,6 +65,11 @@ begin
         message = 'This job was hidden after reports. Nobody can be hired for it until a moderator has reviewed it.';
     end if;
     new.shortlisted_at := case when new.shortlisted_at is null then null else coalesce(old.shortlisted_at, now()) end;
+  end if;
+
+  if new.worker_confirmed_at is distinct from old.worker_confirmed_at and private.from_client()
+     and coalesce(current_setting('gigvanta.confirm_write', true), '') <> 'on' then
+    raise exception 'worker_confirmed_at is set only by confirm_completed' using errcode = '42501';
   end if;
 
   if new.status <> 'pending' then
@@ -107,5 +122,84 @@ drop trigger if exists applications_shortlist_notice on public.applications;
 create trigger applications_shortlist_notice after update of shortlisted_at on public.applications
   for each row when (old.shortlisted_at is null and new.shortlisted_at is not null)
   execute function private.applications_shortlist_notice();
+
+-- -----------------------------------------------------------------------------
+-- 4. The review mark
+-- -----------------------------------------------------------------------------
+
+alter table public.reviews add column if not exists confirmed_job boolean not null default false;
+
+grant select (confirmed_job) on public.reviews to anon;
+
+create or replace function private.reviews_confirmed_job()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  new.confirmed_job := exists (
+    select 1
+      from public.applications a
+      join public.jobs j on j.id = a.job_id
+     where a.job_id = new.job_id
+       and a.status = 'completed'
+       and a.worker_confirmed_at is not null
+       and ((a.worker_id = new.reviewer_id and j.employer_id = new.target_id)
+         or (a.worker_id = new.target_id and j.employer_id = new.reviewer_id)));
+  return new;
+end;
+$$;
+
+revoke all on function private.reviews_confirmed_job() from public, anon, authenticated;
+
+drop trigger if exists reviews_confirmed_job on public.reviews;
+create trigger reviews_confirmed_job before insert on public.reviews
+  for each row execute function private.reviews_confirmed_job();
+
+-- -----------------------------------------------------------------------------
+-- 5. rpc/confirm_completed: the worker says the job happened
+-- -----------------------------------------------------------------------------
+--
+-- Returns 'confirmed', also when it was confirmed before (the first time is
+-- kept). 403 hint not_yours (not the caller's application, or none),
+-- not_completed (not completed yet).
+
+create or replace function public.confirm_completed(p_application uuid)
+returns text
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_app public.applications%rowtype;
+  v_employer uuid;
+begin
+  select * into v_app from public.applications a where a.id = p_application for update;
+  if not found or auth.uid() is null or v_app.worker_id <> auth.uid() then
+    raise exception using errcode = '42501', hint = 'not_yours',
+      message = 'This isn''t one of your applications.';
+  end if;
+  if v_app.status <> 'completed' then
+    raise exception using errcode = '42501', hint = 'not_completed',
+      message = 'This job isn''t marked completed yet.';
+  end if;
+
+  if v_app.worker_confirmed_at is null then
+    perform set_config('gigvanta.confirm_write', 'on', true);
+    update public.applications set worker_confirmed_at = now() where id = v_app.id;
+    perform set_config('gigvanta.confirm_write', '', true);
+  end if;
+
+  select j.employer_id into v_employer from public.jobs j where j.id = v_app.job_id;
+  update public.reviews r set confirmed_job = true
+   where r.job_id = v_app.job_id
+     and not r.confirmed_job
+     and ((r.reviewer_id = v_app.worker_id and r.target_id = v_employer)
+       or (r.reviewer_id = v_employer and r.target_id = v_app.worker_id));
+  return 'confirmed';
+end;
+$$;
+
+revoke all on function public.confirm_completed(uuid) from public, anon, authenticated;
+grant execute on function public.confirm_completed(uuid) to authenticated;
 
 notify pgrst, 'reload schema';
