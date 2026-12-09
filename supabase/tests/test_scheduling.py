@@ -14,12 +14,17 @@ from test_backend import (employer, worker, new_job, new_job_body, apply, notifi
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 PRAGUE = zoneinfo.ZoneInfo("Europe/Prague")
-TODAY = datetime.datetime.now(PRAGUE).date()
+
+
+def today():
+    """Today in Prague, read afresh each time, so a run that crosses midnight
+    compares against the same day the server does."""
+    return datetime.datetime.now(PRAGUE).date()
 
 
 def d(n):
     """Prague today + n days, as an ISO date."""
-    return (TODAY + datetime.timedelta(days=n)).isoformat()
+    return (today() + datetime.timedelta(days=n)).isoformat()
 
 
 def iso_wd(day):
@@ -63,56 +68,76 @@ def v1_0_body(job, **over):
 # columns and their checks
 # ----------------------------------------------------------------------------
 
+# Each case is a function, so its dates are worked out when it runs.
 GOOD = [
-    {"schedule_kind": "once", "start_date": d(3)},
-    {"schedule_kind": "once", "start_date": d(3), "start_time": "18:00", "end_time": "22:00"},
-    {"schedule_kind": "dates", "start_date": d(3), "end_date": d(33)},          # 31 days in all
-    {"schedule_kind": "weekly", "weekdays": [6], "start_time": "09:00", "end_time": "13:00"},
-    {"schedule_kind": "weekly", "weekdays": [6], "start_date": d(1), "end_date": d(367)},  # 366 apart
-    {"schedule_kind": "once", "start_date": d(365), "start_time": "08:00", "end_time": "08:15"},
-    {"schedule_kind": "once", "start_date": d(3), "start_time": "06:00", "end_time": "18:00"},  # 12 h, 18+
-    {"schedule_kind": "flexible"},
+    lambda: {"schedule_kind": "once", "start_date": d(3)},
+    lambda: {"schedule_kind": "once", "start_date": d(3), "start_time": "18:00", "end_time": "22:00"},
+    lambda: {"schedule_kind": "dates", "start_date": d(3), "end_date": d(33)},          # 31 days in all
+    lambda: {"schedule_kind": "weekly", "weekdays": [6], "start_time": "09:00", "end_time": "13:00"},
+    lambda: {"schedule_kind": "weekly", "weekdays": [6], "start_date": d(1), "end_date": d(367)},  # 366 apart
+    lambda: {"schedule_kind": "weekly", "weekdays": [6], "end_date": d(366)},   # until, from today
+    lambda: {"schedule_kind": "once", "start_date": d(365), "start_time": "08:00", "end_time": "08:15"},
+    lambda: {"schedule_kind": "once", "start_date": d(3), "start_time": "06:00", "end_time": "18:00"},  # 12 h, 18+
+    lambda: {"schedule_kind": "once", "start_date": d(3), "start_time": "20:00", "end_time": "00:00"},
+    lambda: {"schedule_kind": "flexible"},
 ]
 
 
-@pytest.mark.parametrize("fields", GOOD)
-def test_each_kind_saves_with_its_fields(fields):
+@pytest.mark.parametrize("case", GOOD)
+def test_each_kind_saves_with_its_fields(case):
+    fields = case()
     job = new_job(employer(), min_age=18, **fields)
     for k, v in fields.items():
         assert job[k] == (v + ":00" if k.endswith("_time") else v)
 
 
+def weekday_outside(first, last):
+    return next(w for w in range(1, 8) if w not in (iso_wd(first), iso_wd(last)))
+
+
 BAD = [
-    {"schedule_kind": "once"},
-    {"schedule_kind": "once", "start_date": d(3), "end_date": d(4)},
-    {"schedule_kind": "once", "start_date": d(3), "weekdays": [1]},
-    {"schedule_kind": "dates", "start_date": d(3)},
-    {"schedule_kind": "dates", "start_date": d(3), "end_date": d(3)},
-    {"schedule_kind": "dates", "start_date": d(3), "end_date": d(34)},          # 32 days
-    {"schedule_kind": "dates", "start_date": d(3), "end_date": d(4),
-     "weekdays": [next(w for w in range(1, 8) if w not in (iso_wd(d(3)), iso_wd(d(4))))]},
-    {"schedule_kind": "weekly"},
-    {"schedule_kind": "weekly", "weekdays": []},
-    {"schedule_kind": "weekly", "weekdays": [0]},
-    {"schedule_kind": "weekly", "weekdays": [8]},
-    {"schedule_kind": "weekly", "weekdays": [6, 6]},
-    {"schedule_kind": "weekly", "weekdays": [6], "start_date": d(5), "end_date": d(4)},
-    {"schedule_kind": "weekly", "weekdays": [6], "start_date": d(1), "end_date": d(368)},
-    {"schedule_kind": "flexible", "start_time": "09:00", "end_time": "10:00"},
-    {"schedule_kind": "nightly"},
-    {"start_date": d(3)},
-    {"weekdays": [6]},
-    {"schedule_kind": "once", "start_date": d(3), "start_time": "09:00"},
-    {"schedule_kind": "once", "start_date": d(3), "start_time": "09:00", "end_time": "09:14"},
-    {"schedule_kind": "once", "start_date": d(3), "start_time": "06:00", "end_time": "18:01"},
-    {"schedule_kind": "once", "start_date": d(-1)},
-    {"schedule_kind": "once", "start_date": d(366)},
+    lambda: {"schedule_kind": "once"},
+    lambda: {"schedule_kind": "once", "start_date": d(3), "end_date": d(4)},
+    lambda: {"schedule_kind": "once", "start_date": d(3), "weekdays": [1]},
+    lambda: {"schedule_kind": "dates", "start_date": d(3)},
+    lambda: {"schedule_kind": "dates", "start_date": d(3), "end_date": d(3)},
+    lambda: {"schedule_kind": "dates", "start_date": d(3), "end_date": d(34)},          # 32 days
+    lambda: {"schedule_kind": "dates", "start_date": d(3), "end_date": d(4), "weekdays": [weekday_outside(d(3), d(4))]},
+    lambda: {"schedule_kind": "weekly"},
+    lambda: {"schedule_kind": "weekly", "weekdays": []},
+    lambda: {"schedule_kind": "weekly", "weekdays": [0]},
+    lambda: {"schedule_kind": "weekly", "weekdays": [8]},
+    lambda: {"schedule_kind": "weekly", "weekdays": [6, 6]},
+    lambda: {"schedule_kind": "weekly", "weekdays": [6], "start_date": d(5), "end_date": d(4)},
+    lambda: {"schedule_kind": "weekly", "weekdays": [6], "start_date": d(1), "end_date": d(368)},
+    lambda: {"schedule_kind": "weekly", "weekdays": [6], "end_date": d(367)},   # until, from today
+    lambda: {"schedule_kind": "weekly", "weekdays": [6], "end_date": "9999-12-31"},
+    lambda: {"schedule_kind": "weekly", "weekdays": [6], "end_date": "200000-01-01"},
+    lambda: {"schedule_kind": "weekly", "weekdays": [6], "end_date": "infinity"},
+    lambda: {"schedule_kind": "weekly", "weekdays": [6], "start_date": d(1), "end_date": "infinity"},
+    lambda: {"schedule_kind": "weekly", "weekdays": [6], "start_date": "-infinity"},
+    lambda: {"schedule_kind": "dates", "start_date": d(3), "end_date": "infinity"},
+    lambda: {"schedule_kind": "dates", "start_date": "-infinity", "end_date": d(3)},
+    lambda: {"schedule_kind": "once", "start_date": "infinity"},
+    lambda: {"schedule_kind": "flexible", "start_time": "09:00", "end_time": "10:00"},
+    lambda: {"schedule_kind": "nightly"},
+    lambda: {"start_date": d(3)},
+    lambda: {"weekdays": [6]},
+    lambda: {"schedule_kind": "once", "start_date": d(3), "start_time": "09:00"},
+    lambda: {"schedule_kind": "once", "start_date": d(3), "start_time": "09:00", "end_time": "09:14"},
+    lambda: {"schedule_kind": "once", "start_date": d(3), "start_time": "06:00", "end_time": "18:01"},
+    lambda: {"schedule_kind": "once", "start_date": d(3), "start_time": "06:00", "end_time": "14:00:59"},
+    lambda: {"schedule_kind": "once", "start_date": d(3), "start_time": "09:00:00.5", "end_time": "10:00"},
+    lambda: {"schedule_kind": "once", "start_date": d(3), "start_time": "20:00", "end_time": "24:00"},
+    lambda: {"schedule_kind": "once", "start_date": d(3), "start_time": "24:00", "end_time": "08:00"},
+    lambda: {"schedule_kind": "once", "start_date": d(-1)},
+    lambda: {"schedule_kind": "once", "start_date": d(366)},
 ]
 
 
-@pytest.mark.parametrize("fields", BAD)
-def test_a_bad_schedule_is_refused(fields):
-    bad(post("jobs", {**new_job_body(), "min_age": 18, **fields}, employer()))
+@pytest.mark.parametrize("case", BAD)
+def test_a_bad_schedule_is_refused(case):
+    bad(post("jobs", {**new_job_body(), "min_age": 18, **case()}, employer()))
 
 
 def test_old_dates_are_fine_until_they_change():
@@ -123,6 +148,27 @@ def test_old_dates_are_fine_until_they_change():
     ok(patch("jobs", {"title": "Venceni psa v sobotu"}, emp, params=q))
     ok(patch("jobs", {"start_date": d(-30), "start_time": None}, emp, params=q))   # same value again
     bad(patch("jobs", {"start_date": d(-29)}, emp, params=q))
+
+
+def test_a_new_kind_checks_the_dates_it_keeps():
+    emp = employer()
+    job = new_job(emp, schedule_kind="weekly", weekdays=[6], start_date=d(1))
+    q = {"id": f"eq.{job['id']}"}
+    ok(patch("jobs", {"schedule_kind": "once", "weekdays": None}, emp, params=q))      # still ahead
+    ok(patch("jobs", {"schedule_kind": "weekly", "weekdays": [6]}, emp, params=q))
+    backdate(job["id"], start_date=d(-30))
+    ok(patch("jobs", {"weekdays": [6, 7]}, emp, params=q))                             # same kind: kept
+    bad(patch("jobs", {"schedule_kind": "once", "weekdays": None}, emp, params=q))     # a past day
+    ok(patch("jobs", {"schedule_kind": "once", "weekdays": None, "start_date": d(2)}, emp, params=q))
+
+
+def test_a_changed_until_date_is_at_most_a_year_ahead():
+    emp = employer()
+    job = new_job(emp, schedule_kind="weekly", weekdays=[6])
+    q = {"id": f"eq.{job['id']}"}
+    ok(patch("jobs", {"end_date": d(366)}, emp, params=q))
+    bad(patch("jobs", {"end_date": d(367)}, emp, params=q))
+    bad(patch("jobs", {"end_date": "infinity"}, emp, params=q))
 
 
 JOBS_OLD = ("id:uuid employer_id:uuid title:text description:text category:text location:text payment_type:text "
@@ -210,3 +256,59 @@ def test_untouched_schedule_saves_from_old_apps():           # guard
     q = {"id": f"eq.{job['id']}"}
     ok(patch("jobs", {"duration": "4 h"}, emp, params=q))
     ok(patch("jobs", v1_0_body(job, min_age=15), emp, params=q))
+
+
+# ----------------------------------------------------------------------------
+# Prague's calendar, whatever the client's time zone
+# ----------------------------------------------------------------------------
+
+def test_prague_today_turns_at_prague_midnight():
+    for at, day in (("2026-12-31 22:59:59+00", "2026-12-31"), ("2026-12-31 23:00:00+00", "2027-01-01"),
+                    ("2027-06-30 21:59:59+00", "2027-06-30"), ("2027-06-30 22:00:00+00", "2027-07-01"),
+                    ("2027-03-27 22:59:59+00", "2027-03-27"), ("2027-03-27 23:00:00+00", "2027-03-28"),
+                    ("2027-03-28 21:59:59+00", "2027-03-28"), ("2027-03-28 22:00:00+00", "2027-03-29")):
+        for tz in ("UTC", "America/Havana", "Pacific/Kiritimati"):
+            got = _db_scalar(f"set timezone = '{tz}'; select private.prague_today('{at}')")
+            assert got == day, (at, tz, got)
+
+
+ZONES = ("UTC", "Europe/Prague", "America/Havana", "Pacific/Kiritimati", "Pacific/Pago_Pago")
+
+
+@pytest.mark.parametrize("tz", ZONES)
+def test_week_minutes_count_whole_days_in_any_time_zone(tz):
+    def minutes(args):
+        return int(_db_scalar(f"set timezone = '{tz}'; select private.schedule_week_minutes({args})"))
+    # Across Prague's change to summer time (2027-03-28): 7 days x 6 h.
+    assert minutes("'dates', '2027-03-25', '2027-04-02', null, '09:00', '15:00'") == 2520
+    # Havana's clocks jump at midnight on 2027-03-14: still 7 days.
+    assert minutes("'dates', '2027-03-14', '2027-03-20', null, '08:00', '14:00'") == 2520
+    assert minutes("'dates', '2027-03-14', '2027-03-15', '{1}', '08:00', '14:00'") == 360
+    # Prague's change back to winter time (2027-10-31).
+    assert minutes("'dates', '2027-10-28', '2027-11-05', '{1,2,3,4,5,6,7}', '09:00', '15:00'") == 2520
+
+
+def havana_jump():
+    """The next day from today on which Havana's midnight doesn't exist (the
+    clocks jump from 00:00 to 01:00)."""
+    havana = zoneinfo.ZoneInfo("America/Havana")
+    for n in range(0, 366):
+        day = today() + datetime.timedelta(days=n)
+        before = datetime.datetime.combine(day, datetime.time(0, fold=0), havana).utcoffset()
+        after = datetime.datetime.combine(day, datetime.time(0, fold=1), havana).utcoffset()
+        if after > before:
+            return day
+    raise AssertionError("no clock change within a year")
+
+
+def test_a_client_time_zone_does_not_change_the_checks():
+    tz = {"Prefer": "return=representation, timezone=America/Havana"}
+    first = havana_jump()
+    day = lambda n: (first + datetime.timedelta(days=n)).isoformat()
+    run = {"schedule_kind": "dates", "start_date": day(0), "end_date": day(6),
+           "start_time": "08:00", "end_time": "14:00"}                                  # 7 x 6 h = 42 h
+    r = post("jobs", youth(**run), employer(), prefer=None, extra=tz)
+    bad(r, "youth_hours", 403)
+    pair = {"schedule_kind": "dates", "start_date": day(0), "end_date": day(1), "weekdays": [iso_wd(day(1))]}
+    r = post("jobs", youth(**pair), employer(), prefer=None, extra=tz)
+    assert r.status_code == 201, r.text

@@ -177,11 +177,15 @@ the start is the next day).
   - `dates`: `start_date` and `end_date` required, `end_date > start_date`, at most 31 days in all; `weekdays`
     optional (null = every day), and at least one of them falls within the dates.
   - `weekly`: `weekdays` required; `start_date` (from) and `end_date` (until) optional; with both,
-    `end_date >= start_date` and at most 366 days apart.
+    `end_date >= start_date` and at most 366 days apart; without a from date, a set or changed until date is at
+    most 366 days after today in Prague.
   - `flexible` or null kind: none of the other five.
-  - `weekdays` unique, 1..7, not empty; both times or neither; a shift from 15 minutes to 12 hours.
-  - A date that is set or changed is not before today in Prague; `start_date` at most 365 days ahead. A date
-    that has passed since is fine while it stays as it is (send it again unchanged, or leave it out).
+  - `weekdays` unique, 1..7, not empty; both times or neither; times are whole minutes from `00:00` to `23:59`
+    (no seconds, no `24:00`: midnight is `00:00`); a shift from 15 minutes to 12 hours.
+  - Dates are real days (`infinity` and `-infinity` are refused). A date that is set or changed, or kept through
+    a change of `schedule_kind`, is not before today in Prague; `start_date` at most 365 days ahead. A date that
+    has passed since is fine while it and the kind stay as they are (send it again unchanged, or leave it out).
+  - Day counts use plain dates, so a client's time zone (`Prefer: timezone=...`) changes nothing.
 - Youth hours (insert, or an update that changes `min_age` or a schedule column; every writer; after the schedule
   checks) -> 403 `42501` `hint: youth_hours`: with `min_age < 18` and both times set, refused when the work starts
   before 06:00, ends after 22:00 or past midnight (`end_time <= start_time`), a shift is over 8 hours, or the

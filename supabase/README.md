@@ -204,14 +204,18 @@ stricter rules:
     start is the next day). One day needs its date and has no end date or
     weekdays; a run of dates needs both dates, at most 31 days in all, and
     its weekdays (if any) must fall within it; weekly needs its weekdays,
-    and from and until (both optional) are at most 366 days apart; flexible
-    and no kind have none of the five. Weekdays are unique and not empty;
-    times come both or neither, a shift from 15 minutes to 12 hours; a date
-    that is set or changed is not before today in Prague, and the first day
-    at most 365 days ahead. A refusal is 400 (`23514`, `hint: bad_schedule`).
-    The checks run for every writer, but only when a job is posted or its
-    schedule changes, so a save from an app that doesn't know schedules
-    keeps working, and a date that has since passed stays until it changes.
+    and from and until (both optional) are at most 366 days apart (until
+    without from: at most 366 days after today); flexible and no kind have
+    none of the five. Weekdays are unique and not empty; times come both or
+    neither, in whole minutes from 00:00 to 23:59 (midnight is 00:00, never
+    24:00), a shift from 15 minutes to 12 hours; dates are real days (no
+    `infinity`); a date that is set or changed, or kept through a change of
+    kind, is not before today in Prague, and the first day at most 365 days
+    ahead. A refusal is 400 (`23514`, `hint: bad_schedule`). Days are counted
+    on plain dates, so a client's time zone changes nothing. The checks run
+    for every writer, but only when a job is posted or its schedule changes,
+    so a save from an app that doesn't know schedules keeps working, and a
+    date that has since passed stays until it or the kind changes.
 29. **Hours for people under 18** (`20261217000000_job_schedules.sql`): a
     job open to people under 18 (`min_age` below 18) can't ask for work
     between 22:00 and 06:00 (a start before 06:00, an end after 22:00, or

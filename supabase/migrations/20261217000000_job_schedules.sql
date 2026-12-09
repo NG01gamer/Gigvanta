@@ -10,15 +10,20 @@
 -- A job without a kind (every job from before this change, and every job the
 -- 1.0-1.2 apps post) has none of the other five.
 --
--- weekdays are ISO (1 = Monday .. 7 = Sunday). end_time at or before
--- start_time means the work ends the next day.
+-- weekdays are ISO (1 = Monday .. 7 = Sunday). Times are whole minutes,
+-- 00:00 to 23:59; end_time at or before start_time means the work ends the
+-- next day. Dates are real days (no 'infinity'); a weekly job's until date is
+-- at most 366 days after its from date, or after today without one.
 --
 -- The columns are nullable and appended at the end of jobs and public_jobs,
 -- so `select=*` keeps every key the released apps and the website read.
 -- The checks below run for every writer (apps, website, operator), but only
 -- when a row is inserted or one of the six columns changes: older rows are
 -- never refused for a save that leaves their schedule as it is, and a date
--- that has since passed is fine until it changes.
+-- that has since passed is fine until it or the kind changes.
+--
+-- Day counts use plain dates (date + n), never timestamps, so a client's
+-- time zone (PostgREST's `Prefer: timezone=`) can't change them.
 --
 -- A job open to people under 18 can't ask for night work, shifts over 8
 -- hours or over 40 hours a week (section 4).
@@ -100,11 +105,17 @@ begin
        (old.schedule_kind, old.start_date, old.end_date, old.weekdays, old.start_time, old.end_time) then
       return new;
     end if;
-    v_start_changed := new.start_date is distinct from old.start_date;
-    v_end_changed := new.end_date is distinct from old.end_date;
+    -- A new kind gives the dates it keeps a new meaning: check them again.
+    v_start_changed := new.start_date is distinct from old.start_date
+                       or new.schedule_kind is distinct from old.schedule_kind;
+    v_end_changed := new.end_date is distinct from old.end_date
+                     or new.schedule_kind is distinct from old.schedule_kind;
   end if;
 
-  if new.schedule_kind is null or new.schedule_kind = 'flexible' then
+  if (new.start_date is not null and not isfinite(new.start_date))
+     or (new.end_date is not null and not isfinite(new.end_date)) then
+    v_reason := 'a date must be a real day';
+  elsif new.schedule_kind is null or new.schedule_kind = 'flexible' then
     if num_nonnulls(new.start_date, new.end_date, new.weekdays, new.start_time, new.end_time) > 0 then
       v_reason := 'a job without set dates has no dates, weekdays or times';
     end if;
@@ -123,8 +134,8 @@ begin
       v_reason := 'a run of dates is at most 31 days';
     elsif new.weekdays is not null and cardinality(new.weekdays) > 0
           and not exists (select 1
-                            from generate_series(new.start_date, new.end_date, interval '1 day') g(day)
-                           where extract(isodow from g.day)::int = any (new.weekdays)) then
+                            from generate_series(0, new.end_date - new.start_date) i
+                           where extract(isodow from new.start_date + i)::int = any (new.weekdays)) then
       v_reason := 'none of the weekdays falls within the dates';
     end if;
   elsif new.schedule_kind = 'weekly' then
@@ -155,6 +166,9 @@ begin
   if v_reason is null then
     if (new.start_time is null) <> (new.end_time is null) then
       v_reason := 'a start time needs an end time, and the other way round';
+    elsif new.start_time = time '24:00' or new.end_time = time '24:00'
+          or extract(second from new.start_time) <> 0 or extract(second from new.end_time) <> 0 then
+      v_reason := 'times are whole minutes from 00:00 to 23:59';
     else
       v_shift := private.shift_minutes(new.start_time, new.end_time);
       if v_shift is not null and (v_shift < 15 or v_shift > 720) then
@@ -170,6 +184,9 @@ begin
       v_reason := 'the end date has already passed';
     elsif v_start_changed and new.start_date is not null and new.start_date > v_today + 365 then
       v_reason := 'the date is at most a year ahead';
+    elsif v_end_changed and new.schedule_kind = 'weekly' and new.start_date is null
+          and new.end_date > v_today + 366 then
+      v_reason := 'the until date is at most 366 days ahead';
     end if;
   end if;
 
@@ -219,12 +236,13 @@ begin
     return v_shift;
   elsif p_kind = 'weekly' then
     return coalesce(cardinality(p_weekdays), 0) * v_shift;
-  elsif p_kind = 'dates' and p_start is not null and p_end is not null and p_end >= p_start then
-    -- A run is at most 31 days, so at most 31 windows of 7 days.
-    for v_day in select g::date from generate_series(p_start, least(p_end, p_start + 30), interval '1 day') g loop
+  elsif p_kind = 'dates' and isfinite(p_start) and isfinite(p_end) and p_end >= p_start then
+    -- A run is at most 31 days, so at most 31 windows of 7 days. Plain date
+    -- arithmetic: the session's time zone plays no part.
+    for v_day in select p_start + i from generate_series(0, least(p_end - p_start, 30)) i loop
       select count(*)::int into v_days
-        from generate_series(v_day, least(v_day + 6, p_end), interval '1 day') x
-       where p_weekdays is null or extract(isodow from x)::int = any (p_weekdays);
+        from generate_series(0, least(6, p_end - v_day)) k
+       where p_weekdays is null or extract(isodow from v_day + k)::int = any (p_weekdays);
       v_most := greatest(v_most, v_days);
     end loop;
     return v_most * v_shift;
