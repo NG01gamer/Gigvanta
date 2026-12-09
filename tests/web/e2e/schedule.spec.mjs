@@ -1,6 +1,6 @@
 // When the work is: posting and editing a job's schedule, the under-18 rules in
 // the form, the When line, the "Under 18?" box and Find work's When filters.
-import { test, expect, signUpApi, signInPage, newJobApi, applyApi, serviceRest, dbScalar } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi, applyApi, serviceRest, dbScalar, axeCheck } from './fixtures.mjs';
 
 const TEXT = {
   en: {
@@ -223,4 +223,86 @@ test('the When line on the card and the job page, with the employer\'s own words
   await page.goto(`/#/job/${own.id}`);
   await expect(facts).toContainText('Every Saturday, 9:00–13:00');
   await expect(facts).toContainText('Sraz u brány v 8:45');
+});
+
+const FIND = {
+  en: { filters: 'Filters', weekend: 'Weekend', afterschool: 'After school', noTimes: 'Many jobs don\'t list times yet.',
+        showAll: 'Show all jobs' },
+  cs: { filters: 'Filtry', weekend: 'Víkend', afterschool: 'Po škole', noTimes: 'Řada nabídek zatím čas neuvádí.',
+        showAll: 'Zobrazit všechny nabídky' },
+};
+
+for (const lang of ['en', 'cs']) {
+  test(`Find work: every Saturday is found with Weekend, not with After school (${lang})`, async ({ page, tag }) => {
+    const w = FIND[lang];
+    const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+    await newJobApi(employer, { title: `Sobota ${tag}`, ...SATURDAY, duration: 'Every Saturday, 9:00–13:00' });
+    await page.goto('/');
+    await page.evaluate((l) => localStorage.setItem('gv.lang', l), lang);
+    await page.reload();
+    await page.goto(`/#/jobs?q=${tag}`);
+    const card = page.getByRole('article', { name: `Sobota ${tag}` });
+    await expect(card).toBeVisible();
+    const filters = page.getByRole('button', { name: w.filters, exact: true });
+    if ((await filters.getAttribute('aria-expanded')) === 'false') await filters.click();
+    await page.getByRole('button', { name: w.weekend, exact: true }).click();
+    await expect(page.getByRole('button', { name: w.weekend, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(/when=weekend/);
+    await expect(card).toBeVisible();
+    await page.getByRole('button', { name: w.weekend, exact: true }).click();
+    await page.getByRole('button', { name: w.afterschool, exact: true }).click();
+    await expect(page).toHaveURL(/when=afterschool/);
+    await expect(card).toHaveCount(0);
+    await expect(page.getByText(w.noTimes)).toBeVisible();
+    await page.getByRole('button', { name: w.showAll }).click();
+    await expect(card).toBeVisible();
+    await expect(page).not.toHaveURL(/when=/);
+    await expect(page.getByRole('button', { name: w.afterschool, exact: true })).toHaveAttribute('aria-pressed', 'false');
+  });
+}
+
+test('Find work: the longest schedule text fits a 360 px phone in Czech', async ({ page, tag }) => {
+  const today = pragueDate();
+  const year = Number(today.slice(0, 4)) + (today.slice(5) > '12-28' ? 1 : 0);
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  const long = '28. 12. – 3. 1., po, st, pá, 20:00–2:00 (do dalšího dne)';
+  const job = await newJobApi(employer, { title: `Noční ${tag}`, schedule_kind: 'dates', start_date: `${year}-12-28`,
+                                          end_date: `${year + 1}-01-03`, weekdays: [1, 3, 5], start_time: '20:00',
+                                          end_time: '02:00', min_age: 18, duration: long });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('gv.lang', 'cs'));
+  await page.reload();
+  await page.goto(`/#/jobs?q=${tag}`);
+  const card = page.getByRole('article', { name: `Noční ${tag}` });
+  await expect(card).toContainText('28. 12. – 3. 1., po, st, pá, 20:00–2:00 (do dalšího dne)');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.goto(`/#/job/${job.id}`);
+  await expect(page.getByRole('region', { name: 'Podrobnosti' })).toContainText('20:00–2:00 (do dalšího dne)');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test('Find work: axe finds nothing on the When chips, the empty state and the Under 18 box', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  const job = await newJobApi(employer, { title: `Sobota ${tag}`, ...SATURDAY, duration: 'Every Saturday, 9:00–13:00' });
+  await page.goto(`/#/jobs?q=${tag}&when=weekend`);
+  const filters = page.getByRole('button', { name: 'Filters', exact: true });
+  if ((await filters.getAttribute('aria-expanded')) === 'false') await filters.click();
+  await expect(page.getByRole('button', { name: 'Weekend', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('article', { name: `Sobota ${tag}` })).toBeVisible();
+  expect(await axeCheck(page)).toEqual([]);
+  await page.goto(`/#/jobs?q=${tag}&when=afterschool`);
+  await expect(page.getByText('Many jobs don\'t list times yet.')).toBeVisible();
+  expect(await axeCheck(page)).toEqual([]);
+  await page.goto(`/#/job/${job.id}`);
+  await expect(page.getByRole('region', { name: 'Under 18?' })).toBeVisible();
+  expect(await axeCheck(page)).toEqual([]);
+  await employerOn(page, 'en', tag);
+  await page.goto('/#/post-job');
+  await page.getByRole('radio', { name: 'Every week' }).check();
+  await page.getByRole('button', { name: 'Sat', exact: true }).click();
+  await page.getByLabel('Starts', { exact: true }).fill('16:00');
+  await page.getByLabel('Ends', { exact: true }).fill('21:00');
+  await expect(page.getByText('Applicants under 18 will see this note:')).toBeVisible();
+  expect(await axeCheck(page)).toEqual([]);
 });

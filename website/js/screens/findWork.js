@@ -7,7 +7,7 @@ import {
   CATEGORIES, DURATION_KINDS, EXPERIENCE_LEVELS, LOCATION_GROUPS, categoryLabel, locationGroupLabel, locationLabel,
   payText,
 } from '../core/format.js';
-import { filterJobs, sortJobs, filtersFromQuery, filtersToQuery, filterSummary } from '../core/jobFilter.js';
+import { filterJobs, sortJobs, filtersFromQuery, filtersToQuery, filterSummary, WHEN } from '../core/jobFilter.js';
 import { errorMessage } from '../core/refusals.js';
 import { listOpenJobs } from '../api/jobs.js';
 import { jobCard } from '../ui/jobCard.js';
@@ -31,6 +31,14 @@ function storeAge(v) {
   try {
     if (v) localStorage.setItem(AGE_KEY, String(v)); else localStorage.removeItem(AGE_KEY);
   } catch { /* the site works without storage */ }
+}
+
+/**
+ * True when the filters ask about times (When, or Fits my week): many jobs
+ * don't list times yet, so an empty list says so and offers all jobs.
+ */
+export function noTimesEmpty(f = {}) {
+  return !!((Array.isArray(f.when) && f.when.length) || f.fit);
 }
 
 let seq = 0;
@@ -115,6 +123,15 @@ export async function render({ query, signal }) {
       class: 'pill', attrs: { type: 'button', 'aria-pressed': String((f.category || null) === value) },
       on: { click: () => { if (value) f.category = value; else delete f.category; changed(true); } },
     }, label);
+    const when = Array.isArray(f.when) ? f.when : [];
+    const whenPill = (value) => el('button', {
+      class: 'pill', attrs: { type: 'button', 'aria-pressed': String(when.includes(value)) },
+      on: { click: () => {
+        const next = when.includes(value) ? when.filter((w) => w !== value) : [...when, value];
+        if (next.length) f.when = WHEN.filter((w) => next.includes(w)); else delete f.when;
+        changed(true);
+      } },
+    }, t(`jobs.when.${value}`));
     const payType = f.payType || '';
     const slider = SLIDER[payType];
     let sliderField = null;
@@ -150,6 +167,9 @@ export async function render({ query, signal }) {
       el('fieldset', { class: 'choice-group filters-cats' },
         el('legend', { class: 'field-label' }, t('jobs.category')),
         el('div', { class: 'pills' }, pill(null, t('jobs.allCategories')), ...cats.map((c) => pill(c, categoryLabel(c))))),
+      el('fieldset', { class: 'choice-group filters-when' },
+        el('legend', { class: 'field-label' }, t('jobs.when.title')),
+        el('div', { class: 'pills' }, ...WHEN.map(whenPill))),
       select(`fw-${n}-loc`, t('jobs.location'), locationChoices(), f.location, setOrDrop('location')),
       el('div', { class: 'field switches' },
         checkbox(`fw-${n}-remote`, t('jobs.remoteOnly'), f.remote, (v) => setOrDrop('remote')(v)),
@@ -164,6 +184,15 @@ export async function render({ query, signal }) {
       sliderField,
       age,
       el('div', { class: 'filters-reset' }, resetButton())));
+  }
+
+  // Times are asked for, but many jobs don't list them yet: all jobs again.
+  function showAllButton() {
+    return el('button', { class: 'btn', attrs: { type: 'button' }, on: { click: () => {
+      delete f.when;
+      delete f.fit;
+      changed(true);
+    } } }, t('jobs.empty.showAll'));
   }
 
   function resetButton() {
@@ -211,7 +240,9 @@ export async function render({ query, signal }) {
       mount(list, hiddenCat
         ? empty({ title: t('jobs.hiddenCat.title', { category: categoryLabel(f.category) }), body: t('jobs.hiddenCat.body'),
                   action: resetButton() })
-        : anyFilter
+        : noTimesEmpty(f)
+          ? empty({ title: t('jobs.empty.title'), body: t('jobs.empty.noTimes'), action: showAllButton() })
+          : anyFilter
           ? empty({ title: t('jobs.empty.title'), body: t('jobs.empty.body'), action: resetButton() })
           : empty({ title: t('jobs.none.title'), body: t('jobs.none.body') }));
       clear(more);
