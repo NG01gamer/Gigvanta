@@ -184,4 +184,137 @@ $$;
 revoke all on function public.email_unsubscribe(text, text) from public, anon, authenticated;
 grant execute on function public.email_unsubscribe(text, text) to anon, authenticated;
 
+-- -----------------------------------------------------------------------------
+-- 3. The record of each email: no address, no subject, no content
+-- -----------------------------------------------------------------------------
+
+-- One post to Resend with up to 100 emails. The payload is kept only until
+-- Resend has answered.
+create table if not exists private.email_batches (
+  id             uuid primary key default gen_random_uuid(),
+  net_request_id bigint,
+  payload        jsonb,
+  user_ids       uuid[] not null default '{}',
+  is_test        boolean not null default false,
+  attempts       int not null default 0,
+  state          text not null default 'waiting'
+                 constraint email_batches_state_check check (state in ('waiting', 'retry', 'answered', 'failed')),
+  posted_at      timestamptz,
+  next_try_at    timestamptz,
+  created_at     timestamptz not null default now()
+);
+
+-- One email to one account (user_id null: an owner's test email): its group,
+-- how many notifications it covered, and what became of it. An email Resend
+-- did not take is deleted, so its notifications are planned again.
+create table if not exists private.emails (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid references public.profiles (id) on delete cascade,
+  grp         text not null constraint emails_grp_check check (grp in ('applications', 'messages', 'account')),
+  item_count  int not null,
+  state       text not null constraint emails_state_check check (state in ('sending', 'sent', 'failed')),
+  batch_id    uuid references private.email_batches (id) on delete set null,
+  batch_index smallint,
+  resend_id   text,
+  error       text constraint emails_error_check check (char_length(error) <= 40),
+  created_at  timestamptz not null,
+  sent_at     timestamptz,
+  updated_at  timestamptz not null default now()
+);
+
+create index if not exists emails_user_grp_created_idx on private.emails (user_id, grp, created_at desc);
+create index if not exists emails_batch_idx on private.emails (batch_id);
+
+-- Which notifications an email covered (each one is emailed at most once).
+create table if not exists private.email_items (
+  notification_id uuid primary key references public.notifications (id) on delete cascade,
+  email_id        uuid not null references private.emails (id) on delete cascade
+);
+
+create index if not exists email_items_email_idx on private.email_items (email_id);
+
+-- Finding the unread notifications that may be due an email.
+create index if not exists notifications_unread_created_idx on public.notifications (created_at) where not read;
+
+revoke all on table private.email_batches, private.emails, private.email_items from public, anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 4. The data export: the own email settings and the record of each email
+-- -----------------------------------------------------------------------------
+
+-- As in 20261214000200_verification_decisions.sql, with email_settings and
+-- emails; search_path as 20261214000400 set it.
+create or replace function public.export_my_data()
+returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'sign in first' using errcode = '42501';
+  end if;
+  return jsonb_build_object(
+    'format', 'gigvanta-export-1',
+    'exported_at', now(),
+    'account', (select jsonb_build_object('id', u.id, 'email', u.email, 'new_email', nullif(u.email_change, ''),
+                                          'created_at', u.created_at, 'last_sign_in_at', u.last_sign_in_at)
+                  from auth.users u where u.id = v_uid),
+    'profile', (select to_jsonb(p) from public.profiles p where p.id = v_uid),
+    'private_details', (select to_jsonb(d) from public.private_details d where d.user_id = v_uid),
+    'jobs', coalesce((select jsonb_agg(to_jsonb(j) order by j.created_at)
+                        from public.jobs j where j.employer_id = v_uid), '[]'),
+    'applications', coalesce((select jsonb_agg(to_jsonb(a) order by a.created_at)
+                                from public.applications a where a.worker_id = v_uid), '[]'),
+    'conversations', coalesce((select jsonb_agg(to_jsonb(c) order by c.created_at)
+                                 from public.conversations c where v_uid in (c.user_a, c.user_b)), '[]'),
+    'messages', coalesce((select jsonb_agg(to_jsonb(m) order by m.created_at)
+                            from public.messages m
+                            join public.conversations c on c.id = m.conversation_id
+                           where v_uid in (c.user_a, c.user_b)), '[]'),
+    'reviews_written', coalesce((select jsonb_agg(to_jsonb(r) order by r.created_at)
+                                   from public.reviews r where r.reviewer_id = v_uid), '[]'),
+    'reviews_received', coalesce((select jsonb_agg(to_jsonb(r) order by r.created_at)
+                                    from public.reviews r where r.target_id = v_uid), '[]'),
+    'transactions', coalesce((select jsonb_agg(to_jsonb(t) order by t.created_at)
+                                from public.transactions t
+                                join public.applications a on a.id = t.application_id
+                                join public.jobs j on j.id = a.job_id
+                               where v_uid in (a.worker_id, j.employer_id)), '[]'),
+    'saved_jobs', coalesce((select jsonb_agg(to_jsonb(s) order by s.created_at)
+                              from public.saved_jobs s where s.user_id = v_uid), '[]'),
+    'blocked_users', coalesce((select jsonb_agg(to_jsonb(b) order by b.created_at)
+                                 from public.blocked_users b where b.blocker_id = v_uid), '[]'),
+    'reports', coalesce((select jsonb_agg(to_jsonb(r) order by r.created_at)
+                           from public.reports r where r.reporter_id = v_uid), '[]'),
+    'posts', coalesce((select jsonb_agg(to_jsonb(p) order by p.created_at)
+                         from public.posts p where p.author_id = v_uid), '[]'),
+    'post_comments', coalesce((select jsonb_agg(to_jsonb(c) order by c.created_at)
+                                 from public.post_comments c where c.author_id = v_uid), '[]'),
+    'post_likes', coalesce((select jsonb_agg(to_jsonb(l) order by l.created_at)
+                              from public.post_likes l where l.user_id = v_uid), '[]'),
+    'notifications', coalesce((select jsonb_agg(to_jsonb(n) order by n.created_at)
+                                 from public.notifications n where n.user_id = v_uid), '[]'),
+    -- The deciding moderator stays private, as on the row itself.
+    'verification', (select to_jsonb(v) - 'decided_by'
+                       from public.employer_verifications v where v.user_id = v_uid),
+    -- No row means every group is on.
+    'email_settings', coalesce((select jsonb_build_object('applications', s.applications, 'messages', s.messages,
+                                                          'account', s.account, 'updated_at', s.updated_at)
+                                  from public.email_settings s where s.user_id = v_uid),
+                               jsonb_build_object('applications', 'on', 'messages', 'on',
+                                                  'account', 'on', 'updated_at', null)),
+    -- What is kept about each email: never its address, subject or content.
+    'emails', coalesce((select jsonb_agg(jsonb_build_object('group', e.grp, 'item_count', e.item_count,
+                                                            'state', e.state, 'created_at', e.created_at,
+                                                            'sent_at', e.sent_at)
+                                         order by e.created_at)
+                          from private.emails e where e.user_id = v_uid), '[]'));
+end;
+$$;
+
+revoke all on function public.export_my_data() from public, anon, authenticated;
+grant execute on function public.export_my_data() to authenticated;
+
 notify pgrst, 'reload schema';
