@@ -1,6 +1,7 @@
 // Emails from Gigvanta: Settings → Emails, and the stop page every email links to.
 import { readFileSync } from 'node:fs';
-import { test, expect, signUpApi, signInPage, serviceRest, dbScalar, axeCheck } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, serviceRest, dbScalar, axeCheck, fakeResendRequests,
+  withFakeResend } from './fixtures.mjs';
 
 const strings = (lang) => JSON.parse(readFileSync(new URL(`../../../website/i18n/${lang}.json`, import.meta.url), 'utf8'));
 const en = strings('en');
@@ -107,4 +108,21 @@ test('a damaged stop link, or an unknown group, says so', async ({ page }) => {
     await expect(page.getByRole('button', { name: /^Stop / })).toHaveCount(0);
   }
   expect(await axeCheck(page)).toEqual([]);
+});
+
+test('the stop link from a sent email works', async ({ page, tag }) => {
+  const w = await signUpApi({ role: 'worker', age: 16, name: `Eva ${tag}` });
+  const to = `t-${tag}@testy.gigvanta.eu`;
+  dbScalar(`update auth.users set email = '${to}', confirmation_sent_at = now() where id = '${w.id}'`);
+  await withFakeResend(async () => {
+    expect(dbScalar(`select private.email_send_test('${to}')->>'batch'`)).toMatch(/^[0-9a-f-]{36}$/);
+    await expect.poll(async () => (await fakeResendRequests()).some((r) => r.body?.[0]?.to?.[0] === to)).toBe(true);
+  });
+  const req = (await fakeResendRequests()).findLast((r) => r.body?.[0]?.to?.[0] === to);
+  const link = /href="https:\/\/gigvanta\.eu\/(#\/email-off\?[^"]+)"/.exec(req.body[1].html)[1].replaceAll('&amp;', '&');
+  await page.goto(`/${link}`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Stop emails about messages?');
+  await page.getByRole('button', { name: 'Stop these emails' }).click();
+  await expect(page.locator('main').getByRole('status')).toContainText('Done.');
+  expect(await serviceRest('GET', `email_settings?select=messages&user_id=eq.${w.id}`)).toEqual([{ messages: 'off' }]);
 });

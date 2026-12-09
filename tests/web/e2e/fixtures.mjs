@@ -205,6 +205,36 @@ export function dbScalar(sql) {
   { encoding: 'utf8' }).trim();
 }
 
+/** What the dev stack's fake Resend (supabase/dev/fake_resend.py) was sent, oldest first. */
+export async function fakeResendRequests() {
+  const r = await fetch(`http://127.0.0.1:${process.env.MICROWORK_FAKE_RESEND_PORT || 54334}/_fake/requests`);
+  if (!r.ok) throw new Error(`fake Resend -> ${r.status}`);
+  return r.json();
+}
+
+/**
+ * Runs `fn` with the email config pointed at the fake Resend: its address,
+ * no daily or monthly limit (the stack's own sign-ups and resets would use up
+ * the free plan's room) and a Vault key. Puts all three back afterwards.
+ * Sending stays off; the minute job keeps running, and email_send_test waits
+ * for it.
+ */
+export async function withFakeResend(fn) {
+  const [url, daily, monthly] = dbScalar("select api_url || '|' || coalesce(daily_limit::text, '') || '|' || "
+    + "coalesce(monthly_limit::text, '') from private.email_config where id").split('|');
+  const hadKey = dbScalar("select count(*) from vault.secrets where name = 'gigvanta_resend_key'") !== '0';
+  dbScalar("update private.email_config set api_url = 'http://microwork-fake-resend:8025', daily_limit = null, "
+    + 'monthly_limit = null where id');
+  if (!hadKey) dbScalar("select vault.create_secret('re_test_key', 'gigvanta_resend_key')");
+  try {
+    return await fn();
+  } finally {
+    dbScalar(`update private.email_config set api_url = '${url.replaceAll("'", "''")}', `
+      + `daily_limit = ${daily || 'null'}, monthly_limit = ${monthly || 'null'} where id`);
+    if (!hadKey) dbScalar("delete from vault.secrets where name = 'gigvanta_resend_key'");
+  }
+}
+
 /** Makes `user` one of Gigvanta's moderators, as the owner does in the SQL editor. */
 export async function makeModerator(user, note = 'website test') {
   await serviceRest('POST', 'moderators', { user_id: user.id, note });
