@@ -495,3 +495,6 @@ a.pill { text-decoration: none; }
 .search-row h2 { margin: 0; font-size: 1.0625rem; overflow-wrap: anywhere; }
 .search-row .badge-new { flex: none; }
 .results-head .save-search { margin-top: 8px; }
+.search-alert { margin: 4px 0 8px; }
+.search-alert .switch { font-weight: 500; }
+.search-alert .search-paused { margin: 0; }

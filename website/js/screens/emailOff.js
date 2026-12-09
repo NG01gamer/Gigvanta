@@ -13,6 +13,9 @@ const knownGroup = (g) => /^[a-z]{1,20}$/.test(g) && hasText(`emailOff.group.${g
 
 const settingsLink = () => el('p', {},
   el('a', { class: 'btn', attrs: { href: href('settings', { section: 'emails' }) } }, t('settings.title')));
+// Job alerts are switched per saved search, in Saved.
+const searchesLink = () => el('p', {},
+  el('a', { class: 'btn', attrs: { href: href('saved', {}, { tab: 'searches' }) } }, t('saved.tab.searches')));
 
 export async function render({ query, signal }) {
   const g = (query && query.get('g')) || '';
@@ -22,10 +25,10 @@ export async function render({ query, signal }) {
   const body = el('div', { class: 'stack' });
   const root = el('section', { class: 'wrap screen email-off' }, h1, status, body);
 
-  const showDone = () => {
+  const showDone = (group = g) => {
     h1.textContent = t('emailOff.pageTitle');
-    status.textContent = t('emailOff.done');
-    mount(body, settingsLink());
+    status.textContent = t(group === 'alerts' ? 'emailOff.doneAlerts' : 'emailOff.done');
+    mount(body, group === 'alerts' ? searchesLink() : settingsLink());
   };
   const showBad = () => {
     h1.textContent = t('emailOff.pageTitle');
@@ -47,7 +50,7 @@ export async function render({ query, signal }) {
     try {
       await stopEmails(token, group);
       if (signal && signal.aborted) return;
-      showDone();
+      showDone(group);
       status.focus();
       replaceQuietly(href('emailOff', {}, { g, done: 1 }), { signal });
     } catch (err) {

@@ -5,7 +5,7 @@ import { configure } from '../../../website/js/api/http.js';
 import { acceptSession, signOut, accessToken } from '../../../website/js/api/auth.js';
 import {
   listSearches, createSearch, renameSearch, deleteSearch, markSearchSeen, newCount, searchSummary, searchHref,
-  searchFilters, MAX_SEARCHES,
+  searchFilters, MAX_SEARCHES, setAlert, alertPaused, ALERT_IDLE_DAYS,
 } from '../../../website/js/api/searches.js';
 import { filterSummary } from '../../../website/js/core/jobFilter.js';
 import { errorMessage } from '../../../website/js/core/refusals.js';
@@ -113,6 +113,29 @@ test('rename, delete and seen', async () => {
   assert.equal(calls[2].headers.Prefer, 'return=representation');
   assert.deepEqual(Object.keys(calls[2].body), ['last_seen_at']);
   assert.ok(Date.parse(calls[2].body.last_seen_at) >= before - 1000);
+});
+
+test('the daily email is switched on and off', async () => {
+  reply(204);
+  await setAlert(S1, true);
+  assert.equal(calls[0].method, 'PATCH');
+  assert.equal(path(calls[0]), `/rest/v1/saved_searches?id=eq.${S1}`);
+  assert.deepEqual(calls[0].body, { alert: 'daily' });
+  assert.equal(calls[0].headers.Prefer, 'return=minimal');
+  reply(204);
+  await setAlert(S1, false);
+  assert.deepEqual(calls[1].body, { alert: 'off' });
+});
+
+test('a daily email pauses once the search has not been opened for 90 days', () => {
+  const now = new Date('2026-12-09T12:00:00Z');
+  const daysAgo = (n) => new Date(now.getTime() - n * 864e5).toISOString();
+  assert.equal(ALERT_IDLE_DAYS, 90);
+  assert.equal(alertPaused(row({ alert: 'daily', last_seen_at: daysAgo(89) }), now), false);
+  assert.equal(alertPaused(row({ alert: 'daily', last_seen_at: daysAgo(91) }), now), true);
+  assert.equal(alertPaused(row({ alert: 'off', last_seen_at: daysAgo(91) }), now), false);
+  assert.equal(alertPaused(row({ alert: 'daily', last_seen_at: 'not a date' }), now), false);
+  assert.equal(alertPaused(null, now), false);
 });
 
 const ctx = { hiddenCategories: new Set(), reportedJobIds: new Set(), today: '2026-12-09' };
