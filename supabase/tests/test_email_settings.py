@@ -14,6 +14,7 @@ import uuid
 import pytest
 
 from test_backend import worker, employer, get, post, patch, rpc, ok, _db_scalar, PASSWORD
+from email_kit import reapply_later
 
 
 def _upsert(user, body):
@@ -213,5 +214,6 @@ def test_settings_migration_runs_twice():
     out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db", "psql", "-X", "-q",
                           "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres", "-1", "-f", "-"],
                          input=open(SETTINGS_MIGRATION, encoding="utf-8").read(), capture_output=True, text=True)
+    reapply_later(SETTINGS_MIGRATION)
     assert out.returncode == 0, out.stderr
     assert settings_of(u) == "on,off,on" and token(u) == before
