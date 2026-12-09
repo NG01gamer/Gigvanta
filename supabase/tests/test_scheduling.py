@@ -9,6 +9,7 @@ import zoneinfo
 
 import pytest
 
+from email_kit import reapply_later
 from test_backend import (employer, worker, new_job, new_job_body, apply, notifications, set_status,
                           get, post, patch, ok, _db_scalar)
 
@@ -48,11 +49,13 @@ def columns(table):
 
 
 def apply_twice(path):
-    """The file applies again without error."""
+    """The file applies again without error. The files after it are applied
+    again too, so the functions they redefine keep their newest bodies."""
     with open(os.path.join(ROOT, path)) as f:
         r = subprocess.run(["docker", "exec", "-i", "microwork-db", "psql", "-U", "postgres", "-d", "postgres",
                             "-v", "ON_ERROR_STOP=1", "-q"], stdin=f, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+    reapply_later(path)
 
 
 V1_0_FIELDS = ("title", "description", "category", "location", "payment_type", "payment",
@@ -194,6 +197,18 @@ def test_old_client_shape_and_anon_columns():
 
 def test_the_file_applies_twice():
     apply_twice("supabase/migrations/20261217000000_job_schedules.sql")
+
+
+def function_bodies():
+    return _db_scalar("select md5(string_agg(pg_get_functiondef(p.oid), '' order by p.oid::regprocedure::text)) "
+                      "from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+                      "where n.nspname in ('public', 'private') and p.prokind = 'f'")
+
+
+def test_running_a_file_again_keeps_the_later_bodies():
+    before = function_bodies()
+    apply_twice("supabase/migrations/20261217000400_saved_searches.sql")
+    assert function_bodies() == before
 
 
 # ----------------------------------------------------------------------------
