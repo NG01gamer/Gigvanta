@@ -261,8 +261,12 @@ Item {
                         Accessible.role: Accessible.Heading
                         Accessible.name: text
                     }
+                    // The layout gives the badge its width (no wider than the
+                    // badge needs), so a long company name wraps within it and
+                    // the row grows to fit, in every Qt version.
                     VerificationBadge {
-                        Layout.preferredWidth: Math.min(implicitWidth, parent.width)
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: implicitWidth
                         explain: "text"
                         kind: root.profile.verification || ""
                         companyName: root.profile.companyName || ""
