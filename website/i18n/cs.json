@@ -653,7 +653,7 @@
   "privacy.lede": "Co o vás Gigvanta uchovává, kdo to vidí a co se stane, když účet smažete. Platí to pro web i pro aplikaci Gigvanta.",
   "privacy.keep.title": "Co uchováváme",
   "privacy.keep.body": [
-    "Kvůli vašemu účtu uchovává server Gigvanty (provozovaný u Supabase) váš e-mail, jméno, zda hledáte práci, nebo pomoc, rok narození (u uchazečů; zaměstnavatelé ho uvádět nemusí), profil a to, co na Gigvantě děláte: nabídky, přihlášky, zprávy, hodnocení a příspěvky.",
+    "Kvůli vašemu účtu uchovává server Gigvanty (provozovaný u Supabase) váš e-mail, jméno, zda hledáte práci, nebo pomoc, rok narození (u uchazečů; zaměstnavatelé ho uvádět nemusí), vaše volby e-mailů a záznam o e-mailech, které jsme vám poslali (kdy, jaký druh, zda odešel), profil a to, co na Gigvantě děláte: nabídky, přihlášky, zprávy, hodnocení a příspěvky.",
     "Veřejný profil ukazuje jméno, text profilu, dovednosti, místo, hodnocení, otevřené nabídky a příspěvky, i lidem, kteří nejsou přihlášení. Uchazeči si mohou zvolit soukromý profil: ostatní pak vidí jen křestní jméno a iniciálu (třeba „Eva K.“) a nepřihlášení profil vůbec neuvidí.",
     "E-mail, rok narození a telefon nikdy nikomu dalšímu neukazujeme. Přihlášku vidíte jen vy a zaměstnavatel a zprávy jen lidé v konverzaci, kromě toho, co někdo nahlásí (viz níže)."
   ],
@@ -662,6 +662,12 @@
     "Dospělý může psát nezletilému jen tehdy, když se nezletilý přihlásil na některou jeho nabídku nebo mu napsal první. Věk se počítá jen podle roku narození.",
     "Každou zprávu je možné nahlásit. Moderátoři Gigvanty si nahlášenou zprávu mohou přečíst, aby o nahlášení rozhodli.",
     "Když dospělý smaže svůj účet, jeho konverzace s někým, kdo může být mladší 18 let, se i se všemi zprávami uchovají nejvýš na rok, protože s konverzací zmizí i kopie mladšího. Číst je mohou jen moderátoři Gigvanty."
+  ],
+  "privacy.emails.title": "E-maily",
+  "privacy.emails.body": [
+    "Kromě e-mailů k účtu vám Gigvanta píše o přihláškách, zprávách a rozhodnutích o vašem účtu, podle toho, co si zvolíte v Nastavení. V každém e-mailu je odkaz, kterým je vypnete i bez přihlášení. Reklamu neposíláme. Všechny naše e-maily včetně e-mailů k účtu odesíláme přes službu Resend. Mohou uvádět nabídku a, pokud je vám 18 nebo víc, jméno člověka, nikdy ale text zpráv, komentářů, příspěvků ani hodnocení. Obsah e-mailu uchováváme jen během odesílání, nejvýš jeden den, a pak ho smažeme. Záznam o každém e-mailu (kdy, jaký druh, zda odešel) uchováváme 90 dní, bez obsahu.",
+    "[[OWNER: name the safeguard in Resend's data processing agreement: EU–US Data Privacy Framework or standard contractual clauses]]",
+    "Resend uchovává odeslané e-maily jen krátce. Zálohy našeho serveru uchovávají data ještě několik dní. Na adresu, ze které se e-mail vrátí nebo která ho označí jako spam, už nic neposíláme."
   ],
   "privacy.reports.title": "Nahlášení",
   "privacy.reports.body": [
@@ -678,7 +684,7 @@
   ],
   "privacy.delete.title": "Smazání účtu",
   "privacy.delete.body": [
-    "Smazání účtu okamžitě odstraní: přihlášení (e-mail a heslo), profil a soukromé údaje (celé jméno, rok narození, telefon), vaše nabídky i s přihláškami na ně, přihlášky, které jste poslali, konverzace se všemi zprávami, hodnocení napsaná i obdržená, uložené nabídky, blokování, příspěvky, komentáře, lajky a oznámení. V oznámeních ostatních se vaše jméno změní na „Bývalý člen“.",
+    "Smazání účtu okamžitě odstraní: přihlášení (e-mail a heslo), profil a soukromé údaje (celé jméno, rok narození, telefon), vaše nabídky i s přihláškami na ně, přihlášky, které jste poslali, konverzace se všemi zprávami, hodnocení napsaná i obdržená, uložené nabídky, blokování, příspěvky, komentáře, lajky, volby e-mailů, záznam o odeslaných e-mailech a oznámení. V oznámeních ostatních se vaše jméno změní na „Bývalý člen“.",
     "Nejvýš na rok se uchová: vše nahlášené, co s účtem souvisí, nahlášení, která jste podali (bez vašeho jména), a konverzace dospělého s někým, kdo může být mladší 18 let. Gigvanta také uchová jednosměrný otisk vašeho e-mailu, aby moderátoři viděli, že nový účet měl dřív smazaný účet s nahlášeními.",
     "Před smazáním účtu si můžete stáhnout všechna svá data jako soubor. Na webu to bude v Nastavení; do té doby použijte Stáhnout moje data v aplikaci Gigvanta."
   ],

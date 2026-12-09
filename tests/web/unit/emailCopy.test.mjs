@@ -35,3 +35,10 @@ test('email-off copy: every key in both languages, Czech formal', () => {
   useStrings('cs', cs);
   assert.equal(t('emailOff.title', { group: t('emailOff.group.messages') }), 'Zrušit e-maily o zprávách?');
 });
+
+test('privacy email copy: Czech formal', () => {
+  const paras = [...cs['privacy.emails.body'], cs['privacy.keep.body'][0], cs['privacy.delete.body'][0]];
+  assert.ok(paras.length >= 5);
+  paras.forEach((p, i) => assertFormalCzech(p, `privacy paragraph ${i}`));
+  assert.ok(Array.isArray(en['privacy.emails.body']) && en['privacy.emails.body'].length === cs['privacy.emails.body'].length);
+});

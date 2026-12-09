@@ -637,7 +637,7 @@
   "privacy.lede": "What Gigvanta keeps about you, who can see it, and what happens when you delete your account. This applies to the website and to the Gigvanta app.",
   "privacy.keep.title": "What we keep",
   "privacy.keep.body": [
-    "To run your account, Gigvanta's server (hosted by Supabase) keeps your email address, your name, whether you look for work or hire, your year of birth (people looking for work; employers may leave it out), your profile, and what you do on Gigvanta: jobs, applications, messages, reviews and posts.",
+    "To run your account, Gigvanta's server (hosted by Supabase) keeps your email address, your name, whether you look for work or hire, your year of birth (people looking for work; employers may leave it out), your email choices and a record of the emails we sent you (when, which kind, whether it went), your profile, and what you do on Gigvanta: jobs, applications, messages, reviews and posts.",
     "Your public profile shows your name, profile text, skills, location, reviews, open jobs and posts, also to people who aren't signed in. People looking for work can choose a private profile: others then see only the first name and initial (for example “Eva K.”), and the profile isn't shown to people who aren't signed in.",
     "Your email address, year of birth and phone number are never shown to anyone else. An application is seen only by you and the employer, and messages only by the people in the conversation, except for what is reported (below)."
   ],
@@ -646,6 +646,12 @@
     "An adult can only write to someone under 18 who applied to one of their jobs or wrote to them first. Ages count by the year of birth only.",
     "Anyone can report a message. Gigvanta's moderators may read a reported message to decide on the report.",
     "If an adult deletes their account, their conversations with someone who may be under 18 are kept with all their messages for up to a year, because the younger person's copy goes with the conversation. Only Gigvanta's moderators can read them."
+  ],
+  "privacy.emails.title": "Emails",
+  "privacy.emails.body": [
+    "Besides account emails, Gigvanta emails you about applications, messages and decisions about your account, as you choose in Settings. Every email has a link that stops them without signing in. We never send ads. All our emails, account emails included, go out through Resend. They may name a job and, if you're 18 or over, a person, but never contain the text of messages, comments, posts or reviews. While an email is being sent we keep its content for at most a day, then delete it. We keep a record of each email (when, which kind, whether it went) for 90 days, without its content.",
+    "[[OWNER: name the safeguard in Resend's data processing agreement: EU–US Data Privacy Framework or standard contractual clauses]]",
+    "Resend keeps sent emails for a short time. Our server's backups keep data for a few days more. An address that bounces or reports an email as spam gets no more emails."
   ],
   "privacy.reports.title": "Reports",
   "privacy.reports.body": [
@@ -662,7 +668,7 @@
   ],
   "privacy.delete.title": "Deleting your account",
   "privacy.delete.body": [
-    "Deleting your account removes at once: your sign-in (email and password), your profile and private details (full name, year of birth, phone), the jobs you posted with their applications, the applications you made, your conversations with all their messages, the reviews you wrote and received, saved jobs, blocks, posts, comments, likes and notifications. In other people's notifications, your name becomes “Former member”.",
+    "Deleting your account removes at once: your sign-in (email and password), your profile and private details (full name, year of birth, phone), the jobs you posted with their applications, the applications you made, your conversations with all their messages, the reviews you wrote and received, saved jobs, blocks, posts, comments, likes, email choices, the record of emails sent, and notifications. In other people's notifications, your name becomes “Former member”.",
     "What is kept, for up to a year: anything reported that goes with the account, the reports you filed (without your name), and an adult's conversations with someone who may be under 18. Gigvanta also keeps a one-way fingerprint of your email address, so moderators can see that a new account had a deleted one with reports.",
     "Before you delete your account you can download all your data as a file. On the website this comes in Settings; until then, use Download my data in the Gigvanta app."
   ],

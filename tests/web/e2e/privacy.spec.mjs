@@ -21,6 +21,10 @@ for (const [locale, lang] of [['en-US', 'en'], ['cs-CZ', 'cs']]) {
       expect(text).toContain('gv.session');
       // The ID documents employers upload to be verified: who can open them and when they go.
       await expect(page.locator('#privacy-ids h2')).toHaveText(s['privacy.ids.title']);
+      // Emails: which ones come, and that Resend sends them; the unwritten sentence stays off the page.
+      await expect(page.locator('#privacy-emails h2')).toHaveText(s['privacy.emails.title']);
+      expect(text).toContain(s['privacy.emails.body'][0]);
+      expect(text).not.toContain('[[');
       expect(text).toContain(s['privacy.ids.body'][2]);
       await expect(page.locator('main a[href="https://github.com/NG01gamer/Gigvanta/issues"]')).toHaveCount(1);
       expect(text).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i); // no personal email address

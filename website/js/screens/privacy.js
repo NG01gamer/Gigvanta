@@ -1,15 +1,17 @@
 // "How Gigvanta handles your data" (#/privacy). Built from the account deletion
-// and retained-records facts in docs/ONLINE_DESIGN.md, and the ID documents that
-// employers upload to be verified (docs/web/server-reference.md §3).
+// and retained-records facts in docs/ONLINE_DESIGN.md, the ID documents that
+// employers upload to be verified (docs/web/server-reference.md §3), and the
+// emails Gigvanta sends.
 import { el } from '../core/dom.js';
 import { t, tList } from '../core/i18n.js';
 import { longDate } from '../core/format.js';
 import { readConfig, DEFAULT_REPO } from '../config.js';
 
-export const LAST_UPDATED = '2026-12-08';
-const SECTIONS = ['keep', 'chats', 'reports', 'ids', 'delete', 'browser'];
+export const LAST_UPDATED = '2026-12-09';
+const SECTIONS = ['keep', 'chats', 'emails', 'reports', 'ids', 'delete', 'browser'];
 
-const paras = (key) => tList(key).map((p) => el('p', {}, p));
+// A paragraph with [[…]] in it is a sentence still to be written by the owner: never shown.
+const paras = (key) => tList(key).filter((p) => !p.includes('[[')).map((p) => el('p', {}, p));
 
 function part(id, ...body) {
   return el('section', { class: 'doc-sec', attrs: { id: `privacy-${id}`, 'aria-labelledby': `privacy-${id}-h` } },
