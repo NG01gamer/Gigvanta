@@ -225,6 +225,21 @@ def test_an_open_report_holds_a_job_back_from_minors_only():
     assert digest(now, minor) == [(s_minor["id"], [job["id"]], now - datetime.timedelta(hours=3))]
 
 
+def test_an_open_report_holds_a_job_back_from_whoever_may_be_a_minor():
+    # The birth year now says 20, but an earlier one said 16: the email treats
+    # the account as under 18, and so does the digest.
+    w, e = worker(age=20), employer()
+    _db_scalar("insert into private.birth_year_floor (user_id, birth_year) "
+               f"values ('{w.id}', private.prague_year() - 17) "
+               "on conflict (user_id) do update set birth_year = excluded.birth_year")
+    assert _db_scalar(f"select private.may_be_minor('{w.id}')") == "t"
+    mark = marker()
+    search(w, {"q": mark})
+    job = new_job(e, title=f"Pomoc {mark}")
+    ok(post("reports", {"target_kind": "job", "target_id": job["id"], "reason": "x"}, worker()), 201)
+    assert digest(at(job["created_at"]) + datetime.timedelta(hours=4), w) == []
+
+
 # ----------------------------------------------------------------------------
 # the alert emails
 # ----------------------------------------------------------------------------
@@ -396,6 +411,21 @@ def test_a_job_younger_than_the_cutoff_comes_the_next_day():
 
 
 @pytest.mark.usefixtures("email_env")
+def test_alerts_start_when_sending_was_switched_on():
+    w, e = proven(), proven(role="employer", age=None)
+    mark = marker()
+    search(w, {"q": mark})
+    before_on, after_on = new_job(e, title=f"Driv {mark}"), new_job(e, title=f"Pak {mark}")
+    now = anchor()
+    date_job(after_on, now - datetime.timedelta(hours=4))
+    _db_scalar(f"update private.email_config set sending_since = {ts(now - datetime.timedelta(hours=5))} where id")
+    before = len(fake_requests())
+    run(now)
+    mail = mail_to(w, before)
+    assert f"Pak {mark}" in mail["text"] and before_on["title"] not in mail["text"]
+
+
+@pytest.mark.usefixtures("email_env")
 def test_one_line_per_job_and_the_rest_counted():
     w, e = proven(), proven(role="employer", age=None)
     ma, mb = marker(), marker()
@@ -462,6 +492,27 @@ def test_minors_get_counts_not_titles(age, role):
 
 
 @pytest.mark.usefixtures("email_env")
+def test_minors_get_each_job_counted_once():
+    w, e = proven(age=16), proven(role="employer", age=None)
+    ma, mb = marker(), marker()
+    search(w, {"q": ma}, name="Prvni")
+    search(w, {"q": mb}, name="Druhe")
+    search(w, {"q": ma}, name="Treti")
+    new_job(e, title=f"Spolecna {ma} {mb}")
+    for i in range(2):
+        new_job(e, title=f"Prace {i} {mb}")
+    before = len(fake_requests())
+    run(anchor())
+    mail = mail_to(w, before)
+    for lang in ("cs", "en"):
+        assert mail["text"].count(text("alerts.count", lang, n=1)) == 1
+        assert mail["text"].count(text("alerts.count", lang, n=2)) == 1
+        assert text("alerts.count", lang, n=3) not in mail["text"]
+    assert "Prvni" in mail["text"] and "Druhe" in mail["text"] and "Treti" not in mail["text"]
+    assert alert_emails(w)[0][2] == "3"
+
+
+@pytest.mark.usefixtures("email_env")
 def test_last_alert_at_moves_only_after_a_200():
     w, e = proven(), proven(role="employer", age=None)
     mark = marker()
@@ -514,6 +565,28 @@ def test_alerts_leave_room_for_the_notification_emails_of_the_day():
     run(later)
     assert rows(f"select grp from private.emails where user_id = '{other.id}'") == [("account",)]
     assert len(alert_emails(a)) + len(alert_emails(b)) == 1
+
+
+@pytest.mark.usefixtures("email_env")
+def test_an_email_that_cannot_be_written_leaves_its_room_to_alerts():
+    now = anchor()
+    w, e, bad = proven(), proven(role="employer", age=None), proven()
+    mark = marker()
+    search(w, {"q": mark})
+    new_job(e, title=f"Pomoc {mark}")
+    due_account_note(bad, now - datetime.timedelta(minutes=10))
+    room_for(0, now)                       # exactly what is due, so none for alerts
+    out = _db_stdin(f"""begin;
+alter function private.email_compose(text, text, text, jsonb, boolean, uuid) rename to email_compose_real;
+create function private.email_compose(p_to text, p_grp text, p_role text, p_items jsonb, p_minor boolean, p_user uuid)
+  returns jsonb language plpgsql set search_path = '' as $f$ begin
+  if p_to = {lit(bad.email)} then raise exception 'boom'; end if;
+  return private.email_compose_real(p_to, p_grp, p_role, p_items, p_minor, p_user); end $f$;
+select private.email_run({ts(now)}) is not null;
+select string_agg(grp || ':' || state, ',' order by grp) from private.emails
+ where user_id in ('{bad.id}', '{w.id}');
+rollback;""")
+    assert out.splitlines()[-1] == "account:failed,alerts:sending", out
 
 
 def room_for(n, now):
@@ -650,6 +723,31 @@ def test_counts_go_past_the_50_jobs_a_search_keeps(age):
         line = text("alerts.more", lang, n=50) if age >= 18 else text("alerts.count", lang, n=60)
         assert line in mail["text"]
     assert alert_emails(w)[0][2] == ("10" if age >= 18 else "60")
+
+
+@pytest.mark.usefixtures("email_env")
+def test_two_searches_past_50_jobs_count_each_job_once():
+    w, e = proven(), proven(role="employer", age=None)
+    mark = marker()
+    search(w, {"q": mark}, name="Prvni")
+    search(w, {"q": mark}, name="Druhe")
+    later = search(w, {"q": mark}, name="Treti", alert="off")
+    copies(new_job(e, title=f"Pomoc {mark}"), 58)
+    now = anchor()
+    before = len(fake_requests())
+    run(now)
+    mail = mail_to(w, before)
+    for lang in ("cs", "en"):
+        assert mail["text"].count(text("alerts.more", lang, n=49)) == 1
+        assert text("alerts.more", lang, n=9) not in mail["text"]
+    assert "Druhe" not in mail["text"]
+    assert rows(f"select cardinality(i.job_ids) from private.email_alert_items i "
+                f"join public.saved_searches s on s.id = i.search_id where s.user_id = '{w.id}' "
+                "order by s.created_at") == [("59",), ("59",)]
+    answered(w, now)
+    # Every one of the 59 was in that email, also those past the newest 50.
+    _db_scalar(f"update public.saved_searches set alert = 'daily' where id = '{later['id']}'")
+    assert digest(now + datetime.timedelta(days=1), w) == []
 
 
 @pytest.mark.usefixtures("email_env")
