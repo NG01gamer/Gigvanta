@@ -75,3 +75,58 @@ $$;
 revoke all on function private.email_group(text, text) from public, anon, authenticated;
 revoke all on function private.email_link(text, text, uuid) from public, anon, authenticated;
 revoke all on function private.email_group_link(text, text) from public, anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 2. Who an email goes to, and who a notification is from
+-- -----------------------------------------------------------------------------
+
+-- The address to email, or null. Only an address that was proven: confirmed,
+-- after a confirmation or an email change was really sent to it (accounts made
+-- while confirmation was off never proved theirs). Domains that can never
+-- receive mail (RFC 2606, RFC 6761) are skipped, as the website's
+-- isReservedAddress (website/js/api/emailSettings.js) skips them.
+create or replace function private.email_address(p_user uuid)
+returns text
+language sql stable
+set search_path = ''
+as $$
+  select u.email
+    from auth.users u
+   where u.id = p_user
+     and u.email_confirmed_at is not null
+     and (u.confirmation_sent_at is not null or u.email_change_sent_at is not null)
+     and coalesce(substring(lower(btrim(u.email)) from '@([^@]*)$'), 'localhost')
+         !~ '(^|\.)(example\.(com|net|org)|example|test|invalid|localhost)$';
+$$;
+
+-- True when the account's birth year says 18 or over. No birth year (an
+-- employer's account) is not adult: may_be_minor alone is false for those.
+create or replace function private.email_adult(p_user uuid)
+returns boolean
+language sql stable
+set search_path = ''
+as $$
+  select exists (select 1 from private.birth_year_floor f where f.user_id = p_user)
+         and not private.may_be_minor(p_user);
+$$;
+
+-- The other person a notification is about, or null when there is none: who
+-- applied, who wrote (the other member of the chat when the notification has
+-- no actor), or the employer whose job answered an application.
+create or replace function private.email_sender(p_kind text, p_actor uuid, p_link_id uuid, p_user uuid)
+returns uuid
+language sql stable
+set search_path = ''
+as $$
+  select case p_kind
+    when 'application' then p_actor
+    when 'message' then coalesce(p_actor,
+      (select case when c.user_a = p_user then c.user_b else c.user_a end
+         from public.conversations c where c.id = p_link_id))
+    when 'application_status' then (select j.employer_id from public.jobs j where j.id = p_link_id)
+  end;
+$$;
+
+revoke all on function private.email_address(uuid) from public, anon, authenticated;
+revoke all on function private.email_adult(uuid) from public, anon, authenticated;
+revoke all on function private.email_sender(text, uuid, uuid, uuid) from public, anon, authenticated;
