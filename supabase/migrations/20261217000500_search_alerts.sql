@@ -10,6 +10,11 @@
 -- filterJobs and filtersFromQuery), checked against the website's with the
 -- shared cases in supabase/tests/fixtures/job_filter_cases.json.
 --
+-- private.email_texts, private.email_run and public.email_unsubscribe are
+-- redefined from their bodies in 20261216000100_email_sending.sql and
+-- 20261216000000_email_settings.sql. Additive only: existing tables keep their
+-- columns, so apps that read with select=* keep working.
+--
 -- Safe to run twice.
 
 -- -----------------------------------------------------------------------------
@@ -469,7 +474,8 @@ revoke all on function private.job_visible_to(public.jobs, uuid) from public, an
 -- owner now: their availability and skills, Prague's today. For someone
 -- under 18, a job with a report still waiting for a moderator is left out.
 -- At most 50 jobs per search, newest first; a search without one is left out.
-create or replace function private.saved_search_digest(p_now timestamptz default now())
+-- p_users, when given, narrows it to those people's searches.
+create or replace function private.saved_search_digest(p_now timestamptz default now(), p_users uuid[] default null)
 returns table (user_id uuid, search_id uuid, job_ids uuid[], cutoff timestamptz)
 language sql stable
 set search_path = ''
@@ -485,6 +491,7 @@ as $$
       left join public.private_details d on d.user_id = s.user_id
      where s.alert = 'daily'
        and s.last_seen_at > p_now - interval '90 days'
+       and (p_users is null or s.user_id = any (p_users))
   )
   select s.user_id, s.id, m.ids, s.cutoff
     from s
@@ -507,6 +514,575 @@ as $$
    where m.ids is not null;
 $$;
 
-revoke all on function private.saved_search_digest(timestamptz) from public, anon, authenticated;
+revoke all on function private.saved_search_digest(timestamptz, uuid[]) from public, anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 3. The alert emails
+-- -----------------------------------------------------------------------------
+
+-- A fourth email group, alerts.
+alter table private.emails drop constraint if exists emails_grp_check,
+  add constraint emails_grp_check check (grp in ('applications', 'messages', 'account', 'alerts'));
+
+-- Which searches an alert email covered: all of each search's new jobs
+-- (job_ids), the ones it listed by title (shown; none to someone under 18,
+-- who gets counts), and the cutoff the search was planned with. Once Resend
+-- has taken the email, the search's last_alert_at moves to that cutoff.
+create table if not exists private.email_alert_items (
+  email_id  uuid not null references private.emails (id) on delete cascade,
+  search_id uuid not null references public.saved_searches (id) on delete cascade,
+  job_ids   uuid[] not null,
+  shown     uuid[] not null,
+  cutoff    timestamptz not null,
+  primary key (email_id, search_id)
+);
+
+create index if not exists email_alert_items_search_idx on private.email_alert_items (search_id);
+
+revoke all on table private.email_alert_items from public, anon, authenticated;
+
+-- Text for a link's query, as the website's URLSearchParams writes it: letters,
+-- digits and * - . _ stay, a space is +, every other byte of its UTF-8 is %XX.
+create or replace function private.email_query_text(p_text text)
+returns text
+language sql immutable
+set search_path = ''
+as $$
+  select coalesce(string_agg(case
+           when x.b between 48 and 57 or x.b between 65 and 90 or x.b between 97 and 122 or x.b in (42, 45, 46, 95)
+             then chr(x.b)
+           when x.b = 32 then '+'
+           else '%' || upper(lpad(to_hex(x.b), 2, '0'))
+         end, '' order by x.i), '')
+    from (select i, get_byte(convert_to(coalesce(p_text, ''), 'UTF8'), i) as b
+            from generate_series(0, octet_length(convert_to(coalesce(p_text, ''), 'UTF8')) - 1) i) x;
+$$;
+
+-- Where a saved search's alert links: Find work with its filters, opened as
+-- that search (which counts as opening it): '#/jobs?when=weekend%2Csummer&saved=<id>'.
+create or replace function private.email_search_link(p_search uuid, p_filters jsonb)
+returns text
+language sql immutable
+set search_path = ''
+as $$
+  select '#/jobs?'
+         || coalesce((select string_agg(private.email_query_text(f.key) || '=' || private.email_query_text(f.value), '&'
+                                        order by f.o) || '&'
+                        from jsonb_each_text(case when jsonb_typeof(p_filters) = 'object' then p_filters else '{}' end)
+                             with ordinality f(key, value, o)), '')
+         || 'saved=' || p_search;
+$$;
+
+revoke all on function private.email_query_text(text) from public, anon, authenticated;
+revoke all on function private.email_search_link(uuid, jsonb) from public, anon, authenticated;
+
+-- The alert emails due at p_now, one row per person: searches is
+-- [{search_id, name, link, job_ids, shown, more, cutoff}], the person's
+-- searches with new jobs (saved_search_digest) in the order they were saved.
+-- Not in quiet hours (21:00 to 07:00 in Prague), only to a proven address, at
+-- most one a Prague day (an alert email that failed counts too) and not once
+-- the person has had 6 emails that day. One email lists at most 10 jobs:
+-- each search its jobs newest first, leaving out a job an earlier search
+-- already listed; more is how many of its jobs it didn't list.
+create or replace function private.email_alerts_due(p_now timestamptz)
+returns table (user_id uuid, searches jsonb)
+language plpgsql stable
+set search_path = ''
+as $$
+declare
+  v_starts   timestamptz := date_trunc('day', p_now at time zone 'Europe/Prague') at time zone 'Europe/Prague';
+  v_ends     timestamptz := (date_trunc('day', p_now at time zone 'Europe/Prague') + interval '1 day')
+                            at time zone 'Europe/Prague';
+  r          record;
+  v_users    uuid[];
+  v_user     uuid;
+  v_listed   uuid[];
+  v_left     int;
+  v_cand     uuid[];
+  v_shown    uuid[];
+  v_searches jsonb;
+begin
+  if extract(hour from p_now at time zone 'Europe/Prague') not between 7 and 20 then
+    return;
+  end if;
+  -- Who may get one today, before any job is matched.
+  v_users := array(
+    select distinct s.user_id
+      from public.saved_searches s
+     where s.alert = 'daily'
+       and s.last_seen_at > p_now - interval '90 days'
+       and private.email_address(s.user_id) is not null
+       and not exists (select 1 from private.emails e
+                        where e.user_id = s.user_id and e.grp = 'alerts'
+                          and e.created_at >= v_starts and e.created_at < v_ends)
+       and (select count(*) from private.emails e
+             where e.user_id = s.user_id and e.state in ('sending', 'sent')
+               and e.created_at >= v_starts and e.created_at < v_ends) < 6);
+  if cardinality(v_users) = 0 then
+    return;
+  end if;
+  for r in
+    select d.user_id as who, d.search_id, d.job_ids, d.cutoff, s.name, s.filters,
+           min(s.created_at) over (partition by d.user_id) as first_saved
+      from private.saved_search_digest(p_now, v_users) d
+      join public.saved_searches s on s.id = d.search_id
+     order by first_saved, d.user_id, s.created_at, s.id
+  loop
+    if v_user is distinct from r.who then
+      if v_user is not null then
+        user_id := v_user;
+        searches := v_searches;
+        return next;
+      end if;
+      v_user := r.who;
+      v_listed := '{}';
+      v_left := 10;
+      v_searches := '[]';
+    end if;
+    v_cand := array(select u.j from unnest(r.job_ids) with ordinality u(j, o) where u.j <> all (v_listed) order by u.o);
+    v_shown := v_cand[1:v_left];
+    v_listed := v_listed || v_shown;
+    v_left := v_left - cardinality(v_shown);
+    v_searches := v_searches || jsonb_build_array(jsonb_build_object(
+      'search_id', r.search_id, 'name', r.name, 'link', private.email_search_link(r.search_id, r.filters),
+      'job_ids', to_jsonb(r.job_ids), 'shown', to_jsonb(v_shown),
+      'more', cardinality(v_cand) - cardinality(v_shown), 'cutoff', r.cutoff));
+  end loop;
+  if v_user is not null then
+    user_id := v_user;
+    searches := v_searches;
+    return next;
+  end if;
+end;
+$$;
+
+revoke all on function private.email_alerts_due(timestamptz) from public, anon, authenticated;
+
+-- One alert email to p_to, as email_compose writes the others (the same
+-- wrapper and look, Czech first, then English, then the footer in both).
+-- p_searches as email_alerts_due gives them. To an adult (p_adult), each
+-- search's name, the titles of the jobs it lists (made safe, as now; each
+-- links to the search), then "and n more"; a search whose jobs were all
+-- listed under an earlier one is left out. To anyone else, each search's
+-- name and how many jobs are new, with its link: no job titles. A name that
+-- email_clean leaves out reads "One of your saved searches". The stop link
+-- (g=alerts) turns off the alerts of every saved search of the account.
+create or replace function private.email_compose_alerts(p_to text, p_user uuid, p_adult boolean, p_searches jsonb)
+returns jsonb
+language plpgsql stable
+set search_path = ''
+as $$
+declare
+  c_site    constant text := 'https://gigvanta.eu/';
+  c_font    constant text := $f$'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif$f$;
+  c_heading constant text := $f$'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif$f$;
+  v_t       jsonb := private.email_texts();
+  v_w       jsonb := private.email_wrapper();
+  v_count   int := coalesce(jsonb_array_length(p_searches), 0);
+  v_subject text;
+  v_link    text;
+  v_stop    text;
+  v_choose  text := c_site || '#/saved?tab=searches';
+  v_privacy text := c_site || '#/privacy';
+  v_search  jsonb;
+  v_href    text;
+  v_name    text;
+  v_job     text;
+  v_line    text;
+  v_more    int;
+  v_lang    text;
+  v_html    text := '';
+  v_text    text[] := '{}';
+  v_foot    text := '';
+  v_p       text;
+  v_name_p  text;
+  v_item_p  text;
+  v_item_a  text;
+  v_muted   text;
+  v_faint   text;
+  v_a       text;
+begin
+  if v_count = 0 then
+    raise exception 'email_compose_alerts: no searches';
+  end if;
+  v_subject := (v_t -> 'subject.alerts' ->> 'cs') || ' / ' || (v_t -> 'subject.alerts' ->> 'en');
+  v_link := c_site || case when v_count = 1 then p_searches -> 0 ->> 'link' else '#/saved?tab=searches' end;
+  v_stop := c_site || '#/email-off?t='
+            || private.email_stop_token(coalesce(p_user, '00000000-0000-0000-0000-000000000000'::uuid))
+            || '&g=alerts';
+
+  -- The look of supabase/templates/confirmation.html, as in email_compose.
+  v_p := '<p class="gv-text" style="margin:0 0 12px 0;font-family:' || c_font
+         || ';font-size:16px;line-height:1.55;color:#111310;">';
+  v_name_p := '<p class="gv-text" style="margin:16px 0 6px 0;font-family:' || c_font
+              || ';font-size:16px;line-height:1.4;font-weight:700;color:#111310;">';
+  v_item_p := '<p class="gv-text" style="margin:0 0 6px 0;font-family:' || c_font
+              || ';font-size:16px;line-height:1.5;color:#111310;">';
+  v_item_a := '" target="_blank" class="gv-text" style="color:#111310;text-decoration:underline;">';
+  v_muted := '<p class="gv-muted" style="margin:0 0 20px 0;font-family:' || c_font
+             || ';font-size:14px;line-height:1.55;color:#50564C;">';
+  v_faint := '<p class="gv-faint" style="margin:0 0 8px 0;font-family:' || c_font
+             || ';font-size:12px;line-height:1.55;color:#62675C;"';
+  v_a := '" target="_blank" class="gv-faint" style="color:#62675C;text-decoration:underline;">';
+
+  foreach v_lang in array array['cs', 'en'] loop
+    if v_lang = 'cs' then
+      v_html := v_html || '<tr><td class="gv-pad" style="padding:36px 36px 12px 36px;">' || chr(10)
+        || '<h1 class="gv-text gv-h1" style="margin:0 0 16px 0;font-family:' || c_heading
+        || ';font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-0.5px;color:#111310;">'
+        || private.email_html(v_t -> 'subject.alerts' ->> 'cs') || '</h1>' || chr(10);
+    else
+      v_html := v_html
+        || '<tr><td class="gv-pad" style="padding:8px 36px 0 36px;"><table role="presentation" width="100%" '
+        || 'cellpadding="0" cellspacing="0" border="0">' || chr(10)
+        || '<tr><td class="gv-rule" style="border-top:1px solid #E2E2D9;font-size:1px;line-height:1px;height:1px;">'
+        || '&nbsp;</td></tr></table>' || chr(10) || '</td></tr>' || chr(10)
+        || '<tr><td class="gv-pad" lang="en" style="padding:28px 36px 24px 36px;">' || chr(10)
+        || '<h2 class="gv-text" style="margin:0 0 16px 0;font-family:' || c_heading
+        || ';font-size:24px;line-height:1.15;font-weight:700;letter-spacing:-0.5px;color:#111310;">'
+        || private.email_html(v_t -> 'subject.alerts' ->> 'en') || '</h2>' || chr(10);
+      v_text := v_text || array['', '---', ''];
+    end if;
+    v_text := v_text || array[v_t -> 'subject.alerts' ->> v_lang, '', v_t -> 'alerts.intro' ->> v_lang];
+    v_html := v_html || v_p || private.email_html(v_t -> 'alerts.intro' ->> v_lang) || '</p>' || chr(10);
+
+    for v_search in select e.value from jsonb_array_elements(p_searches) with ordinality e order by e.ordinality loop
+      v_more := coalesce((v_search ->> 'more')::int, 0);
+      if p_adult and coalesce(jsonb_array_length(v_search -> 'shown'), 0) = 0 and v_more = 0 then
+        continue;
+      end if;
+      v_href := c_site || (v_search ->> 'link');
+      v_name := coalesce(private.email_clean(v_search ->> 'name', 60), v_t -> 'alerts.someSearch' ->> v_lang);
+      v_html := v_html || v_name_p || private.email_html(v_name) || '</p>' || chr(10);
+      v_text := v_text || array['', v_name];
+      if p_adult then
+        for v_job in
+          select coalesce(private.email_clean(j.title, 80), v_t -> 'alerts.aJob' ->> v_lang)
+            from jsonb_array_elements_text(v_search -> 'shown') with ordinality s(id, o)
+            left join public.jobs j on j.id = s.id::uuid
+           order by s.o
+        loop
+          v_html := v_html || v_item_p || '<a href="' || private.email_html(v_href) || v_item_a
+                    || private.email_html(v_job) || '</a></p>' || chr(10);
+          v_text := v_text || ('- ' || v_job || ': ' || v_href);
+        end loop;
+        if v_more > 0 then
+          v_line := replace(v_t -> 'alerts.more' ->> v_lang, '{n}', v_more::text);
+          v_html := v_html || v_item_p || '<a href="' || private.email_html(v_href) || v_item_a
+                    || private.email_html(v_line) || '</a></p>' || chr(10);
+          v_text := v_text || ('- ' || v_line || ': ' || v_href);
+        end if;
+      else
+        v_line := replace(v_t -> 'alerts.count' ->> v_lang, '{n}',
+                          coalesce(jsonb_array_length(v_search -> 'job_ids'), 0)::text);
+        v_html := v_html || v_item_p || '<a href="' || private.email_html(v_href) || v_item_a
+                  || private.email_html(v_line) || '</a></p>' || chr(10);
+        v_text := v_text || (v_line || ': ' || v_href);
+      end if;
+    end loop;
+
+    v_html := v_html
+      || '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 12px 0;">' || chr(10)
+      || case when v_lang = 'cs'
+           then '<tr><td class="gv-btn" bgcolor="#C5F653" style="mso-padding-alt:13px 24px;background-color:#C5F653;'
+                || 'border:1px solid #9CC52F;border-radius:8px;">'
+           else '<tr><td class="gv-btn2" style="mso-padding-alt:13px 24px;border:1px solid #111310;border-radius:8px;">'
+         end
+      || '<a href="' || private.email_html(v_link) || '" target="_blank" style="display:inline-block;padding:13px 24px;'
+      || 'font-family:' || c_font || ';font-size:16px;font-weight:600;line-height:20px;color:#111310;'
+      || 'text-decoration:none;border-radius:8px;">' || private.email_html(v_t -> 'button' ->> v_lang)
+      || '&nbsp;&rarr;</a></td></tr></table>' || chr(10)
+      || '</td></tr>' || chr(10);
+    v_text := v_text || array['', (v_t -> 'button' ->> v_lang) || ': ' || v_link];
+
+    v_foot := v_foot || v_faint || case when v_lang = 'en' then ' lang="en"' else '' end || '>'
+      || private.email_html(v_t -> 'alerts.why' ->> v_lang) || ' '
+      || '<a href="' || private.email_html(v_stop) || v_a || private.email_html(v_t -> 'footer.stop' ->> v_lang)
+      || '</a> &middot; <a href="' || private.email_html(v_choose) || v_a
+      || private.email_html(v_t -> 'footer.choose' ->> v_lang)
+      || '</a> &middot; <a href="' || private.email_html(v_privacy) || v_a
+      || private.email_html(v_t -> 'footer.privacy' ->> v_lang) || '</a>. '
+      || private.email_html(v_t -> 'footer.noreply' ->> v_lang) || '</p>' || chr(10);
+  end loop;
+
+  v_text := v_text || array['', '---', ''];
+  foreach v_lang in array array['cs', 'en'] loop
+    v_text := v_text || array[
+      v_t -> 'alerts.why' ->> v_lang,
+      (v_t -> 'footer.stop' ->> v_lang) || ': ' || v_stop,
+      (v_t -> 'footer.choose' ->> v_lang) || ': ' || v_choose,
+      (v_t -> 'footer.privacy' ->> v_lang) || ': ' || v_privacy,
+      v_t -> 'footer.noreply' ->> v_lang,
+      ''];
+  end loop;
+
+  return jsonb_build_object(
+    'from', (select c.from_address from private.email_config c where c.id),
+    'to', jsonb_build_array(p_to),
+    'subject', v_subject,
+    'html', replace(replace(v_w ->> 'head', '{{title}}', 'Gigvanta'), '{{preheader}}',
+                    private.email_html((v_t -> 'alerts.intro' ->> 'cs') || ' / ' || (v_t -> 'alerts.intro' ->> 'en')))
+            || v_html || (v_w ->> 'foot_open') || v_foot || (v_w ->> 'foot_close'),
+    'text', array_to_string(v_text, chr(10)),
+    'headers', jsonb_build_object('List-Unsubscribe', '<' || v_stop || '>'));
+end;
+$$;
+
+revoke all on function private.email_compose_alerts(text, uuid, boolean, jsonb) from public, anon, authenticated;
+
+-- Once Resend has taken an alert email (state sent), each search it covered
+-- moves its last_alert_at to the cutoff it was planned with, never back: its
+-- next email starts after that. An email that failed or was put back leaves
+-- it as it was, so those jobs come again.
+create or replace function private.emails_alert_sent()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  update public.saved_searches s
+     set last_alert_at = greatest(coalesce(s.last_alert_at, '-infinity'), i.cutoff)
+    from private.email_alert_items i
+   where i.email_id = new.id and s.id = i.search_id;
+  return null;
+end;
+$$;
+
+revoke all on function private.emails_alert_sent() from public, anon, authenticated;
+
+drop trigger if exists emails_alert_sent on private.emails;
+create trigger emails_alert_sent
+  after update of state on private.emails
+  for each row
+  when (new.grp = 'alerts' and new.state = 'sent' and old.state is distinct from 'sent')
+  execute function private.emails_alert_sent();
+
+-- The wording: as in 20261216000100_email_sending.sql, with the alert emails'
+-- keys (subject.alerts, alerts.*).
+create or replace function private.email_texts()
+returns jsonb
+language sql immutable
+set search_path = ''
+as $fn$
+  select $texts${
+  "subject.application": {"cs": "Nová přihláška na Gigvantě", "en": "New application"},
+  "subject.accepted": {"cs": "Vaše přihláška byla přijata", "en": "Your application was accepted"},
+  "subject.rejected": {"cs": "Vaše přihláška nebyla přijata", "en": "Your application wasn't accepted"},
+  "subject.cancelled": {"cs": "Vaše místo bylo zrušeno", "en": "Your place was cancelled"},
+  "subject.closed": {"cs": "Vaše přihláška byla uzavřena", "en": "Your application was closed"},
+  "subject.message": {"cs": "Máte novou zprávu na Gigvantě", "en": "You have a new message"},
+  "subject.verification": {"cs": "K vašemu ověření na Gigvantě", "en": "About your verification"},
+  "subject.restricted": {"cs": "K vašemu účtu na Gigvantě", "en": "About your Gigvanta account"},
+  "subject.jobHidden": {"cs": "Vaše nabídka je pozastavená po nahlášení", "en": "Your job is on hold after reports"},
+  "subject.many.applications": {"cs": "Novinky k vašim přihláškám", "en": "News about your applications"},
+  "subject.many.messages": {"cs": "Máte nové zprávy na Gigvantě", "en": "You have new messages"},
+  "subject.many.account": {"cs": "K vašemu účtu na Gigvantě", "en": "About your Gigvanta account"},
+  "preheader": {"cs": "Něco na Gigvantě na vás čeká.", "en": "Something on Gigvanta is waiting for you."},
+  "line.application": {"cs": "Nová přihláška na nabídku „{job}“.", "en": "New application for “{job}”."},
+  "line.application.named": {"cs": "{name}: nová přihláška na nabídku „{job}“.", "en": "{name} applied for “{job}”."},
+  "line.application.nojob": {"cs": "Nová přihláška na jednu z vašich nabídek.", "en": "A new application for one of your jobs."},
+  "line.accepted": {"cs": "Vaše přihláška na „{job}“ byla přijata.", "en": "Your application for “{job}” was accepted."},
+  "line.accepted.nojob": {"cs": "Jedna z vašich přihlášek byla přijata.", "en": "One of your applications was accepted."},
+  "line.rejected": {"cs": "Vaše přihláška na „{job}“ nebyla přijata.", "en": "Your application for “{job}” wasn't accepted."},
+  "line.rejected.nojob": {"cs": "Jedna z vašich přihlášek nebyla přijata.", "en": "One of your applications wasn't accepted."},
+  "line.cancelled": {"cs": "Vaše místo v nabídce „{job}“ bylo zrušeno.", "en": "Your place on “{job}” was cancelled."},
+  "line.cancelled.nojob": {"cs": "Jedno z vašich míst bylo zrušeno.", "en": "One of your places was cancelled."},
+  "line.closed": {"cs": "Vaše přihláška na „{job}“ byla uzavřena.", "en": "Your application for “{job}” was closed."},
+  "line.closed.nojob": {"cs": "Jedna z vašich přihlášek byla uzavřena.", "en": "One of your applications was closed."},
+  "line.removed": {"cs": "Nabídku, na kterou jste se přihlásili, zaměstnavatel odstranil, a tak byla vaše přihláška uzavřena.", "en": "A job you applied for was removed by the employer, so your application was closed."},
+  "line.message.named": {"cs": "{name}: nová zpráva v chatu.", "en": "A new message from {name}."},
+  "line.message": {"cs": "Nová zpráva v jednom z vašich chatů.", "en": "A new message in one of your chats."},
+  "line.verification": {"cs": "Máme pro vás rozhodnutí o ověření.", "en": "There's news about your verification."},
+  "line.restricted": {"cs": "Na vašem účtu je teď omezení.", "en": "There's a limit on your account now."},
+  "line.jobHidden": {"cs": "Vaše nabídka „{job}“ je po nahlášení pozastavená, dokud ji neposoudí moderátor.", "en": "Your job “{job}” is on hold after reports until a moderator has reviewed it."},
+  "line.jobHidden.nojob": {"cs": "Jedna z vašich nabídek je po nahlášení pozastavená, dokud ji neposoudí moderátor.", "en": "One of your jobs is on hold after reports until a moderator has reviewed it."},
+  "more": {"cs": "a další ({n})", "en": "and {n} more"},
+  "button": {"cs": "Otevřít na Gigvantě", "en": "Open on Gigvanta"},
+  "orApp": {"cs": "nebo otevřete aplikaci Gigvanta", "en": "or open the Gigvanta app"},
+  "safety": {"cs": "Držte se tématu práce a zůstaňte na Gigvantě: nesdílejte svou adresu, fotky ani jiné aplikace, nikdy nic neplaťte, scházejte se jen na veřejných místech a řekněte o tom rodiči nebo jinému dospělému, kterému věříte. Pokud vám něco nesedí, použijte v chatu Nahlásit nebo Zablokovat.", "en": "Keep it about the job and on Gigvanta: don't share your address, photos or other apps, never pay anything, meet only in public, and tell a parent or another adult you trust. If anything feels wrong, use Report or Block in the chat."},
+  "footer.why": {"cs": "Tento e-mail dostáváte, protože máte účet na Gigvantě.", "en": "You get this email because you have a Gigvanta account."},
+  "footer.stop": {"cs": "Zrušit tyto e-maily", "en": "Stop these emails"},
+  "footer.choose": {"cs": "Vybrat, které e-maily dostáváte", "en": "Choose which emails you get"},
+  "footer.privacy": {"cs": "Soukromí", "en": "Privacy"},
+  "footer.noreply": {"cs": "Je to automatická zpráva, neodpovídejte na ni prosím.", "en": "This is an automatic message, so please don't reply to it."},
+  "subject.alerts": {"cs": "Nové nabídky k vašim uloženým hledáním", "en": "New jobs for your saved searches"},
+  "alerts.intro": {"cs": "Na Gigvantě přibyly nabídky, které odpovídají vašim uloženým hledáním.", "en": "There are new jobs on Gigvanta that match your saved searches."},
+  "alerts.more": {"cs": "a další ({n})", "en": "and {n} more"},
+  "alerts.count": {"cs": "Nové nabídky: {n}", "en": "New jobs: {n}"},
+  "alerts.someSearch": {"cs": "Jedno z vašich uložených hledání", "en": "One of your saved searches"},
+  "alerts.aJob": {"cs": "Jedna z nabídek", "en": "A job"},
+  "alerts.why": {"cs": "Tento e-mail dostáváte, protože jste u uloženého hledání zapnuli e-maily.", "en": "You get this email because you turned on emails for a saved search."}
+}$texts$::jsonb;
+$fn$;
+
+revoke all on function private.email_texts() from public, anon, authenticated;
+
+-- The minute job: as in 20261216000100_email_sending.sql, then the alert
+-- emails due at p_now in the room the quota leaves after the notification
+-- emails of the same run, in the same batch.
+create or replace function private.email_run(p_now timestamptz default now())
+returns jsonb
+language plpgsql volatile
+set search_path = ''
+as $$
+declare
+  v_collect jsonb;
+  v_missing text[];
+  v_limit   int;
+  v_batch   uuid;
+  v_payload jsonb := '[]';
+  v_users   uuid[] := '{}';
+  v_email   uuid;
+  v_mail    jsonb;
+  v_taken   int := 0;
+  v_adult   boolean;
+  d         record;
+  a         record;
+begin
+  if not pg_try_advisory_xact_lock(2026121600) then
+    raise notice 'Email run skipped: another run is still going.';
+    return jsonb_build_object('busy', true);
+  end if;
+
+  v_collect := private.email_collect(p_now);
+  if (v_collect ->> 'posted')::boolean then
+    return jsonb_build_object('busy', false, 'collected', (v_collect ->> 'collected')::int, 'sent', 0,
+                              'missing', to_jsonb(private.email_missing(p_now)));
+  end if;
+
+  v_missing := private.email_missing(p_now);
+  if cardinality(v_missing) > 0 then
+    raise notice 'Emails not sent: %', array_to_string(v_missing, '; ');
+    return jsonb_build_object('busy', false, 'collected', (v_collect ->> 'collected')::int, 'sent', 0,
+                              'missing', to_jsonb(v_missing));
+  end if;
+
+  v_limit := least(100, coalesce(private.email_quota_left(p_now), 100));
+  if v_limit > 0 then
+    insert into private.email_batches (created_at) values (p_now) returning id into v_batch;
+    for d in select * from private.email_due(p_now) limit v_limit loop
+      -- One email that can't be written is recorded as failed (so it is not
+      -- planned again) and left out; the others still go.
+      begin
+        v_mail := private.email_compose(
+          private.email_address(d.user_id), d.grp,
+          (select p.role from public.profiles p where p.id = d.user_id),
+          private.email_items_for(d.user_id, d.notification_ids),
+          private.may_be_minor(d.user_id), d.user_id);
+      exception when others then
+        v_mail := null;
+        raise notice 'Email for one group not written (%).', sqlstate;
+      end;
+      insert into private.emails (user_id, grp, item_count, state, error, batch_id, batch_index, created_at,
+                                  updated_at)
+      values (d.user_id, d.grp, cardinality(d.notification_ids),
+              case when v_mail is null then 'failed' else 'sending' end,
+              case when v_mail is null then 'compose' end,
+              case when v_mail is not null then v_batch end,
+              case when v_mail is not null then jsonb_array_length(v_payload) end,
+              p_now, now())
+      returning id into v_email;
+      insert into private.email_items (notification_id, email_id)
+      select unnest(d.notification_ids), v_email;
+      if v_mail is not null then
+        v_payload := v_payload || jsonb_build_array(v_mail);
+        v_users := v_users || d.user_id;
+      end if;
+      v_taken := v_taken + 1;
+    end loop;
+    -- Then the alert emails, in the room that is left: they are the first to
+    -- wait when the quota runs low.
+    for a in select * from private.email_alerts_due(p_now) limit greatest(v_limit - v_taken, 0) loop
+      v_adult := private.email_adult(a.user_id);
+      begin
+        v_mail := private.email_compose_alerts(private.email_address(a.user_id), a.user_id, v_adult, a.searches);
+      exception when others then
+        v_mail := null;
+        raise notice 'Alert email not written (%).', sqlstate;
+      end;
+      insert into private.emails (user_id, grp, item_count, state, error, batch_id, batch_index, created_at,
+                                  updated_at)
+      values (a.user_id, 'alerts',
+              case when v_adult
+                   then (select coalesce(sum(jsonb_array_length(x -> 'shown')), 0)
+                           from jsonb_array_elements(a.searches) x)
+                   else (select count(distinct j)
+                           from jsonb_array_elements(a.searches) x
+                          cross join jsonb_array_elements_text(x -> 'job_ids') j) end,
+              case when v_mail is null then 'failed' else 'sending' end,
+              case when v_mail is null then 'compose' end,
+              case when v_mail is not null then v_batch end,
+              case when v_mail is not null then jsonb_array_length(v_payload) end,
+              p_now, now())
+      returning id into v_email;
+      insert into private.email_alert_items (email_id, search_id, job_ids, shown, cutoff)
+      select v_email, (x ->> 'search_id')::uuid,
+             array(select j::uuid from jsonb_array_elements_text(x -> 'job_ids') with ordinality e(j, o) order by o),
+             case when v_adult
+                  then array(select j::uuid from jsonb_array_elements_text(x -> 'shown') with ordinality e(j, o)
+                              order by o)
+                  else '{}' end,
+             (x ->> 'cutoff')::timestamptz
+        from jsonb_array_elements(a.searches) x;
+      if v_mail is not null then
+        v_payload := v_payload || jsonb_build_array(v_mail);
+        v_users := v_users || a.user_id;
+      end if;
+    end loop;
+    if jsonb_array_length(v_payload) = 0 then
+      delete from private.email_batches b where b.id = v_batch;
+    else
+      update private.email_batches b set payload = v_payload, user_ids = v_users where b.id = v_batch;
+      perform private.email_post(v_batch, p_now);
+    end if;
+  end if;
+
+  return jsonb_build_object('busy', false, 'collected', (v_collect ->> 'collected')::int,
+                            'sent', jsonb_array_length(v_payload), 'missing', '[]'::jsonb);
+end;
+$$;
+
+revoke all on function private.email_run(timestamptz) from public, anon, authenticated;
+
+-- The stop link: as in 20261216000000_email_settings.sql, and g=alerts turns
+-- off the alerts of every saved search of the account (all does too).
+create or replace function public.email_unsubscribe(p_token text, p_group text)
+returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_user uuid;
+begin
+  if p_group is null or p_group not in ('applications', 'messages', 'account', 'alerts', 'all') then
+    raise exception 'unknown email group' using errcode = '22023', hint = 'bad_group';
+  end if;
+  v_user := private.email_token_user(p_token);
+  if v_user is null then
+    raise exception 'this link is not valid' using errcode = 'PT403', hint = 'bad_link';
+  end if;
+  if p_group in ('alerts', 'all') then
+    update public.saved_searches s set alert = 'off' where s.user_id = v_user and s.alert <> 'off';
+  end if;
+  if p_group = 'alerts' then
+    return jsonb_build_object('group', p_group);
+  end if;
+  insert into public.email_settings as s (user_id, applications, messages, account)
+  select p.id,
+         case when p_group in ('applications', 'all') then 'off' else 'on' end,
+         case when p_group in ('messages', 'all') then 'off' else 'on' end,
+         case when p_group in ('account', 'all') then 'off' else 'on' end
+    from public.profiles p
+   where p.id = v_user
+  on conflict (user_id) do update
+     set applications = case when p_group in ('applications', 'all') then 'off' else s.applications end,
+         messages     = case when p_group in ('messages', 'all') then 'off' else s.messages end,
+         account      = case when p_group in ('account', 'all') then 'off' else s.account end;
+  return jsonb_build_object('group', p_group);
+end;
+$$;
+
+revoke all on function public.email_unsubscribe(text, text) from public, anon, authenticated;
+grant execute on function public.email_unsubscribe(text, text) to anon, authenticated;
 
 notify pgrst, 'reload schema';

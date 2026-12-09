@@ -369,7 +369,8 @@ the other groups keep their value (`on` for a new row). Another value than `on|o
 search is opened), `last_alert_at` (server only; a client's value is ignored), `created_at`, `updated_at` (server).
 U select/insert/update/delete own; A nothing. At most 10 per person: the 11th insert -> 403 `too_many_searches`
 (counted under a per-person lock). `id`/`user_id` can't change (`id_fixed`). Real deletes. Part of
-`export_my_data`; deleted with the account.
+`export_my_data`; deleted with the account. `alert: 'daily'` (the owner PATCHes it) asks for the daily alert email
+(§6, *Alert emails*); it pauses while `last_seen_at` is more than 90 days old and goes on once the search is opened.
 
 ### posts / post_comments / post_likes (community)
 - posts: `id, author_id (default uid), body 1..1000, deleted, hidden (moderation), timestamps`.
@@ -409,7 +410,7 @@ and `private.close_past_jobs()` (the nightly job `gigvanta-past-jobs`; returns h
 | `POST rpc/contact_check {p_other uuid}` (volatile) | `{"refusal": null | "minor_contact" | "minor_reply_needed" | "restricted"}`. Not signed in -> 42501. Caller a minor sender -> always null, not counted. Existing general chat with them -> refusal for sending a message (not counted). Only a job chat with them -> checks `contact_check` + `conversation` limits without counting (429 `rate_limit` possible) and answers. Otherwise counts one `contact_check` (429 over limit). App: on 429 shows "You're starting a lot of chats in a short time. Wait a little and try again." unless it already has the general chat. |
 | `POST rpc/delete_my_account {p_password}` | JSON string: `"deleted"`, `"wrong_password"`, `"too_many_attempts"` (5 wrong in 15 min; slow on purpose), `"password_changed_recently"` (within 1 day of any password change). App wording: "That password isn't right." / "Too many wrong passwords. Wait 15 minutes, then try again." / "Your password was changed less than a day ago. To keep your account safe, it can be deleted a day after that change. Try again tomorrow." / "Your account and everything in it has been deleted." Then sign out locally. Other people's notifications from the person say "Former member". Reported content, reports filed, adult–minor chats kept one year for moderators. |
 | `POST rpc/export_my_data {}` | One JSON object: `format: "gigvanta-export-1"`, `exported_at`, `account` {id, email, new_email, created_at, last_sign_in_at}, `profile`, `private_details`, `jobs`, `applications`, `conversations`, `messages`, `reviews_written`, `reviews_received`, `transactions`, `saved_jobs`, `blocked_users`, `reports`, `posts`, `post_comments`, `post_likes`, `notifications`, `verification` (the own `employer_verifications` row without `decided_by`, or null), `email_settings` {applications, messages, account, updated_at} (`on, on, on, null` without a row), `emails` (each email sent to the account, oldest first: {group, item_count, state, created_at, sent_at}; never its address, subject or content), `saved_searches` (the own rows, oldest first). |
-| `POST rpc/email_unsubscribe {p_token, p_group}` (**anon and authenticated**) | The stop link in an email (`#/email-off?t=<token>&g=<group>`): turns `p_group` (`applications`, `messages`, `account`, or `all` = all three) off for the account the token was made for, without signing in. Always `{"group": p_group}`, also for an account that no longer exists (nothing is written then). 400 hint `bad_group` (22023) for another or a missing group; 403 hint `bad_link` (PT403) for a token that isn't valid. The token (44 characters, base64url) is signed by the server and names no account to the page. |
+| `POST rpc/email_unsubscribe {p_token, p_group}` (**anon and authenticated**) | The stop link in an email (`#/email-off?t=<token>&g=<group>`): turns `p_group` (`applications`, `messages`, `account`, `alerts` = the alert email of every saved search, which become `alert: 'off'`, or `all` = all four) off for the account the token was made for, without signing in. Always `{"group": p_group}`, also for an account that no longer exists (nothing is written then). 400 hint `bad_group` (22023) for another or a missing group; 403 hint `bad_link` (PT403) for a token that isn't valid. The token (44 characters, base64url) is signed by the server and names no account to the page. |
 | `POST rpc/confirm_completed {p_application}` | JSON string `"confirmed"`: the worker says a completed job happened. Sets `applications.worker_confirmed_at` (once; again -> `"confirmed"`, the first time kept) and `confirmed_job` on the reviews between that worker and the employer for that job. 403 hints `not_yours` (not the caller's application, or none), `not_completed` (status isn't `completed`). |
 | `POST rpc/viewer_max_age {}` | int: workers with birth year -> `prague_year - birth_year - 1`; everyone else 999 (employers see 18+ jobs but can't apply). |
 | `POST rpc/is_blocked {a, b}` | bool, only answers for pairs including the caller (else false). |
@@ -449,7 +450,7 @@ and `private.close_past_jobs()` (the nightly job `gigvanta-past-jobs`; returns h
 | `name_mismatch` | rpc/mod_decide_verification: legal name isn't the account's full name | 403 | (web) "The legal name must match the name on the account. Reject with a reason if the ID shows another name." |
 | `documents_remain` | rpc/mod_documents_deleted while files are left | 403 | (web) "The decision is saved, but the documents couldn't be deleted yet. They'll be deleted automatically within a day." |
 | `bad_link` | rpc/email_unsubscribe: a token that isn't one the server signed (damaged, cut short, missing) | 403 | (web) the `#/email-off` page's "this link isn't valid" text. |
-| `bad_group` | rpc/email_unsubscribe: a group other than `applications`, `messages`, `account`, `all` | 400 | (web) never sent: the page checks the group first. |
+| `bad_group` | rpc/email_unsubscribe: a group other than `applications`, `messages`, `account`, `alerts`, `all` | 400 | (web) never sent: the page checks the group first. |
 | `blocked` | application status -> accepted/in_progress across a block | 403 | "One of you has blocked the other, so this application can't go ahead." |
 | `youth_hours` | job insert / change of `min_age` or schedule on a job open to under-18s with night work, a shift over 8 h or over 40 h in 7 days (§3 jobs) | 403 | "Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for people 18 or over on Gigvanta. Set the minimum age to 18, or change the times." (the server's message; Czech: "Práce mezi 22:00 a 6:00, směny delší než 8 hodin a víc než 40 hodin týdně jsou na Gigvantě jen pro lidi od 18 let. Nastavte minimální věk 18, nebo změňte čas.") |
 | `job_ended` | job update setting `status` to open on a closed or draft job whose last day has passed (§3 jobs) | 403 | "This job's last day has passed. Change the dates before you open it again." (the server's message; Czech: "Poslední den této nabídky už uplynul. Než ji znovu otevřete, změňte termín."). 1.0 takes the server's version; 1.2 shows its generic "couldn't be saved". |
@@ -524,6 +525,18 @@ and 07:00 Prague time (a retry after a failed send neither: one still open at 21
 is opened, never across a block, and only to an address that was proven (confirmed after a confirmation or
 email-change email was really sent) and not on a reserved domain. Reading a notification (`read:true`) is what
 stops its email; the web needs to do nothing else.
+
+**Alert emails** (group **alerts**, `20261217000500_search_alerts.sql`): for each saved search with
+`alert: 'daily'` opened in the last 90 days, the jobs created since its last alert email (or since it was saved) and at
+least 3 hours ago, that its owner may see (open, not hidden, their age, no block either way, not in a hidden
+category, not reported by them; under 18 also no report still waiting for a moderator) and that match its filters
+as Find work would (`private.job_matches`, the server's copy of `filterJobs`, checked against it with
+`supabase/tests/fixtures/job_filter_cases.json`). At most one alert email a day per person, planned after every
+notification email (the first to wait for the quota), within the same quiet hours and 6 a day. It lists at most 10
+jobs by title (each job once, under the oldest search; then "and n more" per search); under 18 (or without a birth
+year) only each search's name and how many jobs are new. Every link is the search's
+`#/jobs?<its filters>&saved=<id>`, so opening one counts as opening the search. The stop link is
+`#/email-off?t=<token>&g=alerts`. `last_alert_at` moves only once Resend has taken the email.
 
 ---------------------------------------------------------------------------------------------------------
 

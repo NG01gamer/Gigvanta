@@ -2,17 +2,26 @@
 
 The server keeps its own copy of Find work's filters (private.job_matches),
 checked here against the same cases the website's filterJobs is checked
-against (supabase/tests/fixtures/job_filter_cases.json).
+against (supabase/tests/fixtures/job_filter_cases.json). The emails go
+through the notification email pipeline; Resend is the dev stack's fake, as
+in test_email_sending.py.
 
 Run against the local stack (`supabase/dev/stack.sh up`), like test_backend.py.
 """
 import datetime
 import json
 import os
+import re
 import subprocess
+import time
 import uuid
 
-from test_backend import worker, employer, post, patch, ok, new_job, _db_scalar
+import pytest
+
+from email_kit import (email_env, proven, anchor, run, fake_requests, fake_script, wait_response, set_config, rows,
+                       lit, ts, db_scalar, due_account_note)
+from test_backend import worker, employer, get, post, patch, ok, rpc, new_job, PASSWORD, _db_scalar
+from test_scheduling import apply_twice
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILE = "supabase/migrations/20261217000500_search_alerts.sql"
@@ -214,3 +223,293 @@ def test_an_open_report_holds_a_job_back_from_minors_only():
     assert digest(now, adult) == [(s_adult["id"], [job["id"]], now - datetime.timedelta(hours=3))]
     _db_scalar(f"update public.reports set resolution = 'dismissed' where target_id = '{job['id']}'")
     assert digest(now, minor) == [(s_minor["id"], [job["id"]], now - datetime.timedelta(hours=3))]
+
+
+# ----------------------------------------------------------------------------
+# the alert emails
+# ----------------------------------------------------------------------------
+
+SUBJECT = "Nové nabídky k vašim uloženým hledáním / New jobs for your saved searches"
+
+
+@pytest.fixture(autouse=True)
+def _alerts_off_afterwards():
+    """Searches a test saved stop asking for alerts once it is over, so they are
+    never due in a later test."""
+    t0 = _db_scalar("select clock_timestamp()")
+    yield
+    _db_scalar(f"update public.saved_searches set alert = 'off' where created_at >= '{t0}' and alert <> 'off'")
+
+
+def texts():
+    return json.loads(_db_scalar("select private.email_texts()"))
+
+
+def text(key, lang, **values):
+    out = texts()[key][lang]
+    for k, v in values.items():
+        out = out.replace("{" + k + "}", str(v))
+    return out
+
+
+def html(value):
+    return _db_scalar(f"select private.email_html({lit(value)})")
+
+
+def clean(value, n=80):
+    return _db_scalar(f"select private.email_clean({lit(value)}, {n})")
+
+
+def link(search_row):
+    """The search's link as the email writes it (filters in the stored order)."""
+    from urllib.parse import quote_plus
+    stored = json.loads(_db_scalar(f"select filters::text from public.saved_searches where id = '{search_row['id']}'"))
+    query = "".join(f"{quote_plus(k, safe='*')}={quote_plus(v, safe='*')}&" for k, v in stored.items())
+    return f"https://gigvanta.eu/#/jobs?{query}saved={search_row['id']}"
+
+
+def date_job(job, dt):
+    _db_scalar(f"set session_replication_role = replica; "
+               f"update public.jobs set created_at = {ts(dt)} where id = '{job['id']}'")
+
+
+def requests_after(before, n=1, timeout=15):
+    deadline = time.time() + timeout
+    while True:
+        reqs = fake_requests()
+        if len(reqs) >= before + n:
+            return reqs
+        assert time.time() < deadline, f"{len(reqs) - before} of {n} requests arrived"
+        time.sleep(0.2)
+
+
+def mail_to(user, before):
+    """The email to `user` in the first request after `before`."""
+    body = requests_after(before)[before]["body"]
+    found = [m for m in body if m["to"] == [user.email]]
+    assert len(found) == 1, [m["to"] for m in body]
+    return found[0]
+
+
+def alert_emails(user):
+    return rows(f"select id, state, item_count from private.emails where user_id = '{user.id}' and grp = 'alerts' "
+                "order by created_at")
+
+
+def answered(user, now):
+    """Waits for Resend's answer to the user's newest email and reads it with a run a minute later."""
+    batch = db_scalar(f"select batch_id from private.emails where user_id = '{user.id}' "
+                      "order by created_at desc limit 1")
+    wait_response(batch)
+    run(now + datetime.timedelta(minutes=1))
+
+
+def last_alert(search_row):
+    value = _db_scalar(f"select last_alert_at from public.saved_searches where id = '{search_row['id']}'")
+    return at(value.replace(" ", "T")) if value else None
+
+
+def summer_saturday():
+    day = datetime.date.today() + datetime.timedelta(days=2)
+    while not (day.isoweekday() == 6 and day.month in (7, 8)):
+        day += datetime.timedelta(days=1)
+    return day.isoformat()
+
+
+@pytest.mark.usefixtures("email_env")
+def test_one_email_a_day_after_the_others():
+    w, e = proven(age=30), proven(role="employer", age=None, name="Jana Malá")
+    mark = marker()
+    summer = search(w, {"when": "weekend,summer"}, name="Léto")
+    words = search(w, {"q": mark}, name="Slovo")
+    long_title = f"Sklizeň & úklid   zahrady {mark} " + "dlouhý text " * 6
+    sat = new_job(e, title=long_title.strip()[:100], schedule_kind="once", start_date=summer_saturday())
+    other = new_job(e, title=f"Hlídání {mark}")
+    now = anchor()
+    night = now.replace(hour=22)
+    early = now.replace(hour=6, minute=59)
+    for quiet in (night, early):
+        assert rows(f"select 1 from private.email_alerts_due({ts(quiet)}) d where d.user_id = '{w.id}'") == []
+
+    before = len(fake_requests())
+    run(now)
+    assert [r[1] for r in alert_emails(w)] == ["sending"]
+    mail = mail_to(w, before)
+    assert mail["subject"] == SUBJECT
+    assert mail["html"].index(html(text("alerts.intro", "cs"))) < mail["html"].index(html(text("alerts.intro", "en")))
+    for job, search_row in ((sat, summer), (other, words)):
+        title = html(clean(job["title"]))
+        assert re.search(f'<a href="{re.escape(html(link(search_row)))}"[^>]*>{re.escape(title)}</a>', mail["html"])
+        assert clean(job["title"]) in mail["text"] and link(search_row) in mail["text"]
+    assert f"https://gigvanta.eu/#/jobs?when=weekend%2Csummer&saved={summer['id']}" in mail["text"]
+    assert "&amp;g=alerts" in mail["html"]
+
+    later = len(fake_requests())
+    run(now + datetime.timedelta(hours=2))
+    time.sleep(1)
+    assert len(alert_emails(w)) == 1
+    assert all(m["to"] != [w.email] for r in fake_requests()[later:] for m in (r["body"] or []))
+
+
+@pytest.mark.usefixtures("email_env")
+def test_alerts_wait_for_the_notification_emails():
+    now = anchor()
+    w, e = proven(), proven(role="employer", age=None)
+    s = search(w, {"q": marker()})
+    new_job(e, title=f"Pomoc {s['filters']['q']}")
+    note_to = proven()
+    due_account_note(note_to, now - datetime.timedelta(minutes=10))
+    waiting = int(db_scalar(f"select count(*) from private.email_due({ts(now)})"))
+    assert waiting >= 1
+    set_config(daily_limit=10_000_000, monthly_limit=None)
+    left = int(db_scalar(f"select private.email_quota_left({ts(now)})"))
+    set_config(daily_limit=10_000_000 - left + waiting)
+    assert run(now)["sent"] == waiting
+    assert alert_emails(w) == []
+    assert rows(f"select grp from private.emails where user_id = '{note_to.id}'") == [("account",)]
+    set_config(daily_limit=None)
+    run(now + datetime.timedelta(minutes=5))
+    assert [r[1] for r in alert_emails(w)] == ["sending"]
+
+
+@pytest.mark.usefixtures("email_env")
+def test_a_job_younger_than_the_cutoff_comes_the_next_day():
+    w, e = proven(), proven(role="employer", age=None)
+    mark = marker()
+    s = search(w, {"q": mark})
+    old, young = new_job(e, title=f"Stara {mark}"), new_job(e, title=f"Mlada {mark}")
+    now = anchor()
+    date_job(old, now - datetime.timedelta(hours=4))
+    date_job(young, now - datetime.timedelta(hours=2))
+    before = len(fake_requests())
+    run(now)
+    mail = mail_to(w, before)
+    assert f"Stara {mark}" in mail["text"] and f"Mlada {mark}" not in mail["text"]
+    assert last_alert(s) is None
+    answered(w, now)
+    assert last_alert(s) == now - datetime.timedelta(hours=3)
+
+    before = len(fake_requests())
+    run(now + datetime.timedelta(hours=24))
+    mail = mail_to(w, before)
+    assert f"Mlada {mark}" in mail["text"] and f"Stara {mark}" not in mail["text"]
+
+
+@pytest.mark.usefixtures("email_env")
+def test_one_line_per_job_and_the_rest_counted():
+    w, e = proven(), proven(role="employer", age=None)
+    ma, mb = marker(), marker()
+    a = search(w, {"q": ma}, name="Prvni")
+    b = search(w, {"q": mb}, name="Druhe")
+    x = new_job(e, title=f"Spolecna {ma} {mb}")
+    rest = [new_job(e, title=f"Prace {i:02d} {mb}") for i in range(11)]
+    now = anchor()
+    before = len(fake_requests())
+    run(now)
+    mail = mail_to(w, before)
+    english = mail["html"].index("<h2")
+    for part, lang in ((mail["html"][:english], "cs"), (mail["html"][english:], "en")):
+        titles = [html(j["title"]) for j in [x, *rest]]
+        assert sum(part.count(f">{t}</a>") for t in titles) == 10
+        assert part.count(f">{titles[0]}</a>") == 1
+        assert part.index(f">{titles[0]}</a>") < part.index(html(link(b)))
+        more = html(text("alerts.more", lang, n=2))
+        assert re.search(f'<a href="{re.escape(html(link(b)))}"[^>]*>{re.escape(more)}</a>', part)
+    assert alert_emails(w)[0][2] == "10"
+    items = rows(f"select s.name, cardinality(i.job_ids), cardinality(i.shown), i.cutoff = {ts(now)} - interval '3 hours' "
+                 "from private.email_alert_items i join public.saved_searches s on s.id = i.search_id "
+                 f"where s.user_id = '{w.id}' order by s.created_at")
+    assert items == [("Prvni", "1", "1", "t"), ("Druhe", "12", "9", "t")]
+    answered(w, now)
+    assert last_alert(a) == last_alert(b) == now - datetime.timedelta(hours=3)
+
+
+@pytest.mark.usefixtures("email_env")
+@pytest.mark.parametrize("age,role", [(16, "worker"), (None, "employer")])
+def test_minors_get_counts_not_titles(age, role):
+    who, e = proven(age=age, role=role), proven(role="employer", age=None)
+    mark = marker()
+    s = search(who, {"q": mark}, name="Víkend")
+    jobs = [new_job(e, title=f"Nabidka {i} {mark}") for i in range(3)]
+    now = anchor()
+    before = len(fake_requests())
+    run(now)
+    mail = mail_to(who, before)
+    for lang in ("cs", "en"):
+        assert html(text("alerts.count", lang, n=3)) in mail["html"]
+        assert text("alerts.count", lang, n=3) in mail["text"]
+    assert "Víkend" in mail["html"] and "Víkend" in mail["text"]
+    assert html(link(s)) in mail["html"] and link(s) in mail["text"]
+    assert all("Nabidka" not in mail[part] for part in ("html", "text", "subject"))
+    assert alert_emails(who)[0][2] == "3"
+    assert all(j["title"] not in json.dumps(mail, ensure_ascii=False) for j in jobs)
+
+
+@pytest.mark.usefixtures("email_env")
+def test_last_alert_at_moves_only_after_a_200():
+    w, e = proven(), proven(role="employer", age=None)
+    mark = marker()
+    s = search(w, {"q": mark})
+    new_job(e, title=f"Pomoc {mark}")
+    now = anchor()
+
+    fake_script({"status": 500}, {"status": 429, "body": {"name": "daily_quota_exceeded"}})
+    run(now)
+    answered(w, now)                                     # 500: tried again later
+    assert last_alert(s) is None and [r[1] for r in alert_emails(w)] == ["sending"]
+    run(now + datetime.timedelta(minutes=3))             # the retry, answered 429 (quota)
+    answered(w, now + datetime.timedelta(minutes=3))
+    assert last_alert(s) is None and alert_emails(w) == []
+    after_pause = now + datetime.timedelta(hours=1, minutes=10)
+    run(after_pause)                                     # planned again
+    assert [r[1] for r in alert_emails(w)] == ["sending"]
+    answered(w, after_pause)
+    assert [r[1] for r in alert_emails(w)] == ["sent"]
+    assert last_alert(s) == after_pause - datetime.timedelta(hours=3)
+
+    w2 = proven()
+    s2 = search(w2, {"q": mark})
+    new_job(e, title=f"Druha {mark}")
+    fake_script({"status": 422, "body": {"name": "validation_error"}})
+    later = after_pause + datetime.timedelta(hours=1)
+    run(later)
+    answered(w2, later)
+    assert [r[1] for r in alert_emails(w2)] == ["failed"] and last_alert(s2) is None
+    run(later + datetime.timedelta(hours=2))
+    assert len(alert_emails(w2)) == 1
+
+
+def test_stop_link_turns_alerts_off():
+    a, b, c = worker(), worker(), worker()
+    mine = [search(a, {"q": "a"}), search(a, {"q": "b"})]
+    other = search(b, {"q": "a"})
+    every = search(c, {"q": "c"})
+    token = _db_scalar(f"select private.email_stop_token('{a.id}')")
+    assert ok(rpc("email_unsubscribe", {"p_token": token, "p_group": "alerts"})) == {"group": "alerts"}
+    alerts = lambda u: [r["alert"] for r in ok(get("saved_searches", u))]
+    assert alerts(a) == ["off", "off"] and alerts(b) == ["daily"]
+    settings = lambda u: _db_scalar("select coalesce((select applications || messages || account "
+                                    f"from public.email_settings where user_id = '{u.id}'), 'none')")
+    assert settings(a) == "none"
+    token = _db_scalar(f"select private.email_stop_token('{c.id}')")
+    assert ok(rpc("email_unsubscribe", {"p_token": token, "p_group": "all"})) == {"group": "all"}
+    assert alerts(c) == ["off"] and settings(c) == "offoffoff"
+    assert mine and other and every
+
+
+@pytest.mark.usefixtures("email_env")
+def test_deleting_the_account_removes_alert_items():
+    w, e = proven(), proven(role="employer", age=None)
+    mark = marker()
+    search(w, {"q": mark})
+    new_job(e, title=f"Pomoc {mark}")
+    run(anchor())
+    email = alert_emails(w)[0][0]
+    assert rows(f"select count(*) from private.email_alert_items where email_id = '{email}'") == [("1",)]
+    assert ok(rpc("delete_my_account", {"p_password": PASSWORD}, w)) == "deleted"
+    assert rows(f"select count(*) from private.email_alert_items where email_id = '{email}'") == [("0",)]
+
+
+def test_alerts_file_applies_twice():
+    apply_twice(FILE)
+    assert "'alerts'" in _db_scalar("select pg_get_constraintdef(oid) from pg_constraint where conname = 'emails_grp_check'")
