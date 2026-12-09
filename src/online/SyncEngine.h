@@ -79,7 +79,11 @@ signals:
     void changed();                // local data changed because of a pull
 
 public:
-    enum class Type { Text, Int, Real, Bool, Time, Ref };
+    // OptText: text that may be absent (JSON null <-> SQL NULL; an empty
+    // value here is sent as null, never ""). OptTime: a time that may be
+    // absent (JSON null <-> NULL, never read as "now"). IntList: a list of
+    // numbers kept here as text ("1,3,5" <-> [1,3,5], NULL <-> null).
+    enum class Type { Text, Int, Real, Bool, Time, Ref, OptText, OptTime, IntList };
     struct Col {
         QString local, remote;
         Type type = Type::Text;
@@ -112,6 +116,7 @@ private:
 
     // Push
     void backfillV6(Next next);
+    void backfillV16(Next next);
     void pushProfile(Next next);
     void pushRows(const RowSpec& spec, Next next);
     void pushNotificationReads(const RowSpec& spec, Next next);

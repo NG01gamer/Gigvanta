@@ -1346,10 +1346,15 @@ private slots:
                  "DROP TABLE own_verification",
                  "ALTER TABLE users DROP COLUMN verification",
                  "ALTER TABLE users DROP COLUMN verified_company_name",
+                 "ALTER TABLE jobs DROP COLUMN schedule_kind", "ALTER TABLE jobs DROP COLUMN start_date",
+                 "ALTER TABLE jobs DROP COLUMN end_date", "ALTER TABLE jobs DROP COLUMN weekdays",
+                 "ALTER TABLE jobs DROP COLUMN start_time", "ALTER TABLE jobs DROP COLUMN end_time",
+                 "ALTER TABLE applications DROP COLUMN shortlisted_at",
+                 "ALTER TABLE reviews DROP COLUMN confirmed_job",
                  "UPDATE jobs SET category = 'Social media' WHERE category = 'Social media management'",
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('jobs', '2026-12-01T00:00:00+00:00'), ('profiles', '2026-12-01T00:00:00+00:00'), "
-                 "  ('applications', '2026-12-01T00:00:00+00:00')",
+                 "  ('messages', '2026-12-01T00:00:00+00:00')",
                  "UPDATE meta SET value = '5' WHERE key = 'schema_version'" }) {
             QSqlQuery q(Database::db());
             QVERIFY2(q.exec(QString::fromLatin1(sql)), sql);
@@ -1399,7 +1404,7 @@ private slots:
         QCOMPARE(fieldsOf(QStringLiteral("Pulled weekend job")), QStringLiteral("hours/none"));
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE category = 'Social media'")), 0);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name IN ('jobs', 'profiles')")), 0);
-        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name = 'applications'")), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name = 'messages'")), 1);
         QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key = 'sync_backfill_v6'")), 1);
 
         QVERIFY(Database::instance().open(mainDb));
@@ -1426,8 +1431,13 @@ private slots:
                  "DROP TABLE own_verification",
                  "ALTER TABLE users DROP COLUMN verification",
                  "ALTER TABLE users DROP COLUMN verified_company_name",
+                 "ALTER TABLE jobs DROP COLUMN schedule_kind", "ALTER TABLE jobs DROP COLUMN start_date",
+                 "ALTER TABLE jobs DROP COLUMN end_date", "ALTER TABLE jobs DROP COLUMN weekdays",
+                 "ALTER TABLE jobs DROP COLUMN start_time", "ALTER TABLE jobs DROP COLUMN end_time",
+                 "ALTER TABLE applications DROP COLUMN shortlisted_at",
+                 "ALTER TABLE reviews DROP COLUMN confirmed_job",
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
-                 "  ('profiles', '2026-12-01T00:00:00+00:00'), ('jobs', '2026-12-01T00:00:00+00:00')",
+                 "  ('profiles', '2026-12-01T00:00:00+00:00'), ('messages', '2026-12-01T00:00:00+00:00')",
                  "UPDATE meta SET value = '14' WHERE key = 'schema_version'" }) {
             QSqlQuery q(Database::db());
             QVERIFY2(q.exec(QString::fromLatin1(sql)), sql);
@@ -1442,7 +1452,60 @@ private slots:
                                        "OR verified_company_name IS NOT NULL")), 0);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM own_verification")), 0);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name = 'profiles'")), 0);
-        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name = 'jobs'")), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name = 'messages'")), 1);
+
+        QVERIFY(Database::instance().open(mainDb));
+    }
+
+    // A 1.2 database (v15) upgraded to v16 keeps every row. Jobs have no
+    // schedule, applications no shortlist and reviews no confirmation (NULL,
+    // not '', and 0) until the server says otherwise; the jobs, applications
+    // and reviews pulls start over so those come in, and the next sync first
+    // fetches the schedules of jobs with unsent edits. The other pulls keep
+    // their place.
+    void upgradeFromV15KeepsRows()
+    {
+        const QString mainDb = Database::instance().fileName();
+        QVERIFY(Database::instance().open(QStringLiteral("upgrade-v15.db")));
+        QVERIFY(Migrations::migrate());
+        SeedData::populateIfEmpty(nullptr);
+        const QStringList tables{ "users", "profiles", "jobs", "applications", "conversations", "messages",
+                                  "reviews", "notifications", "saved_jobs" };
+        QHash<QString, int> before;
+        for (const QString& t : tables) before.insert(t, scalar(QStringLiteral("SELECT COUNT(*) FROM ") + t));
+        QCOMPARE(before.value("jobs"), 30);
+        QVERIFY(before.value("applications") > 0 && before.value("reviews") > 0);
+
+        // Back to what 1.2 had.
+        for (const char* sql : {
+                 "ALTER TABLE jobs DROP COLUMN schedule_kind", "ALTER TABLE jobs DROP COLUMN start_date",
+                 "ALTER TABLE jobs DROP COLUMN end_date", "ALTER TABLE jobs DROP COLUMN weekdays",
+                 "ALTER TABLE jobs DROP COLUMN start_time", "ALTER TABLE jobs DROP COLUMN end_time",
+                 "ALTER TABLE applications DROP COLUMN shortlisted_at",
+                 "ALTER TABLE reviews DROP COLUMN confirmed_job",
+                 "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
+                 "  ('jobs', '2026-12-01T00:00:00+00:00'), ('applications', '2026-12-01T00:00:00+00:00'), "
+                 "  ('reviews', '2026-12-01T00:00:00+00:00'), ('messages', '2026-12-01T00:00:00+00:00')",
+                 "UPDATE meta SET value = '15' WHERE key = 'schema_version'" }) {
+            QSqlQuery q(Database::db());
+            QVERIFY2(q.exec(QString::fromLatin1(sql)), sql);
+        }
+
+        QVERIFY(Migrations::migrate());
+        QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key='schema_version'")),
+                 Migrations::kCurrentVersion);
+        for (const QString& t : tables)
+            QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM ") + t), before.value(t));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE schedule_kind IS NOT NULL "
+                                       "OR start_date IS NOT NULL OR end_date IS NOT NULL OR weekdays IS NOT NULL "
+                                       "OR start_time IS NOT NULL OR end_time IS NOT NULL")), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM applications WHERE shortlisted_at IS NOT NULL")), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM reviews WHERE confirmed_job IS NOT 0")), 0);
+        for (const char* t : { "jobs", "applications", "reviews" })
+            QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name = '%1'")
+                                .arg(QLatin1String(t))), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name = 'messages'")), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key = 'sync_backfill_v16'")), 1);
 
         QVERIFY(Database::instance().open(mainDb));
     }

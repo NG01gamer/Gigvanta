@@ -17,6 +17,7 @@ struct Application
     QString status;        // pending | accepted | rejected | in_progress | completed | withdrawn
     qint64  createdAt     = 0;
     qint64  updatedAt     = 0;
+    qint64  shortlistedAt = 0;   // when the employer shortlisted it; 0 = not shortlisted
 
     // Joined in for the UI:
     QString jobTitle;

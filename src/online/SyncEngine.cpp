@@ -45,6 +45,8 @@ Col integer(const char* name, bool update = false) { return { name, name, Type::
 Col real(const char* name, bool update = false) { return { name, name, Type::Real, {}, true, update }; }
 Col boolean(const char* name, bool update = false) { return { name, name, Type::Bool, {}, true, update }; }
 Col time(const char* name) { return { name, name, Type::Time, {}, false, false }; }
+// Pulled only: kept as the server has it, never sent.
+Col pulled(const char* name, Type type) { return { name, name, type, {}, false, false }; }
 // When the row was written here. This computer's clock may be off, so the
 // time itself is never sent: the insert says how long ago it was written
 // (X-Written-Ago, in seconds by the same clock), and the server counts that
@@ -216,10 +218,16 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
             real("payment", true), text("duration", true), boolean("remote", true),
             text("skills", true), text("status", true), integer("min_age", true),
             text("duration_kind", true), text("experience_level", true),
-            { "hidden", "hidden", Type::Bool, {}, false, false }, time("created_at") } },
+            { "hidden", "hidden", Type::Bool, {}, false, false }, time("created_at"),
+            // When the work is (all null for a job without a schedule).
+            pulled("schedule_kind", Type::OptText), pulled("start_date", Type::OptText),
+            pulled("end_date", Type::OptText), pulled("weekdays", Type::IntList),
+            pulled("start_time", Type::OptText), pulled("end_time", Type::OptText) } },
         { "applications", "applications", "worker_id = :me",
           { ref("job_id", "jobs"), ref("worker_id", "users"), text("cover_message", true),
-            text("status", true), real("hours", true), time("created_at"), time("updated_at") } },
+            text("status", true), real("hours", true), time("created_at"), time("updated_at"),
+            // Set by the employer on the website (null when not shortlisted).
+            pulled("shortlisted_at", Type::OptTime) } },
         { "conversations", "conversations", "user_a = :me OR user_b = :me",
           { ref("user_a", "users"), ref("user_b", "users"), ref("job_id", "jobs"),
             time("last_message_at"),
@@ -230,7 +238,9 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
             boolean("read", true), writtenAt() } },
         { "reviews", "reviews", "reviewer_id = :me",
           { ref("job_id", "jobs"), ref("reviewer_id", "users"), ref("target_id", "users"),
-            integer("rating"), text("comment"), time("created_at") } },
+            integer("rating"), text("comment"), time("created_at"),
+            // Set by the server: the worker confirmed the job happened.
+            pulled("confirmed_job", Type::Bool) } },
         { "transactions", "transactions", {},
           { ref("application_id", "applications"), real("amount"), time("completed_at") } },
         { "reports", "reports", "reporter_id = :me",
@@ -278,6 +288,7 @@ void SyncEngine::sync()
 
     QList<Step> steps;
     steps << [this](Next n) { backfillV6(n); };
+    steps << [this](Next n) { backfillV16(n); };
     steps << [this](Next n) { seedBases(); n(true); };
     steps << [this](Next n) { pushProfile(n); };
     for (const RowSpec& s : m_rows) {
@@ -521,6 +532,15 @@ QVariant SyncEngine::fromJson(const Col& c, const QJsonValue& v)
     case Type::Real: return v.isNull() ? QVariant() : QVariant(v.toDouble());
     case Type::Bool: return v.toBool() ? 1 : 0;
     case Type::Time: return parseTime(v.toString());
+    case Type::OptText: return v.isString() && !v.toString().isEmpty() ? QVariant(v.toString()) : QVariant();
+    case Type::OptTime:
+        return v.isString() && !v.toString().isEmpty() ? QVariant(parseTime(v.toString())) : QVariant();
+    case Type::IntList: {
+        if (!v.isArray()) return {};
+        QStringList items;
+        for (const QJsonValue& x : v.toArray()) items << QString::number(x.toInteger());
+        return items.isEmpty() ? QVariant() : QVariant(items.join(QLatin1Char(',')));
+    }
     case Type::Ref:  break;
     }
     return {};
@@ -710,6 +730,71 @@ void SyncEngine::backfillV6(Next next)
     (*step)(0);
 }
 
+// Schema v16 added the job schedule columns, empty, and restarted the jobs
+// pull, which fills them in for every row without unsent edits. A job with
+// unsent edits is pushed before that pull, and with no record of the
+// server's schedule its push would send the empty one over it (or a pull
+// would keep the empty one as changed here). So fetch the schedules of
+// those jobs first: into the row, unless the schedule was set here since
+// the upgrade, and into the record of the server's values either way.
+void SyncEngine::backfillV16(Next next)
+{
+    QSqlQuery flag = Database::prepared(QStringLiteral("SELECT value FROM meta WHERE key = 'sync_backfill_v16'"));
+    if (!flag.exec() || !flag.next() || flag.value(0).toString() != QLatin1String("1")) { next(true); return; }
+
+    QStringList jobIds;
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT remote_id FROM jobs WHERE dirty = 1 AND remote_id IS NOT NULL"));
+    if (q.exec()) {
+        while (q.next()) jobIds << q.value(0).toString();
+    }
+    const RowSpec* jobs = rowSpec(QStringLiteral("jobs"));
+    static const QStringList fields{ "schedule_kind", "start_date", "end_date", "weekdays", "start_time", "end_time" };
+    QList<Col> cols;
+    for (const Col& c : jobs->cols)
+        if (fields.contains(c.local)) cols << c;
+
+    constexpr int kChunk = 100;
+    auto step = std::make_shared<std::function<void(int)>>();
+    *step = [=, this](int from) {
+        if (from >= jobIds.size()) {
+            Database::exec(QStringLiteral("DELETE FROM meta WHERE key = 'sync_backfill_v16'"));
+            next(true);
+            return;
+        }
+        QStringList ids;
+        for (const QString& id : jobIds.mid(from, kChunk)) ids << SupabaseClient::enc(id);
+        m_client->request("GET", "jobs", "select=id," + fields.join(',') + "&id=in.(" + ids.join(',') + ")",
+                          {}, {}, [=, this](const SupabaseClient::Reply& r) {
+            if (!r.ok()) { m_lastError = r.error; next(false); return; }
+            setGuard(true);
+            for (const QJsonValue& v : r.json.array()) {
+                const QJsonObject row = v.toObject();
+                const QString rid = row.value("id").toString();
+                QVariantMap values;
+                QStringList sets;
+                for (const Col& c : cols) {
+                    values.insert(c.local, fromJson(c, row.value(c.remote)));
+                    sets << c.local + " = :" + c.local;
+                }
+                QSqlQuery u = Database::prepared(QStringLiteral(
+                    "UPDATE jobs SET %1 WHERE remote_id = :r AND schedule_kind IS NULL AND start_date IS NULL "
+                    "AND end_date IS NULL AND weekdays IS NULL AND start_time IS NULL AND end_time IS NULL")
+                                                     .arg(sets.join(", ")));
+                for (auto it = values.cbegin(); it != values.cend(); ++it) u.bindValue(":" + it.key(), it.value());
+                u.bindValue(QStringLiteral(":r"), rid);
+                u.exec();
+                QVariantMap known = base(QStringLiteral("jobs"), rid);
+                known.insert(values);
+                setBase(QStringLiteral("jobs"), rid, known);
+            }
+            setGuard(false);
+            (*step)(from + kChunk);
+        });
+    };
+    (*step)(0);
+}
+
 // The signed-in person's own profile, by server field name: the public
 // part (profiles) and the private part (private_details).
 QVariantMap SyncEngine::myProfile(bool* dirty) const
@@ -829,6 +914,22 @@ bool SyncEngine::buildBody(const RowSpec& spec, const QMap<QString, QVariant>& r
             if (v.toLongLong() > 0)
                 body->insert(c.remote, QDateTime::fromSecsSinceEpoch(v.toLongLong()).toUTC().toString(Qt::ISODate));
             break;
+        case Type::OptText:
+            body->insert(c.remote, v.isNull() || v.toString().isEmpty() ? QJsonValue() : QJsonValue(v.toString()));
+            break;
+        case Type::OptTime:
+            body->insert(c.remote, v.isNull() || v.toLongLong() <= 0
+                                       ? QJsonValue()
+                                       : QJsonValue(QDateTime::fromSecsSinceEpoch(v.toLongLong()).toUTC()
+                                                        .toString(Qt::ISODate)));
+            break;
+        case Type::IntList: {
+            QJsonArray list;
+            for (const QString& x : v.toString().split(QLatin1Char(','), Qt::SkipEmptyParts))
+                list.append(x.trimmed().toInt());
+            body->insert(c.remote, list.isEmpty() ? QJsonValue() : QJsonValue(list));
+            break;
+        }
         case Type::Ref: {
             const QString table = refTable(c.ref, row.value("target_kind").toString(),
                                            row.value("kind").toString());
@@ -1824,6 +1925,7 @@ bool SyncEngine::applyRow(const RowSpec& spec, const QJsonObject& r)
         QVariant out;
         switch (c.type) {
         case Type::Text: case Type::Int: case Type::Real: case Type::Bool: case Type::Time:
+        case Type::OptText: case Type::OptTime: case Type::IntList:
             out = fromJson(c, v);
             if (c.update) server.insert(c.local, out);
             break;

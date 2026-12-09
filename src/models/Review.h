@@ -15,6 +15,7 @@ struct Review
     int     rating     = 0;
     QString comment;
     qint64  createdAt  = 0;
+    bool    confirmedJob = false;   // the worker confirmed the job happened
 
     // Joined:
     QString jobTitle;
