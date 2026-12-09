@@ -429,4 +429,84 @@ revoke all on function private.skill_items(text) from public, anon, authenticate
 revoke all on function private.skill_match(text, jsonb) from public, anon, authenticated;
 revoke all on function private.job_matches(jsonb, jsonb, jsonb, date) from public, anon, authenticated;
 
+-- -----------------------------------------------------------------------------
+-- 2. Who may see a job, and the daily list of new jobs per saved search
+-- -----------------------------------------------------------------------------
+
+-- True when p_user, signed in, would find p_job on Find work: open, not
+-- hidden, open to their age (private.worker_max_age; 999 for employers), not
+-- their own, no block either way, not in a category they hid and not reported
+-- by them. A private employer's jobs count: only anon is limited to public
+-- employers. It reads the tables itself: public.is_blocked and
+-- public.viewer_max_age answer for auth.uid(), which is empty in a cron job.
+create or replace function private.job_visible_to(p_job public.jobs, p_user uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select p_job.status = 'open'
+     and not p_job.hidden
+     and coalesce(p_job.min_age, 15) <= private.worker_max_age(p_user)
+     and p_job.employer_id is distinct from p_user
+     and not exists (select 1 from public.blocked_users b
+                      where not b.deleted
+                        and ((b.blocker_id = p_user and b.blocked_id = p_job.employer_id)
+                             or (b.blocker_id = p_job.employer_id and b.blocked_id = p_user)))
+     and not exists (select 1 from public.private_details d
+                      where d.user_id = p_user and p_job.category = any (d.hidden_categories))
+     and not exists (select 1 from public.reports r
+                      where r.reporter_id = p_user and r.target_kind = 'job' and r.target_id = p_job.id);
+$$;
+
+revoke all on function private.job_visible_to(public.jobs, uuid) from public, anon, authenticated;
+
+-- The new jobs of each saved search with a daily alert at p_now: (user_id,
+-- search_id, job_ids, cutoff). A search counts while it was opened in the
+-- last 90 days. Its new jobs were created after its last alert (or after it
+-- was saved) and at least 3 hours before p_now (cutoff = p_now - 3 hours, so a
+-- job hidden after early reports is rarely mailed), are visible to its owner
+-- (job_visible_to) and match its filters as Find work would show them to the
+-- owner now: their availability and skills, Prague's today. For someone
+-- under 18, a job with a report still waiting for a moderator is left out.
+-- At most 50 jobs per search, newest first; a search without one is left out.
+create or replace function private.saved_search_digest(p_now timestamptz default now())
+returns table (user_id uuid, search_id uuid, job_ids uuid[], cutoff timestamptz)
+language sql stable
+set search_path = ''
+as $$
+  with s as (
+    select s.id, s.user_id, s.filters,
+           coalesce(s.last_alert_at, s.created_at) as since,
+           p_now - interval '3 hours' as cutoff,
+           jsonb_build_object('availability', to_jsonb(d.availability), 'skills', coalesce(pr.skills, '')) as me,
+           private.worker_max_age(s.user_id) < 18 as minor
+      from public.saved_searches s
+      join public.profiles pr on pr.id = s.user_id
+      left join public.private_details d on d.user_id = s.user_id
+     where s.alert = 'daily'
+       and s.last_seen_at > p_now - interval '90 days'
+  )
+  select s.user_id, s.id, m.ids, s.cutoff
+    from s
+   cross join lateral (
+     select array_agg(x.id order by x.created_at desc, x.id desc) as ids
+       from (select j.id, j.created_at
+               from public.jobs j
+               join public.profiles p on p.id = j.employer_id
+              where j.created_at > s.since
+                and j.created_at <= s.cutoff
+                and private.job_visible_to(j, s.user_id)
+                and not (s.minor and exists (select 1 from public.reports r
+                                              where r.target_kind = 'job' and r.target_id = j.id
+                                                and r.resolution is null))
+                and private.job_matches(s.filters, to_jsonb(j) || jsonb_build_object('employer_name', p.display_name),
+                                        s.me, private.prague_today(p_now))
+              order by j.created_at desc, j.id desc
+              limit 50) x
+   ) m
+   where m.ids is not null;
+$$;
+
+revoke all on function private.saved_search_digest(timestamptz) from public, anon, authenticated;
+
 notify pgrst, 'reload schema';
