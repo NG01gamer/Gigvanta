@@ -185,6 +185,7 @@
   "error.review": "Your review couldn't be saved.",
   "error.application": "Your application couldn't be sent. The job may no longer be available.",
   "error.save": "The job couldn't be saved. Please try again.",
+  "error.search": "The search couldn't be saved. Please try again.",
   "error.report": "Your report couldn't be sent. Please try again.",
   "error.profile": "Your profile couldn't be saved. Please try again.",
   "error.account": "Your account couldn't be changed. Please try again.",
@@ -925,6 +926,7 @@
   "saved.search.saved": "Search saved.",
   "saved.search.name": "Name",
   "saved.search.err.name": "Enter a name.",
+  "saved.search.err.delete": "The search couldn't be deleted. Please try again.",
   "saved.search.new": {
     "one": "{count} new",
     "other": "{count} new"

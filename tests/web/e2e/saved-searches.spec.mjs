@@ -98,6 +98,53 @@ test('the eleventh search is refused with the limit', async ({ page, tag }) => {
   expect((await restAs(worker, 'GET', 'saved_searches?select=id')).length).toBe(10);
 });
 
+test('a long search text is saved within the limit', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 20, name: `Lea ${tag}` });
+  await signInPage(page, worker);
+  await page.goto('/#/jobs');
+  await expect(page.locator('.search-input')).toHaveAttribute('maxlength', '200');
+  const long = `${tag}${'a'.repeat(250)}`;
+  await page.goto(`/#/jobs?q=${long}`);
+  const dialog = await saveSearch(page, 'Dlouhé');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.toast').filter({ hasText: 'Search saved.' })).toBeVisible();
+  const [kept] = await restAs(worker, 'GET', 'saved_searches?select=filters');
+  expect(kept.filters).toEqual({ q: long.slice(0, 200) });
+});
+
+test('a search that fails to save or delete says so', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 20, name: `Petr ${tag}` });
+  await restAs(worker, 'POST', 'saved_searches', { name: 'Weekend', filters: { when: 'weekend' } });
+  await signInPage(page, worker);
+  await page.route('**/rest/v1/saved_searches*', (route) => {
+    const method = route.request().method();
+    if (!['POST', 'PATCH', 'DELETE'].includes(method)) return route.fallback();
+    return route.fulfill({ status: method === 'POST' ? 400 : 500, contentType: 'application/json',
+      body: JSON.stringify(method === 'POST'
+        ? { code: '23514', hint: 'bad_filters', message: 'saved_searches.filters: at most 15 keys' }
+        : { code: 'XX000', message: 'internal error' }) });
+  });
+  await page.goto('/#/jobs?when=summer');
+  const dialog = await saveSearch(page, 'Prazdniny');
+  await expect(dialog.locator('.dialog-error')).toHaveText("The search couldn't be saved. Please try again.");
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.goto('/#/saved?tab=searches');
+  const weekend = row(page, 'Weekend');
+  await weekend.getByRole('button', { name: 'Rename' }).click();
+  const rename = page.getByRole('dialog', { name: 'Rename' });
+  await rename.getByRole('textbox', { name: 'Name' }).fill('Soboty');
+  await rename.getByRole('button', { name: 'Rename' }).click();
+  await expect(rename.locator('.dialog-error')).toHaveText("The search couldn't be saved. Please try again.");
+  await rename.getByRole('button', { name: 'Cancel' }).click();
+
+  await weekend.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.locator('.toast').filter({ hasText: "The search couldn't be deleted. Please try again." }))
+    .toBeVisible();
+  await expect(weekend).toBeVisible();
+  await expect(page.getByText("The job couldn't be saved.")).toHaveCount(0);
+});
+
 test('only workers can save a search, and only with a filter set', async ({ page, tag }) => {
   await page.goto(`/#/jobs?when=weekend`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Find work');

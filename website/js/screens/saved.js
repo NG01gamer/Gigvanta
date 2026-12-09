@@ -154,7 +154,7 @@ function nameDialog({ title, confirmLabel, value, onSave }) {
         await onSave(name);
         return null;
       } catch (err) {
-        const m = errorMessage(err, 'save');
+        const m = errorMessage(err, 'search');
         return t(m.key, m.params);
       }
     },
@@ -212,8 +212,8 @@ async function renderSearches({ signal }) {
         await deleteSearch(search.id);
       } catch (err) {
         remove.disabled = false;
-        const m = errorMessage(err, 'save');
-        toast(t(m.key, m.params), 'danger');
+        const m = errorMessage(err, 'search');
+        toast(m.key === 'error.search' ? t('saved.search.err.delete') : t(m.key, m.params), 'danger');
         return;
       }
       searches = searches.filter((x) => x !== search);

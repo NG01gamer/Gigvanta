@@ -11,7 +11,7 @@ import {
 import { filterJobs, sortJobs, filtersFromQuery, filtersToQuery, filterSummary, skillItems, WHEN } from '../core/jobFilter.js';
 import { errorMessage } from '../core/refusals.js';
 import { listOpenJobs } from '../api/jobs.js';
-import { createSearch, markSearchSeen } from '../api/searches.js';
+import { createSearch, markSearchSeen, MAX_FILTER_LENGTH as SEARCH_MAX } from '../api/searches.js';
 import { getSession } from '../api/auth.js';
 import { openSaveSearchDialog } from './saved.js';
 import { jobCard } from '../ui/jobCard.js';
@@ -113,7 +113,8 @@ export async function render({ query, signal }) {
 
   // --- filters ------------------------------------------------------------------
   const search = el('input', { class: 'input search-input', attrs: {
-    type: 'search', id: `fw-${n}-q`, placeholder: t('jobs.searchPlaceholder'), autocomplete: 'off', enterkeyhint: 'search' } });
+    type: 'search', id: `fw-${n}-q`, placeholder: t('jobs.searchPlaceholder'), autocomplete: 'off', enterkeyhint: 'search',
+    maxlength: String(SEARCH_MAX) } });
   search.value = f.q || '';
   let typing = null;
   search.addEventListener('input', () => {

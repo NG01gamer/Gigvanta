@@ -11,6 +11,8 @@ import { filterJobs, filtersFromQuery, filtersToQuery, filterSummary } from '../
 import { href } from '../core/router.js';
 
 export const MAX_SEARCHES = 10;
+/** The longest filter value the server keeps (characters); Find work's search box stops there too. */
+export const MAX_FILTER_LENGTH = 200;
 const BY_ID = (id) => ({ id: `eq.${id}` });
 
 /** listSearches({signal}) -> Search[], the newest first */
@@ -21,10 +23,12 @@ export async function listSearches({ signal } = {}) {
   return Array.isArray(data) ? data : [];
 }
 
-/** createSearch(name, {key: text}) -> Search */
+/** createSearch(name, {key: text}) -> Search; a value over MAX_FILTER_LENGTH characters is cut there. */
 export async function createSearch(name, filters) {
+  const kept = Object.fromEntries(Object.entries(filters || {})
+    .map(([k, v]) => [k, [...String(v)].slice(0, MAX_FILTER_LENGTH).join('')]));
   const { data } = await rest('POST', 'saved_searches', {
-    body: { name: String(name).trim(), filters: { ...filters } }, prefer: 'return=representation',
+    body: { name: String(name).trim(), filters: kept }, prefer: 'return=representation',
   });
   return Array.isArray(data) ? data[0] : data;
 }

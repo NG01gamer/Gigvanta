@@ -191,6 +191,7 @@
   "error.review": "Hodnocení se nepodařilo uložit.",
   "error.application": "Přihlášku se nepodařilo odeslat. Nabídka už možná není dostupná.",
   "error.save": "Nabídku se nepodařilo uložit. Zkuste to prosím znovu.",
+  "error.search": "Hledání se nepodařilo uložit. Zkuste to prosím znovu.",
   "error.report": "Nahlášení se nepodařilo odeslat. Zkuste to prosím znovu.",
   "error.profile": "Profil se nepodařilo uložit. Zkuste to prosím znovu.",
   "error.account": "Účet se nepodařilo změnit. Zkuste to prosím znovu.",
@@ -949,6 +950,7 @@
   "saved.search.saved": "Hledání je uložené.",
   "saved.search.name": "Název",
   "saved.search.err.name": "Zadejte název.",
+  "saved.search.err.delete": "Hledání se nepodařilo smazat. Zkuste to prosím znovu.",
   "saved.search.new": {
     "one": "{count} nová",
     "few": "{count} nové",

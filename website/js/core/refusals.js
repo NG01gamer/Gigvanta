@@ -6,7 +6,7 @@
 
 /** Where the request came from; each has its own fallback sentence error.<ctx>. */
 export const CONTEXTS = ['message', 'conversation', 'contact', 'job', 'post', 'comment', 'review', 'application',
-  'save', 'report', 'profile', 'account', 'auth', 'verification', 'moderation', 'generic'];
+  'save', 'search', 'report', 'profile', 'account', 'auth', 'verification', 'moderation', 'generic'];
 
 /** Server hints with their own sentence refusal.<hint>, also those of verification and moderation. */
 export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_hidden', 'job_hidden_locked',

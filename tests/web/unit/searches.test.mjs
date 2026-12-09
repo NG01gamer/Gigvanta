@@ -64,10 +64,31 @@ test('the 11th save is refused with its own sentence', async () => {
                message: 'You can keep up to 10 saved searches. Delete one first.' });
   const err = await createSearch('x', {}).then(() => null, (e) => e);
   assert.equal(err.status, 403);
-  assert.equal(errorMessage(err, 'save').key, 'refusal.too_many_searches');
+  assert.equal(errorMessage(err, 'search').key, 'refusal.too_many_searches');
   assert.equal(errorMessage({ status: 403, hint: 'too_many_searches' }).key, 'refusal.too_many_searches');
   assert.equal(loadStrings('en')['refusal.too_many_searches'], 'You can keep up to 10 saved searches. Delete one first.');
   assert.equal(loadStrings('cs')['refusal.too_many_searches'], 'Uložit můžete nejvýš 10 hledání. Nejdřív jedno smažte.');
+});
+
+test('each filter is sent within the 200 characters the server takes', async () => {
+  reply(201, [row()]);
+  await createSearch('Long', { q: 'a'.repeat(250), when: 'weekend' });
+  assert.deepEqual(calls[0].body.filters, { q: 'a'.repeat(200), when: 'weekend' });
+  reply(201, [row()]);
+  await createSearch('Long', { q: '\u{1F600}'.repeat(201) });
+  assert.equal(calls[1].body.filters.q, '\u{1F600}'.repeat(200));
+});
+
+test('a search that fails says the search, not a job, could not be saved', () => {
+  const en = loadStrings('en');
+  const cs = loadStrings('cs');
+  for (const err of [{ status: 400, code: '23514', hint: 'bad_filters' }, { status: 500 }, { status: 403, code: '42501' }]) {
+    assert.equal(errorMessage(err, 'search').key, 'error.search', JSON.stringify(err));
+  }
+  assert.equal(en['error.search'], "The search couldn't be saved. Please try again.");
+  assert.equal(cs['error.search'], 'Hledání se nepodařilo uložit. Zkuste to prosím znovu.');
+  assert.equal(en['saved.search.err.delete'], "The search couldn't be deleted. Please try again.");
+  assert.equal(cs['saved.search.err.delete'], 'Hledání se nepodařilo smazat. Zkuste to prosím znovu.');
 });
 
 test('rename, delete and seen', async () => {
