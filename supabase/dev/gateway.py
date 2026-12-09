@@ -64,6 +64,12 @@ HOP_BY_HOP = {
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "microwork-dev-gateway"
+    # A reply goes out in two writes, the headers and then the body. On a
+    # kept-alive connection Nagle's algorithm holds the body back until the
+    # client acknowledges the headers, and the client delays that ack by
+    # 40 ms, so every request after a connection's first took 40 ms more
+    # than it does through Kong (nginx sends with TCP_NODELAY).
+    disable_nagle_algorithm = True
 
     def log_message(self, fmt, *args):  # quieter logs: one line per request
         sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
