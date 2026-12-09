@@ -629,3 +629,53 @@ as $$
 $$;
 
 revoke all on function private.email_items_for(uuid, uuid[]) from public, anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 7. Planning: which notifications wait, and when a group is due
+-- -----------------------------------------------------------------------------
+
+-- The notifications that wait for an email at p_now: unread, of a kind that is
+-- emailed, made after sending was switched on and in the last 3 days (and not
+-- after p_now), in no email yet, not from someone either side has blocked, to
+-- a proven address, in a group the person has not turned off. A message whose
+-- chat is gone (removed with its sender's account) has nothing to open. A chat
+-- already named in an email waits until the person opens it: while one of its
+-- message notifications in a sent email is unread, later ones are left out.
+create or replace function private.email_candidates(p_now timestamptz)
+returns table(notification_id uuid, user_id uuid, grp text, created_at timestamptz)
+language sql stable
+set search_path = ''
+as $$
+  select n.id, n.user_id, g.grp, n.created_at
+    from private.email_config c
+    join public.notifications n
+      on not n.read
+     and n.created_at > c.sending_since
+     and n.created_at > p_now - interval '3 days'
+     and n.created_at <= p_now
+   cross join lateral (select private.email_group(n.kind, n.title) as grp) g
+   where c.id
+     and g.grp is not null
+     and not exists (select 1 from private.email_items i where i.notification_id = n.id)
+     and not exists (select 1 from public.email_settings s
+                      where s.user_id = n.user_id
+                        and case g.grp when 'applications' then s.applications
+                                       when 'messages' then s.messages
+                                       else s.account end = 'off')
+     and coalesce(not public.is_blocked(n.user_id,
+                                        private.email_sender(n.kind, n.actor_id, n.link_id, n.user_id)), true)
+     and (n.kind <> 'message' or n.link_id is null
+          or (exists (select 1 from public.conversations cv where cv.id = n.link_id)
+              and not exists (select 1
+                                from public.notifications m
+                                join private.email_items i on i.notification_id = m.id
+                                join private.emails e on e.id = i.email_id
+                               where m.user_id = n.user_id
+                                 and m.kind = 'message'
+                                 and m.link_id = n.link_id
+                                 and not m.read
+                                 and e.state in ('sending', 'sent'))))
+     and private.email_address(n.user_id) is not null;
+$$;
+
+revoke all on function private.email_candidates(timestamptz) from public, anon, authenticated;
