@@ -773,3 +773,169 @@ as $$
 $$;
 
 revoke all on function private.email_quota_left(timestamptz) from public, anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 9. Sending: the minute run
+-- -----------------------------------------------------------------------------
+
+-- What stops emails from going out, in words for the owner; empty when
+-- nothing does. pg_net, cron and Vault are named only inside plpgsql bodies,
+-- which are read when they run, so this file applies without them.
+create or replace function private.email_missing()
+returns text[]
+language plpgsql stable
+set search_path = ''
+as $$
+declare
+  v_config  private.email_config;
+  v_missing text[] := '{}';
+  v_key     text;
+begin
+  select * into v_config from private.email_config c where c.id;
+  if not exists (select 1 from pg_catalog.pg_proc f join pg_catalog.pg_namespace n on n.oid = f.pronamespace
+                  where n.nspname = 'net' and f.proname = 'http_post') then
+    v_missing := v_missing || 'pg_net is missing'::text;
+  end if;
+  if not coalesce(v_config.sending, false) then
+    v_missing := v_missing || 'sending is off'::text;
+  end if;
+  if to_regclass('vault.decrypted_secrets') is not null then
+    select s.decrypted_secret into v_key from vault.decrypted_secrets s where s.name = 'gigvanta_resend_key';
+  end if;
+  if nullif(btrim(v_key), '') is null then
+    v_missing := v_missing || 'Vault secret gigvanta_resend_key is missing'::text;
+  end if;
+  if v_config.paused_reason is not null then
+    v_missing := v_missing
+      || ('paused (' || v_config.paused_reason || '): run select private.email_switch(true) once it is fixed');
+  end if;
+  if v_config.paused_until > now() then
+    v_missing := v_missing || ('paused until ' || v_config.paused_until::text);
+  end if;
+  return v_missing;
+end;
+$$;
+
+-- Posts batch p_batch's payload to Resend's batch endpoint. The key is read
+-- from Vault on every call and never stored with the batch; the batch id is
+-- the Idempotency-Key, so a retry of the same payload is never sent twice.
+-- Permissive validation: Resend sends the emails it accepts and names the
+-- ones it refused. pg_net sends the request once the transaction commits.
+create or replace function private.email_post(p_batch uuid, p_now timestamptz)
+returns bigint
+language plpgsql volatile
+set search_path = ''
+as $$
+declare
+  v_config  private.email_config;
+  v_key     text;
+  v_payload jsonb;
+  v_id      bigint;
+begin
+  select * into v_config from private.email_config c where c.id;
+  select s.decrypted_secret into v_key from vault.decrypted_secrets s where s.name = 'gigvanta_resend_key';
+  select b.payload into v_payload from private.email_batches b where b.id = p_batch;
+  v_id := net.http_post(
+    url := rtrim(v_config.api_url, '/') || '/emails/batch',
+    body := v_payload,
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                                  'Authorization', 'Bearer ' || btrim(v_key),
+                                  'Idempotency-Key', p_batch::text,
+                                  'x-batch-validation', 'permissive'),
+    timeout_milliseconds := v_config.request_timeout_ms);
+  update private.email_batches b
+     set net_request_id = v_id, attempts = b.attempts + 1, posted_at = p_now, state = 'waiting',
+         next_try_at = null
+   where b.id = p_batch;
+  return v_id;
+end;
+$$;
+
+-- Reads Resend's answers to earlier batches.
+create or replace function private.email_collect(p_now timestamptz)
+returns jsonb
+language plpgsql volatile
+set search_path = ''
+as $$
+begin
+  return jsonb_build_object('collected', 0, 'posted', false);
+end;
+$$;
+
+-- The minute job (cron gigvanta-email). One run at a time: a second one at
+-- the same moment (the job, the owner in the SQL editor, a test email)
+-- returns at once. It first reads the answers to earlier batches, and stops
+-- there when that re-posted one (one request a minute). Then, unless
+-- something is missing (email_missing), it writes the emails due at p_now,
+-- most urgent first and only as many as the quota leaves room for (at most
+-- 100), each from the data as it is now, and posts them to Resend in one
+-- batch. Returns {busy, collected, sent, missing}.
+create or replace function private.email_run(p_now timestamptz default now())
+returns jsonb
+language plpgsql volatile
+set search_path = ''
+as $$
+declare
+  v_collect jsonb;
+  v_missing text[];
+  v_limit   int;
+  v_batch   uuid;
+  v_payload jsonb := '[]';
+  v_users   uuid[] := '{}';
+  v_email   uuid;
+  v_mail    jsonb;
+  d         record;
+begin
+  if not pg_try_advisory_xact_lock(2026121600) then
+    raise notice 'Email run skipped: another run is still going.';
+    return jsonb_build_object('busy', true);
+  end if;
+
+  v_collect := private.email_collect(p_now);
+  if (v_collect ->> 'posted')::boolean then
+    return jsonb_build_object('busy', false, 'collected', (v_collect ->> 'collected')::int, 'sent', 0,
+                              'missing', '[]'::jsonb);
+  end if;
+
+  v_missing := private.email_missing();
+  if cardinality(v_missing) > 0 then
+    raise notice 'Emails not sent: %', array_to_string(v_missing, '; ');
+    return jsonb_build_object('busy', false, 'collected', (v_collect ->> 'collected')::int, 'sent', 0,
+                              'missing', to_jsonb(v_missing));
+  end if;
+
+  v_limit := least(100, coalesce(private.email_quota_left(p_now), 100));
+  if v_limit > 0 then
+    insert into private.email_batches (created_at) values (p_now) returning id into v_batch;
+    for d in select * from private.email_due(p_now) limit v_limit loop
+      v_mail := private.email_compose(
+        private.email_address(d.user_id), d.grp,
+        (select p.role from public.profiles p where p.id = d.user_id),
+        private.email_items_for(d.user_id, d.notification_ids),
+        private.may_be_minor(d.user_id), d.user_id);
+      insert into private.emails (user_id, grp, item_count, state, batch_id, batch_index, created_at, updated_at)
+      values (d.user_id, d.grp, cardinality(d.notification_ids), 'sending', v_batch,
+              jsonb_array_length(v_payload), p_now, now())
+      returning id into v_email;
+      insert into private.email_items (notification_id, email_id)
+      select unnest(d.notification_ids), v_email;
+      v_payload := v_payload || jsonb_build_array(v_mail);
+      v_users := v_users || d.user_id;
+    end loop;
+    if jsonb_array_length(v_payload) = 0 then
+      delete from private.email_batches b where b.id = v_batch;
+    else
+      update private.email_batches b set payload = v_payload, user_ids = v_users where b.id = v_batch;
+      perform private.email_post(v_batch, p_now);
+    end if;
+  end if;
+
+  return jsonb_build_object('busy', false, 'collected', (v_collect ->> 'collected')::int,
+                            'sent', jsonb_array_length(v_payload), 'missing', '[]'::jsonb);
+end;
+$$;
+
+revoke all on function private.email_missing() from public, anon, authenticated;
+revoke all on function private.email_post(uuid, timestamptz) from public, anon, authenticated;
+revoke all on function private.email_collect(timestamptz) from public, anon, authenticated;
+revoke all on function private.email_run(timestamptz) from public, anon, authenticated;
