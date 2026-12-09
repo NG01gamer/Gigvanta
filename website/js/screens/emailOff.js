@@ -37,7 +37,9 @@ export async function render({ query, signal }) {
   };
 
   if (!knownGroup(g)) { showBad(); return root; }
-  if (query.get('done') === '1') { showDone(); return root; }
+  // done=all: every email was stopped from this group's link.
+  const done = query.get('done');
+  if (done === '1' || done === 'all') { showDone(done === 'all' ? 'all' : g); return root; }
   if (!token) { showBad(); return root; }
 
   h1.textContent = t('emailOff.title', { group: t(`emailOff.group.${g}`) });
@@ -52,7 +54,7 @@ export async function render({ query, signal }) {
       if (signal && signal.aborted) return;
       showDone(group);
       status.focus();
-      replaceQuietly(href('emailOff', {}, { g, done: 1 }), { signal });
+      replaceQuietly(href('emailOff', {}, { g, done: group === 'all' ? 'all' : 1 }), { signal });
     } catch (err) {
       if (signal && signal.aborted) return;
       if (err && (err.hint === 'bad_link' || err.hint === 'bad_group')) {
