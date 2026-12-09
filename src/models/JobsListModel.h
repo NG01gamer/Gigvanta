@@ -43,6 +43,10 @@ class JobsListModel : public QAbstractListModel
     // "newest". AllOpen / Filtered only. See sortClause() in the .cpp for
     // how pay ordering treats hourly rates vs fixed prices.
     Q_PROPERTY(QString sortOrder       READ sortOrder       WRITE setSortOrder       NOTIFY filterChanged)
+    // When the work is: any of "weekend", "afterschool", "summer"; each one
+    // narrows (utils/Schedule.h, matchesWhen). Jobs without a schedule never
+    // match. Empty = any.
+    Q_PROPERTY(QStringList when        READ when            WRITE setWhen            NOTIFY filterChanged)
     // How many rows a paged list (Find work) shows: pageSize to start with,
     // one page more for each showMore(), and back to one page when a filter,
     // the search or the sort changes. The model itself always holds every
@@ -81,6 +85,16 @@ public:
         EmployerAvatarColorRole,
         EmployerVerificationRole,   // fmt::verificationKind
         EmployerCompanyNameRole,
+        // When the work is (all empty without a schedule): the kind, dates
+        // 'YYYY-MM-DD', weekdays (ISO numbers), times 'HH:MM', and the line
+        // the job card and page show ("Every Saturday, 9:00–13:00").
+        ScheduleKindRole,
+        StartDateRole,
+        EndDateRole,
+        WeekdaysRole,
+        StartTimeRole,
+        EndTimeRole,
+        ScheduleTextRole,
     };
 
     explicit JobsListModel(Mode mode, Session* session, JobsService* svc,
@@ -101,6 +115,7 @@ public:
     QString experienceLevel() const { return m_experienceLevel; }
     QString paymentType()     const { return m_paymentType; }
     QString sortOrder()       const { return m_sortOrder; }
+    QStringList when()        const { return m_when; }
     int pageSize()   const { return kPageSize; }
     int shownLimit() const { return m_shownLimit; }
 
@@ -113,6 +128,7 @@ public:
     void setExperienceLevel(const QString& v);
     void setPaymentType(const QString& v);
     void setSortOrder(const QString& v);
+    void setWhen(const QStringList& v);
 
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE void refresh();
@@ -153,6 +169,7 @@ private:
     QString m_experienceLevel;
     QString m_paymentType;
     QString m_sortOrder = QStringLiteral("newest");
+    QStringList m_when;
     int     m_shownLimit = kPageSize;
 
     QVector<Job> m_rows;
