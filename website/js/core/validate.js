@@ -4,6 +4,7 @@
 //
 // Nothing here touches document or window at import time (node --test imports it).
 import { CATEGORIES, LOCATIONS, DURATION_KINDS, EXPERIENCE_LEVELS, pragueYear } from './format.js';
+import { normalizeSchedule, scheduleProblems, pragueToday } from './schedule.js';
 
 const len = (s) => [...String(s ?? '')].length;
 const str = (s) => String(s ?? '');
@@ -47,8 +48,13 @@ export function wholeCrowns(s) {
   return /^\d{1,9}$/.test(v) ? Number(v) : undefined;
 }
 
-/** The post-a-job form (ui-reference §4) -> {field: {key, params?}}; empty when all is fine. */
-export function jobFields(f) {
+/**
+ * The post-a-job form (ui-reference §4) -> {field: {key, params?}}; empty when all is fine.
+ * The schedule is checked as it is sent (normalised) against Prague's `today`. A
+ * new job needs a kind; an older job without one can be saved as it is.
+ * `stored` is the job as saved: its dates may have passed while they stay the same.
+ */
+export function jobFields(f, today = pragueToday(), { isNew = false, stored = null } = {}) {
   const out = {};
   const set = (field, e) => { if (e) out[field] = e; };
   const title = str(f.title).trim();
@@ -72,6 +78,10 @@ export function jobFields(f) {
   // allows (15 to 21) keeps it.
   const age = Number(f.min_age);
   set('min_age', Number.isInteger(age) && age >= 15 && age <= 21 ? null : err('post_job.err.minAge'));
+  const when = normalizeSchedule(f);
+  if (isNew && !when.schedule_kind) set('schedule_kind', err('post_job.err.when'));
+  const problems = scheduleProblems(when, today, stored ? normalizeSchedule(stored) : null);
+  for (const [field, key] of Object.entries(problems)) set(field, err(key));
   return out;
 }
 

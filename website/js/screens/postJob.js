@@ -6,8 +6,15 @@
 // and a higher minimum age closes the applications of anyone now too young.
 // Applicants' ages are private, so the note says how many could be affected and
 // the save then says how many the server closed.
+//
+// "When is the work?": one day, a run of dates, every week or flexible. A new
+// job needs one; a job from the older apps has none and can be saved as it is.
+// Switching kinds keeps what was typed on screen, but only what the kind uses
+// is sent. "Schedule details" follows the schedule while it is the generated
+// text; text the employer wrote is kept. A job open to under-18s that asks for
+// night work, long shifts or long weeks can't be saved (the server agrees).
 import { el } from '../core/dom.js';
-import { t } from '../core/i18n.js';
+import { t, getLang } from '../core/i18n.js';
 import { href, navigate, routeAvailable } from '../core/router.js';
 import {
   CATEGORIES, DURATION_KINDS, EXPERIENCE_LEVELS, LOCATION_GROUPS, ONLINE, categoryLabel, locationGroupLabel,
@@ -17,6 +24,10 @@ import { errorMessage } from '../core/refusals.js';
 import * as v from '../core/validate.js';
 import { createJob, updateJob, myJob, applicantSummary, closedSince, jobPatch, AGES, minAgeChoices }
   from '../api/jobs.js';
+import { KINDS, hhmm, normalizeSchedule, pragueToday, youthClash, youthCaution, youthNotes }
+  from '../core/schedule.js';
+import { derivedDurationKind, durationFor, weekdayNames } from '../core/scheduleText.js';
+import { openDialog } from '../ui/dialog.js';
 import { field, focusFirstError } from '../ui/field.js';
 import { formError } from '../ui/authForm.js';
 import { skillList } from '../ui/jobCard.js';
@@ -43,6 +54,22 @@ function guide() {
       ...[1, 2, 3, 4].map((i) => el('li', {},
         el('h3', {}, t(`post_job.guide.${i}.title`)),
         el('p', { class: 'muted' }, t(`post_job.guide.${i}.body`))))));
+}
+
+/** An error under a group of controls (the kinds, the weekdays), shaped like field()'s. */
+function groupError(id, root, focusable) {
+  const errorEl = el('p', { class: 'field-error', attrs: { id }, hidden: true });
+  root.append(errorEl);
+  return {
+    root,
+    get input() { return focusable(); },
+    setError(text) {
+      errorEl.textContent = text || '';
+      errorEl.hidden = !text;
+      if (text) root.setAttribute('aria-describedby', id); else root.removeAttribute('aria-describedby');
+    },
+    get hasError() { return !errorEl.hidden; },
+  };
 }
 
 function group(id, title, ...children) {
@@ -109,7 +136,83 @@ export async function render({ params, signal }) {
                        ? t(`post_job.age.${a}`) : t('post_job.age.other', { age: a })]),
                      value: minAgeChoices(j.min_age).includes(Number(j.min_age)) ? Number(j.min_age) : 15 }),
   };
-  const order = ['title', 'description', 'category', 'location', 'skills', 'payment', 'duration_kind', 'duration',
+
+  // When is the work?
+  const today = pragueToday();
+  const stored = job ? normalizeSchedule(j) : null;
+  let kind = stored ? stored.schedule_kind : null;
+  const days = new Set(stored && stored.weekdays ? stored.weekdays : []);
+  const dateField = (key, x, label) => {
+    const d = field({ id: fid(x), label: t(`post_job.when.field.${label}`), type: 'date', value: j[key] });
+    d.input.min = today;
+    return d;
+  };
+  f.start_date = dateField('start_date', 'start', 'date');
+  f.end_date = dateField('end_date', 'end', 'lastDay');
+  f.start_time = field({ id: fid('starts'), label: t('post_job.when.field.starts'), type: 'time', value: hhmm(j.start_time) });
+  f.end_time = field({ id: fid('ends'), label: t('post_job.when.field.ends'), type: 'time', value: hhmm(j.end_time) });
+
+  const kindRadios = KINDS.map((k) => {
+    const rid = fid(`kind-${k}`);
+    const input = el('input', { attrs: { type: 'radio', name: fid('kind'), id: rid, value: k } });
+    input.checked = kind === k;
+    input.addEventListener('change', () => { if (input.checked) { kind = k; scheduleChanged(); } });
+    return el('label', { class: 'choice', attrs: { for: rid } }, input, el('span', {}, t(`post_job.when.kind.${k}`)));
+  });
+  const kindSet = el('fieldset', { class: 'choice-group when-kinds' },
+    el('legend', { class: 'field-label' }, t('post_job.when.title')),
+    el('div', { class: 'choice-row' }, ...kindRadios));
+  f.schedule_kind = groupError(fid('kind-error'), kindSet,
+    () => kindRadios.map((l) => l.querySelector('input')).find((i) => i.checked) || kindRadios[0].querySelector('input'));
+
+  const names = weekdayNames(getLang());
+  const dayButtons = names.map((name, i) => {
+    const b = el('button', { class: 'pill day-pill', attrs: { type: 'button', 'aria-pressed': String(days.has(i + 1)) } }, name);
+    b.addEventListener('click', () => {
+      if (days.has(i + 1)) days.delete(i + 1); else days.add(i + 1);
+      b.setAttribute('aria-pressed', String(days.has(i + 1)));
+      scheduleChanged();
+    });
+    return b;
+  });
+  const daySet = el('fieldset', { class: 'choice-group when-days' },
+    el('legend', { class: 'field-label' }, t('post_job.when.field.days')),
+    el('div', { class: 'pills' }, ...dayButtons));
+  f.weekdays = groupError(fid('days-error'), daySet, () => dayButtons[0]);
+
+  const datePair = el('div', { class: 'form-pair' }, f.start_date.root, f.end_date.root);
+  const publicHint = el('p', { class: 'field-hint', attrs: { id: fid('public') } }, t('post_job.when.public'));
+  const times = el('div', { class: 'when-times' },
+    el('div', { class: 'form-pair' }, f.start_time.root, f.end_time.root), publicHint);
+  for (const x of [f.start_time, f.end_time]) {
+    const ids = (x.input.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+    x.input.setAttribute('aria-describedby', [...ids, publicHint.id].join(' '));
+  }
+  const ownNote = el('p', { class: 'field-hint own-note', attrs: { 'aria-live': 'polite' }, hidden: true },
+    t('post_job.when.ownText'));
+  const whenBlock = el('div', { class: 'when-block' }, kindSet, datePair, daySet, times);
+
+  const LABELS = {
+    once: ['date', null],
+    dates: ['firstDay', 'lastDay'],
+    weekly: ['from', 'until'],
+  };
+  function drawKind() {
+    const labels = LABELS[kind];
+    datePair.hidden = !labels;
+    times.hidden = !labels;
+    daySet.hidden = kind !== 'dates' && kind !== 'weekly';
+    f.end_date.root.hidden = !labels || !labels[1];
+    if (labels) {
+      f.start_date.root.querySelector('label').textContent = t(`post_job.when.field.${labels[0]}`);
+      if (labels[1]) f.end_date.root.querySelector('label').textContent = t(`post_job.when.field.${labels[1]}`);
+    }
+    // Flexible and older jobs say how long the job takes; the others follow from the schedule.
+    f.duration_kind.root.hidden = !!labels;
+  }
+
+  const order = ['title', 'description', 'category', 'location', 'skills', 'payment', 'schedule_kind', 'start_date',
+                 'end_date', 'weekdays', 'start_time', 'end_time', 'duration_kind', 'duration',
                  'experience_level', 'min_age'];
 
   // Payment type: Hourly | Fixed. Locked pay keeps its type.
@@ -164,18 +267,75 @@ export async function render({ params, signal }) {
   f.min_age.input.addEventListener('change', drawAgeNote);
   drawAgeNote();
 
+  /** The schedule as it is sent: only what the chosen kind uses. */
+  const schedule = () => normalizeSchedule({
+    schedule_kind: kind, start_date: f.start_date.input.value, end_date: f.end_date.input.value,
+    weekdays: [...days], start_time: f.start_time.input.value, end_time: f.end_time.input.value,
+  });
+
+  // Under 18: a clash blocks saving and offers "Make it 18+"; a long or late job
+  // shows the notes young applicants will see.
+  const make18 = el('button', { class: 'btn', attrs: { type: 'button' } }, t('post_job.youth.make18'));
+  const youth = el('div', { class: 'youth-check', attrs: { tabindex: '-1', 'aria-live': 'polite' }, hidden: true });
+  let clash = false;
+  function drawYouth() {
+    const s = { ...schedule(), min_age: Number(f.min_age.input.value) };
+    clash = youthClash(s);
+    const caution = !clash && youthCaution(s);
+    youth.hidden = !clash && !caution;
+    youth.classList.toggle('youth-clash', clash);
+    if (clash) youth.replaceChildren(el('p', { class: 'field-error' }, t('refusal.youth_hours')), make18);
+    else if (caution) {
+      youth.replaceChildren(el('p', {}, t('post_job.youth.caution')),
+        el('ul', { class: 'youth-notes' }, ...youthNotes(s).map((k) => el('li', {}, t(k)))));
+    } else youth.replaceChildren();
+  }
+  make18.addEventListener('click', async () => {
+    const closes = !!job && summary.waiting.length > 0 && Number(j.min_age || 15) < 18;
+    if (closes) {
+      const ok = await openDialog({ title: t('post_job.youth.make18'), body: t('post_job.youth.make18Warning'),
+                                    confirmLabel: t('post_job.youth.make18') });
+      if (!ok) return;
+    }
+    f.min_age.input.value = '18';
+    f.min_age.input.dispatchEvent(new Event('change', { bubbles: true }));
+    f.min_age.input.focus();
+  });
+  f.min_age.input.addEventListener('change', drawYouth);
+
+  // "Schedule details" follows the schedule while it is still the generated text.
+  let generatedFrom = stored;
+  function scheduleChanged() {
+    const next = schedule();
+    const r = durationFor(f.duration.input.value, generatedFrom, next, getLang());
+    if (!r.own && r.text !== f.duration.input.value) f.duration.input.value = r.text;
+    if (!r.own && r.text.trim()) generatedFrom = next;
+    ownNote.hidden = !r.own;
+    drawKind();
+    drawYouth();
+    if (tried) check();
+  }
+  for (const x of [f.start_date, f.end_date, f.start_time, f.end_time]) {
+    x.input.addEventListener('change', scheduleChanged);
+    x.input.addEventListener('input', scheduleChanged);
+  }
+  drawKind();
+  drawYouth();
+
   const error = formError();
   let tried = false;
 
   function values() {
+    const when = schedule();
     return {
+      ...when,
       title: f.title.input.value.trim(),
       description: f.description.input.value.trim(),
       category: f.category.input.value,
       location: f.location.input.value,
       payment_type: payType,
       payment: f.payment.input.value,
-      duration_kind: f.duration_kind.input.value,
+      duration_kind: derivedDurationKind(when, f.duration_kind.input.value),
       duration: f.duration.input.value.trim(),
       experience_level: f.experience_level.input.value,
       remote: remoteBox.checked,
@@ -186,7 +346,7 @@ export async function render({ params, signal }) {
 
   /** Marks every field that needs fixing; true when there is nothing to fix. */
   function check() {
-    const errs = v.jobFields(values());
+    const errs = v.jobFields(values(), today, { isNew: !job, stored: job ? j : null });
     for (const k of order) f[k].setError(errs[k] ? t(errs[k].key, errs[k].params) : null);
     return !order.some((k) => errs[k]);
   }
@@ -213,6 +373,10 @@ export async function render({ params, signal }) {
     error.clear();
     if (!check()) {
       focusFirstError(order.map((k) => f[k]));
+      return;
+    }
+    if (clash) {
+      youth.focus();
       return;
     }
     const fields = { ...values(), payment: v.wholeCrowns(f.payment.input.value) };
@@ -260,9 +424,11 @@ export async function render({ params, signal }) {
       el('div', { class: 'form-pair' }, f.category.root, f.location.root), f.skills.root),
     group(fid('g2'), t('post_job.group.pay'),
       el('div', { class: 'form-pair' }, payTypes, f.payment.root), payNote,
-      el('div', { class: 'form-pair' }, f.duration_kind.root, f.duration.root)),
+      whenBlock,
+      el('div', { class: 'form-pair' }, f.duration_kind.root, el('div', { class: 'field-stack' }, f.duration.root, ownNote))),
     group(fid('g3'), t('post_job.group.who'),
       el('div', { class: 'form-pair' }, f.experience_level.root, f.min_age.root), ageNote, remote),
+    youth,
     error.node,
     actions);
   form.addEventListener('submit', (e) => e.preventDefault());

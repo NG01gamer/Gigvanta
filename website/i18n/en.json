@@ -597,6 +597,10 @@
   "home.faq.update.a": [
     "You don't need to. Each time you open Gigvanta it checks for a new version, verifies it and installs it, keeping your data. If you're offline it just opens. The portable ZIP is the exception: download the new ZIP from this page. The website is always up to date."
   ],
+  "home.faq.oldApp.q": "The app says my job couldn't be published or saved. Why?",
+  "home.faq.oldApp.a": [
+    "Versions 1.2 and older of the app can't show the reason. Usually the job is open to under-18s and asks for work between 22:00 and 6:00, shifts over 8 hours or over 40 hours a week. Open the job on gigvanta.eu to see the reason and fix it."
+  ],
   "home.faq.real.q": "Are the jobs real?",
   "home.faq.real.a": [
     "Jobs are posted by people and companies with an account. Meet in public places, tell someone at home where you're going, and never pay to apply. If something looks wrong, report the job; Gigvanta's moderators look at every report."

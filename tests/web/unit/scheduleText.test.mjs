@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scheduleText, durationFor, derivedDurationKind } from '../../../website/js/core/scheduleText.js';
+import { scheduleText, durationFor, derivedDurationKind, weekdayNames } from '../../../website/js/core/scheduleText.js';
 
 const once = { schedule_kind: 'once', start_date: '2026-12-12', start_time: '18:00:00', end_time: '22:00:00' };
 
@@ -41,6 +41,8 @@ test('more shapes', () => {
     ['Every Monday', 'Every Tuesday', 'Every Wednesday', 'Every Thursday', 'Every Friday', 'Every Saturday', 'Every Sunday']);
   assert.equal(scheduleText({ schedule_kind: 'once', start_date: '2027-03-01', start_time: '08:00', end_time: '08:15' }, 'en'),
     'Mon 1 Mar, 8:00–8:15');
+  assert.equal(scheduleText({ schedule_kind: 'weekly', weekdays: null }, 'en'), 'Every week');
+  assert.deepEqual(weekdayNames('cs'), ['po', 'út', 'st', 'čt', 'pá', 'so', 'ne']);
   assert.equal(scheduleText({}, 'en'), '');
   assert.equal(scheduleText(null, 'cs'), '');
 });

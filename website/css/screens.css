@@ -343,6 +343,16 @@ a.post-author { min-height: 44px; display: inline-flex; align-items: center; mar
 .form-pair > * { min-width: 0; }
 .post-job-form textarea { min-height: 140px; resize: vertical; }
 .pay-note, .age-note { margin: 0; }
+.when-block, .when-times, .field-stack { display: grid; gap: 16px; min-width: 0; }
+.when-times { gap: 8px; }
+.when-times .field-hint, .own-note { margin: 0; }
+.field-stack { gap: 6px; }
+.day-pill { min-width: 44px; justify-content: center; padding: 0 10px; }
+.youth-check { display: grid; gap: 10px; justify-items: start; padding: 12px 14px; border-radius: var(--r-control);
+  border: 1px solid var(--line-strong); background: var(--surface-alt); overflow-wrap: anywhere; }
+.youth-check.youth-clash { border-color: var(--danger); }
+.youth-check p { margin: 0; }
+.youth-notes { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 .choice:has(input:disabled) { opacity: .55; cursor: not-allowed; }
 .choice:has(input:disabled) input { cursor: not-allowed; }
 .form-actions { display: flex; flex-wrap: wrap; gap: 12px; border-top: 1px solid var(--line); padding-top: 20px; }

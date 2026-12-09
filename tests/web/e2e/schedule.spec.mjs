@@ -1,0 +1,189 @@
+// When the work is: posting and editing a job's schedule, the under-18 rules in
+// the form, the When line, the "Under 18?" box and Find work's When filters.
+import { test, expect, signUpApi, signInPage, newJobApi, applyApi, serviceRest, dbScalar } from './fixtures.mjs';
+
+const TEXT = {
+  en: {
+    title: 'Title', description: 'Description', category: 'Category', pet: 'Pet sitting', location: 'Location',
+    pay: 'Pay per hour (Kč)', weekly: 'Every week', once: 'One day', sat: 'Sat', starts: 'Starts', ends: 'Ends',
+    date: 'Date', schedule: 'Schedule details', minAge: 'Minimum age', publish: 'Publish job', save: 'Save changes',
+    every: 'Every Saturday, 9:00–13:00',
+  },
+  cs: {
+    title: 'Název', description: 'Popis', category: 'Kategorie', pet: 'Hlídání zvířat', location: 'Místo',
+    pay: 'Odměna za hodinu (Kč)', weekly: 'Každý týden', once: 'Jeden den', sat: 'so', starts: 'Začátek', ends: 'Konec',
+    date: 'Datum', schedule: 'Rozvrh', minAge: 'Minimální věk', publish: 'Zveřejnit nabídku', save: 'Uložit změny',
+    every: 'Každou sobotu, 9:00–13:00',
+  },
+};
+
+const pragueDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+const inDays = (n) => pragueDate(new Date(Date.now() + n * 864e5));
+
+async function employerOn(page, lang, tag) {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  await page.goto('/');
+  await page.evaluate((l) => localStorage.setItem('gv.lang', l), lang);
+  await signInPage(page, employer);
+  return employer;
+}
+
+async function fillBasics(page, w, title) {
+  await page.getByLabel(w.title, { exact: true }).fill(title);
+  await page.getByLabel(w.description).fill('Venčení psa v Letenských sadech, vždy dopoledne.');
+  await page.getByLabel(w.category).selectOption({ label: w.pet });
+  await page.getByLabel(w.location).selectOption({ label: 'Praha 7' });
+  await page.getByLabel(w.pay).fill('180');
+}
+
+const jobsOf = (employer) => serviceRest('GET', `jobs?select=*&employer_id=eq.${employer.id}`);
+
+for (const lang of ['en', 'cs']) {
+  test(`post every Saturday 9 to 13 and the job page shows it (${lang})`, async ({ page, tag }) => {
+    const w = TEXT[lang];
+    const employer = await employerOn(page, lang, tag);
+    await page.goto('/#/post-job');
+    await fillBasics(page, w, `Pes ${tag}`);
+    await page.getByRole('radio', { name: w.weekly }).check();
+    await page.getByRole('button', { name: w.sat, exact: true }).click();
+    await expect(page.getByRole('button', { name: w.sat, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByLabel(w.starts, { exact: true }).fill('09:00');
+    await page.getByLabel(w.ends, { exact: true }).fill('13:00');
+    await expect(page.getByLabel(w.schedule)).toHaveValue(w.every);
+    await page.getByRole('button', { name: w.publish }).click();
+    await expect(page).not.toHaveURL(/#\/post-job$/);
+    const [job] = await jobsOf(employer);
+    expect(job).toMatchObject({ schedule_kind: 'weekly', weekdays: [6], start_date: null, end_date: null,
+                                start_time: '09:00:00', end_time: '13:00:00', duration: w.every,
+                                duration_kind: 'ongoing', status: 'open' });
+    await page.goto(`/#/job/${job.id}`);
+    await expect(page.getByRole('main')).toContainText(w.every);
+  });
+}
+
+test('a new job needs to say when the work is', async ({ page, tag }) => {
+  await employerOn(page, 'en', tag);
+  await page.goto('/#/post-job');
+  await fillBasics(page, TEXT.en, `Pes ${tag}`);
+  await page.getByLabel('Schedule details').fill('Po domluvě');
+  await page.getByRole('button', { name: 'Publish job' }).click();
+  await expect(page.getByText('Choose the dates and times, or choose Flexible.')).toBeVisible();
+  await expect(page).toHaveURL(/#\/post-job$/);
+});
+
+test('a 15+ job from 18:00 to 23:00 is blocked until it is 18+', async ({ page, tag }) => {
+  const employer = await employerOn(page, 'en', tag);
+  await page.goto('/#/post-job');
+  await fillBasics(page, TEXT.en, `Bar ${tag}`);
+  await page.getByRole('radio', { name: 'One day' }).check();
+  await page.getByLabel('Date', { exact: true }).fill(inDays(3));
+  await page.getByLabel('Starts', { exact: true }).fill('18:00');
+  await page.getByLabel('Ends', { exact: true }).fill('23:00');
+  const rule = 'Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for people 18 or over on Gigvanta. Set the minimum age to 18, or change the times.';
+  await expect(page.getByText(rule)).toBeVisible();
+  const posts = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/rest/v1/jobs')) posts.push(r); });
+  await page.getByRole('button', { name: 'Publish job' }).click();
+  await expect(page).toHaveURL(/#\/post-job$/);
+  expect(posts).toHaveLength(0);
+  await page.getByRole('button', { name: 'Make it 18+' }).click();
+  await expect(page.getByLabel('Minimum age')).toHaveValue('18');
+  await expect(page.getByText(rule)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Publish job' }).click();
+  await expect(page).not.toHaveURL(/#\/post-job$/);
+  const [job] = await jobsOf(employer);
+  expect(job).toMatchObject({ min_age: 18, schedule_kind: 'once', start_time: '18:00:00', end_time: '23:00:00' });
+});
+
+test('an under-18 job ending after 20:00 shows the note young applicants see', async ({ page, tag }) => {
+  await employerOn(page, 'en', tag);
+  await page.goto('/#/post-job');
+  await page.getByRole('radio', { name: 'One day' }).check();
+  await page.getByLabel('Date', { exact: true }).fill(inDays(3));
+  await page.getByLabel('Starts', { exact: true }).fill('16:00');
+  await page.getByLabel('Ends', { exact: true }).fill('21:00');
+  await expect(page.getByText('Applicants under 18 will see this note:')).toBeVisible();
+  await expect(page.getByText('Ends after 20:00.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Make it 18+' })).toHaveCount(0);
+});
+
+test('Make it 18+ on a job with an applicant warns first', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  const job = await newJobApi(employer, { title: `Večer ${tag}`, schedule_kind: 'once', start_date: inDays(4) });
+  const worker = await signUpApi({ role: 'worker', age: 16 });
+  await applyApi(worker, job);
+  await signInPage(page, employer);
+  await page.goto(`/#/post-job/${job.id}`);
+  await page.getByLabel('Starts', { exact: true }).fill('18:00');
+  await page.getByLabel('Ends', { exact: true }).fill('23:00');
+  await page.getByRole('button', { name: 'Make it 18+' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Applicants under 18 will have their applications closed, and any place you gave them will be cancelled.');
+  await dialog.getByRole('button', { name: 'Make it 18+' }).click();
+  await expect(page.getByLabel('Minimum age')).toHaveValue('18');
+});
+
+test('editing only the title of a weekly job whose from-date has passed saves', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  const job = await newJobApi(employer, { title: `Sobota ${tag}`, schedule_kind: 'weekly', weekdays: [6],
+                                          start_date: inDays(1), start_time: '09:00', end_time: '13:00',
+                                          duration: 'Every Saturday, 9:00–13:00 · from 1 Jan' });
+  dbScalar(`set session_replication_role = replica; update public.jobs set start_date = '${inDays(-20)}' where id = '${job.id}'`);
+  await signInPage(page, employer);
+  await page.goto(`/#/post-job/${job.id}`);
+  await expect(page.getByRole('radio', { name: 'Every week' })).toBeChecked();
+  await expect(page.getByLabel('From (optional)')).toHaveValue(inDays(-20));
+  await page.getByLabel('Title', { exact: true }).fill(`Sobota nová ${tag}`);
+  const patch = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/rest/v1/jobs'));
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  const body = (await patch).postDataJSON();
+  expect(body.title).toBe(`Sobota nová ${tag}`);
+  for (const k of ['schedule_kind', 'start_date', 'end_date', 'weekdays', 'start_time', 'end_time']) expect(body).not.toHaveProperty(k);
+  await expect(page.getByText('Changes saved')).toBeVisible();
+});
+
+test('title-only edit of an old job saves', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  // As the 1.0-1.2 apps post it: no schedule columns at all.
+  const [job] = await serviceRest('POST', 'jobs', { employer_id: employer.id, title: `Staré ${tag}`,
+    description: 'Úklid zahrady', category: 'Gardening', location: 'Praha 6', payment_type: 'fixed', payment: 900,
+    duration: 'Sobota', duration_kind: 'day', remote: false, skills: '', status: 'open', min_age: 15 });
+  expect(job.schedule_kind).toBeNull();
+  await signInPage(page, employer);
+  await page.goto(`/#/post-job/${job.id}`);
+  for (const k of ['One day', 'From–to dates', 'Every week', 'Flexible, no set times']) {
+    await expect(page.getByRole('radio', { name: k })).not.toBeChecked();
+  }
+  await page.getByLabel('Title', { exact: true }).fill(`Staré nové ${tag}`);
+  const patch = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/rest/v1/jobs'));
+  const done = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes('/rest/v1/jobs'));
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  expect((await patch).postDataJSON()).toEqual({ title: `Staré nové ${tag}` });
+  expect((await done).status()).toBe(200);
+});
+
+test.describe('far from Prague', () => {
+  test.use({ timezoneId: 'Pacific/Kiritimati' });
+
+  test('date fields start at Prague\'s today', async ({ page, tag }) => {
+    // 23:30 yesterday in Prague: already the next day's midday at UTC+14.
+    const day = inDays(-1);
+    const offset = new Date(`${day}T12:00:00Z`).toLocaleString('en-US', { timeZone: 'Europe/Prague', timeZoneName: 'shortOffset' })
+      .match(/GMT([+-]\d+)/)[1];
+    const at = new Date(`${day}T23:30:00${offset.startsWith('-') ? '-' : '+'}${String(Math.abs(Number(offset))).padStart(2, '0')}:00`);
+    await employerOn(page, 'en', tag);
+    await page.clock.setFixedTime(at);
+    await page.goto('/#/post-job');
+    expect(await page.evaluate(() => new Date().getDate())).not.toBe(Number(day.slice(8)));
+    await page.getByRole('radio', { name: 'From–to dates' }).check();
+    await expect(page.getByLabel('First day')).toHaveAttribute('min', day);
+    await expect(page.getByLabel('Last day')).toHaveAttribute('min', day);
+  });
+});
+
+test('the home page answers why an older app could not save a job', async ({ page }) => {
+  await page.goto('/');
+  await page.getByText("The app says my job couldn't be published or saved. Why?").click();
+  await expect(page.getByText('Versions 1.2 and older of the app can\'t show the reason.', { exact: false })).toBeVisible();
+});

@@ -136,6 +136,7 @@ const FAQ = [
   ['file', { href: '#/download', key: 'home.faq.file.link' }],
   ['warning'],
   ['update'],
+  ['oldApp'],
   ['real'],
   ['employer'],
   ['data', { href: '#/privacy', key: 'home.faq.data.link' }],

@@ -176,3 +176,40 @@ test('delete: a row back means deleted; 200 with nothing means work under way; a
   reply(403, { code: '42501', message: 'hidden', hint: 'job_hidden_locked' });
   await assert.rejects(deleteJob(JOB), (e) => e.status === 403 && e.hint === 'job_hidden_locked');
 });
+
+const stored = { title: 'Starý', schedule_kind: 'weekly', weekdays: [6], start_date: '2026-11-01', end_date: null,
+                 start_time: '09:00:00', end_time: '13:00:00' };
+const form = { title: 'Nový', schedule_kind: 'weekly', weekdays: [6], start_date: '2026-11-01', end_date: '',
+               start_time: '09:00', end_time: '13:00' };
+
+test('jobPatch leaves an unchanged schedule out', () => {
+  assert.deepEqual(jobPatch(stored, form), { title: 'Nový' });
+  assert.deepEqual(jobPatch(stored, { ...form, weekdays: [6, 7] }), { title: 'Nový', weekdays: [6, 7] });
+  assert.deepEqual(jobPatch(stored, { ...form, weekdays: [7, 6, 6] }), { title: 'Nový', weekdays: [6, 7] });
+  const old = { title: 'Starý', schedule_kind: null, start_date: null, end_date: null, weekdays: null, start_time: null, end_time: null };
+  assert.deepEqual(jobPatch(old, { title: 'Nový', schedule_kind: '', start_date: '', end_date: '', weekdays: [], start_time: '', end_time: '' }),
+    { title: 'Nový' });
+  assert.deepEqual(jobPatch({ title: 'Starý' }, { title: 'Nový', schedule_kind: '', weekdays: [] }), { title: 'Nový' });
+});
+
+test('a kind change clears what the new kind does not allow', () => {
+  assert.deepEqual(jobPatch(stored, { ...form, schedule_kind: 'once', start_date: '2027-07-10' }),
+    { title: 'Nový', schedule_kind: 'once', start_date: '2027-07-10', weekdays: null });
+  assert.deepEqual(jobPatch(stored, { ...form, schedule_kind: 'flexible' }),
+    { title: 'Nový', schedule_kind: 'flexible', start_date: null, weekdays: null, start_time: null, end_time: null });
+});
+
+test('createJob sends nulls, never empty strings', async () => {
+  signIn();
+  reply(201, [{ id: JOB }]);
+  await createJob({ ...FIELDS, schedule_kind: 'flexible', start_date: '', end_date: '', start_time: '', end_time: '',
+                    weekdays: [] }, { publish: true });
+  assert.deepEqual(calls[0].body, { ...FIELDS, schedule_kind: 'flexible', start_date: null, end_date: null,
+                                    weekdays: null, start_time: null, end_time: null, status: 'open' });
+  calls = [];
+  reply(201, [{ id: JOB }]);
+  await createJob({ ...FIELDS, schedule_kind: 'once', start_date: '2027-07-10', end_date: '2027-07-12', weekdays: [6],
+                    start_time: '09:00:00', end_time: '' }, { publish: false });
+  assert.deepEqual(calls[0].body, { ...FIELDS, schedule_kind: 'once', start_date: '2027-07-10', end_date: null,
+                                    weekdays: null, start_time: '09:00', end_time: null, status: 'draft' });
+});

@@ -187,6 +187,7 @@ test('post a job: Online ticks and locks remote; another place gives the choice 
   await page.getByLabel('Description').fill('Hodina konverzace týdně přes video.');
   await page.getByLabel('Category').selectOption({ label: 'Tutoring' });
   await page.getByLabel('Pay per hour (Kč)').fill('250');
+  await page.getByRole('radio', { name: 'Flexible, no set times' }).check();
   await page.getByLabel('How long is the job?').selectOption({ label: 'Ongoing' });
   await page.getByLabel('Schedule details').fill('1 h týdně');
   await page.getByRole('button', { name: 'Publish job' }).click();

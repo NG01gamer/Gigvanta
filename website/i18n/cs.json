@@ -613,6 +613,10 @@
   "home.faq.update.a": [
     "Nemusíte. Gigvanta při každém spuštění zkontroluje novou verzi, ověří ji a nainstaluje, vaše data zůstanou. Bez internetu se prostě otevře. Výjimkou je přenosný ZIP: novou verzi si stáhněte z této stránky. Web je vždy aktuální."
   ],
+  "home.faq.oldApp.q": "Aplikace píše, že nabídku nešlo zveřejnit nebo uložit. Proč?",
+  "home.faq.oldApp.a": [
+    "Verze aplikace 1.2 a starší důvod neukážou. Nejčastěji je nabídka otevřená i lidem pod 18 let a žádá práci mezi 22:00 a 6:00, směny delší než 8 hodin nebo víc než 40 hodin týdně. Otevřete nabídku na gigvanta.eu, uvidíte důvod a můžete ho opravit."
+  ],
   "home.faq.real.q": "Jsou nabídky skutečné?",
   "home.faq.real.a": [
     "Nabídky zadávají lidé a firmy s účtem. Scházejte se na veřejných místech, řekněte doma, kam jdete, a za přihlášku nikdy neplaťte. Když vám něco nesedí, nabídku nahlaste; moderátoři Gigvanty se podívají na každé nahlášení."

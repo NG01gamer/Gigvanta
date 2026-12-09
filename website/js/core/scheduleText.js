@@ -77,6 +77,11 @@ function timesText(job, w) {
   return `${clock(job.start_time)}–${clock(job.end_time)}${overnight ? ` ${w.nextDay}` : ''}`;
 }
 
+/** Short weekday names, Monday first: 'Mon' … 'Sun', 'po' … 'ne'. */
+export function weekdayNames(lang) {
+  return [...(WORDS[lang] || WORDS.en).days];
+}
+
 /** The schedule as one line in `lang` ('cs' | 'en'); '' when the job has no schedule. */
 export function scheduleText(job, lang) {
   const w = WORDS[lang] || WORDS.en;
@@ -93,7 +98,8 @@ export function scheduleText(job, lang) {
     if (Array.isArray(job.weekdays) && job.weekdays.length) list.push(dayList(job.weekdays, w));
   } else if (kind === 'weekly') {
     const days = [...new Set((job.weekdays || []).map(Number))];
-    list.push(days.length === 1 ? w.every[days[0] - 1] : `${w.everyWeek}: ${dayList(days, w)}`);
+    const named = dayList(days, w);
+    list.push(days.length === 1 ? w.every[days[0] - 1] : named ? `${w.everyWeek}: ${named}` : w.everyWeek);
     const from = parts(job.start_date);
     const until = parts(job.end_date);
     if (from && until) tail = rangeText(job.start_date, job.end_date, w);
@@ -114,7 +120,7 @@ export function scheduleText(job, lang) {
  */
 export function durationFor(current, previous, next, lang) {
   const text = String(current ?? '');
-  const generated = previous ? [scheduleText(previous, 'cs'), scheduleText(previous, 'en')].filter(Boolean) : [];
+  const generated = previous ? [scheduleText(previous, 'cs'), scheduleText(previous, 'en')].map((g) => g.trim()).filter(Boolean) : [];
   if (text.trim() === '' || generated.includes(text.trim())) {
     const fresh = scheduleText(next, lang);
     return { text: fresh || text, own: false };

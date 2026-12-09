@@ -60,6 +60,28 @@ test('job fields', () => {
   assert.equal(v.jobFields({ ...ok, payment: '1000000' }).payment.key, 'post_job.err.paymentHigh');
 });
 
+test('when is the work', () => {
+  const valid = { title: 'Hlídání psa', description: 'Procházka', category: 'Pet sitting', location: 'Praha 7',
+                  payment_type: 'hourly', payment: '150', duration_kind: 'hours', duration: '2 h',
+                  skills: 'psi', experience_level: 'none', min_age: 15 };
+  assert.equal(v.jobFields({ ...valid, schedule_kind: 'dates', start_date: '2027-07-01', end_date: '2027-08-15' }, '2027-06-01',
+    { isNew: true }).end_date.key, 'post_job.err.datesTooLong');
+  assert.equal(v.jobFields({ ...valid }, '2027-06-01', { isNew: true }).schedule_kind.key, 'post_job.err.when');
+  assert.equal(v.jobFields({ ...valid }, '2027-06-01', { isNew: false }).schedule_kind, undefined);
+  assert.deepEqual(v.jobFields({ ...valid, schedule_kind: 'weekly', weekdays: [6], start_time: '09:00', end_time: '13:00' },
+    '2027-06-01', { isNew: true }), {});
+  assert.equal(v.jobFields({ ...valid, schedule_kind: 'once', start_date: '' }, '2027-06-01', { isNew: true }).start_date.key,
+    'post_job.err.when');
+  // Fields the kind doesn't use are never checked (they aren't sent).
+  assert.deepEqual(v.jobFields({ ...valid, schedule_kind: 'flexible', start_date: '2020-01-01', start_time: '09:00' },
+    '2027-06-01', { isNew: true }), {});
+  // A from-date that has passed is fine while it stays as stored.
+  const stored = { schedule_kind: 'weekly', weekdays: [6], start_date: '2027-05-01' };
+  assert.deepEqual(v.jobFields({ ...valid, ...stored }, '2027-06-01', { stored }), {});
+  assert.equal(v.jobFields({ ...valid, ...stored, start_date: '2027-05-02' }, '2027-06-01', { stored }).start_date.key,
+    'post_job.err.pastDate');
+});
+
 test('whole crowns', () => {
   assert.equal(v.wholeCrowns('1 500'), 1500);
   assert.equal(v.wholeCrowns(' 180 '), 180);

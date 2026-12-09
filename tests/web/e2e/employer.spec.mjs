@@ -41,6 +41,7 @@ test('post a draft, publish, edit and close a job', async ({ page, browser, tag 
   await page.getByLabel('Skills (optional, comma-separated)').fill('psi, trpělivost');
   await expect(page.getByRole('radio', { name: 'Hourly' })).toBeChecked();
   await page.getByLabel('Pay per hour (Kč)').fill('180');
+  await page.getByRole('radio', { name: 'Flexible, no set times' }).check();
   await page.getByLabel('How long is the job?').selectOption({ label: 'A few hours' });
   await page.getByLabel('Schedule details').fill('Út a čt odpoledne');
   await page.getByLabel('Minimum age').selectOption({ label: '15+ (anyone)' });
@@ -127,6 +128,7 @@ test('Enter in a one-line field saves like the main button; in the description i
   await page.getByLabel('Category').selectOption({ label: 'Pet sitting' });
   await page.getByLabel('Location').selectOption({ label: 'Praha 7' });
   await page.getByLabel('Pay per hour (Kč)').fill('180');
+  await page.getByRole('radio', { name: 'Flexible, no set times' }).check();
   await page.getByLabel('How long is the job?').selectOption({ label: 'A few hours' });
   await page.getByLabel('Schedule details').fill('Sobota dopoledne');
   await page.getByLabel('Schedule details').press('Enter');
@@ -185,6 +187,7 @@ test('a job like one hidden after reports is refused with the reason, and the te
   await page.getByRole('radio', { name: 'Fixed' }).check();
   await page.getByLabel('Pay for the whole job (Kč)').fill('1 500');
   await expect(page.getByText('Enter a payment greater than zero.', { exact: true })).toHaveCount(0);
+  await page.getByRole('radio', { name: 'Flexible, no set times' }).check();
   await page.getByLabel('How long is the job?').selectOption({ label: 'One day' });
   await page.getByLabel('Schedule details').fill('Sobota večer');
   await page.route('**/rest/v1/jobs', (route) => (route.request().method() === 'POST'

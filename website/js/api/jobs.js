@@ -3,6 +3,7 @@
 import { rest, ApiError } from './http.js';
 import { getSession } from './auth.js';
 import { getProfile } from './profiles.js';
+import { normalizeSchedule, SCHEDULE_FIELDS } from '../core/schedule.js';
 
 const TTL_MS = 60 * 1000;
 let cache = null; // {who, at, data}
@@ -44,9 +45,11 @@ export async function getJob(id, { signal } = {}) {
 // An employer's own jobs
 // ---------------------------------------------------------------------------
 
-/** The columns a job form writes; nothing else is ever sent. */
+export { SCHEDULE_FIELDS };
+
+/** The columns a job form writes; nothing else is ever sent. The schedule goes last. */
 export const JOB_FIELDS = ['title', 'description', 'category', 'location', 'payment_type', 'payment', 'duration',
-  'duration_kind', 'experience_level', 'remote', 'skills', 'min_age'];
+  'duration_kind', 'experience_level', 'remote', 'skills', 'min_age', ...SCHEDULE_FIELDS];
 
 function me() {
   const s = getSession();
@@ -54,7 +57,17 @@ function me() {
   return s.user.id;
 }
 
-const pick = (fields) => Object.fromEntries(JOB_FIELDS.filter((k) => k in fields).map((k) => [k, fields[k]]));
+const hasSchedule = (fields) => SCHEDULE_FIELDS.some((k) => k in fields);
+
+/**
+ * The known fields only. A schedule is sent whole and normalised (null for
+ * empty and for what its kind doesn't use, never '').
+ */
+function pick(fields) {
+  const out = Object.fromEntries(JOB_FIELDS.filter((k) => k in fields && !SCHEDULE_FIELDS.includes(k))
+    .map((k) => [k, fields[k]]));
+  return hasSchedule(fields) ? { ...out, ...normalizeSchedule(fields) } : out;
+}
 
 /** createJob(fields, {publish}) -> Job: published (open) or saved as a draft. */
 export async function createJob(fields, { publish }) {
@@ -124,12 +137,22 @@ export function minAgeChoices(stored) {
 /**
  * jobPatch(job, fields) -> only the fields that differ from the job. The form
  * shows whole crowns, so a pay left at the job's rounded amount keeps the exact
- * one (saving other changes never counts as a pay cut).
+ * one (saving other changes never counts as a pay cut). The schedule is
+ * compared normalised (times as HH:MM, weekdays sorted, empty as null), so a
+ * schedule saved as it was sends nothing, and a new kind sends null for what
+ * it doesn't use.
  */
 export function jobPatch(job, fields) {
   const out = {};
+  if (hasSchedule(fields)) {
+    const was = normalizeSchedule(job);
+    const now = normalizeSchedule(fields);
+    for (const k of SCHEDULE_FIELDS) {
+      if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) out[k] = now[k];
+    }
+  }
   for (const k of JOB_FIELDS) {
-    if (!(k in fields)) continue;
+    if (!(k in fields) || SCHEDULE_FIELDS.includes(k)) continue;
     const now = job[k];
     const next = fields[k];
     if (k === 'payment') {
