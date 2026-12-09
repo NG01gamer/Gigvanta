@@ -425,6 +425,22 @@ def test_one_line_per_job_and_the_rest_counted():
 
 
 @pytest.mark.usefixtures("email_env")
+def test_a_job_counted_under_an_earlier_search_is_not_counted_again():
+    w, e = proven(), proven(role="employer", age=None)
+    ma, mb = marker(), marker()
+    a = search(w, {"q": ma}, name="Prvni")
+    b = search(w, {"q": mb}, name="Druhe")
+    jobs = [new_job(e, title=f"Prace {i:02d} {ma}" + (f" {mb}" if i < 2 else "")) for i in range(12)]
+    before = len(fake_requests())
+    run(anchor())
+    mail = mail_to(w, before)
+    for lang in ("cs", "en"):
+        assert mail["text"].count(text("alerts.more", lang, n=2)) == 1
+    assert "Druhe" not in mail["text"]
+    assert a and b and jobs
+
+
+@pytest.mark.usefixtures("email_env")
 @pytest.mark.parametrize("age,role", [(16, "worker"), (None, "employer")])
 def test_minors_get_counts_not_titles(age, role):
     who, e = proven(age=age, role=role), proven(role="employer", age=None)
@@ -500,6 +516,60 @@ def test_alerts_leave_room_for_the_notification_emails_of_the_day():
     assert len(alert_emails(a)) + len(alert_emails(b)) == 1
 
 
+def room_for(n, now):
+    """Leaves the quota room for exactly n more emails at `now` (with what is due before them)."""
+    waiting = int(db_scalar(f"select count(*) from private.email_due({ts(now)})"))
+    set_config(daily_limit=10_000_000, monthly_limit=None, alerts_keep=0)
+    left = int(db_scalar(f"select private.email_quota_left({ts(now)})"))
+    set_config(daily_limit=10_000_000 - left + waiting + n)
+
+
+@pytest.mark.usefixtures("email_env")
+def test_short_room_takes_turns():
+    first, second, e = proven(), proven(), proven(role="employer", age=None)
+    marks = {w.id: marker() for w in (first, second)}
+    for w in (first, second):
+        search(w, {"q": marks[w.id]})
+    start = anchor(hour=8)
+    for day in range(2):
+        now = start + datetime.timedelta(days=day)
+        for w in (first, second):
+            date_job(new_job(e, title=f"Den {day} {marks[w.id]}"), now - datetime.timedelta(hours=4))
+        room_for(1, now)
+        run(now)
+        mailed = [w for w in (first, second) if len(alert_emails(w)) > (1 if w is first and day else 0)]
+        assert len(mailed) == 1
+        answered(mailed[0], now)
+    assert [len(alert_emails(w)) for w in (first, second)] == [1, 1]
+
+
+def batch_ids(now):
+    return [r[0] for r in rows(f"select id from private.email_batches where created_at = {ts(now)}")]
+
+
+@pytest.mark.usefixtures("email_env")
+def test_a_batch_stays_under_64_kb():
+    e = proven(role="employer", age=None)
+    mark = marker()
+    people = [proven() for _ in range(8)]
+    for w in people:
+        search(w, {"q": mark})
+    for i in range(10):
+        new_job(e, title=f"Velka zahrada a dlouhy nazev prace cislo {i:02d} {mark} " + "x" * 30)
+    now = anchor()
+    before = len(fake_requests())
+    for minute in range(6):
+        at_ = now + datetime.timedelta(minutes=minute)
+        run(at_)
+        for b in batch_ids(at_):
+            wait_response(b)
+    reqs = fake_requests()[before:]
+    assert len(reqs) >= 2
+    for r in reqs:
+        assert r["body"] is not None and int(r["headers"]["content-length"]) < 64 * 1024
+    assert [[st for _, st, _ in alert_emails(w)] for w in people] == [["sent"]] * 8
+
+
 @pytest.mark.usefixtures("email_env")
 def test_a_job_is_mailed_once_even_when_another_search_takes_it_later():
     w, e = proven(), proven(role="employer", age=None)
@@ -543,6 +613,20 @@ def test_switching_alerts_on_starts_from_then():
     ok(patch("saved_searches", {"name": "Jine", "alert": "daily"}, w, params={"id": f"eq.{s['id']}"}))
     assert last_alert(s) is None
     assert last_alert(search(w, {"q": mark})) is None
+
+
+def test_opening_a_paused_search_starts_its_alerts_from_then():
+    w = worker()
+    paused, recent = search(w, {"q": marker()}), search(w, {"q": marker()})
+    for row, days in ((paused, 91), (recent, 89)):
+        _db_scalar(f"update public.saved_searches set last_seen_at = now() - interval '{days} days', "
+                   f"last_alert_at = now() - interval '100 days' where id = '{row['id']}'")
+    started = at(_db_scalar("select to_json(now())").strip('"'))
+    opened = {"last_seen_at": datetime.datetime.now(datetime.timezone.utc).isoformat()}   # as the website sends it
+    for row in (paused, recent):
+        ok(patch("saved_searches", opened, w, params={"id": f"eq.{row['id']}"}))
+    assert last_alert(paused) >= started
+    assert last_alert(recent) < started - datetime.timedelta(days=99)
 
 
 def copies(job, n):

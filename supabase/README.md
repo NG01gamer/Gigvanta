@@ -309,8 +309,9 @@ stricter rules:
     (and `all` includes it). `private.email_config.alerts_keep` (default 25)
     is the quota room alerts leave to the notification emails.
     `email_texts`, `email_run`, `email_unsubscribe` and
-    `private.saved_searches_guard` (switching a search's alert on moves its
-    `last_alert_at` to now) are redefined from their newest bodies.
+    `private.saved_searches_guard` (switching a search's alert on, or opening
+    a search whose alerts paused, moves its `last_alert_at` to now) are
+    redefined from their newest bodies.
 
 ## Moderation
 
@@ -789,12 +790,31 @@ and a failed email loses nothing. One email lists at most 10 jobs by title
 (each job once), then "and n more" per search with its link; someone under
 18 (or without a birth year) gets only each search's name, how many jobs are
 new and the link. A search nobody opened for 90 days stops sending until it
-is opened again. Alerts share the limits of the other emails and are planned
+is opened again; its next email then starts with the jobs posted after that.
+Alerts share the limits of the other emails and are planned
 after all of them, and they only use the quota's room above `alerts_keep`
 (in `private.email_config`, default 25), which stays for the notification
 emails of the rest of the day; so they are the first to wait when the quota
-runs low. An alert email counts toward the 6 a day. The stop link in an
-alert email turns alerts off for every saved search of that account.
+runs low. People take turns: whoever had an alert email longest ago (or
+never) goes first, so someone kept back one day is ahead the next. An alert
+email counts toward the 6 a day. The stop link in an alert email turns
+alerts off for every saved search of that account.
+
+One request to Resend stays under 60,000 bytes (an alert email is about
+14 KB, a notification email about 11 KB): `pg_net` 0.14.x sends only the
+first 64 KB of a request body, so a bigger batch would never arrive and its
+emails would fail. What doesn't fit waits for the next minute's run, alerts
+first. If Supabase moves `pg_net` to a new version, check that limit again
+with the local stack's tests; the version in use (read only):
+`select extversion from pg_extension where extname = 'pg_net';`
+
+From 07:00 to 21:00 every minute's run works out the new jobs of everyone
+with a daily search who has had no alert email that day, also when nothing
+new matches (then nobody is mailed and the same check runs again a minute
+later). That is cheap at today's number of searches; if the minute job
+starts taking seconds (`select * from cron.job_run_details where jobid =
+(select jobid from cron.job where jobname = 'gigvanta-email') order by
+start_time desc limit 20;`), the check is the place to make lighter.
 
 Before alerts go out, check: the notification emails are switched on as
 above (the same Resend key and sender; nothing new in Resend or Vault), and
@@ -802,6 +822,8 @@ Supabase → *Authentication* → *Sign In / Providers* → *Email* has *Confirm
 email* on (alerts go only to a proven address; while it is off, nobody gets
 them). The website's switch for these emails should go live only once
 sending is on; before that, people could turn on emails that never come.
+That website change also adds a paragraph to the privacy page: when it goes
+to `main`, set `LAST_UPDATED` in `website/js/screens/privacy.js` to that day.
 Once alerts are in use, watch `quota_left` in `select private.email_health();`
 (its `waiting_over_1h` counts only notification emails): if it keeps
 reaching `alerts_keep` or 0 in the mornings, alerts are waiting for the
