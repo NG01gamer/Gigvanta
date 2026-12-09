@@ -7,7 +7,7 @@ import {
   CATEGORIES, DISTRICTS, OUTSIDE_PRAGUE, ELSEWHERE, ONLINE, DURATION_KINDS, EXPERIENCE_LEVELS,
   categorySlug, categoryFromSlug, categoryLabel, locationLabel, payParts,
 } from './format.js';
-import { matchesWhen, lastDay, pragueToday } from './schedule.js';
+import { matchesWhen, fitsWeek, lastDay, pragueToday } from './schedule.js';
 
 /** Find work's When values, in the order the address and the summary list them. */
 export const WHEN = ['weekend', 'afterschool', 'summer'];
@@ -18,6 +18,26 @@ export function fold(s) {
 }
 
 const terms = (q) => fold(q).split(/\s+/).filter(Boolean);
+
+/** The skills of a profile, as "Matches my skills" uses them: split on commas, folded, at least 2 characters. */
+export function skillItems(skills) {
+  return String(skills ?? '').split(',').map((x) => fold(x.trim())).filter((x) => x.length >= 2);
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * True when one of the profile's skills appears as a whole word or phrase in
+ * the job's skills or title (folded like search). Letters and digits are word
+ * characters; anything else (spaces, _, +, -, …) is a boundary.
+ */
+export function skillMatch(profileSkills, job) {
+  if (!job) return false;
+  const hay = fold(`${job.skills ?? ''}\n${job.title ?? ''}`);
+  return skillItems(profileSkills).some((item) => new RegExp(
+    `(^|[^\\p{L}\\p{N}])${escapeRe(item)}($|[^\\p{L}\\p{N}])`, 'u',
+  ).test(hay));
+}
 const ONE_OFF = ['hours', 'day'];
 
 // The location filter: a stored place, or an area ('prague' = any Praha N,
@@ -41,8 +61,11 @@ function inLocation(job, loc) {
 
 /**
  * f = {q, category (stored value), location (a stored place, or 'prague' / 'outside'), remote,
- *      duration, oneOff, experience, payType, minPay, maxAge, when: ['weekend'|'afterschool'|'summer']}
- * ctx = {hiddenCategories: Set, reportedJobIds: Set, today: 'YYYY-MM-DD' (Prague's today by default)}
+ *      duration, oneOff, experience, payType, minPay, maxAge, when: ['weekend'|'afterschool'|'summer'],
+ *      fit, mySkills}
+ * ctx = {hiddenCategories: Set, reportedJobIds: Set, today: 'YYYY-MM-DD' (Prague's today by default),
+ *        availability: Set of codes like 'sat-am' | null (never set: `fit` is ignored),
+ *        mySkills: the profile's skills ('' or none usable: `mySkills` is ignored)}
  * Jobs whose last day has passed are left out (the server closes them at night).
  */
 export function filterJobs(jobs, f = {}, ctx = {}) {
@@ -51,11 +74,15 @@ export function filterJobs(jobs, f = {}, ctx = {}) {
   const reported = ctx.reportedJobIds || new Set();
   const today = ctx.today || pragueToday();
   const when = whenList(f.when);
+  const fit = f.fit && ctx.availability ? ctx.availability : null;
+  const mySkills = f.mySkills && skillItems(ctx.mySkills).length ? ctx.mySkills : null;
   return jobs.filter((j) => {
     if (hidden.has(j.category) || reported.has(j.id)) return false;
     const last = lastDay(j);
     if (last && last < today) return false;
     if (!when.every((w) => matchesWhen(j, w))) return false;
+    if (fit && !fitsWeek(j, fit)) return false;
+    if (mySkills && !skillMatch(mySkills, j)) return false;
     if (f.category && j.category !== f.category) return false;
     if (f.location && !inLocation(j, f.location)) return false;
     if (f.remote && !j.remote && j.location !== ONLINE) return false;
@@ -107,7 +134,7 @@ const positive = (v) => {
 
 /**
  * #/jobs?q=&cat=<slug>&loc=1..10|prague|outside|<place slug>|elsewhere|online&remote=1&dur=&oneoff=1&exp=
- *   &pay=hourly|fixed&min=&age=&when=weekend,afterschool,summer -> f
+ *   &pay=hourly|fixed&min=&age=&when=weekend,afterschool,summer&fit=1&myskills=1 -> f
  */
 export function filtersFromQuery(q) {
   const f = {};
@@ -128,6 +155,8 @@ export function filtersFromQuery(q) {
   if (/^\d{2}$/.test(age || '') && Number(age) >= 15 && Number(age) <= 99) f.maxAge = Number(age);
   const when = whenList((q.get('when') || '').split(','));
   if (when.length) f.when = when;
+  if (q.get('fit') === '1') f.fit = true;
+  if (q.get('myskills') === '1') f.mySkills = true;
   return f;
 }
 
@@ -146,6 +175,8 @@ export function filtersToQuery(f = {}) {
   if (f.maxAge) q.set('age', String(f.maxAge));
   const when = whenList(f.when);
   if (when.length) q.set('when', when.join(','));
+  if (f.fit) q.set('fit', '1');
+  if (f.mySkills) q.set('myskills', '1');
   return q;
 }
 
@@ -165,6 +196,8 @@ export function filterSummary(f = {}) {
   else if (amount) parts.push(t('jobs.sum.payFrom', { amount }));
   if (f.maxAge) parts.push(t('jobs.sum.age', { age: f.maxAge }));
   for (const w of whenList(f.when)) parts.push(t(`jobs.when.${w}`));
+  if (f.fit) parts.push(t('jobs.fit'));
+  if (f.mySkills) parts.push(t('jobs.mySkills'));
   return parts.length ? parts.join(' · ') : t('jobs.sum.none');
 }
 

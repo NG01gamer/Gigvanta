@@ -308,3 +308,27 @@ export function matchesWhen(job, when) {
   }
   return false;
 }
+
+/**
+ * Find work's "Fits my week": true when the worker is free whenever the job
+ * needs them. `availability` is a Set of codes like 'sat-am'. A flexible job
+ * always fits; a job without a schedule never does. On each of the job's days
+ * every part of the day the shift touches must be free (without times: at
+ * least one part that day); a shift before 06:00, after 22:00 or overnight
+ * never fits.
+ */
+export function fitsWeek(job, availability) {
+  if (!job || !KINDS.includes(job.schedule_kind)) return false;
+  if (job.schedule_kind === 'flexible') return true;
+  const days = jobDays(job);
+  if (!days.length) return false;
+  const free = availability || new Set();
+  const parts = Object.keys(PARTS);
+  const isFree = (day, part) => free.has(`${DAY_CODES[day - 1]}-${part}`);
+  if (!hasTimes(job)) return days.every((d) => parts.some((p) => isFree(d, p)));
+  const s = minutes(job.start_time);
+  const e = minutes(job.end_time);
+  if (e <= s || s < PARTS.am[0] || e > PARTS.eve[1]) return false;
+  const touched = parts.filter((p) => s < PARTS[p][1] && e > PARTS[p][0]);
+  return days.every((d) => touched.every((p) => isFree(d, p)));
+}

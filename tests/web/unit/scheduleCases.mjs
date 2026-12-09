@@ -2,7 +2,7 @@
 // with the browser's clock in two time zones far from Prague's.
 import {
   pragueToday, isoWeekday, addDays, hhmm, normalizeSchedule, shiftMinutes, jobDays, weekMinutes, lastDay, hasEnded,
-  scheduleProblems, youthClash, youthCaution, youthNotes, matchesWhen, AVAILABILITY_CODES, PARTS, SUMMER,
+  scheduleProblems, youthClash, youthCaution, youthNotes, matchesWhen, fitsWeek, AVAILABILITY_CODES, PARTS, SUMMER,
 } from '../../../website/js/core/schedule.js';
 
 export function runScheduleCases(test, assert) {
@@ -183,6 +183,27 @@ export function runScheduleCases(test, assert) {
     assert.equal(matchesWhen({ schedule_kind: 'once', start_date: '2027-08-31' }, 'summer'), true);
     assert.equal(matchesWhen({ schedule_kind: 'flexible' }, 'weekend'), false);
     assert.equal(matchesWhen({}, 'summer'), false);
+  });
+
+  test('fits my week', () => {
+    const sat = { schedule_kind: 'weekly', weekdays: [6], start_time: '09:00', end_time: '13:00' };
+    assert.equal(fitsWeek(sat, new Set(['sat-am', 'sat-pm'])), true);
+    assert.equal(fitsWeek(sat, new Set(['sat-am'])), false);                     // 12-13 touches the afternoon
+    assert.equal(fitsWeek({ ...sat, start_time: '09:00:00', end_time: '12:00:00' }, new Set(['sat-am'])), true);
+    assert.equal(fitsWeek({ schedule_kind: 'weekly', weekdays: [6] }, new Set(['sat-eve'])), true);
+    assert.equal(fitsWeek({ schedule_kind: 'weekly', weekdays: [6, 7] }, new Set(['sat-eve'])), false);
+    assert.equal(fitsWeek({ ...sat, start_time: '05:00' }, new Set(AVAILABILITY_CODES)), false);
+    assert.equal(fitsWeek({ ...sat, start_time: '18:00', end_time: '22:30' }, new Set(AVAILABILITY_CODES)), false);
+    assert.equal(fitsWeek({ ...sat, start_time: '20:00', end_time: '02:00' }, new Set(AVAILABILITY_CODES)), false);
+    assert.equal(fitsWeek({ ...sat, start_time: '06:00', end_time: '22:00' }, new Set(['sat-am', 'sat-pm', 'sat-eve'])), true);
+    assert.equal(fitsWeek({ schedule_kind: 'flexible' }, new Set()), true);
+    assert.equal(fitsWeek({}, new Set(AVAILABILITY_CODES)), false);
+    // a run of dates: every day of it (2026-10-23 is a Friday, 2026-10-26 a Monday)
+    const run = { schedule_kind: 'dates', start_date: '2026-10-23', end_date: '2026-10-26', start_time: '17:00', end_time: '20:00' };
+    assert.equal(fitsWeek(run, new Set(['fri-eve', 'sat-eve', 'sun-eve', 'mon-eve'])), true);
+    assert.equal(fitsWeek(run, new Set(['fri-eve', 'sat-eve', 'sun-eve'])), false);
+    assert.equal(fitsWeek({ schedule_kind: 'once', start_date: '2026-03-29', start_time: '12:00', end_time: '17:00' },
+      new Set(['sun-pm'])), true);
   });
 
   test('constants', () => {

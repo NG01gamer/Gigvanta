@@ -319,6 +319,8 @@
   "jobs.when.weekend": "Weekend",
   "jobs.when.afterschool": "After school",
   "jobs.when.summer": "Summer holidays",
+  "jobs.fit": "Fits my week",
+  "jobs.mySkills": "Matches my skills",
   "jobs.duration": "Duration",
   "jobs.anyDuration": "Any duration",
   "jobs.experience": "Experience",

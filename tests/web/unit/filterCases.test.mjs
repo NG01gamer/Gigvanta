@@ -17,6 +17,7 @@ test('the cases have unique names and both answers', () => {
 for (const c of CASES) {
   test(c.name, () => {
     const f = filtersFromQuery(new URLSearchParams(c.filters));
-    assert.equal(filterJobs([c.job], f, { ...emptyCtx, today: c.today }).length, c.match ? 1 : 0);
+    const me = { availability: c.me.availability ? new Set(c.me.availability) : null, mySkills: c.me.skills };
+    assert.equal(filterJobs([c.job], f, { ...emptyCtx, ...me, today: c.today }).length, c.match ? 1 : 0);
   });
 }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { useStrings } from '../../../website/js/core/i18n.js';
 import {
-  fold, filterJobs, sortJobs, filtersFromQuery, filtersToQuery, filterSummary, similarJobs,
+  fold, filterJobs, sortJobs, filtersFromQuery, filtersToQuery, filterSummary, similarJobs, skillMatch, skillItems,
 } from '../../../website/js/core/jobFilter.js';
 import { loadStrings } from './helpers.mjs';
 
@@ -197,4 +197,59 @@ test('when narrows, and ended jobs are left out', () => {
   assert.deepEqual(ids(filterJobs(all, { when: ['weekend'] }, { ...ctx, today })), [sat.id, july.id]);
   assert.deepEqual(ids(filterJobs(all, { when: ['weekend', 'summer'] }, { ...ctx, today })), [july.id]);
   assert.deepEqual(ids(filterJobs([old], {}, { ...ctx, today: '2027-05-31' })), [old.id]);
+});
+
+test('matches my skills', () => {
+  assert.equal(skillMatch('IT, hlídání psa', job({ title: 'IT podpora' })), true);
+  assert.equal(skillMatch('IT', job({ title: 'Walk with dogs' })), false);
+  assert.equal(skillMatch('Hlídání psa', job({ skills: 'hlidani psa, venceni' })), true);
+  assert.equal(skillMatch('a', job({ title: 'a b' })), false);
+  assert.equal(skillMatch('C++', job({ title: 'Hledám C++ programátora' })), true);
+  assert.equal(skillMatch('office', job({ skills: 'ms_office' })), true);       // _ is a boundary
+  assert.equal(skillMatch('ms office', job({ skills: 'ms_office' })), false);
+  assert.equal(skillMatch('3d', job({ title: '3D tisk' })), true);
+  assert.equal(skillMatch('3d', job({ title: '23D' })), false);
+  assert.equal(skillMatch('psa', job({ description: 'Venčení psa' })), false);  // only skills and title
+  assert.equal(skillMatch('', job({ title: 'IT podpora' })), false);
+  assert.deepEqual(skillItems(' IT , a, , Hlídání  psa '), ['it', 'hlidani  psa']);
+  assert.deepEqual(skillItems(null), []);
+});
+
+test('fits my week and my skills narrow the list', () => {
+  const today = '2027-06-01';
+  const sat = job({ title: 'IT podpora', schedule_kind: 'weekly', weekdays: [6], start_time: '09:00:00', end_time: '13:00:00' });
+  const eve = job({ title: 'Hlídání', schedule_kind: 'weekly', weekdays: [6], start_time: '18:00:00', end_time: '21:00:00' });
+  const plain = job({ title: 'IT kurz' });
+  const all = [sat, eve, plain];
+  const mine = { ...ctx, today, availability: new Set(['sat-am', 'sat-pm']), mySkills: 'IT' };
+  assert.deepEqual(ids(filterJobs(all, { fit: true }, mine)), [sat.id]);
+  assert.deepEqual(ids(filterJobs(all, { mySkills: true }, mine)), [sat.id, plain.id]);
+  assert.deepEqual(ids(filterJobs(all, { fit: true, mySkills: true }, mine)), [sat.id]);
+  assert.deepEqual(ids(filterJobs(all, { fit: true }, { ...mine, availability: new Set() })), []);
+});
+
+test('fit without availability is ignored', () => {
+  assert.equal(filterJobs([job({})], { fit: true }, { ...ctx, availability: null }).length, 1);
+  assert.equal(filterJobs([job({})], { fit: true }, ctx).length, 1);
+});
+
+test('my skills without a usable skill is ignored', () => {
+  assert.equal(filterJobs([job({ title: 'Walk' })], { mySkills: true }, { ...ctx, mySkills: 'a, ,' }).length, 1);
+  assert.equal(filterJobs([job({ title: 'Walk' })], { mySkills: true }, ctx).length, 1);
+  assert.equal(filterJobs([job({ title: 'Walk' })], { mySkills: true }, { ...ctx, mySkills: 'IT' }).length, 0);
+});
+
+test('fit and my skills in the address and the summary', () => {
+  useStrings('en', loadStrings('en'));
+  const f = filtersFromQuery(new URLSearchParams('myskills=1&fit=1&when=weekend'));
+  assert.equal(f.fit, true);
+  assert.equal(f.mySkills, true);
+  assert.equal(filtersToQuery(f).toString(), 'when=weekend&fit=1&myskills=1');
+  assert.equal(filtersFromQuery(new URLSearchParams('fit=yes&myskills=0')).fit, undefined);
+  assert.equal(filtersFromQuery(new URLSearchParams('fit=yes&myskills=0')).mySkills, undefined);
+  assert.equal(filtersToQuery({ fit: false, mySkills: false }).toString(), '');
+  assert.match(filterSummary({ fit: true, mySkills: true }), /·/);              // both chip labels listed
+  assert.equal(filterSummary({ when: ['weekend'], fit: true, mySkills: true }), 'Weekend · Fits my week · Matches my skills');
+  useStrings('cs', loadStrings('cs'));
+  assert.equal(filterSummary({ fit: true, mySkills: true }), 'Když mám volno · Podle mých dovedností');
 });
