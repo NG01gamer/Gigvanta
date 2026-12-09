@@ -20,6 +20,9 @@ Item {
     // job this person may not see (age limit, blocked employer, hidden by reports).
     readonly property bool loaded: !!(root.job && root.job.id) && !root.job.unavailable
     readonly property bool isOpen: !root.job || !root.job.status || root.job.status === "open"
+    // An open job whose last day has passed (the night closes it) takes no
+    // more applications.
+    readonly property bool takingApplications: root.isOpen && !(root.job && root.job.ended)
 
 
     ReportDialog { id: reportDialog; objectName: "reportDialog" }
@@ -170,9 +173,9 @@ Item {
                         case "completed": return "Job completed";
                         case "rejected": return "Application not accepted";
                         }
-                        return root.isOpen ? "Apply" : "Not taking applications";
+                        return root.takingApplications ? "Apply" : "Not taking applications";
                     }
-                    enabled: visible && !applied && root.isOpen
+                    enabled: visible && !applied && root.takingApplications
                     visible: root._canApply
                     onClicked: applyDialog.openFor(root.job.id, root.job.title)
                 }

@@ -33,6 +33,7 @@
 #include "services/SafetyService.h"
 #include "core/Settings.h"
 #include "models/JobsListModel.h"
+#include "utils/Schedule.h"
 
 #include <QAccessible>
 #include <QHash>
@@ -1847,6 +1848,33 @@ void runSmokeTest(QObject* root)
         if (!dialog->property("alreadyReported").toBool())
             smokeFail("Job detail: the report dialog doesn't say the job was already reported");
         QMetaObject::invokeMethod(dialog, "close");
+    });
+
+    // A job whose last day has passed but that the night hasn't closed yet
+    // (opened from a notification or a link; the lists leave it out): it
+    // says it has ended, and Apply is off, as on the website.
+    auto endedJob = std::make_shared<int>(0);
+    steps->push_back([root, endedJob] {
+        mw::Database::exec(QStringLiteral(
+            "INSERT INTO jobs(employer_id, title, description, category, location, payment_type, payment, "
+            "                 duration, status, created_at, schedule_kind, start_date) "
+            "SELECT id, 'Smoke ended job', 'Its day has passed.', 'Gardening', 'Praha 5', 'hourly', 150, "
+            "       'Two hours', 'open', 1000, 'once', '%1' FROM users WHERE email = 'employer1@demo.cz'")
+                               .arg(mw::schedule::pragueToday().addDays(-1).toString(Qt::ISODate)));
+        *endedJob = smokeScalar(QStringLiteral("SELECT id FROM jobs WHERE title = 'Smoke ended job'"));
+        if (*endedJob <= 0) { smokeFail("Job detail: couldn't add a job that has ended"); return; }
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("jobDetail:%1").arg(*endedJob)));
+    });
+    steps->push_back([root, endedJob] {
+        QObject* ended = smokeItems(root, "endedLine").value(0);
+        QObject* apply = smokeItems(root, "applyButton").value(0);
+        if (!ended || !ended->property("visible").toBool())
+            smokeFail("Job detail: a job whose last day has passed doesn't say it has ended");
+        if (!apply || apply->property("enabled").toBool()
+            || apply->property("text").toString() != QLatin1String("Not taking applications"))
+            smokeFail(qPrintable(QStringLiteral("Job detail: a job that has ended offers \"%1\"")
+                                     .arg(apply ? apply->property("text").toString() : QString())));
+        mw::Database::exec(QStringLiteral("DELETE FROM jobs WHERE id = %1").arg(*endedJob));
     });
 
     // Regression: Home's activity chart counted an application made at 22:00
