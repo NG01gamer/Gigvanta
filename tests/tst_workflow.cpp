@@ -2979,6 +2979,28 @@ private slots:
         QCOMPARE(failed.takeFirst().at(0).toString(), QStringLiteral("This job is no longer available."));
     }
 
+    // A job whose last day has passed stays open until the night closes it,
+    // and Gigvanta still takes applications to it till then. Opened from a
+    // notification or a link, it isn't taking them here, as on the website.
+    void applyingToAJobWhoseLastDayHasPassedSaysSo()
+    {
+        loginAs("employer1");
+        const int jobId = postJob("Ended before applying");
+        const QSqlQuery passed = Database::exec(QStringLiteral(
+            "UPDATE jobs SET schedule_kind = 'once', start_date = '%1' WHERE id = %2")
+                .arg(schedule::pragueToday().addDays(-1).toString(Qt::ISODate)).arg(jobId));
+        QVERIFY2(!passed.lastError().isValid(), qPrintable(passed.lastError().text()));
+        auto cleanup = qScopeGuard([jobId] { Database::exec(QStringLiteral("DELETE FROM jobs WHERE id = %1").arg(jobId)); });
+        loginAs("worker1");
+        const QVariantMap job = app->jobs()->jobById(jobId);
+        QCOMPARE(job.value("status").toString(), QStringLiteral("open"));
+        QVERIFY(job.value("ended").toBool());
+        QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
+        QVERIFY(!app->applications()->apply(jobId, "Hello"));
+        QCOMPARE(failed.takeFirst().at(0).toString(), QStringLiteral("This job is no longer accepting applications."));
+        QCOMPARE(app->applications()->myApplicationStatus(jobId), QString());
+    }
+
     // Hidden categories were one device-wide setting: one worker's choice
     // hid those jobs from every account on the computer, employers included
     // (even from their own listings).

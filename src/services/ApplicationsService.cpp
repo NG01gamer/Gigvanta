@@ -8,6 +8,7 @@
 #include "services/SafetyService.h"
 #include "services/NotificationsService.h"
 #include "utils/Formatting.h"
+#include "utils/Schedule.h"
 
 #include <QDate>
 #include <QDateTime>
@@ -119,7 +120,8 @@ bool ApplicationsService::apply(int jobId, const QString& coverMessage)
 
     // Lookup job + employer for notification payload; also confirms job exists.
     auto jq = Database::prepared(QStringLiteral(
-        "SELECT j.employer_id, j.title, j.min_age, j.status, j.category FROM jobs j WHERE j.id = :id"));
+        "SELECT j.employer_id, j.title, j.min_age, j.status, j.category, j.schedule_kind, j.start_date, "
+        "j.end_date, j.weekdays, j.start_time, j.end_time FROM jobs j WHERE j.id = :id"));
     jq.bindValue(QStringLiteral(":id"), jobId);
     if (!jq.exec()) {
         qWarning("ApplicationsService::apply: job lookup failed: %s", qUtf8Printable(jq.lastError().text()));
@@ -135,7 +137,13 @@ bool ApplicationsService::apply(int jobId, const QString& coverMessage)
     const QString jobTitle = jq.value(1).toString();
     const int minAge       = jq.value(2).toInt();
 
-    if (jq.value(3).toString() != QLatin1String("open")) {
+    // A job whose last day has passed is open only until the night closes
+    // it; it takes no more applications, as on the website.
+    QVariantMap when;
+    for (const char* column : { "schedule_kind", "start_date", "end_date", "weekdays", "start_time", "end_time" })
+        when.insert(QLatin1String(column), jq.value(QLatin1String(column)));
+    if (jq.value(3).toString() != QLatin1String("open")
+        || schedule::hasEnded(schedule::fromRow(when), schedule::pragueToday())) {
         emit applicationFailed(QStringLiteral("This job is no longer accepting applications."));
         return false;
     }
