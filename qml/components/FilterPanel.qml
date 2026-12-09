@@ -42,7 +42,21 @@ Item {
     // Spaces alone in the search box filter nothing (the model trims the term).
     readonly property bool _anyFilter: !!jobsModel && (jobsModel.searchTerm.trim() !== "" || jobsModel.category !== ""
         || jobsModel.location !== "" || jobsModel.remoteOnly || jobsModel.durationKind !== ""
-        || jobsModel.experienceLevel !== "" || jobsModel.paymentType !== "")
+        || jobsModel.experienceLevel !== "" || jobsModel.paymentType !== "" || jobsModel.when.length > 0)
+
+    // When the work is: each chip narrows the list (JobsListModel::when).
+    readonly property var _whenKeys: ["weekend", "afterschool", "summer"]
+    readonly property var _whenNames: ["Weekend", "After school", "Summer holidays"]
+    readonly property var _when: jobsModel ? jobsModel.when : []
+    function _toggleWhen(key) {
+        if (!root.jobsModel) return;
+        var list = Array.prototype.slice.call(root.jobsModel.when);
+        var i = list.indexOf(key);
+        if (i >= 0) list.splice(i, 1); else list.push(key);
+        root.jobsModel.when = list;
+    }
+    // Saved searches and their daily emails are on the website.
+    readonly property string _savedSearches: App.online.websitePage("saved?tab=searches")
 
     function clearAll() {
         if (!jobsModel) return;
@@ -118,6 +132,56 @@ Item {
         TapHandler { onTapped: root._setCategory(pill.value) }
     }
 
+    // One When chip: on or off (checkbox semantics). Return / Space toggle it.
+    component WhenPill: Item {
+        id: whenPill
+        property string label: ""
+        property string value: ""
+        readonly property bool current: root._when.indexOf(value) >= 0
+        readonly property bool _hovered: whenHover.hovered
+
+        objectName: "whenPill_" + value
+        implicitWidth: Math.min(whenText.implicitWidth, root.width - 28) + 28
+        implicitHeight: Theme.controlHeightCompact
+        activeFocusOnTab: true
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: label
+        Accessible.checkable: true
+        Accessible.checked: current
+        Accessible.onPressAction: root._toggleWhen(value)
+        Accessible.onToggleAction: root._toggleWhen(value)
+        Keys.onReturnPressed: root._toggleWhen(value)
+        Keys.onEnterPressed: root._toggleWhen(value)
+        Keys.onSpacePressed: root._toggleWhen(value)
+
+        Rectangle {
+            anchors.fill: parent
+            radius: height / 2
+            color: whenPill.current ? Theme.accentSoft : whenPill._hovered ? Theme.hover : "transparent"
+            border.width: 1
+            border.color: whenPill.current ? Theme.indicator
+                        : whenPill._hovered ? Theme.borderStrong : Theme.border
+            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+            Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+        }
+        Text {
+            id: whenText
+            textFormat: Text.PlainText
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, whenPill.width - 28)
+            text: whenPill.label
+            color: whenPill.current ? Theme.accentText : whenPill._hovered ? Theme.text : Theme.textMuted
+            font.pixelSize: Theme.fontSM
+            font.weight: whenPill.current ? Font.DemiBold : Font.Medium
+            font.family: Theme.fontFamily
+            elide: Text.ElideRight
+            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.easing } }
+        }
+        FocusRing { target: whenPill; targetRadius: whenPill.height / 2 }
+        HoverHandler { id: whenHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: root._toggleWhen(whenPill.value) }
+    }
+
     ColumnLayout {
         id: col
         width: parent.width
@@ -188,6 +252,43 @@ Item {
                     visible: App.settings.prohibitedCategories.indexOf(label) < 0
                 }
             }
+        }
+
+        Divider { Layout.topMargin: Theme.spacingXL }
+
+        SectionLabel {
+            text: "When"
+            Layout.topMargin: Theme.spacingXL
+            Layout.bottomMargin: Theme.spacingMD
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: Theme.spacingSM
+            Accessible.role: Accessible.Grouping
+            Accessible.name: "When"
+
+            Repeater {
+                model: root._whenKeys.length
+                delegate: WhenPill {
+                    required property int index
+                    label: root._whenNames[index]
+                    value: root._whenKeys[index]
+                }
+            }
+        }
+
+        Text {
+            objectName: "whenHint"
+            textFormat: Text.PlainText
+            Layout.fillWidth: true
+            Layout.topMargin: Theme.spacingSM
+            visible: root._when.length > 0
+            text: "Many jobs don't list times yet."
+            color: Theme.textMuted
+            font.pixelSize: Theme.fontSM
+            font.family: Theme.fontFamily
+            wrapMode: Text.Wrap
         }
 
         Divider { Layout.topMargin: Theme.spacingXL }
@@ -360,6 +461,20 @@ Item {
                     }
                 }
             }
+        }
+
+        Divider { Layout.topMargin: Theme.spacingXL; visible: savedSearches.visible }
+
+        TextButton {
+            id: savedSearches
+            objectName: "savedSearchesLink"
+            Layout.topMargin: Theme.spacingLG
+            visible: root._savedSearches.length > 0
+            text: "Saved searches on the website"
+            accessibleName: "Saved searches and daily emails on the Gigvanta website"
+            fontSize: Theme.fontSM
+            link: true
+            onClicked: Qt.openUrlExternally(root._savedSearches)
         }
 
         Item { Layout.preferredHeight: Theme.spacingXL }

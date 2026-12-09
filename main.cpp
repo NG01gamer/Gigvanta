@@ -3034,6 +3034,67 @@ void runSmokeTest(QObject* root)
             smokeFail("Post a job: \"How long is the job?\" isn't level with \"Schedule details\"");
     });
 
+    // A job posted with a schedule: the kind, a day and the times fill in
+    // "Schedule details" and the duration kind, the job page says when the
+    // work is, and Find work's Weekend chip is on in the panel and the summary.
+    auto scheduledJob = std::make_shared<int>(0);
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("post"))); });
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "postJobPage");
+        QObject* from = smokeFind(root, "startTimeField");
+        QObject* to = smokeFind(root, "endTimeField");
+        if (!page || !from || !to) { smokeFail("Post a job: no When fields"); return; }
+        QMetaObject::invokeMethod(page, "_setKind", Q_ARG(QVariant, QStringLiteral("weekly")));
+        QMetaObject::invokeMethod(page, "_toggleDay", Q_ARG(QVariant, 6));
+        from->setProperty("text", QStringLiteral("9:00"));
+        to->setProperty("text", QStringLiteral("13:00"));
+    });
+    steps->push_back([root, scheduledJob] {
+        QObject* page = smokeFind(root, "postJobPage");
+        QObject* schedule = smokeFind(root, "scheduleField");
+        QObject* kind = smokeFind(root, "durationKindBox");
+        QObject* saturday = smokeItems(root, "whenDay_6").value(0);
+        if (!page || !schedule || !kind || !saturday) { smokeFail("Post a job: When fields not found"); return; }
+        if (schedule->property("text").toString() != QStringLiteral("Every Saturday, 9:00\u2013" "13:00"))
+            smokeFail(qPrintable(QStringLiteral("Post a job: a Saturday 9:00-13:00 schedule reads \"%1\"")
+                                     .arg(schedule->property("text").toString())));
+        if (kind->property("currentIndex").toInt() != 3 || kind->property("enabled").toBool())
+            smokeFail("Post a job: every week isn't an ongoing job, set by the schedule");
+        if (!saturday->property("selected").toBool()) smokeFail("Post a job: Saturday isn't shown as chosen");
+        smokeFind(root, "titleField")->setProperty("text", QStringLiteral("Smoke Saturday stocktaking"));
+        smokeFind(root, "descField")->setProperty("text", QStringLiteral("Counting the shelves."));
+        smokeFind(root, "paymentField")->setProperty("text", QStringLiteral("200"));
+        smokeFind(root, "categoryBox")->setProperty("currentIndex", 0);
+        QMetaObject::invokeMethod(page, "_doSubmit", Q_ARG(QVariant, QStringLiteral("open")));
+        *scheduledJob = smokeScalar(QStringLiteral(
+            "SELECT id FROM jobs WHERE title = 'Smoke Saturday stocktaking' AND schedule_kind = 'weekly' "
+            "AND weekdays = '6' AND start_time = '09:00:00' AND end_time = '13:00:00' AND duration_kind = 'ongoing'"));
+        if (*scheduledJob <= 0) smokeFail("Post a job: the job with a schedule wasn't saved with it");
+    });
+    steps->push_back([root, scheduledJob] {
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("jobDetail:%1").arg(*scheduledJob)));
+    });
+    steps->push_back([root] {
+        QObject* when = smokeItems(root, "whenLine").value(0);
+        if (!when || !when->property("visible").toBool()
+            || when->property("text").toString() != QStringLiteral("When: Every Saturday, 9:00\u2013" "13:00"))
+            smokeFail("Job page: no When line for a job with a schedule");
+        mw::AppContext::instance()->allJobs()->setProperty("when", QStringList{ QStringLiteral("weekend") });
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("find")));
+    });
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "findWorkPage");
+        QObject* pill = smokeItems(root, "whenPill_weekend").value(0);
+        QObject* panel = smokeFind(root, "filterPanel");
+        QVariant summary;
+        if (!page || !pill || !panel || !QMetaObject::invokeMethod(page, "_filterSummary", Q_RETURN_ARG(QVariant, summary)))
+            smokeFail("Find work: no When chips");
+        else if (!pill->property("current").toBool() || !summary.toString().contains(QLatin1String("Weekend"))
+                 || !panel->property("_anyFilter").toBool())
+            smokeFail(qPrintable(QStringLiteral("Find work: the Weekend chip isn't on (summary \"%1\")").arg(summary.toString())));
+        mw::AppContext::instance()->allJobs()->setProperty("when", QStringList());
+    });
+
     // Regression: My jobs built a row for every posted job, and built every
     // one again on each refresh that changed any job, so an employer with a
     // few hundred jobs saw the window freeze for seconds on every sync. Each

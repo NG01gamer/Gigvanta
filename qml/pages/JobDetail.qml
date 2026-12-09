@@ -99,9 +99,12 @@ Item {
     function _metaParts() {
         if (!root.job) return [];
         var parts = Labels.placeParts(root.job.location, root.job.remote, true);
-        var d = Labels.durationLabel(root.job.durationKind);
-        if (root.job.duration) d = d ? d + " (" + root.job.duration + ")" : root.job.duration;
-        if (d) parts.push({ icon: "clock", text: d });
+        // A job with a schedule says when on a line of its own (whenLine).
+        if (!root.job.scheduleText) {
+            var d = Labels.durationLabel(root.job.durationKind);
+            if (root.job.duration) d = d ? d + " (" + root.job.duration + ")" : root.job.duration;
+            if (d) parts.push({ icon: "clock", text: d });
+        }
         var e = Labels.experienceLabel(root.job.experienceLevel);
         if (e) parts.push({ text: e });
         parts.push({ text: "Age " + (root.job.minAge || 15) + "+" });
@@ -466,6 +469,61 @@ Item {
                                 // The whole address and schedule, however long.
                                 wrapParts: true
                                 parts: root._metaParts()
+                            }
+                        }
+
+                        // When the work is; the employer's own schedule
+                        // details under it when they say something else;
+                        // and a job whose last day has passed says so.
+                        Column {
+                            Layout.fillWidth: true
+                            Layout.topMargin: Theme.spacingSM
+                            visible: !!root.job.scheduleText
+                            spacing: Theme.spacingXS
+                            Row {
+                                spacing: Theme.spacingXS
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "clock"
+                                    size: 14
+                                    color: Theme.textMuted
+                                }
+                                Text {
+                                    objectName: "whenLine"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.min(implicitWidth, Math.max(0, root._mainWidth - 14 - Theme.spacingXS))
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    text: "When: " + (root.job.scheduleText || "")
+                                    color: Theme.text
+                                    font.pixelSize: Theme.fontSM
+                                    font.weight: Font.Medium
+                                    font.family: Theme.fontFamily
+                                }
+                            }
+                            Text {
+                                objectName: "scheduleDetailsLine"
+                                width: root._mainWidth
+                                visible: !!root.job.durationDiffers
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                text: root.job.duration || ""
+                                color: Theme.textMuted
+                                font.pixelSize: Theme.fontSM
+                                font.family: Theme.fontFamily
+                            }
+                            Text {
+                                objectName: "endedLine"
+                                width: root._mainWidth
+                                visible: !!root.job.ended
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                text: root.job.employerId === App.session.currentUserId
+                                      ? "This job's last day has passed. Change the dates before you open it again."
+                                      : "This job has ended."
+                                color: Theme.danger
+                                font.pixelSize: Theme.fontSM
+                                font.family: Theme.fontFamily
                             }
                         }
                     }

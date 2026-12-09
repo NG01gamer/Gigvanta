@@ -7,6 +7,7 @@
 #include "services/NotificationsService.h"
 #include "services/SafetyService.h"
 #include "utils/Formatting.h"
+#include "utils/Schedule.h"
 
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -60,12 +61,58 @@ QString skillsToString(const QVariant& v)
     return v.toString();
 }
 
+// The six schedule keys of a job's fields, in the order of its columns.
+const QList<QPair<QString, QString>>& scheduleKeys()
+{
+    static const QList<QPair<QString, QString>> v{
+        { QStringLiteral("scheduleKind"), QStringLiteral("schedule_kind") },
+        { QStringLiteral("startDate"), QStringLiteral("start_date") },
+        { QStringLiteral("endDate"), QStringLiteral("end_date") },
+        { QStringLiteral("weekdays"), QStringLiteral("weekdays") },
+        { QStringLiteral("startTime"), QStringLiteral("start_time") },
+        { QStringLiteral("endTime"), QStringLiteral("end_time") } };
+    return v;
+}
+
+// The schedule a job has stored, and its "Schedule details" and duration kind.
+struct StoredSchedule {
+    schedule::Schedule when;
+    QString duration;
+    QString durationKind;
+};
+
+bool loadStoredSchedule(int jobId, StoredSchedule& out)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT schedule_kind, start_date, end_date, weekdays, start_time, end_time, duration, duration_kind "
+        "FROM jobs WHERE id = :id"));
+    q.bindValue(QStringLiteral(":id"), jobId);
+    if (!q.exec() || !q.next()) return false;
+    QVariantMap row;
+    for (int i = 0; i < scheduleKeys().size(); ++i) row.insert(scheduleKeys().at(i).second, q.value(i));
+    out.when = schedule::fromRow(row);
+    out.duration = q.value(6).toString();
+    out.durationKind = q.value(7).toString();
+    return true;
+}
+
+// The fields with "Schedule details" filled in from the schedule when it
+// was left empty (as Post a job fills it in while the schedule is chosen).
+QVariantMap withScheduleText(QVariantMap f)
+{
+    if (f.contains(QStringLiteral("scheduleKind"))
+        && f.value(QStringLiteral("duration")).toString().trimmed().isEmpty())
+        f.insert(QStringLiteral("duration"), schedule::text(schedule::fromRow(f)));
+    return f;
+}
+
 // The rules a job's fields must meet, shared by createJob and updateJob.
 // With partial (an edit), only the keys present are checked; otherwise
 // missing optional keys take createJob's defaults. Returns every problem, in
 // the order the form shows the fields, as (field key, message); Post a job
 // marks each field from this at once.
-QList<QPair<QString, QString>> jobFieldErrors(const QVariantMap& f, bool partial)
+QList<QPair<QString, QString>> jobFieldErrors(const QVariantMap& f, bool partial,
+                                              const schedule::Schedule* stored = nullptr)
 {
     QList<QPair<QString, QString>> out;
     auto has = [&](const char* key) { return !partial || f.contains(QString::fromLatin1(key)); };
@@ -113,14 +160,73 @@ QList<QPair<QString, QString>> jobFieldErrors(const QVariantMap& f, bool partial
         if (minAge < 15 || minAge > 21)
             add("minAge", JobsService::tr("Minimum age must be between 15 and 21."));
     }
+
+    // When the work is, by the server's rules (bad_schedule) as the website
+    // checks them (website/js/core/schedule.js, scheduleProblems). Only when
+    // the fields carry a schedule: a new job from Post a job always does, an
+    // edit of a job without one may not.
+    if (f.contains(QStringLiteral("scheduleKind"))) {
+        const QString when = JobsService::tr("Choose the dates and times, or choose Flexible.");
+        const QString kind = text("scheduleKind");
+        const schedule::Schedule s = schedule::fromRow(f);
+        if (kind.isEmpty()) {
+            if (!partial) add("scheduleKind", when);
+        } else if (!schedule::kKinds.contains(kind)) {
+            add("scheduleKind", when);
+        } else if (kind != QLatin1String("flexible")) {
+            const bool once = kind == QLatin1String("once");
+            const bool dates = kind == QLatin1String("dates");
+            const bool weekly = kind == QLatin1String("weekly");
+            // Typed but not a date or a time.
+            if (!text("startDate").isEmpty() && !s.start.isValid()) add("startDate", when);
+            if (!once && !text("endDate").isEmpty() && !s.end.isValid()) add("endDate", when);
+            if (!text("startTime").isEmpty() && !s.startTime.isValid()) add("startTime", when);
+            if (!text("endTime").isEmpty() && !s.endTime.isValid()) add("endTime", when);
+            if ((once || dates) && !s.start.isValid()) add("startDate", when);
+            if (dates && !s.end.isValid()) add("endDate", when);
+            if (weekly && s.weekdays.isEmpty()) add("weekdays", JobsService::tr("Choose at least one day."));
+            if (dates && s.start.isValid() && s.end.isValid()) {
+                if (s.end <= s.start)
+                    add("endDate", JobsService::tr("The last day must come after the first."));
+                else if (s.start.daysTo(s.end) > 30)
+                    add("endDate", JobsService::tr("A run of dates can be at most 31 days. For longer work, "
+                                                   "choose “Every week”."));
+                else if (!s.weekdays.isEmpty() && schedule::days(s).isEmpty())
+                    add("weekdays", JobsService::tr("None of these days falls between the first and the last day."));
+            }
+            if (weekly && s.start.isValid() && s.end.isValid()) {
+                if (s.end < s.start) add("endDate", JobsService::tr("The last day must come after the first."));
+                else if (s.start.daysTo(s.end) > 366) add("endDate", JobsService::tr("Every week can run at most a year."));
+            }
+            if (s.startTime.isValid() != s.endTime.isValid()) {
+                add(s.startTime.isValid() ? "endTime" : "startTime", when);
+            } else if (s.hasTimes()) {
+                const int shift = schedule::shiftMinutes(s);
+                if (shift < 15 || shift > 720) add("endTime", JobsService::tr("A shift can be 15 minutes to 12 hours long."));
+            }
+            // A date kept as it was stored (same kind) may have passed.
+            const QDate today = schedule::pragueToday();
+            const bool sameKind = stored && stored->kind == kind;
+            const QString past = JobsService::tr("Choose a date from today on.");
+            const QString far = JobsService::tr("Choose a date within a year.");
+            if (s.start.isValid() && (!sameKind || stored->start != s.start)) {
+                if (s.start < today) add("startDate", past);
+                else if (today.daysTo(s.start) > 365) add("startDate", far);
+            }
+            if (!once && s.end.isValid() && (!sameKind || stored->end != s.end)) {
+                if (s.end < today) add("endDate", past);
+                else if (weekly && !s.start.isValid() && today.daysTo(s.end) > 366) add("endDate", far);
+            }
+        }
+    }
     return out;
 }
 
 // The first problem's message, or an empty string when everything is valid.
 // Status is checked by the callers, since a new job can't start closed.
-QString validateJobFields(const QVariantMap& f, bool partial)
+QString validateJobFields(const QVariantMap& f, bool partial, const schedule::Schedule* stored = nullptr)
 {
-    const auto errors = jobFieldErrors(f, partial);
+    const auto errors = jobFieldErrors(f, partial, stored);
     return errors.isEmpty() ? QString() : errors.first().second;
 }
 
@@ -214,8 +320,10 @@ void notifyWorker(int workerId, const QString& kind, const QString& title, const
 
 } // namespace
 
-int JobsService::createJob(const QVariantMap& fields)
+int JobsService::createJob(const QVariantMap& given)
 {
+    // "Schedule details" left empty takes the schedule's own text.
+    const QVariantMap fields = withScheduleText(given);
     if (!m_session || !m_session->loggedIn()) {
         qWarning("JobsService::createJob: not logged in");
         emit jobFailed(tr("You must be logged in to post a job."));
@@ -239,7 +347,13 @@ int JobsService::createJob(const QVariantMap& fields)
     const QString skills      = skillsToString(fields.value(QStringLiteral("skills")));
     const int     minAge      = fields.value(QStringLiteral("minAge"), 15).toInt();
     const QString status      = fields.value(QStringLiteral("status"), QStringLiteral("open")).toString();
-    const QString durationKind = fields.value(QStringLiteral("durationKind"), QStringLiteral("hours")).toString();
+    // When the work is (none without scheduleKind): the columns as stored,
+    // and the duration kind it implies.
+    const bool scheduled = fields.contains(QStringLiteral("scheduleKind"));
+    const schedule::Schedule when = schedule::fromRow(fields);
+    const QVariantMap columns = schedule::toColumns(when);
+    const QString durationKind = schedule::derivedDurationKind(
+        when, fields.value(QStringLiteral("durationKind"), QStringLiteral("hours")).toString());
     const QString experience   = fields.value(QStringLiteral("experienceLevel"), QStringLiteral("none")).toString();
 
     if (const QString error = validateJobFields(fields, false); !error.isEmpty()) {
@@ -258,9 +372,9 @@ int JobsService::createJob(const QVariantMap& fields)
     QSqlQuery q = Database::prepared(QStringLiteral(
         "INSERT INTO jobs(employer_id, title, description, category, location, "
         "payment_type, payment, duration, remote, skills, status, min_age, duration_kind, "
-        "experience_level, created_at) "
+        "experience_level, created_at, schedule_kind, start_date, end_date, weekdays, start_time, end_time) "
         "VALUES(:emp, :title, :desc, :cat, :loc, :ptype, :pay, :dur, :rem, :sk, :status, :minAge, "
-        ":durKind, :exp, :ts)"));
+        ":durKind, :exp, :ts, :schedule_kind, :start_date, :end_date, :weekdays, :start_time, :end_time)"));
     q.bindValue(QStringLiteral(":emp"),   m_session->currentUserId());
     q.bindValue(QStringLiteral(":title"), title);
     q.bindValue(QStringLiteral(":desc"),  description);
@@ -276,6 +390,8 @@ int JobsService::createJob(const QVariantMap& fields)
     q.bindValue(QStringLiteral(":durKind"), durationKind);
     q.bindValue(QStringLiteral(":exp"),   experience);
     q.bindValue(QStringLiteral(":ts"),    Database::now());
+    for (const auto& key : scheduleKeys())
+        q.bindValue(QLatin1Char(':') + key.second, scheduled ? columns.value(key.second) : QVariant());
 
     if (!q.exec()) {
         qWarning("JobsService::createJob: SQL error: %s",
@@ -311,7 +427,9 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
     }
 
     // Validate the keys that are present with the same rules as createJob.
-    if (const QString error = validateJobFields(fields, true); !error.isEmpty()) {
+    StoredSchedule stored;
+    loadStoredSchedule(jobId, stored);
+    if (const QString error = validateJobFields(fields, true, &stored.when); !error.isEmpty()) {
         emit jobFailed(error);
         return;
     }
@@ -375,8 +493,40 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
     addIf("payment",     "payment",      fields.value(QStringLiteral("payment")).toDouble());
     addIf("duration",    "duration",     text("duration"));
     addIf("minAge",      "min_age",      fields.value(QStringLiteral("minAge")).toInt());
-    addIf("durationKind", "duration_kind", text("durationKind"));
     addIf("experienceLevel", "experience_level", text("experienceLevel"));
+    // When the work is: written only when it changed, so an edit of
+    // something else sends no schedule (SyncEngine sends changed fields).
+    // "Schedule details" follows a new schedule while it is still the text
+    // of the stored one in either language, or empty, and isn't being
+    // changed in this edit: then it becomes the new schedule's (English)
+    // text. The employer's own words stay. The duration kind follows the
+    // schedule (the employer's choice for Flexible).
+    QString durationKind = fields.contains(QStringLiteral("durationKind")) ? text("durationKind") : stored.durationKind;
+    if (fields.contains(QStringLiteral("scheduleKind"))) {
+        const schedule::Schedule next = schedule::fromRow(fields);
+        const QVariantMap before = schedule::toColumns(stored.when);
+        const QVariantMap after = schedule::toColumns(next);
+        if (before != after) {
+            for (const auto& key : scheduleKeys()) {
+                sets << QStringLiteral("%1=:%1").arg(key.second);
+                bindings.insert(QLatin1Char(':') + key.second, after.value(key.second));
+            }
+            const QString current = fields.contains(QStringLiteral("duration")) ? text("duration") : stored.duration;
+            if (current.trimmed() == stored.duration.trimmed()) {
+                const QString duration = schedule::durationFor(stored.duration, stored.when, next);
+                if (duration != stored.duration) {
+                    sets.removeAll(QStringLiteral("duration=:duration"));
+                    sets << QStringLiteral("duration=:duration");
+                    bindings.insert(QStringLiteral(":duration"), duration);
+                }
+            }
+        }
+        durationKind = schedule::derivedDurationKind(next, durationKind);
+    }
+    if (fields.contains(QStringLiteral("durationKind")) || durationKind != stored.durationKind) {
+        sets << QStringLiteral("duration_kind=:duration_kind");
+        bindings.insert(QStringLiteral(":duration_kind"), durationKind);
+    }
     // An online job stays remote whatever the edit says, as on the server
     // (jobs_online_remote, on every update). Moved elsewhere, it keeps the
     // tick until the employer takes it off.
@@ -565,9 +715,33 @@ QString JobsService::publishedAtSql()
 
 QVariantMap JobsService::fieldErrors(const QVariantMap& fields) const
 {
+    // Editing a job (editJobId): a date it already had may have passed.
+    StoredSchedule stored;
+    const bool editing = fields.value(QStringLiteral("editJobId")).toInt() > 0
+                         && loadStoredSchedule(fields.value(QStringLiteral("editJobId")).toInt(), stored);
     QVariantMap out;
-    for (const auto& e : jobFieldErrors(fields, false)) out.insert(e.first, e.second);
+    for (const auto& e : jobFieldErrors(withScheduleText(fields), false, editing ? &stored.when : nullptr))
+        out.insert(e.first, e.second);
     return out;
+}
+
+QString JobsService::scheduleText(const QVariantMap& fields, const QString& lang) const
+{
+    return schedule::text(schedule::fromRow(fields), lang.isEmpty() ? QStringLiteral("en") : lang);
+}
+
+QVariantMap JobsService::scheduleDetails(const QString& current, const QVariantMap& previous,
+                                         const QVariantMap& next) const
+{
+    bool own = false;
+    const QString text = schedule::durationFor(current, schedule::fromRow(previous), schedule::fromRow(next),
+                                               QStringLiteral("en"), &own);
+    return { { QStringLiteral("text"), text }, { QStringLiteral("own"), own } };
+}
+
+QString JobsService::derivedDurationKind(const QVariantMap& fields, const QString& chosen) const
+{
+    return schedule::derivedDurationKind(schedule::fromRow(fields), chosen);
 }
 
 bool JobsService::setJobStatus(int jobId, const QString& status)
@@ -661,6 +835,7 @@ QVariantMap JobsService::jobById(int id) const
         "SELECT j.id, j.employer_id, j.title, j.description, j.category, j.location, "
         "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
         "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
+        "       j.schedule_kind, j.start_date, j.end_date, j.weekdays, j.start_time, j.end_time, "
         "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
             "       u.verification AS employer_verification, u.verified_company_name AS employer_company_name, COALESCE(p.private_profile, 0) AS private_profile, "
         "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating "
@@ -719,6 +894,26 @@ QVariantMap JobsService::jobById(int id) const
     out.insert(QStringLiteral("createdAt"),         createdAt);
     out.insert(QStringLiteral("createdAtDisplay"),  fmt::relativeTime(createdAt));
     out.insert(QStringLiteral("status"),            q.value(QStringLiteral("status")).toString());
+    // When the work is, under the list's names (JobsListModel), and the
+    // line the job page shows. "Schedule details" shows under it only when
+    // it says something else than the line does in either language.
+    QVariantMap row;
+    for (const auto& key : scheduleKeys()) row.insert(key.second, q.value(key.second));
+    const schedule::Schedule when = schedule::fromRow(row);
+    QVariantList weekdays;
+    for (int d : when.weekdays) weekdays << d;
+    out.insert(QStringLiteral("scheduleKind"), when.kind);
+    out.insert(QStringLiteral("startDate"), when.start.isValid() ? when.start.toString(Qt::ISODate) : QString());
+    out.insert(QStringLiteral("endDate"), when.end.isValid() ? when.end.toString(Qt::ISODate) : QString());
+    out.insert(QStringLiteral("weekdays"), weekdays);
+    out.insert(QStringLiteral("startTime"), when.startTime.isValid() ? when.startTime.toString(QStringLiteral("HH:mm")) : QString());
+    out.insert(QStringLiteral("endTime"), when.endTime.isValid() ? when.endTime.toString(QStringLiteral("HH:mm")) : QString());
+    const QString line = schedule::text(when);
+    const QString details = q.value(QStringLiteral("duration")).toString().trimmed();
+    out.insert(QStringLiteral("scheduleText"), line);
+    out.insert(QStringLiteral("durationDiffers"), !details.isEmpty() && details != line.trimmed()
+                                                      && details != schedule::text(when, QStringLiteral("cs")).trimmed());
+    out.insert(QStringLiteral("ended"), schedule::hasEnded(when, schedule::pragueToday()));
     return out;
 }
 

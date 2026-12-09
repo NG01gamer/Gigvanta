@@ -34,6 +34,7 @@ public:
         CreatedAtRole,
         CreatedAtDisplayRole,
         ReviewerAvatarColorRole,
+        ConfirmedJobRole,   // the worker confirmed the job happened ("Confirmed by both sides")
     };
 
     explicit ReviewsListModel(QObject* parent = nullptr);

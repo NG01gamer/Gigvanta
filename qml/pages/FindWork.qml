@@ -44,6 +44,8 @@ Item {
         if (m.category !== "") parts.push(m.category)
         if (m.location !== "") parts.push(App.jobs.locationFilterLabel(m.location))
         if (m.remoteOnly) parts.push("Remote only")
+        const whenNames = { "weekend": "Weekend", "afterschool": "After school", "summer": "Summer holidays" }
+        for (var w = 0; w < m.when.length; ++w) parts.push(whenNames[m.when[w]] || m.when[w])
         if (m.durationKind !== "") parts.push(Labels.durationLabel(m.durationKind))
         if (m.experienceLevel !== "") parts.push(Labels.experienceLabel(m.experienceLevel))
         if (m.paymentType !== "") {
@@ -420,9 +422,13 @@ Item {
                     && App.settings.prohibitedCategories.indexOf(App.allJobs.category) >= 0
                 icon: hiddenCategory ? "settings" : "search"
                 title: hiddenCategory ? "You've hidden " + App.allJobs.category : "No jobs match these filters"
+                // Many jobs don't say when they are yet, so a When chip may
+                // be what leaves the list empty.
+                readonly property bool byWhen: App.allJobs.when.length > 0
                 body: hiddenCategory ? "Jobs in this category are hidden in Settings > Hidden categories."
-                                     : "Remove a filter or search for a shorter word."
-                actionText: hiddenCategory ? "Open Settings" : "Reset filters"
+                      : byWhen ? "Many jobs don't list times yet."
+                               : "Remove a filter or search for a shorter word."
+                actionText: hiddenCategory ? "Open Settings" : byWhen ? "Show all jobs" : "Reset filters"
                 actionStyle: "text"
                 onActionClicked: hiddenCategory ? root.navigate("settings") : filterPanel.clearAll()
             }

@@ -76,17 +76,26 @@ C++ and QML:
   `paymentDisplay`, `duration`, `remote`, `skills` (string list),
   `employerRating`, `savedByMe`, `createdAt`, `createdAtDisplay`, `minAge`,
   `durationKind`, `experienceLevel`, `status`, `isDemo`,
-  `employerAvatarColor`. Filter properties: `searchTerm`, `category`,
-  `location`, `minPayment`, `remoteOnly`, `durationKind`, `experienceLevel`,
-  `paymentType`, `sortOrder` (setting one refreshes the list). `location` is a
-  stored place or a whole area, `prague` or `outside` (`core/Locations.h`, which
-  also holds the list of places and their order).
+  `employerAvatarColor`, and when the work is: `scheduleKind`, `startDate`,
+  `endDate`, `weekdays` (ISO numbers), `startTime`, `endTime` (`HH:MM`) and
+  `scheduleText` (all empty without a schedule). Filter properties:
+  `searchTerm`, `category`, `location`, `minPayment`, `remoteOnly`,
+  `durationKind`, `experienceLevel`, `paymentType`, `when` (`weekend`,
+  `afterschool`, `summer`), `sortOrder` (setting one refreshes the list).
+  `location` is a stored place or a whole area, `prague` or `outside`
+  (`core/Locations.h`, which also holds the list of places and their order).
+  The schedule rules and texts are `utils/Schedule.h`, as the website has
+  them; a job whose last day has passed leaves every list but My jobs.
 - `ApplicationsListModel`: `id`, `jobId`, `jobTitle`, `workerId`,
   `workerName`, `employerId`, `employerName`, `coverMessage`, `status`,
   `createdAt`, `createdAtDisplay`, `updatedAt`, `updatedAtDisplay`,
   `payment`, `paymentDisplay`, `paymentType`, `isDemo`, `workerAvatarColor`,
-  `employerAvatarColor`, `jobStatus`. Modes `Mine`, `ReceivedByMe`, `ForJob`
+  `employerAvatarColor`, `jobStatus`, `shortlisted` (pending and shortlisted
+  by the employer), `shortlistedAt`. Modes `Mine`, `ReceivedByMe`, `ForJob`
   (with `jobFilter`); `statusFilter` (`""` is all).
+- `ReviewsListModel`: `id`, `jobId`, `jobTitle`, `reviewerId`, `reviewerName`,
+  `rating`, `comment`, `createdAt`, `createdAtDisplay`, `reviewerAvatarColor`,
+  `confirmedJob` (the worker confirmed the job happened).
 - `ConversationsListModel`: `id`, `otherUserId`, `otherUserName`,
   `otherUserAvatarColor`, `otherUserInitials`, `jobId`, `jobTitle`,
   `jobIsDemo`, `lastMessage`, `lastMessageAt`, `lastMessageDisplay`,
@@ -95,8 +104,9 @@ C++ and QML:
   `createdAtDisplay`, `reported`.
 
 `JobsService::jobById(id)` returns a map with the `JobsListModel` role names
-(plus `durationKind`, `experienceLevel` and `unavailable`), so a job detail
-page can use the same keys as a list row.
+(plus `durationKind`, `experienceLevel` and `unavailable`, and `durationDiffers`
+and `ended` for the job page's When line), so a job detail page can use the
+same keys as a list row.
 
 Employer badges: job rows and `jobById` carry `employerVerification`
 (`company`, `person`, `none` when the server says not verified, `""` when it
