@@ -241,6 +241,21 @@ stricter rules:
     completed); the employer gets one notice per job, kind `job_ended`
     ("Job ended"). Neither is emailed. Released apps show the new kind with
     the server's text.
+31. **Shortlist** (`20261217000200_shortlist_and_confirm.sql`): two
+    nullable columns at the end of `applications`, `shortlisted_at` and
+    `worker_confirmed_at`, so `select=*` keeps every key the released apps
+    read. Only the job's employer may set or clear `shortlisted_at`, only
+    while the application is pending, and not on a job hidden after reports
+    (403, `42501`, `hint: job_hidden`); any other client change is refused
+    with 403. The server sets the time: any timestamp sent becomes the
+    current time (or stays as stored, if already set), null clears it. The
+    server clears it whenever the status leaves pending, so an application
+    withdrawn and sent again is off the shortlist until the employer chooses
+    it again. A client insert can't preset either column. The worker is told
+    once per application, ever (kind `application_status`, "Shortlisted",
+    `"<title>": shortlisted`; not emailed); `private.shortlist_notices`
+    remembers it. Released apps show the notice with the server's text and
+    a shortlisted application as pending.
 
 ## Moderation
 

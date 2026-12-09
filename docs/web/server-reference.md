@@ -256,7 +256,8 @@ re-check waits), `decided_by` (not readable by U), `documents_deleted_at`, `crea
 ### applications
 `id`, `job_id`, `worker_id` (default uid), `cover_message` (<=2000), `status`
 (`pending|accepted|rejected|in_progress|completed|withdrawn`), `hours` numeric(6,2) (0 < h <= 1000, null),
-`created_at`, `updated_at`. Unique (job_id, worker_id).
+`created_at`, `updated_at`, `shortlisted_at` timestamptz (null), `worker_confirmed_at` timestamptz (null).
+Unique (job_id, worker_id).
 - U select: worker or the job's employer. U insert: `worker_id = uid`, status pending, role worker, job open
   for viewer (open, not hidden, age OK, not own, not blocked) — else 403 RLS. Insert with hours -> 403.
 - U update by either party; state machine (403 otherwise):
@@ -270,6 +271,11 @@ re-check waits), `decided_by` (not readable by U), `documents_deleted_at`, `crea
   under job's min_age -> 403 "this worker is under the job's minimum age of N";
   block either way -> 403 `hint: blocked`; hidden job -> 403 `hint: job_hidden`.
   accepted|in_progress -> completed is still allowed on a hidden job.
+- `shortlisted_at`: only the job's employer, only while pending, not on a hidden job (403 `hint: job_hidden`);
+  anyone else, or another status -> 403. Send any timestamp to shortlist (the server stores its own time, or
+  keeps the stored one) and `null` to remove. Cleared by the server whenever the status leaves pending
+  (accepted, rejected, withdrawn, ...), so a re-applied application starts off the shortlist. The worker is told
+  once per application, ever (see 6). A client insert stores null in `shortlisted_at` and `worker_confirmed_at`.
 - On completed: `transactions` row (amount = rate x hours for hourly with hours, else payment).
 - Notifications: see 6.
 - Rate limit `application` on new rows (429 `rate_limit`, `details: application`): 30 per 24 h for a new account,
@@ -463,6 +469,7 @@ Client-side safety UI (no server data needed beyond `minor_adult` and own birth 
 | `application` | employer | job | worker | "New application" / `<name> applied to "<title>"` or `applied again to` |
 | `application_withdrawn` | employer | job | worker | "Application withdrawn" / `<name> withdrew from "<title>"` |
 | `application_status` | worker | job | — | "Application accepted" / "Application rejected" / "Job started" / "Job completed" / "Place cancelled" (`The employer cancelled your place on <title>.`, or age-raise variant) / "Application closed" (age raise) ; body `"<title>": <status>` |
+| `application_status` | worker | job | — | "Shortlisted" / `"<title>": shortlisted` (the first time the employer shortlists the application; never again for it, not on removal) |
 | `job` | pending/accepted/in_progress applicants | job | — | "Pay changed" / `The pay for "<title>" is now 1 500 Kč/h.` (Czech number format, narrow nbsp) |
 | `job_closed` | pending applicants | job | — | "Job closed" / `"<title>" is no longer taking applications. The employer can still accept yours, or you can withdraw it from My applications.`; closed by the nightly job: `"<title>" is no longer taking applications. Its last day has passed.` |
 | `job_ended` | employer | job | — | "Job ended" / `"<title>" has passed its last day and was closed.` (the nightly close; once per close) |
@@ -484,7 +491,7 @@ outcome of `report_reviewed` (only in body). Blocked notifications are filtered 
 `supabase/tests/fixtures/email_links.json`): group **applications** = `application`, `application_status` with
 "Application accepted" / "Application rejected" / "Place cancelled" / "Application closed", `job_removed`;
 **messages** = `message`; **account** = `verification` (all three titles), `account_restricted`, and the employer's
-`job_hidden` "Job hidden after reports". Everything else (withdrawals, pay changed, job closed, started or completed,
+`job_hidden` "Job hidden after reports". Everything else (withdrawals, shortlisted, pay changed, job closed, started or completed,
 the applicants' "Job on hold", `job_ended`, reviews, comments, reviewed reports, any later kind) stays in the app only. Only
 unread notifications are emailed, after a wait (applications 10 min, messages 15, account 5), never between 21:00
 and 07:00 Prague time (a retry after a failed send neither: one still open at 21:00 is given up), at most one email per group per 3 hours (account: per hour), 6 a day, one per chat until it
