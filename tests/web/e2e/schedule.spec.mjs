@@ -306,3 +306,91 @@ test('Find work: axe finds nothing on the When chips, the empty state and the Un
   await expect(page.getByText('Applicants under 18 will see this note:')).toBeVisible();
   expect(await axeCheck(page)).toEqual([]);
 });
+
+const EN_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const enDate = (iso) => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  return `${EN_DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${EN_MONTHS[d.getUTCMonth()]}`;
+};
+
+test('Schedule details follow the schedule from every Saturday to one day', async ({ page, tag }) => {
+  await employerOn(page, 'en', tag);
+  await page.goto('/#/post-job');
+  const details = page.getByLabel('Schedule details');
+  const own = page.getByText('You wrote your own schedule details. Check they still match.');
+  await page.getByRole('radio', { name: 'Every week' }).check();
+  await page.getByRole('button', { name: 'Sat', exact: true }).click();
+  await page.getByLabel('Starts', { exact: true }).fill('09:00');
+  await page.getByLabel('Ends', { exact: true }).fill('13:00');
+  await expect(details).toHaveValue('Every Saturday, 9:00–13:00');
+  await page.getByRole('radio', { name: 'One day' }).check();
+  const day = inDays(3);
+  await page.getByLabel('Date', { exact: true }).fill(day);
+  await expect(details).toHaveValue(`${enDate(day)}, 9:00–13:00`);
+  await expect(own).toBeHidden();
+});
+
+test('From–to dates without dates yet give no schedule text', async ({ page, tag }) => {
+  await employerOn(page, 'en', tag);
+  await page.goto('/#/post-job');
+  const details = page.getByLabel('Schedule details');
+  await page.getByRole('radio', { name: 'From–to dates' }).check();
+  await page.getByLabel('Starts', { exact: true }).fill('09:00');
+  await page.getByLabel('Ends', { exact: true }).fill('13:00');
+  await page.getByRole('button', { name: 'Sat', exact: true }).click();
+  await expect(details).toHaveValue('');
+  const first = inDays(3);
+  await page.getByLabel('First day', { exact: true }).fill(first);
+  await expect(details).toHaveValue(new RegExp(`^${first.slice(8).replace(/^0/, '')} `));
+});
+
+test('the under-18 note is not rebuilt while it says the same', async ({ page, tag }) => {
+  await employerOn(page, 'en', tag);
+  await page.goto('/#/post-job');
+  await page.getByRole('radio', { name: 'One day' }).check();
+  await page.getByLabel('Date', { exact: true }).fill(inDays(3));
+  await page.getByLabel('Starts', { exact: true }).fill('16:00');
+  await page.getByLabel('Ends', { exact: true }).fill('21:00');
+  await expect(page.getByText('Applicants under 18 will see this note:')).toBeVisible();
+  await page.evaluate(() => {
+    window.youthChanges = 0;
+    new MutationObserver((list) => { window.youthChanges += list.length; })
+      .observe(document.querySelector('.youth-check'), { childList: true, subtree: true, characterData: true });
+  });
+  await page.getByLabel('Starts', { exact: true }).fill('16:30');
+  await page.getByLabel('Date', { exact: true }).fill(inDays(4));
+  expect(await page.evaluate(() => window.youthChanges)).toBe(0);
+  await page.getByLabel('Ends', { exact: true }).fill('19:00');
+  await expect(page.getByText('Applicants under 18 will see this note:')).toBeHidden();
+  await page.getByLabel('Ends', { exact: true }).fill('23:00');
+  await expect(page.getByText('Applicants under 18 will see this note:')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Make it 18+' })).toBeVisible();
+});
+
+test('the Duration on the job page follows the schedule', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  const job = await newJobApi(employer, { title: `Týden ${tag}`, schedule_kind: 'dates', start_date: inDays(7),
+                                          end_date: inDays(13), weekdays: [1, 3, 5], start_time: '09:00',
+                                          end_time: '13:00', duration_kind: 'hours' });
+  await page.goto(`/#/job/${job.id}`);
+  const facts = page.getByRole('region', { name: 'Details' });
+  await expect(facts).toContainText('Several days');
+  await expect(facts).not.toContainText('A few hours');
+});
+
+test('a job whose last day has passed is not on the home page, the profile or similar jobs', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  const now = await newJobApi(employer, { title: `Teď ${tag}`, ...SATURDAY, duration: 'Every Saturday, 9:00–13:00' });
+  const gone = await newJobApi(employer, { title: `Minulá ${tag}`, schedule_kind: 'once', start_date: inDays(3) });
+  dbScalar(`set session_replication_role = replica; update public.jobs set start_date = '${inDays(-3)}' where id = '${gone.id}'`);
+  await page.goto('/');
+  await expect(page.locator('.home-jobs .job-card').first()).toBeVisible();
+  await expect(page.getByRole('article', { name: `Minulá ${tag}` })).toHaveCount(0);
+  await page.goto(`/#/profile/${employer.id}`);
+  await expect(page.getByRole('article', { name: `Teď ${tag}` })).toBeVisible();
+  await expect(page.getByRole('article', { name: `Minulá ${tag}` })).toHaveCount(0);
+  await page.goto(`/#/job/${now.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: `Teď ${tag}` })).toBeVisible();
+  await expect(page.getByRole('article', { name: `Minulá ${tag}` })).toHaveCount(0);
+});

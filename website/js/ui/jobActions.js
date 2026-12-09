@@ -2,6 +2,7 @@
 // applications, the jobs they reported and hid, and the Save and Apply actions.
 // Used by Find work, the job page's similar jobs and profiles.
 import { t } from '../core/i18n.js';
+import { lastDay, pragueToday } from '../core/schedule.js';
 import { getMe } from '../core/store.js';
 import { errorMessage } from '../core/refusals.js';
 import { getSession } from '../api/auth.js';
@@ -62,7 +63,15 @@ export async function cardContext({ signal, onChange = () => {} } = {}) {
   return ctx;
 }
 
-/** The jobs this person should see in a list: no hidden categories, nothing they reported. */
-export function visibleJobs(jobs, ctx) {
-  return jobs.filter((j) => !ctx.hidden.has(j.category) && !ctx.reportedIds.has(j.id));
+/**
+ * The jobs this person should see in a list: no hidden categories, nothing they
+ * reported, and nothing whose last day has passed in Prague (the server closes
+ * those at night).
+ */
+export function visibleJobs(jobs, ctx, today = pragueToday()) {
+  return jobs.filter((j) => {
+    if (ctx.hidden.has(j.category) || ctx.reportedIds.has(j.id)) return false;
+    const last = lastDay(j);
+    return !(last && last < today);
+  });
 }

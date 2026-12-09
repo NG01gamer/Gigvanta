@@ -43,6 +43,15 @@ test('more shapes', () => {
     'Mon 1 Mar, 8:00–8:15');
   assert.equal(scheduleText({ schedule_kind: 'weekly', weekdays: null }, 'en'), 'Every week');
   assert.deepEqual(weekdayNames('cs'), ['po', 'út', 'st', 'čt', 'pá', 'so', 'ne']);
+  for (const lang of ['en', 'cs']) {
+    const noDates = { schedule_kind: 'dates', start_time: '09:00', end_time: '13:00' };
+    assert.equal(scheduleText(noDates, lang), '', 'From-to without dates has no text yet');
+    assert.equal(scheduleText({ ...noDates, weekdays: [6] }, lang), '');
+    assert.equal(scheduleText({ schedule_kind: 'dates', start_date: 'x', end_date: '' }, lang), '');
+  }
+  assert.equal(scheduleText({ schedule_kind: 'dates', start_date: '2027-07-01', weekdays: [6], start_time: '09:00', end_time: '13:00' }, 'en'),
+    '1 Jul, Sat, 9:00–13:00');
+  assert.equal(scheduleText({ schedule_kind: 'dates', end_date: '2027-07-05' }, 'cs'), '5. 7.');
   assert.equal(scheduleText({}, 'en'), '');
   assert.equal(scheduleText(null, 'cs'), '');
 });

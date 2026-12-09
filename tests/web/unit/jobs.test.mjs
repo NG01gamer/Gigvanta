@@ -192,6 +192,27 @@ test('jobPatch leaves an unchanged schedule out', () => {
   assert.deepEqual(jobPatch({ title: 'Starý' }, { title: 'Nový', schedule_kind: '', weekdays: [] }), { title: 'Nový' });
 });
 
+test('jobPatch sends a duration kind the schedule implies only with a schedule change', () => {
+  // Posted through the API or the app: Mon, Wed, Fri for a week, saved as "A few hours".
+  const run = { title: 'Starý', duration_kind: 'hours', schedule_kind: 'dates', start_date: '2027-07-05',
+                end_date: '2027-07-11', weekdays: [1, 3, 5], start_time: '09:00:00', end_time: '13:00:00' };
+  const same = { title: 'Nový', duration_kind: 'days', schedule_kind: 'dates', start_date: '2027-07-05',
+                 end_date: '2027-07-11', weekdays: [1, 3, 5], start_time: '09:00', end_time: '13:00' };
+  assert.deepEqual(jobPatch(run, same), { title: 'Nový' });
+  assert.deepEqual(jobPatch({ ...run, schedule_kind: 'weekly', start_date: null, end_date: null },
+                            { ...same, schedule_kind: 'weekly', start_date: '', end_date: '', duration_kind: 'ongoing' }),
+    { title: 'Nový' });
+  assert.deepEqual(jobPatch(run, { ...same, end_date: '2027-07-12' }),
+    { title: 'Nový', end_date: '2027-07-12', duration_kind: 'days' });
+  // Flexible and older jobs: the employer chooses the duration kind.
+  const flex = { title: 'Starý', duration_kind: 'hours', schedule_kind: 'flexible', start_date: null, end_date: null,
+                 weekdays: null, start_time: null, end_time: null };
+  assert.deepEqual(jobPatch(flex, { title: 'Starý', duration_kind: 'day', schedule_kind: 'flexible', start_date: '',
+                                    end_date: '', weekdays: [], start_time: '', end_time: '' }), { duration_kind: 'day' });
+  assert.deepEqual(jobPatch({ title: 'Starý', duration_kind: 'hours' }, { title: 'Starý', duration_kind: 'day', schedule_kind: '', weekdays: [] }),
+    { duration_kind: 'day' });
+});
+
 test('a kind change clears what the new kind does not allow', () => {
   assert.deepEqual(jobPatch(stored, { ...form, schedule_kind: 'once', start_date: '2027-07-10' }),
     { title: 'Nový', schedule_kind: 'once', start_date: '2027-07-10', weekdays: null });

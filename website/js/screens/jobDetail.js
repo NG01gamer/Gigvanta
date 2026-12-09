@@ -4,7 +4,7 @@ import { el, mount } from '../core/dom.js';
 import { t, getLang } from '../core/i18n.js';
 import { href, navigate, routeAvailable } from '../core/router.js';
 import { categoryLabel, placeText, durationText, relativeTime, DURATION_KINDS } from '../core/format.js';
-import { scheduleText } from '../core/scheduleText.js';
+import { derivedDurationKind, scheduleText } from '../core/scheduleText.js';
 import { similarJobs } from '../core/jobFilter.js';
 import { errorMessage } from '../core/refusals.js';
 import { siteUrlFrom } from '../config.js';
@@ -54,9 +54,11 @@ function timeFacts(job) {
   if (!when) return fact(t('job.fact.duration'), durationText(job));
   const own = String(job.duration ?? '').trim();
   const differs = own && own !== scheduleText(job, 'cs') && own !== scheduleText(job, 'en');
+  const kind = derivedDurationKind(job, job.duration_kind);
   return [
     ...fact(t('job.fact.when'), when, differs ? el('span', { class: 'fact-note' }, own) : null),
-    ...fact(t('job.fact.duration'), DURATION_KINDS.includes(job.duration_kind) ? t(`duration.${job.duration_kind}`) : ''),
+    // As the schedule implies it: a job posted elsewhere may have saved another one.
+    ...fact(t('job.fact.duration'), DURATION_KINDS.includes(kind) ? t(`duration.${kind}`) : ''),
   ];
 }
 

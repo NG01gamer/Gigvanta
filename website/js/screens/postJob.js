@@ -26,7 +26,7 @@ import { createJob, updateJob, myJob, applicantSummary, closedSince, jobPatch, A
   from '../api/jobs.js';
 import { KINDS, hhmm, normalizeSchedule, pragueToday, youthClash, youthCaution, youthNotes }
   from '../core/schedule.js';
-import { derivedDurationKind, durationFor, weekdayNames } from '../core/scheduleText.js';
+import { derivedDurationKind, durationFor, scheduleText, weekdayNames } from '../core/scheduleText.js';
 import { openDialog } from '../ui/dialog.js';
 import { field, focusFirstError } from '../ui/field.js';
 import { formError } from '../ui/authForm.js';
@@ -278,16 +278,23 @@ export async function render({ params, signal }) {
   const make18 = el('button', { class: 'btn', attrs: { type: 'button' } }, t('post_job.youth.make18'));
   const youth = el('div', { class: 'youth-check', attrs: { tabindex: '-1', 'aria-live': 'polite' }, hidden: true });
   let clash = false;
+  let youthShown = '';
   function drawYouth() {
     const s = { ...schedule(), min_age: Number(f.min_age.input.value) };
     clash = youthClash(s);
     const caution = !clash && youthCaution(s);
+    const notes = caution ? youthNotes(s) : [];
+    // Rebuilt only when it says something else: the box is a live region, and
+    // a screen reader would read it again on every key in a date or time field.
+    const shown = clash ? 'clash' : caution ? `caution ${notes.join(' ')}` : '';
+    if (shown === youthShown) return;
+    youthShown = shown;
     youth.hidden = !clash && !caution;
     youth.classList.toggle('youth-clash', clash);
     if (clash) youth.replaceChildren(el('p', { class: 'field-error' }, t('refusal.youth_hours')), make18);
     else if (caution) {
       youth.replaceChildren(el('p', {}, t('post_job.youth.caution')),
-        el('ul', { class: 'youth-notes' }, ...youthNotes(s).map((k) => el('li', {}, t(k)))));
+        el('ul', { class: 'youth-notes' }, ...notes.map((k) => el('li', {}, t(k)))));
     } else youth.replaceChildren();
   }
   make18.addEventListener('click', async () => {
@@ -309,7 +316,9 @@ export async function render({ params, signal }) {
     const next = schedule();
     const r = durationFor(f.duration.input.value, generatedFrom, next, getLang());
     if (!r.own && r.text !== f.duration.input.value) f.duration.input.value = r.text;
-    if (!r.own && r.text.trim()) generatedFrom = next;
+    // Only a schedule with text of its own becomes the reference: One day before its
+    // date keeps the earlier text, which is replaced once the date is there.
+    if (!r.own && scheduleText(next, getLang()).trim()) generatedFrom = next;
     ownNote.hidden = !r.own;
     drawKind();
     drawYouth();

@@ -94,6 +94,8 @@ export function scheduleText(job, lang) {
     if (!parts(job.start_date)) return '';
     list.push(`${w.days[isoWeekday(job.start_date) - 1]} ${dateText(job.start_date, w)}`);
   } else if (kind === 'dates') {
+    // Without a date there is nothing to say yet: no text, not ", 9:00–13:00".
+    if (!parts(job.start_date) && !parts(job.end_date)) return '';
     list.push(rangeText(job.start_date, job.end_date, w));
     if (Array.isArray(job.weekdays) && job.weekdays.length) list.push(dayList(job.weekdays, w));
   } else if (kind === 'weekly') {
@@ -109,7 +111,8 @@ export function scheduleText(job, lang) {
     return '';
   }
   if (times) list.push(times);
-  return tail ? `${list.join(', ')} · ${tail}` : list.join(', ');
+  const line = list.filter(Boolean).join(', ');
+  return tail ? `${line} · ${tail}` : line;
 }
 
 /**

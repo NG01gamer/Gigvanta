@@ -58,6 +58,7 @@ function me() {
 }
 
 const hasSchedule = (fields) => SCHEDULE_FIELDS.some((k) => k in fields);
+const IMPLIED_KINDS = ['once', 'dates', 'weekly'];
 
 /**
  * The known fields only. A schedule is sent whole and normalised (null for
@@ -144,15 +145,21 @@ export function minAgeChoices(stored) {
  */
 export function jobPatch(job, fields) {
   const out = {};
+  let implied = false;
   if (hasSchedule(fields)) {
     const was = normalizeSchedule(job);
     const now = normalizeSchedule(fields);
     for (const k of SCHEDULE_FIELDS) {
       if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) out[k] = now[k];
     }
+    implied = IMPLIED_KINDS.includes(now.schedule_kind);
   }
+  // A duration kind that follows from the schedule goes only with a schedule
+  // change: editing the title of a job posted elsewhere sends just the title.
+  const scheduleChanged = SCHEDULE_FIELDS.some((k) => k in out);
   for (const k of JOB_FIELDS) {
     if (!(k in fields) || SCHEDULE_FIELDS.includes(k)) continue;
+    if (k === 'duration_kind' && implied && !scheduleChanged) continue;
     const now = job[k];
     const next = fields[k];
     if (k === 'payment') {
