@@ -224,6 +224,7 @@
   "refusal.youth_hours": "Práce mezi 22:00 a 6:00, směny delší než 8 hodin a víc než 40 hodin týdně jsou na Gigvantě jen pro lidi od 18 let. Nastavte minimální věk 18, nebo změňte čas.",
   "refusal.bad_schedule": "Termín nebo čas této nabídky nejde uložit. Zkontrolujte ho a zkuste to znovu.",
   "refusal.job_ended": "Poslední den této nabídky už uplynul. Než ji znovu otevřete, změňte termín.",
+  "refusal.too_many_searches": "Uložit můžete nejvýš 10 hledání. Nejdřív jedno smažte.",
   "apply.closed": "Na tuto nabídku už nejde poslat přihlášku.",
   "apply.already": "Na tuto nabídku jste už přihlášku poslali.",
   "review.already": "Hodnocení už jste napsali.",

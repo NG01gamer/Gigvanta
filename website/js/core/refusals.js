@@ -12,7 +12,7 @@ export const CONTEXTS = ['message', 'conversation', 'contact', 'job', 'post', 'c
 export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_hidden', 'job_hidden_locked',
   'repost', 'blocked', 'not_employer', 'bad_ico', 'under_18', 'documents_missing', 'not_moderator', 'own_case',
   'not_pending', 'reason_needed', 'name_mismatch', 'documents_remain', 'no_documents', 'youth_hours', 'bad_schedule',
-  'job_ended'];
+  'job_ended', 'too_many_searches'];
 
 const CONFLICT = { application: 'apply.already', review: 'review.already', report: 'report.already' };
 

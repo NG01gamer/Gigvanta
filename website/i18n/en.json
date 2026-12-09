@@ -218,6 +218,7 @@
   "refusal.youth_hours": "Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for people 18 or over on Gigvanta. Set the minimum age to 18, or change the times.",
   "refusal.bad_schedule": "The dates or times of this job can't be saved. Check them and try again.",
   "refusal.job_ended": "This job's last day has passed. Change the dates before you open it again.",
+  "refusal.too_many_searches": "You can keep up to 10 saved searches. Delete one first.",
   "apply.closed": "This job is no longer accepting applications.",
   "apply.already": "You've already applied for this job.",
   "review.already": "You've already reviewed this.",

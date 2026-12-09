@@ -1,0 +1,80 @@
+// Saved searches: a person's Find work filters under a name (at most 10), and
+// how many jobs are new since each was last opened. Only the owner reads and
+// writes them (RLS); the server sets last_seen_at itself and refuses an 11th
+// search (403, hint too_many_searches).
+//
+// The filters are kept as Find work writes them into its address
+// ({when: 'weekend', remote: '1'}). Keys this website doesn't know are ignored,
+// so a search saved by a newer version still opens here.
+import { rest } from './http.js';
+import { filterJobs, filtersFromQuery, filtersToQuery, filterSummary } from '../core/jobFilter.js';
+import { href } from '../core/router.js';
+
+export const MAX_SEARCHES = 10;
+const BY_ID = (id) => ({ id: `eq.${id}` });
+
+/** listSearches({signal}) -> Search[], the newest first */
+export async function listSearches({ signal } = {}) {
+  const { data } = await rest('GET', 'saved_searches', {
+    query: { select: '*', order: 'created_at.desc,id.desc' }, signal,
+  });
+  return Array.isArray(data) ? data : [];
+}
+
+/** createSearch(name, {key: text}) -> Search */
+export async function createSearch(name, filters) {
+  const { data } = await rest('POST', 'saved_searches', {
+    body: { name: String(name).trim(), filters: { ...filters } }, prefer: 'return=representation',
+  });
+  return Array.isArray(data) ? data[0] : data;
+}
+
+/** renameSearch(id, name) */
+export async function renameSearch(id, name) {
+  await rest('PATCH', 'saved_searches', { query: BY_ID(id), body: { name: String(name).trim() }, prefer: 'return=minimal' });
+}
+
+/** deleteSearch(id) */
+export async function deleteSearch(id) {
+  await rest('DELETE', 'saved_searches', { query: BY_ID(id), prefer: 'return=minimal' });
+}
+
+/** markSearchSeen(id) -> Search, with last_seen_at as the server set it (its own time) */
+export async function markSearchSeen(id, { signal } = {}) {
+  const { data } = await rest('PATCH', 'saved_searches', {
+    query: BY_ID(id), body: { last_seen_at: new Date().toISOString() }, prefer: 'return=representation', signal,
+  });
+  return Array.isArray(data) ? data[0] : data;
+}
+
+/** The search's filters as filterJobs takes them; unknown keys are left out. */
+export function searchFilters(search) {
+  const stored = search && search.filters && typeof search.filters === 'object' && !Array.isArray(search.filters)
+    ? search.filters : {};
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(stored)) if (typeof v === 'string') q.set(k, v);
+  return filtersFromQuery(q);
+}
+
+/**
+ * newCount(search, jobs, ctx) -> how many of the jobs match the search and were
+ * created after it was last opened. ctx as filterJobs takes it.
+ */
+export function newCount(search, jobs, ctx = {}) {
+  const seen = Date.parse(search && search.last_seen_at);
+  if (Number.isNaN(seen)) return 0;
+  const fresh = (jobs || []).filter((j) => Date.parse(j.created_at) > seen);
+  return fresh.length ? filterJobs(fresh, searchFilters(search), ctx).length : 0;
+}
+
+/** "Weekend · Remote only", or "No filters" */
+export function searchSummary(search) {
+  return filterSummary(searchFilters(search));
+}
+
+/** '#/jobs?<filters>&saved=<id>': Find work with the search's filters, opened as this search. */
+export function searchHref(search) {
+  const q = filtersToQuery(searchFilters(search));
+  q.set('saved', search.id);
+  return href('jobs', {}, q);
+}
