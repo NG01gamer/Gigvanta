@@ -1,4 +1,4 @@
-// Emails from Gigvanta: Settings → Emails.
+// Emails from Gigvanta: Settings → Emails, and the stop page every email links to.
 import { readFileSync } from 'node:fs';
 import { test, expect, signUpApi, signInPage, serviceRest, dbScalar, axeCheck } from './fixtures.mjs';
 
@@ -51,4 +51,60 @@ test('an employer reads the employer sentence for applications', async ({ page, 
   await page.goto('/#/settings/emails');
   const box = page.getByRole('region', { name: 'Emails' });
   await expect(box.getByRole('checkbox', { name: en['settings.notifyEmails.applicationsEmployer'] })).toBeChecked();
+});
+
+test('a stop link does nothing until pressed, then Settings shows Off', async ({ page, tag }) => {
+  const w = await signUpApi({ role: 'worker', age: 20, name: `Petr ${tag}` });
+  dbScalar(`update auth.users set email = 'p-${tag}@testy.gigvanta.eu', confirmation_sent_at = now() where id = '${w.id}'`);
+  const tok = dbScalar(`select private.email_stop_token('${w.id}')`);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`/#/email-off?t=${tok}&g=messages`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Stop emails about messages?');
+  await expect(page.getByRole('button', { name: 'Stop all emails from Gigvanta' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(await serviceRest('GET', `email_settings?user_id=eq.${w.id}`)).toEqual([]);
+  await page.getByRole('button', { name: 'Stop these emails' }).click();
+  await expect(page.locator('main').getByRole('status')).toHaveText(/^Done\. You won't get these emails any more\./);
+  await expect(page.getByRole('button', { name: /^Stop / })).toHaveCount(0);
+  expect(page.url()).not.toContain(tok);
+  expect(page.url()).toContain('#/email-off?g=messages&done=1');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(await axeCheck(page)).toEqual([]);
+  expect(await serviceRest('GET', `email_settings?select=applications,messages,account&user_id=eq.${w.id}`))
+    .toEqual([{ applications: 'on', messages: 'off', account: 'on' }]);
+  // A reload of the address that is left shows the same answer and sends nothing.
+  await page.reload();
+  await expect(page.locator('main').getByRole('status')).toHaveText(/^Done\./);
+  await signInPage(page, w);
+  await page.goto('/#/settings/emails');
+  await expect(page.getByRole('region', { name: 'Emails' }).getByRole('checkbox', { name: /^Messages/ })).not.toBeChecked();
+});
+
+test('stop all, in Czech, signed in as someone else', async ({ page, tag }) => {
+  const w = await signUpApi({ role: 'worker', age: 16, name: `Jana ${tag}` });
+  const other = await signUpApi({ role: 'employer', age: null, name: `Jiný ${tag}` });
+  const tok = dbScalar(`select private.email_stop_token('${w.id}')`);
+  await signInPage(page, other);
+  await page.getByRole('button', { name: en['app.langSwitch'], exact: true }).click();
+  await page.goto(`/#/email-off?t=${tok}&g=account`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Zrušit e-maily o vašem účtu?');
+  await page.getByRole('button', { name: 'Zrušit všechny e-maily od Gigvanty' }).click();
+  await expect(page.locator('main').getByRole('status')).toHaveText(/^Hotovo\./);
+  expect(await serviceRest('GET', `email_settings?select=applications,messages,account&user_id=eq.${w.id}`))
+    .toEqual([{ applications: 'off', messages: 'off', account: 'off' }]);
+  expect(await serviceRest('GET', `email_settings?user_id=eq.${other.id}`)).toEqual([]);
+});
+
+test('a damaged stop link, or an unknown group, says so', async ({ page }) => {
+  await page.goto('/#/email-off?t=' + 'A'.repeat(44) + '&g=account');
+  await page.getByRole('button', { name: 'Stop these emails' }).click();
+  await expect(page.getByText("This link doesn't work. Sign in and change your emails in Settings.")).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Stop / })).toHaveCount(0);
+  for (const q of ['g=account', 't=&g=account', 't=' + 'A'.repeat(44) + '&g=weekly', 't=' + 'A'.repeat(44) + '&g=title',
+    'g=weekly&done=1']) {
+    await page.goto('/#/email-off?' + q);
+    await expect(page.getByText("This link doesn't work.", { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Stop / })).toHaveCount(0);
+  }
+  expect(await axeCheck(page)).toEqual([]);
 });

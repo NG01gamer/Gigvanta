@@ -1422,5 +1422,13 @@
   "mod.log.by": "{name} · {when}",
   "mod.log.note": "Poznámka: {note}",
   "mod.log.formerModerator": "Bývalý moderátor",
-  "emailOff.pageTitle": "E-maily"
+  "emailOff.pageTitle": "E-maily",
+  "emailOff.title": "Zrušit {group}?",
+  "emailOff.group.applications": "e-maily o přihláškách",
+  "emailOff.group.messages": "e-maily o zprávách",
+  "emailOff.group.account": "e-maily o vašem účtu",
+  "emailOff.stopOne": "Zrušit tyto e-maily",
+  "emailOff.stopAll": "Zrušit všechny e-maily od Gigvanty",
+  "emailOff.done": "Hotovo. Tyto e-maily už nedostanete. Znovu je můžete zapnout v Nastavení.",
+  "emailOff.bad": "Tento odkaz nefunguje. Přihlaste se a e-maily změňte v Nastavení."
 }

@@ -1354,5 +1354,13 @@
   "mod.log.by": "{name} · {when}",
   "mod.log.note": "Note: {note}",
   "mod.log.formerModerator": "Former moderator",
-  "emailOff.pageTitle": "Emails"
+  "emailOff.pageTitle": "Emails",
+  "emailOff.title": "Stop {group}?",
+  "emailOff.group.applications": "emails about applications",
+  "emailOff.group.messages": "emails about messages",
+  "emailOff.group.account": "emails about your account",
+  "emailOff.stopOne": "Stop these emails",
+  "emailOff.stopAll": "Stop all emails from Gigvanta",
+  "emailOff.done": "Done. You won't get these emails any more. You can turn them back on in Settings.",
+  "emailOff.bad": "This link doesn't work. Sign in and change your emails in Settings."
 }

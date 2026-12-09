@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { detectLang, useStrings, t, getLang, setLang, onLangChange } from '../../../website/js/core/i18n.js';
+import { detectLang, useStrings, t, getLang, setLang, onLangChange, hasText } from '../../../website/js/core/i18n.js';
 
 const SITE = fileURLToPath(new URL('../../../website/', import.meta.url));
 const load = (lang) => JSON.parse(readFileSync(join(SITE, 'i18n', `${lang}.json`), 'utf8'));
@@ -47,6 +47,21 @@ test('a missing key gives the key and a warning', () => {
     console.warn = warn;
   }
   assert.equal(seen.length, 1);
+});
+
+test('hasText says whether a key has text, without a warning', () => {
+  useStrings('en', { 'a.b': 'x' });
+  const warn = console.warn;
+  const seen = [];
+  console.warn = (...a) => seen.push(a.join(' '));
+  try {
+    assert.equal(hasText('a.b'), true);
+    assert.equal(hasText('a.c'), false);
+    assert.equal(hasText('constructor'), false);
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(seen, []);
 });
 
 // Flat dotted keys; values are strings, plural objects or arrays of paragraphs.

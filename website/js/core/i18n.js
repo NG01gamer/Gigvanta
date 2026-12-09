@@ -62,6 +62,11 @@ function lookup(key) {
   return undefined;
 }
 
+/** True when the loaded strings have `key` (no warning when they don't). */
+export function hasText(key) {
+  return Object.prototype.hasOwnProperty.call(strings, key);
+}
+
 /** t(key, params?) -> string. A missing key returns the key itself. */
 export function t(key, params) {
   const v = lookup(key);
