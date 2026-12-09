@@ -129,3 +129,11 @@ test('schedule refusals', () => {
   assert.equal(errorMessage({ status: 403, hint: 'youth_hours' }, 'job').key, 'refusal.youth_hours');
   assert.equal(errorMessage({ status: 400, hint: 'bad_schedule' }, 'job').key, 'refusal.bad_schedule');
 });
+
+test('an ended job points at its dates, in the server\'s words', () => {
+  assert.equal(errorMessage({ status: 403, hint: 'job_ended' }, 'job').key, 'refusal.job_ended');
+  assert.equal(loadStrings('en')['refusal.job_ended'],
+    "This job's last day has passed. Change the dates before you open it again.");
+  assert.equal(loadStrings('cs')['refusal.job_ended'],
+    'Poslední den této nabídky už uplynul. Než ji znovu otevřete, změňte termín.');
+});

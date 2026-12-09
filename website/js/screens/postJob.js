@@ -24,7 +24,7 @@ import { errorMessage } from '../core/refusals.js';
 import * as v from '../core/validate.js';
 import { createJob, updateJob, myJob, applicantSummary, closedSince, jobPatch, AGES, minAgeChoices }
   from '../api/jobs.js';
-import { KINDS, hhmm, normalizeSchedule, pragueToday, youthClash, youthCaution, youthNotes }
+import { KINDS, hasEnded, hhmm, normalizeSchedule, pragueToday, youthClash, youthCaution, youthNotes }
   from '../core/schedule.js';
 import { derivedDurationKind, durationFor, scheduleText, weekdayNames } from '../core/scheduleText.js';
 import { openDialog } from '../ui/dialog.js';
@@ -190,7 +190,9 @@ export async function render({ params, signal }) {
   }
   const ownNote = el('p', { class: 'field-hint own-note', attrs: { 'aria-live': 'polite' }, hidden: true },
     t('post_job.when.ownText'));
-  const whenBlock = el('div', { class: 'when-block' }, kindSet, datePair, daySet, times);
+  // A job whose last day has passed can't be opened again until its dates move.
+  const endedNote = job && hasEnded(j, today) ? el('p', { class: 'note note-warning ended-note' }, t('refusal.job_ended')) : null;
+  const whenBlock = el('div', { class: 'when-block' }, endedNote, kindSet, datePair, daySet, times);
 
   const LABELS = {
     once: ['date', null],

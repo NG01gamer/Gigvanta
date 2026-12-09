@@ -47,13 +47,14 @@ export async function apply(jobId, cover) {
 }
 
 /**
- * myApplications() -> (Application & {job: {id, title, employer_id, employer_name, status} | null})[]
+ * myApplications() -> (Application & {job: {id, title, employer_id, employer_name, status, schedule_kind,
+ *   start_date, end_date} | null})[]
  * Newest change first. `job` is null when the job can't be read any more (hidden
  * after reports); the employer's name comes from their profile.
  */
 export async function myApplications({ signal } = {}) {
   const { data } = await rest('GET', 'applications', {
-    query: { select: '*,jobs(id,title,employer_id,status)', worker_id: `eq.${me()}`,
+    query: { select: '*,jobs(id,title,employer_id,status,schedule_kind,start_date,end_date)', worker_id: `eq.${me()}`,
              order: 'updated_at.desc,created_at.desc' }, signal,
   });
   const rows = Array.isArray(data) ? data : [];
@@ -73,7 +74,8 @@ export async function myApplications({ signal } = {}) {
   return rows.map(({ jobs, ...a }) => ({
     ...a,
     job: jobs ? { id: jobs.id, title: jobs.title, employer_id: jobs.employer_id,
-                  employer_name: names.get(jobs.employer_id) || '', status: jobs.status } : null,
+                  employer_name: names.get(jobs.employer_id) || '', status: jobs.status,
+                  schedule_kind: jobs.schedule_kind, start_date: jobs.start_date, end_date: jobs.end_date } : null,
   }));
 }
 

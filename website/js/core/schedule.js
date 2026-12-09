@@ -165,6 +165,12 @@ export function lastDay(job) {
   return null;
 }
 
+/** True when the job's last day is before `today` (Prague's): it takes no more applications. */
+export function hasEnded(job, today = pragueToday()) {
+  const last = lastDay(job);
+  return !!last && last < today;
+}
+
 const ERR = {
   when: 'post_job.err.when',
   past: 'post_job.err.pastDate',

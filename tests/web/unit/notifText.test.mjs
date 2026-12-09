@@ -45,6 +45,11 @@ const CASES = [
    { jobTitle: T }, `#/job/${JOB}`, [T, `1${NNBSP}500 Kč/h`]],
   ['job_closed', row({ kind: 'job_closed', title: 'Job closed', body: `"${T}" is no longer taking applications. The employer can still accept yours, or you can withdraw it from My applications.` }),
    { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['job_closed ended', row({ kind: 'job_closed', title: 'Job closed',
+    body: `"${T}" is no longer taking applications. Its last day has passed.` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['job_ended', row({ kind: 'job_ended', title: 'Job ended', body: `"${T}" has passed its last day and was closed.` }),
+   { jobTitle: T }, `#/my-jobs/${JOB}`, [T]],
   ['job_removed', row({ kind: 'job_removed', title: 'Job removed', link_id: null,
     body: `"${T}" was removed by the employer, so your application was closed.` }),
    {}, '#/applications', [T]],
@@ -185,4 +190,28 @@ test('an expired request does not claim its files are already gone', () => {
     assert.doesNotMatch(strings.cs[key], /smazali/, `cs ${key}`);
     assert.match(strings.cs[key], /smažeme/, `cs ${key}`);
   }
+});
+
+test('a job closed after its last day says so; one closed by hand keeps its own text', () => {
+  const ended = row({ kind: 'job_closed', title: 'Job closed', link_id: 'x',
+                      body: '"Hlídání" is no longer taking applications. Its last day has passed.' });
+  for (const lang of ['en', 'cs']) {
+    useStrings(lang, strings[lang]);
+    const r = notificationText(ended, {});
+    assert.equal(r.body, strings[lang]['notif.job_closed.ended.body'].replace('{job}', 'Hlídání'));
+    assert.equal(r.title, strings[lang]['notif.job_closed.closed.title']);
+    const byHand = notificationText(CASES.find((c) => c[0] === 'job_closed')[1], {});
+    assert.equal(byHand.body, strings[lang]['notif.job_closed.closed.body'].replace('{job}', T));
+  }
+  assert.equal(strings.en['notif.job_closed.ended.title'], strings.en['notif.job_closed.closed.title']);
+  assert.equal(strings.cs['notif.job_closed.ended.title'], strings.cs['notif.job_closed.closed.title']);
+});
+
+test('the employer\'s "Job ended" opens the job in My jobs', () => {
+  useStrings('cs', strings.cs);
+  const n = row({ kind: 'job_ended', title: 'Job ended', link_id: 'x', body: '"Hlídání" has passed its last day and was closed.' });
+  const r = notificationText(n, {});
+  assert.equal(r.href, '#/my-jobs/x');
+  assert.equal(r.title, strings.cs['notif.job_ended.ended.title']);
+  assert.equal(r.body, strings.cs['notif.job_ended.ended.body'].replace('{job}', 'Hlídání'));
 });

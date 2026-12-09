@@ -1,7 +1,7 @@
 // The schedule rules' cases, run by schedule.test.mjs and schedule-la.test.mjs
 // with the browser's clock in two time zones far from Prague's.
 import {
-  pragueToday, isoWeekday, addDays, hhmm, normalizeSchedule, shiftMinutes, jobDays, weekMinutes, lastDay,
+  pragueToday, isoWeekday, addDays, hhmm, normalizeSchedule, shiftMinutes, jobDays, weekMinutes, lastDay, hasEnded,
   scheduleProblems, youthClash, youthCaution, youthNotes, matchesWhen, AVAILABILITY_CODES, PARTS, SUMMER,
 } from '../../../website/js/core/schedule.js';
 
@@ -97,6 +97,17 @@ export function runScheduleCases(test, assert) {
     assert.equal(lastDay({ schedule_kind: 'weekly', weekdays: [6], end_date: '2027-08-31' }), '2027-08-31');
     assert.equal(lastDay({ schedule_kind: 'flexible' }), null);
     assert.equal(lastDay({}), null);
+  });
+
+  test('ended: the last day is before Prague\'s today', () => {
+    const once = { schedule_kind: 'once', start_date: '2027-07-10' };
+    assert.equal(hasEnded(once, '2027-07-10'), false);
+    assert.equal(hasEnded(once, '2027-07-11'), true);
+    assert.equal(hasEnded({ schedule_kind: 'weekly', weekdays: [6], start_date: '2020-01-04' }, '2027-07-11'), false);
+    assert.equal(hasEnded({}, '2027-07-11'), false);
+    assert.equal(hasEnded(null), false);
+    assert.equal(hasEnded({ schedule_kind: 'once', start_date: addDays(pragueToday(), -1) }), true);
+    assert.equal(hasEnded({ schedule_kind: 'once', start_date: pragueToday() }), false);
   });
 
   test('schedule problems mirror bad_schedule', () => {

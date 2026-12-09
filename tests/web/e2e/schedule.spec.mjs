@@ -394,3 +394,61 @@ test('a job whose last day has passed is not on the home page, the profile or si
   await expect(page.getByRole('heading', { level: 1, name: `Teď ${tag}` })).toBeVisible();
   await expect(page.getByRole('article', { name: `Minulá ${tag}` })).toHaveCount(0);
 });
+
+// A job whose last day has passed (the night has not closed it yet, or it is closed).
+async function endedJob(employer, title, status = 'open') {
+  const job = await newJobApi(employer, { title, schedule_kind: 'once', start_date: inDays(3) });
+  dbScalar(`set session_replication_role = replica; update public.jobs set start_date = '${inDays(-2)}', `
+           + `status = '${status}' where id = '${job.id}'`);
+  return job;
+}
+
+test('a pending application on a job whose last day has passed says the job has ended', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  const job = await newJobApi(employer, { title: `Úklid ${tag}`, schedule_kind: 'once', start_date: inDays(3) });
+  const worker = await signUpApi({ role: 'worker', age: 20 });
+  await applyApi(worker, job);
+  dbScalar(`set session_replication_role = replica; update public.jobs set start_date = '${inDays(-2)}' where id = '${job.id}'`);
+  await signInPage(page, worker);
+  await page.goto('/#/applications');
+  const row = page.getByRole('article', { name: `Úklid ${tag}` });
+  await expect(row).toContainText('This job has ended');
+  await expect(row).not.toContainText('Job closed');
+  expect(await axeCheck(page)).toEqual([]);
+});
+
+test('the page of an open job whose last day has passed takes no applications', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  const job = await endedJob(employer, `Minulá ${tag}`);
+  const worker = await signUpApi({ role: 'worker', age: 20 });
+  await signInPage(page, worker);
+  await page.goto(`/#/job/${job.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: `Minulá ${tag}` })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Not taking applications' }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: `Apply for Minulá ${tag}` })).toHaveCount(0);
+});
+
+test('Reopen of a closed job whose last day has passed points at its dates', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  const job = await endedJob(employer, `Minulá ${tag}`, 'closed');
+  const text = "This job's last day has passed. Change the dates before you open it again.";
+  await signInPage(page, employer);
+  await page.goto('/#/my-jobs');
+  await page.getByRole('button', { name: `Reopen Minulá ${tag}` }).click();
+  await expect(page.getByText(text).first()).toBeVisible();
+  const edit = page.getByRole('link', { name: `Edit Minulá ${tag}` });
+  await expect(edit).toBeFocused();
+  const [row] = await serviceRest('GET', `jobs?select=status&id=eq.${job.id}`);
+  expect(row.status).toBe('closed');
+  await edit.click();
+  const note = page.locator('.when-block .ended-note');
+  await expect(note).toHaveText(text);
+  // Above the dates.
+  const order = await page.evaluate(() => {
+    const n = document.querySelector('.when-block .ended-note');
+    const kinds = document.querySelector('.when-block .when-kinds');
+    return Boolean(n.compareDocumentPosition(kinds) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  expect(order).toBe(true);
+  expect(await axeCheck(page)).toEqual([]);
+});

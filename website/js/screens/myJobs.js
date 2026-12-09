@@ -175,6 +175,12 @@ export async function render(ctx) {
       if (signal && signal.aborted) return;
       const m = errorMessage(err, 'job');
       toast(t(m.key === 'error.job' ? 'my_jobs.err.change' : m.key, m.params), 'danger');
+      // Its last day has passed: the dates are what to change, in Edit.
+      if (m.key === 'refusal.job_ended') {
+        const r = content.querySelector(`[data-job="${job.id}"]`);
+        const edit = r && r.querySelector(`a[aria-label="${CSS.escape(t('my_jobs.editLabel', { title: job.title }))}"]`);
+        if (edit) edit.focus();
+      }
     }
   }
 

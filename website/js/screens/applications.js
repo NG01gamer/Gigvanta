@@ -7,6 +7,7 @@ import { t } from '../core/i18n.js';
 import { href, replaceQuietly, routeAvailable } from '../core/router.js';
 import { relativeTime, dateTimeText } from '../core/format.js';
 import { errorMessage } from '../core/refusals.js';
+import { hasEnded } from '../core/schedule.js';
 import { myApplications, withdraw } from '../api/applications.js';
 import { myReviewKeys } from '../api/reviews.js';
 import { statusBadge } from '../ui/badges.js';
@@ -88,6 +89,14 @@ export async function render({ query, signal }) {
     return out.length ? el('div', { class: 'app-actions' }, ...out) : null;
   }
 
+  /** A pending application on a job that takes no more: its last day passed, or it was closed. */
+  function pendingNote(a) {
+    const job = a.job;
+    if (a.status !== 'pending' || !job) return null;
+    if (hasEnded(job)) return el('span', { class: 'badge badge-closed' }, t('applications.jobEnded'));
+    return job.status === 'closed' ? el('span', { class: 'badge badge-closed' }, t('applications.jobClosed')) : null;
+  }
+
   function row(a) {
     const job = a.job;
     const titleId = `app-${n}-${a.id}`;
@@ -105,8 +114,7 @@ export async function render({ query, signal }) {
             ? t('applications.meta', { employer: job.employer_name, ago })
             : t('applications.metaNoEmployer', { ago }),
           ' ', el('time', { class: 'visually-hidden', attrs: { datetime: a.created_at } }, `(${dateTimeText(a.created_at)})`)),
-        a.status === 'pending' && job && job.status === 'closed'
-          ? el('span', { class: 'badge badge-closed' }, t('applications.jobClosed')) : null,
+        pendingNote(a),
         applicationTimeline(a.status),
         actions(a)));
   }

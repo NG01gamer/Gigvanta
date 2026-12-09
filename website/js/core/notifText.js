@@ -38,7 +38,11 @@ const RULES = {
     { title: 'Pay changed', body: /^The pay for "([\s\S]*)" is now (.+)\.$/, variant: 'pay', fields: ['job', 'pay'] },
   ],
   job_closed: [
+    { title: 'Job closed', body: q(' is no longer taking applications\\. Its last day has passed\\.$'), variant: 'ended', fields: ['job'] },
     { title: 'Job closed', body: q(' is no longer taking applications\\.'), variant: 'closed', fields: ['job'] },
+  ],
+  job_ended: [
+    { title: 'Job ended', body: q(' has passed its last day and was closed\\.$'), variant: 'ended', fields: ['job'] },
   ],
   job_removed: [
     { title: 'Job removed', body: q(' was removed by the employer'), variant: 'removed', fields: ['job'] },
@@ -78,6 +82,7 @@ export function hrefFor(n, variant) {
   switch (n.kind) {
     case 'application':
     case 'application_withdrawn':
+    case 'job_ended':
       return id ? `#/my-jobs/${id}` : null;
     case 'job_hidden':
       if (!id) return null;

@@ -5,6 +5,7 @@ import { t, getLang } from '../core/i18n.js';
 import { href, navigate, routeAvailable } from '../core/router.js';
 import { categoryLabel, placeText, durationText, relativeTime, DURATION_KINDS } from '../core/format.js';
 import { derivedDurationKind, scheduleText } from '../core/scheduleText.js';
+import { hasEnded } from '../core/schedule.js';
 import { similarJobs } from '../core/jobFilter.js';
 import { errorMessage } from '../core/refusals.js';
 import { siteUrlFrom } from '../config.js';
@@ -98,7 +99,8 @@ export async function render({ params, signal }) {
     const state = (text) => el('button', { class: 'btn btn-lg apply-state', attrs: { type: 'button', 'aria-disabled': 'true' } }, text);
     const live = app && app.status !== 'withdrawn';
     if (live) return state(t(`job.applyState.${app.status}`));
-    if (!isOpen) return state(t('job.notTaking'));
+    // A job whose last day has passed takes no more, even before the night closes it.
+    if (!isOpen || hasEnded(job)) return state(t('job.notTaking'));
     // As the app does: a worker under the job's minimum age gets the reason, not an Apply
     // the server would refuse. (They only see such a job when they applied before it changed.)
     if (isWorker && me && me.age !== null && me.age < minAge) {

@@ -212,6 +212,7 @@
   "refusal.documents_remain": "The decision is saved, but the documents couldn't be deleted yet. They'll be deleted automatically within a day.",
   "refusal.youth_hours": "Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for people 18 or over on Gigvanta. Set the minimum age to 18, or change the times.",
   "refusal.bad_schedule": "The dates or times of this job can't be saved. Check them and try again.",
+  "refusal.job_ended": "This job's last day has passed. Change the dates before you open it again.",
   "apply.closed": "This job is no longer accepting applications.",
   "apply.already": "You've already applied for this job.",
   "review.already": "You've already reviewed this.",
@@ -599,7 +600,8 @@
   ],
   "home.faq.oldApp.q": "The app says my job couldn't be published or saved. Why?",
   "home.faq.oldApp.a": [
-    "Versions 1.2 and older of the app can't show the reason. Usually the job is open to under-18s and asks for work between 22:00 and 6:00, shifts over 8 hours or over 40 hours a week. Open the job on gigvanta.eu to see the reason and fix it."
+    "Versions 1.2 and older of the app can't show the reason. Usually the job is open to under-18s and asks for work between 22:00 and 6:00, shifts over 8 hours or over 40 hours a week. Open the job on gigvanta.eu to see the reason and fix it.",
+    "It may also be a job whose last day has passed: change its dates first."
   ],
   "home.faq.real.q": "Are the jobs real?",
   "home.faq.real.a": [
@@ -798,6 +800,10 @@
   "notif.job.pay.body": "The pay for “{job}” is now {pay}.",
   "notif.job_closed.closed.title": "Job closed",
   "notif.job_closed.closed.body": "“{job}” is no longer taking applications. The employer can still accept yours, or you can withdraw it from My applications.",
+  "notif.job_closed.ended.title": "Job closed",
+  "notif.job_closed.ended.body": "“{job}” is no longer taking applications. Its last day has passed.",
+  "notif.job_ended.ended.title": "Job ended",
+  "notif.job_ended.ended.body": "“{job}” has passed its last day and was closed.",
   "notif.job_removed.removed.title": "Job removed",
   "notif.job_removed.removed.body": "“{job}” was removed by the employer, so your application was closed.",
   "notif.job_hidden.employer.title": "Job hidden after reports",
@@ -843,6 +849,7 @@
   "applications.meta": "{employer} · Applied {ago}",
   "applications.metaNoEmployer": "Applied {ago}",
   "applications.jobClosed": "Job closed",
+  "applications.jobEnded": "This job has ended",
   "applications.jobGone": "This job is no longer listed",
   "applications.message": "Message employer",
   "applications.leaveReview": "Leave review",

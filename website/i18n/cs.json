@@ -218,6 +218,7 @@
   "refusal.documents_remain": "Rozhodnutí je uložené, ale doklady se zatím nepodařilo smazat. Smažou se automaticky do jednoho dne.",
   "refusal.youth_hours": "Práce mezi 22:00 a 6:00, směny delší než 8 hodin a víc než 40 hodin týdně jsou na Gigvantě jen pro lidi od 18 let. Nastavte minimální věk 18, nebo změňte čas.",
   "refusal.bad_schedule": "Termín nebo čas této nabídky nejde uložit. Zkontrolujte ho a zkuste to znovu.",
+  "refusal.job_ended": "Poslední den této nabídky už uplynul. Než ji znovu otevřete, změňte termín.",
   "apply.closed": "Na tuto nabídku už nejde poslat přihlášku.",
   "apply.already": "Na tuto nabídku jste už přihlášku poslali.",
   "review.already": "Hodnocení už jste napsali.",
@@ -615,7 +616,8 @@
   ],
   "home.faq.oldApp.q": "Aplikace píše, že nabídku nešlo zveřejnit nebo uložit. Proč?",
   "home.faq.oldApp.a": [
-    "Verze aplikace 1.2 a starší důvod neukážou. Nejčastěji je nabídka otevřená i lidem pod 18 let a žádá práci mezi 22:00 a 6:00, směny delší než 8 hodin nebo víc než 40 hodin týdně. Otevřete nabídku na gigvanta.eu, uvidíte důvod a můžete ho opravit."
+    "Verze aplikace 1.2 a starší důvod neukážou. Nejčastěji je nabídka otevřená i lidem pod 18 let a žádá práci mezi 22:00 a 6:00, směny delší než 8 hodin nebo víc než 40 hodin týdně. Otevřete nabídku na gigvanta.eu, uvidíte důvod a můžete ho opravit.",
+    "Může jít i o nabídku, jejíž poslední den už uplynul: nejdřív změňte termín."
   ],
   "home.faq.real.q": "Jsou nabídky skutečné?",
   "home.faq.real.a": [
@@ -818,6 +820,10 @@
   "notif.job.pay.body": "Odměna za „{job}“ je nově {pay}.",
   "notif.job_closed.closed.title": "Nabídka uzavřena",
   "notif.job_closed.closed.body": "Nabídka „{job}“ už nepřijímá nové přihlášky. Zaměstnavatel může vaši přihlášku stále přijmout, nebo ji můžete stáhnout v Mých přihláškách.",
+  "notif.job_closed.ended.title": "Nabídka uzavřena",
+  "notif.job_closed.ended.body": "Nabídka „{job}“ už nepřijímá přihlášky. Její poslední den už uplynul.",
+  "notif.job_ended.ended.title": "Nabídka skončila",
+  "notif.job_ended.ended.body": "Nabídka „{job}“ má za sebou poslední den, a proto byla uzavřena.",
   "notif.job_removed.removed.title": "Nabídka smazána",
   "notif.job_removed.removed.body": "Zaměstnavatel nabídku „{job}“ smazal, proto byla vaše přihláška uzavřena.",
   "notif.job_hidden.employer.title": "Nabídka skryta po nahlášení",
@@ -863,6 +869,7 @@
   "applications.meta": "{employer} · Odesláno {ago}",
   "applications.metaNoEmployer": "Odesláno {ago}",
   "applications.jobClosed": "Nabídka uzavřena",
+  "applications.jobEnded": "Tato nabídka už skončila",
   "applications.jobGone": "Tato nabídka už není zveřejněná",
   "applications.message": "Napsat zaměstnavateli",
   "applications.leaveReview": "Ohodnotit",

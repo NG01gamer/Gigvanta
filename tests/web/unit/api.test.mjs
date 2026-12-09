@@ -188,15 +188,17 @@ test('a profile with an explicit column list, or null', async () => {
 test('my applications with their jobs and the employers\' names, newest change first', async () => {
   signIn();
   reply(200, [
-    { id: 'a1', job_id: JOB, status: 'pending', jobs: { id: JOB, title: 'Pes', employer_id: OTHER, status: 'open' } },
+    { id: 'a1', job_id: JOB, status: 'pending', jobs: { id: JOB, title: 'Pes', employer_id: OTHER, status: 'open',
+                                                         schedule_kind: 'once', start_date: '2027-07-10', end_date: null } },
     { id: 'a2', job_id: 'j-gone', status: 'withdrawn', jobs: null },
   ]);
   reply(200, [{ id: OTHER, display_name: 'Firma' }]);
   const rows = await myApplications();
   assert.equal(path(calls[0]),
-    `/rest/v1/applications?select=*,jobs(id,title,employer_id,status)&worker_id=eq.${ME}&order=updated_at.desc,created_at.desc`);
+    `/rest/v1/applications?select=*,jobs(id,title,employer_id,status,schedule_kind,start_date,end_date)&worker_id=eq.${ME}&order=updated_at.desc,created_at.desc`);
   assert.equal(path(calls[1]), `/rest/v1/profiles?select=id,display_name&id=in.(${OTHER})`);
-  assert.deepEqual(rows[0].job, { id: JOB, title: 'Pes', employer_id: OTHER, employer_name: 'Firma', status: 'open' });
+  assert.deepEqual(rows[0].job, { id: JOB, title: 'Pes', employer_id: OTHER, employer_name: 'Firma', status: 'open',
+                                  schedule_kind: 'once', start_date: '2027-07-10', end_date: null });
   assert.equal(rows[1].job, null);
   assert.ok(!('jobs' in rows[0]));
 });
