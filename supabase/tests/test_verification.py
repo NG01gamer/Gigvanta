@@ -396,10 +396,12 @@ OLD_PUBLIC_JOBS = ["id", "employer_id", "employer_name", "employer_avatar_color"
                    "duration_kind", "experience_level"]
 
 
-def test_public_jobs_keeps_its_columns_and_adds_two_at_the_end():
+def test_public_jobs_keeps_its_columns_and_adds_two_after_them():
+    # Later columns (the schedule) come after these two.
     new_job(employer(), title="Sloupce v poradi")
     rows = ok(get("public_jobs", params={"limit": 1}))
-    assert list(rows[0].keys()) == OLD_PUBLIC_JOBS + ["employer_verification", "employer_company_name"]
+    keys = OLD_PUBLIC_JOBS + ["employer_verification", "employer_company_name"]
+    assert list(rows[0].keys())[:len(keys)] == keys
 
 
 def test_public_jobs_shows_the_badge():

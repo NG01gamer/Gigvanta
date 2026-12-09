@@ -196,6 +196,22 @@ stricter rules:
     remote: a trigger sets `remote = true` for it (a request with
     `remote: false` isn't refused) and the CHECK `jobs_online_is_remote` holds
     it. The released 1.0 and 1.1 apps offer only Praha 1-10 and send nothing new.
+28. **When the work is** (`20261217000000_job_schedules.sql`): `jobs` gained
+    six nullable columns, also at the end of `public_jobs` and readable by
+    anon: `schedule_kind` (`once`, `dates`, `weekly`, `flexible`, or null for
+    a job that doesn't say), `start_date`, `end_date`, `weekdays` (ISO, 1 =
+    Monday .. 7 = Sunday), `start_time`, `end_time` (an end at or before the
+    start is the next day). One day needs its date and has no end date or
+    weekdays; a run of dates needs both dates, at most 31 days in all, and
+    its weekdays (if any) must fall within it; weekly needs its weekdays,
+    and from and until (both optional) are at most 366 days apart; flexible
+    and no kind have none of the five. Weekdays are unique and not empty;
+    times come both or neither, a shift from 15 minutes to 12 hours; a date
+    that is set or changed is not before today in Prague, and the first day
+    at most 365 days ahead. A refusal is 400 (`23514`, `hint: bad_schedule`).
+    The checks run for every writer, but only when a job is posted or its
+    schedule changes, so a save from an app that doesn't know schedules
+    keeps working, and a date that has since passed stays until it changes.
 
 ## Moderation
 

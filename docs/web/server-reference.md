@@ -143,9 +143,14 @@ legacy "Social media" renamed on the way in), `location` (CHECK on new/edited ro
 remote: the server sets `remote = true` for it, `20261214000800_locations_outside_prague.sql`), `payment_type` (`hourly|fixed`), `payment` numeric(12,2) > 0, `duration` (<=100
 free text), `duration_kind` (`hours|day|days|ongoing`, default hours), `experience_level`
 (`none|some|experienced`, default none), `remote` bool, `skills` (<=1000), `status` (`open|closed|draft`),
-`min_age` 15..21 (default 15), `hidden` (moderation only; silently kept), `created_at`, `updated_at`.
+`min_age` 15..21 (default 15), `hidden` (moderation only; silently kept), `created_at`, `updated_at`,
+then the schedule (`20261217000000_job_schedules.sql`, all nullable): `schedule_kind`
+(`once|dates|weekly|flexible`, null = not given), `start_date` date, `end_date` date, `weekdays` smallint[]
+(ISO 1 = Mon .. 7 = Sun), `start_time` time, `end_time` time (returned as `"HH:MM:SS"`; an end at or before
+the start is the next day).
 - A: select columns id, employer_id, title, description, category, location, payment_type, payment, duration,
-  remote, skills, status, min_age, hidden, created_at, updated_at, duration_kind, experience_level.
+  remote, skills, status, min_age, hidden, created_at, updated_at, duration_kind, experience_level,
+  schedule_kind, start_date, end_date, weekdays, start_time, end_time.
   RLS A: `status='open' and not hidden` and employer profile not private.
 - U select: own jobs always; others if not blocked either way AND ((open, not hidden,
   `min_age <= viewer_max_age()`) OR caller has an application to it (any status)).
@@ -166,11 +171,23 @@ free text), `duration_kind` (`hours|day|days|ongoing`, default hours), `experien
   - repost guard (insert or title/description change): if any non-restored hidden job of this employer has the
     same title key or description key (letters+digits, lowercased; empty never matches) -> 403 `hint: repost`.
   - new id that other people reported -> 409 `23505` "this id is already in use".
+- Schedule checks (insert, or an update that changes one of the six schedule columns; every writer) -> 400
+  `23514` `hint: bad_schedule`:
+  - `once`: `start_date` required; no `end_date`, no `weekdays`.
+  - `dates`: `start_date` and `end_date` required, `end_date > start_date`, at most 31 days in all; `weekdays`
+    optional (null = every day), and at least one of them falls within the dates.
+  - `weekly`: `weekdays` required; `start_date` (from) and `end_date` (until) optional; with both,
+    `end_date >= start_date` and at most 366 days apart.
+  - `flexible` or null kind: none of the other five.
+  - `weekdays` unique, 1..7, not empty; both times or neither; a shift from 15 minutes to 12 hours.
+  - A date that is set or changed is not before today in Prague; `start_date` at most 365 days ahead. A date
+    that has passed since is fine while it stays as it is (send it again unchanged, or leave it out).
 
 ### public_jobs (view, security_invoker) — A and U select
 `id, employer_id, employer_name, employer_avatar_color, employer_rating (avg, 2 dp), employer_review_count,
 title, description, category, location, payment_type, payment, duration, remote, skills, min_age, created_at,
-updated_at, duration_kind, experience_level, employer_verification, employer_company_name`, where `status='open' and not hidden`. Caller's RLS applies to jobs
+updated_at, duration_kind, experience_level, employer_verification, employer_company_name, schedule_kind, start_date,
+end_date, weekdays, start_time, end_time`, where `status='open' and not hidden`. Caller's RLS applies to jobs
 and profiles, so for U it also applies the age filter and blocks. No `status`/`hidden` columns.
 
 ### employer_verifications (owner only)
@@ -387,6 +404,7 @@ owner's email tools for the SQL editor: `private.email_switch(true|false)`, `pri
 | `bad_link` | rpc/email_unsubscribe: a token that isn't one the server signed (damaged, cut short, missing) | 403 | (web) the `#/email-off` page's "this link isn't valid" text. |
 | `bad_group` | rpc/email_unsubscribe: a group other than `applications`, `messages`, `account`, `all` | 400 | (web) never sent: the page checks the group first. |
 | `blocked` | application status -> accepted/in_progress across a block | 403 | "One of you has blocked the other, so this application can't go ahead." |
+| `bad_schedule` | job insert / schedule change breaking a schedule check (§3 jobs) | 400 (`23514`) | none in 1.0-1.2 (they send no schedule); web: the form's own checks come first, then a generic "couldn't be saved". |
 | `id_fixed` | any client UPDATE changing id / pair key (jobs, applications, conversations, messages, posts, post_comments, notifications, profiles, private_details.user_id, post_likes, saved_jobs, blocked_users) | 403 | none in the app (it never changes ids); web: generic "couldn't be saved". |
 
 Refusals recognised by message (no hint):
