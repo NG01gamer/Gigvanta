@@ -1,9 +1,10 @@
 // One job in a list (ui-reference §5.6): category, title, employer, pay, place, duration,
 // age, when it was posted, skills, the verification badge, Save and Apply.
 import { el, icon } from '../core/dom.js';
-import { t } from '../core/i18n.js';
+import { t, getLang } from '../core/i18n.js';
 import { href } from '../core/router.js';
 import { categoryLabel, payParts, placeText, durationText, relativeTime } from '../core/format.js';
+import { scheduleText } from '../core/scheduleText.js';
 import { avatar } from './avatar.js';
 import { verificationBadge } from './badges.js';
 
@@ -68,7 +69,8 @@ export function jobCard(job, { savedIds = new Set(), myStatusByJob = new Map(), 
   const id = `jc-${++seq}`;
   const jobHref = href('job', { id: job.id });
   const minAge = Number(job.min_age) || 15;
-  const meta = [placeText(job), durationText(job), minAge > 15 ? t('job.age', { age: minAge }) : null,
+  const when = job.schedule_kind ? scheduleText(job, getLang()) : '';
+  const meta = [placeText(job), when || durationText(job), minAge > 15 ? t('job.age', { age: minAge }) : null,
                 t('job.posted', { when: relativeTime(job.created_at, now) })].filter(Boolean);
 
   const status = myStatusByJob.get(job.id);

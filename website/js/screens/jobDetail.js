@@ -1,9 +1,10 @@
 // One job (#/job/<id>, ui-reference §5.7): facts, Apply and Save at the top and the bottom,
 // the employer with their badge, sharing, Report, Block and similar jobs.
 import { el, mount } from '../core/dom.js';
-import { t } from '../core/i18n.js';
+import { t, getLang } from '../core/i18n.js';
 import { href, navigate, routeAvailable } from '../core/router.js';
-import { categoryLabel, placeText, durationText, relativeTime } from '../core/format.js';
+import { categoryLabel, placeText, durationText, relativeTime, DURATION_KINDS } from '../core/format.js';
+import { scheduleText } from '../core/scheduleText.js';
 import { similarJobs } from '../core/jobFilter.js';
 import { errorMessage } from '../core/refusals.js';
 import { siteUrlFrom } from '../config.js';
@@ -19,6 +20,7 @@ import { empty } from '../ui/empty.js';
 import { computerKind } from '../api/releases.js';
 import { toast } from '../ui/toast.js';
 import { messageButton } from '../ui/messageButton.js';
+import { showsYouthBox, youthBox } from '../ui/youthBox.js';
 
 const STAR = 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9L12 3.5Z';
 
@@ -38,8 +40,24 @@ function unavailable(signedIn) {
   return node;
 }
 
-function fact(label, value) {
-  return value ? [el('dt', {}, label), el('dd', {}, value)] : [];
+function fact(label, value, ...more) {
+  return value ? [el('dt', {}, label), el('dd', {}, value, ...more)] : [];
+}
+
+/**
+ * When and Duration. A job with a schedule says when in its own words; the
+ * employer's "Schedule details" follow only when they say something else than
+ * the generated text in either language.
+ */
+function timeFacts(job) {
+  const when = job.schedule_kind ? scheduleText(job, getLang()) : '';
+  if (!when) return fact(t('job.fact.duration'), durationText(job));
+  const own = String(job.duration ?? '').trim();
+  const differs = own && own !== scheduleText(job, 'cs') && own !== scheduleText(job, 'en');
+  return [
+    ...fact(t('job.fact.when'), when, differs ? el('span', { class: 'fact-note' }, own) : null),
+    ...fact(t('job.fact.duration'), DURATION_KINDS.includes(job.duration_kind) ? t(`duration.${job.duration_kind}`) : ''),
+  ];
 }
 
 export async function render({ params, signal }) {
@@ -205,10 +223,11 @@ export async function render({ params, signal }) {
         el('section', { class: 'job-facts', attrs: { 'aria-label': t('job.facts') } },
           el('dl', {},
             ...fact(t('job.fact.place'), placeText(job, { long: true })),
-            ...fact(t('job.fact.duration'), durationText(job)),
+            ...timeFacts(job),
             ...fact(t('job.fact.experience'), job.experience_level ? t(`experience.${job.experience_level}`) : ''),
             ...fact(t('job.fact.age'), t('job.age', { age: minAge })),
             ...fact(t('job.fact.posted'), relativeTime(job.created_at)))),
+        showsYouthBox(job, { signedIn, age: me ? me.age : null }) ? youthBox(job) : null,
         job.description ? el('section', {}, el('h2', {}, t('job.about')), el('p', { class: 'prewrap' }, job.description)) : null,
         skillTags(job.skills, 50) ? el('section', {}, el('h2', {}, t('job.skills')), skillTags(job.skills, 50)) : null,
         slots[1],

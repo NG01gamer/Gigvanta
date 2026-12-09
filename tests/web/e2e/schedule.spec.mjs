@@ -187,3 +187,40 @@ test('the home page answers why an older app could not save a job', async ({ pag
   await page.getByText("The app says my job couldn't be published or saved. Why?").click();
   await expect(page.getByText('Versions 1.2 and older of the app can\'t show the reason.', { exact: false })).toBeVisible();
 });
+
+const SATURDAY = { schedule_kind: 'weekly', weekdays: [6], start_time: '09:00', end_time: '13:00' };
+
+test('the Under 18 box shows for a 16-year-old, not for a 20-year-old', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  const job = await newJobApi(employer, { title: `Sobota ${tag}`, ...SATURDAY, duration: 'Every Saturday, 9:00–13:00' });
+  const young = await signUpApi({ role: 'worker', age: 16 });
+  await signInPage(page, young);
+  await page.goto(`/#/job/${job.id}`);
+  const box = page.getByRole('region', { name: 'Under 18?' });
+  await expect(box).toBeVisible();
+  await expect(box).toContainText('Outside the summer holidays.');
+  await expect(box).toContainText('Under 18, the limits of 8 hours a day and 40 hours a week count all your jobs together.');
+  await expect(box.getByRole('link', { name: 'Working at 15–17' })).toHaveAttribute('href', '#/guide');
+  const adult = await signUpApi({ role: 'worker', age: 20 });
+  await signInPage(page, adult);
+  await page.goto(`/#/job/${job.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: `Sobota ${tag}` })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Under 18?' })).toHaveCount(0);
+});
+
+test('the When line on the card and the job page, with the employer\'s own words under it', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  const job = await newJobApi(employer, { title: `Sobota ${tag}`, ...SATURDAY, duration: 'Every Saturday, 9:00–13:00' });
+  const own = await newJobApi(employer, { title: `Vlastní ${tag}`, ...SATURDAY, duration: 'Sraz u brány v 8:45' });
+  await page.goto(`/#/jobs?q=${tag}`);
+  const card = page.getByRole('article', { name: `Sobota ${tag}` });
+  await expect(card).toContainText('Every Saturday, 9:00–13:00');
+  await page.goto(`/#/job/${job.id}`);
+  const facts = page.getByRole('region', { name: 'Details' });
+  await expect(facts).toContainText('When');
+  await expect(facts).toContainText('Every Saturday, 9:00–13:00');
+  await expect(facts).not.toContainText('Sraz');
+  await page.goto(`/#/job/${own.id}`);
+  await expect(facts).toContainText('Every Saturday, 9:00–13:00');
+  await expect(facts).toContainText('Sraz u brány v 8:45');
+});
