@@ -90,3 +90,38 @@ def test_sender_rule_per_kind():
     assert db_scalar(f"select private.email_sender('application_status', null, '{job['id']}', '{w.id}')") == e.id
     for k in ("job_removed", "verification", "account_restricted", "job_hidden"):
         assert db_scalar(f"select private.email_sender('{k}', null, '{job['id']}', '{e.id}') is null") == "t"
+
+
+# ----------------------------------------------------------------------------
+# names and job titles
+# ----------------------------------------------------------------------------
+
+ZW = "\u200b"
+
+
+@pytest.mark.parametrize("raw,n,out", [
+    ("Eva Nováková", 60, "Eva Nováková"),
+    ("Doučování 3. ročník", 80, f"Doučování 3.{ZW} ročník"),
+    ("Line\nbreak\tx", 80, "Line break x"),
+    ("  two   spaces  ", 80, "two spaces"),
+    ("a" * 81, 80, "a" * 79 + "…"),
+    ("a" * 80, 80, "a" * 80),
+    ('<b>"Pes" & 3.třída</b>', 80, f'<b>"Pes" & 3.{ZW}třída</b>'),
+    ("Eva\u202eNováková", 60, "EvaNováková"),
+])
+def test_clean_keeps_safe_text(raw, n, out):
+    assert db_scalar(f"select private.email_clean({lit(raw)}, {n})") == out
+
+
+@pytest.mark.parametrize("raw", ["x@y.cz", "Gigvanta podpora", "GIGVANTA", "ověřte na xyz.cz", "http://a", "www",
+                                 '<script>"x.cz', "   ", "gig\u200bvanta", "xyz.\u200bcz"])
+def test_clean_drops_what_looks_like_an_address_or_us(raw):
+    assert db_scalar(f"select private.email_clean({lit(raw)}, 80) is null") == "t"
+
+
+def test_clean_of_nothing_is_nothing():
+    assert db_scalar("select private.email_clean(null, 80) is null") == "t"
+
+
+def test_html_escape():
+    assert db_scalar("""select private.email_html('<b a="1">&''</b>')""") == "&lt;b a=&quot;1&quot;&gt;&amp;&#39;&lt;/b&gt;"

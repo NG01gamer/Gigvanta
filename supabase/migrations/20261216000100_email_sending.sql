@@ -130,3 +130,51 @@ $$;
 revoke all on function private.email_address(uuid) from public, anon, authenticated;
 revoke all on function private.email_adult(uuid) from public, anon, authenticated;
 revoke all on function private.email_sender(text, uuid, uuid, uuid) from public, anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 3. Names and job titles: text other people wrote
+-- -----------------------------------------------------------------------------
+
+-- A name or job title made safe for an email, or null when it must be left
+-- out (the email then uses its line without it). Left out: blank text, and
+-- text that could pose as a link or as Gigvanta (an @, ://, www, a
+-- letter-dot-letter run such as xyz.cz, or the word gigvanta in any case),
+-- checked before and after the clean-up so hidden characters can't split
+-- such a run. Invisible formatting characters (zero-width, bidi) are dropped,
+-- control characters and line breaks become spaces, spaces are collapsed,
+-- and the text is cut to p_max characters (ending in … when longer). A
+-- zero-width space after every . and @ stops mail clients making a link.
+-- Callers use 60 for names and 80 for job titles.
+create or replace function private.email_clean(p_text text, p_max int)
+returns text
+language sql immutable
+set search_path = ''
+as $$
+  with t as (
+    select btrim(regexp_replace(regexp_replace(regexp_replace(p_text,
+             '[­؜᠎​-‏‪-‮⁠-⁤⁦-⁯﻿]', '', 'g'),
+             '[[:cntrl:]  ]', ' ', 'g'),
+             ' {2,}', ' ', 'g')) as s
+  )
+  select case
+    when p_text is null or t.s = '' then null
+    when p_text ~* '(@|://|www|[[:alpha:]]\.[[:alpha:]]|gigvanta)'
+      or t.s ~* '(@|://|www|[[:alpha:]]\.[[:alpha:]]|gigvanta)' then null
+    else regexp_replace(case when char_length(t.s) > p_max then left(t.s, p_max - 1) || '…' else t.s end,
+                        '([.@])', '\1' || chr(8203), 'g')
+  end
+  from t;
+$$;
+
+-- Text escaped for HTML: & < > " and '.
+create or replace function private.email_html(p_text text)
+returns text
+language sql immutable
+set search_path = ''
+as $$
+  select replace(replace(replace(replace(replace(p_text,
+           '&', '&amp;'), '<', '&lt;'), '>', '&gt;'), '"', '&quot;'), '''', '&#39;');
+$$;
+
+revoke all on function private.email_clean(text, int) from public, anon, authenticated;
+revoke all on function private.email_html(text) from public, anon, authenticated;
