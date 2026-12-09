@@ -251,3 +251,55 @@ def test_priority_order():
     uc, _ = _note("account", now - timedelta(minutes=20))
     mine = [(d["user_id"], d["grp"], d["priority"]) for d in due(now) if d["user_id"] in (ua.id, um.id, uc.id)]
     assert mine == [(uc.id, "account", 1), (um.id, "messages", 2), (ua.id, "applications", 3)]
+
+
+# ----------------------------------------------------------------------------
+# quota
+# ----------------------------------------------------------------------------
+
+def _left(now):
+    v = db_scalar(f"select private.email_quota_left({ts(now)})")
+    return None if v == "" else int(v)
+
+
+def _email_now(state, dt):
+    db_scalar("insert into private.emails (user_id, grp, item_count, state, created_at) "
+              f"values (null, 'account', 1, '{state}', {ts(dt)})")
+
+
+def test_unlimited_when_both_limits_are_null():
+    assert _left(anchor()) is None
+
+
+def test_daily_window_counts_account_emails_and_keeps_the_reserve():
+    now = datetime.now(timezone.utc) + timedelta(minutes=1)   # so accounts made below fall inside the window
+    set_config(daily_limit=10_000_000, monthly_limit=None, daily_reserve=25)
+    used = 10_000_000 - 25 - _left(now)
+    set_config(daily_limit=used + 25 + 3)
+    assert _left(now) == 3
+    _email_now("failed", now - timedelta(minutes=5))
+    assert _left(now) == 3                         # an email that failed was not sent
+    _email_now("sending", now - timedelta(hours=23, minutes=59))
+    assert _left(now) == 2                         # a test email (no account) counts too
+    u = proven()                                   # confirmation_sent_at = now(): one account email
+    assert _left(now) == 1
+    db_scalar(f"update auth.users set email_change_sent_at = now() where id = '{u.id}'")
+    assert _left(now) == 0                         # a secure change sends two; never below 0
+    assert _left(now + timedelta(hours=25)) == used + 3   # nothing (auth or ours) lies in that later window
+
+
+def test_monthly_window_is_31_days_and_the_smaller_side_wins():
+    now = datetime.now(timezone.utc) + timedelta(minutes=1)
+    set_config(daily_limit=None, monthly_limit=10_000_000, monthly_reserve=400)
+    used = 10_000_000 - 400 - _left(now)
+    set_config(monthly_limit=used + 400 + 1)
+    assert _left(now) == 1
+    set_config(daily_limit=10_000_000)
+    assert _left(now) == 1                         # the smaller side wins
+    set_config(daily_limit=None)
+    _email_now("sent", now - timedelta(days=30))
+    assert _left(now) == 0
+    db_scalar("update private.emails set created_at = created_at - interval '1 day 1 minute', updated_at = now() "
+              f"where user_id is null and created_at = {ts(now - timedelta(days=30))}")
+    assert _left(now) == 1                         # 31 days and a minute ago: outside the window
+    assert _left(now + timedelta(days=32)) == used + 1

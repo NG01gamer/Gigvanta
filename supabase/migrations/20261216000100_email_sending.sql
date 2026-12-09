@@ -732,3 +732,44 @@ as $$
 $$;
 
 revoke all on function private.email_due(timestamptz) from public, anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 8. Quota: room left at Resend
+-- -----------------------------------------------------------------------------
+
+-- How many more notification emails Resend's plan has room for at p_now, or
+-- null when both limits are null (no limit). For the last 24 hours and the
+-- last 31 days: the limit, less the reserve kept for account emails, less the
+-- emails we sent (test emails too), less the account emails Auth sent
+-- (confirmation and password reset once each, a secure email change twice).
+-- Auth keeps only the latest time of each per person, so this undercounts;
+-- the reserve covers that. The smaller side wins; never below 0.
+create or replace function private.email_quota_left(p_now timestamptz)
+returns int
+language sql stable
+set search_path = ''
+as $$
+  with used as (
+    select w.span,
+           (select count(*) from private.emails e
+             where e.state in ('sending', 'sent')
+               and e.created_at > p_now - w.span and e.created_at <= p_now)
+           + (select count(*) filter (where u.confirmation_sent_at > p_now - w.span
+                                        and u.confirmation_sent_at <= p_now)
+                   + count(*) filter (where u.recovery_sent_at > p_now - w.span
+                                        and u.recovery_sent_at <= p_now)
+                   + 2 * count(*) filter (where u.email_change_sent_at > p_now - w.span
+                                            and u.email_change_sent_at <= p_now)
+                from auth.users u) as n
+      from (values (interval '24 hours'), (interval '31 days')) w(span)
+  )
+  select case when c.daily_limit is null and c.monthly_limit is null then null
+              else greatest(0, least(
+                c.daily_limit - c.daily_reserve - (select u.n from used u where u.span = interval '24 hours'),
+                c.monthly_limit - c.monthly_reserve - (select u.n from used u where u.span = interval '31 days')))::int
+         end
+    from private.email_config c
+   where c.id;
+$$;
+
+revoke all on function private.email_quota_left(timestamptz) from public, anon, authenticated;
