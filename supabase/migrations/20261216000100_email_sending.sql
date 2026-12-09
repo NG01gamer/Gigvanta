@@ -150,14 +150,24 @@ revoke all on function private.email_sender(text, uuid, uuid, uuid) from public,
 -- trimmed.
 --
 -- Left out: text with no letter or digit left, and text that could pose as
--- a link or as Gigvanta. That check reads a skeleton of the text (lower
--- case, Cyrillic, Greek and other letters that look like Latin ones folded
--- to them, look-alike dots, @, colon and slash folded to the ASCII ones,
--- every other sign removed so nothing can sit inside a run): an @, ://,
--- www, a letter-dot-letter run such as xyz.cz, a letter or digit before a
--- dot and two or more ASCII letters ending a word (xyz1.cz), and, with
--- accents and everything but the letters removed, the word gigvanta. Both
--- the text as given and the cleaned text are checked.
+-- a link or as Gigvanta. That check reads a skeleton of the text (Cyrillic,
+-- Greek, Cherokee and Lisu capitals that look like Latin ones folded to
+-- them before lower case, then small letters, small capitals and IPA
+-- letters that look like Latin ones, ! and | read as i, look-alike dots,
+-- @, colon and slash folded to the ASCII ones, every other sign removed so
+-- nothing can sit inside a run): an @, ://, www, a letter-dot-letter run
+-- such as xyz.cz, a letter or digit before a dot and two or more ASCII
+-- letters ending a word (xyz1.cz), an IP address (four numbers with dots),
+-- and the word gigvanta. For gigvanta the accents and spaces are taken
+-- out, and any character that is not a-z may stand in for one of its
+-- letters as long as at least four of the eight are the real ASCII ones
+-- (6igvanta, Gigv4nta, letters of other scripts); names written wholly in
+-- another script keep too few to match. Both the text as given and the
+-- cleaned text are checked.
+--
+-- The dot rules also leave out some harmless text, which then gets the line
+-- without it: 3.patro, company endings such as a.s. and s.r.o., and the
+-- Catalan l·l (Gal·la).
 --
 -- What is kept is cut to p_max characters (ending in … when longer), and a
 -- zero-width space after every . and @ stops mail clients making a link.
@@ -179,24 +189,52 @@ as $$
              ' {2,}', ' ', 'g')) as s
       from t
   ), k as (
-    -- Cyrillic, Greek and IPA letters that look like Latin ones, 。 and the
-    -- division and fraction slashes, each with what it looks like.
-    select translate(lower(v.x),
-             E'\u0430\u0435\u0456\u043e\u0440\u0441\u0443\u0445\u0455\u0458\u04bb\u0501\u051b\u051d\u04cf\u0475'
-               || E'\u0410\u0415\u0406\u041e\u0420\u0421\u0423\u0425\u0405\u0408\u04ba\u0500\u051a\u051c\u04c0\u0474'
-               || E'\u03b1\u03bf\u03b9\u03bd\u03b7\u03ba\u03c1\u03c4\u0391\u039f\u0399\u039d\u0397\u039a\u03a1\u03a4'
-               || E'\u0131\u0261\u0262\u026a\u3002\u2215\u2044',
-             'aeiopcyxsjhdqwlv' || 'aeiopcyxsjhdqwlv' || 'aoivnkptaoinhkpt' || 'iggi.//') as k
+    -- The skeleton. Capitals that look like Latin ones only as capitals
+    -- (Cyrillic, Greek, Cherokee, Lisu) are folded before lower() turns them
+    -- into small letters that look like something else; then small letters
+    -- from other scripts, small capitals and IPA letters that look like Latin
+    -- ones, ! and | (an i), and look-alike dots and slashes.
+    select translate(lower(translate(v.x,
+             E'АВЕЅІЈКМНОРСТУХҺ'
+               || E'ӀԀԌԚԜѴ'
+               || E'ΑΒΕΖΗΙΚΛΜΝΟΡΤΥΧ'
+               || E'ᎪᎢᏙᏀᎥꓮꓲꓦꓠꓔꓖ',
+             'abesijkmhopctyxh' || 'ldgqwv' || 'abezhikamnoptyx' || 'atvgiaivntg')),
+             E'аеіорсухѕјһԁԛԝӏѵ'
+               || E'αοινηκρτ'
+               || E'ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏ'
+               || E'ᴘʀꜱᴛᴜᴠᴡʏᴢ'
+               || E'ıɡʋɑ⍺ɐɩɨɲʈŧƫǥɠո!|'
+               || E'。·‧⸱ꓸ∙⋅۔∕⁄',
+             'aeiopcyxsjhdqwlv' || 'aoivnkpt' || 'abcdefghijklmno' || 'prstuvwyz'
+               || 'igvaaaiintttggnii' || '........//') as k
       from c
      cross join lateral (values (c.raw), (c.s)) v(x)
+  ), g as (
+    -- For the gigvanta check: accents off, 1 and l read as i, spaces out,
+    -- every other character that is not a-z one placeholder (#); once as it
+    -- is and once with the punctuation taken out too.
+    select k.k,
+           regexp_replace(regexp_replace(b.b, '[[:space:]]', '', 'g'), '[^a-z]', '#', 'g') as w1,
+           regexp_replace(regexp_replace(b.b, '[[:space:][:punct:]]', '', 'g'), '[^a-z]', '#', 'g') as w2
+      from k
+     cross join lateral (select translate(regexp_replace(normalize(k.k, NFD),
+                           E'[̀-ͯ᪰-᫿᷀-᷿⃐-⃿︠-︯]', '', 'g'),
+                           '1l', 'ii') as b) b
   )
   select case
     when p_text is null or c.s !~ '[[:alnum:]]' then null
     when exists (
-      select 1 from k
-       where regexp_replace(k.k, '[^[:alnum:][:space:].@:/]', '', 'g')
-               ~ '(@|://|www|[[:alpha:]]\.[[:alpha:]]|[[:alnum:]]\.[a-z]{2,}\M)'
-          or regexp_replace(translate(lower(normalize(k.k, NFD)), '1l', 'ii'), '[^a-z]', '', 'g') ~ 'gigvanta'
+      select 1 from g
+       where regexp_replace(g.k, '[^[:alnum:][:space:].@:/]', '', 'g')
+               ~ '(@|://|www|[[:alpha:]]\.[[:alpha:]]|[[:alnum:]]\.[a-z]{2,}\M|[[:digit:]]+\.[[:digit:]]+\.[[:digit:]]+\.[[:digit:]])'
+          or regexp_replace(translate(lower(normalize(g.k, NFD)), '1l', 'ii'), '[^a-z]', '', 'g') ~ 'gigvanta'
+          or exists (
+            select 1
+              from (values (g.w1), (g.w2)) w(x)
+             cross join generate_series(1, char_length(w.x) - 7) i
+             where substr(w.x, i, 8) ~ '^[g#][i#][g#][v#][a#][n#][t#][a#]$'
+               and char_length(replace(substr(w.x, i, 8), '#', '')) >= 4)
     ) then null
     else regexp_replace(case when char_length(c.s) > p_max then left(c.s, p_max - 1) || '…' else c.s end,
                         '([.@])', '\1' || chr(8203), 'g')

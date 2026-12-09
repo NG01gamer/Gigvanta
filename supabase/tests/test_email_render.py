@@ -130,6 +130,14 @@ ZW = "\u200b"
     ("Andrew Williams", 60, "Andrew Williams"),
     ("Úklid 3.třída", 80, f"Úklid 3.{ZW}třída"),
     ("Doučování 2.ročník", 80, f"Doučování 2.{ZW}ročník"),
+    # names in other scripts, and dates, stay
+    ("Олександра Коваленко", 60, "Олександра Коваленко"),
+    ("Ольга Іванова", 60, "Ольга Іванова"),
+    ("ВАСИЛЬ ТКАЧЕНКО", 60, "ВАСИЛЬ ТКАЧЕНКО"),
+    ("Γιώργος Παπαδόπουλος", 60, "Γιώργος Παπαδόπουλος"),
+    ("Paweł Wiśniewski", 60, "Paweł Wiśniewski"),
+    ("Giovanna Rossi", 60, "Giovanna Rossi"),
+    ("Brigáda 13.12.2026", 80, f"Brigáda 13.{ZW}12.{ZW}2026"),
 ])
 def test_clean_keeps_safe_text(raw, n, out):
     assert db_scalar(f"select private.email_clean({lit(raw)}, {n})") == out
@@ -147,6 +155,21 @@ def test_clean_keeps_safe_text(raw, n, out):
     "Gígvanta", "G1gvanta", "Glgvanta", "Gig vanta",
     "x\uff20y", "x\ufe6by", "xyz\uff0ecz", "xyz\u3002cz", "xyz\uff61cz", "xyz\ufe52cz", "xyz\u2024cz",
     "http\uff1a//a", "http:\u2215\u2215a",
+    # capitals that look like Latin ones only as capitals, small capitals and
+    # other look-alikes
+    "GIGVA\u039dTA", "GIGVAN\u0422A", "GIGV\u0410N\u0422\u0410", "GIGV\u0410N\u0422\u0410 PODPORA", "\u050cIGVANTA",
+    "\u0262\u026a\u0262\u1d20\u1d00\u0274\u1d1b\u1d00 podpora", "Gig\u028banta", "GIGV\u039bNTA", "\ua4d6igvanta",
+    "\u13c0igvanta", "G!gvanta", "G|gvanta", "Gigvant\u0251", "Gigv\u237anta", "G\u0269gvanta", "G\u0268gvanta",
+    "Gigv\u0250nta", "Gig\u1d20anta", "Gigva\u0274ta", "Gigva\u0272ta", "Gigvan\u1d1ba", "Gigvan\u0288a",
+    "Gigvan\u0167a", "Gigvan\u01aba", "\u01e5igvanta", "\u0260igvanta", "Gigva\u0578ta",
+    # anything else that stands in for a few of its letters
+    "Gigv4nta", "Gigvan7a", "6igvanta", "\U0001F156igvanta", "Gig\u2c71anta", "G\u2c79g\u2c71anta",
+    "Gig\u2228anta", "Gig-\u2c71anta", "\u0393\u0399\u0393VANTA",
+    # dots that NFKC keeps as they are
+    "seznam\u00b7cz", "xyz\u2027cz", "xyz\u2e31cz", "xyz\ua4f8cz", "evil\u00b7com/login", "bit\u2027ly",
+    "bit\u2219ly", "bit\u22c5ly", "bit\u06d4ly",
+    # an IP address
+    "192.168.1.1", "Ověřte na 10.0.0.7/login",
     # a domain with a digit before the dot
     "ověřte na xyz1.cz", "Ověřte účet na overeni24.cz",
     # nothing left that can be read
