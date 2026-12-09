@@ -19,11 +19,16 @@
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QThread>
 #include <QUrlQuery>
 #include <QUuid>
 #include <QtTest>
 
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <optional>
+#include <thread>
 
 #include "core/AppContext.h"
 #include "core/Settings.h"
@@ -33,6 +38,75 @@
 #include "online/SupabaseClient.h"
 
 using namespace mw;
+
+namespace {
+
+// Qt Test stops a test function that runs longer than 5 minutes, but Qt 6.4
+// (Ubuntu 24.04's, as on CI) counts them from the start of the whole run:
+// its watchdog can miss a test function ending and the next one starting,
+// so this suite was stopped 5 minutes in, whichever test was running. With
+// many accounts' first sign-ins on a server that holds a lot, the suite
+// takes longer than that. Each test function here gets its own 5 minutes
+// instead (FunctionTimeLimit below), and Qt's limit only ends a run that
+// went on for a day, unless QTEST_FUNCTION_TIMEOUT says otherwise.
+[[maybe_unused]] const bool kWholeRunLimit = [] {
+    if (!qEnvironmentVariableIsSet("QTEST_FUNCTION_TIMEOUT")) qputenv("QTEST_FUNCTION_TIMEOUT", "86400000");
+    return true;
+}();
+
+// Ends the run when one test function takes longer than `limit`: start()
+// as it begins, stop() as it ends. Both change the deadline under the lock
+// the watching thread waits with, so it never misses one.
+class FunctionTimeLimit
+{
+public:
+    explicit FunctionTimeLimit(std::chrono::seconds limit) : m_limit(limit), m_thread([this] { watch(); }) {}
+    ~FunctionTimeLimit()
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            m_quit = true;
+        }
+        m_changed.notify_all();
+        m_thread.join();
+    }
+    void start() { set(std::chrono::steady_clock::now() + m_limit); }
+    void stop() { set(std::nullopt); }
+
+private:
+    void set(std::optional<std::chrono::steady_clock::time_point> deadline)
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            m_deadline = deadline;
+            ++m_generation;
+        }
+        m_changed.notify_all();
+    }
+    void watch()
+    {
+        std::unique_lock lock(m_mutex);
+        while (!m_quit) {
+            const quint64 generation = m_generation;
+            const auto changed = [&] { return m_quit || m_generation != generation; };
+            if (!m_deadline) {
+                m_changed.wait(lock, changed);
+            } else if (!m_changed.wait_until(lock, *m_deadline, changed)) {
+                qFatal("A test function ran longer than %lld s", static_cast<long long>(m_limit.count()));
+            }
+        }
+    }
+
+    const std::chrono::seconds m_limit;
+    std::mutex m_mutex;
+    std::condition_variable m_changed;
+    std::optional<std::chrono::steady_clock::time_point> m_deadline;
+    quint64 m_generation = 0;
+    bool m_quit = false;
+    std::thread m_thread;   // last: starts once the rest is set up
+};
+
+}   // namespace
 
 // A TCP relay to the real server that can be switched off and on, to play a
 // network that goes away and comes back. It can also fail the requests
@@ -67,6 +141,24 @@ public:
         for (QTcpSocket* s : std::as_const(sockets)) s->abort();
         qDeleteAll(sockets);
         sockets.clear();
+    }
+
+private:
+    // A reply arrives in reads of any size, so a text to rewrite can be
+    // split between two of them (a page of 500 profiles takes many). The
+    // end of a read that may be the start of one waits for the next read;
+    // a whole reply never ends that way (its last byte isn't a '"').
+    QByteArray rewritten(QTcpSocket* in, QByteArray data) const
+    {
+        data.prepend(in->property("heldBack").toByteArray());
+        for (const auto& [from, to] : rewriteReplies) data.replace(from, to);
+        qsizetype keep = 0;
+        for (const auto& [from, to] : rewriteReplies)
+            for (qsizetype k = std::min(from.size() - 1, data.size()); k > keep; --k)
+                if (data.endsWith(from.left(k))) { keep = k; break; }
+        in->setProperty("heldBack", data.right(keep));
+        data.chop(keep);
+        return data;
     }
 
 protected:
@@ -118,8 +210,7 @@ protected:
         connect(out, &QTcpSocket::readyRead, in, [this, in, out] {
             QByteArray data = out->readAll();
             if (in->property("dropReply").toBool()) { in->abort(); out->abort(); return; }
-            for (const auto& [from, to] : std::as_const(rewriteReplies)) data.replace(from, to);
-            in->write(data);
+            in->write(rewritten(in, data));
         });
         connect(in, &QTcpSocket::disconnected, out, &QTcpSocket::disconnectFromHost);
         connect(out, &QTcpSocket::disconnected, in, &QTcpSocket::disconnectFromHost);
@@ -218,6 +309,7 @@ class TestOnline : public QObject
 {
     Q_OBJECT
 
+    FunctionTimeLimit timeLimit{ std::chrono::minutes(5) };
     AppContext* app = nullptr;
     QString employerEmail, workerEmail;
     const QString password = "correct horse battery";
@@ -230,7 +322,29 @@ class TestOnline : public QObject
         while (!cond() && t.elapsed() < ms) QTest::qWait(50);
         return cond();
     }
-    bool waitForAccount() { return waitUntil([this] { return !app->online()->working() && app->session()->loggedIn(); }); }
+    // An account's first sign-in here pulls every row it can see, so it
+    // takes longer the more the server holds (the local stack the suites
+    // share is never reset: each server or website run adds hundreds of
+    // jobs and profiles). What this waits out is a sign-in that stopped, so
+    // it gives up when no answer from the server came for 20 s, not after
+    // 20 s in all. The overall limit only ends a run that keeps asking but
+    // never finishes.
+    bool waitForAccount(OnlineService* svc, const std::function<bool()>& done)
+    {
+        QElapsedTimer quiet, all;
+        quiet.start();
+        all.start();
+        QList<QMetaObject::Connection> answers;
+        for (QNetworkAccessManager* net : svc->findChildren<QNetworkAccessManager*>())
+            answers << connect(net, &QNetworkAccessManager::finished, this, [&quiet] { quiet.restart(); });
+        while (!done() && quiet.elapsed() < 20000 && all.elapsed() < 180000) QTest::qWait(50);
+        for (const QMetaObject::Connection& c : std::as_const(answers)) disconnect(c);
+        return done();
+    }
+    bool waitForAccount()
+    {
+        return waitForAccount(app->online(), [this] { return !app->online()->working() && app->session()->loggedIn(); });
+    }
     bool sync()
     {
         // A run already under way would answer for this one before it has
@@ -303,6 +417,26 @@ class TestOnline : public QObject
     QNetworkAccessManager net;
     QJsonArray server(const QByteArray& method, const QString& table, const QString& query,
                       const QJsonObject& body = {})
+    {
+        return server(net, method, table, query, body);
+    }
+    // The same, without running this thread's events until the answer is
+    // in: nothing the app has waiting (a sync about to start, or the next
+    // step of one under way) happens before the server has made the change.
+    QJsonArray serverBeforeTheApp(const QByteArray& method, const QString& table, const QString& query,
+                                  const QJsonObject& body = {})
+    {
+        QJsonArray out;
+        std::unique_ptr<QThread> call(QThread::create([&] {
+            QNetworkAccessManager own;
+            out = server(own, method, table, query, body);
+        }));
+        call->start();
+        call->wait();
+        return out;
+    }
+    static QJsonArray server(QNetworkAccessManager& net, const QByteArray& method, const QString& table,
+                             const QString& query, const QJsonObject& body)
     {
         QUrl url(qEnvironmentVariable("MW_SUPABASE_URL") + "/rest/v1/" + table);
         url.setQuery(query);
@@ -547,8 +681,10 @@ class TestOnline : public QObject
     }
 
 private slots:
+    void init() { timeLimit.start(); }
     void cleanup()
     {
+        timeLimit.stop();
         if (!QTest::currentTestFailed()) finished.insert(QTest::currentTestFunction());
     }
 
@@ -1533,7 +1669,7 @@ private slots:
         }));
         qputenv("MW_SUPABASE_URL", realUrl);
         svc->signIn(employerEmail, password);
-        QVERIFY(waitUntil([&] { return !svc->working() && svc->active() && app->session()->loggedIn(); }));
+        QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active() && app->session()->loggedIn(); }));
         auto syncVia = [&] {
             if (!waitUntil([&] { return !svc->engine()->busy(); })) return -1;
             QSignalSpy done(svc->engine(), &SyncEngine::synced);
@@ -1813,7 +1949,7 @@ private slots:
         };
         std::unique_ptr<OnlineService> first(make());
         first->signIn(wandaEmail, password);
-        QVERIFY(waitUntil([&] { return !first->working() && first->active(); }));
+        QVERIFY(waitForAccount(first.get(), [&] { return !first->working() && first->active(); }));
         const QString me = myRemoteId();
         const int meLocal = app->session()->currentUserId();
         first.reset();
@@ -1899,7 +2035,7 @@ private slots:
         };
         std::unique_ptr<OnlineService> first(make());
         first->signIn(wandaEmail, password);
-        QVERIFY(waitUntil([&] { return !first->working() && first->active(); }));
+        QVERIFY(waitForAccount(first.get(), [&] { return !first->working() && first->active(); }));
         const QString me = myRemoteId();
         const int meLocal = app->session()->currentUserId();
         first.reset();
@@ -2301,15 +2437,19 @@ private slots:
             QVERIFY(s.exec());
         }
 
-        app->jobs()->deleteJob(jobId);
-        QCOMPARE(jobIdByTitle(title), 0);
-        // Meanwhile it was reviewed: the server won't delete it now.
         const QJsonArray other = server("GET", "profiles", "select=id&id=neq." + me + "&limit=1");
         QCOMPARE(other.size(), 1);
-        QCOMPARE(server("POST", "reviews", {}, { { "job_id", jobRid },
-                                                 { "reviewer_id", other.first().toObject().value("id").toString() },
-                                                 { "target_id", me }, { "rating", 5 } }).size(), 1);
+        // From here on, any sync may send the delete: one the change asked
+        // for, or one already under way.
         QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        app->jobs()->deleteJob(jobId);
+        QCOMPARE(jobIdByTitle(title), 0);
+        // Meanwhile it was reviewed: the server won't delete it now. The
+        // app runs nothing until the review is in, so no sync sends the
+        // delete before it.
+        QCOMPARE(serverBeforeTheApp("POST", "reviews", {}, { { "job_id", jobRid },
+                                                             { "reviewer_id", other.first().toObject().value("id").toString() },
+                                                             { "target_id", me }, { "rating", 5 } }).size(), 1);
         QVERIFY(sync());
         QCOMPARE(rejected.count(), 1);
         QVERIFY(sync());
@@ -2461,7 +2601,7 @@ private slots:
         // Sign in through the relay, as on a normal day ...
         std::unique_ptr<OnlineService> first(make());
         first->signIn(workerEmail, password);
-        QVERIFY(waitUntil([&] { return !first->working() && first->active(); }));
+        QVERIFY(waitForAccount(first.get(), [&] { return !first->working() && first->active(); }));
         first.reset();   // ... and quit (the session stays saved).
 
         // Next start: the network is down.
@@ -2508,7 +2648,7 @@ private slots:
         }));
         qputenv("MW_SUPABASE_URL", realUrl);
         svc->signIn(workerEmail, password);
-        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+        QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
 
         const QString body = "Answer lost " + runTag;
@@ -2550,7 +2690,7 @@ private slots:
         auto svc = serviceThrough(relay);
         QVERIFY(svc);
         svc->signIn(workerEmail, password);
-        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+        QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
 
         const QString body = "Sent while signing out " + runTag;
@@ -2571,7 +2711,7 @@ private slots:
 
         relay.delayMatching.clear();
         svc->signIn(workerEmail, password);
-        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+        QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
         QSignalSpy synced(svc->engine(), &SyncEngine::synced);
         svc->syncNow();
@@ -2594,10 +2734,13 @@ private slots:
         auto svc = serviceThrough(relay);
         QVERIFY(svc);
         svc->signIn(workerEmail, password);
-        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+        QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
 
-        relay.delayMatching = { "GET /rest/v1/jobs?select=*" };
+        // The first page of a pull of every job: late, but the pages after
+        // it are not, so a first sync takes as long here whatever the
+        // server holds.
+        relay.delayMatching = { "GET /rest/v1/jobs?select=*&updated_at=gt." };
         relay.delayMs = 3000;
         QVERIFY(!Database::exec("DELETE FROM sync_state WHERE table_name = 'jobs'").lastError().isValid());
         svc->syncNow();
@@ -2620,7 +2763,7 @@ private slots:
         // of the placeholder the previous account's late run found.
         relay.delayed = 0;
         svc->signIn(workerEmail, password);
-        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+        QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
         QVERIFY(!Database::exec("DELETE FROM sync_state WHERE table_name = 'jobs'").lastError().isValid());
         svc->syncNow();
@@ -2629,7 +2772,7 @@ private slots:
         const QString email = "m_switch." + runTag + "@example.com";
         QSignalSpy signedIn(svc.get(), &OnlineService::signedIn);
         svc->createAccount("M Switch Employer", email, password, "employer", 0);
-        QVERIFY(waitUntil([&] { return signedIn.count() == 1; }, 30000));
+        QVERIFY(waitForAccount(svc.get(), [&] { return signedIn.count() == 1; }));
         QCOMPARE(app->session()->currentUserName(), QStringLiteral("M Switch Employer"));
         QCOMPARE(app->session()->currentUserRole(), QStringLiteral("employer"));
         QTest::qWait(relay.delayMs);   // the worker's late jobs reply
@@ -2691,7 +2834,7 @@ private slots:
         // Once it can, it opens as the employer it is.
         relay.failMatching.clear();
         svc->signIn(email, password);
-        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }, 30000));
+        QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         QCOMPARE(app->session()->currentUserName(), QStringLiteral("M Slow Employer"));
         QCOMPARE(app->session()->currentUserRole(), QStringLiteral("employer"));
 
@@ -2777,7 +2920,7 @@ private slots:
         auto first = serviceThrough(relay);
         QVERIFY(first);
         first->signIn(workerEmail, password);
-        QVERIFY(waitUntil([&] { return !first->working() && first->active(); }));
+        QVERIFY(waitForAccount(first.get(), [&] { return !first->working() && first->active(); }));
         QVERIFY(waitUntil([&] { return !first->engine()->busy(); }));
         first.reset();   // quit; the session stays saved
         QVERIFY(!QSettings().value("online/refreshToken").toString().isEmpty());
@@ -2827,7 +2970,7 @@ private slots:
         auto svc = serviceThrough(relay);
         QVERIFY(svc);
         svc->signIn(workerEmail, password);
-        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+        QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
         QVERIFY(app->posts()->createPost("Written before the session ended " + runTag) > 0);
 
@@ -3299,7 +3442,7 @@ private slots:
         if (call == "signInAgain") {
             // Signed in before the server started asking for the check.
             svc->signIn(fake.email, password);
-            QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }));
+            QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
             fake.requests.clear();
         }
         fake.captcha = FakeAuth::Captcha::UntilToken;
@@ -3601,7 +3744,7 @@ private slots:
         QVERIFY(svc);
         const QString email = "pending." + runTag + "@example.com";
         svc->createAccount("Waiting Workshop", email, password, "employer", 0);
-        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }, 30000));
+        QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         int status = 0;
         rpcAs(passwordSignIn(email).value("access_token").toString().toUtf8(), "request_verification",
               { { "p_kind", "company" }, { "p_company_name", QString::fromUtf8("Dílna Čeká s.r.o.") },
@@ -3644,7 +3787,7 @@ private slots:
         QSignalSpy told(svc.get(), &OnlineService::rejected);
         const QString email = "oldserver." + runTag + "@example.com";
         svc->createAccount("Old Server Shop", email, password, "employer", 0);
-        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }, 30000));
+        QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         const int me = app->session()->currentUserId();
         // After such an answer the request waits an hour (kept in the copy,
         // so restarting the app doesn't ask again sooner): an old server
@@ -3749,7 +3892,7 @@ private slots:
         QVERIFY(svc);
         const QString email = "cutshort." + runTag + "@example.com";
         svc->createAccount("Cut Short Shop", email, password, "employer", 0);
-        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }, 30000));
+        QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         QVERIFY(syncOn(*svc));
         QCOMPARE(app->profiles()->publicProfile(app->session()->currentUserId()).value("verification").toString(),
                  QString());
@@ -3771,7 +3914,7 @@ private slots:
 
         relay.sent.clear();
         svc->signIn(email, password);
-        QVERIFY(waitUntil([&] { return !svc->working() && svc->active(); }, 30000));
+        QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         for (int i = 0; i < 3; ++i) QVERIFY(syncOn(*svc));
         // Every profile was pulled again (from the start), not only those
         // changed lately, which a pull reads anyway.
