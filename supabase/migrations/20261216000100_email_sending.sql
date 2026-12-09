@@ -316,3 +316,195 @@ $fn$;
 
 revoke all on function private.email_texts() from public, anon, authenticated;
 revoke all on function private.email_wrapper() from public, anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 5. One email
+-- -----------------------------------------------------------------------------
+
+-- One email to p_to about p_items (an array of {kind, title, link_id, job,
+-- name}, job and name already made safe by email_clean, null to leave out),
+-- as the body of one email in Resend's batch: {from, to, subject, html, text,
+-- headers}. Czech first, then English, then the footer in both. One item
+-- links to itself, several to the group's page; up to 10 lines, then "and
+-- n more". A message email to someone who may be under 18 carries the safety
+-- line. The stop link is signed for p_user (for nobody when null: a test
+-- email). Every value put into the HTML is escaped.
+create or replace function private.email_compose(p_to text, p_grp text, p_role text, p_items jsonb,
+                                                  p_minor boolean, p_user uuid)
+returns jsonb
+language plpgsql stable
+set search_path = ''
+as $$
+declare
+  c_site    constant text := 'https://gigvanta.eu/';
+  c_font    constant text := $f$'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif$f$;
+  c_heading constant text := $f$'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif$f$;
+  v_t       jsonb := private.email_texts();
+  v_w       jsonb := private.email_wrapper();
+  v_count   int := coalesce(jsonb_array_length(p_items), 0);
+  v_first   jsonb := p_items -> 0;
+  v_subject text;
+  v_link    text;
+  v_stop    text;
+  v_choose  text := c_site || '#/settings/emails';
+  v_privacy text := c_site || '#/privacy';
+  v_lines   jsonb := '[]';
+  v_item    jsonb;
+  v_base    text;
+  v_key     text;
+  v_lang    text;
+  v_line    text;
+  v_html    text := '';
+  v_text    text[] := '{}';
+  v_foot    text := '';
+  v_p       text;
+  v_muted   text;
+  v_faint   text;
+  v_a       text;
+  i         int;
+begin
+  if v_count = 0 or p_grp is null or p_grp not in ('applications', 'messages', 'account') then
+    raise exception 'email_compose: no items, or an unknown group';
+  end if;
+
+  -- The item lines, chosen per item: without the job when it was left out,
+  -- with the name when there is one and the line has a named twin.
+  for v_item in select e.value from jsonb_array_elements(p_items) with ordinality e order by e.ordinality limit 10 loop
+    v_base := 'line.' || case v_item ->> 'kind'
+      when 'application' then 'application'
+      when 'application_status' then case v_item ->> 'title'
+        when 'Application accepted' then 'accepted' when 'Application rejected' then 'rejected'
+        when 'Place cancelled' then 'cancelled' when 'Application closed' then 'closed' end
+      when 'job_removed' then 'removed'
+      when 'message' then 'message'
+      when 'verification' then 'verification'
+      when 'account_restricted' then 'restricted'
+      when 'job_hidden' then 'jobHidden'
+    end;
+    v_key := case
+      when v_item ->> 'job' is null and v_t ? (v_base || '.nojob') then v_base || '.nojob'
+      when v_item ->> 'name' is not null and v_t ? (v_base || '.named') then v_base || '.named'
+      else v_base
+    end;
+    if v_key is null or not v_t ? v_key then
+      raise exception 'email_compose: no line for %/%', v_item ->> 'kind', v_item ->> 'title';
+    end if;
+    -- Placeholders become control characters first, so a name or a title
+    -- holding "{job}" or "{name}" is never filled in again.
+    v_lines := v_lines || jsonb_build_array(jsonb_build_object(
+      'cs', replace(replace(replace(replace(v_t -> v_key ->> 'cs', '{job}', chr(1)), '{name}', chr(2)),
+                            chr(2), coalesce(v_item ->> 'name', '')), chr(1), coalesce(v_item ->> 'job', '')),
+      'en', replace(replace(replace(replace(v_t -> v_key ->> 'en', '{job}', chr(1)), '{name}', chr(2)),
+                            chr(2), coalesce(v_item ->> 'name', '')), chr(1), coalesce(v_item ->> 'job', ''))));
+  end loop;
+
+  if v_count = 1 then
+    v_key := 'subject.' || substring(v_key from '^line\.([A-Za-z]+)');
+    if v_key = 'subject.removed' then v_key := 'subject.closed'; end if;
+    v_link := c_site || private.email_link(v_first ->> 'kind', v_first ->> 'title', (v_first ->> 'link_id')::uuid);
+  else
+    v_key := 'subject.many.' || p_grp;
+    v_link := c_site || private.email_group_link(p_grp, p_role);
+  end if;
+  if not v_t ? v_key then
+    raise exception 'email_compose: no subject %', v_key;
+  end if;
+  v_subject := (v_t -> v_key ->> 'cs') || ' / ' || (v_t -> v_key ->> 'en');
+  v_stop := c_site || '#/email-off?t='
+            || private.email_stop_token(coalesce(p_user, '00000000-0000-0000-0000-000000000000'::uuid))
+            || '&g=' || p_grp;
+
+  -- The look of supabase/templates/confirmation.html.
+  v_p := '<p class="gv-text" style="margin:0 0 12px 0;font-family:' || c_font
+         || ';font-size:16px;line-height:1.55;color:#111310;">';
+  v_muted := '<p class="gv-muted" style="margin:0 0 20px 0;font-family:' || c_font
+             || ';font-size:14px;line-height:1.55;color:#50564C;">';
+  v_faint := '<p class="gv-faint" style="margin:0 0 8px 0;font-family:' || c_font
+             || ';font-size:12px;line-height:1.55;color:#62675C;"';
+  v_a := '" target="_blank" class="gv-faint" style="color:#62675C;text-decoration:underline;">';
+
+  foreach v_lang in array array['cs', 'en'] loop
+    if v_lang = 'cs' then
+      v_html := v_html || '<tr><td class="gv-pad" style="padding:36px 36px 12px 36px;">' || chr(10)
+        || '<h1 class="gv-text gv-h1" style="margin:0 0 16px 0;font-family:' || c_heading
+        || ';font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-0.5px;color:#111310;">'
+        || private.email_html(v_t -> v_key ->> 'cs') || '</h1>' || chr(10);
+    else
+      v_html := v_html
+        || '<tr><td class="gv-pad" style="padding:8px 36px 0 36px;"><table role="presentation" width="100%" '
+        || 'cellpadding="0" cellspacing="0" border="0">' || chr(10)
+        || '<tr><td class="gv-rule" style="border-top:1px solid #E2E2D9;font-size:1px;line-height:1px;height:1px;">'
+        || '&nbsp;</td></tr></table>' || chr(10) || '</td></tr>' || chr(10)
+        || '<tr><td class="gv-pad" lang="en" style="padding:28px 36px 24px 36px;">' || chr(10)
+        || '<h2 class="gv-text" style="margin:0 0 16px 0;font-family:' || c_heading
+        || ';font-size:24px;line-height:1.15;font-weight:700;letter-spacing:-0.5px;color:#111310;">'
+        || private.email_html(v_t -> v_key ->> 'en') || '</h2>' || chr(10);
+      v_text := v_text || array['', '---', ''];
+    end if;
+    v_text := v_text || array[v_t -> v_key ->> v_lang, ''];
+
+    for i in 0 .. jsonb_array_length(v_lines) - 1 loop
+      v_line := v_lines -> i ->> v_lang;
+      v_html := v_html || v_p || private.email_html(v_line) || '</p>' || chr(10);
+      v_text := v_text || (case when v_count > 1 then '- ' else '' end || v_line);
+    end loop;
+    if v_count > 10 then
+      v_line := replace(v_t -> 'more' ->> v_lang, '{n}', (v_count - 10)::text);
+      v_html := v_html || v_p || private.email_html(v_line) || '</p>' || chr(10);
+      v_text := v_text || v_line;
+    end if;
+
+    v_html := v_html
+      || '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 12px 0;">' || chr(10)
+      || case when v_lang = 'cs'
+           then '<tr><td class="gv-btn" bgcolor="#C5F653" style="mso-padding-alt:13px 24px;background-color:#C5F653;'
+                || 'border:1px solid #9CC52F;border-radius:8px;">'
+           else '<tr><td class="gv-btn2" style="mso-padding-alt:13px 24px;border:1px solid #111310;border-radius:8px;">'
+         end
+      || '<a href="' || private.email_html(v_link) || '" target="_blank" style="display:inline-block;padding:13px 24px;'
+      || 'font-family:' || c_font || ';font-size:16px;font-weight:600;line-height:20px;color:#111310;'
+      || 'text-decoration:none;border-radius:8px;">' || private.email_html(v_t -> 'button' ->> v_lang)
+      || '&nbsp;&rarr;</a></td></tr></table>' || chr(10)
+      || v_muted || private.email_html(v_t -> 'orApp' ->> v_lang) || '</p>' || chr(10);
+    v_text := v_text || array['', (v_t -> 'button' ->> v_lang) || ': ' || v_link, v_t -> 'orApp' ->> v_lang];
+
+    if p_minor and p_grp = 'messages' then
+      v_html := v_html || v_p || private.email_html(v_t -> 'safety' ->> v_lang) || '</p>' || chr(10);
+      v_text := v_text || array['', v_t -> 'safety' ->> v_lang];
+    end if;
+    v_html := v_html || '</td></tr>' || chr(10);
+
+    v_foot := v_foot || v_faint || case when v_lang = 'en' then ' lang="en"' else '' end || '>'
+      || private.email_html(v_t -> 'footer.why' ->> v_lang) || ' '
+      || '<a href="' || private.email_html(v_stop) || v_a || private.email_html(v_t -> 'footer.stop' ->> v_lang)
+      || '</a> &middot; <a href="' || private.email_html(v_choose) || v_a
+      || private.email_html(v_t -> 'footer.choose' ->> v_lang)
+      || '</a> &middot; <a href="' || private.email_html(v_privacy) || v_a
+      || private.email_html(v_t -> 'footer.privacy' ->> v_lang) || '</a>. '
+      || private.email_html(v_t -> 'footer.noreply' ->> v_lang) || '</p>' || chr(10);
+  end loop;
+
+  v_text := v_text || array['', '---', ''];
+  foreach v_lang in array array['cs', 'en'] loop
+    v_text := v_text || array[
+      v_t -> 'footer.why' ->> v_lang,
+      (v_t -> 'footer.stop' ->> v_lang) || ': ' || v_stop,
+      (v_t -> 'footer.choose' ->> v_lang) || ': ' || v_choose,
+      (v_t -> 'footer.privacy' ->> v_lang) || ': ' || v_privacy,
+      v_t -> 'footer.noreply' ->> v_lang,
+      ''];
+  end loop;
+
+  return jsonb_build_object(
+    'from', (select c.from_address from private.email_config c where c.id),
+    'to', jsonb_build_array(p_to),
+    'subject', v_subject,
+    'html', replace(replace(v_w ->> 'head', '{{title}}', 'Gigvanta'), '{{preheader}}',
+                    private.email_html((v_t -> 'preheader' ->> 'cs') || ' / ' || (v_t -> 'preheader' ->> 'en')))
+            || v_html || (v_w ->> 'foot_open') || v_foot || (v_w ->> 'foot_close'),
+    'text', array_to_string(v_text, chr(10)),
+    'headers', jsonb_build_object('List-Unsubscribe', '<' || v_stop || '>'));
+end;
+$$;
+
+revoke all on function private.email_compose(text, text, text, jsonb, boolean, uuid) from public, anon, authenticated;

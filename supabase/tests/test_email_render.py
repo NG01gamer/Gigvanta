@@ -7,6 +7,8 @@ Start the stack first (`supabase/dev/stack.sh up`), as for test_backend.py.
 """
 import json
 import os
+import re
+import uuid
 
 import pytest
 
@@ -125,3 +127,73 @@ def test_clean_of_nothing_is_nothing():
 
 def test_html_escape():
     assert db_scalar("""select private.email_html('<b a="1">&''</b>')""") == "&lt;b a=&quot;1&quot;&gt;&amp;&#39;&lt;/b&gt;"
+
+
+# ----------------------------------------------------------------------------
+# one email
+# ----------------------------------------------------------------------------
+
+def test_one_item_subject_link_order_and_unsubscribe():
+    e = compose(grp="applications", role="worker", items=[{"kind": "application_status", "title": "Application accepted",
+                "link_id": JOB, "job": "Venčení psa", "name": None}], minor=False, user=U)
+    assert e["subject"] == "Vaše přihláška byla přijata / Your application was accepted"
+    assert e["from"] == "Gigvanta <upozorneni@gigvanta.eu>" and e["to"] == ["x@testy.gigvanta.eu"]
+    assert "<title>Gigvanta</title>" in e["html"]
+    assert "Něco na Gigvantě na vás čeká. / Something on Gigvanta is waiting for you." in e["html"]
+    assert f'href="https://gigvanta.eu/#/job/{JOB}"' in e["html"]
+    assert e["html"].index("Vaše přihláška na „Venčení psa“ byla přijata.") < e["html"].index("Your application for “Venčení psa” was accepted.")
+    assert e["text"].index("byla přijata") < e["text"].index("---") < e["text"].index("was accepted")
+    tok = db_scalar(f"select private.email_stop_token('{U}')")
+    assert e["headers"] == {"List-Unsubscribe": f"<https://gigvanta.eu/#/email-off?t={tok}&g=applications>"}
+    assert all(h.startswith("https://gigvanta.eu/") for h in re.findall(r'href="([^"]+)"', e["html"]))
+    assert f'href="https://gigvanta.eu/#/email-off?t={tok}&amp;g=applications"' in e["html"]
+    assert "https://gigvanta.eu/#/settings/emails" in e["text"] and "https://gigvanta.eu/#/privacy" in e["text"]
+    assert f"https://gigvanta.eu/#/email-off?t={tok}&g=applications" in e["text"]
+    assert not re.search(r"\{(job|name|n)\}|\{\{", e["html"] + e["text"])
+
+
+def test_several_items_use_the_group_page_and_count_the_rest():
+    items = [{"kind": "message", "title": "New message from X", "link_id": str(uuid.uuid4()), "job": None, "name": None}
+             for _ in range(12)]
+    e = compose(grp="messages", role="worker", items=items, minor=False, user=U)
+    assert e["subject"] == "Máte nové zprávy na Gigvantě / You have new messages"
+    assert 'href="https://gigvanta.eu/#/messages"' in e["html"]
+    assert e["html"].count("Nová zpráva v jednom z vašich chatů.") == 10 and "and 2 more" in e["html"]
+    assert "a další (2)" in e["text"]
+    e = compose(grp="applications", role="employer", items=[APP_ITEM, APP_ITEM], minor=False, user=U)
+    assert 'href="https://gigvanta.eu/#/my-jobs"' in e["html"]
+    assert e["subject"] == "Novinky k vašim přihláškám / News about your applications"
+
+
+def test_safety_line_only_for_minors_on_message_emails():
+    msg = [{"kind": "message", "title": "t", "link_id": None, "job": None, "name": None}]
+    assert "v chatu Nahlásit nebo Zablokovat" in compose(grp="messages", items=msg, minor=True)["html"]
+    assert "use Report or Block in the chat" in compose(grp="messages", items=msg, minor=True)["text"]
+    assert "Report or Block" not in compose(grp="messages", items=msg, minor=False)["html"]
+    assert "Report or Block" not in compose(grp="applications", items=[APP_ITEM], minor=True)["html"]
+
+
+def test_values_are_escaped_and_job_removed_has_no_title():
+    e = compose(grp="applications", items=[{**APP_ITEM, "job": '<b>"Pes" & 3.\u200btřída</b>'}])
+    assert "&lt;b&gt;&quot;Pes&quot; &amp; 3." in e["html"] and "<b>\"Pes\"" not in e["html"]
+    e = compose(grp="applications", items=[{"kind": "job_removed", "title": "Job removed", "link_id": None, "job": None, "name": None}])
+    assert "A job you applied for was removed by the employer, so your application was closed." in e["text"]
+    assert e["subject"] == "Vaše přihláška byla uzavřena / Your application was closed"
+    assert 'href="https://gigvanta.eu/#/applications"' in e["html"]
+    e = compose(grp="applications", items=[{**APP_ITEM, "job": None}])
+    assert "A new application for one of your jobs." in e["text"] and "None" not in e["text"] and "null" not in e["text"]
+
+
+def test_a_name_is_used_only_where_the_line_has_one():
+    e = compose(grp="applications", role="employer", items=[{**APP_ITEM, "name": "Petr Novák"}])
+    assert "Petr Novák applied for “Venčení psa”." in e["text"]
+    assert "Petr Novák: nová přihláška na nabídku „Venčení psa“." in e["text"]
+    assert "Petr" not in e["subject"] and "Venčení" not in e["subject"]
+    e = compose(grp="messages", items=[{"kind": "message", "title": "t", "link_id": JOB, "job": None, "name": "Jana Malá"}])
+    assert "A new message from Jana Malá." in e["text"] and f'href="https://gigvanta.eu/#/messages/{JOB}"' in e["html"]
+
+
+def test_a_test_email_signs_its_stop_link_for_nobody():
+    e = compose(user=None)
+    tok = db_scalar("select private.email_stop_token('00000000-0000-0000-0000-000000000000')")
+    assert e["headers"]["List-Unsubscribe"] == f"<https://gigvanta.eu/#/email-off?t={tok}&g=applications>"
