@@ -747,6 +747,39 @@ class TestOnline : public QObject
         return out;
     }
 
+    // An OnlineService of its own through `relay`, signed in as `email`.
+    std::unique_ptr<OnlineService> signedInThrough(Relay& relay, const QString& email)
+    {
+        app->online()->signOut();
+        auto svc = serviceThrough(relay);
+        if (!svc) return {};
+        svc->signIn(email, password);
+        if (!waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); })) return {};
+        return svc;
+    }
+    // The body of the one request to `start` the relay saw; {} unless exactly one.
+    static QJsonObject onlyBody(const Relay& relay, const QByteArray& start)
+    {
+        const QList<QJsonObject> all = requestBodies(relay, start);
+        if (all.size() != 1) qWarning("%lld requests to %s", static_cast<long long>(all.size()), start.constData());
+        return all.size() == 1 ? all.first() : QJsonObject();
+    }
+    // The POST of the new job titled `title`.
+    static QJsonObject postedJob(const Relay& relay, const QString& title)
+    {
+        for (const QJsonObject& b : requestBodies(relay, "POST /rest/v1/jobs"))
+            if (b.value("title").toString() == title) return b;
+        return {};
+    }
+    static QJsonObject fieldsOf(const QJsonObject& body, const QStringList& keys)
+    {
+        QJsonObject out;
+        for (const QString& k : keys)
+            if (body.contains(k)) out.insert(k, body.value(k));
+        return out;
+    }
+    const QStringList scheduleKeys{ "schedule_kind", "start_date", "end_date", "weekdays", "start_time", "end_time" };
+
 private slots:
     void init() { timeLimit.start(); }
     void cleanup()
@@ -4125,6 +4158,136 @@ private slots:
         const QString local = QString::number(localIdByRemote("applications", appRid));
         QCOMPARE(localText("SELECT status FROM applications WHERE id = " + local), QStringLiteral("pending"));
         QCOMPARE(localText("SELECT shortlisted_at FROM applications WHERE id = " + local), QString::number(at));
+    }
+    // A schedule set in the app reaches the server as the server keeps it;
+    // one changed on the website reaches the app; an edit of something else
+    // sends only that.
+    void scheduleRoundTrip()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        QVERIFY(need("employerSignsUpAndPosts"));
+        Relay relay;
+        auto svc = signedInThrough(relay, employerEmail);
+        QVERIFY(svc);
+        auto done = qScopeGuard([&] { svc->signOut(); relay.stop(); });
+        const QString title = "Saturday stocktaking " + runTag;
+        const int id = app->jobs()->createJob({ { "title", title }, { "description", "Counting the shelves" },
+                                                { "category", "Retail assistance" }, { "location", "Praha 2" },
+                                                { "paymentType", "hourly" }, { "payment", 210 },
+                                                { "duration", "Every Saturday, 9:00–13:00" } });
+        QVERIFY(id > 0);
+        QVERIFY(run(QStringLiteral("UPDATE jobs SET schedule_kind = 'weekly', weekdays = '6', start_time = '09:00:00', "
+                                   "end_time = '13:00:00' WHERE id = %1").arg(id)));
+        QVERIFY(syncOn(*svc));
+        const QString rid = remoteId("jobs", id);
+        QVERIFY(!rid.isEmpty());
+        const QJsonObject stored = server("GET", "jobs", "select=*&id=eq." + rid).first().toObject();
+        QCOMPARE(stored.value("schedule_kind").toString(), QStringLiteral("weekly"));
+        QCOMPARE(stored.value("weekdays").toArray(), QJsonArray{ 6 });
+        QCOMPARE(stored.value("start_time").toString(), QStringLiteral("09:00:00"));
+        QCOMPARE(stored.value("end_time").toString(), QStringLiteral("13:00:00"));
+        QVERIFY(stored.value("start_date").isNull() && stored.value("end_date").isNull());
+
+        // On the website: the work now ends at 14:00.
+        QCOMPARE(server("PATCH", "jobs", "id=eq." + rid, { { "end_time", "14:00" } }).size(), 1);
+        QVERIFY(syncOn(*svc));
+        QCOMPARE(localText(QStringLiteral("SELECT end_time FROM jobs WHERE id = %1").arg(id)), QStringLiteral("14:00:00"));
+
+        app->jobs()->updateJob(id, { { "title", title + " and tidying" } });
+        relay.sent.clear();
+        QVERIFY(syncOn(*svc));
+        QCOMPARE(onlyBody(relay, "PATCH /rest/v1/jobs?"), (QJsonObject{ { "title", title + " and tidying" } }));
+        QCOMPARE(server("GET", "jobs", "select=end_time&id=eq." + rid).first().toObject().value("end_time").toString(),
+                 QStringLiteral("14:00:00"));
+    }
+
+    // A job without times is sent with nulls, never "": Flexible has only
+    // its kind, and a draft from before the upgrade has none of the six.
+    void postWithoutScheduleSendsNulls()
+    {
+        QVERIFY(need("employerSignsUpAndPosts"));
+        Relay relay;
+        auto svc = signedInThrough(relay, employerEmail);
+        QVERIFY(svc);
+        auto done = qScopeGuard([&] { svc->signOut(); relay.stop(); });
+        QSignalSpy rejected(svc->engine(), &SyncEngine::rejected);
+        const QString flexible = "Flexible errands " + runTag;
+        const int id = app->jobs()->createJob({ { "title", flexible }, { "description", "Errands when it suits you" },
+                                                { "category", "Freelancing" }, { "location", "Praha 3" },
+                                                { "paymentType", "fixed" }, { "payment", 400 },
+                                                { "duration", "Flexible hours" } });
+        QVERIFY(id > 0);
+        QVERIFY(run(QStringLiteral("UPDATE jobs SET schedule_kind = 'flexible' WHERE id = %1").arg(id)));
+        relay.sent.clear();
+        QVERIFY(syncOn(*svc));
+        QVERIFY(!remoteId("jobs", id).isEmpty());
+        QCOMPARE(fieldsOf(postedJob(relay, flexible), scheduleKeys),
+                 (QJsonObject{ { "schedule_kind", "flexible" }, { "start_date", QJsonValue() },
+                               { "end_date", QJsonValue() }, { "weekdays", QJsonValue() },
+                               { "start_time", QJsonValue() }, { "end_time", QJsonValue() } }));
+
+        // A draft that 1.2 saved, published after the upgrade.
+        const QString draft = "Draft from before " + runTag;
+        QVERIFY(downgradeToV15());
+        QSqlQuery insert = Database::prepared(QStringLiteral(
+            "INSERT INTO jobs(employer_id, title, description, category, location, payment_type, payment, duration, "
+            "status, created_at) VALUES(:e, :t, 'Saved as a draft in 1.2', 'Tutoring', 'Praha 1', 'hourly', 250, "
+            "'2 h', 'draft', :c)"));
+        insert.bindValue(":e", app->session()->currentUserId());
+        insert.bindValue(":t", draft);
+        insert.bindValue(":c", QDateTime::currentSecsSinceEpoch());
+        QVERIFY2(insert.exec(), qPrintable(insert.lastError().text()));
+        const int draftId = insert.lastInsertId().toInt();
+        QVERIFY(Migrations::migrate());
+        QVERIFY(app->jobs()->setJobStatus(draftId, "open"));
+        relay.sent.clear();
+        QVERIFY(syncOn(*svc));
+        QVERIFY(!remoteId("jobs", draftId).isEmpty());
+        QJsonObject nulls;
+        for (const QString& k : scheduleKeys) nulls.insert(k, QJsonValue());
+        QCOMPARE(fieldsOf(postedJob(relay, draft), scheduleKeys), nulls);
+        QCOMPARE(rejected.count(), 0);
+    }
+
+    // An edit made in 1.2 and not yet sent, of a job whose schedule was then
+    // set on the website: after the upgrade it sends the edit alone, and the
+    // schedule stays (and shows here).
+    void offlineEditFromBeforeTheUpgradeKeepsTheSchedule()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to change the server's copy");
+        QVERIFY(need("employerSignsUpAndPosts"));
+        Relay relay;
+        auto svc = signedInThrough(relay, employerEmail);
+        QVERIFY(svc);
+        auto done = qScopeGuard([&] { svc->signOut(); relay.stop(); });
+        const QString title = "Weekend shelf filling " + runTag;
+        const int id = app->jobs()->createJob({ { "title", title }, { "description", "Filling shelves" },
+                                                { "category", "Retail assistance" }, { "location", "Praha 4" },
+                                                { "paymentType", "hourly" }, { "payment", 190 },
+                                                { "duration", "Weekends" } });
+        QVERIFY(id > 0);
+        QVERIFY(syncOn(*svc));
+        const QString rid = remoteId("jobs", id);
+        QVERIFY(!rid.isEmpty());
+
+        QVERIFY(downgradeToV15());
+        QVERIFY(run(QStringLiteral("UPDATE jobs SET title = '%1, 2 people' WHERE id = %2").arg(title).arg(id)));
+        QCOMPARE(server("PATCH", "jobs", "id=eq." + rid,
+                        { { "schedule_kind", "weekly" }, { "weekdays", QJsonArray{ 6, 7 } },
+                          { "start_time", "08:00" }, { "end_time", "12:00" } }).size(), 1);
+
+        QVERIFY(Migrations::migrate());
+        relay.sent.clear();
+        QVERIFY(syncOn(*svc));
+        QCOMPARE(onlyBody(relay, "PATCH /rest/v1/jobs?"), (QJsonObject{ { "title", title + ", 2 people" } }));
+        const QJsonObject stored = server("GET", "jobs", "select=*&id=eq." + rid).first().toObject();
+        QCOMPARE(stored.value("title").toString(), title + ", 2 people");
+        QCOMPARE(stored.value("schedule_kind").toString(), QStringLiteral("weekly"));
+        QCOMPARE(stored.value("weekdays").toArray(), (QJsonArray{ 6, 7 }));
+        QCOMPARE(localText(QStringLiteral("SELECT schedule_kind || ' ' || weekdays || ' ' || start_time || '-' || end_time "
+                                          "FROM jobs WHERE id = %1").arg(id)),
+                 QStringLiteral("weekly 6,7 08:00:00-12:00:00"));
+        QCOMPARE(scalar("SELECT COUNT(*) FROM jobs WHERE dirty = 1 AND id = " + QString::number(id)), 0);
     }
 };
 
