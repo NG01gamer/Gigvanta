@@ -543,9 +543,10 @@ $$;
 revoke all on function private.saved_search_digest(timestamptz, uuid[]) from public, anon, authenticated;
 
 -- The saved searches' guard: as in 20261217000400_saved_searches.sql, and a
--- search whose alert is switched from off to daily moves its last_alert_at to
--- now (never back), so its first email holds only jobs posted after that,
--- not everything since it was saved or since its last email.
+-- search whose alert is switched from off to daily, or whose alerts were
+-- paused (not opened for 90 days) and is opened again, moves its
+-- last_alert_at to now (never back), so its next email holds only jobs posted
+-- after that, not everything since it was saved or since its last email.
 create or replace function private.saved_searches_guard()
 returns trigger
 language plpgsql security definer
@@ -589,8 +590,12 @@ begin
       new.last_seen_at := now();
     end if;
     new.last_alert_at := old.last_alert_at;
-    -- Switched on (again): its emails start with the jobs posted from now.
-    if old.alert = 'off' and new.alert = 'daily' then
+    -- Switched on (again), or opened after its alerts paused: its emails
+    -- start with the jobs posted from now (the person has just seen the rest).
+    if new.alert = 'daily'
+       and (old.alert = 'off'
+            or (new.last_seen_at is distinct from old.last_seen_at
+                and old.last_seen_at <= now() - interval '90 days')) then
       new.last_alert_at := greatest(coalesce(old.last_alert_at, '-infinity'), now());
     end if;
   end if;
@@ -655,10 +660,13 @@ revoke all on function private.email_search_link(uuid, jsonb) from public, anon,
 -- searches with new jobs (saved_search_digest) in the order they were saved.
 -- Not in quiet hours (21:00 to 07:00 in Prague), only to a proven address, at
 -- most one a Prague day (an alert email that failed counts too) and not once
--- the person has had 6 emails that day. One email lists at most 10 jobs:
--- each search its jobs newest first, leaving out a job an earlier search
--- already listed; more is how many of its jobs it didn't list (also those
--- past the 50 the digest keeps; total counts them all).
+-- the person has had 6 emails that day. People come in turn: whoever had an
+-- alert email longest ago (or never) first, so when the quota has room for
+-- only some of them, the others are first the next time. One email lists at
+-- most 10 jobs: each search its jobs newest first, leaving out a job an
+-- earlier search already listed; more is how many of its jobs it didn't list
+-- and no earlier search of the email covers (also those past the 50 the
+-- digest keeps; total counts them all).
 create or replace function private.email_alerts_due(p_now timestamptz)
 returns table (user_id uuid, searches jsonb)
 language plpgsql stable
@@ -671,7 +679,7 @@ declare
   r          record;
   v_users    uuid[];
   v_user     uuid;
-  v_listed   uuid[];
+  v_covered  uuid[];
   v_left     int;
   v_cand     uuid[];
   v_shown    uuid[];
@@ -698,10 +706,12 @@ begin
   end if;
   for r in
     select d.user_id as who, d.search_id, d.job_ids, d.cutoff, d.total, s.name, s.filters,
-           min(s.created_at) over (partition by d.user_id) as first_saved
+           min(s.created_at) over (partition by d.user_id) as first_saved,
+           (select max(e.created_at) from private.emails e
+             where e.user_id = d.user_id and e.grp = 'alerts' and e.state in ('sending', 'sent')) as last_mailed
       from private.saved_search_digest(p_now, v_users) d
       join public.saved_searches s on s.id = d.search_id
-     order by first_saved, d.user_id, s.created_at, s.id
+     order by last_mailed asc nulls first, first_saved, d.user_id, s.created_at, s.id
   loop
     if v_user is distinct from r.who then
       if v_user is not null then
@@ -710,13 +720,16 @@ begin
         return next;
       end if;
       v_user := r.who;
-      v_listed := '{}';
+      v_covered := '{}';
       v_left := 10;
       v_searches := '[]';
     end if;
-    v_cand := array(select u.j from unnest(r.job_ids) with ordinality u(j, o) where u.j <> all (v_listed) order by u.o);
+    -- A job an earlier search listed or counted is neither listed nor
+    -- counted again (an earlier search counts jobs only once the 10 lines
+    -- are taken, so nothing it counted could have been listed here).
+    v_cand := array(select u.j from unnest(r.job_ids) with ordinality u(j, o) where u.j <> all (v_covered) order by u.o);
     v_shown := v_cand[1:v_left];
-    v_listed := v_listed || v_shown;
+    v_covered := v_covered || v_cand;
     v_left := v_left - cardinality(v_shown);
     v_searches := v_searches || jsonb_build_array(jsonb_build_object(
       'search_id', r.search_id, 'name', r.name, 'link', private.email_search_link(r.search_id, r.filters),
@@ -999,10 +1012,28 @@ $fn$;
 
 revoke all on function private.email_texts() from public, anon, authenticated;
 
+-- True when p_mail would take a batch's request body (p_payload as JSON
+-- text, ", " between emails) past 60,000 bytes; never for the first email.
+create or replace function private.email_batch_full(p_payload jsonb, p_mail jsonb)
+returns boolean
+language sql immutable
+set search_path = ''
+as $$
+  select jsonb_array_length(p_payload) > 0
+     and octet_length(p_payload::text) + 2 + octet_length(p_mail::text) > 60000;
+$$;
+
+revoke all on function private.email_batch_full(jsonb, jsonb) from public, anon, authenticated;
+
 -- The minute job: as in 20261216000100_email_sending.sql, then the alert
 -- emails due at p_now, in the same batch, in the room the quota leaves after
 -- the notification emails of the same run less alerts_keep (the share kept
 -- for the notification emails still to come that day).
+-- A batch's request body stays under 60,000 bytes: pg_net (0.14.x) stops
+-- sending a body after its first 64 KB, so a bigger batch never reaches
+-- Resend and fails after its retries. An email that would make it bigger is
+-- left for the next minute's run, and so is everything after it (alerts
+-- first, as they come last); one email alone always goes.
 create or replace function private.email_run(p_now timestamptz default now())
 returns jsonb
 language plpgsql volatile
@@ -1020,6 +1051,7 @@ declare
   v_mail    jsonb;
   v_taken   int := 0;
   v_adult   boolean;
+  v_full    boolean := false;
   d         record;
   a         record;
 begin
@@ -1058,6 +1090,10 @@ begin
         v_mail := null;
         raise notice 'Email for one group not written (%).', sqlstate;
       end;
+      if v_mail is not null and private.email_batch_full(v_payload, v_mail) then
+        v_full := true;
+        exit;
+      end if;
       insert into private.emails (user_id, grp, item_count, state, error, batch_id, batch_index, created_at,
                                   updated_at)
       values (d.user_id, d.grp, cardinality(d.notification_ids),
@@ -1081,6 +1117,7 @@ begin
               limit greatest(0, least(v_limit - v_taken,
                                       v_quota - v_taken - (select c.alerts_keep from private.email_config c where c.id)))
     loop
+      exit when v_full;
       v_adult := private.email_adult(a.user_id);
       begin
         v_mail := private.email_compose_alerts(private.email_address(a.user_id), a.user_id, v_adult, a.searches);
@@ -1088,6 +1125,9 @@ begin
         v_mail := null;
         raise notice 'Alert email not written (%).', sqlstate;
       end;
+      if v_mail is not null and private.email_batch_full(v_payload, v_mail) then
+        exit;
+      end if;
       insert into private.emails (user_id, grp, item_count, state, error, batch_id, batch_index, created_at,
                                   updated_at)
       values (a.user_id, 'alerts',
