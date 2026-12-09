@@ -297,6 +297,17 @@ stricter rules:
     the alert emails); `id` and `user_id` can't change (`id_fixed`). In the
     data download (`saved_searches`) and deleted with the account.
     Released apps don't read or send it.
+35. **Alert emails** (`20261217000500_search_alerts.sql`): a saved search
+    with `alert` `daily` gets its new jobs by email once a day, as a fourth
+    email group `alerts` (see *Email notifications*, *Alert emails*). The
+    website's Find work filters have a copy in SQL, `private.job_matches`,
+    checked against the website's with the shared cases in
+    `supabase/tests/fixtures/job_filter_cases.json`; `private.job_visible_to` and
+    `private.saved_search_digest` read who may see a job without
+    `auth.uid()` (empty in a cron job). `private.email_alert_items` records
+    which searches an email covered. `email_unsubscribe` takes `alerts`
+    (and `all` includes it). `email_texts`, `email_run` and
+    `email_unsubscribe` are redefined from their newest bodies.
 
 ## Moderation
 
@@ -762,6 +773,30 @@ refuses the key (`paused_reason` `key`: put the new key in with
 then `select private.email_switch(true);`) and for an hour or a day when
 Resend's daily or monthly quota is used up (`paused_until`; it goes on by
 itself, and the emails it held back are planned again).
+
+**Alert emails.** Someone who turns on "Email me new jobs once a day" for a
+saved search on the website gets at most one email a day (07:00 to 21:00
+Prague time) with the jobs posted since that search's last email that match
+it and that they may see. A job is mailed once it is 3 hours old, so one
+hidden after early reports is rarely sent; the search's `last_alert_at`
+moves to that cutoff (the run's time less 3 hours) only once Resend has
+taken the email, so a job younger than that comes the next day and a failed
+email loses nothing. One email lists at most 10 jobs by title (each job
+once), then "and n more" per search with its link; someone under 18 (or
+without a birth year) gets only each search's name, how many jobs are new
+and the link. A search nobody opened for 90 days stops sending until it is
+opened again. Alerts share the limits of the other emails and are planned
+after all of them, so they are the first to wait when the quota runs low;
+an alert email counts toward the 6 a day. The stop link in an alert email
+turns alerts off for every saved search of that account.
+
+Before alerts go out, check: the notification emails are switched on as
+above (the same Resend key and sender; nothing new in Resend or Vault), and
+Supabase → *Authentication* → *Sign In / Providers* → *Email* has *Confirm
+email* on (alerts go only to a proven address; while it is off, nobody gets
+them). Once alerts are in use, `select private.email_health();` shows
+whether the free plan's room is enough: if emails keep waiting for the quota,
+a paid Resend plan and higher limits (above) are the fix.
 
 | SQL editor | what it does |
 |---|---|
