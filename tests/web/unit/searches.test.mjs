@@ -116,15 +116,23 @@ test('rename, delete and seen', async () => {
 });
 
 test('the daily email is switched on and off', async () => {
-  reply(204);
+  reply(200, [row({ alert: 'daily' })]);
   await setAlert(S1, true);
   assert.equal(calls[0].method, 'PATCH');
   assert.equal(path(calls[0]), `/rest/v1/saved_searches?id=eq.${S1}`);
   assert.deepEqual(calls[0].body, { alert: 'daily' });
-  assert.equal(calls[0].headers.Prefer, 'return=minimal');
-  reply(204);
+  assert.equal(calls[0].headers.Prefer, 'return=representation');
+  reply(200, [row()]);
   await setAlert(S1, false);
   assert.deepEqual(calls[1].body, { alert: 'off' });
+});
+
+test('switching the daily email of a search deleted meanwhile fails', async () => {
+  reply(200, []);
+  const err = await setAlert(S1, true).then(() => null, (e) => e);
+  assert.ok(err, 'no error');
+  assert.equal(err.status, 404);
+  assert.deepEqual(errorMessage(err, 'search'), { key: 'error.search' });
 });
 
 test('a daily email pauses once the search has not been opened for 90 days', () => {
