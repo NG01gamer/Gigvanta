@@ -47,6 +47,8 @@ Col boolean(const char* name, bool update = false) { return { name, name, Type::
 Col time(const char* name) { return { name, name, Type::Time, {}, false, false }; }
 // Pulled only: kept as the server has it, never sent.
 Col pulled(const char* name, Type type) { return { name, name, type, {}, false, false }; }
+// Sent with a new row and with an edit of it.
+Col edited(const char* name, Type type) { return { name, name, type, {}, true, true }; }
 // When the row was written here. This computer's clock may be off, so the
 // time itself is never sent: the insert says how long ago it was written
 // (X-Written-Ago, in seconds by the same clock), and the server counts that
@@ -219,10 +221,11 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
             text("skills", true), text("status", true), integer("min_age", true),
             text("duration_kind", true), text("experience_level", true),
             { "hidden", "hidden", Type::Bool, {}, false, false }, time("created_at"),
-            // When the work is (all null for a job without a schedule).
-            pulled("schedule_kind", Type::OptText), pulled("start_date", Type::OptText),
-            pulled("end_date", Type::OptText), pulled("weekdays", Type::IntList),
-            pulled("start_time", Type::OptText), pulled("end_time", Type::OptText) } },
+            // When the work is (all null for a job without a schedule; an
+            // empty value here goes as null).
+            edited("schedule_kind", Type::OptText), edited("start_date", Type::OptText),
+            edited("end_date", Type::OptText), edited("weekdays", Type::IntList),
+            edited("start_time", Type::OptText), edited("end_time", Type::OptText) } },
         { "applications", "applications", "worker_id = :me",
           { ref("job_id", "jobs"), ref("worker_id", "users"), text("cover_message", true),
             text("status", true), real("hours", true), time("created_at"), time("updated_at"),
