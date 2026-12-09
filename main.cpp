@@ -3099,6 +3099,43 @@ void runSmokeTest(QObject* root)
             "AND weekdays = '6' AND start_time = '09:00:00' AND end_time = '13:00:00' AND duration_kind = 'ongoing'"));
         if (*scheduledJob <= 0) smokeFail("Post a job: the job with a schedule wasn't saved with it");
     });
+    // Hours only for people 18 or over (youth_hours), in a job open to
+    // 15-year-olds: the form marks the end time and saves nothing, and
+    // choosing 18+ takes the mark away.
+    steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("post"))); });
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "postJobPage");
+        if (!page) { smokeFail("Post a job: page not found"); return; }
+        QMetaObject::invokeMethod(page, "_setKind", Q_ARG(QVariant, QStringLiteral("weekly")));
+        QMetaObject::invokeMethod(page, "_toggleDay", Q_ARG(QVariant, 5));
+        smokeFind(root, "startTimeField")->setProperty("text", QStringLiteral("18:00"));
+        smokeFind(root, "endTimeField")->setProperty("text", QStringLiteral("23:00"));
+    });
+    steps->push_back([root] {
+        QObject* page = smokeFind(root, "postJobPage");
+        QObject* end = smokeFind(root, "endTimeField");
+        QObject* age = smokeFind(root, "ageBox");
+        if (!page || !end || !age) { smokeFail("Post a job: no end time or minimum age"); return; }
+        age->setProperty("currentIndex", 0);
+        smokeFind(root, "titleField")->setProperty("text", QStringLiteral("Smoke late shift"));
+        smokeFind(root, "descField")->setProperty("text", QStringLiteral("Closing the bar."));
+        smokeFind(root, "paymentField")->setProperty("text", QStringLiteral("200"));
+        smokeFind(root, "categoryBox")->setProperty("currentIndex", 0);
+        QMetaObject::invokeMethod(page, "_doSubmit", Q_ARG(QVariant, QStringLiteral("open")));
+        if (end->property("errorText").toString() != mw::SafetyService::refusalText(QStringLiteral("youth_hours")))
+            smokeFail(qPrintable(QStringLiteral("Post a job: an evening till 23:00 open to 15-year-olds marks the end "
+                                                "time with \"%1\"").arg(end->property("errorText").toString())));
+        if (smokeScalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE title = 'Smoke late shift'")) != 0)
+            smokeFail("Post a job: a job with hours only for 18 or over was saved open to 15-year-olds");
+        age->setProperty("currentIndex", 2);
+        if (!end->property("errorText").toString().isEmpty())
+            smokeFail("Post a job: choosing 18+ didn't take the end time's mark away");
+        // Leaves the form as it came.
+        QMetaObject::invokeMethod(page, "_setKind", Q_ARG(QVariant, QStringLiteral("flexible")));
+        for (const char* field : { "titleField", "descField", "paymentField", "startTimeField", "endTimeField" })
+            smokeFind(root, field)->setProperty("text", QString());
+        age->setProperty("currentIndex", 0);
+    });
     steps->push_back([root, scheduledJob] {
         QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("jobDetail:%1").arg(*scheduledJob)));
     });

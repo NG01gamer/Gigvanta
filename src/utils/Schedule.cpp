@@ -223,6 +223,36 @@ int shiftMinutes(const Schedule& s)
     return b - a + (b <= a ? 1440 : 0);
 }
 
+int weekMinutes(const Schedule& s)
+{
+    const int shift = shiftMinutes(s);
+    if (shift < 0) return -1;
+    if (s.kind == QLatin1String("once")) return shift;
+    if (s.kind == QLatin1String("weekly")) return int(s.weekdays.size()) * shift;
+    if (s.kind == QLatin1String("dates") && s.start.isValid() && s.end.isValid() && s.end >= s.start) {
+        const qint64 span = std::min<qint64>(s.start.daysTo(s.end), 30);
+        int most = 0;
+        for (qint64 i = 0; i <= span; ++i) {
+            const QDate from = s.start.addDays(i);
+            const qint64 last = std::min<qint64>(6, from.daysTo(s.end));
+            int count = 0;
+            for (qint64 k = 0; k <= last; ++k)
+                if (s.weekdays.isEmpty() || s.weekdays.contains(from.addDays(k).dayOfWeek())) ++count;
+            most = std::max(most, count);
+        }
+        return most * shift;
+    }
+    return -1;
+}
+
+bool youthClash(const Schedule& s, int minAge)
+{
+    if (minAge >= 18 || !s.hasTimes()) return false;
+    const int a = minutes(s.startTime);
+    const int b = minutes(s.endTime);
+    return a < 6 * 60 || b > 22 * 60 || b <= a || shiftMinutes(s) > 8 * 60 || weekMinutes(s) > 40 * 60;
+}
+
 QList<int> days(const Schedule& s)
 {
     if (s.kind == QLatin1String("once")) return s.start.isValid() ? QList<int>{ s.start.dayOfWeek() } : QList<int>();

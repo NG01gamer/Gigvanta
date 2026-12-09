@@ -79,13 +79,14 @@ struct StoredSchedule {
     schedule::Schedule when;
     QString duration;
     QString durationKind;
+    int minAge = 15;
 };
 
 bool loadStoredSchedule(int jobId, StoredSchedule& out)
 {
     QSqlQuery q = Database::prepared(QStringLiteral(
-        "SELECT schedule_kind, start_date, end_date, weekdays, start_time, end_time, duration, duration_kind "
-        "FROM jobs WHERE id = :id"));
+        "SELECT schedule_kind, start_date, end_date, weekdays, start_time, end_time, duration, duration_kind, "
+        "min_age FROM jobs WHERE id = :id"));
     q.bindValue(QStringLiteral(":id"), jobId);
     if (!q.exec() || !q.next()) return false;
     QVariantMap row;
@@ -93,6 +94,7 @@ bool loadStoredSchedule(int jobId, StoredSchedule& out)
     out.when = schedule::fromRow(row);
     out.duration = q.value(6).toString();
     out.durationKind = q.value(7).toString();
+    out.minAge = q.value(8).isNull() ? 15 : q.value(8).toInt();
     return true;
 }
 
@@ -112,7 +114,7 @@ QVariantMap withScheduleText(QVariantMap f)
 // the order the form shows the fields, as (field key, message); Post a job
 // marks each field from this at once.
 QList<QPair<QString, QString>> jobFieldErrors(const QVariantMap& f, bool partial,
-                                              const schedule::Schedule* stored = nullptr)
+                                              const StoredSchedule* stored = nullptr)
 {
     QList<QPair<QString, QString>> out;
     auto has = [&](const char* key) { return !partial || f.contains(QString::fromLatin1(key)); };
@@ -206,25 +208,39 @@ QList<QPair<QString, QString>> jobFieldErrors(const QVariantMap& f, bool partial
             }
             // A date kept as it was stored (same kind) may have passed.
             const QDate today = schedule::pragueToday();
-            const bool sameKind = stored && stored->kind == kind;
+            const bool sameKind = stored && stored->when.kind == kind;
             const QString past = JobsService::tr("Choose a date from today on.");
             const QString far = JobsService::tr("Choose a date within a year.");
-            if (s.start.isValid() && (!sameKind || stored->start != s.start)) {
+            if (s.start.isValid() && (!sameKind || stored->when.start != s.start)) {
                 if (s.start < today) add("startDate", past);
                 else if (today.daysTo(s.start) > 365) add("startDate", far);
             }
-            if (!once && s.end.isValid() && (!sameKind || stored->end != s.end)) {
+            if (!once && s.end.isValid() && (!sameKind || stored->when.end != s.end)) {
                 if (s.end < today) add("endDate", past);
                 else if (weekly && !s.start.isValid() && today.daysTo(s.end) > 366) add("endDate", far);
             }
         }
+    }
+
+    // Hours only people 18 or over may work (the server's youth_hours, the
+    // website's youthClash), for the schedule and the minimum age the job
+    // will have: an edit of one is checked against the other as stored.
+    if (f.contains(QStringLiteral("scheduleKind")) || f.contains(QStringLiteral("minAge"))) {
+        const schedule::Schedule when = f.contains(QStringLiteral("scheduleKind")) ? schedule::fromRow(f)
+                                        : stored                                     ? stored->when
+                                                                                     : schedule::Schedule{};
+        const int minAge = f.contains(QStringLiteral("minAge")) ? f.value(QStringLiteral("minAge")).toInt()
+                           : stored                              ? stored->minAge
+                                                                 : 15;
+        if (schedule::youthClash(when, minAge))
+            add("endTime", SafetyService::refusalText(QStringLiteral("youth_hours")));
     }
     return out;
 }
 
 // The first problem's message, or an empty string when everything is valid.
 // Status is checked by the callers, since a new job can't start closed.
-QString validateJobFields(const QVariantMap& f, bool partial, const schedule::Schedule* stored = nullptr)
+QString validateJobFields(const QVariantMap& f, bool partial, const StoredSchedule* stored = nullptr)
 {
     const auto errors = jobFieldErrors(f, partial, stored);
     return errors.isEmpty() ? QString() : errors.first().second;
@@ -429,7 +445,7 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
     // Validate the keys that are present with the same rules as createJob.
     StoredSchedule stored;
     loadStoredSchedule(jobId, stored);
-    if (const QString error = validateJobFields(fields, true, &stored.when); !error.isEmpty()) {
+    if (const QString error = validateJobFields(fields, true, &stored); !error.isEmpty()) {
         emit jobFailed(error);
         return;
     }
@@ -720,7 +736,7 @@ QVariantMap JobsService::fieldErrors(const QVariantMap& fields) const
     const bool editing = fields.value(QStringLiteral("editJobId")).toInt() > 0
                          && loadStoredSchedule(fields.value(QStringLiteral("editJobId")).toInt(), stored);
     QVariantMap out;
-    for (const auto& e : jobFieldErrors(withScheduleText(fields), false, editing ? &stored.when : nullptr))
+    for (const auto& e : jobFieldErrors(withScheduleText(fields), false, editing ? &stored : nullptr))
         out.insert(e.first, e.second);
     return out;
 }

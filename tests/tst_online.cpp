@@ -4353,21 +4353,28 @@ private slots:
                  QStringLiteral("weekly 6,7 08:00:00-12:00:00"));
         QCOMPARE(scalar("SELECT COUNT(*) FROM jobs WHERE dirty = 1 AND id = " + QString::number(id)), 0);
     }
-    // A job open to under-18s with an evening shift past 22:00: the server
-    // refuses it (youth_hours), and the app says why.
+    // A job open to under-18s with an evening shift past 22:00: the form
+    // marks it, and should one get past it (a copy without that check), the
+    // server refuses it (youth_hours) and the app says why.
     void youthRefusalShowsItsText()
     {
         QVERIFY(need("employerSignsUpAndPosts"));
         signIn(employerEmail);
         const QString title = "Late kitchen shift " + runTag;
         QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
-        const int id = app->jobs()->createJob({ { "title", title }, { "description", "Washing up after dinner" },
-                                                { "category", "Retail assistance" }, { "location", "Praha 2" },
-                                                { "paymentType", "hourly" }, { "payment", 220 }, { "minAge", 15 },
-                                                { "scheduleKind", "once" },
-                                                { "startDate", schedule::pragueToday().addDays(10).toString(Qt::ISODate) },
-                                                { "startTime", "18:00" }, { "endTime", "23:00" } });
+        QVariantMap fields{ { "title", title }, { "description", "Washing up after dinner" },
+                            { "category", "Retail assistance" }, { "location", "Praha 2" },
+                            { "paymentType", "hourly" }, { "payment", 220 }, { "minAge", 15 },
+                            { "scheduleKind", "once" },
+                            { "startDate", schedule::pragueToday().addDays(10).toString(Qt::ISODate) },
+                            { "startTime", "18:00" }, { "endTime", "23:00" } };
+        QCOMPARE(app->jobs()->fieldErrors(fields).value("endTime").toString(),
+                 SafetyService::refusalText(QStringLiteral("youth_hours")));
+        QCOMPARE(app->jobs()->createJob(fields), -1);
+        fields.insert("endTime", "22:00");
+        const int id = app->jobs()->createJob(fields);
         QVERIFY(id > 0);
+        QVERIFY(run(QStringLiteral("UPDATE jobs SET end_time = '23:00:00' WHERE id = %1").arg(id)));
         QVERIFY(sync());
         QCOMPARE(rejected.count(), 1);
         QCOMPARE(rejected.first().first().toString(), SafetyService::refusalText(QStringLiteral("youth_hours")));

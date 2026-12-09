@@ -2979,6 +2979,46 @@ private slots:
         QCOMPARE(failed.takeFirst().at(0).toString(), QStringLiteral("This job is no longer available."));
     }
 
+    // Hours only people 18 or over may work (youth_hours) are marked in the
+    // form, so a job open to under-18s isn't refused by Gigvanta later and
+    // lost with everything typed. Raising the minimum age clears it; an
+    // edit of the times or of the age alone is checked against the rest.
+    void youthHoursAreMarkedBeforeSaving()
+    {
+        loginAs("employer1");
+        const QString youth = SafetyService::refusalText(QStringLiteral("youth_hours"));
+        const QString day = schedule::pragueToday().addDays(10).toString(Qt::ISODate);
+        QVariantMap fields{ { "title", "Late kitchen shift" }, { "description", "Washing up after dinner" },
+                            { "category", "Gardening" }, { "location", "Praha 2" }, { "paymentType", "hourly" },
+                            { "payment", 220 }, { "minAge", 15 }, { "scheduleKind", "once" }, { "startDate", day },
+                            { "startTime", "18:00" }, { "endTime", "23:00" } };
+        QCOMPARE(app->jobs()->fieldErrors(fields).value("endTime").toString(), youth);
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        QCOMPARE(app->jobs()->createJob(fields), -1);
+        QCOMPARE(failed.takeFirst().at(0).toString(), youth);
+
+        fields.insert("minAge", 18);
+        QVERIFY(!app->jobs()->fieldErrors(fields).contains("endTime"));
+        const int id = app->jobs()->createJob(fields);
+        QVERIFY(id > 0);
+        auto cleanup = qScopeGuard([this, id] { app->jobs()->deleteJob(id); });
+        // Open to 15-year-olds again, with the evening kept: refused.
+        app->jobs()->updateJob(id, { { "minAge", 15 } });
+        QCOMPARE(failed.takeFirst().at(0).toString(), youth);
+        QCOMPARE(app->jobs()->jobById(id).value("minAge").toInt(), 18);
+        // Earlier hours first, then the age: both fine.
+        app->jobs()->updateJob(id, { { "scheduleKind", "once" }, { "startDate", day },
+                                     { "startTime", "14:00" }, { "endTime", "22:00" } });
+        app->jobs()->updateJob(id, { { "minAge", 15 } });
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(app->jobs()->jobById(id).value("minAge").toInt(), 15);
+        // Back to the late hours while open to under-18s: refused.
+        app->jobs()->updateJob(id, { { "scheduleKind", "once" }, { "startDate", day },
+                                     { "startTime", "18:00" }, { "endTime", "23:00" } });
+        QCOMPARE(failed.takeFirst().at(0).toString(), youth);
+        QCOMPARE(app->jobs()->jobById(id).value("endTime").toString(), QStringLiteral("22:00"));
+    }
+
     // A job whose last day has passed stays open until the night closes it,
     // and Gigvanta still takes applications to it till then. Opened from a
     // notification or a link, it isn't taking them here, as on the website.
