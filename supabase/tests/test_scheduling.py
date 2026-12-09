@@ -9,7 +9,7 @@ import zoneinfo
 
 import pytest
 
-from test_backend import (employer, worker, new_job, new_job_body, apply, notifications,
+from test_backend import (employer, worker, new_job, new_job_body, apply, notifications, set_status,
                           get, post, patch, ok, _db_scalar)
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
@@ -374,6 +374,96 @@ def test_jobs_without_an_end_reopen():
         q = {"id": f"eq.{job['id']}"}
         ok(patch("jobs", {"status": "closed"}, emp, params=q))
         assert ok(patch("jobs", {"status": "open"}, emp, params=q))[0]["status"] == "open"
+
+
+
+# ----------------------------------------------------------------------------
+# the nightly close
+# ----------------------------------------------------------------------------
+
+def job_notes(user, job_id):
+    return [(n["kind"], n["title"], n["body"]) for n in notifications(user) if n["link_id"] == job_id]
+
+
+def test_the_nightly_close():
+    emp = employer(); w = worker(16)
+    job = new_job(emp, schedule_kind="once", start_date=d(2))
+    ok(apply(w, job), 201); backdate(job["id"], start_date=d(-2))
+    assert int(_db_scalar("select private.close_past_jobs()")) >= 1
+    assert ok(get("jobs", emp, params={"id": f"eq.{job['id']}"}))[0]["status"] == "closed"
+    note = [n for n in notifications(w) if n["link_id"] == job["id"]][-1]
+    assert (note["kind"], note["title"]) == ("job_closed", "Job closed")
+    assert note["body"] == f'"{job["title"]}" is no longer taking applications. Its last day has passed.'
+    assert ok(get("applications", w, params={"job_id": f"eq.{job['id']}"}))[0]["status"] == "pending"
+    ended = [n for n in notifications(emp) if n["kind"] == "job_ended"]
+    assert [(n["title"], n["body"], n["link_id"]) for n in ended] == [
+        ("Job ended", f'"{job["title"]}" has passed its last day and was closed.', job["id"])]
+    _db_scalar("select private.close_past_jobs()")
+    assert len([n for n in notifications(emp) if n["kind"] == "job_ended"]) == 1
+    # The employer can still mark someone who did the work completed.
+    app = ok(get("applications", emp, params={"job_id": f"eq.{job['id']}"}))[0]
+    assert ok(set_status(emp, app["id"], "completed"))[0]["status"] == "completed"
+
+
+def test_only_jobs_past_their_last_day_close():
+    emp = employer()
+    today_job = new_job(emp, schedule_kind="once", start_date=d(2))
+    run = new_job(emp, schedule_kind="dates", start_date=d(2), end_date=d(4))
+    until = new_job(emp, schedule_kind="weekly", weekdays=[6], start_date=d(2), end_date=d(9))
+    plain = new_job(emp)
+    flexible = new_job(emp, schedule_kind="flexible")
+    backdate(today_job["id"], start_date=d(0))
+    backdate(run["id"], start_date=d(-5), end_date=d(-1))
+    backdate(until["id"], start_date=d(-30), end_date=d(-1))
+    _db_scalar("select private.close_past_jobs()")
+    status = {j["id"]: j["status"] for j in ok(get("jobs", emp))}
+    assert [status[j["id"]] for j in (today_job, run, until, plain, flexible)] == [
+        "open", "closed", "closed", "open", "open"]
+
+
+def test_open_ended_weekly_jobs_stay_open():
+    emp = employer()
+    job = new_job(emp, schedule_kind="weekly", weekdays=[2, 4], start_date=d(2))
+    backdate(job["id"], start_date=d(-90))
+    _db_scalar("select private.close_past_jobs()")
+    assert ok(get("jobs", emp, params={"id": f"eq.{job['id']}"}))[0]["status"] == "open"
+    assert not [n for n in notifications(emp) if n["kind"] == "job_ended"]
+
+
+def test_close_past_jobs_is_not_for_clients():
+    r = post("rpc/close_past_jobs", {}, employer())
+    assert r.status_code in (401, 403, 404), r.text
+    assert _db_scalar("select has_function_privilege('authenticated', 'private.close_past_jobs()', 'execute')") == "f"
+
+
+def test_closing_by_hand_keeps_the_old_wording():          # guard
+    emp = employer(); w = worker()
+    job = new_job(emp, title="Uklid", schedule_kind="once", start_date=d(2))
+    ok(apply(w, job), 201)
+    ok(patch("jobs", {"status": "closed"}, emp, params={"id": f"eq.{job['id']}"}))
+    assert job_notes(w, job["id"])[-1] == (
+        "job_closed", "Job closed", '"Uklid" is no longer taking applications. The employer can still accept '
+        "yours, or you can withdraw it from My applications.")
+    assert not [n for n in notifications(emp) if n["kind"] == "job_ended"]
+
+
+def test_raising_the_age_still_closes_and_cancels():       # guard
+    emp = employer(); pending, accepted = worker(16), worker(16)
+    job = new_job(emp, title="Sklad", schedule_kind="once", start_date=d(2))
+    ok(apply(pending, job), 201)
+    a = ok(apply(accepted, job), 201)[0]
+    ok(set_status(emp, a["id"], "accepted"))
+    ok(patch("jobs", {"min_age": 18}, emp, params={"id": f"eq.{job['id']}"}))
+    assert {x["status"] for x in ok(get("applications", emp, params={"job_id": f"eq.{job['id']}"}))} == {"rejected"}
+    assert job_notes(pending, job["id"])[-1][1] == "Application closed"
+    assert job_notes(accepted, job["id"])[-1][1] == "Place cancelled"
+
+
+def test_the_job_is_scheduled():                           # the local stack has pg_cron
+    assert _db_scalar("select count(*) from cron.job where jobname = 'gigvanta-past-jobs'") == "1"
+    assert _db_scalar("select schedule from cron.job where jobname = 'gigvanta-past-jobs'") == "47 2 * * *"
+    assert _db_scalar("select command from cron.job where jobname = 'gigvanta-past-jobs'") == (
+        "select private.close_past_jobs();")
 
 
 def test_ended_jobs_file_applies_twice():

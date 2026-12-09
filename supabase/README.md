@@ -226,6 +226,21 @@ stricter rules:
     checked. It runs for every writer when a job is posted or its `min_age`
     or schedule changes, so jobs from before it are kept as they are, and
     a save that leaves both alone goes through.
+30. **Ended jobs** (`20261217000100_ended_jobs.sql`): a job's last day is
+    its date (one day), the last date of its run, or a weekly job's until
+    date; flexible jobs, weekly jobs without an until date and jobs without
+    a schedule never end. A save that opens a closed or draft job whose last
+    day is before today in Prague is refused with 403 (`42501`, `hint:
+    job_ended`), from every client, unless the same save moves the dates so
+    that the last day is today or later. A save that keeps an open job open
+    is never refused. Each night the database job `gigvanta-past-jobs`
+    (02:47 UTC, `select private.close_past_jobs();`) closes open jobs whose
+    last day has passed: their pending applicants get the usual "Job
+    closed" notice ending "Its last day has passed." and their applications
+    stay pending (the employer can still mark someone who did the work
+    completed); the employer gets one notice per job, kind `job_ended`
+    ("Job ended"). Neither is emailed. Released apps show the new kind with
+    the server's text.
 
 ## Moderation
 
@@ -512,6 +527,13 @@ yourself:
 ```sql
 select cron.schedule('gigvanta-id-documents', '17 3 * * *',
   'select private.verification_housekeeping(); select private.purge_id_documents_http();');
+```
+The nightly close of jobs whose last day has passed (`gigvanta-past-jobs`,
+02:47 UTC, pure SQL, no Vault secrets) is scheduled by
+`20261217000100_ended_jobs.sql` in the same way; if it is missing, schedule
+it yourself:
+```sql
+select cron.schedule('gigvanta-past-jobs', '47 2 * * *', 'select private.close_past_jobs();');
 ```
 When the service key is rotated, update the Vault secret too
 (`select vault.update_secret((select id from vault.secrets where name = 'gigvanta_service_key'), '<new key>');`).
@@ -822,6 +844,15 @@ The functions that read the ID folders run as `postgres`; without
 `documents_missing`, the clean-up finding nothing). Without the job or the
 extensions, enable them and schedule the job as shown under *Automatic
 deletion of ID documents*; the backup workflow deletes files meanwhile.
+
+**Once `20261217000100_ended_jobs.sql` is applied,** check in the SQL editor
+(read-only):
+```sql
+select jobname, schedule from cron.job;                                   -- gigvanta-past-jobs | 47 2 * * *
+select count(*) from pg_trigger where tgname = 'jobs_ended_guard';        -- 1
+```
+Without the job, schedule it as shown under *Automatic deletion of ID
+documents*.
 
 **CLI** (a new project not connected to the repository only):
 ```bash

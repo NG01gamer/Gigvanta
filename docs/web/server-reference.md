@@ -165,6 +165,11 @@ the start is the next day).
   - raising `min_age` rejects pending/accepted applications of workers now under it (notified, see 6).
   - pay change notifies pending/accepted/in_progress applicants (`job`, "Pay changed").
   - open -> closed notifies pending applicants (`job_closed`); their applications stay pending.
+  - nightly close (`private.close_past_jobs()`, pg_cron `gigvanta-past-jobs` at 02:47 UTC,
+    `20261217000100_ended_jobs.sql`): open jobs whose last day is before today in Prague become `closed`; pending
+    applicants get `job_closed` with the "Its last day has passed." body (applications stay pending) and the
+    employer gets one `job_ended` (see 6). Flexible, weekly without an until date and jobs without a schedule
+    never close this way.
   - draft -> open sets created_at = now.
   - hidden job: title/description can't change and job can't be deleted (403 `hint: job_hidden_locked`);
     closing is fine.
@@ -366,7 +371,8 @@ p_decision 'restore'|'uphold', p_note)`, `moderation_reset_rate_limits(p_user)`,
 `id-documents` names due for deletion); everything in schema `private` (not exposed by the API), among it the
 owner's email tools for the SQL editor: `private.email_switch(true|false)`, `private.email_send_test(address)`,
 `private.email_health()`, `private.email_run()` (the minute job `gigvanta-email`) and
-`private.email_housekeeping()` (the daily job `gigvanta-email-daily`); see `supabase/README.md`, *Email notifications*.
+`private.email_housekeeping()` (the daily job `gigvanta-email-daily`); see `supabase/README.md`, *Email notifications*;
+and `private.close_past_jobs()` (the nightly job `gigvanta-past-jobs`; returns how many jobs it closed).
 
 ---------------------------------------------------------------------------------------------------------
 
@@ -458,7 +464,8 @@ Client-side safety UI (no server data needed beyond `minor_adult` and own birth 
 | `application_withdrawn` | employer | job | worker | "Application withdrawn" / `<name> withdrew from "<title>"` |
 | `application_status` | worker | job | — | "Application accepted" / "Application rejected" / "Job started" / "Job completed" / "Place cancelled" (`The employer cancelled your place on <title>.`, or age-raise variant) / "Application closed" (age raise) ; body `"<title>": <status>` |
 | `job` | pending/accepted/in_progress applicants | job | — | "Pay changed" / `The pay for "<title>" is now 1 500 Kč/h.` (Czech number format, narrow nbsp) |
-| `job_closed` | pending applicants | job | — | "Job closed" / long sentence |
+| `job_closed` | pending applicants | job | — | "Job closed" / `"<title>" is no longer taking applications. The employer can still accept yours, or you can withdraw it from My applications.`; closed by the nightly job: `"<title>" is no longer taking applications. Its last day has passed.` |
+| `job_ended` | employer | job | — | "Job ended" / `"<title>" has passed its last day and was closed.` (the nightly close; once per close) |
 | `job_removed` | pending/accepted applicants | **NULL** | — | "Job removed" / `"<title>" was removed by the employer, so your application was closed.` |
 | `job_hidden` | employer; pending/accepted applicants | job | — | "Job hidden after reports" / "Job on hold" |
 | `message` | other participant | conversation | sender | `New message from <name>` / preview elided to 120 UTF-16 units with "…" |
@@ -478,7 +485,7 @@ outcome of `report_reviewed` (only in body). Blocked notifications are filtered 
 "Application accepted" / "Application rejected" / "Place cancelled" / "Application closed", `job_removed`;
 **messages** = `message`; **account** = `verification` (all three titles), `account_restricted`, and the employer's
 `job_hidden` "Job hidden after reports". Everything else (withdrawals, pay changed, job closed, started or completed,
-the applicants' "Job on hold", reviews, comments, reviewed reports, any later kind) stays in the app only. Only
+the applicants' "Job on hold", `job_ended`, reviews, comments, reviewed reports, any later kind) stays in the app only. Only
 unread notifications are emailed, after a wait (applications 10 min, messages 15, account 5), never between 21:00
 and 07:00 Prague time (a retry after a failed send neither: one still open at 21:00 is given up), at most one email per group per 3 hours (account: per hour), 6 a day, one per chat until it
 is opened, never across a block, and only to an address that was proven (confirmed after a confirmation or
