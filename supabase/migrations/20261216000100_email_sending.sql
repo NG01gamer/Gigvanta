@@ -178,3 +178,141 @@ $$;
 
 revoke all on function private.email_clean(text, int) from public, anon, authenticated;
 revoke all on function private.email_html(text) from public, anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 4. The wording and the look
+-- -----------------------------------------------------------------------------
+
+-- Every sentence of the emails, {key: {cs, en}}. Czech uses vykání. In an
+-- item line {job} is a job title and {name} a person's name, both already
+-- made safe (email_clean); a line has a twin without them (.nojob, or without
+-- .named) for when they are left out. Subjects and the preheader never carry
+-- either. "safety" is the chat's under-18 note (safety.note.minor on the
+-- website) without its first sentence, said for the chat. A wording fix is a
+-- later migration that replaces this function.
+create or replace function private.email_texts()
+returns jsonb
+language sql immutable
+set search_path = ''
+as $fn$
+  select $texts${
+  "subject.application": {"cs": "Nová přihláška na Gigvantě", "en": "New application"},
+  "subject.accepted": {"cs": "Vaše přihláška byla přijata", "en": "Your application was accepted"},
+  "subject.rejected": {"cs": "Vaše přihláška nebyla přijata", "en": "Your application wasn't accepted"},
+  "subject.cancelled": {"cs": "Vaše místo bylo zrušeno", "en": "Your place was cancelled"},
+  "subject.closed": {"cs": "Vaše přihláška byla uzavřena", "en": "Your application was closed"},
+  "subject.message": {"cs": "Máte novou zprávu na Gigvantě", "en": "You have a new message"},
+  "subject.verification": {"cs": "K vašemu ověření na Gigvantě", "en": "About your verification"},
+  "subject.restricted": {"cs": "K vašemu účtu na Gigvantě", "en": "About your Gigvanta account"},
+  "subject.jobHidden": {"cs": "Vaše nabídka je pozastavená po nahlášení", "en": "Your job is on hold after reports"},
+  "subject.many.applications": {"cs": "Novinky k vašim přihláškám", "en": "News about your applications"},
+  "subject.many.messages": {"cs": "Máte nové zprávy na Gigvantě", "en": "You have new messages"},
+  "subject.many.account": {"cs": "K vašemu účtu na Gigvantě", "en": "About your Gigvanta account"},
+  "preheader": {"cs": "Něco na Gigvantě na vás čeká.", "en": "Something on Gigvanta is waiting for you."},
+  "line.application": {"cs": "Nová přihláška na nabídku „{job}“.", "en": "New application for “{job}”."},
+  "line.application.named": {"cs": "{name}: nová přihláška na nabídku „{job}“.", "en": "{name} applied for “{job}”."},
+  "line.application.nojob": {"cs": "Nová přihláška na jednu z vašich nabídek.", "en": "A new application for one of your jobs."},
+  "line.accepted": {"cs": "Vaše přihláška na „{job}“ byla přijata.", "en": "Your application for “{job}” was accepted."},
+  "line.accepted.nojob": {"cs": "Jedna z vašich přihlášek byla přijata.", "en": "One of your applications was accepted."},
+  "line.rejected": {"cs": "Vaše přihláška na „{job}“ nebyla přijata.", "en": "Your application for “{job}” wasn't accepted."},
+  "line.rejected.nojob": {"cs": "Jedna z vašich přihlášek nebyla přijata.", "en": "One of your applications wasn't accepted."},
+  "line.cancelled": {"cs": "Vaše místo v nabídce „{job}“ bylo zrušeno.", "en": "Your place on “{job}” was cancelled."},
+  "line.cancelled.nojob": {"cs": "Jedno z vašich míst bylo zrušeno.", "en": "One of your places was cancelled."},
+  "line.closed": {"cs": "Vaše přihláška na „{job}“ byla uzavřena.", "en": "Your application for “{job}” was closed."},
+  "line.closed.nojob": {"cs": "Jedna z vašich přihlášek byla uzavřena.", "en": "One of your applications was closed."},
+  "line.removed": {"cs": "Nabídku, na kterou jste se přihlásili, zaměstnavatel odstranil, a tak byla vaše přihláška uzavřena.", "en": "A job you applied for was removed by the employer, so your application was closed."},
+  "line.message.named": {"cs": "{name}: nová zpráva v chatu.", "en": "A new message from {name}."},
+  "line.message": {"cs": "Nová zpráva v jednom z vašich chatů.", "en": "A new message in one of your chats."},
+  "line.verification": {"cs": "Máme pro vás rozhodnutí o ověření.", "en": "There's news about your verification."},
+  "line.restricted": {"cs": "Na vašem účtu je teď omezení.", "en": "There's a limit on your account now."},
+  "line.jobHidden": {"cs": "Vaše nabídka „{job}“ je po nahlášení pozastavená, dokud ji neposoudí moderátor.", "en": "Your job “{job}” is on hold after reports until a moderator has reviewed it."},
+  "line.jobHidden.nojob": {"cs": "Jedna z vašich nabídek je po nahlášení pozastavená, dokud ji neposoudí moderátor.", "en": "One of your jobs is on hold after reports until a moderator has reviewed it."},
+  "more": {"cs": "a další ({n})", "en": "and {n} more"},
+  "button": {"cs": "Otevřít na Gigvantě", "en": "Open on Gigvanta"},
+  "orApp": {"cs": "nebo otevřete aplikaci Gigvanta", "en": "or open the Gigvanta app"},
+  "safety": {"cs": "Držte se tématu práce a zůstaňte na Gigvantě: nesdílejte svou adresu, fotky ani jiné aplikace, nikdy nic neplaťte, scházejte se jen na veřejných místech a řekněte o tom rodiči nebo jinému dospělému, kterému věříte. Pokud vám něco nesedí, použijte v chatu Nahlásit nebo Zablokovat.", "en": "Keep it about the job and on Gigvanta: don't share your address, photos or other apps, never pay anything, meet only in public, and tell a parent or another adult you trust. If anything feels wrong, use Report or Block in the chat."},
+  "footer.why": {"cs": "Tento e-mail dostáváte, protože máte účet na Gigvantě.", "en": "You get this email because you have a Gigvanta account."},
+  "footer.stop": {"cs": "Zrušit tyto e-maily", "en": "Stop these emails"},
+  "footer.choose": {"cs": "Vybrat, které e-maily dostáváte", "en": "Choose which emails you get"},
+  "footer.privacy": {"cs": "Soukromí", "en": "Privacy"},
+  "footer.noreply": {"cs": "Je to automatická zpráva, neodpovídejte na ni prosím.", "en": "This is an automatic message, so please don't reply to it."}
+}$texts$::jsonb;
+$fn$;
+
+-- The account emails' wrapper (supabase/templates/confirmation.html) around
+-- the email's own rows: head (with {{title}} and {{preheader}}), then
+-- the rows, foot_open, the footer paragraphs, foot_close.
+-- generated by node supabase/tools/email_wrapper.mjs
+create or replace function private.email_wrapper()
+returns jsonb
+language sql immutable
+set search_path = ''
+as $fn$
+  select jsonb_build_object(
+'head', $wrap$<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<meta name="x-apple-disable-message-reformatting">
+<title>{{title}}</title>
+<style>
+  table, td, p, a, span, h1, h2 { mso-ascii-font-family: Arial !important; mso-hansi-font-family: Arial !important; }
+  a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !important; font-size: inherit !important; font-family: inherit !important; font-weight: inherit !important; line-height: inherit !important; }
+  @media (prefers-color-scheme: dark) {
+    .gv-page { background-color: #111310 !important; }
+    .gv-card { background-color: #292D27 !important; border-color: #2E332C !important; }
+    .gv-text { color: #F2F3EC !important; }
+    .gv-muted { color: #ABB1A4 !important; }
+    .gv-faint { color: #9DA396 !important; }
+    .gv-rule { border-color: #2E332C !important; }
+    .gv-accent { color: #C5F653 !important; }
+    .gv-box { background-color: #32372F !important; border-color: #2E332C !important; }
+    .gv-btn { border-color: #C5F653 !important; }
+    .gv-btn2 { border-color: #F2F3EC !important; }
+    .gv-btn2 a { color: #F2F3EC !important; }
+  }
+  @media (max-width: 600px) {
+    .gv-outer { padding: 20px 10px !important; }
+    .gv-pad { padding-left: 22px !important; padding-right: 22px !important; }
+    .gv-h1 { font-size: 24px !important; }
+    .gv-code { font-size: 30px !important; letter-spacing: 5px !important; }
+  }
+</style>
+</head>
+<body class="gv-page" style="margin:0;padding:0;width:100%;background-color:#F5F5EF;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#F5F5EF;">{{preheader}}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+<table role="presentation" class="gv-page" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F5F5EF;">
+<tr><td class="gv-outer" align="center" style="padding:36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
+<tr><td style="font-size:0;line-height:0;"></td><td width="560" style="width:560px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;">
+<tr><td style="padding:0 4px 20px 4px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0">
+<tr>
+<td style="padding:0 10px 0 0;vertical-align:middle;"><img src="https://gigvanta.eu/img/apple-touch-icon.png" width="32" height="32" alt="Gigvanta" style="display:block;width:32px;height:32px;border:0;border-radius:7px;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:10px;color:#50564C;"></td>
+<td class="gv-text" style="vertical-align:middle;font-family:'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:24px;line-height:28px;font-weight:700;letter-spacing:-0.5px;color:#111310;">gigvanta<span class="gv-accent" style="color:#4A6400;">.</span></td>
+</tr></table>
+</td></tr>
+<tr><td class="gv-card" style="background-color:#FFFFFF;border:1px solid #E2E2D9;border-radius:12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+$wrap$,
+'foot_open', $wrap$</table>
+</td></tr>
+<tr><td class="gv-faint" style="padding:20px 8px 0 8px;font-family:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:12px;line-height:1.55;color:#62675C;">
+$wrap$,
+'foot_close', $wrap$</td></tr>
+</table>
+</td><td style="font-size:0;line-height:0;"></td></tr></table>
+</td></tr>
+</table>
+</body>
+</html>
+$wrap$);
+$fn$;
+-- end of generated part
+
+revoke all on function private.email_texts() from public, anon, authenticated;
+revoke all on function private.email_wrapper() from public, anon, authenticated;
