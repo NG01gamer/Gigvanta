@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local Supabase-compatible dev stack for Gigvanta (Postgres + GoTrue + PostgREST
-# + Storage + a tiny Kong-like gateway). Usage: stack.sh {up|down|reset|env|status}
+# + Storage + a tiny Kong-like gateway + a fake Resend). Usage: stack.sh {up|down|reset|env|status}
 #
 #   up     start everything (idempotent), apply new migrations, print env lines
 #   down   stop and remove containers + network (all data is discarded)
@@ -13,6 +13,12 @@
 # password reset then need a token; see supabase/README.md). Without it the
 # check is off, as in supabase/config.toml. `up` keeps a running Auth as it is,
 # so switch with `reset`.
+#
+# The fake Resend (fake_resend.py, container microwork-fake-resend) stands in
+# for Resend's email API: it records what the database's email job posts and
+# answers as a test tells it. Inside the stack it is
+# http://microwork-fake-resend:8025; from the host 127.0.0.1:54334. It never
+# sends an email.
 #
 # Images come from public.ecr.aws (Docker Hub is not needed); missing ones are pulled.
 set -euo pipefail
@@ -27,18 +33,21 @@ AUTH_IMAGE=public.ecr.aws/supabase/gotrue:v2.164.0
 REST_IMAGE=public.ecr.aws/supabase/postgrest:v12.2.3
 # The Storage API version the hosted project reports at /storage/v1/version.
 STORAGE_IMAGE=public.ecr.aws/supabase/storage-api:v1.100.1
+FAKE_RESEND_IMAGE=public.ecr.aws/docker/library/python:3.12-alpine
 
 NET=microwork-dev
 DB=microwork-db
 AUTH=microwork-auth
 REST=microwork-rest
 STORAGE=microwork-storage
+FAKE_RESEND=microwork-fake-resend
 
 DB_PORT=${MICROWORK_DB_PORT:-54322}       # host port for psql access
 AUTH_PORT=${MICROWORK_AUTH_PORT:-54331}   # GoTrue  (container 9999)
 REST_PORT=${MICROWORK_REST_PORT:-54332}   # PostgREST (container 3000)
 STORAGE_PORT=${MICROWORK_STORAGE_PORT:-54333}  # Storage API (container 5000)
 GW_PORT=${MICROWORK_GW_PORT:-54321}       # gateway = SUPABASE_URL
+FAKE_RESEND_PORT=${MICROWORK_FAKE_RESEND_PORT:-54334}  # fake Resend (container 8025)
 
 PG_PASSWORD=postgres   # dev only
 export MICROWORK_DEV_JWT_SECRET="${MICROWORK_DEV_JWT_SECRET:-microwork-local-dev-jwt-secret-not-for-production-0123456789}"
@@ -55,7 +64,7 @@ ensure_docker() {
     for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
     docker info >/dev/null 2>&1 || die "dockerd did not start (see $RUN/dockerd.log)"
   fi
-  for img in "$PG_IMAGE" "$AUTH_IMAGE" "$REST_IMAGE" "$STORAGE_IMAGE"; do
+  for img in "$PG_IMAGE" "$AUTH_IMAGE" "$REST_IMAGE" "$STORAGE_IMAGE" "$FAKE_RESEND_IMAGE"; do
     docker image inspect "$img" >/dev/null 2>&1 && continue
     local try
     for try in 1 2 3 4; do   # public.ecr.aws sometimes refuses or throttles a pull
@@ -183,6 +192,24 @@ start_storage() {
   log "storage ready"
 }
 
+fake_resend_stamp() { sha256sum "$HERE/fake_resend.py" | cut -d' ' -f1; }
+
+start_fake_resend() {
+  # A container started from an older fake_resend.py is replaced.
+  if running "$FAKE_RESEND" && [ "$(docker inspect -f '{{index .Config.Labels "gigvanta.stamp"}}' "$FAKE_RESEND" \
+       2>/dev/null)" = "$(fake_resend_stamp)" ]; then
+    return
+  fi
+  docker rm -f "$FAKE_RESEND" >/dev/null 2>&1 || true
+  log "starting the fake Resend ($FAKE_RESEND_IMAGE)"
+  docker run -d --name "$FAKE_RESEND" --network "$NET" -p "127.0.0.1:$FAKE_RESEND_PORT:8025" \
+    --label "gigvanta.stamp=$(fake_resend_stamp)" \
+    -v "$HERE/fake_resend.py:/fake_resend.py:ro" \
+    "$FAKE_RESEND_IMAGE" python /fake_resend.py 8025 >/dev/null
+  wait_for "fake Resend" 30 curl -fsS "http://127.0.0.1:$FAKE_RESEND_PORT/_fake/requests"
+  log "fake Resend ready"
+}
+
 apply_migrations() {
   # GoTrue must have migrated auth.users before our trigger on it is created.
   # Applied files are recorded in private.dev_migrations, so `up` on an existing
@@ -275,6 +302,7 @@ print_env() {
 cmd_up() {
   ensure_docker
   docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null
+  start_fake_resend
   start_db
   start_auth
   start_storage
@@ -289,21 +317,21 @@ cmd_down() {
   if pid=$(gw_pid); then kill "$pid" 2>/dev/null || true; fi
   rm -f "$RUN/gateway.pid" "$RUN/gateway.stamp"
   if docker info >/dev/null 2>&1; then
-    docker rm -f "$STORAGE" "$REST" "$AUTH" "$DB" >/dev/null 2>&1 || true
+    docker rm -f "$FAKE_RESEND" "$STORAGE" "$REST" "$AUTH" "$DB" >/dev/null 2>&1 || true
     docker network rm "$NET" >/dev/null 2>&1 || true
   fi
   log "stack is down"
 }
 
 cmd_status() {
-  for c in "$DB" "$AUTH" "$REST" "$STORAGE"; do
-    printf '%-17s %s\n' "$c" "$(running "$c" && echo running || echo stopped)"
+  for c in "$DB" "$AUTH" "$REST" "$STORAGE" "$FAKE_RESEND"; do
+    printf '%-21s %s\n' "$c" "$(running "$c" && echo running || echo stopped)"
   done
   if running "$AUTH"; then
-    printf '%-17s %s\n' captcha "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$AUTH" \
+    printf '%-21s %s\n' captcha "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$AUTH" \
       | grep -qx GOTRUE_SECURITY_CAPTCHA_ENABLED=true && echo on || echo off)"
   fi
-  printf '%-17s %s\n' gateway "$(gw_pid >/dev/null && echo running || echo stopped)"
+  printf '%-21s %s\n' gateway "$(gw_pid >/dev/null && echo running || echo stopped)"
 }
 
 case "${1:-}" in
