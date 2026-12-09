@@ -1478,5 +1478,6 @@
   "emailOff.stopAll": "Stop all emails from Gigvanta",
   "emailOff.done": "Done. You won't get these emails any more. You can turn them back on in Settings.",
   "emailOff.doneAlerts": "Done. You won't get job alerts any more. You can turn them back on for each search in Saved searches.",
+  "emailOff.doneAll": "Done. You won't get any emails from Gigvanta any more. You can turn them back on in Settings, and job alerts for each search in Saved searches.",
   "emailOff.bad": "This link doesn't work. Sign in and change your emails in Settings."
 }

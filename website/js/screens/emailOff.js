@@ -25,10 +25,16 @@ export async function render({ query, signal }) {
   const body = el('div', { class: 'stack' });
   const root = el('section', { class: 'wrap screen email-off' }, h1, status, body);
 
+  // All emails stopped: job alerts go back on in Saved, the rest in Settings.
   const showDone = (group = g) => {
     h1.textContent = t('emailOff.pageTitle');
-    status.textContent = t(group === 'alerts' ? 'emailOff.doneAlerts' : 'emailOff.done');
-    mount(body, group === 'alerts' ? searchesLink() : settingsLink());
+    if (group === 'all') {
+      status.textContent = t('emailOff.doneAll');
+      mount(body, [settingsLink(), searchesLink()]);
+    } else {
+      status.textContent = t(group === 'alerts' ? 'emailOff.doneAlerts' : 'emailOff.done');
+      mount(body, group === 'alerts' ? searchesLink() : settingsLink());
+    }
   };
   const showBad = () => {
     h1.textContent = t('emailOff.pageTitle');
