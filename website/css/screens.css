@@ -76,7 +76,7 @@
 .filters-toggle { flex: none; }
 .filters-panel { padding: 18px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); }
 .filters-grid { display: grid; gap: 18px; }
-@media (min-width: 700px) { .filters-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .filters-cats, .filters-when { grid-column: 1 / -1; } }
+@media (min-width: 700px) { .filters-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .filters-cats, .filters-when, .filters-skills { grid-column: 1 / -1; } }
 @media (min-width: 1100px) { .filters-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .filters-reset { align-self: end; }
 .results-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 24px; }
@@ -291,6 +291,20 @@
 .blocked-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; min-height: 44px; display: inline-flex; align-items: center; }
 .blocked-row .btn { flex: none; }
 .wrap-anywhere { overflow-wrap: anywhere; }
+/* When I'm free: days down, parts of the day across; 44 px targets that fit a 360 px phone. */
+.availability-wrap { min-width: 0; }
+.availability-grid { width: 100%; max-width: 480px; border-collapse: separate; border-spacing: 6px; table-layout: fixed; margin: 0 -6px; }
+.availability-grid th { font-size: .8125rem; font-weight: 600; text-align: center; overflow-wrap: anywhere; vertical-align: bottom; }
+.availability-grid th[scope="row"] { text-align: left; width: 2.75rem; vertical-align: middle; }
+.availability-grid thead td { width: 2.75rem; }
+.availability-toggle {
+  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 0;
+  border: 1px solid var(--line-strong); border-radius: var(--r-control); background: transparent; color: var(--fg); cursor: pointer;
+}
+.availability-toggle:hover { background: var(--surface-alt); }
+.availability-toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-text); color: var(--accent-text); }
+.availability-mark { visibility: hidden; font-weight: 700; }
+.availability-toggle[aria-pressed="true"] .availability-mark { visibility: visible; }
 
 /* Community ------------------------------------------------------------------------ */
 .feed-layout { display: grid; gap: 24px; min-width: 0; }

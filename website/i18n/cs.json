@@ -708,6 +708,10 @@
     "[[OWNER: name the safeguard in Resend's data processing agreement: EU–US Data Privacy Framework or standard contractual clauses]]",
     "Resend uchovává odeslané e-maily jen krátce. Zálohy našeho serveru uchovávají data ještě několik dní. Na adresu, ze které se e-mail vrátí nebo která ho označí jako spam, už nic neposíláme."
   ],
+  "privacy.availability.title": "Kdy máte volno",
+  "privacy.availability.body": [
+    "Pokud vyplníte, kdy máte volno, vidíte to jen vy. Gigvanta to používá jen k filtrování nabídek pro vás; zaměstnavatelé to nevidí, ani u nabídek, na které jste se přihlásili. Je součástí stažených dat a smaže se s vaším účtem."
+  ],
   "privacy.reports.title": "Nahlášení",
   "privacy.reports.body": [
     "Když nahlásíte nabídku, člověka, zprávu, příspěvek nebo komentář, moderátoři Gigvanty uvidí nahlášení i to, co jste nahlásili.",
@@ -1158,6 +1162,13 @@
   },
   "settings.hiddenBody": "Nabídky ve vybraných kategoriích neuvidíte a nebudete se k nim moci přihlásit, ani k těm uloženým.",
   "settings.hide": "Skrýt: {category}",
+  "settings.availability.title": "Kdy mám volno",
+  "settings.availability.am": "Dopoledne 6–12",
+  "settings.availability.pm": "Odpoledne 12–17",
+  "settings.availability.eve": "Večer 17–22",
+  "settings.availability.note": "Vidíte to jen vy. Gigvanta to používá jen k filtrování nabídek pro vás.",
+  "settings.availability.saved": "Uloženo.",
+  "settings.availability.set": "Nastavte, kdy máte volno",
   "settings.blocked": "Zablokovaní uživatelé",
   "settings.blockedBody": "Lidé, od kterých nechcete nic dostávat.",
   "settings.blockedNone": "Nikoho jste nezablokovali. Zablokovat někoho můžete na stránce nabídky, na profilu nebo v konverzaci.",

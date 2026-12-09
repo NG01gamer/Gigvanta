@@ -70,6 +70,14 @@ test('updatePrivateDetails sends only the full name, phone and hidden categories
   assert.deepEqual(c.body, { full_name: 'Eva', hidden_categories: ['Pet sitting'] });
 });
 
+test('updatePrivateDetails sends when the person is free', async () => {
+  signIn();
+  on('PATCH', '/rest/v1/private_details', 200, [{ user_id: ME }]);
+  await updatePrivateDetails({ availability: ['sat-am'] });
+  const c = sent('PATCH', '/rest/v1/private_details')[0];
+  assert.deepEqual(c.body, { availability: ['sat-am'] });
+});
+
 test('an update that changed nothing (RLS) is an error', async () => {
   signIn();
   on('PATCH', '/rest/v1/profiles', 200, []);

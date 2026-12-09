@@ -81,6 +81,9 @@ export function toMe(session, profile, details, isModerator = false) {
     displayName: profile ? profile.display_name : '',
     privateProfile: !!(profile && profile.private_profile),
     hiddenCategories: details && Array.isArray(details.hidden_categories) ? details.hidden_categories : [],
+    // When the person is free ('sat-am', …); null when never set.
+    availability: details && Array.isArray(details.availability) ? details.availability : null,
+    skills: (profile && profile.skills) || '',
     avatarColor: profile ? profile.avatar_color : null,
     isModerator: isModerator === true,
   };

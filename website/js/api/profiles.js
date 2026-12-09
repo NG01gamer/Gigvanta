@@ -10,7 +10,7 @@ export const PROFILE_COLUMNS = 'id,display_name,role,avatar_color,bio,skills,loc
 
 // What a person may change on their own rows (display_name is computed by the server).
 const PROFILE_FIELDS = ['bio', 'skills', 'location', 'experience', 'private_profile'];
-const PRIVATE_FIELDS = ['full_name', 'phone', 'hidden_categories'];
+const PRIVATE_FIELDS = ['full_name', 'phone', 'hidden_categories', 'availability'];
 
 const rows = (r) => (r && Array.isArray(r.data) ? r.data : []);
 const isAbort = (err) => err && err.name === 'AbortError';
@@ -47,7 +47,7 @@ export async function updateProfile(patch) {
   return changed(await rest('PATCH', 'profiles', { query: { id: `eq.${id}` }, body, prefer: 'return=representation', asUser: id }));
 }
 
-/** updatePrivateDetails(patch) -> the row. Only full_name, phone and hidden_categories are sent. */
+/** updatePrivateDetails(patch) -> the row. Only full_name, phone, hidden_categories and availability are sent. */
 export async function updatePrivateDetails(patch) {
   const body = pick(patch, PRIVATE_FIELDS);
   const id = me();

@@ -692,6 +692,10 @@
     "[[OWNER: name the safeguard in Resend's data processing agreement: EU–US Data Privacy Framework or standard contractual clauses]]",
     "Resend keeps sent emails for a short time. Our server's backups keep data for a few days more. An address that bounces or reports an email as spam gets no more emails."
   ],
+  "privacy.availability.title": "When you're free",
+  "privacy.availability.body": [
+    "If you fill in when you're free, only you can see it. Gigvanta uses it only to filter jobs for you; employers never see it, not even for jobs you applied to. It is in your data download and is deleted with your account."
+  ],
   "privacy.reports.title": "Reports",
   "privacy.reports.body": [
     "When you report a job, a person, a message, a post or a comment, Gigvanta's moderators see the report and what was reported.",
@@ -1114,6 +1118,13 @@
   },
   "settings.hiddenBody": "You won't see or be able to apply to jobs in the categories you select, including ones you saved.",
   "settings.hide": "Hide {category}",
+  "settings.availability.title": "When I'm free",
+  "settings.availability.am": "Mornings 6–12",
+  "settings.availability.pm": "Afternoons 12–17",
+  "settings.availability.eve": "Evenings 17–22",
+  "settings.availability.note": "Only you can see this. Gigvanta uses it only to filter jobs for you.",
+  "settings.availability.saved": "Saved.",
+  "settings.availability.set": "Set when you're free",
   "settings.blocked": "Blocked users",
   "settings.blockedBody": "People you've chosen not to hear from.",
   "settings.blockedNone": "You haven't blocked anyone. You can block someone from a job page, a profile or a conversation.",

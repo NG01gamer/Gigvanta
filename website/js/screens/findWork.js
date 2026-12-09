@@ -7,7 +7,7 @@ import {
   CATEGORIES, DURATION_KINDS, EXPERIENCE_LEVELS, LOCATION_GROUPS, categoryLabel, locationGroupLabel, locationLabel,
   payText,
 } from '../core/format.js';
-import { filterJobs, sortJobs, filtersFromQuery, filtersToQuery, filterSummary, WHEN } from '../core/jobFilter.js';
+import { filterJobs, sortJobs, filtersFromQuery, filtersToQuery, filterSummary, skillItems, WHEN } from '../core/jobFilter.js';
 import { errorMessage } from '../core/refusals.js';
 import { listOpenJobs } from '../api/jobs.js';
 import { jobCard } from '../ui/jobCard.js';
@@ -82,7 +82,14 @@ export async function render({ query, signal }) {
 
   // Signed in, the server already shows a worker only the jobs open to their age.
   const ageByServer = ctx.isWorker && ctx.me && Number.isFinite(ctx.me.age) ? ctx.me.age : null;
+  // "Fits my week" (signed-in workers who said when they're free) and "Matches
+  // my skills" (signed-in workers with skills on their profile).
+  const availability = ctx.isWorker && ctx.me && Array.isArray(ctx.me.availability) ? new Set(ctx.me.availability) : null;
+  const mySkills = ctx.isWorker && ctx.me ? ctx.me.skills || '' : '';
+  const canSkills = skillItems(mySkills).length > 0;
   let f = filtersFromQuery(query);
+  if (!availability) delete f.fit;
+  if (!canSkills) delete f.mySkills;
   if (ctx.signedIn) delete f.maxAge;
   else if (!f.maxAge && storedAge()) f.maxAge = storedAge();
   let sort = SORTS.includes(query.get('sort')) ? query.get('sort') : 'newest';
@@ -132,6 +139,19 @@ export async function render({ query, signal }) {
         changed(true);
       } },
     }, t(`jobs.when.${value}`));
+    const flagPill = (key, label) => el('button', {
+      class: 'pill', attrs: { type: 'button', 'aria-pressed': String(!!f[key]) },
+      on: { click: () => { if (f[key]) delete f[key]; else f[key] = true; changed(true); } },
+    }, label);
+    // Signed-in workers: Fits my week, or a link to say when they're free first.
+    let fit = null;
+    if (ctx.isWorker) {
+      fit = availability ? flagPill('fit', t('jobs.fit'))
+        : el('a', { class: 'pill', attrs: { href: href('settings') } }, t('settings.availability.set'));
+    }
+    const skills = canSkills ? el('fieldset', { class: 'choice-group filters-skills' },
+      el('legend', { class: 'field-label' }, t('job.skills')),
+      el('div', { class: 'pills' }, flagPill('mySkills', t('jobs.mySkills')))) : null;
     const payType = f.payType || '';
     const slider = SLIDER[payType];
     let sliderField = null;
@@ -169,7 +189,8 @@ export async function render({ query, signal }) {
         el('div', { class: 'pills' }, pill(null, t('jobs.allCategories')), ...cats.map((c) => pill(c, categoryLabel(c))))),
       el('fieldset', { class: 'choice-group filters-when' },
         el('legend', { class: 'field-label' }, t('jobs.when.title')),
-        el('div', { class: 'pills' }, ...WHEN.map(whenPill))),
+        el('div', { class: 'pills' }, ...WHEN.map(whenPill), fit)),
+      skills,
       select(`fw-${n}-loc`, t('jobs.location'), locationChoices(), f.location, setOrDrop('location')),
       el('div', { class: 'field switches' },
         checkbox(`fw-${n}-remote`, t('jobs.remoteOnly'), f.remote, (v) => setOrDrop('remote')(v)),
@@ -229,7 +250,8 @@ export async function render({ query, signal }) {
       clear(more);
       return;
     }
-    const filtered = sortJobs(filterJobs(jobs, f, { hiddenCategories: ctx.hidden, reportedJobIds: ctx.reportedIds }), sort);
+    const filtered = sortJobs(filterJobs(jobs, f, {
+      hiddenCategories: ctx.hidden, reportedJobIds: ctx.reportedIds, availability, mySkills }), sort);
     count.textContent = t('jobs.count', { count: filtered.length });
     summary.textContent = filterSummary(f);
     status.textContent = `${t('jobs.count', { count: filtered.length })}. ${filterSummary(f)}`;

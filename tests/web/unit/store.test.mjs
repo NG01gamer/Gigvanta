@@ -4,7 +4,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
 import { acceptSession, accessToken } from '../../../website/js/api/auth.js';
-import { loadMe, getMe, clearMe, refreshCounts, getCounts } from '../../../website/js/core/store.js';
+import { loadMe, getMe, clearMe, refreshCounts, getCounts, toMe } from '../../../website/js/core/store.js';
 
 const ADULT = '11111111-1111-4111-8111-111111111111';
 const MINOR = '22222222-2222-4222-8222-222222222222';
@@ -148,4 +148,15 @@ test('when a later unread count fails, the earlier one that came is shown', asyn
   answer(firstCalls, shown + 2);
   await first;
   assert.equal(getCounts().notifications, shown + 2);
+});
+
+test('toMe: when the person is free and their profile skills', () => {
+  const session = { user: { id: MINOR, email: 'eva@example.com' } };
+  const me = toMe(session, { id: MINOR, role: 'worker', skills: 'IT' }, { availability: ['sat-am'] });
+  assert.deepEqual(me.availability, ['sat-am']);
+  assert.equal(me.skills, 'IT');
+  assert.equal(toMe(session, null, {}).availability, null);
+  assert.equal(toMe(session, null, {}).skills, '');
+  assert.deepEqual(toMe(session, { role: 'worker' }, { availability: [] }).availability, []);
+  assert.equal(toMe(session, { role: 'worker' }, null).availability, null);
 });

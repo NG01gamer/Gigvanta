@@ -1,10 +1,13 @@
 // Settings (#/settings, ui-reference §5.22 without the app-only items): the account,
-// password and email, which emails Gigvanta sends (#/settings/emails), private profile and hidden categories (workers), verification
+// password and email, which emails Gigvanta sends (#/settings/emails), private profile, hidden categories and when
+// they're free (workers), verification
 // (employers), blocked people, language, theme, download my data and delete account.
 import { el, mount } from '../core/dom.js';
 import { t, getLang, setLang } from '../core/i18n.js';
 import { href, navigate } from '../core/router.js';
 import { CATEGORIES, categoryLabel } from '../core/format.js';
+import { AVAILABILITY_CODES, PARTS } from '../core/schedule.js';
+import { weekdayNames } from '../core/scheduleText.js';
 import { errorMessage } from '../core/refusals.js';
 import * as v from '../core/validate.js';
 import { getTheme, setTheme, THEMES } from '../core/theme.js';
@@ -362,6 +365,75 @@ export async function render({ signal }) {
     hiddenSection = section('hidden', t('settings.hidden'), summary, el('p', { class: 'muted' }, t('settings.hiddenBody')), tags);
   }
 
+  // When I'm free (workers): a week of mornings, afternoons and evenings. Only
+  // its owner can read it; Find work's "Fits my week" uses it.
+  let availabilitySection = null;
+  if (worker) {
+    let stored = Array.isArray(me.availability) ? me.availability : null;
+    let wanted = new Set(stored || []);
+    let saving = false;
+    let again = false;
+    const parts = Object.keys(PARTS);
+    const days = weekdayNames(getLang());
+    const grid = el('table', { class: 'availability-grid' });
+    const syncPressed = () => {
+      for (const b of grid.querySelectorAll('[data-code]')) b.setAttribute('aria-pressed', String(wanted.has(b.dataset.code)));
+    };
+    // Taps made while a save is on its way are saved right after it, as one
+    // list; a failed save puts back what the server has.
+    async function save() {
+      if (saving) { again = true; return; }
+      saving = true;
+      let failed = false;
+      do {
+        again = false;
+        const list = AVAILABILITY_CODES.filter((c) => wanted.has(c));
+        try {
+          await updatePrivateDetails({ availability: list });
+          stored = list;
+        } catch (err) {
+          failed = true;
+          wanted = new Set(stored || []);
+          again = false;
+          syncPressed();
+          const m = errorMessage(err, 'generic');
+          toast(t(m.key, m.params), 'danger');
+        }
+      } while (again);
+      saving = false;
+      if (!failed) {
+        // Find work filters with the profile in the store: read it before saying "saved".
+        try { await loadMe(); } catch { /* Find work reads it again on the next load */ }
+        toast(t('settings.availability.saved'), 'success');
+      }
+    }
+    const cell = (dayIndex, part) => {
+      const code = AVAILABILITY_CODES[dayIndex * parts.length + parts.indexOf(part)];   // day by day, Monday first
+      const b = el('button', {
+        class: 'availability-toggle',
+        attrs: { type: 'button', 'aria-pressed': String(wanted.has(code)), 'data-code': code,
+                 'aria-label': `${days[dayIndex]}, ${t(`settings.availability.${part}`)}` },
+      }, el('span', { class: 'availability-mark', attrs: { 'aria-hidden': 'true' } }, '✓'));
+      b.addEventListener('click', () => {
+        if (wanted.has(code)) wanted.delete(code); else wanted.add(code);
+        syncPressed();
+        save();
+      });
+      return el('td', {}, b);
+    };
+    mount(grid, [
+      el('thead', {}, el('tr', {},
+        el('td', {}),
+        ...parts.map((p) => el('th', { attrs: { scope: 'col' } }, t(`settings.availability.${p}`))))),
+      el('tbody', {}, ...days.map((d, i) => el('tr', {},
+        el('th', { attrs: { scope: 'row' } }, d),
+        ...parts.map((p) => cell(i, p))))),
+    ]);
+    availabilitySection = section('availability', t('settings.availability.title'),
+      el('p', { class: 'muted' }, t('settings.availability.note')),
+      el('div', { class: 'availability-wrap' }, grid));
+  }
+
   // Blocked users
   const blockedBody = el('div', { class: 'blocked-body' });
   function drawBlocked({ focusAfter } = {}) {
@@ -503,6 +575,7 @@ export async function render({ signal }) {
   return el('section', { class: 'wrap screen settings-screen' },
     el('h1', { attrs: { tabindex: '-1' } }, t('settings.title')),
     el('div', { class: 'settings-list' },
-      account, password, emailSection, notifySection, privateSection, hiddenSection, verificationSection, blockedSection, language, appearance,
+      account, password, emailSection, notifySection, privateSection, hiddenSection, availabilitySection,
+      verificationSection, blockedSection, language, appearance,
       download, del));
 }
