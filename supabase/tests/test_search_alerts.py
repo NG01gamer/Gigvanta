@@ -559,10 +559,16 @@ def test_alerts_leave_room_for_the_notification_emails_of_the_day():
     waiting = int(db_scalar(f"select count(*) from private.email_due({ts(morning)})"))
     set_config(daily_limit=10_000_000, monthly_limit=None, alerts_keep=1)
     left = int(db_scalar(f"select private.email_quota_left({ts(morning)})"))
-    set_config(daily_limit=10_000_000 - left + waiting + 2)     # room for two more today
+    limit = 10_000_000 - left + waiting + 2
+    set_config(daily_limit=limit)                               # room for two more today
     run(morning)
     assert len(alert_emails(a)) + len(alert_emails(b)) == 1     # one of the two is kept back
     later = morning.replace(hour=11)
+    # Sign-ups made a day before `later` leave the 24-hour count by then, which
+    # depends on the time the tests run; keep the room left as it was.
+    drift = (int(db_scalar(f"select private.email_quota_left({ts(later)})"))
+             - int(db_scalar(f"select private.email_quota_left({ts(morning)})")))
+    set_config(daily_limit=limit - drift)
     due_account_note(other, later - datetime.timedelta(minutes=10))
     run(later)
     assert rows(f"select grp from private.emails where user_id = '{other.id}'") == [("account",)]
