@@ -13,7 +13,7 @@ import uuid
 import pytest
 
 from email_kit import *
-from test_backend import S, URL, ANON
+from test_backend import S, URL, ANON, YEAR
 
 pytestmark = pytest.mark.usefixtures("email_env")
 FIX = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "email_links.json"), encoding="utf-8"))
@@ -95,6 +95,16 @@ def test_adult_means_a_birth_year_saying_18_or_over():
     assert db_scalar(f"select private.email_adult('{proven(age=20).id}')") == "t"
     assert db_scalar(f"select private.email_adult('{proven(age=16).id}')") == "f"
     assert db_scalar(f"select private.email_adult('{proven(role='employer', age=None).id}')") == "f"
+
+
+def test_a_birth_year_corrected_to_under_18_is_not_adult():
+    # The oldest year given (birth_year_floor) still says 25; the current one
+    # says 16, and the app treats the account as under 18.
+    w = proven(age=25)
+    ok(patch("private_details", {"birth_year": YEAR - 17}, w, params={"user_id": f"eq.{w.id}"}))
+    assert db_scalar(f"select private.is_minor('{w.id}')") == "t"
+    assert db_scalar(f"select private.may_be_minor('{w.id}')") == "f"
+    assert db_scalar(f"select private.email_adult('{w.id}')") == "f"
 
 
 def test_sender_rule_per_kind():

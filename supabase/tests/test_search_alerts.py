@@ -20,7 +20,7 @@ import pytest
 
 from email_kit import (email_env, proven, anchor, run, fake_requests, fake_script, wait_response, set_config, rows,
                        lit, ts, db_scalar, due_account_note)
-from test_backend import worker, employer, get, post, patch, ok, rpc, new_job, PASSWORD, _db_scalar
+from test_backend import worker, employer, get, post, patch, ok, rpc, new_job, PASSWORD, YEAR, _db_scalar
 from test_scheduling import apply_twice
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -491,6 +491,22 @@ def test_minors_get_counts_not_titles(age, role):
     assert all("Nabidka" not in mail[part] for part in ("html", "text", "subject"))
     assert alert_emails(who)[0][2] == "3"
     assert all(j["title"] not in json.dumps(mail, ensure_ascii=False) for j in jobs)
+
+
+@pytest.mark.usefixtures("email_env")
+def test_a_birth_year_corrected_to_under_18_gets_counts_not_titles():
+    w, e = proven(age=25), proven(role="employer", age=None)
+    ok(patch("private_details", {"birth_year": YEAR - 17}, w, params={"user_id": f"eq.{w.id}"}))   # now 16
+    mark = marker()
+    search(w, {"q": mark}, name="Víkend")
+    jobs = [new_job(e, title=f"Nabidka {i} {mark}") for i in range(2)]
+    before = len(fake_requests())
+    run(anchor())
+    mail = mail_to(w, before)
+    for lang in ("cs", "en"):
+        assert text("alerts.count", lang, n=2) in mail["text"]
+    assert all(j["title"] not in json.dumps(mail, ensure_ascii=False) for j in jobs)
+    assert alert_emails(w)[0][2] == "2"
 
 
 @pytest.mark.usefixtures("email_env")

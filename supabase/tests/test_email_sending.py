@@ -19,6 +19,7 @@ import pytest
 
 from email_kit import *
 from email_kit import PRAGUE, _due_message_to
+from test_backend import YEAR
 
 pytestmark = pytest.mark.usefixtures("email_env")
 
@@ -128,6 +129,26 @@ def test_subjects_hold_no_name_or_title():
                for m in mine)
     assert any(f"Titul-{mark}" in m["html"] for m in mine)                # the markers do reach the body
     assert any(f"Jana Unikat-{mark}" in m["html"] for m in mine)
+
+
+def test_a_birth_year_corrected_to_under_18_gets_no_name_and_the_safety_line():
+    mark = uuid.uuid4().hex[:10]
+    w = proven(age=25)
+    ok(patch("private_details", {"birth_year": YEAR - 17}, w, params={"user_id": f"eq.{w.id}"}))   # now 16
+    e = proven(role="employer", age=None, name=f"Jana Unikat-{mark}")
+    job = new_job(e)
+    ok(apply(w, job))
+    send_message(e, w, "Dobrý den", job=job)
+    now = anchor()
+    age_all(w, now - timedelta(minutes=20))
+    before = len(fake_requests())
+    run(now)
+    mine = [m for m in _requests_after(before)[-1]["body"] if m["to"] == [w.email]]
+    assert len(mine) == 1
+    assert mark not in json.dumps(mine[0], ensure_ascii=False)
+    texts = json.loads(db_scalar("select private.email_texts()"))
+    for lang in ("cs", "en"):
+        assert texts["safety"][lang] in mine[0]["text"]
 
 
 def test_priority_and_quota_limit_the_batch():

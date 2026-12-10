@@ -715,8 +715,11 @@ Short emails, Czech first and then English, tell people that something on
 Gigvanta waits for them: a new application or an answer to theirs, a message
 they haven't opened for 15 minutes, news about their verification or account.
 They never carry message, comment, post or review text; names only reach
-adults. Everyone gets them until they turn a group off in Settings → Emails on
-the website or with the stop link in every email. Everything runs in the
+adults (both the oldest birth year given and the current one say 18 or over,
+so a worker who corrected their year to a later one counts as under 18), and
+a message email to someone either year counts as under 18 carries the
+chat's safety line. Everyone gets them until they turn a group off in
+Settings → Emails on the website or with the stop link in every email. Everything runs in the
 database: the minute job `gigvanta-email` plans the due emails, writes them
 and posts them to Resend in one request through `pg_net`, with the API key in
 Vault; the next run reads Resend's answer. **Sending stays off until the owner

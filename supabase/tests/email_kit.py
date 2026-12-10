@@ -367,7 +367,7 @@ def compose_for(user, grp):
     return _json(f"select private.email_compose({lit(user.email)}, {lit(grp)}, p.role, "
                  f"private.email_items_for(p.id, array(select n.id from public.notifications n "
                  f"where n.user_id = p.id and not n.read and private.email_group(n.kind, n.title) = {lit(grp)} "
-                 f"order by n.created_at)), private.may_be_minor(p.id), p.id) "
+                 f"order by n.created_at)), private.may_be_minor(p.id) or private.is_minor(p.id), p.id) "
                  f"from public.profiles p where p.id = '{user.id}'")
 
 
