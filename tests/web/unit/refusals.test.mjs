@@ -127,6 +127,7 @@ test('every key it can give has text in both languages', () => {
 
 test('schedule refusals', () => {
   assert.equal(errorMessage({ status: 403, hint: 'youth_hours' }, 'job').key, 'refusal.youth_hours');
+  assert.equal(errorMessage({ status: 403, hint: 'youth_hours_started' }, 'job').key, 'refusal.youth_hours_started');
   assert.equal(errorMessage({ status: 400, hint: 'bad_schedule' }, 'job').key, 'refusal.bad_schedule');
 });
 

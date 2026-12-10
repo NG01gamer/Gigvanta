@@ -264,6 +264,35 @@ def test_lowering_min_age_on_a_night_job_is_refused():
     ok(patch("jobs", {"min_age": 15, "end_time": "22:00"}, emp, params=q))
 
 
+def started_minor_job(age=16):
+    emp, w = employer(), worker(age=age)
+    job = new_job(emp, min_age=15, **ONCE, start_time="10:00", end_time="14:00")
+    app = ok(apply(w, job))[0]
+    ok(set_status(emp, app["id"], "accepted"))
+    ok(set_status(emp, app["id"], "in_progress"))
+    return emp, w, job, {"id": f"eq.{job['id']}"}
+
+
+def test_raising_min_age_does_not_move_a_started_minor_onto_night_work():
+    emp, w, job, q = started_minor_job()
+    r = patch("jobs", {"min_age": 18, "start_time": "22:00", "end_time": "06:00"}, emp, params=q)
+    bad(r, "youth_hours_started", 403)
+    assert "under 18" in r.json()["message"]
+    bad(patch("jobs", {"min_age": 18, "end_time": "19:00"}, emp, params=q), "youth_hours_started", 403)   # 9 hours
+    ok(patch("jobs", {"min_age": 18}, emp, params=q))           # the age alone: their work goes on
+    bad(patch("jobs", {"start_time": "21:00", "end_time": "23:00"}, emp, params=q), "youth_hours_started", 403)
+    ok(patch("jobs", {"start_time": "12:00", "end_time": "16:00"}, emp, params=q))
+
+
+def test_night_work_is_fine_once_the_minor_has_finished_or_for_adults():
+    emp, w, job, q = started_minor_job()
+    app = ok(get("applications", emp, params={"job_id": f"eq.{job['id']}"}))[0]
+    ok(set_status(emp, app["id"], "completed"))
+    ok(patch("jobs", {"min_age": 18, "start_time": "22:00", "end_time": "06:00"}, emp, params=q))
+    emp, w, job, q = started_minor_job(age=25)
+    ok(patch("jobs", {"min_age": 18, "start_time": "22:00", "end_time": "06:00"}, emp, params=q))
+
+
 def test_untouched_schedule_saves_from_old_apps():           # guard
     emp = employer()
     job = new_job(emp, min_age=18, **ONCE, start_time="18:00", end_time="23:00")

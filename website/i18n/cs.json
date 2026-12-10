@@ -223,6 +223,7 @@
   "refusal.name_mismatch": "Jméno podle dokladu musí odpovídat jménu u účtu. Pokud je na dokladu jiné jméno, žádost s odůvodněním zamítněte.",
   "refusal.documents_remain": "Rozhodnutí je uložené, ale doklady se zatím nepodařilo smazat. Smažou se automaticky do jednoho dne.",
   "refusal.youth_hours": "Práce mezi 22:00 a 6:00, směny delší než 8 hodin a víc než 40 hodin týdně jsou na Gigvantě jen pro lidi od 18 let. Nastavte minimální věk 18, nebo změňte čas.",
+  "refusal.youth_hours_started": "Na této nabídce pracuje někdo mladší 18 let, proto nemůže obsahovat práci mezi 22:00 a 6:00, směny delší než 8 hodin ani víc než 40 hodin týdně. Změňte časy, nebo nejdřív označte práci jako hotovou.",
   "refusal.bad_schedule": "Termín nebo čas této nabídky nejde uložit. Zkontrolujte ho a zkuste to znovu.",
   "refusal.job_ended": "Poslední den této nabídky už uplynul. Než ji znovu otevřete, změňte termín.",
   "refusal.too_many_searches": "Uložit můžete nejvýš 10 hledání. Nejdřív jedno smažte.",
