@@ -556,6 +556,10 @@ def test_alerts_leave_room_for_the_notification_emails_of_the_day():
         mark = marker()
         search(w, {"q": mark})
         new_job(e, title=f"Pomoc {mark}")
+    # Their sign-ups count against the 24 hours before 07:00 but not before 11:00,
+    # as when the test runs at about 10 o'clock.
+    db_scalar(f"update auth.users set confirmation_sent_at = {ts(morning - datetime.timedelta(hours=22))} "
+              f"where id in ('{a.id}', '{b.id}', '{other.id}')")
     waiting = int(db_scalar(f"select count(*) from private.email_due({ts(morning)})"))
     set_config(daily_limit=10_000_000, monthly_limit=None, alerts_keep=1)
     left = int(db_scalar(f"select private.email_quota_left({ts(morning)})"))
@@ -570,6 +574,11 @@ def test_alerts_leave_room_for_the_notification_emails_of_the_day():
              - int(db_scalar(f"select private.email_quota_left({ts(morning)})")))
     set_config(daily_limit=limit - drift)
     due_account_note(other, later - datetime.timedelta(minutes=10))
+    # Emails of the day before leave the 24 hours by then: room again only for those due.
+    due_later = int(db_scalar(f"select count(*) from private.email_due({ts(later)})"))
+    set_config(daily_limit=10_000_000)
+    left_later = int(db_scalar(f"select private.email_quota_left({ts(later)})"))
+    set_config(daily_limit=10_000_000 - left_later + due_later)
     run(later)
     assert rows(f"select grp from private.emails where user_id = '{other.id}'") == [("account",)]
     assert len(alert_emails(a)) + len(alert_emails(b)) == 1
