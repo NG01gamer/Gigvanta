@@ -88,6 +88,34 @@ test('a worker saves a Weekend search and sees the new job it finds', async ({ p
   expect(await restAs(worker, 'GET', 'saved_searches?select=id')).toEqual([]);
 });
 
+test('Enter in the name field saves or renames the search', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 20, name: `Ema ${tag}` });
+  await signInPage(page, worker);
+  await page.goto(`/#/jobs?q=${tag}&when=weekend`);
+  await page.getByRole('button', { name: 'Save this search', exact: true }).click();
+  const save = page.getByRole('dialog', { name: 'Save this search' });
+  await expect(save.getByRole('textbox', { name: 'Name' })).toBeFocused();
+  await save.getByRole('textbox', { name: 'Name' }).fill('Weekend');
+  await page.keyboard.press('Enter');
+  await expect(save).toHaveCount(0);
+  await expect(page.locator('.toast').filter({ hasText: 'Search saved.' })).toBeVisible();
+  expect((await restAs(worker, 'GET', 'saved_searches?select=name')).map((s) => s.name)).toEqual(['Weekend']);
+
+  await page.goto('/#/saved?tab=searches');
+  await row(page, 'Weekend').getByRole('button', { name: 'Rename' }).click();
+  const rename = page.getByRole('dialog', { name: 'Rename' });
+  const field = rename.getByRole('textbox', { name: 'Name' });
+  await field.fill('');
+  await field.press('Enter');
+  await expect(rename.locator('.dialog-error')).toHaveText('Enter a name.');
+  await expect(field).toBeFocused();
+  await field.fill('Nove jmeno');
+  await field.press('Enter');
+  await expect(rename).toHaveCount(0);
+  await expect(row(page, 'Nove jmeno')).toBeVisible();
+  expect((await restAs(worker, 'GET', 'saved_searches?select=name')).map((s) => s.name)).toEqual(['Nove jmeno']);
+});
+
 test('the eleventh search is refused with the limit', async ({ page, tag }) => {
   const worker = await signUpApi({ role: 'worker', age: 20, name: `Ota ${tag}` });
   for (let i = 0; i < 10; i += 1) await restAs(worker, 'POST', 'saved_searches', { name: `S${i}`, filters: { q: `${tag}${i}` } });

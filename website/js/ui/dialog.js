@@ -2,7 +2,7 @@
 // onConfirm resolves to null (done: the dialog closes) or to an error string,
 // which is shown above the buttons while the dialog stays open; focus then goes
 // to Confirm, unless onConfirm put it on a field of the dialog, which is then
-// described by the error until the next try.
+// described by the error until the next try. Enter in a text field confirms.
 //
 // A dialog belongs to the account that was signed in when it opened. When another
 // account signs in, or the person signs out (here or in another tab), it closes
@@ -91,6 +91,15 @@ export function openDialog({ title, body, confirmLabel, cancelLabel, danger = fa
       } else {
         finish(true);
       }
+    });
+
+    // Enter in a text field confirms, as in a form; textareas, selects and buttons keep their own Enter.
+    dlg.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return;
+      const tgt = e.target;
+      if (!(tgt instanceof HTMLInputElement) || ['checkbox', 'radio', 'button', 'submit', 'reset', 'file'].includes(tgt.type)) return;
+      e.preventDefault();
+      confirm.click();
     });
 
     document.body.appendChild(dlg);
