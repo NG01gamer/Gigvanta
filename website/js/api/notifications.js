@@ -38,7 +38,7 @@ export async function markAllRead(userId = me()) {
 
 // Kinds whose link_id is a job.
 const JOB_KINDS = new Set(['application', 'application_withdrawn', 'application_status', 'job', 'job_closed',
-                           'job_hidden', 'review']);
+                           'job_hidden', 'job_age_rules', 'review']);
 
 const inList = (ids) => `in.(${[...ids].join(',')})`;
 

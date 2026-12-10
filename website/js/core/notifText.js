@@ -34,6 +34,17 @@ const RULES = {
       variant: 'cancelledAge', fields: ['job', 'age'] },
     { title: 'Application closed', body: q(' is now only open to people aged (\\d+) or over, so your application was closed\\.$'),
       variant: 'closedAge', fields: ['job', 'age'] },
+    // The worker's own birth year was made later (20261220000000_age_rechecks.sql).
+    { title: 'Place cancelled', body: q(' has age rules that you no longer meet after the change to your year of birth, so your place was cancelled\\.$'),
+      variant: 'cancelledAgeRules', fields: ['job'] },
+    { title: 'Application closed', body: q(' has age rules that you no longer meet after the change to your year of birth, so your application was closed\\.$'),
+      variant: 'closedAgeRules', fields: ['job'] },
+    { title: 'Age rules not met', body: q(' has age rules that you no longer meet after the change to your year of birth\\. '),
+      variant: 'ageRulesStarted', fields: ['job'] },
+  ],
+  job_age_rules: [
+    { title: 'Age rules not met', body: /^Someone working on "([\s\S]*)" no longer meets the job's age rules\./,
+      variant: 'started', fields: ['job'] },
   ],
   job: [
     { title: 'Pay changed', body: /^The pay for "([\s\S]*)" is now (.+)\.$/, variant: 'pay', fields: ['job', 'pay'] },
@@ -84,6 +95,7 @@ export function hrefFor(n, variant) {
     case 'application':
     case 'application_withdrawn':
     case 'job_ended':
+    case 'job_age_rules':
       return id ? `#/my-jobs/${id}` : null;
     case 'job_hidden':
       if (!id) return null;

@@ -43,6 +43,18 @@ const CASES = [
   ['application_status closed for age', row({ kind: 'application_status', title: 'Application closed',
     body: `"${T}" is now only open to people aged 16 or over, so your application was closed.` }),
    { jobTitle: T }, `#/job/${JOB}`, [T, '16']],
+  ['application_status closed, age rules', row({ kind: 'application_status', title: 'Application closed',
+    body: `"${T}" has age rules that you no longer meet after the change to your year of birth, so your application was closed.` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['application_status cancelled, age rules', row({ kind: 'application_status', title: 'Place cancelled',
+    body: `"${T}" has age rules that you no longer meet after the change to your year of birth, so your place was cancelled.` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['application_status age rules, started', row({ kind: 'application_status', title: 'Age rules not met',
+    body: `"${T}" has age rules that you no longer meet after the change to your year of birth. You can only do work the rules allow; the employer was asked to confirm completion once that is done, or now to end the work.` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['job_age_rules employer', row({ kind: 'job_age_rules', title: 'Age rules not met',
+    body: `Someone working on "${T}" no longer meets the job's age rules. Give them no work outside what the rules allow, and press Confirm completion in My jobs when their work is done, or now to end it.` }),
+   { jobTitle: T }, `#/my-jobs/${JOB}`, [T]],
   ['job pay', row({ kind: 'job', title: 'Pay changed', body: `The pay for "${T}" is now 1${NNBSP}500 Kč/h.` }),
    { jobTitle: T }, `#/job/${JOB}`, [T, `1${NNBSP}500 Kč/h`]],
   ['job_closed', row({ kind: 'job_closed', title: 'Job closed', body: `"${T}" is no longer taking applications. The employer can still accept yours, or you can withdraw it from My applications.` }),
@@ -231,4 +243,21 @@ test('a shortlist notice reads as the employer shortlisting you', () => {
   assert.equal(strings.en['notif.application_status.shortlisted.body'], 'The employer shortlisted you for “{job}”.');
   assert.equal(strings.cs['notif.application_status.shortlisted.title'], 'Jste v užším výběru');
   assert.equal(strings.cs['notif.application_status.shortlisted.body'], 'Zaměstnavatel vás zařadil do užšího výběru na „{job}“.');
+});
+
+test('age rules after a birth year change: no age in the text, and the real button names', () => {
+  const pick = (name) => CASES.find((c) => c[0] === name)[1];
+  for (const lang of ['en', 'cs']) {
+    useStrings(lang, strings[lang]);
+    for (const name of ['application_status closed, age rules', 'application_status cancelled, age rules',
+                        'application_status age rules, started', 'job_age_rules employer']) {
+      const r = notificationText(pick(name), { jobTitle: T });
+      assert.ok(!/\d/.test(`${r.title} ${r.body}`), `${lang} ${name}: "${r.body}" has a number`);
+    }
+    assert.notEqual(notificationText(pick('application_status closed, age rules'), {}).body,
+                    notificationText(CASES.find((c) => c[0] === 'application_status closed for age')[1], {}).body);
+    const emp = notificationText(pick('job_age_rules employer'), { jobTitle: T }).body;
+    assert.ok(emp.includes(strings[lang]['applicants.complete']), `${lang}: "${emp}" names the button`);
+    assert.ok(emp.includes(strings[lang]['nav.myJobs']), `${lang}: "${emp}" names My jobs`);
+  }
 });
