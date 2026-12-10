@@ -136,6 +136,11 @@ public badge: server only (a client's value is replaced by the stored one withou
   (403 "birth_year can only be corrected to a later year"); never in the future, workers never under 15
   (403 "workers must be at least 15 years old"). The oldest year ever given is kept in
   `private.birth_year_floor` and is what counts for "may write to minors as a minor".
+- A birth year set or moved later (by the worker, or an operator's correction) checks the worker's pending,
+  accepted and in-progress applications again (`20261220000000_age_rechecks.sql`): on a job they no longer fit (age
+  under its `min_age`, or under 18 and its times break the youth hours, §3 jobs) a pending application is closed
+  and an accepted place cancelled (`rejected`, as for a raised min_age); work in progress goes on, and the
+  employer and worker are told (`job_age_rules` / "Age rules not met", see 6). An earlier year changes nothing.
 - Changing full_name recomputes `profiles.display_name`.
 
 ### jobs
@@ -168,6 +173,9 @@ the start is the next day).
     (403, message contains "pay can't go down"); an accepted worker whose place the same save cancels by a
     raised min_age doesn't hold the lock.
   - raising `min_age` rejects pending/accepted applications of workers now under it (notified, see 6).
+    A worker's later birth year does the same from their side (see private_details).
+  - the youth-hours check below (`youth_hours_started`) also holds while someone whose later birth year made them
+    under 18 is working on the job: other fields, times within the limits and Confirm completion still save.
   - pay change notifies pending/accepted/in_progress applicants (`job`, "Pay changed").
   - open -> closed notifies pending applicants (`job_closed`); their applications stay pending.
   - nightly close (`private.close_past_jobs()`, pg_cron `gigvanta-past-jobs` at 02:47 UTC,
@@ -500,6 +508,8 @@ Client-side safety UI (no server data needed beyond `minor_adult` and own birth 
 | `application` | employer | job | worker | "New application" / `<name> applied to "<title>"` or `applied again to` |
 | `application_withdrawn` | employer | job | worker | "Application withdrawn" / `<name> withdrew from "<title>"` |
 | `application_status` | worker | job | — | "Application accepted" / "Application rejected" / "Job started" / "Job completed" / "Place cancelled" (`The employer cancelled your place on <title>.`, or age-raise variant) / "Application closed" (age raise) ; body `"<title>": <status>` |
+| `application_status` | worker | job | — | after the worker's birth year was made later (`20261220000000_age_rechecks.sql`): "Application closed" / `"<title>" has age rules that you no longer meet after the change to your year of birth, so your application was closed.`; "Place cancelled" / `… so your place was cancelled.`; work in progress: "Age rules not met" / `"<title>" has age rules that you no longer meet after the change to your year of birth. You can only do work the rules allow; the employer was asked to confirm completion once that is done, or now to end the work.` |
+| `job_age_rules` | employer | job | — (no name, no age) | "Age rules not met" / `Someone working on "<title>" no longer meets the job's age rules. Give them no work outside what the rules allow, and press Confirm completion in My jobs when their work is done, or now to end it.` (once per worker whose later birth year made them stop fitting a job they are working on) |
 | `application_status` | worker | job | — | "Shortlisted" / `"<title>": shortlisted` (the first time the employer shortlists the application; never again for it, not on removal) |
 | `job` | pending/accepted/in_progress applicants | job | — | "Pay changed" / `The pay for "<title>" is now 1 500 Kč/h.` (Czech number format, narrow nbsp) |
 | `job_closed` | pending applicants | job | — | "Job closed" / `"<title>" is no longer taking applications. The employer can still accept yours, or you can withdraw it from My applications.`; closed by the nightly job: `"<title>" is no longer taking applications. Its last day has passed.` |
@@ -523,7 +533,7 @@ outcome of `report_reviewed` (only in body). Blocked notifications are filtered 
 "Application accepted" / "Application rejected" / "Place cancelled" / "Application closed", `job_removed`;
 **messages** = `message`; **account** = `verification` (all three titles), `account_restricted`, and the employer's
 `job_hidden` "Job hidden after reports". Everything else (withdrawals, shortlisted, pay changed, job closed, started or completed,
-the applicants' "Job on hold", `job_ended`, reviews, comments, reviewed reports, any later kind) stays in the app only. Only
+the applicants' "Job on hold", `job_ended`, "Age rules not met" (both), reviews, comments, reviewed reports, any later kind) stays in the app only. Only
 unread notifications are emailed, after a wait (applications 10 min, messages 15, account 5), never between 21:00
 and 07:00 Prague time (a retry after a failed send neither: one still open at 21:00 is given up), at most one email per group per 3 hours (account: per hour), 6 a day, one per chat until it
 is opened, never across a block, and only to an address that was proven (confirmed after a confirmation or
@@ -583,6 +593,9 @@ saved jobs, blocks, profile edits. GoTrue's own auth limits apply separately.
 - Youth hours: a job with `min_age < 18` and times can't ask for work between 22:00 and 06:00, a shift over 8 h or
   over 40 h in any 7 days (403 `youth_hours`, §3 jobs), nor can any job someone under 18 is working on (403
   `youth_hours_started`).
+- A birth year made later rechecks the worker's applications against `min_age` and, under 18, the youth hours:
+  pending/accepted ones are closed (`rejected`), in-progress work goes on and both sides are told (§3
+  private_details, §6). The employer is never told an age or birth year.
 
 ---------------------------------------------------------------------------------------------------------
 

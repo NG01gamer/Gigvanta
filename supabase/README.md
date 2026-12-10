@@ -146,7 +146,8 @@ stricter rules:
     about someone the caller has any chat with (a job's too); when a change
     of birth year (an operator's correction) makes an account count as an
     adult for writing to young people, each young person it chats with must
-    write to it again first (`hint: minor_reply_needed`).
+    write to it again first (`hint: minor_reply_needed`); a later year also
+    checks the worker's applications again (item 36).
 
 22. **Own reports are closed when filed, and a deleted job's text goes with
     its year** (`20261213000100_own_reports_closed_and_job_chat_checks.sql`):
@@ -230,7 +231,8 @@ stricter rules:
     by `private.worker_max_age`), whatever its `min_age`
     (`20261218000000_youth_hours_started.sql`): refused with 403 (`42501`,
     `hint: youth_hours_started`), so raising `min_age` to 18 doesn't move a
-    minor who has started onto night work.
+    minor who has started onto night work. A birth year made later checks the
+    worker's applications against the same limits (item 36).
 30. **Ended jobs** (`20261217000100_ended_jobs.sql`): a job's last day is
     its date (one day), the last date of its run, or a weekly job's until
     date; flexible jobs, weekly jobs without an until date and jobs without
@@ -318,6 +320,28 @@ stricter rules:
     `private.saved_searches_guard` (switching a search's alert on, or opening
     a search whose alerts paused, moves its `last_alert_at` to now) are
     redefined from their newest bodies.
+36. **A later birth year checks the worker's applications again**
+    (`20261220000000_age_rechecks.sql`): when a worker's birth year is set
+    or moved later (by the worker in Settings, or by an operator's
+    correction), every job they have a pending, accepted or in-progress
+    application on is checked again: they no longer fit it when their age
+    (`private.worker_max_age`) is under its `min_age`, or under 18 on a job
+    whose times break the hours for people under 18 (item 29, one test,
+    `private.outside_youth_hours`, shared with `jobs_youth_hours`). As when
+    `min_age` is raised, pending applications are closed and accepted places
+    cancelled (both `rejected`, the job's applications locked first), and
+    the worker gets "Application closed" / "Place cancelled" saying the job
+    has age rules they no longer meet after the change to their year of
+    birth. Work in progress is not ended: the employer gets `job_age_rules`
+    "Age rules not met" (someone working on the job no longer meets its age
+    rules; no name, no age) asking them to give only work the rules allow
+    and to press Confirm completion in My jobs when it is done or to end
+    it, and the worker gets "Age rules not met" too; only when this change
+    made them stop fitting, so saving again tells nobody twice. The
+    youth-hours check on later job edits (`hint: youth_hours_started`) keeps
+    the job's times within the limits meanwhile. An earlier or cleared year,
+    or a worker who still fits, changes nothing. Not in the moderators'
+    queue, which lists reports only.
 
 ## Moderation
 
