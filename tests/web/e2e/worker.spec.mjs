@@ -179,6 +179,15 @@ test('a saved job that closed shows as no longer listed and can be removed', asy
   // Said once: no "No longer listed" tag repeating the heading.
   await expect(unknown.locator('.status-closed')).toHaveCount(0);
   await expect(known.locator('.status-closed')).toHaveText('No longer listed');
+  // When removing fails, it says so and focus stays on the star.
+  await page.route('**/rest/v1/saved_jobs*', (route) => (route.request().method() === 'GET' ? route.fallback()
+    : route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'XX000', message: 'internal error' }) })));
+  await unknown.getByRole('button', { name: 'Remove from saved jobs' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.toast').filter({ hasText: "The job couldn't be saved. Please try again." })).toBeVisible();
+  await expect(unknown.getByRole('button', { name: 'Remove from saved jobs' })).toBeFocused();
+  await expect(unknown.getByRole('button', { name: 'Remove from saved jobs' })).toBeEnabled();
+  await page.unroute('**/rest/v1/saved_jobs*');
   await unknown.getByRole('button', { name: 'Remove from saved jobs' }).click();
   await expect(page.getByText('2 saved jobs')).toBeVisible();
   expect(await serviceRest('GET', `saved_jobs?select=deleted&user_id=eq.${worker.id}&job_id=eq.${closed.id}`))

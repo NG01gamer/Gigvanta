@@ -116,6 +116,38 @@ test('Enter in the name field saves or renames the search', async ({ page, tag }
   expect((await restAs(worker, 'GET', 'saved_searches?select=name')).map((s) => s.name)).toEqual(['Nove jmeno']);
 });
 
+test('each control of a saved search names the search', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 20, name: `Kim ${tag}` });
+  await restAs(worker, 'POST', 'saved_searches', { name: 'Weekend', filters: { when: 'weekend' } });
+  await restAs(worker, 'POST', 'saved_searches', { name: 'Summer', filters: { when: 'summer' } });
+  await signInPage(page, worker);
+  await page.goto('/#/saved?tab=searches');
+  for (const name of ['Weekend', 'Summer']) {
+    const r = row(page, name);
+    await expect(r.locator('.search-rename')).toHaveAccessibleName(`Rename ${name}`);
+    await expect(r.locator('.btn-danger-quiet')).toHaveAccessibleName(`Delete ${name}`);
+    await expect(r.getByRole('checkbox')).toHaveAccessibleName(`Email me new jobs once a day for ${name}`);
+  }
+  // After a rename the controls carry the new name.
+  await row(page, 'Weekend').getByRole('button', { name: 'Rename Weekend' }).click();
+  const rename = page.getByRole('dialog', { name: 'Rename' });
+  await rename.getByRole('textbox', { name: 'Name' }).fill('Soboty');
+  await rename.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(rename).toHaveCount(0);
+  await expect(row(page, 'Soboty').locator('.btn-danger-quiet')).toHaveAccessibleName('Delete Soboty');
+  await expect(row(page, 'Soboty').locator('.search-rename')).toBeFocused();
+  expect(await axeCheck(page)).toEqual([]);
+
+  // In Czech
+  await page.evaluate(() => localStorage.setItem('gv.lang', 'cs'));
+  await page.reload();
+  const summer = row(page, 'Summer');
+  await expect(summer.locator('.search-rename')).toHaveAccessibleName('Přejmenovat: Summer');
+  await expect(summer.locator('.btn-danger-quiet')).toHaveAccessibleName('Smazat: Summer');
+  await expect(summer.getByRole('checkbox')).toHaveAccessibleName('Posílat mi nové nabídky e-mailem jednou denně: Summer');
+  expect(await axeCheck(page)).toEqual([]);
+});
+
 test('the eleventh search is refused with the limit', async ({ page, tag }) => {
   const worker = await signUpApi({ role: 'worker', age: 20, name: `Ota ${tag}` });
   for (let i = 0; i < 10; i += 1) await restAs(worker, 'POST', 'saved_searches', { name: `S${i}`, filters: { q: `${tag}${i}` } });
@@ -167,10 +199,13 @@ test('a search that fails to save or delete says so', async ({ page, tag }) => {
   await expect(rename.locator('.dialog-error')).toHaveText("The search couldn't be saved. Please try again.");
   await rename.getByRole('button', { name: 'Cancel' }).click();
 
-  await weekend.getByRole('button', { name: 'Delete' }).click();
+  await weekend.getByRole('button', { name: 'Delete' }).focus();
+  await page.keyboard.press('Enter');
   await expect(page.locator('.toast').filter({ hasText: "The search couldn't be deleted. Please try again." }))
     .toBeVisible();
   await expect(weekend).toBeVisible();
+  // Focus stays on the button, so keyboard and screen reader users keep their place.
+  await expect(weekend.getByRole('button', { name: 'Delete' })).toBeFocused();
   await expect(page.getByText("The job couldn't be saved.")).toHaveCount(0);
 });
 

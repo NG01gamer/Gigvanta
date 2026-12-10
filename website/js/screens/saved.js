@@ -98,7 +98,7 @@ async function renderJobs({ signal }) {
     star.addEventListener('click', async () => {
       if (star.disabled) return;
       star.disabled = true;
-      try { await unsave(job); } catch { star.disabled = false; }
+      try { await unsave(job); } catch { star.disabled = false; star.focus(); }
     });
     return el('article', { class: 'job-card saved-gone', attrs: { 'aria-labelledby': id } },
       el('div', { class: 'job-card-head' },
@@ -195,8 +195,11 @@ async function renderSearches({ signal }) {
   function row(search) {
     const id = `ss-${n}-${search.id}`;
     const fresh = newCount(search, jobs, filterCtx);
-    const rename = el('button', { class: 'btn btn-sm search-rename', attrs: { type: 'button' } }, t('saved.search.rename'));
-    const remove = el('button', { class: 'btn btn-sm btn-danger-quiet', attrs: { type: 'button' } }, t('saved.search.delete'));
+    // Each control names its search, for screen readers listing buttons and fields.
+    const rename = el('button', { class: 'btn btn-sm search-rename', attrs: { type: 'button',
+      'aria-label': t('saved.search.renameLabel', { name: search.name }) } }, t('saved.search.rename'));
+    const remove = el('button', { class: 'btn btn-sm btn-danger-quiet', attrs: { type: 'button',
+      'aria-label': t('saved.search.deleteLabel', { name: search.name }) } }, t('saved.search.delete'));
     rename.addEventListener('click', async () => {
       const done = await nameDialog({
         title: t('saved.search.rename'), confirmLabel: t('saved.search.rename'), value: search.name,
@@ -215,6 +218,7 @@ async function renderSearches({ signal }) {
         await deleteSearch(search.id);
       } catch (err) {
         remove.disabled = false;
+        remove.focus();
         const m = errorMessage(err, 'search');
         toast(m.key === 'error.search' ? t('saved.search.err.delete') : t(m.key, m.params), 'danger');
         return;
@@ -241,7 +245,8 @@ async function renderSearches({ signal }) {
   function alertSwitch(search, id) {
     const boxId = `${id}-alert`;
     const paused = el('p', { class: 'note search-paused', attrs: { id: `${boxId}-paused` } }, t('saved.search.paused'));
-    const box = el('input', { attrs: { type: 'checkbox', id: boxId } });
+    const box = el('input', { attrs: { type: 'checkbox', id: boxId,
+      'aria-label': t('saved.search.alertLabel', { name: search.name }) } });
     const show = () => {
       box.checked = search.alert === 'daily';
       paused.hidden = !alertPaused(search);
