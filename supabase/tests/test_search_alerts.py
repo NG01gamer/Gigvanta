@@ -568,11 +568,6 @@ def test_alerts_leave_room_for_the_notification_emails_of_the_day():
     run(morning)
     assert len(alert_emails(a)) + len(alert_emails(b)) == 1     # one of the two is kept back
     later = morning.replace(hour=11)
-    # Sign-ups made a day before `later` leave the 24-hour count by then, which
-    # depends on the time the tests run; keep the room left as it was.
-    drift = (int(db_scalar(f"select private.email_quota_left({ts(later)})"))
-             - int(db_scalar(f"select private.email_quota_left({ts(morning)})")))
-    set_config(daily_limit=limit - drift)
     due_account_note(other, later - datetime.timedelta(minutes=10))
     # Emails of the day before leave the 24 hours by then: room again only for those due.
     due_later = int(db_scalar(f"select count(*) from private.email_due({ts(later)})"))
