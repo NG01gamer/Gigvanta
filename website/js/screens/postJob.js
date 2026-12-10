@@ -191,7 +191,9 @@ export async function render({ params, signal }) {
   const ownNote = el('p', { class: 'field-hint own-note', attrs: { 'aria-live': 'polite' }, hidden: true },
     t('post_job.when.ownText'));
   // A job whose last day has passed can't be opened again until its dates move.
-  const endedNote = job && hasEnded(j, today) ? el('p', { class: 'note note-warning ended-note' }, t('refusal.job_ended')) : null;
+  // A draft was never open, so it says "publish" rather than "open again".
+  const endedKey = job && j.status === 'draft' ? 'refusal.job_ended_draft' : 'refusal.job_ended';
+  const endedNote = job && hasEnded(j, today) ? el('p', { class: 'note note-warning ended-note' }, t(endedKey)) : null;
   const whenBlock = el('div', { class: 'when-block' }, endedNote, kindSet, datePair, daySet, times);
 
   const LABELS = {
@@ -322,6 +324,7 @@ export async function render({ params, signal }) {
     // date keeps the earlier text, which is replaced once the date is there.
     if (!r.own && scheduleText(next, getLang()).trim()) generatedFrom = next;
     ownNote.hidden = !r.own;
+    if (endedNote) endedNote.hidden = !hasEnded(next, today);
     drawKind();
     drawYouth();
     if (tried) check();
@@ -416,6 +419,12 @@ export async function render({ params, signal }) {
       busy(b, false, label);
       if (signal && signal.aborted) return;
       const m = errorMessage(err, 'job');
+      if (m.key === 'refusal.job_ended') {
+        // The dates are what to change: say so at the date and go there.
+        f.start_date.setError(t(endedKey));
+        f.start_date.input.focus();
+        return;
+      }
       const key = m.key === 'error.job' && job ? 'post_job.err.save' : m.key;
       error.show(t(key, m.params));
     }

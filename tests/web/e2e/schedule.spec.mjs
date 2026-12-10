@@ -452,3 +452,28 @@ test('Reopen of a closed job whose last day has passed points at its dates', asy
   expect(order).toBe(true);
   expect(await axeCheck(page)).toEqual([]);
 });
+
+test('a draft whose last day has passed says to change the dates before publishing, at the date', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
+  const job = await endedJob(employer, `Koncept ${tag}`, 'draft');
+  const text = "This draft's last day has passed. Change the dates before you publish it.";
+  await signInPage(page, employer);
+  await page.goto('/#/my-jobs');
+  await page.getByRole('button', { name: `Publish Koncept ${tag}` }).click();
+  await expect(page.getByText(text).first()).toBeVisible();
+  await expect(page.getByText('before you open it again')).toHaveCount(0);
+  await page.getByRole('link', { name: `Edit Koncept ${tag}` }).click();
+  const note = page.locator('.when-block .ended-note');
+  await expect(note).toHaveText(text);
+  // Publishing as it is marks the date and goes there.
+  await page.getByRole('button', { name: 'Publish job' }).click();
+  const date = page.getByLabel('Date', { exact: true });
+  await expect(date).toBeFocused();
+  await expect(date).toHaveAttribute('aria-invalid', 'true');
+  expect(await axeCheck(page)).toEqual([]);
+  // A date ahead hides the note again.
+  await date.fill(inDays(4));
+  await expect(note).toBeHidden();
+  const [row] = await serviceRest('GET', `jobs?select=status&id=eq.${job.id}`);
+  expect(row.status).toBe('draft');
+});

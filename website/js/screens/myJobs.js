@@ -174,7 +174,8 @@ export async function render(ctx) {
     } catch (err) {
       if (signal && signal.aborted) return;
       const m = errorMessage(err, 'job');
-      toast(t(m.key === 'error.job' ? 'my_jobs.err.change' : m.key, m.params), 'danger');
+      const key = m.key === 'refusal.job_ended' && job.status === 'draft' ? 'refusal.job_ended_draft' : m.key;
+      toast(t(key === 'error.job' ? 'my_jobs.err.change' : key, m.params), 'danger');
       // Its last day has passed: the dates are what to change, in Edit.
       if (m.key === 'refusal.job_ended') {
         const r = content.querySelector(`[data-job="${job.id}"]`);

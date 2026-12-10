@@ -271,7 +271,9 @@ export async function render({ signal }) {
     } else {
       mount(notifyBody, [lede, el('p', {}, t('settings.notifyEmails.sendTo', { email: emailFacts.email })),
         ...GROUPS.map(notifySwitch),
-        el('p', { class: 'muted' }, t('settings.notifyEmails.quiet'))]);
+        employer ? null : el('p', { class: 'alerts-where' }, t('settings.notifyEmails.alerts'), ' ',
+          el('a', { attrs: { href: href('saved', {}, { tab: 'searches' }) } }, t('saved.tab.searches'))),
+        el('p', { class: 'muted' }, t('settings.notifyEmails.quiet'))].filter(Boolean));
     }
   }
   drawNotify();

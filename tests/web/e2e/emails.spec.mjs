@@ -22,6 +22,9 @@ test('Settings → Emails: Messages off stays off after a reload, in English and
   await expect(box.getByRole('checkbox', { name: /^Messages/ })).not.toBeChecked();
   await expect(box.getByRole('checkbox', { name: /^Applications/ })).toBeChecked();
   await expect(box.getByRole('checkbox', { name: /^Your account/ })).toBeChecked();
+  // Job alerts are switched per search; the section says where.
+  await expect(box).toContainText(en['settings.notifyEmails.alerts']);
+  await expect(box.getByRole('link', { name: 'Saved searches' })).toHaveAttribute('href', '#/saved?tab=searches');
   await page.getByRole('button', { name: en['app.langSwitch'], exact: true }).click();
   await expect(page.getByRole('region', { name: 'E-maily' }).getByRole('checkbox', { name: /^Zprávy/ })).not.toBeChecked();
 });
@@ -52,6 +55,7 @@ test('an employer reads the employer sentence for applications', async ({ page, 
   await page.goto('/#/settings/emails');
   const box = page.getByRole('region', { name: 'Emails' });
   await expect(box.getByRole('checkbox', { name: en['settings.notifyEmails.applicationsEmployer'] })).toBeChecked();
+  await expect(box).not.toContainText(en['settings.notifyEmails.alerts']);
 });
 
 test('a stop link does nothing until pressed, then Settings shows Off', async ({ page, tag }) => {
