@@ -800,7 +800,10 @@ and a failed email loses nothing. One email lists at most 10 jobs by title
 (each job once, under the oldest search that has it), then "and n more"
 per search with its link; someone under 18 (or without a birth year) gets
 only each search's name, how many jobs are new (each job counted once too)
-and the link. A search nobody opened for 90 days stops sending until it
+and the link. The link opens Find work with only the filters it reads
+(`q`, `cat`, `loc`, `remote`, `dur`, `oneoff`, `exp`, `pay`, `min`, `age`,
+`when`, `fit`, `myskills`), as that search; one over 600 bytes opens Saved
+searches instead. A search nobody opened for 90 days stops sending until it
 is opened again; its next email then starts with the jobs posted after that.
 Alerts share the limits of the other emails and are planned
 only once every notification email due has been (a notification email that
@@ -816,7 +819,10 @@ One request to Resend stays under 60,000 bytes (an alert email is about
 14 KB, a notification email about 11 KB): `pg_net` 0.14.x sends only the
 first 64 KB of a request body, so a bigger batch would never arrive and its
 emails would fail. What doesn't fit waits for the next minute's run, alerts
-first. If Supabase moves `pg_net` to a new version, check that limit again
+first. No single email is ever bigger than that (`private.email_too_big`):
+an alert email that would be is written again with every link going to Saved
+searches, and an email still too big is recorded as failed (`compose`) and
+never posted, so it can't hold up the runs with retries. If Supabase moves `pg_net` to a new version, check that limit again
 with the local stack's tests; the version in use (read only):
 `select extversion from pg_extension where extname = 'pg_net';`
 

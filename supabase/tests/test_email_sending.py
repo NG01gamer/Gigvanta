@@ -420,6 +420,26 @@ def test_one_email_that_cannot_be_written_does_not_stop_the_others():
     assert "\n1 true\n" in f"\n{out}\n" and "\n0\n" in f"\n{out}\n", out
 
 
+def test_an_email_too_big_for_a_request_is_never_posted():
+    (big, good), now = due_messages(2)
+    tx = PgTx()
+    tx.run("alter function private.email_compose(text, text, text, jsonb, boolean, uuid) rename to email_compose_real;")
+    tx.run(f"""create function private.email_compose(p_to text, p_grp text, p_role text, p_items jsonb, p_minor boolean,
+               p_user uuid) returns jsonb language plpgsql set search_path = '' as $f$ begin
+               return private.email_compose_real(p_to, p_grp, p_role, p_items, p_minor, p_user)
+                      || case when p_to = {lit(big.email)} then jsonb_build_object('pad', repeat('x', 60000))
+                              else '{{}}' end; end $f$;""")
+    tx.run(f"select private.email_run({ts(now)});")
+    tx.run(f"select string_agg(user_id || ':' || state || ':' || coalesce(error, ''), ',') from private.emails "
+           f"where user_id in ('{big.id}', '{good.id}');")
+    tx.run(f"select jsonb_array_length(b.payload) || ' ' || (b.user_ids = array['{good.id}'::uuid]) "
+           f"from private.email_batches b join private.emails e on e.batch_id = b.id where e.user_id = '{good.id}';")
+    _wait_for(tx)
+    out = tx.rollback()
+    assert f"{big.id}:failed:compose" in out and f"{good.id}:sending:" in out, out
+    assert "\n1 true\n" in f"\n{out}\n", out
+
+
 def test_one_batch_that_cannot_be_read_does_not_stop_the_run():
     users, batch, now = _sent_batch(1)
     db_scalar(f"update private.email_batches set net_request_id = -2 where id = '{batch}'")   # no answer

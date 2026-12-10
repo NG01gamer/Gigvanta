@@ -277,12 +277,19 @@ def clean(value, n=80):
     return _db_scalar(f"select private.email_clean({lit(value)}, {n})")
 
 
+FIND_WORK_KEYS = ("q", "cat", "loc", "remote", "dur", "oneoff", "exp", "pay", "min", "age", "when", "fit", "myskills")
+SAVED_SEARCHES = "https://gigvanta.eu/#/saved?tab=searches"
+
+
 def link(search_row):
-    """The search's link as the email writes it (filters in the stored order)."""
+    """The search's link as the email writes it (the filters Find work reads, in
+    the stored order; Saved searches when that is over 600 bytes)."""
     from urllib.parse import quote_plus
     stored = json.loads(_db_scalar(f"select filters::text from public.saved_searches where id = '{search_row['id']}'"))
-    query = "".join(f"{quote_plus(k, safe='*')}={quote_plus(v, safe='*')}&" for k, v in stored.items())
-    return f"https://gigvanta.eu/#/jobs?{query}saved={search_row['id']}"
+    query = "".join(f"{quote_plus(k, safe='*')}={quote_plus(v, safe='*')}&" for k, v in stored.items()
+                    if k in FIND_WORK_KEYS)
+    out = f"#/jobs?{query}saved={search_row['id']}"
+    return SAVED_SEARCHES if len(out.encode()) > 600 else f"https://gigvanta.eu/{out}"
 
 
 def date_job(job, dt):
@@ -806,6 +813,60 @@ def test_a_batch_stays_under_64_kb():
     for r in reqs:
         assert r["body"] is not None and int(r["headers"]["content-length"]) < 64 * 1024
     assert [[st for _, st, _ in alert_emails(w)] for w in people] == [["sent"]] * 8
+
+
+@pytest.mark.usefixtures("email_env")
+@pytest.mark.parametrize("extra,short", [
+    ({k: "ž" * 200 for k in "abcdefghijklmn"}, False),       # keys Find work doesn't read: not in the link
+    ({k: "\U0001F600" * 200 for k in ("cat", "loc", "dur", "exp", "pay", "when")}, True),   # too long: Saved searches
+])
+def test_long_filters_keep_the_alert_email_small(extra, short):
+    w, e = proven(), proven(role="employer", age=None)
+    mark = marker()
+    s = search(w, {"q": mark, **extra})
+    new_job(e, title=f"Pomoc {mark}")
+    before = len(fake_requests())
+    run(anchor())
+    req = requests_after(before)[before]
+    assert req["body"] is not None and int(req["headers"]["content-length"]) < 60000
+    mail = [m for m in req["body"] if m["to"] == [w.email]][0]
+    want = SAVED_SEARCHES if short else f"https://gigvanta.eu/#/jobs?q={mark}&saved={s['id']}"
+    assert link(s) == want
+    assert f"- Pomoc {mark}: {want}" in mail["text"]
+    assert alert_emails(w)[0][1] == "sending"
+
+
+@pytest.mark.usefixtures("email_env")
+@pytest.mark.parametrize("always", [False, True])
+def test_an_alert_email_too_big_for_a_request_links_to_saved_searches_or_fails(always):
+    now = anchor()
+    w, e, other = proven(), proven(role="employer", age=None), proven()
+    mark = marker()
+    search(w, {"q": mark})
+    new_job(e, title=f"Pomoc {mark}")
+    due_account_note(other, now - datetime.timedelta(minutes=10))
+    pad_when = "true" if always else "p_searches -> 0 ->> 'link' like '#/jobs?%'"
+    out = _db_stdin(f"""begin;
+alter function private.email_compose_alerts(text, uuid, boolean, jsonb) rename to email_compose_alerts_real;
+create function private.email_compose_alerts(p_to text, p_user uuid, p_adult boolean, p_searches jsonb)
+  returns jsonb language plpgsql set search_path = '' as $f$ begin
+  return private.email_compose_alerts_real(p_to, p_user, p_adult, p_searches)
+         || case when {pad_when} then jsonb_build_object('pad', repeat('x', 60000)) else '{{}}' end; end $f$;
+select private.email_run({ts(now)}) is not null;
+select string_agg(e.grp || ':' || e.state || ':' || coalesce(e.error, ''), ',' order by e.grp) from private.emails e
+ where e.user_id in ('{w.id}', '{other.id}');
+select string_agg(jsonb_array_length(b.payload) || ' ' || (octet_length(b.payload::text) < 60000) || ' '
+                  || coalesce((select (m ->> 'text') like {lit(f"%- Pomoc {mark}: {SAVED_SEARCHES}%")}
+                                 from jsonb_array_elements(b.payload) m where m -> 'to' ->> 0 = {lit(w.email)}), false),
+                  ',')
+  from private.email_batches b where b.created_at = {ts(now)}
+   and exists (select 1 from private.emails e where e.batch_id = b.id and e.user_id = '{other.id}');
+rollback;""")
+    lines = out.splitlines()
+    if always:
+        assert lines[-2:] == ["account:sending:,alerts:failed:compose", "1 true false"], out
+    else:
+        assert lines[-2:] == ["account:sending:,alerts:sending:", "2 true true"], out
 
 
 @pytest.mark.usefixtures("email_env")

@@ -544,8 +544,12 @@ notification emails of the rest of the day), within the same quiet hours and 6 a
 jobs by title (each job once, under the oldest search; then "and n more" per search, never counting a job an earlier
 search of the email listed or counted); when the quota has room for only some people, whoever had an alert email
 longest ago goes first; under 18 (or without a birth
-year) only each search's name and how many of its jobs are new, again counting each job once, under the oldest search. Every link is the search's
-`#/jobs?<its filters>&saved=<id>`, so opening one counts as opening the search. The stop link is
+year, or when the birth year now or an earlier one says under 18) only each search's name and how many of its jobs are new, again counting each job once, under the oldest search. Every link is the search's
+`#/jobs?<its filters>&saved=<id>`, so opening one counts as opening the search; the link holds only the filters Find
+work reads (`q`, `cat`, `loc`, `remote`, `dur`, `oneoff`, `exp`, `pay`, `min`, `age`, `when`, `fit`, `myskills`), and
+one that would be over 600 bytes is `#/saved?tab=searches` instead (`20261219000100_alert_email_size.sql`). An alert
+email too big for one request (over 60,000 bytes) is written again with every link going to `#/saved?tab=searches`;
+any email still too big is recorded as failed (`compose`) and never posted. The stop link is
 `#/email-off?t=<token>&g=alerts`. `last_alert_at` moves only once Resend has taken the email. Someone checked with
 nothing new is not checked again that Prague day (`private.alert_checks`, deleted with the account): a job posted after
 that check comes in the next day's email.
