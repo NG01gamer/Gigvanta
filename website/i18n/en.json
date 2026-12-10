@@ -217,7 +217,7 @@
   "refusal.name_mismatch": "The legal name must match the name on the account. Reject with a reason if the ID shows another name.",
   "refusal.documents_remain": "The decision is saved, but the documents couldn't be deleted yet. They'll be deleted automatically within a day.",
   "refusal.youth_hours": "Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for people 18 or over on Gigvanta. Set the minimum age to 18, or change the times.",
-  "refusal.youth_hours_started": "Someone under 18 is working on this job, so it can't ask for work between 22:00 and 06:00, shifts over 8 hours or over 40 hours a week. Change the times, or mark their work as done first.",
+  "refusal.youth_hours_started": "Someone under 18 is working on this job, so it can't ask for work between 22:00 and 06:00, shifts over 8 hours or over 40 hours a week. Change the times, or confirm completion first.",
   "refusal.bad_schedule": "The dates or times of this job can't be saved. Check them and try again.",
   "refusal.job_ended": "This job's last day has passed. Change the dates before you open it again.",
   "refusal.job_ended_draft": "This draft's last day has passed. Change the dates before you publish it.",

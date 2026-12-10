@@ -200,7 +200,8 @@ the start is the next day).
   checks) -> 403 `42501` `hint: youth_hours`: with `min_age < 18` and both times set, refused when the work starts
   before 06:00, ends after 22:00 or past midnight (`end_time <= start_time`), a shift is over 8 hours, or the
   schedule asks for over 40 hours in any 7 days (`weekly`: days x shift; `dates`: the busiest 7 consecutive days
-  of the run). Per job; jobs without times are not checked.
+  of the run). Per job; jobs without times are not checked. The same limits hold, with `hint: youth_hours_started`,
+  for any `min_age` while a worker who may be under 18 (`private.worker_max_age`) has an `in_progress` application.
 - Ended jobs (`20261217000100_ended_jobs.sql`; every writer) -> 403 `42501` `hint: job_ended`: a save that sets
   `status = 'open'` on a job that wasn't open (closed or draft) is refused when its last day is before today in
   Prague. Last day: `once` -> `start_date`; `dates` -> `end_date`; `weekly` -> `end_date` if set; flexible, weekly
@@ -455,6 +456,7 @@ and `private.close_past_jobs()` (the nightly job `gigvanta-past-jobs`; returns h
 | `bad_group` | rpc/email_unsubscribe: a group other than `applications`, `messages`, `account`, `alerts`, `all` | 400 | (web) never sent: the page checks the group first. |
 | `blocked` | application status -> accepted/in_progress across a block | 403 | "One of you has blocked the other, so this application can't go ahead." |
 | `youth_hours` | job insert / change of `min_age` or schedule on a job open to under-18s with night work, a shift over 8 h or over 40 h in 7 days (§3 jobs) | 403 | "Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for people 18 or over on Gigvanta. Set the minimum age to 18, or change the times." (the server's message; Czech: "Práce mezi 22:00 a 6:00, směny delší než 8 hodin a víc než 40 hodin týdně jsou na Gigvantě jen pro lidi od 18 let. Nastavte minimální věk 18, nebo změňte čas.") |
+| `youth_hours_started` | change of `min_age` or schedule on a job someone under 18 is working on (an `in_progress` application), whatever its `min_age`, to night work, a shift over 8 h or over 40 h in 7 days (§3 jobs) | 403 | "Someone under 18 is working on this job, so it can't ask for work between 22:00 and 06:00, shifts over 8 hours or over 40 hours a week. Change the times, or confirm completion first." (Czech: "Na této nabídce pracuje někdo mladší 18 let, proto tato nabídka nemůže obsahovat práci mezi 22:00 a 6:00, směny delší než 8 hodin ani víc než 40 hodin týdně. Změňte časy, nebo nejdřív potvrďte dokončení.") |
 | `job_ended` | job update setting `status` to open on a closed or draft job whose last day has passed (§3 jobs) | 403 | "This job's last day has passed. Change the dates before you open it again." (the server's message; Czech: "Poslední den této nabídky už uplynul. Než ji znovu otevřete, změňte termín."). 1.0 takes the server's version; 1.2 shows its generic "couldn't be saved". |
 | `bad_schedule` | job insert / schedule change breaking a schedule check (§3 jobs) | 400 (`23514`) | none in 1.0-1.2 (they send no schedule); web: the form's own checks come first, then a generic "couldn't be saved". |
 | `bad_availability` | private_details insert/update with an availability code other than `mon`..`sun` + `-am`/`-pm`/`-eve`, a null, a repeat or a nested list (§3 private_details) | 400 (`23514`) | none in 1.0-1.2 (they don't send it); web: the grid sends only valid codes, else a generic "couldn't be saved". |
@@ -575,7 +577,8 @@ saved jobs, blocks, profile edits. GoTrue's own auth limits apply separately.
   minors freely) = worker whose **oldest** given birth year gives < 18; employers and no-birth-year accounts are adults.
 - `minor_adult` on a conversation = one side minor and the other not a minor sender.
 - Youth hours: a job with `min_age < 18` and times can't ask for work between 22:00 and 06:00, a shift over 8 h or
-  over 40 h in any 7 days (403 `youth_hours`, §3 jobs).
+  over 40 h in any 7 days (403 `youth_hours`, §3 jobs), nor can any job someone under 18 is working on (403
+  `youth_hours_started`).
 
 ---------------------------------------------------------------------------------------------------------
 

@@ -225,7 +225,12 @@ stricter rules:
     hours across several jobs aren't added up. Jobs without times aren't
     checked. It runs for every writer when a job is posted or its `min_age`
     or schedule changes, so jobs from before it are kept as they are, and
-    a save that leaves both alone goes through.
+    a save that leaves both alone goes through. The same limits also hold
+    for a job someone under 18 is working on (an `in_progress` application,
+    by `private.worker_max_age`), whatever its `min_age`
+    (`20261218000000_youth_hours_started.sql`): refused with 403 (`42501`,
+    `hint: youth_hours_started`), so raising `min_age` to 18 doesn't move a
+    minor who has started onto night work.
 30. **Ended jobs** (`20261217000100_ended_jobs.sql`): a job's last day is
     its date (one day), the last date of its run, or a weekly job's until
     date; flexible jobs, weekly jobs without an until date and jobs without
