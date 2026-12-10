@@ -4,12 +4,15 @@
 // listed" until it is removed, so nothing vanishes without a word.
 // Saved searches (#/saved?tab=searches): each search's name, its filters and how
 // many open jobs matching it were posted since it was last opened; the daily
-// email switch (paused once the search wasn't opened for 90 days); rename, delete.
+// email switch (paused once the search wasn't opened for 90 days), and a note when
+// the account's address gets no emails (never confirmed, or reserved); rename, delete.
 import { el, icon, mount, clear } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href } from '../core/router.js';
 import { errorMessage } from '../core/refusals.js';
 import { savedJobs } from '../api/saved.js';
+import { emailFacts } from '../api/auth.js';
+import { isReservedAddress } from '../api/emailSettings.js';
 import { listOpenJobs } from '../api/jobs.js';
 import {
   listSearches, renameSearch, deleteSearch, newCount, searchSummary, searchHref, setAlert, alertPaused,
@@ -174,9 +177,11 @@ async function renderSearches({ signal }) {
   let searches;
   let jobs;
   let ctx;
+  let facts = null; // the account's address, null when it couldn't be read
   try {
     [searches, jobs, ctx] = await Promise.all([
-      listSearches({ signal }), listOpenJobs({ signal }), cardContext({ signal })]);
+      listSearches({ signal }), listOpenJobs({ signal }), cardContext({ signal }),
+      emailFacts({ signal }).then((f) => { facts = f; }, (err) => { if (signal && signal.aborted) throw err; })]);
   } catch (err) {
     if (signal && signal.aborted) throw err;
     return failed(err, 'searches');
@@ -191,6 +196,11 @@ async function renderSearches({ signal }) {
   const n = ++seq;
   const h1 = el('h1', { attrs: { tabindex: '-1' } }, t('saved.tab.searches'));
   const list = el('div', { class: 'saved-searches' });
+  // No alert email reaches an address that was never confirmed, or a reserved one: said once, above the searches.
+  const reserved = !!facts && isReservedAddress(facts.email);
+  const noAddress = !!facts && (reserved || !facts.proven) ? el('p', { class: 'note search-noaddress', attrs: { id: `ss-${n}-noaddress` } },
+    t(reserved ? 'saved.search.reserved' : 'saved.search.unproven', { email: facts.email }), ' ',
+    el('a', { attrs: { href: href('settings', { section: 'emails' }) } }, t('saved.search.emailSettings'))) : null;
 
   function row(search) {
     const id = `ss-${n}-${search.id}`;
@@ -250,8 +260,9 @@ async function renderSearches({ signal }) {
     const show = () => {
       box.checked = search.alert === 'daily';
       paused.hidden = !alertPaused(search);
-      if (paused.hidden) box.removeAttribute('aria-describedby');
-      else box.setAttribute('aria-describedby', paused.id);
+      const ids = [noAddress ? noAddress.id : null, paused.hidden ? null : paused.id].filter(Boolean);
+      if (ids.length) box.setAttribute('aria-describedby', ids.join(' '));
+      else box.removeAttribute('aria-describedby');
     };
     box.addEventListener('change', async () => {
       const want = box.checked;
@@ -259,7 +270,8 @@ async function renderSearches({ signal }) {
       try {
         await setAlert(search.id, want);
         search.alert = want ? 'daily' : 'off';
-        toast(t(want ? 'saved.search.alertOn' : 'saved.search.alertOff'), 'success');
+        if (want && noAddress) toast(t('saved.search.alertOnNoAddress', { email: facts.email }));
+        else toast(t(want ? 'saved.search.alertOn' : 'saved.search.alertOff'), 'success');
       } catch (err) {
         const m = errorMessage(err, 'search');
         toast(t(m.key, m.params), 'danger');
@@ -274,6 +286,7 @@ async function renderSearches({ signal }) {
   }
 
   function draw() {
+    if (noAddress) noAddress.hidden = !searches.length;
     if (!searches.length) {
       mount(list, el('div', { class: 'empty' }, el('p', { class: 'muted' }, t('saved.search.empty')),
         el('div', { class: 'empty-action' }, el('a', { class: 'btn', attrs: { href: href('jobs') } }, t('nav.findWork')))));
@@ -284,5 +297,5 @@ async function renderSearches({ signal }) {
 
   draw();
   return el('section', { class: 'wrap screen saved-screen', attrs: { 'data-screen-title': t('saved.tab.searches') } },
-    h1, tabs('searches'), list);
+    h1, tabs('searches'), noAddress, list);
 }

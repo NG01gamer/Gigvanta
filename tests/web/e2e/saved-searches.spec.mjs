@@ -238,6 +238,7 @@ test('the privacy page says who sees saved searches and what their emails hold',
 
 test('daily emails for a search: the switch, the pause and the stop link', async ({ page, tag }) => {
   const worker = await signUpApi({ role: 'worker', age: 20, name: `Ivo ${tag}` });
+  dbScalar(`update auth.users set email = 'i-${tag}@testy.gigvanta.eu', confirmation_sent_at = now() where id = '${worker.id}'`);
   const [search] = await restAs(worker, 'POST', 'saved_searches', { name: 'Weekend', filters: { when: 'weekend' } });
   const alertOf = async () => (await restAs(worker, 'GET', `saved_searches?select=alert&id=eq.${search.id}`))[0].alert;
   await signInPage(page, worker);
@@ -245,6 +246,7 @@ test('daily emails for a search: the switch, the pause and the stop link', async
   const weekend = row(page, 'Weekend');
   const box = weekend.getByRole('checkbox', { name: 'Email me new jobs once a day' });
   await expect(box).not.toBeChecked();
+  await expect(page.locator('.search-noaddress')).toHaveCount(0);
   await box.check();
   await expect(page.locator('.toast').filter({ hasText: 'Daily emails are on.' })).toBeVisible();
   await expect.poll(alertOf).toBe('daily');
@@ -286,6 +288,35 @@ test('daily emails for a search: the switch, the pause and the stop link', async
   await page.goto('/#/saved?tab=searches');
   await expect(row(page, 'Weekend').getByRole('checkbox', { name: 'Posílat mi nové nabídky e-mailem jednou denně' }))
     .not.toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(await axeCheck(page)).toEqual([]);
+});
+
+test('an address no alert can reach is named on Saved searches', async ({ page, tag }) => {
+  const worker = await signUpApi({ role: 'worker', age: 20, name: `Ula ${tag}` });
+  const address = `u-${tag}@testy.gigvanta.eu`;
+  dbScalar(`update auth.users set email = '${address}', confirmation_sent_at = null where id = '${worker.id}'`);
+  await restAs(worker, 'POST', 'saved_searches', { name: 'Weekend', filters: { when: 'weekend' } });
+  await signInPage(page, worker);
+  await page.goto('/#/saved?tab=searches');
+  const note = page.locator('.search-noaddress');
+  await expect(note).toContainText(`We don't send job alerts to ${address}, because this address was never confirmed.`);
+  await expect(note.getByRole('link', { name: 'Email settings' })).toHaveAttribute('href', '#/settings/emails');
+  const box = row(page, 'Weekend').getByRole('checkbox', { name: 'Email me new jobs once a day' });
+  await expect(box).toHaveAccessibleDescription(new RegExp(`^We don't send job alerts to ${address}`));
+  await box.check();
+  await expect(page.locator('.toast').filter({ hasText: `Daily emails are on, but they can't reach ${address} yet.` }))
+    .toBeVisible();
+  await expect(page.locator('.toast').filter({ hasText: /^Daily emails are on\.$/ })).toHaveCount(0);
+  expect(await axeCheck(page)).toEqual([]);
+
+  // A reserved address, in Czech
+  dbScalar(`update auth.users set email = 'u-${tag}@example.com', confirmation_sent_at = now() where id = '${worker.id}'`);
+  await page.evaluate(() => localStorage.setItem('gv.lang', 'cs'));
+  await page.reload();
+  await expect(note).toContainText(`Na adresu u-${tag}@example.com upozornění na nabídky posílat nemůžeme.`);
+  await expect(note.getByRole('link', { name: 'Nastavení e-mailů' })).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 740 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   expect(await axeCheck(page)).toEqual([]);
 });
