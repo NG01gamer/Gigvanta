@@ -1894,6 +1894,8 @@ private slots:
         qputenv("MW_WEBSITE_URL", "https://example.invalid/site/");
         QCOMPARE(app->online()->websitePage(QStringLiteral("verification")),
                  QStringLiteral("https://example.invalid/site/#/verification"));
+        QCOMPARE(app->online()->websitePage(QStringLiteral("settings/emails")),
+                 QStringLiteral("https://example.invalid/site/#/settings/emails"));
         qputenv("MW_WEBSITE_URL", "https://example.invalid/site/#job-1");
         QCOMPARE(app->online()->websitePage(QStringLiteral("privacy")),
                  QStringLiteral("https://example.invalid/site/#/privacy"));

@@ -316,6 +316,21 @@ Item {
                     }
                 }
                 SettingRow {
+                    id: emailsRow
+                    objectName: "emailsRow"
+                    readonly property string page: App.online.websitePage("settings/emails")
+                    function shownFor(kind, address) { return kind === "online" && address.length > 0; }
+                    visible: shownFor(accountSection.kind, page)
+                    label: "Emails"
+                    help: "Gigvanta can email you about applications, messages and your account."
+                    SecondaryButton {
+                        objectName: "emailsButton"
+                        text: "Choose emails on gigvanta.eu"
+                        icon: "link"
+                        onClicked: Qt.openUrlExternally(emailsRow.page)
+                    }
+                }
+                SettingRow {
                     visible: accountSection.kind !== "demo"
                     label: "Delete account"
                     help: accountSection.kind === "online"

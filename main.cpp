@@ -632,6 +632,25 @@ void runSmokeTest(QObject* root)
     // its own (not for the demo accounts), each asking for the password.
     steps->push_back([root] { QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("settings"))); });
     for (int i = 0; i < 3; ++i) steps->push_back([] {});
+    // The email choices live on the website; Settings links to them for an
+    // online account only (the smoke run has none, so the rule is asked for
+    // each kind of account).
+    steps->push_back([root] {
+        QObject* row = smokeFind(root, "emailsRow");
+        QObject* button = smokeFind(root, "emailsButton");
+        const QString expected = mw::AppContext::instance()->online()->websitePage(QStringLiteral("settings/emails"));
+        if (!row || !button) { smokeFail("Settings: no Emails row for online accounts"); return; }
+        QVariant online, local, demo, noAddress;
+        QMetaObject::invokeMethod(row, "shownFor", Q_RETURN_ARG(QVariant, online), Q_ARG(QVariant, QStringLiteral("online")), Q_ARG(QVariant, expected));
+        QMetaObject::invokeMethod(row, "shownFor", Q_RETURN_ARG(QVariant, local), Q_ARG(QVariant, QStringLiteral("local")), Q_ARG(QVariant, expected));
+        QMetaObject::invokeMethod(row, "shownFor", Q_RETURN_ARG(QVariant, demo), Q_ARG(QVariant, QStringLiteral("demo")), Q_ARG(QVariant, expected));
+        QMetaObject::invokeMethod(row, "shownFor", Q_RETURN_ARG(QVariant, noAddress), Q_ARG(QVariant, QStringLiteral("online")), Q_ARG(QVariant, QString()));
+        if (row->property("visible").toBool() || row->property("page").toString() != expected
+            || (!expected.isEmpty() && !expected.endsWith(QLatin1String("#/settings/emails")))
+            || online.toBool() != !expected.isEmpty() || local.toBool() || demo.toBool() || noAddress.toBool()
+            || button->property("text").toString() != QLatin1String("Choose emails on gigvanta.eu"))
+            smokeFail("Settings: the Emails row shows for the wrong accounts or opens the wrong page");
+    });
     for (const char* mode : { "password", "email", "delete" }) {
         steps->push_back([root, mode] {
             const char* button = qstrcmp(mode, "password") == 0 ? "changePasswordButton"
