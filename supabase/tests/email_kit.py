@@ -29,6 +29,8 @@ from test_backend import _db_scalar as db_scalar
 from test_backend import _conversation as conversation
 from test_backend import _service_patch as service_patch
 
+DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
+
 __all__ = [
     # from test_backend
     "worker", "employer", "get", "post", "patch", "ok", "rpc", "PASSWORD", "new_job", "apply", "set_status",
@@ -61,7 +63,7 @@ U = "7d444840-9dc0-11d1-b245-5ffdce74fad2"
 APP_ITEM = {"kind": "application", "title": "New application", "link_id": JOB, "job": "Venčení psa", "name": None}
 
 PRAGUE = zoneinfo.ZoneInfo("Europe/Prague")
-_PSQL = ["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db", "psql", "-X", "-h", "127.0.0.1",
+_PSQL = ["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER, "psql", "-X", "-h", "127.0.0.1",
          "-U", "postgres", "-d", "postgres"]
 
 # Notifications a test moved in time (their created_at no longer says when
@@ -120,7 +122,7 @@ def rows(sql):
 
 def db_with_notices(sql):
     """Runs SQL as postgres in the dev container; returns (stdout, stderr), notices included."""
-    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db",
+    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER,
                           "psql", "-X", "-qtA", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
                           "-U", "postgres", "-d", "postgres", "-c", sql],
                          capture_output=True, text=True, check=True)

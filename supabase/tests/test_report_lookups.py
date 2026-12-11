@@ -17,10 +17,13 @@ import uuid
 
 from test_backend import _db_scalar, rpc, worker
 
+import os
+DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
+
 
 def _admin_script(sql):
     """Runs a psql script as supabase_admin; returns its output lines."""
-    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db",
+    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER,
                           "psql", "-X", "-qtA", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
                           "-U", "supabase_admin", "-d", "postgres"],
                          input=sql, capture_output=True, text=True)

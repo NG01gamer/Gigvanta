@@ -16,6 +16,8 @@ import pytest
 from test_backend import worker, employer, get, post, patch, rpc, ok, _db_scalar, PASSWORD
 from email_kit import reapply_later
 
+DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
+
 
 def _upsert(user, body):
     return post("email_settings", body, user, params={"on_conflict": "user_id"},
@@ -211,7 +213,7 @@ def test_settings_migration_runs_twice():
     u = worker()
     ok(_upsert(u, {"messages": "off"}))
     before = token(u)
-    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db", "psql", "-X", "-q",
+    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER, "psql", "-X", "-q",
                           "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres", "-1", "-f", "-"],
                          input=open(SETTINGS_MIGRATION, encoding="utf-8").read(), capture_output=True, text=True)
     reapply_later(SETTINGS_MIGRATION)

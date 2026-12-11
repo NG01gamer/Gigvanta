@@ -13,6 +13,8 @@ from email_kit import reapply_later
 from test_backend import (employer, worker, new_job, new_job_body, apply, notifications, set_status,
                           get, post, patch, ok, _db_scalar)
 
+DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
+
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 PRAGUE = zoneinfo.ZoneInfo("Europe/Prague")
 
@@ -52,7 +54,7 @@ def apply_twice(path):
     """The file applies again without error. The files after it are applied
     again too, so the functions they redefine keep their newest bodies."""
     with open(os.path.join(ROOT, path)) as f:
-        r = subprocess.run(["docker", "exec", "-i", "microwork-db", "psql", "-U", "postgres", "-d", "postgres",
+        r = subprocess.run(["docker", "exec", "-i", DB_CONTAINER, "psql", "-U", "postgres", "-d", "postgres",
                             "-v", "ON_ERROR_STOP=1", "-q"], stdin=f, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     reapply_later(path)

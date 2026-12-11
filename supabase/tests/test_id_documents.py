@@ -19,6 +19,9 @@ from test_verification import (BUCKET, JPEG, PNG, upload, remove, sign, objects,
 from test_verification import (no_requests_left_from_earlier_runs, runs_the_clean_up,  # noqa: F401
                                id_documents_lock)  # noqa: F401
 
+import os
+DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
+
 JPEG_A = b"\xff\xd8\xff\xe0" + b"A" * 64
 JPEG_B = b"\xff\xd8\xff\xe0" + b"B-NEWER-FILE" * 4
 PNG_B = b"\x89PNG\r\n\x1a\n" + b"NEWER-SELFIE" * 4
@@ -266,7 +269,7 @@ def test_a_lone_file_after_a_rename_goes_a_day_after_the_upload():
 # ----------------------------------------------------------------------------
 
 def _db_as_admin(sql):
-    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db",
+    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER,
                           "psql", "-X", "-qtA", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
                           "-U", "supabase_admin", "-d", "postgres", "-c", sql],
                          capture_output=True, text=True, check=True)

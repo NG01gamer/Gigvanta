@@ -22,6 +22,9 @@ from email_kit import PRAGUE, _due_message_to
 from test_backend import YEAR
 from test_admins import make_admin
 
+import os
+DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
+
 pytestmark = pytest.mark.usefixtures("email_env")
 
 
@@ -784,7 +787,7 @@ def test_the_jobs_blocks_never_fail_a_database_without_pg_cron():
     block = re.search(r"-- jobs: begin\n(.*?)-- jobs: end", open(SENDING_MIGRATION, encoding="utf-8").read(), re.S).group(1)
     db_scalar("drop database if exists email_nocron"); db_scalar("create database email_nocron")
     try:
-        out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db", "psql", "-X", "-v",
+        out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER, "psql", "-X", "-v",
                               "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "postgres", "-d", "email_nocron"],
                              input=block, capture_output=True, text=True)
         assert out.returncode == 0 and "email jobs not scheduled" in out.stderr, out.stderr

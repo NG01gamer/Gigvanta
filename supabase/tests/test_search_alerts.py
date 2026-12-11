@@ -23,10 +23,12 @@ from email_kit import (email_env, proven, anchor, run, fake_requests, fake_scrip
 from test_backend import worker, employer, get, post, patch, ok, rpc, new_job, PASSWORD, YEAR, _db_scalar
 from test_scheduling import apply_twice
 
+DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILE = "supabase/migrations/20261217000500_search_alerts.sql"
 CASES = os.path.join(HERE, "fixtures", "job_filter_cases.json")
-_PSQL = ["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db", "psql", "-X", "-qtA",
+_PSQL = ["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER, "psql", "-X", "-qtA",
          "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
 
 

@@ -6,6 +6,7 @@ ID and a selfie, which only Gigvanta's moderators can open once sent.
 
 Start the stack first (`supabase/dev/stack.sh up`), as for test_backend.py.
 """
+import os
 import re
 import uuid
 
@@ -14,6 +15,8 @@ import pytest
 from test_backend import (worker, employer, signup, new_job, get, post, patch, ok, rpc, YEAR, URL, ANON,
                           SERVICE, S, _svc, _db_scalar, _db_lock)
 from test_moderators import make_moderator
+
+DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
 
 BUCKET = "id-documents"
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
@@ -700,7 +703,7 @@ def run_purge_script(**env):
 
 def _db_with_notices(sql):
     """Runs SQL as postgres in the dev container; returns (stdout, stderr), notices included."""
-    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db",
+    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER,
                           "psql", "-X", "-qtA", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
                           "-U", "postgres", "-d", "postgres", "-c", sql],
                          capture_output=True, text=True, check=True)

@@ -200,7 +200,7 @@ export async function serviceRest(method, path, body) {
 
 /** One value from the dev database, as the postgres role (tests only; pytest's _db_scalar). */
 export function dbScalar(sql) {
-  return execFileSync('docker', ['exec', '-i', '-e', 'PGPASSWORD=postgres', 'microwork-db',
+  return execFileSync('docker', ['exec', '-i', '-e', 'PGPASSWORD=postgres', process.env.MICROWORK_DB_CONTAINER || 'microwork-db',
     'psql', '-X', '-qtA', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'postgres', '-c', sql],
   { encoding: 'utf8' }).trim();
 }

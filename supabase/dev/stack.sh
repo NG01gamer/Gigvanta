@@ -25,7 +25,14 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
+# MICROWORK_STACK names a second, independent stack (its own containers,
+# network and run folder) so two checkouts can test at once; give it its own
+# MICROWORK_*_PORT values too. Inside each stack the containers also answer to
+# the default names (microwork-db, microwork-storage, ...), so URLs stored in
+# the database work in either.
+STACK=${MICROWORK_STACK:-microwork}
 RUN="$HERE/.run"
+[ "$STACK" = microwork ] || RUN="$HERE/.run-$STACK"
 MIGRATIONS="$ROOT/migrations"
 
 PG_IMAGE=public.ecr.aws/supabase/postgres:15.8.1.020
@@ -35,12 +42,12 @@ REST_IMAGE=public.ecr.aws/supabase/postgrest:v12.2.3
 STORAGE_IMAGE=public.ecr.aws/supabase/storage-api:v1.100.1
 FAKE_RESEND_IMAGE=public.ecr.aws/docker/library/python:3.12-alpine
 
-NET=microwork-dev
-DB=microwork-db
-AUTH=microwork-auth
-REST=microwork-rest
-STORAGE=microwork-storage
-FAKE_RESEND=microwork-fake-resend
+NET="$STACK-dev"
+DB="$STACK-db"
+AUTH="$STACK-auth"
+REST="$STACK-rest"
+STORAGE="$STACK-storage"
+FAKE_RESEND="$STACK-fake-resend"
 
 DB_PORT=${MICROWORK_DB_PORT:-54322}       # host port for psql access
 AUTH_PORT=${MICROWORK_AUTH_PORT:-54331}   # GoTrue  (container 9999)
@@ -100,7 +107,7 @@ alter role supabase_storage_admin with login password '$PG_PASSWORD';
 alter role postgres with password '$PG_PASSWORD';
 SQL
   log "starting postgres ($PG_IMAGE)"
-  docker run -d --name "$DB" --network "$NET" \
+  docker run -d --name "$DB" --network "$NET" --network-alias microwork-db \
     -e POSTGRES_PASSWORD="$PG_PASSWORD" \
     -e JWT_SECRET="$JWT_SECRET" \
     -p "127.0.0.1:$DB_PORT:5432" \
@@ -128,7 +135,7 @@ start_auth() {
   else
     log "starting gotrue ($AUTH_IMAGE)"
   fi
-  docker run -d --name "$AUTH" --network "$NET" -p "127.0.0.1:$AUTH_PORT:9999" \
+  docker run -d --name "$AUTH" --network "$NET" --network-alias microwork-auth -p "127.0.0.1:$AUTH_PORT:9999" \
     ${captcha[@]+"${captcha[@]}"} \
     -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 \
     -e API_EXTERNAL_URL="http://127.0.0.1:$GW_PORT/auth/v1" \
@@ -175,7 +182,7 @@ start_storage() {
   log "starting storage ($STORAGE_IMAGE)"
   # Files live inside the container (file backend), so `down` discards them
   # together with the database.
-  docker run -d --name "$STORAGE" --network "$NET" -p "127.0.0.1:$STORAGE_PORT:5000" \
+  docker run -d --name "$STORAGE" --network "$NET" --network-alias microwork-storage -p "127.0.0.1:$STORAGE_PORT:5000" \
     -e ANON_KEY="$anon" \
     -e SERVICE_KEY="$service" \
     -e PGRST_JWT_SECRET="$JWT_SECRET" \
@@ -202,7 +209,7 @@ start_fake_resend() {
   fi
   docker rm -f "$FAKE_RESEND" >/dev/null 2>&1 || true
   log "starting the fake Resend ($FAKE_RESEND_IMAGE)"
-  docker run -d --name "$FAKE_RESEND" --network "$NET" -p "127.0.0.1:$FAKE_RESEND_PORT:8025" \
+  docker run -d --name "$FAKE_RESEND" --network "$NET" --network-alias microwork-fake-resend -p "127.0.0.1:$FAKE_RESEND_PORT:8025" \
     --label "gigvanta.stamp=$(fake_resend_stamp)" \
     -v "$HERE/fake_resend.py:/fake_resend.py:ro" \
     "$FAKE_RESEND_IMAGE" python /fake_resend.py 8025 >/dev/null
@@ -251,7 +258,7 @@ start_rest() {
   fi
   docker rm -f "$REST" >/dev/null 2>&1 || true
   log "starting postgrest ($REST_IMAGE)"
-  docker run -d --name "$REST" --network "$NET" -p "127.0.0.1:$REST_PORT:3000" \
+  docker run -d --name "$REST" --network "$NET" --network-alias microwork-rest -p "127.0.0.1:$REST_PORT:3000" \
     -e PGRST_DB_URI="postgres://authenticator:$PG_PASSWORD@$DB:5432/postgres" \
     -e PGRST_DB_SCHEMAS=public \
     -e PGRST_DB_ANON_ROLE=anon \
@@ -296,6 +303,10 @@ start_gateway() {
 
 print_env() {
   echo "SUPABASE_URL=http://127.0.0.1:$GW_PORT"
+  echo "MICROWORK_STACK=$STACK"
+  echo "MICROWORK_DB_CONTAINER=$DB"
+  echo "MICROWORK_AUTH_CONTAINER=$AUTH"
+  echo "MICROWORK_FAKE_RESEND_PORT=$FAKE_RESEND_PORT"
   python3 "$HERE/gateway.py" keys
 }
 

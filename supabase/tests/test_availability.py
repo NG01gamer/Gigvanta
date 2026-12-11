@@ -3,12 +3,15 @@ which only its owner can read.
 
 Run against the local stack (`supabase/dev/stack.sh up`), like test_backend.py.
 """
+import os
 import subprocess
 
 from test_backend import (employer, worker, new_job, apply, get, patch, ok, rpc, _db_scalar)
 from test_moderators import make_moderator, report
 from test_verification import company_request
 from test_scheduling import apply_twice
+
+DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
 
 FILE = "supabase/migrations/20261217000300_availability.sql"
 
@@ -76,7 +79,7 @@ def test_bad_values_are_refused():
 def test_only_a_plain_list_is_kept():
     w = worker()
     for literal in ("{{mon-am},{tue-am}}", "[0:1]={mon-am,tue-am}", "[2:2]={mon-am}"):
-        r = subprocess.run(["docker", "exec", "-i", "microwork-db", "psql", "-X", "-qtA", "-U", "postgres",
+        r = subprocess.run(["docker", "exec", "-i", DB_CONTAINER, "psql", "-X", "-qtA", "-U", "postgres",
                             "-d", "postgres", "-c",
                             f"update public.private_details set availability = '{literal}' where user_id = '{w.id}'"],
                            capture_output=True, text=True)
@@ -86,7 +89,7 @@ def test_only_a_plain_list_is_kept():
 
 def test_every_writer_is_checked():
     w = worker()
-    r = subprocess.run(["docker", "exec", "-i", "microwork-db", "psql", "-X", "-qtA", "-U", "postgres",
+    r = subprocess.run(["docker", "exec", "-i", DB_CONTAINER, "psql", "-X", "-qtA", "-U", "postgres",
                         "-d", "postgres", "-c",
                         f"update public.private_details set availability = '{{mon-night}}' where user_id = '{w.id}'"],
                        capture_output=True, text=True)

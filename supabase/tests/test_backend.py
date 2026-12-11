@@ -21,6 +21,9 @@ import zoneinfo
 import pytest
 import requests
 
+DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
+AUTH_CONTAINER = os.environ.get("MICROWORK_AUTH_CONTAINER", "microwork-auth")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -1144,7 +1147,7 @@ def test_no_comment_notification_on_a_deleted_post():
 
 def _db_scalar(sql):
     """One value from the dev database, as the postgres role (stack.sh's container)."""
-    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db",
+    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER,
                           "psql", "-X", "-qtA", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
                           "-U", "postgres", "-d", "postgres", "-c", sql],
                          capture_output=True, text=True, check=True).stdout
@@ -1158,7 +1161,7 @@ def _db_lock(name, shared):
     The lock belongs to a psql session kept open for the block, so it is
     released even when this process dies."""
     take = "pg_advisory_lock_shared" if shared else "pg_advisory_lock"
-    psql = subprocess.Popen(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db",
+    psql = subprocess.Popen(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER,
                              "psql", "-X", "-qtA", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
                              "-U", "postgres", "-d", "postgres"],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -1627,7 +1630,7 @@ class _Tx:
         import json, queue, threading
         self._out = queue.Queue()
         self._p = subprocess.Popen(
-            ["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db", "psql", "-X", "-qtA",
+            ["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER, "psql", "-X", "-qtA",
              "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         threading.Thread(target=self._read, daemon=True).start()
@@ -3503,7 +3506,7 @@ def test_own_reports_filed_before_own_was_recorded_are_closed(own_report_backfil
     with open(_BACKFILL) as f:
         backfill, rest = f.read().split(_BACKFILL_PART_2, 1)
     assert "own = true" in backfill and "reports_own_fixed" not in rest
-    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db",
+    out = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER,
                           "psql", "-X", "-q", "-1", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
                           "-U", "postgres", "-d", "postgres", "-f", "-"],
                          input=backfill, capture_output=True, text=True)
@@ -3704,7 +3707,7 @@ def _captcha_switched_on():
     """CAPTCHA=1 in this shell, or the running Auth container was started with it."""
     if os.environ.get("CAPTCHA") == "1":
         return True
-    out = subprocess.run(["docker", "inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", "microwork-auth"],
+    out = subprocess.run(["docker", "inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", AUTH_CONTAINER],
                          capture_output=True, text=True).stdout
     return "GOTRUE_SECURITY_CAPTCHA_ENABLED=true" in out.splitlines()
 
@@ -3712,7 +3715,7 @@ def _captcha_switched_on():
 def _cloudflare_reachable_from_auth():
     """GoTrue checks each token with challenges.cloudflare.com; can its container get there?"""
     probe = subprocess.run(
-        ["docker", "exec", "microwork-auth", "wget", "-q", "-O", "/dev/null", "-T", "10",
+        ["docker", "exec", AUTH_CONTAINER, "wget", "-q", "-O", "/dev/null", "-T", "10",
          "https://challenges.cloudflare.com/turnstile/v0/siteverify"], capture_output=True, text=True)
     # Any HTTP answer (siteverify refuses a GET with 405) means the host is reachable.
     reachable = probe.returncode == 0 or "server returned error" in probe.stderr

@@ -17,6 +17,8 @@ from test_backend import (YEAR, worker, employer, new_job, post, get, patch, ok,
 from test_moderators import make_moderator, report, queue_row
 from test_scheduling import ONCE, backdate, d, apply_twice
 
+DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
+
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 MIGRATION = "supabase/migrations/20261222000000_admins.sql"
 FOLLOWUPS = "supabase/migrations/20261223000000_admin_followups.sql"
@@ -175,7 +177,7 @@ def test_the_log_takes_admin_rows_only_with_a_known_action():
     a = admin()
     _db_scalar("insert into public.moderation_log (moderator_id, action, target_kind, target_id, decision) "
                f"values ('{a.id}', 'admin', 'user', '{a.id}', 'test')")
-    r = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", "microwork-db", "psql", "-X", "-qtA",
+    r = subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER, "psql", "-X", "-qtA",
                         "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres", "-c",
                         "insert into public.moderation_log (moderator_id, action, target_kind, target_id, decision) "
                         f"values ('{a.id}', 'bogus', 'user', '{a.id}', 'test')"], capture_output=True, text=True)

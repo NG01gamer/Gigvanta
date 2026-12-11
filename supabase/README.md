@@ -1205,6 +1205,18 @@ python3 -m venv supabase/.venv && supabase/.venv/bin/pip install pytest requests
 supabase/.venv/bin/pytest -q supabase/tests
 ```
 
+A second, independent stack can run beside the first (for example for a
+second checkout): give it a name and its own ports, and load its settings with
+`set -a` so the tests see the container names too.
+
+```bash
+export MICROWORK_STACK=mw2 MICROWORK_GW_PORT=55321 MICROWORK_DB_PORT=55322 MICROWORK_AUTH_PORT=55331 \
+       MICROWORK_REST_PORT=55332 MICROWORK_STORAGE_PORT=55333 MICROWORK_FAKE_RESEND_PORT=55334
+supabase/dev/stack.sh reset
+set -a; eval "$(supabase/dev/stack.sh env)"; set +a
+supabase/.venv/bin/pytest -q supabase/tests
+```
+
 `stack.sh up` starts `dockerd` if needed, verifies the image created the
 Supabase roles, waits for GoTrue to migrate the `auth` schema, starts Storage
 and waits for it to migrate the `storage` schema, then applies the migrations
