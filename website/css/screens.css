@@ -370,6 +370,7 @@ a.post-author { min-height: 44px; display: inline-flex; align-items: center; mar
 .post-comments > p:empty { display: none; }
 .comment-list { gap: 14px; margin: 0; }
 .comment { display: grid; gap: 4px; min-width: 0; }
+.comment-actions { display: flex; flex-wrap: wrap; gap: 0 12px; }
 .comment-actions .btn-link { min-height: 44px; color: var(--muted); }
 .comment-form { display: grid; gap: 6px; }
 .comment-form .composer-row textarea { flex: 1 1 auto; }
@@ -514,6 +515,21 @@ a.pill { text-decoration: none; }
 .mod-log { gap: 12px; }
 .mod-log-row { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .mod-log-row p { margin: 0; }
+/* Admins: the Admin tab, the tools on a job and the edit form's own part */
+.mod-admin-block { display: grid; gap: 12px; min-width: 0; }
+.mod-admin-block > h2 { font-size: 1.25rem; margin: 0; }
+.mod-admin-block > p { margin: 0; }
+.mod-admin-block + .mod-admin-block { padding-top: 16px; border-top: 1px solid var(--line); }
+.mod-search { display: grid; gap: 6px; min-width: 0; }
+.mod-search .field-label, .mod-search .field-hint { margin: 0; }
+.mod-search .composer-row { align-items: stretch; }
+.mod-search .composer-row .input { flex: 1 1 auto; min-width: 0; }
+.mod-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.mod-badges:empty { display: none; }
+.mod-tools { display: grid; gap: 12px; }
+.mod-tools h2, .mod-tools p { margin: 0; }
+.mod-dialog { gap: 12px; }
+.mod-dialog p { margin: 0; }
 
 /* Saved searches */
 .saved-tabs { margin: 0 0 20px; }

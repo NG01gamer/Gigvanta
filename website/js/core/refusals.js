@@ -8,11 +8,12 @@
 export const CONTEXTS = ['message', 'conversation', 'contact', 'job', 'post', 'comment', 'review', 'application',
   'save', 'search', 'report', 'profile', 'account', 'auth', 'verification', 'moderation', 'generic'];
 
-/** Server hints with their own sentence refusal.<hint>, also those of verification and moderation. */
+/** Server hints with their own sentence refusal.<hint>, also those of verification, moderation and admins. */
 export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_hidden', 'job_hidden_locked',
   'repost', 'blocked', 'not_employer', 'bad_ico', 'under_18', 'documents_missing', 'not_moderator', 'own_case',
   'not_pending', 'reason_needed', 'name_mismatch', 'documents_remain', 'no_documents', 'youth_hours', 'youth_hours_started', 'bad_schedule',
-  'job_ended', 'too_many_searches'];
+  'job_ended', 'too_many_searches', 'not_admin', 'work_under_way', 'not_found', 'is_admin', 'moderator_minor', 'query_short',
+  'reason_long', 'draft_job'];
 
 const CONFLICT = { application: 'apply.already', review: 'review.already', report: 'report.already' };
 

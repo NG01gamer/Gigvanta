@@ -97,6 +97,25 @@ const CASES = [
   ['verification expired, closed', row({ kind: 'verification', title: 'Verification request expired', link_id: null,
     body: 'Nobody reviewed your request within 30 days, so it was closed and your documents will be deleted. You can ask again.' }),
     {}, '#/verification', ['30']],
+  // An admin's actions (20261222000000_admins.sql).
+  ['moderation job edited', row({ kind: 'moderation', title: 'Job edited by a moderator',
+    body: `A Gigvanta moderator edited your job "${T}". Reason: Telefonní číslo smazáno.` }),
+   {}, `#/my-jobs/${JOB}`, [T, 'Telefonní číslo smazáno.']],
+  ['moderation job edited, no reason', row({ kind: 'moderation', title: 'Job edited by a moderator',
+    body: `A Gigvanta moderator edited your job "${T}".` }), {}, `#/my-jobs/${JOB}`, [T]],
+  ['moderation job removed', row({ kind: 'moderation', title: 'Job removed by a moderator', link_id: null,
+    body: `A Gigvanta moderator removed your job "${T}". Reason: Podvod` }), {}, '#/my-jobs', [T, 'Podvod']],
+  ['moderation post removed', row({ kind: 'moderation', title: 'Post removed by a moderator', link_id: null,
+    body: 'A Gigvanta moderator removed your post "Prodám kolo, volejte 777 123 456".' }), {}, null,
+   ['Prodám kolo, volejte 777 123 456']],
+  ['moderation comment removed', row({ kind: 'moderation', title: 'Comment removed by a moderator', link_id: CONV,
+    body: 'A Gigvanta moderator removed your comment "Napiš mi na Insta". Reason: Žádné kontakty.' }), {},
+   `#/community/${CONV}`, ['Napiš mi na Insta', 'Žádné kontakty.']],
+  ['job_removed by a moderator', row({ kind: 'job_removed', title: 'Job removed by a moderator', link_id: null,
+    body: `"${T}" was removed by a Gigvanta moderator, so your application was closed.` }), {}, '#/applications', [T]],
+  ['account_restricted by a moderator', row({ kind: 'account_restricted', title: 'Messaging limited', link_id: null,
+    body: "A Gigvanta moderator limited your account, so you can't message anyone under 18 for now. Reason: Žádal o fotky" }),
+   {}, null, ['18', 'Žádal o fotky']],
 ];
 
 const strings = { en: loadStrings('en'), cs: loadStrings('cs') };
@@ -260,4 +279,25 @@ test('age rules after a birth year change: no age in the text, and the real butt
     assert.ok(emp.includes(strings[lang]['applicants.complete']), `${lang}: "${emp}" names the button`);
     assert.ok(emp.includes(strings[lang]['nav.myJobs']), `${lang}: "${emp}" names My jobs`);
   }
+});
+
+test('an admin\'s notice without a reason says nothing about one, and keeps a quoted title whole', () => {
+  for (const lang of ['en', 'cs']) {
+    useStrings(lang, strings[lang]);
+    const plain = notificationText(CASES.find((c) => c[0] === 'moderation job edited, no reason')[1], {});
+    assert.doesNotMatch(plain.body, /Reason|Důvod/);
+    const quoted = notificationText(row({ kind: 'moderation', title: 'Job edited by a moderator',
+      body: 'A Gigvanta moderator edited your job "Hlídání "Bařiny"". Reason: Překlep' }), {});
+    assert.ok(quoted.body.includes('Hlídání "Bařiny"'), quoted.body);
+    assert.ok(quoted.body.endsWith(lang === 'en' ? 'Reason: Překlep' : 'Důvod: Překlep'), quoted.body);
+    const limited = notificationText(row({ kind: 'account_restricted', title: 'Messaging limited', link_id: null,
+      body: "A Gigvanta moderator limited your account, so you can't message anyone under 18 for now." }), {});
+    assert.doesNotMatch(limited.body, /Reason|Důvod/);
+  }
+  // The moderator's words aren't the employer's: each kind of removal reads its own way.
+  useStrings('en', strings.en);
+  const byEmployer = notificationText(CASES.find((c) => c[0] === 'job_removed')[1], {});
+  const byModerator = notificationText(CASES.find((c) => c[0] === 'job_removed by a moderator')[1], {});
+  assert.match(byEmployer.body, /by the employer/);
+  assert.match(byModerator.body, /by a Gigvanta moderator/);
 });

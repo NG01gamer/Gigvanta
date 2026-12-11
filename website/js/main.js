@@ -62,12 +62,13 @@ const ROUTES = {
   myJobs: { load: () => import('./screens/myJobs.js'), title: 'my_jobs.title', guard: 'employer' },
   verification: { load: () => import('./screens/verification.js'), title: 'verify.title', guard: 'employer' },
   moderation: { load: () => import('./screens/moderation.js'), title: 'mod.title', guard: 'moderator' },
+  modJob: { load: () => import('./screens/modJob.js'), title: 'mod.job.title', guard: 'admin' },
   emailOff: { load: () => import('./screens/emailOff.js'), title: 'emailOff.pageTitle' },
   notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
 };
 
 // Detail screens light up the nav link of their list.
-const NAV_OF = { job: 'jobs' };
+const NAV_OF = { job: 'jobs', modJob: 'moderation' };
 
 function wrongRole(role) {
   return el('section', { class: 'wrap screen' },
@@ -100,7 +101,7 @@ function retryNode() {
 function routeUser() {
   const s = auth.getSession();
   if (!s) return null;
-  return getMe() || { id: s.user.id, role: null, isModerator: false };
+  return getMe() || { id: s.user.id, role: null, isModerator: false, isAdmin: false };
 }
 
 function errorNode() {

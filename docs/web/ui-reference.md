@@ -920,7 +920,33 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   "Hidden now" or "Can't message under-18s now", "Note for the log (optional)", "Restore" and
   "Uphold". Reports about the moderator are shown with both buttons off and "You can't decide
   on your own verification or on reports about you. Another moderator has to."
-- Log: the newest 50 decisions and looks at ID files, with who and when.
+- Log: the newest 50 decisions and looks at ID files, with who and when; an admin's action
+  in words ("Job edited", "Post deleted", "Messaging limited", "Added to moderators", …),
+  for an edit "Changed: title, pay", and the reason as "Note: …".
+- Admin (`#/moderation/admin`, admins only: `rpc/am_i_admin`; a moderator who opens it reads
+  "This part is for Gigvanta's admins."): "Find a person" by "Name or account ID" (the name
+  everyone sees, at least 2 characters; "Found: <n>", at most 20), each person with their
+  role, "Member since …", "Admin" / "Moderator" / "Can't message under-18s now", "Limit
+  messaging" or "Lift the limit", and "Make moderator" or "Remove from moderators" (each
+  asked first in a dialog, the limit with "Reason (optional)"). Below, "Moderators and
+  admins", admins first, each moderator with "Remove from moderators"; admins are added and
+  removed by the site owner in the database.
+
+### 5.25 Admins elsewhere (web only)
+- Job page, someone else's job: a "Moderation" card ("Only Gigvanta's admins see this. The
+  employer is told about each change, with your reason if you give one.") with "Edit as
+  moderator" (`#/moderate-job/<id>`) and "Delete job" (dialog "Delete this job?" with
+  "Reason (optional)"; a refusal stays in the dialog, e.g. work under way).
+- Edit as moderator: the Post a job form, prefilled, with "Status" (Open / Closed) and
+  "Reason for the employer (optional)"; "Save changes" sends only what changed
+  (`rpc/admin_update_job`), "Nothing was changed." when nothing did. The server's rules
+  for jobs hold (youth hours, ended jobs, pay once someone is accepted, …). Raising the
+  minimum age says "Anyone now younger than <n> has their application closed or their
+  place cancelled, and is told." (an admin can't count the applications). An admin's own
+  job reads "This is your own job"; one that is gone, closed, hidden or a draft "This job
+  can't be edited here".
+- Community: someone else's post has "Delete as moderator" in "More actions"; someone
+  else's comment a "Delete as moderator" button; both ask first, with "Reason (optional)".
 
 ---
 

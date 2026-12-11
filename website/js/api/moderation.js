@@ -1,7 +1,9 @@
 // The moderator page's calls: the verification queue, a logged look at someone's
-// ID files, deciding a request, the report queue and the decision log
-// (docs/web/server-reference.md §4). The server checks every call against its
-// list of moderators; nothing here decides who may do what.
+// ID files, deciding a request, the report queue and the decision log, and the
+// admins' own (editing or deleting other people's jobs, posts and comments,
+// limiting an account, naming moderators; docs/web/server-reference.md §4). The
+// server checks every call against its lists of moderators and admins; nothing
+// here decides who may do what.
 //
 // ID files: each look is put on record (rpc/mod_open_document) before any file is
 // signed. A file is fetched as bytes and typed only by what those bytes are
@@ -30,6 +32,17 @@ export async function amIModerator({ signal } = {}) {
   if (!getSession()) return false;
   try {
     return (await rpc('am_i_moderator', {}, { ...asMe(), signal })) === true;
+  } catch (err) {
+    if (signal && signal.aborted) throw err;
+    return false;
+  }
+}
+
+/** amIAdmin() -> boolean: one of Gigvanta's admins. Signed out, or when the server can't say, false. */
+export async function amIAdmin({ signal } = {}) {
+  if (!getSession()) return false;
+  try {
+    return (await rpc('am_i_admin', {}, { ...asMe(), signal })) === true;
   } catch (err) {
     if (signal && signal.aborted) throw err;
     return false;
@@ -134,6 +147,65 @@ export async function logNames(rows, { signal } = {}) {
   const { data } = await rest('GET', 'profiles', { query: { select: 'id,display_name', id: `in.(${ids.join(',')})` }, signal });
   for (const p of Array.isArray(data) ? data : []) out.set(p.id, p.display_name);
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Admins (docs/web/server-reference.md §4, admin_*). Each call goes as the account
+// signed in when it started; a reason is optional and goes to the person it
+// concerns and to the log.
+// ---------------------------------------------------------------------------
+
+/** adminUpdateJob(id, patch, reason) -> the job as saved. Only the fields in patch change. */
+export async function adminUpdateJob(id, patch, reason) {
+  return rpc('admin_update_job', { p_job: id, p_patch: patch, p_reason: orNull(reason) }, asMe());
+}
+
+/** adminDeleteJob(id, reason): deleted, or a refusal (work_under_way, job_hidden_locked, …) is thrown. */
+export async function adminDeleteJob(id, reason) {
+  await rpc('admin_delete_job', { p_job: id, p_reason: orNull(reason) }, asMe());
+}
+
+/** adminDeletePost(id, reason): the post is deleted for good and its author told. */
+export async function adminDeletePost(id, reason) {
+  await rpc('admin_delete_post', { p_post: id, p_reason: orNull(reason) }, asMe());
+}
+
+/** adminDeleteComment(id, reason): the comment is deleted for good and its author told. */
+export async function adminDeleteComment(id, reason) {
+  await rpc('admin_delete_comment', { p_comment: id, p_reason: orNull(reason) }, asMe());
+}
+
+/** adminSetRestricted(userId, on, reason) -> boolean: whether the account can't message under-18s now. */
+export async function adminSetRestricted(userId, on, reason) {
+  return (await rpc('admin_set_restricted', { p_user: userId, p_on: on === true, p_reason: orNull(reason) }, asMe())) === true;
+}
+
+/** adminModerators() -> [{user_id, display_name, role, is_admin, note, created_at}], admins first. */
+export async function adminModerators({ signal } = {}) {
+  const data = await rpc('admin_list_moderators', {}, { ...asMe(), signal });
+  return Array.isArray(data) ? data : [];
+}
+
+/** adminAddModerator(userId) -> 'added' | 'already' | 'admin'. */
+export async function adminAddModerator(userId) {
+  return rpc('admin_add_moderator', { p_user: userId }, asMe());
+}
+
+/** adminRemoveModerator(userId) -> 'removed' | 'not_moderator'. */
+export async function adminRemoveModerator(userId) {
+  return rpc('admin_remove_moderator', { p_user: userId }, asMe());
+}
+
+/** The shortest search the server takes (an account id is always fine). */
+export const FIND_MIN = 2;
+
+/**
+ * adminFindUsers(query) -> [{id, display_name, role, created_at, is_moderator, is_admin, restricted}]:
+ * at most 20, by the name everyone sees or by the account id. Never private details.
+ */
+export async function adminFindUsers(query, { signal } = {}) {
+  const data = await rpc('admin_find_users', { p_query: String(query ?? '').trim() }, { ...asMe(), signal });
+  return Array.isArray(data) ? data : [];
 }
 
 /** The business register's page for an IČO (8 digits), or null. */

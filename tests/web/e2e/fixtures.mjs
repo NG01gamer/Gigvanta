@@ -241,6 +241,12 @@ export async function makeModerator(user, note = 'website test') {
   return user;
 }
 
+/** Makes `user` one of Gigvanta's admins (a moderator with more), as the owner does in the SQL editor. */
+export async function makeAdmin(user, note = 'website test') {
+  await serviceRest('POST', 'admins', { user_id: user.id, note });
+  return user;
+}
+
 /** The names of the files directly in `prefix` of a bucket, read with the service key (tests only). */
 export async function storageListApi(bucket, prefix) {
   const { SUPABASE_URL, SUPABASE_SERVICE_KEY } = stackEnv();

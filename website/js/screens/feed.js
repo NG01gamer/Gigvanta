@@ -1,7 +1,8 @@
 // The Community feed (#/community and #/community/<id>, ui-reference §5.21). Anyone can
 // read it; signed in, people post, comment, like, report others' posts and
 // comments, delete their own and block an author. A post hidden after reports
-// stays visible to its author only, with a note.
+// stays visible to its author only, with a note. An admin can also delete other
+// people's posts and comments, with a reason their author is told.
 import { el, mount, clear } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href, navigate } from '../core/router.js';
@@ -19,6 +20,8 @@ import { openDialog } from '../ui/dialog.js';
 import { openReportDialog } from '../ui/reportDialog.js';
 import { openBlockDialog } from '../ui/blockDialog.js';
 import { actionMenu } from '../ui/actionMenu.js';
+import { confirmModeration } from '../ui/modDialog.js';
+import { adminDeletePost, adminDeleteComment } from '../api/moderation.js';
 
 const PAGE = 20;
 let seq = 0;
@@ -40,7 +43,8 @@ async function viewer(signal) {
     quiet(myReportedIds('post', { signal }), new Set()),
     quiet(myReportedIds('comment', { signal }), new Set()),
   ]) : [new Set(), new Set()];
-  return { signedIn: !!s, myId: s ? s.user.id : null, me, reported: { post: posts, comment: comments } };
+  return { signedIn: !!s, myId: s ? s.user.id : null, me, admin: !!(me && me.isAdmin),
+           reported: { post: posts, comment: comments } };
 }
 
 /** The author line: avatar, name (a profile link when known), "Worker · 2 h ago" with a link to the post. */
@@ -113,9 +117,32 @@ function postCard(post, view, { expanded = false, onRemoved, onBlocked }) {
   };
   showToggle();
 
+  /** The comment is gone from the list: counts, the list and a toast, then focus on the toggle. */
+  function commentGone(c, message) {
+    loaded = loaded.filter((x) => x.id !== c.id);
+    post.comment_count = Math.max(0, post.comment_count - 1);
+    drawComments();
+    showToggle();
+    toast(message, 'success');
+    toggle.focus();
+  }
+
   function commentItem(c) {
     const cname = nameOf(c.author_name);
     let action = null;
+    let modAction = null;
+    if (view.admin && view.signedIn && c.author_id !== view.myId) {
+      modAction = el('button', { class: 'btn-link small', attrs: { type: 'button',
+        'aria-label': t('feed.modDeleteCommentName', { name: cname }) } }, t('feed.modDelete'));
+      modAction.addEventListener('click', async () => {
+        const done = await confirmModeration({
+          title: t('feed.modDeleteCommentTitle'), body: t('feed.modDeleteCommentBody'), confirmLabel: t('feed.delete'),
+          hint: t('mod.reason.toPerson'), run: (reason) => adminDeleteComment(c.id, reason),
+        });
+        if (!done) { if (modAction.isConnected) modAction.focus(); return; }
+        commentGone(c, t('feed.modCommentDeleted'));
+      });
+    }
     if (view.signedIn && c.author_id === view.myId) {
       action = el('button', { class: 'btn-link small', attrs: { type: 'button', 'aria-label': t('feed.deleteCommentName') } },
         t('feed.delete'));
@@ -128,12 +155,7 @@ function postCard(post, view, { expanded = false, onRemoved, onBlocked }) {
           },
         });
         if (!yes) { action.focus(); return; }
-        loaded = loaded.filter((x) => x.id !== c.id);
-        post.comment_count = Math.max(0, post.comment_count - 1);
-        drawComments();
-        showToggle();
-        toast(t('feed.commentDeleted'), 'success');
-        toggle.focus();
+        commentGone(c, t('feed.commentDeleted'));
       });
     } else if (view.signedIn) {
       const label = () => t(view.reported.comment.has(c.id) ? 'feed.reported' : 'feed.report');
@@ -155,7 +177,7 @@ function postCard(post, view, { expanded = false, onRemoved, onBlocked }) {
       byline(c),
       c.hidden ? el('p', { class: 'hidden-note small' }, t('feed.hiddenComment')) : null,
       el('p', { class: 'comment-body prewrap' }, c.body),
-      action ? el('div', { class: 'comment-actions' }, action) : null);
+      action || modAction ? el('div', { class: 'comment-actions' }, action, modAction) : null);
   }
 
   function drawComments() {
@@ -254,7 +276,15 @@ function postCard(post, view, { expanded = false, onRemoved, onBlocked }) {
             onBlocked(post.author_id);
           }
         } },
-      ]) });
+        view.admin ? { label: t('feed.modDelete'), ariaLabel: t('feed.modDeletePostName', { name }), danger: true,
+          onSelect: async () => {
+            const done = await confirmModeration({
+              title: t('feed.modDeletePostTitle'), body: t('feed.modDeletePostBody'), confirmLabel: t('feed.delete'),
+              hint: t('mod.reason.toPerson'), run: (reason) => adminDeletePost(post.id, reason),
+            });
+            if (done) { toast(t('feed.modPostDeleted'), 'success'); onRemoved(post); }
+          } } : null,
+      ].filter(Boolean)) });
   }
 
   card.append(...[

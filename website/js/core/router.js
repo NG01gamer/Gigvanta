@@ -32,10 +32,11 @@ const TABLE = [
   ['myJobs', 'my-jobs', 'id?'],
   ['verification', 'verification'],
   ['moderation', 'moderation', 'section?'],
+  ['modJob', 'moderate-job', 'id'],
   ['emailOff', 'email-off'],
 ];
 // The sections a `section?` route accepts; any other section is notFound.
-const SECTIONS = { moderation: ['verifications', 'reports', 'log'], settings: ['emails'] };
+const SECTIONS = { moderation: ['verifications', 'reports', 'log', 'admin'], settings: ['emails'] };
 const BY_NAME = new Map(TABLE.map((r) => [r[0], r]));
 const BY_PATH = new Map(TABLE.map((r) => [r[1], r]));
 const UUID_RE = new RegExp(`^${UUID}$`);
@@ -146,7 +147,7 @@ export function safeNext(next) {
  * What a guard says for this user: null (show the screen), {redirect: hash},
  * {wrongRole: 'worker'|'employer'}, {notFound: true} or {retry: true} (a screen
  * for one role while the signed-in person's profile couldn't be loaded).
- * user: null when signed out, else {role, isModerator}; role is null while the
+ * user: null when signed out, else {role, isModerator, isAdmin}; role is null while the
  * profile is unknown.
  */
 export function guardDecision(guard, user, hash, query) {
@@ -156,6 +157,7 @@ export function guardDecision(guard, user, hash, query) {
     return { redirect: safeNext(query && query.get('next')) || '#/jobs' };
   }
   if (guard === 'moderator') return user && user.isModerator ? null : { notFound: true };
+  if (guard === 'admin') return user && user.isAdmin ? null : { notFound: true };
   if (!user) return { redirect: href('signIn', {}, { next: hash || '#/' }) };
   if ((guard === 'worker' || guard === 'employer') && !user.role) return { retry: true };
   if ((guard === 'worker' || guard === 'employer') && user.role !== guard) return { wrongRole: guard };
@@ -225,7 +227,7 @@ export function currentRoute() { return state ? state.route : null; }
  * ctx: {
  *   mount(node)               puts a screen into <main> and returns <main>,
  *   onRoute?(route)           after each route change (the nav's current link),
- *   getUser?()                null when signed out, else {role, isModerator} (role null
+ *   getUser?()                null when signed out, else {role, isModerator, isAdmin} (role null
  *                             while the profile couldn't be loaded),
  *   handleAuth?({code, fragment}) -> Promise<string|undefined>  the hash to land on,
  *   wrongRole?(role) -> Node, errorNode?(err) -> Node,

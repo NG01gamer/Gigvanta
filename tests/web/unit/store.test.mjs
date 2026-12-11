@@ -17,6 +17,8 @@ const ROWS = {
 let detailsDown = false;
 let moderators = new Set();
 let moderatorDown = false;
+let admins = new Set();
+let adminAsked = 0;
 
 beforeEach(() => {
   const map = new Map();
@@ -30,8 +32,15 @@ beforeEach(() => {
   detailsDown = false;
   moderators = new Set();
   moderatorDown = false;
+  admins = new Set();
+  adminAsked = 0;
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(String(url));
+    if (u.pathname.endsWith('/rpc/am_i_admin')) {
+      adminAsked += 1;
+      const who = String((init.headers || {}).Authorization || '').replace('Bearer at-', '');
+      return Response.json(admins.has(who));
+    }
     if (u.pathname.endsWith('/rpc/am_i_moderator')) {
       if (moderatorDown) return new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } });
       const who = String((init.headers || {}).Authorization || '').replace('Bearer at-', '');
@@ -95,6 +104,23 @@ test('isModerator comes from the server, and is false when it can\'t say', async
   const me = await loadMe();
   assert.equal(me.id, ADULT, 'the profile still loads');
   assert.equal(me.isModerator, false);
+});
+
+test('isAdmin is asked only of a moderator, and an admin is a moderator too', async () => {
+  signInAs(ADULT);
+  admins.add(ADULT);
+  assert.equal((await loadMe()).isAdmin, false);
+  assert.equal(adminAsked, 0, 'someone who moderates nothing is not asked');
+  moderators.add(ADULT);
+  const me = await loadMe();
+  assert.equal(me.isAdmin, true);
+  assert.equal(me.isModerator, true);
+  assert.equal(adminAsked, 1);
+  admins.delete(ADULT);
+  assert.equal((await loadMe()).isAdmin, false);
+  const session = { user: { id: ADULT, email: 'a@example.com' } };
+  assert.equal(toMe(session, { role: 'worker' }, null, false, true).isModerator, true);
+  assert.equal(toMe(session, { role: 'worker' }, null, true).isAdmin, false);
 });
 
 test('an older unread count that comes back last does not replace a newer one', async () => {

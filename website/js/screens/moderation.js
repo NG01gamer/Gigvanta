@@ -1,7 +1,9 @@
-// Moderation (#/moderation[/verifications|reports|log], Gigvanta's moderators only):
+// Moderation (#/moderation[/verifications|reports|log|admin], Gigvanta's moderators only):
 // verification requests with a logged look at the ID files, the open reports
-// with Restore and Uphold, and the log of recent decisions. The server checks
-// every call; this page only shows what it allows.
+// with Restore and Uphold, and the log of recent decisions; for admins also
+// Admin: finding an account to limit its messaging to under-18s (or lift that),
+// and the moderators, to add and remove. The server checks every call; this page
+// only shows what it allows.
 //
 // No polling here: the lists change when someone acts, so there is a Refresh
 // button. ID files load only when "Show documents" is pressed (that look is what
@@ -9,20 +11,32 @@
 // their URLs are revoked when the documents are hidden, the list is refreshed,
 // the card goes or the page is left.
 import { el, mount } from '../core/dom.js';
-import { t } from '../core/i18n.js';
+import { t, hasText } from '../core/i18n.js';
 import { href } from '../core/router.js';
 import { relativeTime, dateTimeText, memberSince, ageFromBirthYear } from '../core/format.js';
 import { errorMessage } from '../core/refusals.js';
 import { verificationQueue, openDocuments, decideVerification, reportQueue, resolveReport, recentLog, logNames,
-  aresLink, safeWebsite } from '../api/moderation.js';
+  aresLink, safeWebsite, adminModerators, adminFindUsers, adminSetRestricted, adminAddModerator, adminRemoveModerator,
+  FIND_MIN } from '../api/moderation.js';
+import { getMe } from '../core/store.js';
+import { openDialog } from '../ui/dialog.js';
+import { confirmModeration, modRefusal } from '../ui/modDialog.js';
 import { field } from '../ui/field.js';
 import { formError } from '../ui/authForm.js';
 import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
 import { reasonParts } from '../api/reports.js';
 
-const SECTIONS = ['verifications', 'reports', 'log'];
+const SECTIONS = ['verifications', 'reports', 'log', 'admin'];
 const ACCOUNT_KINDS = new Set(['user', 'message']);
+// The columns an admin's edit can change, named in the log by what they are.
+const FIELD_GROUPS = [
+  ['title', ['title']], ['description', ['description']], ['category', ['category']],
+  ['place', ['location', 'remote']], ['pay', ['payment', 'payment_type']],
+  ['when', ['schedule_kind', 'start_date', 'end_date', 'weekdays', 'start_time', 'end_time']],
+  ['length', ['duration', 'duration_kind']], ['experience', ['experience_level']], ['skills', ['skills']],
+  ['age', ['min_age']], ['status', ['status']],
+];
 let seq = 0;
 
 const isAbort = (err) => err && err.name === 'AbortError';
@@ -34,8 +48,26 @@ function refusalText(err, fallback) {
   return t(m.key === 'error.moderation' && fallback ? fallback : m.key, m.params);
 }
 
+/** "title, pay": what an admin's edit changed, from the log row's details. */
+export function changedFields(details) {
+  const cols = new Set(details && Array.isArray(details.fields) ? details.fields : []);
+  return FIELD_GROUPS.filter(([, c]) => c.some((x) => cols.has(x))).map(([k]) => t(`mod.field.${k}`)).join(', ');
+}
+
+/** What one log row says was done, in words. */
+export function logAction(r) {
+  if (r.action === 'admin') {
+    const key = r.decision === 'delete' ? `mod.log.admin.delete.${r.target_kind}` : `mod.log.admin.${r.decision}`;
+    return hasText(key) ? t(key) : String(r.decision || '');
+  }
+  const known = ['verify', 'reject', 'opened', 'restore', 'uphold'].includes(r.decision);
+  return known ? t(`mod.log.${r.decision}`) : String(r.decision || '');
+}
+
 export async function render({ params, signal }) {
   const section = SECTIONS.includes(params && params.section) ? params.section : 'verifications';
+  const me = getMe();
+  const isAdmin = !!(me && me.isAdmin);
   const n = ++seq;
   const fid = (x) => `mod-${n}-${x}`;
 
@@ -46,7 +78,7 @@ export async function render({ params, signal }) {
 
   const h1 = el('h1', { attrs: { tabindex: '-1' } }, t('mod.title'));
   const tabs = el('nav', { class: 'pills mod-tabs', attrs: { 'aria-label': t('mod.tabs') } },
-    ...SECTIONS.map((s) => el('a', {
+    ...SECTIONS.filter((s) => s !== 'admin' || isAdmin).map((s) => el('a', {
       class: 'pill', attrs: { href: sectionHref(s), ...(s === section ? { 'aria-current': 'page' } : {}) },
     }, t(`mod.tab.${s}`))));
   const refresh = el('button', { class: 'btn btn-sm', attrs: { type: 'button' } }, t('mod.refresh'));
@@ -56,7 +88,7 @@ export async function render({ params, signal }) {
     el('div', { class: 'mod-toolbar' }, refresh),
     panel);
 
-  const LOADERS = { verifications: loadVerifications, reports: loadReports, log: loadLog };
+  const LOADERS = { verifications: loadVerifications, reports: loadReports, log: loadLog, admin: loadAdmin };
 
   /**
    * Loads the section into the panel. A failure shows a sentence, the Refresh
@@ -389,17 +421,215 @@ export async function render({ params, signal }) {
   }
 
   function logRow(r, names) {
-    const known = ['verify', 'reject', 'opened', 'restore', 'uphold'].includes(r.decision);
-    const what = known ? t(`mod.log.${r.decision}`) : String(r.decision || '');
-    const kind = r.target_kind === 'verification' ? null : t(`mod.kind.${r.target_kind}`);
+    const admin = r.action === 'admin';
+    // An admin's row names what was done ("Job deleted"); a person's name follows when it is about an account.
+    const kind = admin || r.target_kind === 'verification' ? null : t(`mod.kind.${r.target_kind}`);
     const who = names.get(r.target_id);
+    const fields = admin ? changedFields(r.details) : '';
     return el('li', { class: 'mod-log-row' },
-      el('p', {}, el('strong', {}, what),
+      el('p', {}, el('strong', {}, logAction(r)),
         kind ? [' · ', kind] : null,
         who ? [' · ', el('span', { class: 'wrap-anywhere' }, who)] : null),
+      fields ? el('p', { class: 'small' }, t('mod.log.fields', { fields })) : null,
       el('p', { class: 'muted small' }, t('mod.log.by', {
         name: r.moderator_name || t('mod.log.formerModerator'), when: dateTimeText(r.created_at) })),
       r.note ? el('p', { class: 'prewrap wrap-anywhere' }, t('mod.log.note', { note: r.note })) : null);
+  }
+
+  // ---- admin: people and moderators ------------------------------------------------
+
+  async function loadAdmin() {
+    if (!isAdmin) return empty({ title: t('mod.admin.only'), level: 2 });
+    const list = await adminModerators({ signal });
+    drawModerators(list);
+    return [findBlock(), moderatorsBlock];
+  }
+
+  const modsHeading = el('h2', { attrs: { id: fid('mods-h'), tabindex: '-1' } }, t('mod.admin.modsTitle'));
+  const modList = el('ul', { class: 'mod-list mod-people' });
+  const moderatorsBlock = el('section', { class: 'mod-admin-block', attrs: { 'aria-labelledby': fid('mods-h') } },
+    modsHeading, el('p', { class: 'muted' }, t('mod.admin.modsLede')), modList);
+
+  function drawModerators(list) {
+    mount(modList, list.length ? list.map((m) => el('li', {}, moderatorCard(m)))
+      : el('li', {}, empty({ title: t('mod.admin.modsEmpty'), level: 3 })));
+  }
+
+  async function reloadModerators() {
+    try {
+      drawModerators(await adminModerators({ signal }));
+    } catch (err) {
+      if (!isAbort(err)) console.warn('could not load the moderators', err);
+    }
+  }
+
+  function badges(p) {
+    return [
+      p.is_admin ? el('span', { class: 'badge badge-new' }, t('mod.admin.badge.admin')) : null,
+      !p.is_admin && p.is_moderator ? el('span', { class: 'badge' }, t('mod.admin.badge.moderator')) : null,
+      p.restricted ? el('span', { class: 'badge badge-unverified' }, t('mod.report.limited')) : null,
+    ];
+  }
+
+  function nameLink(id, name) {
+    return el('a', { class: 'wrap-anywhere', attrs: { href: href('profile', { id }) } }, name);
+  }
+
+  /** Add or remove a moderator, asked first; answers whether it was done. */
+  async function changeModerator(userId, name, add) {
+    let answer = null;
+    const done = await openDialog({
+      title: t(add ? 'mod.admin.addTitle' : 'mod.admin.removeTitle', { name }),
+      body: t(add ? 'mod.admin.addBody' : 'mod.admin.removeBody'),
+      confirmLabel: t(add ? 'mod.admin.add' : 'mod.admin.remove'),
+      danger: !add,
+      onConfirm: async () => {
+        try {
+          answer = add ? await adminAddModerator(userId) : await adminRemoveModerator(userId);
+          return null;
+        } catch (err) {
+          return modRefusal(err);
+        }
+      },
+    });
+    if (!done) return null;
+    toast(t(answer === 'admin' ? 'mod.admin.isAdmin' : add ? 'mod.admin.added' : 'mod.admin.removed', { name }), 'success');
+    return answer;
+  }
+
+  function moderatorCard(m) {
+    const name = m.display_name || t('notif.formerMember');
+    const id = fid(`mod-${m.user_id}`);
+    const self = me && me.id === m.user_id;
+    let remove = null;
+    if (!m.is_admin && !self) {
+      remove = el('button', { class: 'btn btn-sm', attrs: { type: 'button', 'aria-label': t('mod.admin.removeName', { name }) } },
+        t('mod.admin.remove'));
+      remove.addEventListener('click', async () => {
+        if (!(await changeModerator(m.user_id, name, false))) { if (remove.isConnected) remove.focus(); return; }
+        await reloadModerators();
+        modsHeading.focus();
+      });
+    }
+    return el('article', { class: 'card mod-card mod-person', attrs: { 'aria-labelledby': id } },
+      el('div', { class: 'mod-card-head' },
+        el('h3', { attrs: { id } }, nameLink(m.user_id, name)),
+        el('span', { class: 'mod-badges' }, ...badges({ ...m, is_moderator: !m.is_admin }))),
+      el('p', { class: 'muted small' }, m.role ? `${t(`feed.role.${m.role}`)} · ` : '',
+        t('mod.admin.since', { date: dateTimeText(m.created_at) })),
+      m.note ? el('p', { class: 'prewrap wrap-anywhere' }, t('mod.log.note', { note: m.note })) : null,
+      self ? el('p', { class: 'muted small' }, t('mod.admin.you')) : null,
+      remove ? el('div', { class: 'mod-actions' }, remove) : null);
+  }
+
+  function findBlock() {
+    const headId = fid('find-h');
+    const inputId = fid('find');
+    const hintId = fid('find-hint');
+    const errId = fid('find-err');
+    const input = el('input', { class: 'input', attrs: { id: inputId, type: 'search', autocomplete: 'off', maxlength: '100',
+      'aria-describedby': hintId } });
+    const err = el('p', { class: 'field-error', attrs: { id: errId }, hidden: true });
+    const go = el('button', { class: 'btn btn-primary', attrs: { type: 'submit' } }, t('mod.admin.search'));
+    const status = el('p', { class: 'muted small mod-find-status', attrs: { role: 'status' } });
+    const results = el('ul', { class: 'mod-list mod-people' });
+    const setErr = (text) => {
+      err.textContent = text || '';
+      err.hidden = !text;
+      if (text) {
+        input.setAttribute('aria-invalid', 'true');
+        input.setAttribute('aria-describedby', `${hintId} ${errId}`);
+      } else {
+        input.removeAttribute('aria-invalid');
+        input.setAttribute('aria-describedby', hintId);
+      }
+    };
+    let busy = false;
+    const form = el('form', { class: 'mod-search', attrs: { role: 'search', 'aria-labelledby': headId, novalidate: true },
+      on: { submit: async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const q = input.value.trim();
+        if (q.length < FIND_MIN) { setErr(t('refusal.query_short')); input.focus(); return; }
+        setErr(null);
+        busy = true;
+        go.setAttribute('aria-busy', 'true');
+        status.textContent = t('mod.admin.searching');
+        try {
+          const people = await adminFindUsers(q, { signal });
+          mount(results, people.map((p) => el('li', {}, personCard(p))));
+          status.textContent = !people.length ? t('mod.admin.none')
+            : t(people.length >= 20 ? 'mod.admin.foundMore' : 'mod.admin.found', { count: people.length });
+        } catch (ex) {
+          if (isAbort(ex) || (signal && signal.aborted)) return;
+          status.textContent = '';
+          setErr(modRefusal(ex));
+        } finally {
+          busy = false;
+          go.removeAttribute('aria-busy');
+        }
+      } } },
+      el('label', { class: 'field-label', attrs: { for: inputId } }, t('mod.admin.findLabel')),
+      el('p', { class: 'field-hint', attrs: { id: hintId } }, t('mod.admin.findHint')),
+      el('div', { class: 'composer-row' }, input, go),
+      err);
+    return el('section', { class: 'mod-admin-block', attrs: { 'aria-labelledby': headId } },
+      el('h2', { attrs: { id: headId } }, t('mod.admin.findTitle')),
+      el('p', { class: 'muted' }, t('mod.admin.findLede')),
+      form, status, results);
+  }
+
+  function personCard(p) {
+    const state = { ...p };
+    const name = p.display_name || t('notif.formerMember');
+    const id = fid(`person-${p.id}`);
+    const self = me && me.id === p.id;
+    const badgeBox = el('span', { class: 'mod-badges' });
+    const limit = el('button', { class: 'btn btn-sm', attrs: { type: 'button' } });
+    const moderator = el('button', { class: 'btn btn-sm', attrs: { type: 'button' } });
+    function draw() {
+      mount(badgeBox, badges(state));
+      limit.textContent = t(state.restricted ? 'mod.admin.lift' : 'mod.admin.limit');
+      limit.setAttribute('aria-label', t(state.restricted ? 'mod.admin.liftName' : 'mod.admin.limitName', { name }));
+      limit.classList.toggle('btn-danger', !state.restricted);
+      moderator.hidden = !!state.is_admin;
+      moderator.textContent = t(state.is_moderator ? 'mod.admin.remove' : 'mod.admin.add');
+      moderator.setAttribute('aria-label', t(state.is_moderator ? 'mod.admin.removeName' : 'mod.admin.addName', { name }));
+    }
+    limit.addEventListener('click', async () => {
+      const on = !state.restricted;
+      const done = await confirmModeration({
+        title: t(on ? 'mod.admin.limitTitle' : 'mod.admin.liftTitle', { name }),
+        body: t(on ? 'mod.admin.limitBody' : 'mod.admin.liftBody'),
+        confirmLabel: t(on ? 'mod.admin.limit' : 'mod.admin.lift'),
+        hint: t(on ? 'mod.reason.toPerson' : 'mod.reason.logOnly'),
+        danger: on,
+        run: async (reason) => { state.restricted = await adminSetRestricted(p.id, on, reason); },
+      });
+      draw();
+      if (limit.isConnected) limit.focus();
+      if (done) toast(t(on ? 'mod.admin.limited' : 'mod.admin.lifted', { name }), 'success');
+    });
+    moderator.addEventListener('click', async () => {
+      const add = !state.is_moderator;
+      const answer = await changeModerator(p.id, name, add);
+      if (answer) {
+        if (answer === 'admin') state.is_admin = true;
+        else state.is_moderator = add;
+        draw();
+        await reloadModerators();
+      }
+      if (moderator.isConnected && !moderator.hidden) moderator.focus();
+      else if (limit.isConnected) limit.focus();
+    });
+    draw();
+    return el('article', { class: 'card mod-card mod-person', attrs: { 'aria-labelledby': id } },
+      el('div', { class: 'mod-card-head' },
+        el('h3', { attrs: { id } }, nameLink(p.id, name)),
+        badgeBox),
+      el('p', { class: 'muted small' }, p.role ? `${t(`feed.role.${p.role}`)} · ` : '', memberSince(p.created_at)),
+      self ? el('p', { class: 'muted small' }, t('mod.admin.you'))
+        : el('div', { class: 'mod-actions' }, limit, moderator));
   }
 
   await load({ first: true });

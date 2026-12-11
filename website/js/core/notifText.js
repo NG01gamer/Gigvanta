@@ -14,6 +14,9 @@ import { t } from './i18n.js';
 // so the match runs to the last quote before the words.
 const q = (rest) => new RegExp(`^"([\\s\\S]*)"${rest}`);
 
+// 'A Gigvanta moderator <what> "<title or text>".' and then, maybe, ' Reason: <reason>'.
+const modBody = (what) => new RegExp(`^A Gigvanta moderator ${what} "([\\s\\S]*?)"\\.(?: Reason: ([\\s\\S]*))?$`);
+
 // kind -> [{title (exact English title or a RegExp), body: RegExp, variant, fields: names of the body groups}]
 const RULES = {
   application: [
@@ -58,6 +61,8 @@ const RULES = {
   ],
   job_removed: [
     { title: 'Job removed', body: q(' was removed by the employer'), variant: 'removed', fields: ['job'] },
+    // An admin deleted it (20261222000000_admins.sql).
+    { title: 'Job removed by a moderator', body: q(' was removed by a Gigvanta moderator'), variant: 'moderator', fields: ['job'] },
   ],
   job_hidden: [
     { title: 'Job hidden after reports', body: q(' was reported'), variant: 'employer', fields: ['job'] },
@@ -74,6 +79,16 @@ const RULES = {
   ],
   account_restricted: [
     { title: 'Messaging limited', body: /^Several people reported your account/, variant: 'limited', fields: [] },
+    { title: 'Messaging limited', body: /^A Gigvanta moderator limited your account, so you can't message anyone under 18 for now\.(?: Reason: ([\s\S]*))?$/,
+      variant: 'moderator', fields: ['reason'], reason: true },
+  ],
+  // What an admin did to the person's own job, post or comment (20261222000000_admins.sql);
+  // the reason, when one was given, follows "Reason: " as the admin wrote it.
+  moderation: [
+    { title: 'Job edited by a moderator', body: modBody('edited your job'), variant: 'jobEdited', fields: ['job', 'reason'], reason: true },
+    { title: 'Job removed by a moderator', body: modBody('removed your job'), variant: 'jobRemoved', fields: ['job', 'reason'], reason: true },
+    { title: 'Post removed by a moderator', body: modBody('removed your post'), variant: 'postRemoved', fields: ['text', 'reason'], reason: true },
+    { title: 'Comment removed by a moderator', body: modBody('removed your comment'), variant: 'commentRemoved', fields: ['text', 'reason'], reason: true },
   ],
   verification: [
     { title: 'Verification approved', body: /^Your account now shows the "Verified (company|person)" badge\.$/,
@@ -105,6 +120,11 @@ export function hrefFor(n, variant) {
     case 'job_closed':
       return id ? `#/job/${id}` : null;
     case 'job_removed': return '#/applications';
+    case 'moderation':
+      if (variant === 'jobEdited') return id ? `#/my-jobs/${id}` : '#/my-jobs';
+      if (variant === 'jobRemoved') return '#/my-jobs';
+      if (variant === 'commentRemoved') return id ? `#/community/${id}` : null;
+      return null;
     case 'message': return id ? `#/messages/${id}` : '#/messages';
     case 'comment': return id ? `#/community/${id}` : '#/community';
     case 'review': return '#/me';
@@ -167,5 +187,8 @@ export function notificationText(n, facts = {}) {
   if ('reason' in parsed) params.reason = parsed.reason;
 
   const base = `notif.${n.kind}.${rule.variant}`;
-  return { title: t(`${base}.title`, params), body: t(`${base}.body`, params), href: hrefFor(n, rule.variant) };
+  let text = t(`${base}.body`, params);
+  // An optional reason (an admin's) follows the sentence, as written.
+  if (rule.reason && parsed.reason) text = `${text} ${t('notif.moderation.reason', { reason: parsed.reason })}`;
+  return { title: t(`${base}.title`, params), body: text, href: hrefFor(n, rule.variant) };
 }

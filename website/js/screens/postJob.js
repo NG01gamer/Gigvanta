@@ -13,6 +13,13 @@
 // is sent. "Schedule details" follows the schedule while it is the generated
 // text; text the employer wrote is kept. A job open to under-18s that asks for
 // night work, long shifts or long weeks can't be saved (the server agrees).
+//
+// The same form edits someone else's job for an admin (#/moderate-job/<id>,
+// screens/modJob.js): prefilled from the job as it is shown, with Open or
+// Closed and an optional reason for the employer, and saved with
+// rpc/admin_update_job, which keeps every rule the employer's own save meets.
+// Applications are the employer's to read, so the notes about them say what
+// happens without counting anyone.
 import { el } from '../core/dom.js';
 import { t, getLang } from '../core/i18n.js';
 import { href, navigate, routeAvailable } from '../core/router.js';
@@ -22,8 +29,10 @@ import {
 } from '../core/format.js';
 import { errorMessage } from '../core/refusals.js';
 import * as v from '../core/validate.js';
-import { createJob, updateJob, myJob, applicantSummary, closedSince, jobPatch, AGES, minAgeChoices }
+import { createJob, updateJob, myJob, getJob, applicantSummary, closedSince, jobPatch, AGES, minAgeChoices }
   from '../api/jobs.js';
+import { adminUpdateJob } from '../api/moderation.js';
+import { getMe } from '../core/store.js';
 import { KINDS, hasEnded, hhmm, normalizeSchedule, pragueToday, youthClash, youthCaution, youthNotes }
   from '../core/schedule.js';
 import { derivedDurationKind, durationFor, scheduleText, weekdayNames } from '../core/scheduleText.js';
@@ -38,6 +47,9 @@ let seq = 0;
 
 const isAbort = (err) => err && err.name === 'AbortError';
 
+// Refusals worded for the employer, as an admin reads them.
+const ADMIN_KEYS = { 'refusal.pay_locked': 'mod.job.payLocked', 'refusal.own_case': 'mod.job.own' };
+
 /** Where a saved job takes the person: My jobs, or the job itself in a build without it. */
 const afterSave = (id) => (routeAvailable('myJobs') ? '#/my-jobs' : href('job', { id }));
 
@@ -45,6 +57,15 @@ function cantEdit() {
   return el('section', { class: 'wrap screen' },
     empty({ title: t('post_job.cantEdit'), body: t('post_job.cantEditBody'), level: 1,
             action: routeAvailable('myJobs') ? { label: t('post_job.backToMyJobs'), href: '#/my-jobs' } : null }));
+}
+
+/** An admin's edit of a job they can't see (gone, closed, hidden or a draft), or of their own. */
+function cantModerate(own) {
+  return el('section', { class: 'wrap screen' },
+    empty({ title: t(own ? 'mod.job.own' : 'mod.job.cant'), body: t(own ? 'mod.job.ownBody' : 'mod.job.cantBody'),
+            level: 1,
+            action: own && routeAvailable('myJobs') ? { label: t('post_job.backToMyJobs'), href: '#/my-jobs' }
+              : { label: t('job.browse'), href: '#/jobs' } }));
 }
 
 function guide() {
@@ -77,13 +98,18 @@ function group(id, title, ...children) {
     el('legend', {}, el('h2', { attrs: { id } }, title)), ...children);
 }
 
-export async function render({ params, signal }) {
+export function render(ctx) {
+  return renderForm(ctx);
+}
+
+/** The form; admin: true edits someone else's published job as an admin. */
+export async function renderForm({ params, signal }, { admin = false } = {}) {
   const id = params && params.id;
   let job = null;
   let summary = { accepted: 0, waiting: [] };
   if (id) {
     try {
-      [job, summary] = await Promise.all([
+      [job, summary] = admin ? [await getJob(id, { signal }), summary] : await Promise.all([
         myJob(id, { signal }),
         applicantSummary(id, { signal }).catch((err) => {
           if (isAbort(err)) throw err;
@@ -96,9 +122,13 @@ export async function render({ params, signal }) {
       const m = errorMessage(err, 'generic');
       return el('section', { class: 'wrap screen' },
         empty({ title: t(err.status === 0 || err.status === 401 ? m.key : 'error.screen'), level: 1,
-                action: { label: t('form.retry'), href: href('postJob', { id }), retry: true } }));
+                action: { label: t('form.retry'), href: href(admin ? 'modJob' : 'postJob', { id }), retry: true } }));
     }
-    if (!job) return cantEdit();
+    if (admin) {
+      const me = getMe();
+      if (job && me && job.employer_id === me.id) return cantModerate(true);
+      if (!job || job.status === 'draft' || job.hidden) return cantModerate(false);
+    } else if (!job) return cantEdit();
   }
 
   const n = ++seq;
@@ -260,13 +290,16 @@ export async function render({ params, signal }) {
 
   const payNote = payLocked ? el('p', { class: 'muted small pay-note' }, t('post_job.payLocked')) : null;
   // The red note under Minimum age: shown while the chosen age is above the job's
-  // and someone is waiting or accepted.
+  // and someone is waiting or accepted. An admin can't count the applications,
+  // so it says what happens to anyone now too young.
   const ageNote = el('p', { class: 'field-error age-note', attrs: { id: fid('age-note'), 'aria-live': 'polite' }, hidden: true });
   function drawAgeNote() {
     const age = Number(f.min_age.input.value);
-    const show = !!job && age > Number(j.min_age || 15) && summary.waiting.length > 0;
+    const raised = !!job && age > Number(j.min_age || 15);
+    const show = raised && (admin || summary.waiting.length > 0);
     ageNote.hidden = !show;
-    ageNote.textContent = show ? t('post_job.ageNote', { count: summary.waiting.length, age }) : '';
+    ageNote.textContent = !show ? '' : admin ? t('mod.job.ageNote', { age })
+      : t('post_job.ageNote', { count: summary.waiting.length, age });
   }
   f.min_age.input.addEventListener('change', drawAgeNote);
   drawAgeNote();
@@ -302,7 +335,7 @@ export async function render({ params, signal }) {
     } else youth.replaceChildren();
   }
   make18.addEventListener('click', async () => {
-    const closes = !!job && summary.waiting.length > 0 && Number(j.min_age || 15) < 18;
+    const closes = !admin && !!job && summary.waiting.length > 0 && Number(j.min_age || 15) < 18;
     if (closes) {
       const ok = await openDialog({ title: t('post_job.youth.make18'), body: t('post_job.youth.make18Warning'),
                                     confirmLabel: t('post_job.youth.make18') });
@@ -335,6 +368,23 @@ export async function render({ params, signal }) {
   }
   drawKind();
   drawYouth();
+
+  // An admin's own: Open or Closed, and the reason the employer is told. A job read
+  // from public_jobs (open jobs only) has no status of its own there: it is open.
+  const storedStatus = j.status || 'open';
+  let status = storedStatus === 'closed' ? 'closed' : 'open';
+  const statusRadio = (value) => {
+    const rid = fid(`status-${value}`);
+    const input = el('input', { attrs: { type: 'radio', name: fid('status'), id: rid, value } });
+    input.checked = status === value;
+    input.addEventListener('change', () => { if (input.checked) status = value; });
+    return el('label', { class: 'choice', attrs: { for: rid } }, input, el('span', {}, t(`mod.job.status.${value}`)));
+  };
+  const statusSet = admin ? el('fieldset', { class: 'choice-group mod-job-status' },
+    el('legend', { class: 'field-label' }, t('mod.job.status')),
+    el('div', { class: 'choice-row' }, statusRadio('open'), statusRadio('closed'))) : null;
+  const reason = admin ? field({ id: fid('reason'), label: t('mod.job.reason'), hint: t('mod.job.reasonHint'),
+                                 maxLength: 200, autocomplete: 'off' }) : null;
 
   const error = formError();
   let tried = false;
@@ -396,6 +446,23 @@ export async function render({ params, signal }) {
     const fields = { ...values(), payment: v.wholeCrowns(f.payment.input.value) };
     busy(b, true, label);
     try {
+      if (admin) {
+        const patch = jobPatch(j, fields);
+        if (status !== storedStatus) patch.status = status;
+        const back = href('job', { id: j.id });
+        if (!Object.keys(patch).length) {
+          toast(t('mod.job.nothing'), 'info');
+          navigate(back);
+          return;
+        }
+        const saved = await adminUpdateJob(j.id, patch, reason.input.value);
+        if (signal && signal.aborted) return;
+        // The server saves (and tells the employer) only what really changed.
+        const changed = !saved || saved.updated_at !== j.updated_at;
+        toast(t(changed ? 'mod.job.saved' : 'mod.job.nothing'), changed ? 'success' : 'info');
+        navigate(saved && saved.status !== 'open' ? '#/jobs' : back);
+        return;
+      }
       if (!job) {
         const saved = await createJob(fields, { publish });
         if (signal && signal.aborted) return;
@@ -425,19 +492,24 @@ export async function render({ params, signal }) {
         f.start_date.input.focus();
         return;
       }
-      const key = m.key === 'error.job' && job ? 'post_job.err.save' : m.key;
+      const key = m.key === 'error.job' && job ? 'post_job.err.save'
+        : admin && ADMIN_KEYS[m.key] ? ADMIN_KEYS[m.key] : m.key;
       error.show(t(key, m.params));
     }
   }
 
   const draft = !job || j.status === 'draft';
-  const actions = el('div', { class: 'form-actions' },
-    !job ? button(t('post_job.publish'), true, (b, l) => submit(b, l, { publish: true })) : null,
-    !job ? button(t('post_job.saveAsDraft'), false, (b, l) => submit(b, l)) : null,
-    job && draft ? button(t('post_job.publish'), true, (b, l) => submit(b, l, { publish: true })) : null,
-    job && !draft ? button(t('post_job.saveChanges'), true, (b, l) => submit(b, l)) : null,
-    job && draft ? button(t('post_job.saveDraft'), false, (b, l) => submit(b, l)) : null,
-    job ? el('a', { class: 'btn', attrs: { href: afterSave(j.id) } }, t('form.cancel')) : null);
+  const actions = admin
+    ? el('div', { class: 'form-actions' },
+      button(t('post_job.saveChanges'), true, (b, l) => submit(b, l)),
+      el('a', { class: 'btn', attrs: { href: href('job', { id: j.id }) } }, t('form.cancel')))
+    : el('div', { class: 'form-actions' },
+      !job ? button(t('post_job.publish'), true, (b, l) => submit(b, l, { publish: true })) : null,
+      !job ? button(t('post_job.saveAsDraft'), false, (b, l) => submit(b, l)) : null,
+      job && draft ? button(t('post_job.publish'), true, (b, l) => submit(b, l, { publish: true })) : null,
+      job && !draft ? button(t('post_job.saveChanges'), true, (b, l) => submit(b, l)) : null,
+      job && draft ? button(t('post_job.saveDraft'), false, (b, l) => submit(b, l)) : null,
+      job ? el('a', { class: 'btn', attrs: { href: afterSave(j.id) } }, t('form.cancel')) : null);
 
   const form = el('form', { class: 'card post-job-form', attrs: { novalidate: true } },
     group(fid('g1'), t('post_job.group.job'), f.title.root, f.description.root,
@@ -449,6 +521,7 @@ export async function render({ params, signal }) {
     group(fid('g3'), t('post_job.group.who'),
       el('div', { class: 'form-pair' }, f.experience_level.root, f.min_age.root), ageNote, remote),
     youth,
+    admin ? group(fid('g4'), t('mod.job.group'), statusSet, reason.root) : null,
     error.node,
     actions);
   form.addEventListener('submit', (e) => e.preventDefault());
@@ -457,6 +530,14 @@ export async function render({ params, signal }) {
   form.addEventListener('input', recheck);
   form.addEventListener('change', recheck);
 
+  if (admin) {
+    const page = el('section', { class: 'wrap screen post-job mod-job' },
+      el('h1', { attrs: { tabindex: '-1' } }, t('mod.job.title')),
+      el('p', { class: 'lede' }, t('mod.job.lede', { name: j.employer_name || t('notif.formerMember') })),
+      el('div', { class: 'post-job-layout' }, form));
+    page.dataset.screenTitle = t('mod.job.title');
+    return page;
+  }
   const intro = !job ? 'new' : j.status === 'draft' ? 'draft' : j.status === 'closed' ? 'closed' : 'open';
   const page = el('section', { class: 'wrap screen post-job' },
     el('h1', { attrs: { tabindex: '-1' } }, t(job ? 'post_job.editTitle' : 'post_job.title')),

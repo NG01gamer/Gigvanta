@@ -1,5 +1,6 @@
 // One job (#/job/<id>, ui-reference §5.7): facts, Apply and Save at the top and the bottom,
-// the employer with their badge, sharing, Report, Block and similar jobs.
+// the employer with their badge, sharing, Report, Block and similar jobs. An admin
+// also gets Edit as moderator and Delete job for someone else's job.
 import { el, mount } from '../core/dom.js';
 import { t, getLang } from '../core/i18n.js';
 import { href, navigate, routeAvailable } from '../core/router.js';
@@ -22,6 +23,8 @@ import { computerKind } from '../api/releases.js';
 import { toast } from '../ui/toast.js';
 import { messageButton } from '../ui/messageButton.js';
 import { showsYouthBox, youthBox } from '../ui/youthBox.js';
+import { confirmModeration } from '../ui/modDialog.js';
+import { adminDeleteJob } from '../api/moderation.js';
 
 const STAR = 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9L12 3.5Z';
 
@@ -200,6 +203,29 @@ export async function render({ params, signal }) {
     safety = el('div', { class: 'safety-row' }, reportBtn, blockBtn);
   }
 
+  // --- An admin's tools (someone else's job) ----------------------------------------
+  let modTools = null;
+  if (me && me.isAdmin && !own && routeAvailable('modJob')) {
+    const headId = `job-mod-${job.id}`;
+    const del = el('button', { class: 'btn btn-danger', attrs: { type: 'button' } }, t('job.mod.delete'));
+    del.addEventListener('click', async () => {
+      const done = await confirmModeration({
+        title: t('job.mod.deleteTitle'), body: t('job.mod.deleteBody'), confirmLabel: t('job.mod.delete'),
+        hint: t('mod.reason.toPerson'), run: (reason) => adminDeleteJob(job.id, reason),
+      });
+      if (!done) { if (del.isConnected) del.focus(); return; }
+      invalidateJobs();
+      toast(t('job.mod.deleted'), 'success');
+      navigate('#/jobs');
+    });
+    modTools = el('section', { class: 'card mod-tools', attrs: { 'aria-labelledby': headId } },
+      el('h2', { attrs: { id: headId } }, t('job.mod.title')),
+      el('p', { class: 'muted small' }, t('job.mod.note')),
+      el('div', { class: 'mod-actions' },
+        el('a', { class: 'btn', attrs: { href: href('modJob', { id: job.id }) } }, t('job.mod.edit')),
+        del));
+  }
+
   // --- Similar jobs ---------------------------------------------------------------
   const similarList = el('div', { class: 'job-list' });
   const similarSection = el('section', { class: 'job-similar', hidden: true },
@@ -236,7 +262,8 @@ export async function render({ params, signal }) {
         skillTags(job.skills, 50) ? el('section', {}, el('h2', {}, t('job.skills')), skillTags(job.skills, 50)) : null,
         slots[1],
         el('section', {}, el('h2', {}, t('job.share')), share),
-        safety),
+        safety,
+        modTools),
       el('aside', { class: 'job-employer-card card' },
         el('h2', {}, t('job.employer')),
         el('p', { class: 'job-employer-name' },
