@@ -247,7 +247,12 @@ int weekMinutes(const Schedule& s)
 
 bool youthClash(const Schedule& s, int minAge)
 {
-    if (minAge >= 18 || !s.hasTimes()) return false;
+    return minAge < 18 && youthHoursExceeded(s);
+}
+
+bool youthHoursExceeded(const Schedule& s)
+{
+    if (!s.hasTimes()) return false;
     const int a = minutes(s.startTime);
     const int b = minutes(s.endTime);
     return a < 6 * 60 || b > 22 * 60 || b <= a || shiftMinutes(s) > 8 * 60 || weekMinutes(s) > 40 * 60;

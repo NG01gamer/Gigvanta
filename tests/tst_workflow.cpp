@@ -3021,6 +3021,82 @@ private slots:
         QCOMPARE(app->jobs()->jobById(id).value("endTime").toString(), QStringLiteral("22:00"));
     }
 
+    // Someone under 18 has started on the job: raising the minimum age to
+    // 18 doesn't open the night or long shifts to it (the server's
+    // youth_hours_started), in one save or in two, and the form says so
+    // before saving. Other edits still go through, and once the work is
+    // confirmed the times can change.
+    void youthHoursHoldWhileSomeoneUnder18IsWorking()
+    {
+        const QString started = SafetyService::refusalText(QStringLiteral("youth_hours_started"));
+        QVERIFY(!started.isEmpty());
+        QVERIFY(started != SafetyService::refusalText(QStringLiteral("youth_hours")));
+        const QString day = schedule::pragueToday().addDays(10).toString(Qt::ISODate);
+        loginAs("employer1");
+        const int id = app->jobs()->createJob({ { "title", "Afternoon stock count" },
+                                                { "description", "Counting the shelves after school" },
+                                                { "category", "Gardening" }, { "location", "Praha 2" },
+                                                { "paymentType", "hourly" }, { "payment", 200 }, { "minAge", 15 },
+                                                { "scheduleKind", "once" }, { "startDate", day },
+                                                { "startTime", "14:00" }, { "endTime", "18:00" } });
+        QVERIFY(id > 0);
+        auto cleanup = qScopeGuard([this, id] { loginAs("employer1"); app->jobs()->deleteJob(id); });
+        const int young = newAccount(QStringLiteral("Young Stocker"), QStringLiteral("young.stocker@demo.cz"),
+                                     QStringLiteral("worker"), QDate::currentDate().year() - 16);
+        QVERIFY(young > 0);
+        QVERIFY(app->applications()->apply(id, "After school works for me"));
+        const int appId = scalar(QStringLiteral("SELECT id FROM applications WHERE job_id=%1 AND worker_id=%2")
+                                     .arg(id).arg(young));
+        QVERIFY(appId > 0);
+        loginAs("employer1");
+        app->applications()->acceptApplication(appId);
+        app->applications()->markInProgress(appId);
+        QCOMPARE(appStatus(appId), QStringLiteral("in_progress"));
+
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        const QVariantMap night{ { "scheduleKind", "once" }, { "startDate", day },
+                                 { "startTime", "18:00" }, { "endTime", "23:00" } };
+        // One save: 18+ and the night together.
+        QVariantMap both = night;
+        both.insert("minAge", 18);
+        app->jobs()->updateJob(id, both);
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.takeFirst().at(0).toString(), started);
+        QCOMPARE(app->jobs()->jobById(id).value("endTime").toString(), QStringLiteral("18:00"));
+        QCOMPARE(app->jobs()->jobById(id).value("minAge").toInt(), 15);
+        // Two saves: the age goes through (work under way goes on), the night doesn't.
+        app->jobs()->updateJob(id, { { "minAge", 18 } });
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(app->jobs()->jobById(id).value("minAge").toInt(), 18);
+        QCOMPARE(appStatus(appId), QStringLiteral("in_progress"));
+        app->jobs()->updateJob(id, night);
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.takeFirst().at(0).toString(), started);
+        QCOMPARE(app->jobs()->jobById(id).value("endTime").toString(), QStringLiteral("18:00"));
+        // A shift over 8 hours in the day, too.
+        app->jobs()->updateJob(id, { { "scheduleKind", "once" }, { "startDate", day },
+                                     { "startTime", "08:00" }, { "endTime", "17:00" } });
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.takeFirst().at(0).toString(), started);
+        // The form marks it before saving, for the job being edited.
+        QVariantMap form = app->jobs()->jobById(id);
+        for (auto it = night.begin(); it != night.end(); ++it) form.insert(it.key(), it.value());
+        form.insert("editJobId", id);
+        QCOMPARE(app->jobs()->fieldErrors(form).value("endTime").toString(), started);
+        // Times within the limits, and other fields, are fine.
+        app->jobs()->updateJob(id, { { "scheduleKind", "once" }, { "startDate", day },
+                                     { "startTime", "13:00" }, { "endTime", "18:00" } });
+        app->jobs()->updateJob(id, { { "payment", 250 } });
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(app->jobs()->jobById(id).value("startTime").toString(), QStringLiteral("13:00"));
+        // Work confirmed: the job is adults-only now, so the night is allowed.
+        app->applications()->markCompleted(appId, 4);
+        QCOMPARE(appStatus(appId), QStringLiteral("completed"));
+        app->jobs()->updateJob(id, night);
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(app->jobs()->jobById(id).value("endTime").toString(), QStringLiteral("23:00"));
+    }
+
     // A job whose last day has passed stays open until the night closes it,
     // and Gigvanta still takes applications to it till then. Opened from a
     // notification or a link, it isn't taking them here, as on the website.

@@ -356,6 +356,11 @@ QString SafetyService::refusalText(const QString& hint)
     if (hint == QLatin1String("youth_hours"))
         return tr("Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for "
                   "people 18 or over on Gigvanta. Set the minimum age to 18, or change the times.");
+    // The same hours while someone under 18 is working on the job, whatever
+    // its minimum age (20261218000000_youth_hours_started.sql).
+    if (hint == QLatin1String("youth_hours_started"))
+        return tr("Someone under 18 is working on this job, so it can't ask for work between 22:00 and 06:00, "
+                  "shifts over 8 hours or over 40 hours a week. Change the times, or confirm completion first.");
     if (hint == QLatin1String("job_ended"))
         return tr("This job's last day has passed. Change the dates before you open it again.");
     if (hint == QLatin1String("bad_schedule"))

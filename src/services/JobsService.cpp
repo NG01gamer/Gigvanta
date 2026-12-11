@@ -80,6 +80,8 @@ struct StoredSchedule {
     QString duration;
     QString durationKind;
     int minAge = 15;
+    // Someone who may be under 18 is working on the job (in_progress).
+    bool youthAtWork = false;
 };
 
 bool loadStoredSchedule(int jobId, StoredSchedule& out)
@@ -95,6 +97,12 @@ bool loadStoredSchedule(int jobId, StoredSchedule& out)
     out.duration = q.value(6).toString();
     out.durationKind = q.value(7).toString();
     out.minAge = q.value(8).isNull() ? 15 : q.value(8).toInt();
+    QSqlQuery working = Database::prepared(QStringLiteral(
+        "SELECT worker_id FROM applications WHERE job_id = :id AND status = 'in_progress'"));
+    working.bindValue(QStringLiteral(":id"), jobId);
+    if (working.exec())
+        while (!out.youthAtWork && working.next())
+            out.youthAtWork = SafetyService::maxJobAgeFor(working.value(0).toInt(), QStringLiteral("worker")) < 18;
     return true;
 }
 
@@ -232,8 +240,16 @@ QList<QPair<QString, QString>> jobFieldErrors(const QVariantMap& f, bool partial
         const int minAge = f.contains(QStringLiteral("minAge")) ? f.value(QStringLiteral("minAge")).toInt()
                            : stored                              ? stored->minAge
                                                                  : 15;
-        if (schedule::youthClash(when, minAge))
+        if (schedule::youthClash(when, minAge)) {
             add("endTime", SafetyService::refusalText(QStringLiteral("youth_hours")));
+        } else if (stored && stored->youthAtWork
+                   && (minAge != stored->minAge || schedule::toColumns(when) != schedule::toColumns(stored->when))
+                   && schedule::youthHoursExceeded(when)) {
+            // Someone under 18 is already working on it: the same hours stay
+            // out whatever the minimum age (youth_hours_started), once the
+            // age or the times change, as on the server.
+            add("endTime", SafetyService::refusalText(QStringLiteral("youth_hours_started")));
+        }
     }
     return out;
 }

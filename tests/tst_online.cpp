@@ -4418,6 +4418,45 @@ private slots:
                  QStringLiteral("This job's last day has passed. Change the dates before you open it again."));
         QCOMPARE(localText(QStringLiteral("SELECT status FROM jobs WHERE id = %1").arg(id)), QStringLiteral("closed"));
     }
+
+    // New times for a job someone under 18 is working on: the server refuses
+    // them whatever the minimum age (youth_hours_started), and the app says
+    // why and what to do instead of only "couldn't be saved".
+    void startedYouthRefusalShowsItsText()
+    {
+        QVERIFY(need("employerSignsUpAndPosts"));
+        Relay relay;
+        auto svc = signedInThrough(relay, employerEmail);
+        QVERIFY(svc);
+        auto done = qScopeGuard([&] { svc->signOut(); relay.stop(); });
+        const QString title = "Stocktaking evening " + runTag;
+        const QString day = schedule::pragueToday().addDays(3).toString(Qt::ISODate);
+        const int id = app->jobs()->createJob({ { "title", title }, { "description", "Counting the shelves" },
+                                                { "category", "Retail assistance" }, { "location", "Praha 1" },
+                                                { "paymentType", "hourly" }, { "payment", 230 }, { "minAge", 18 },
+                                                { "scheduleKind", "once" }, { "startDate", day },
+                                                { "startTime", "14:00" }, { "endTime", "18:00" } });
+        QVERIFY(id > 0);
+        QVERIFY(syncOn(*svc));
+        const QString rid = remoteId("jobs", id);
+        QVERIFY(!rid.isEmpty());
+
+        relay.failMatching = { "PATCH /rest/v1/jobs?id=eq." + rid.toUtf8() };
+        relay.failure = Relay::Failure::Status;
+        relay.failStatus = 403;
+        relay.failHint = "youth_hours_started";
+        QSignalSpy rejected(svc->engine(), &SyncEngine::rejected);
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        app->jobs()->updateJob(id, { { "scheduleKind", "once" }, { "startDate", day },
+                                     { "startTime", "18:00" }, { "endTime", "23:00" } });
+        QCOMPARE(failed.count(), 0);
+        QVERIFY(syncOn(*svc));
+        QCOMPARE(relay.failed, 1);
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(rejected.first().first().toString(), SafetyService::refusalText(QStringLiteral("youth_hours_started")));
+        QVERIFY(rejected.first().first().toString().contains(QLatin1String("confirm completion")));
+        QCOMPARE(localText(QStringLiteral("SELECT end_time FROM jobs WHERE id = %1").arg(id)), QStringLiteral("18:00:00"));
+    }
 };
 
 QTEST_MAIN(TestOnline)

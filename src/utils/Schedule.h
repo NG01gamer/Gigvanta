@@ -58,6 +58,11 @@ int weekMinutes(const Schedule& s);
 // or the next day, over 8 hours a day or over 40 hours a week.
 bool youthClash(const Schedule& s, int minAge);
 
+// Whether the hours break those limits whatever the minimum age: what the
+// server also holds a job to while someone under 18 is working on it
+// (youth_hours_started).
+bool youthHoursExceeded(const Schedule& s);
+
 // The ISO weekdays the job works on, sorted; empty without days.
 QList<int> days(const Schedule& s);
 
