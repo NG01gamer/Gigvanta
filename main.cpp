@@ -3616,6 +3616,24 @@ void runSmokeTest(QObject* root)
         }
         if (cancelled.toString() == accepted.toString() || accepted.toString() != QLatin1String("circle-check"))
             smokeFail("Notifications: a cancelled place shows the acceptance's check icon");
+        // Age rules no longer met (the server's 20261220000000_age_rechecks.sql):
+        // the worker's notice is a warning, not a check, and the employer's
+        // opens the job, from where Confirm completion is reached.
+        QVariant ageWorker, ageEmployer, ageTarget;
+        if (page) {
+            QMetaObject::invokeMethod(page, "iconFor", Q_RETURN_ARG(QVariant, ageWorker),
+                                      Q_ARG(QVariant, QStringLiteral("application_status")),
+                                      Q_ARG(QVariant, QStringLiteral("Age rules not met")));
+            QMetaObject::invokeMethod(page, "iconFor", Q_RETURN_ARG(QVariant, ageEmployer),
+                                      Q_ARG(QVariant, QStringLiteral("job_age_rules")),
+                                      Q_ARG(QVariant, QStringLiteral("Age rules not met")));
+            QMetaObject::invokeMethod(page, "targetFor", Q_RETURN_ARG(QVariant, ageTarget),
+                                      Q_ARG(QVariant, QStringLiteral("job_age_rules")), Q_ARG(QVariant, 7));
+        }
+        if (ageWorker.toString() != QLatin1String("circle-alert") || ageEmployer.toString() != QLatin1String("circle-alert"))
+            smokeFail("Notifications: an age rules notice doesn't show the warning icon");
+        if (ageTarget.toString() != QLatin1String("jobDetail:7"))
+            smokeFail("Notifications: an age rules notice for the employer doesn't open the job");
     });
     // The worker's list showed a closed job's application as plainly pending.
     steps->push_back([auth] { auth->logout(); auth->loginAsDemo(QStringLiteral("worker2")); });

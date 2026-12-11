@@ -27,6 +27,10 @@ Item {
         case "job":
         case "job_closed":
         case "job_hidden":
+        // Someone working on the employer's job no longer meets its age
+        // rules: the job, from where its applicants and Confirm completion
+        // are a click away.
+        case "job_age_rules":
             return linkId > 0 ? "jobDetail:" + linkId : "";
         case "review":
             // A review is always about the person notified; their received
@@ -59,13 +63,15 @@ Item {
     }
 
     // A status change that went against the worker (declined, a place
-    // cancelled, an application closed) doesn't get the acceptance's check.
+    // cancelled, an application closed, age rules no longer met) doesn't
+    // get the acceptance's check.
     function iconFor(kind, title) {
         switch (kind) {
         case "application":
         case "new_application": return "file-text";
         case "application_status":
-            return /reject|cancel|closed|not accepted/i.test(title || "") ? "x" : "circle-check";
+            return /age rules/i.test(title || "") ? "circle-alert"
+                 : /reject|cancel|closed|not accepted/i.test(title || "") ? "x" : "circle-check";
         case "job_closed": return "briefcase";
         case "application_withdrawn":
         case "job_removed": return "x";
@@ -78,6 +84,7 @@ Item {
         // Moderation: a job hidden after reports, an account's messaging
         // limited, a report reviewed.
         case "job_hidden":
+        case "job_age_rules":
         case "account_restricted": return "circle-alert";
         case "report_reviewed": return "flag";
         case "verification":
