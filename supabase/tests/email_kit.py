@@ -439,6 +439,18 @@ def _wait_until_no_job_runs(timeout=60):
         time.sleep(0.3)
 
 
+def _wait_until_pg_net_is_idle(timeout=30):
+    """Waits until pg_net has taken every committed request off its queue and
+    sent it. A request an earlier test posted that reaches the fake after this
+    test's reset would take this test's first scripted answer (the script is a
+    queue), leaving its own request the default 200."""
+    deadline = time.time() + timeout
+    while db_scalar("select count(*) from net.http_request_queue") != "0":
+        assert time.time() < deadline, "pg_net still has requests to send"
+        time.sleep(0.2)
+    time.sleep(0.5)   # one just taken off the queue is on its way to the fake
+
+
 @pytest.fixture
 def email_env():
     t0 = db_scalar("select clock_timestamp()")
@@ -453,6 +465,7 @@ def email_env():
     db_scalar("update public.notifications set read = true where not read and created_at > now()")
     db_scalar("delete from private.emails where created_at > now()")
     db_scalar("delete from private.email_batches where created_at > now()")
+    _wait_until_pg_net_is_idle()
     requests.post(f"{FAKE}/_fake/reset", timeout=10).raise_for_status()
     db_scalar(f"update private.email_config set api_url = {lit(FAKE_IN_STACK)}, sending = true, "
               "sending_since = now() - interval '1 hour', daily_limit = null, monthly_limit = null, "
