@@ -352,6 +352,17 @@ stricter rules:
     person concerned; a job a moderator deleted tells its applicants
     `job_removed` "Job removed by a moderator" (`private.jobs_before_delete`
     redefined).
+38. **Admins, follow-ups** (`20261223000000_admin_followups.sql`): the
+    applicants' "Job removed by a moderator" is emailed again (the
+    applications group, its own line naming no job and nobody, the Closed
+    tag; `private.email_group`, `private.email_texts` and
+    `private.email_compose` redefined); an admin lifting a limit closes the
+    account's reports as a moderator's Restore does; each admin row in
+    `moderation_log` names the item in `details` (a job's title, a post's or
+    comment's start, an account's name, as they were then); deleting a
+    draft is refused (`draft_job`); a deleted account's name leaves the log
+    (trigger `profiles_log_forget_name`). The admin functions that write the
+    log are redefined; no table changes.
 
 ## Moderation
 
@@ -394,7 +405,8 @@ For anyone else they answer 403 with hint `not_moderator`.
   `moderator_name` (while the account exists), `action` (`report`,
   `verification`, `view` for opening someone's ID documents, or `admin` for
   an admin's action, below), `target_kind`, `target_id`, `decision`, `note`,
-  `details` (an admin's edit: the fields changed), `created_at`.
+  `details` (an admin's row: which item, as it was then, see *Admins*;
+  otherwise null), `created_at`.
 * The verification functions (`mod_verification_queue`, `mod_open_document`,
   `mod_decide_verification`, `mod_documents_deleted`) are under "Employer
   verification" below.
@@ -429,6 +441,17 @@ where someone is told, at the end of their notification (` Reason: …`).
 A missing or already deleted target is 404 with hint `not_found`.
 
 * `POST /rest/v1/rpc/am_i_admin` — `true` or `false`.
+
+Each admin row in `moderation_log` says in `details` which item it was
+about, as it was at the time: `{"title": …}` for a job (an edit also has
+`"fields"`, the columns it changed, and the title as saved), `{"excerpt":
+…}` for a post or comment (its first 80 characters, as in the author's
+notification), `{"name": …}` for an account (the name everyone sees, "Jana
+N." for a private profile). Never an email, a year of birth or a message.
+Rows from before `20261223000000_admin_followups.sql` have only the fields
+of an edit. When an account is deleted, the `name` in the rows about it is
+removed; the rows stay.
+
 * `rpc/admin_update_job {p_job, p_patch, p_reason}` — edits a published
   (open or closed) job of someone else: `p_patch` is an object of the
   fields the employer's own save writes (`title`, `description`,
@@ -444,14 +467,16 @@ A missing or already deleted target is 404 with hint `not_found`.
   hidden-job and repost locks (`job_hidden_locked`, `repost`) hold as for
   the employer. Returns the job as saved. The employer gets `moderation`
   "Job edited by a moderator"; the log row's `details` is
-  `{"fields": [...]}`. An edit that changes nothing tells nobody. 403
-  `draft_job` for a draft, `own_case` for the caller's own job.
+  `{"fields": [...], "title": "..."}`. An edit that changes nothing tells
+  nobody. 403 `draft_job` for a draft, `own_case` for the caller's own job.
 * `rpc/admin_delete_job {p_job, p_reason}` — deletes it where the
   employer's own delete would: not with work under way or done or with
   reviews (403 `work_under_way`; close it instead), not while hidden after
-  reports (403 `job_hidden_locked`: decide its reports first). Its pending
-  and accepted applicants get `job_removed` "Job removed by a moderator",
-  the employer `moderation` "Job removed by a moderator".
+  reports (403 `job_hidden_locked`: decide its reports first), not a draft
+  (403 `draft_job`). Its pending and accepted applicants get `job_removed`
+  "Job removed by a moderator" (emailed like the employer's own "Job
+  removed": no job title, no names), the employer `moderation` "Job removed
+  by a moderator".
 * `rpc/admin_delete_post {p_post, p_reason}`, `rpc/admin_delete_comment
   {p_comment, p_reason}` — deleted as by the author (the text becomes
   `[deleted]` for good); the author gets `moderation` "Post removed by a
@@ -462,11 +487,15 @@ A missing or already deleted target is 404 with hint `not_found`.
   account from messaging anyone under 18 (the same limit three reporters or
   a moderator's uphold set; `moderation_restrictions` shows `reason`
   `moderator`) and tells it (`account_restricted` "Messaging limited", "A
-  Gigvanta moderator limited your account, …"); `false` lifts it and tells
-  nobody, as a moderator's restore doesn't. Open reports about the account
-  stay in the queue (with three reporters, the next report limits it
-  again). Returns whether it is limited now; asking for what already is
-  changes nothing.
+  Gigvanta moderator limited your account, …"); `false` lifts it as a
+  moderator's *Restore* of the account in Reports does
+  (`moderation_resolve`): the reports about the account and its messages
+  are closed (`dismissed`), so the next report counts from one, the
+  reporters of the open ones are told "found no rule broken", the account
+  itself is told nothing, and the log gets the restore (`action`
+  `report`) before the `lift` when there were reports. Returns whether it
+  is limited now; asking for what already is changes nothing (lifting an
+  account that isn't limited closes no reports).
 * `rpc/admin_list_moderators` — `[{user_id, display_name, role, is_admin,
   note, created_at}]`, admins first.
 * `rpc/admin_add_moderator {p_user}` — `"added"`, `"already"` or `"admin"`

@@ -5,6 +5,7 @@
   {"kind": "application_status", "title": "Place cancelled", "link_id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301", "link": "#/job/3f2504e0-4f89-11d3-9a0c-0305e82c3301"},
   {"kind": "application_status", "title": "Application closed", "link_id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301", "link": "#/job/3f2504e0-4f89-11d3-9a0c-0305e82c3301"},
   {"kind": "job_removed", "title": "Job removed", "link_id": null, "link": "#/applications"},
+  {"kind": "job_removed", "title": "Job removed by a moderator", "link_id": null, "link": "#/applications"},
   {"kind": "message", "title": "New message from Eva Testová", "link_id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301", "link": "#/messages/3f2504e0-4f89-11d3-9a0c-0305e82c3301"},
   {"kind": "message", "title": "New message from Petr Novák", "link_id": null, "link": "#/messages"},
   {"kind": "verification", "title": "Verification approved", "link_id": null, "link": "#/verification"},

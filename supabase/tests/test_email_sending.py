@@ -20,6 +20,7 @@ import pytest
 from email_kit import *
 from email_kit import PRAGUE, _due_message_to
 from test_backend import YEAR
+from test_admins import make_admin
 
 pytestmark = pytest.mark.usefixtures("email_env")
 
@@ -149,6 +150,35 @@ def test_a_birth_year_corrected_to_under_18_gets_no_name_and_the_safety_line():
     texts = json.loads(db_scalar("select private.email_texts()"))
     for lang in ("cs", "en"):
         assert texts["safety"][lang] in mine[0]["text"]
+
+
+def test_a_job_an_admin_deleted_is_emailed_to_its_applicants_by_day_only():
+    # As the employer's own delete: the applications group, no job title, no
+    # names, no reason, and nothing at night.
+    mark = uuid.uuid4().hex[:10]
+    e = proven(role="employer", age=None, name=f"Jana Unikat-{mark}")
+    adult, teen = proven(age=30), proven(age=16)
+    job = new_job(e, title=f"Titul-{mark}")
+    ok(apply(adult, job)); ok(apply(teen, job))
+    boss = make_admin(proven(age=40, name=f"Ota Unikat-{mark}"))
+    r = rpc("admin_delete_job", {"p_job": job["id"], "p_reason": f"Duvod-{mark}"}, boss)
+    assert r.status_code in (200, 204), r.text
+    night = anchor(hour=22)
+    for w in (adult, teen):
+        age_all(w, night - timedelta(minutes=20))
+    before = len(fake_requests())
+    assert run(night)["sent"] == 0
+    day = night + timedelta(hours=12)
+    assert 7 <= day.astimezone(PRAGUE).hour <= 20
+    run(day)
+    mine = {m["to"][0]: m for m in _requests_after(before)[-1]["body"] if m["to"][0] in (adult.email, teen.email)}
+    assert set(mine) == {adult.email, teen.email}
+    for m in mine.values():
+        assert m["subject"] == "Vaše přihláška byla uzavřena / Your application was closed"
+        assert "A job you applied for was removed by Gigvanta's moderators, so your application was closed." in m["text"]
+        assert ("Nabídku, na kterou jste se přihlásili, odstranila moderace Gigvanty, a tak byla vaše přihláška "
+                "uzavřena.") in m["text"]
+        assert mark not in json.dumps(m, ensure_ascii=False)
 
 
 def test_priority_and_quota_limit_the_batch():

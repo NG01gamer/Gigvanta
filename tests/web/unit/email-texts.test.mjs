@@ -50,7 +50,7 @@ test('every email has its subject, line, footer and button', () => {
   for (const k of ['subject.application', 'subject.accepted', 'subject.rejected', 'subject.cancelled', 'subject.closed',
     'subject.message', 'subject.verification', 'subject.restricted', 'subject.jobHidden', 'subject.many.applications',
     'subject.many.messages', 'subject.many.account', 'line.application', 'line.accepted', 'line.rejected',
-    'line.cancelled', 'line.closed', 'line.removed', 'line.message', 'line.verification', 'line.restricted',
+    'line.cancelled', 'line.closed', 'line.removed', 'line.removedByModerator', 'line.message', 'line.verification', 'line.restricted',
     'line.jobHidden', 'preheader', 'more', 'button', 'orApp', 'safety', 'footer.why', 'footer.stop', 'footer.choose',
     'footer.privacy', 'footer.noreply']) assert.ok(texts[k], k);
 });
@@ -63,10 +63,10 @@ test('every group has a header label and every line a status tag, naming nobody'
     assert.doesNotMatch(texts[k].cs + texts[k].en, /[{}]/, `${k} carries no name or title`);
     assert.ok(texts[k].cs.length <= 20 && texts[k].en.length <= 20, `${k} is short`);
   }
-  // Every line has its tag (a removed job's line uses tag.closed).
+  // Every line has its tag (a removed job's lines, by the employer or by a moderator, use tag.closed).
   for (const k of Object.keys(texts).filter((k) => k.startsWith('line.'))) {
     const base = k.split('.')[1];
-    assert.ok(texts[`tag.${base === 'removed' ? 'closed' : base}`], `${k} has a tag`);
+    assert.ok(texts[`tag.${['removed', 'removedByModerator'].includes(base) ? 'closed' : base}`], `${k} has a tag`);
   }
 });
 

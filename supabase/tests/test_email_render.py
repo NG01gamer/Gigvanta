@@ -14,6 +14,7 @@ import pytest
 
 from email_kit import *
 from test_backend import S, URL, ANON, YEAR
+from test_admins import make_admin
 
 pytestmark = pytest.mark.usefixtures("email_env")
 FIX = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "email_links.json"), encoding="utf-8"))
@@ -252,6 +253,30 @@ def test_values_are_escaped_and_job_removed_has_no_title():
     assert "A new application for one of your jobs." in e["text"] and "None" not in e["text"] and "null" not in e["text"]
 
 
+REMOVED_BY_MODERATOR = {
+    "cs": "Nabídku, na kterou jste se přihlásili, odstranila moderace Gigvanty, a tak byla vaše přihláška uzavřena.",
+    "en": "A job you applied for was removed by Gigvanta's moderators, so your application was closed.",
+}
+REMOVED_BY_EMPLOYER = "A job you applied for was removed by the employer, so your application was closed."
+
+
+def test_a_job_a_moderator_removed_has_its_own_line_and_no_title():
+    item = {"kind": "job_removed", "title": "Job removed by a moderator", "link_id": None, "job": None, "name": None}
+    for minor in (False, True):
+        e = compose(grp="applications", items=[item], minor=minor)
+        czech, english = halves(e["html"])
+        assert REMOVED_BY_MODERATOR["cs"] in plain(czech) and REMOVED_BY_MODERATOR["en"] in plain(english).replace("&#39;", "'")
+        assert REMOVED_BY_MODERATOR["cs"] in e["text"] and REMOVED_BY_MODERATOR["en"] in e["text"]
+        assert REMOVED_BY_EMPLOYER not in e["text"] and "employer" not in e["text"].split("---")[1]
+        assert e["subject"] == "Vaše přihláška byla uzavřena / Your application was closed"
+        assert 'href="https://gigvanta.eu/#/applications"' in e["html"]
+        assert "<strong>" not in e["html"]            # no job, no name
+    # With the employer's own removal in one email, each keeps its line.
+    both = compose(grp="applications", items=[item, {**item, "title": "Job removed"}])
+    assert both["text"].index(REMOVED_BY_MODERATOR["en"]) < both["text"].index(REMOVED_BY_EMPLOYER)
+    assert both["subject"] == "Novinky k vašim přihláškám / News about your applications"
+
+
 def test_a_name_is_used_only_where_the_line_has_one():
     e = compose(grp="applications", role="employer", items=[{**APP_ITEM, "name": "Petr Novák"}])
     assert "Petr Novák applied for “Venčení psa”." in e["text"]
@@ -290,6 +315,7 @@ TAGS = [
     ("application_status", "Place cancelled", "Zrušeno", "Cancelled", "grey"),
     ("application_status", "Application closed", "Uzavřeno", "Closed", "line"),
     ("job_removed", "Job removed", "Uzavřeno", "Closed", "line"),
+    ("job_removed", "Job removed by a moderator", "Uzavřeno", "Closed", "line"),
     ("message", None, "Zpráva", "Message", "lime"),
     ("verification", "Verification approved", "Ověření", "Verification", "line"),
     ("account_restricted", "Account restricted", "Omezení", "Restriction", "grey"),
@@ -313,10 +339,10 @@ def test_every_item_has_its_status_tag_in_both_languages(kind, title, cs, en, lo
 
 
 def test_a_digest_tags_each_item_in_order():
-    items = [{"kind": k, "title": t, "link_id": JOB, "job": "Venčení psa", "name": None} for k, t, *_ in TAGS[1:6]]
+    items = [{"kind": k, "title": t, "link_id": JOB, "job": "Venčení psa", "name": None} for k, t, *_ in TAGS[1:7]]
     czech, english = halves(compose(items=items)["html"])
-    assert re.findall(r'>([^<>]*)</span><p class="gv-text"', czech) == [cs for _, _, cs, *_ in TAGS[1:6]]
-    assert re.findall(r'>([^<>]*)</span><p class="gv-text"', english) == [en for _, _, _, en, _ in TAGS[1:6]]
+    assert re.findall(r'>([^<>]*)</span><p class="gv-text"', czech) == [cs for _, _, cs, *_ in TAGS[1:7]]
+    assert re.findall(r'>([^<>]*)</span><p class="gv-text"', english) == [en for _, _, _, en, _ in TAGS[1:7]]
 
 
 # Each group's email with a job title and names in it: none of them may reach
@@ -419,6 +445,24 @@ def test_a_job_that_is_gone_has_no_title():
     assert items(e, "application")[-1]["job"] is None
     removed = items(w, "job_removed")
     assert removed == [{"kind": "job_removed", "title": "Job removed", "link_id": None, "job": None, "name": None}]
+
+
+def test_a_job_an_admin_deleted_reaches_its_applicants_without_its_title():
+    e = proven(role="employer", age=None, name="Jana Malá")
+    adult, teen = proven(age=20), proven(age=16)
+    job = new_job(e, title="Tajná práce Xyz")
+    ok(apply(adult, job)); ok(apply(teen, job))
+    boss = make_admin(proven(age=40, name="Ota Správce"))
+    r = rpc("admin_delete_job", {"p_job": job["id"], "p_reason": "Podvodná nabídka"}, boss)
+    assert r.status_code in (200, 204), r.text
+    for w in (adult, teen):
+        assert items(w, "job_removed") == [{"kind": "job_removed", "title": "Job removed by a moderator",
+                                            "link_id": None, "job": None, "name": None}]
+        e_mail = compose_for(w, "applications")
+        assert REMOVED_BY_MODERATOR["en"] in e_mail["text"] and REMOVED_BY_MODERATOR["cs"] in e_mail["text"]
+        raw = json.dumps(e_mail, ensure_ascii=False)
+        for secret in ("Tajná práce", "Xyz", "Jana", "Ota", "Podvodná"):
+            assert secret not in raw, secret
 
 
 def test_several_messages_of_one_chat_are_one_item():

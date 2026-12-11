@@ -19,6 +19,7 @@ from test_scheduling import ONCE, backdate, d, apply_twice
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 MIGRATION = "supabase/migrations/20261222000000_admins.sql"
+FOLLOWUPS = "supabase/migrations/20261223000000_admin_followups.sql"
 NIGHT = {**ONCE, "start_time": "22:00", "end_time": "02:00"}
 DAY = {**ONCE, "start_time": "10:00", "end_time": "14:00"}
 
@@ -58,6 +59,12 @@ def admin_log(target_id):
     """The admin rows about one target, oldest first, read with the service key."""
     return ok(_svc("GET", "moderation_log", params={"target_id": f"eq.{target_id}", "action": "eq.admin",
                                                     "order": "id.asc"}))
+
+
+def full_log(target_id):
+    """Every log row about one target, oldest first: (action, decision, note)."""
+    rows = ok(_svc("GET", "moderation_log", params={"target_id": f"eq.{target_id}", "order": "id.asc"}))
+    return [(x["action"], x["decision"], x["note"]) for x in rows]
 
 
 def notes(user, kind):
@@ -203,7 +210,19 @@ def test_admin_edits_a_job_and_the_employer_is_told_with_the_reason():
     assert len(log) == 1
     assert (log[0]["moderator_id"], log[0]["target_kind"], log[0]["decision"], log[0]["note"]) == (
         a.id, "job", "edit", "Phone number removed from the text.")
-    assert log[0]["details"] == {"fields": ["description", "payment", "title"]}
+    # Which job, as it was saved: the log says so even after later edits.
+    assert log[0]["details"] == {"fields": ["description", "payment", "title"], "title": "Venceni psa v Praze"}
+
+
+def test_the_log_keeps_the_title_each_edit_saved():
+    e = employer()
+    job = new_job(e, title="Prvni nazev")
+    a = admin()
+    ok(edit(a, job, {"title": "Druhy nazev"}))
+    ok(edit(a, job, {"payment": 333}))
+    ok(_svc("PATCH", "jobs", {"title": "Treti nazev"}, params={"id": f"eq.{job['id']}"}))   # the employer, later
+    assert [x["details"] for x in admin_log(job["id"])] == [
+        {"fields": ["title"], "title": "Druhy nazev"}, {"fields": ["payment"], "title": "Druhy nazev"}]
 
 
 def test_an_edit_without_a_reason_says_only_what_happened():
@@ -299,7 +318,8 @@ def test_the_youth_hours_hold_for_an_admin_edit():
     # The same times with a minimum age of 18 are fine, as for the employer.
     ok(edit(a, job, {"min_age": 18, "start_time": "22:00", "end_time": "02:00"}))
     refused(edit(a, job, {"min_age": 16}), "youth_hours")
-    assert admin_log(job["id"])[0]["details"] == {"fields": ["end_time", "min_age", "start_time"]}
+    assert admin_log(job["id"])[0]["details"] == {"fields": ["end_time", "min_age", "start_time"],
+                                                  "title": job["title"]}
 
 
 def test_a_started_minor_keeps_the_youth_hours_whatever_the_admin_sets():
@@ -431,6 +451,24 @@ def test_admin_deletes_a_job_applicants_and_employer_are_told():
     assert [(x["target_kind"], x["decision"], x["note"]) for x in log] == [("job", "delete", "Scam")]
 
 
+def test_the_log_names_the_deleted_job():
+    e = employer()
+    title = f"Smazana {tag()}"
+    job = new_job(e, title=title)
+    ok(delete_job(admin(), job, None))
+    assert [(x["decision"], x["details"]) for x in admin_log(job["id"])] == [("delete", {"title": title})]
+
+
+def test_admin_cannot_delete_a_draft():
+    # As for an edit: a draft is its employer's until it is published.
+    e = employer()
+    draft = new_job(e, status="draft")
+    refused(delete_job(admin(), draft, "Nevhodne"), "draft_job")
+    assert job_row(draft)["status"] == "draft"
+    assert admin_log(draft["id"]) == []
+    assert notes(e, "moderation") == []
+
+
 def test_an_employers_own_delete_still_names_the_employer():
     e, w = employer(), worker()
     job = new_job(e, title="Vlastni smazani")
@@ -483,8 +521,9 @@ def test_admin_deletes_a_post_and_its_author_is_told():
         "Post removed by a moderator",
         'A Gigvanta moderator removed your post "Prodam levne ucebnice, pisa na 777 123 456". '
         "Reason: No phone numbers, please.", None)]
-    assert [(x["target_kind"], x["decision"], x["note"]) for x in admin_log(p["id"])] == [
-        ("post", "delete", "No phone numbers, please.")]
+    assert [(x["target_kind"], x["decision"], x["note"], x["details"]) for x in admin_log(p["id"])] == [
+        ("post", "delete", "No phone numbers, please.",
+         {"excerpt": "Prodam levne ucebnice, pisa na 777 123 456"})]
     # Gone already: nothing to delete.
     refused(rpc("admin_delete_post", {"p_post": p["id"], "p_reason": None}, a), "not_found", 404)
 
@@ -496,6 +535,8 @@ def test_a_long_post_is_named_by_its_start():
     ok(rpc("admin_delete_post", {"p_post": p["id"], "p_reason": None}, admin()))
     assert notes(author, "moderation") == [(
         "Post removed by a moderator", f'A Gigvanta moderator removed your post "{"A" * 79}…".', None)]
+    # The log keeps the same start, never the whole text.
+    assert admin_log(p["id"])[0]["details"] == {"excerpt": "A" * 79 + "…"}
 
 
 def test_admin_deletes_a_comment_and_its_author_is_told():
@@ -511,7 +552,8 @@ def test_admin_deletes_a_comment_and_its_author_is_told():
         "Comment removed by a moderator", 'A Gigvanta moderator removed your comment "Ja, napis mi na Insta".',
         p["id"])]
     assert notes(poster, "moderation") == []
-    assert [(x["target_kind"], x["decision"]) for x in admin_log(c["id"])] == [("comment", "delete")]
+    assert [(x["target_kind"], x["decision"], x["details"]) for x in admin_log(c["id"])] == [
+        ("comment", "delete", {"excerpt": "Ja, napis mi na Insta"})]
     refused(rpc("admin_delete_comment", {"p_comment": c["id"], "p_reason": None}, a), "not_found", 404)
 
 
@@ -570,16 +612,119 @@ def test_admin_limits_an_account_and_lifts_it():
     assert len(notes(rogue, "account_restricted")) == 1
 
 
-def test_lifting_a_limit_set_by_reports_keeps_the_reports_open():
-    e = employer()
-    for _ in range(3):
-        report(worker(), "user", e.id, "rude")
+def reports_about(user):
+    """(target_kind, resolution) of every report about the account and its messages, oldest first."""
+    rows = _db_scalar("select coalesce(string_agg(r.target_kind || ':' || coalesce(r.resolution, 'open'), ' ' "
+                      "order by r.created_at, r.id), '') from public.reports r "
+                      f"where (r.target_kind = 'user' and r.target_id = '{user.id}') or (r.target_kind = 'message' "
+                      f"and exists (select 1 from public.messages m where m.id = r.target_id and m.sender_id = '{user.id}'))")
+    return rows.split()
+
+
+def limited_by_reports(tag_=""):
+    """An employer limited by three reporters: two about the account, one about a message it sent a minor."""
+    e = employer(f"Nahlaseny {tag_}{tag()}")
+    kid = worker(age=15)
+    job = new_job(e)
+    ok(apply(kid, job), 201)
+    conv = ok(start_chat(e, kid, job), 201)[0]
+    msg = ok(say(e, conv, "Napis mi na WhatsApp"), 201)[0]
+    reporters = [worker(), worker(), kid]
+    report(reporters[0], "user", e.id, "rude")
+    report(reporters[1], "user", e.id, "rude")
+    report(kid, "message", msg["id"], "rude")
     assert restricted(e)
+    return e, conv, reporters
+
+
+def test_lifting_a_limit_closes_the_reports_as_a_restore_does():
+    # A moderator's Restore in Reports, for comparison.
+    m = make_moderator(worker(age=30))
+    other, _, other_reporters = limited_by_reports("Obnoveny ")
+    r = rpc("mod_resolve_report", {"p_target_kind": "user", "p_target_id": other.id, "p_decision": "restore",
+                                   "p_note": "Domluveno"}, m)
+    assert r.status_code in (200, 204), r.text
+
+    e, conv, reporters = limited_by_reports()
     a = admin()
-    assert ok(rpc("admin_set_restricted", {"p_user": e.id, "p_on": False, "p_reason": None}, a)) is False
+    assert ok(rpc("admin_set_restricted", {"p_user": e.id, "p_on": False, "p_reason": "Domluveno"}, a)) is False
     assert not restricted(e)
-    row = queue_row(a, e.id)
-    assert row["reporters"] == 3 and row["acted_on"] is False
+    ok(say(e, conv), 201)
+    # The reports are closed as by the restore: none open, none counting, each reporter told the same.
+    assert reports_about(e) == ["user:dismissed", "user:dismissed", "message:dismissed"]
+    assert reports_about(e) == reports_about(other)
+    assert queue_row(a, e.id) is None
+    told = lambda people: [[(t, b) for t, b, _ in notes(p, "report_reviewed")] for p in people]
+    assert told(reporters) == told(other_reporters)
+    assert told(reporters[:2]) == [[("Your report was reviewed",
+                                     "Thanks for reporting. A Gigvanta moderator looked at it and found no rule broken.")]] * 2
+    # So the next report starts again from one: it doesn't limit the account at once.
+    report(worker(), "user", e.id, "rude")
+    assert not restricted(e)
+    ok(say(e, conv), 201)
+    # The log: the restore as a moderator's, then the admin's lift.
+    assert full_log(e.id) == [("report", "restore", "Domluveno"), ("admin", "lift", "Domluveno")]
+    assert full_log(other.id) == [("report", "restore", "Domluveno")]
+    # Nobody else's limit or reports change.
+    assert restricted(other) is False
+
+
+def test_lifting_a_limit_without_reports_logs_only_the_lift():
+    w = worker()
+    a = admin()
+    assert ok(rpc("admin_set_restricted", {"p_user": w.id, "p_on": True, "p_reason": None}, a)) is True
+    assert ok(rpc("admin_set_restricted", {"p_user": w.id, "p_on": False, "p_reason": None}, a)) is False
+    assert full_log(w.id) == [("admin", "restrict", None), ("admin", "lift", None)]
+    # Nobody to tell: no reports were reviewed.
+    assert notes(w, "account_restricted") and not notes(w, "report_reviewed")
+
+
+def test_lifting_what_isnt_limited_closes_nothing():
+    e = employer()
+    for _ in range(2):
+        report(worker(), "user", e.id, "rude")
+    assert not restricted(e)
+    assert ok(rpc("admin_set_restricted", {"p_user": e.id, "p_on": False, "p_reason": None}, admin())) is False
+    assert reports_about(e) == ["user:open", "user:open"]
+    assert full_log(e.id) == []
+
+
+def test_account_rows_in_the_log_keep_the_name_everyone_saw():
+    t = tag()
+    a = admin()
+    w = worker(age=17, name=f"Jana{t} Skryta{t}")
+    ok(patch("profiles", {"private_profile": True}, w, params={"id": f"eq.{w.id}"}))
+    shown = f"Jana{t} S."
+    ok(rpc("admin_set_restricted", {"p_user": w.id, "p_on": True, "p_reason": None}, a))
+    ok(rpc("admin_set_restricted", {"p_user": w.id, "p_on": False, "p_reason": None}, a))
+    grown = worker(age=30, name=f"Marek{t} Moderator{t}")
+    ok(rpc("admin_add_moderator", {"p_user": grown.id}, a))
+    # A later rename doesn't change what the log says.
+    ok(patch("private_details", {"full_name": f"Marek{t} Jiny{t}"}, grown, params={"user_id": f"eq.{grown.id}"}))
+    ok(rpc("admin_remove_moderator", {"p_user": grown.id}, a))
+    assert [(x["decision"], x["details"]) for x in admin_log(w.id)] == [
+        ("restrict", {"name": shown}), ("lift", {"name": shown})]
+    assert [(x["decision"], x["details"]) for x in admin_log(grown.id)] == [
+        ("add_moderator", {"name": f"Marek{t} Moderator{t}"}), ("remove_moderator", {"name": f"Marek{t} Jiny{t}"})]
+    # Never the full name of a private profile, an email or a year of birth.
+    raw = str(admin_log(w.id)) + str(admin_log(grown.id))
+    assert f"Skryta{t}" not in raw and w.email not in raw and grown.email not in raw
+    details = str([x["details"] for x in admin_log(w.id) + admin_log(grown.id)])
+    assert str(YEAR - 18) not in details and str(YEAR - 31) not in details
+
+
+def test_a_deleted_account_leaves_the_log_without_its_name():
+    t = tag()
+    a = admin()
+    gone = worker(age=30, name=f"Petra{t} Odesla{t}")
+    stays = worker(age=30, name=f"Ota{t} Zustal{t}")
+    for u in (gone, stays):
+        ok(rpc("admin_set_restricted", {"p_user": u.id, "p_on": True, "p_reason": None}, a))
+    _db_scalar(f"delete from auth.users where id = '{gone.id}'")
+    # The rows stay; only the name is gone, and only the deleted account's.
+    assert [(x["decision"], x["details"]) for x in admin_log(gone.id)] == [("restrict", {})]
+    assert [(x["decision"], x["details"]) for x in admin_log(stays.id)] == [
+        ("restrict", {"name": f"Ota{t} Zustal{t}"})]
 
 
 def test_admin_cannot_limit_themselves_or_a_missing_account():
@@ -744,6 +889,7 @@ def test_the_log_shows_admin_actions_to_every_moderator():
     r = rows[0]
     assert (r["action"], r["target_kind"], r["decision"], r["note"], r["moderator_id"], r["moderator_name"]) == (
         "admin", "post", "delete", "Rude", a.id, a.data["full_name"])
+    assert r["details"] == {"excerpt": "Nevhodne"}
 
 
 # ----------------------------------------------------------------------------
@@ -753,3 +899,11 @@ def test_the_log_shows_admin_actions_to_every_moderator():
 def test_the_migration_applies_again():
     apply_twice(MIGRATION)
     assert ok(rpc("am_i_admin", {}, admin())) is True
+
+
+def test_the_follow_ups_apply_again():
+    apply_twice(FOLLOWUPS)
+    a = admin()
+    job = new_job(employer(), title=f"Znovu {tag()}")
+    ok(edit(a, job, {"title": "Znovu upraveno"}))
+    assert admin_log(job["id"])[0]["details"] == {"fields": ["title"], "title": "Znovu upraveno"}
