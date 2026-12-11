@@ -22,6 +22,31 @@
 }
 @media (max-width: 419px) { .hero-search .btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 
+/* Signed in on a computer: the desktop app's card above the hero, until closed. */
+.app-promo-wrap { padding-top: 24px; }
+.app-promo-wrap + .hero { padding-top: 48px; }
+.app-promo {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px 20px;
+  padding: 16px 12px 16px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card);
+}
+.app-promo-mark {
+  display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--r-card);
+  background: var(--accent); color: var(--accent-ink);
+}
+.app-promo-text { min-width: 0; }
+.app-promo h2 { font: 700 1.1875rem/1.25 var(--font-display); letter-spacing: -0.01em; }
+.app-promo p { margin-top: 4px; color: var(--muted); font-size: .9375rem; max-width: 60ch; }
+.app-promo-go { white-space: nowrap; }
+.app-promo-close { color: var(--muted); }
+.app-promo-close:hover { color: var(--fg); }
+@media (max-width: 699px) {
+  .app-promo { grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 12px 14px; }
+  .app-promo-mark { width: 40px; height: 40px; }
+  .app-promo-go { grid-column: 2 / -1; grid-row: 2; justify-self: start; }
+  .app-promo-close { grid-column: 3; grid-row: 1; margin: -6px -2px 0 0; }
+  .app-promo-wrap + .hero { padding-top: 32px; }
+}
+
 .lede { color: var(--muted); font-size: 1.125rem; max-width: 46ch; }
 .sec { padding-block: 80px; border-top: 1px solid var(--line); }
 .sec-head { display: grid; gap: 14px; margin-bottom: 40px; max-width: 720px; }

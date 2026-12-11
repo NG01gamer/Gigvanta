@@ -23,6 +23,7 @@ const ICONS = {
   chat: 'M4 5h16v11H9l-5 4V5Z',
   plus: 'M12 5v14M5 12h14',
   briefcase: 'M4 8h16v11H4V8Zm5 0V5h6v3M4 13h16',
+  download: 'M12 3v12m0 0-5-5m5 5 5-5M4 20h16',
   people: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 9c.6-3 3-5 6-5s5.4 2 6 5m1-9a3 3 0 1 0 0-6m2 15c-.3-2-1.4-3.6-3-4.4',
 };
 
@@ -116,7 +117,7 @@ function themeMenu() {
 
 /**
  * The person's own places (the "Me" sheet): Saved jobs (workers), Profile,
- * Settings, then Sign out. Only screens this build has are listed.
+ * Settings, the desktop app, then Sign out. Only screens this build has are listed.
  */
 function meItems(a, close) {
   const link = (route, hash, label) => (routeAvailable(route)
@@ -130,6 +131,7 @@ function meItems(a, close) {
     link('settings', '#/settings', t('nav.settings')),
     a.role === 'employer' ? link('verification', '#/verification', t('nav.verification')) : null,
     a.isModerator ? link('moderation', '#/moderation', t('nav.moderation')) : null,
+    link('download', '#/download', t('nav.downloadApp')),
     signOut,
   ].filter(Boolean);
   return items;
@@ -194,6 +196,19 @@ function navLink(href, label, route, iconPath) {
     iconPath ? icon(iconPath) : null, el('span', {}, label));
 }
 
+/**
+ * Signed in, the desktop app (#/download) keeps a place in the header: an
+ * outlined pill with its icon and "Download app", the icon alone where the
+ * header is tight (the words stay its name and tooltip). Phones have it in the
+ * Me sheet instead.
+ */
+function downloadButton() {
+  if (!routeAvailable('download')) return null;
+  const label = t('nav.downloadApp');
+  return el('a', { class: 'btn header-download', attrs: { href: '#/download', 'data-route': 'download', title: label } },
+    icon(ICONS.download), el('span', { class: 'header-download-label' }, label));
+}
+
 function headerTools(extraTools) {
   bellEl = account && routeAvailable('notifications') ? bell() : null;
   const signedOut = account ? [] : [
@@ -202,7 +217,7 @@ function headerTools(extraTools) {
     el('a', { class: 'btn btn-primary header-signin', attrs: { href: '#/sign-in', 'data-route': 'signIn' } },
       t('nav.signIn')),
   ];
-  return el('div', { class: 'header-tools' }, ...extraTools, bellEl, langButton(), themeMenu(),
+  return el('div', { class: 'header-tools' }, ...extraTools, account ? downloadButton() : null, bellEl, langButton(), themeMenu(),
     account ? accountMenu(account) : null, ...signedOut);
 }
 
@@ -285,7 +300,7 @@ export function renderShell({ account: a = null, onSignOut: so = null, extraTool
   messagesLinks = [];
   toolsEl = headerTools(extra);
   siteNavEl = siteNav();
-  const header = el('header', { class: `site-header${account ? ' signed-in' : ''}` },
+  const header = el('header', { class: `site-header${account ? ' signed-in' : ''}${account && account.role === 'employer' ? ' employer' : ''}` },
     el('div', { class: 'wrap header-row' },
       brand(28),
       siteNavEl,
@@ -330,6 +345,7 @@ export function setAccount(a) {
   account = a;
   if (!toolsEl) return;
   headerEl.classList.toggle('signed-in', !!a);
+  headerEl.classList.toggle('employer', !!a && a.role === 'employer');
   closers = [];
   messagesLinks = [];
   const tools = headerTools(extra);

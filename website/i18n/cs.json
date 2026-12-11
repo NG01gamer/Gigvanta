@@ -795,6 +795,10 @@
   "nav.saved": "Uložené nabídky",
   "nav.profile": "Profil",
   "nav.settings": "Nastavení",
+  "nav.downloadApp": "Stáhnout aplikaci",
+  "home.appPromo.title": "Gigvanta pro váš počítač",
+  "home.appPromo.body": "Bezplatná aplikace pro Windows a Mac. Přihlaste se tímto účtem a aplikace se bude sama aktualizovat.",
+  "home.appPromo.hide": "Skrýt",
   "nav.notificationsUnread": {
     "one": "Oznámení, {count} nepřečtené",
     "few": "Oznámení, {count} nepřečtená",

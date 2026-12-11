@@ -114,7 +114,7 @@ test('the header fits from 760 px up, in Czech with a long name @desktop', async
   for (const signedIn of [false, true]) {
     if (signedIn) await signInPage(page, worker);
     else await page.reload();
-    for (const width of [760, 900, 1024, 1280]) {
+    for (const width of [760, 900, 1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 800 });
       const nav = page.getByRole('navigation', { name: 'Hlavní' }).filter({ visible: true });
       const names = signedIn ? ['Najít práci', 'Moje přihlášky', 'Zprávy', 'Komunita'] : ['Najít práci', 'Průvodce', 'Stáhnout'];
@@ -122,6 +122,7 @@ test('the header fits from 760 px up, in Czech with a long name @desktop', async
         await expect(nav.getByRole('link', { name })).toBeInViewport({ ratio: 1 });
       }
       if (signedIn) await expect(page.getByRole('button', { name: /Bartoloměj/ })).toBeInViewport({ ratio: 1 });
+      if (signedIn) await expect(page.locator('header').getByRole('link', { name: 'Stáhnout aplikaci' })).toBeInViewport({ ratio: 1 });
       else await expect(page.getByRole('link', { name: 'Přihlásit se' })).toBeInViewport({ ratio: 1 });
       expect(await wrappedHeaderLabels(page), `wrapped labels at ${width} px`).toEqual([]);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -150,15 +151,15 @@ test('at 360 px the signed-in bottom bar shows every label whole, in Czech and E
 test('an employer\'s header fits from 760 px up in Czech and English, and the bottom bar shows every label whole @desktop', async ({ page, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null, name: `Rodinná kavárna U Zlatého klíče ${tag}` });
   const words = {
-    cs: { main: 'Hlavní', links: ['Najít práci', 'Moje nabídky', 'Zadat nabídku', 'Zprávy', 'Komunita'] },
-    en: { main: 'Main', links: ['Find work', 'My jobs', 'Post a job', 'Messages', 'Community'] },
+    cs: { main: 'Hlavní', download: 'Stáhnout aplikaci', links: ['Najít práci', 'Moje nabídky', 'Zadat nabídku', 'Zprávy', 'Komunita'] },
+    en: { main: 'Main', download: 'Download app', links: ['Find work', 'My jobs', 'Post a job', 'Messages', 'Community'] },
   };
   await page.goto('/');
   for (const lang of ['cs', 'en']) {
     await page.evaluate((l) => localStorage.setItem('gv.lang', l), lang);
     await signInPage(page, employer);
     const [findWork, ...rest] = words[lang].links;
-    for (const width of [760, 900, 1024, 1100, 1280]) {
+    for (const width of [760, 900, 1024, 1100, 1280, 1440]) {
       await page.setViewportSize({ width, height: 800 });
       const nav = page.getByRole('navigation', { name: words[lang].main }).filter({ visible: true });
       // Below 1024 px Find work gives its place to Post a job, as in the phone bar.
@@ -170,6 +171,7 @@ test('an employer\'s header fits from 760 px up in Czech and English, and the bo
       await expect(nav.getByRole('link').filter({ visible: true })).toHaveText(names);
       const account = page.getByRole('button', { name: /Rodinná kavárna/ });
       await expect(account).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('header').getByRole('link', { name: words[lang].download })).toBeInViewport({ ratio: 1 });
       expect((await account.boundingBox()).width, `account button at ${width} px`).toBeGreaterThanOrEqual(44);
       expect(await wrappedHeaderLabels(page), `wrapped labels at ${width} px in ${lang}`).toEqual([]);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

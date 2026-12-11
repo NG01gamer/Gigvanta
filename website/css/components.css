@@ -191,6 +191,29 @@ textarea.input { min-height: 120px; resize: vertical; }
   .account-btn .account-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
+/* Signed in: the desktop app's button, an outlined lime pill. Where the header
+   is tight it keeps its icon only (the words stay its name and tooltip); phones
+   have it in the Me sheet. */
+.header-download {
+  gap: 8px; padding: 0 16px 0 12px; white-space: nowrap;
+  border-color: var(--accent-text); color: var(--accent-text); font-size: .875rem;
+}
+.header-download:hover, .header-download[aria-current="page"] { background: var(--accent-soft); }
+.header-download .icon { width: 20px; height: 20px; }
+@media (max-width: 759px) { .header-tools .header-download { display: none; } }
+/* The words need 1280 px and a worker's four links; an employer's five links
+   leave room for the icon only, so their name is not squeezed out. */
+@media (max-width: 1279px) {
+  .header-download { padding: 0; min-width: 44px; }
+  .header-download .header-download-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+.site-header.employer .header-download { padding: 0; min-width: 44px; }
+.site-header.employer .header-download .header-download-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* 1024-1099 px, an employer's Find work is back: the logo keeps its words off a little longer. */
+@media (min-width: 1024px) and (max-width: 1099px) {
+  .site-header.employer .brand .wordmark { display: none; }
+}
+
 /* Forms ------------------------------------------------------------------------ */
 .form-error { color: var(--danger); font-weight: 600; }
 .success { color: var(--success); font-weight: 600; }

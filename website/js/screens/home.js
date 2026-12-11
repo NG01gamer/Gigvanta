@@ -8,9 +8,14 @@ import { listOpenJobs } from '../api/jobs.js';
 import { jobCard } from '../ui/jobCard.js';
 import { cardContext, visibleJobs } from '../ui/jobActions.js';
 import { renderDownloadSection } from './download.js';
+import { getSession } from '../api/auth.js';
+import { computerKind } from '../api/releases.js';
 
 const NEWEST = 6;
 const CHEV = 'M5 6l6 6-6 6M12 6l6 6-6 6';
+const DL = 'M12 3v12m0 0-5-5m5 5 5-5M4 20h16';
+const CROSS = 'M6 6l12 12M18 6 6 18';
+const PROMO_HIDDEN = 'gv.appPromoHidden';
 const SEARCH = 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13Zm4.75-1.75L20 20';
 let seq = 0;
 
@@ -161,11 +166,48 @@ function closing() {
       el('a', { class: 'btn btn-primary btn-lg', attrs: { href: href('jobs') } }, t('home.findWork'))));
 }
 
+function promoHidden() {
+  try { return localStorage.getItem(PROMO_HIDDEN) === '1'; } catch { return false; }
+}
+
+function onHandheld() {
+  try {
+    return computerKind(navigator.userAgent || '', navigator.platform || '', navigator.maxTouchPoints || 0) === 'handheld';
+  } catch { return false; }
+}
+
+/**
+ * Signed in on a computer: a small card for the desktop app above the hero.
+ * Closing it hides it in this browser for good (the header keeps its button).
+ */
+function appPromo() {
+  if (!getSession() || promoHidden() || onHandheld()) return null;
+  const hide = t('home.appPromo.hide');
+  const card = el('section', { class: 'app-promo', attrs: { 'aria-labelledby': 'home-app-promo-title' } },
+    el('span', { class: 'app-promo-mark' }, icon(DL)),
+    el('div', { class: 'app-promo-text' },
+      el('h2', { attrs: { id: 'home-app-promo-title' } }, t('home.appPromo.title')),
+      el('p', {}, t('home.appPromo.body'))),
+    el('a', { class: 'btn btn-primary app-promo-go', attrs: { href: href('download') } },
+      icon(DL), el('span', {}, t('nav.downloadApp'))),
+    el('button', { class: 'icon-btn app-promo-close', attrs: { type: 'button', title: hide },
+      on: { click: () => {
+        try { localStorage.setItem(PROMO_HIDDEN, '1'); } catch { /* hidden for this visit only */ }
+        wrap.remove();
+        const h1 = document.getElementById('home-hero-title');
+        if (h1) h1.focus({ preventScroll: true });
+      } } },
+    icon(CROSS), el('span', { class: 'visually-hidden' }, hide)));
+  const wrap = el('div', { class: 'wrap app-promo-wrap' }, card);
+  return wrap;
+}
+
 /** The router's entry point. */
 export async function render({ signal } = {}) {
   shots = [];
   const liveSec = await live(signal);
   const page = el('div', { class: 'home' },
+    appPromo(),
     hero(),
     liveSec,
     audience('young', t('home.youngMarker'), t('home.youngTitle'), t('home.youngLede'),

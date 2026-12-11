@@ -779,6 +779,10 @@
   "nav.saved": "Saved jobs",
   "nav.profile": "Profile",
   "nav.settings": "Settings",
+  "nav.downloadApp": "Download app",
+  "home.appPromo.title": "Gigvanta for your computer",
+  "home.appPromo.body": "The free app for Windows and Mac. Sign in with this account and it keeps itself up to date.",
+  "home.appPromo.hide": "Hide this",
   "nav.notificationsUnread": {
     "one": "Notifications, {count} unread",
     "other": "Notifications, {count} unread"
