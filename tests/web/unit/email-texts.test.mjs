@@ -55,6 +55,21 @@ test('every email has its subject, line, footer and button', () => {
     'footer.privacy', 'footer.noreply']) assert.ok(texts[k], k);
 });
 
+test('every group has a header label and every line a status tag, naming nobody', () => {
+  for (const g of ['applications', 'messages', 'account', 'alerts']) assert.ok(texts[`label.${g}`], `label.${g}`);
+  for (const k of ['application', 'accepted', 'rejected', 'cancelled', 'closed', 'message', 'verification', 'restricted', 'jobHidden'])
+    assert.ok(texts[`tag.${k}`], `tag.${k}`);
+  for (const k of Object.keys(texts).filter((k) => /^(label|tag)\./.test(k))) {
+    assert.doesNotMatch(texts[k].cs + texts[k].en, /[{}]/, `${k} carries no name or title`);
+    assert.ok(texts[k].cs.length <= 20 && texts[k].en.length <= 20, `${k} is short`);
+  }
+  // Every line has its tag (a removed job's line uses tag.closed).
+  for (const k of Object.keys(texts).filter((k) => k.startsWith('line.'))) {
+    const base = k.split('.')[1];
+    assert.ok(texts[`tag.${base === 'removed' ? 'closed' : base}`], `${k} has a tag`);
+  }
+});
+
 test('the safety line is the chat note without its first sentence, said for the chat', () => {
   assert.equal(texts.safety.en, en['safety.note.minor'].replace("You're chatting with an adult. ", '').replace(' above.', ' in the chat.'));
   assert.equal(texts.safety.cs, cs['safety.note.minor'].replace('Píšete si s dospělým. ', '')
@@ -71,8 +86,9 @@ test('the wrapper keeps the template\'s look and leaves room for the email', () 
   assert.match(head, /^<!doctype html>/);
   assert.match(head, /<title>\{\{title\}\}<\/title>/);
   assert.match(head, />\{\{preheader\}\}&nbsp;&zwnj;/);
+  assert.match(head, /<td class="gv-label"[^>]*>\{\{label\}\}<\/td>\n/);
   assert.match(head, /<tr><td class="gv-card"[^\n]*\n<table role="presentation" width="100%"[^\n]*\n$/);
-  assert.match(footOpen, /^<\/table>\n<\/td><\/tr>\n<tr><td class="gv-faint"[^\n]*\n$/);
-  assert.match(footClose, /^<\/td><\/tr>\n[\s\S]*<\/html>\n$/);
+  assert.match(footOpen, /^<\/table>\n<\/td><\/tr>\n<tr><td class="gv-foot gv-pad"[^\n]*\n$/);
+  assert.match(footClose, /^<p [^\n]*Začněte v malém\. Dojděte dál\.[^\n]*Start small\. Go further\.[^\n]*\n<\/td><\/tr>\n[\s\S]*<\/html>\n$/);
   for (const part of [head, footOpen, footClose]) assert.doesNotMatch(part, /\{\{ \./, 'no template variable is left');
 });

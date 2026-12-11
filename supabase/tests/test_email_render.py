@@ -209,7 +209,7 @@ def test_one_item_subject_link_order_and_unsubscribe():
     assert "<title>Gigvanta</title>" in e["html"]
     assert "Něco na Gigvantě na vás čeká. / Something on Gigvanta is waiting for you." in e["html"]
     assert f'href="https://gigvanta.eu/#/job/{JOB}"' in e["html"]
-    assert e["html"].index("Vaše přihláška na „Venčení psa“ byla přijata.") < e["html"].index("Your application for “Venčení psa” was accepted.")
+    assert plain(e["html"]).index("Vaše přihláška na „Venčení psa“ byla přijata.") < plain(e["html"]).index("Your application for “Venčení psa” was accepted.")
     assert e["text"].index("byla přijata") < e["text"].index("---") < e["text"].index("was accepted")
     tok = db_scalar(f"select private.email_stop_token('{U}')")
     assert e["headers"] == {"List-Unsubscribe": f"<https://gigvanta.eu/#/email-off?t={tok}&g=applications>"}
@@ -265,6 +265,121 @@ def test_a_test_email_signs_its_stop_link_for_nobody():
     e = compose(user=None)
     tok = db_scalar("select private.email_stop_token('00000000-0000-0000-0000-000000000000')")
     assert e["headers"]["List-Unsubscribe"] == f"<https://gigvanta.eu/#/email-off?t={tok}&g=applications>"
+
+
+def plain(html):
+    """The HTML's text, tags left out (the job and the name are bold)."""
+    return re.sub(r"<[^>]+>", "", html)
+
+
+def halves(html):
+    """The Czech and the English part of an email's HTML."""
+    at = html.index("<h2")
+    return html[:at], html[at:]
+
+
+def label(html):
+    return re.search(r'<td class="gv-label"[^>]*>(.*?)</td>', html).group(1)
+
+
+# kind, fixed title -> Czech tag, English tag, its look (lime fill, grey fill, outline)
+TAGS = [
+    ("application", "New application", "Přihláška", "Application", "lime"),
+    ("application_status", "Application accepted", "Přijato", "Accepted", "lime"),
+    ("application_status", "Application rejected", "Nepřijato", "Not accepted", "grey"),
+    ("application_status", "Place cancelled", "Zrušeno", "Cancelled", "grey"),
+    ("application_status", "Application closed", "Uzavřeno", "Closed", "line"),
+    ("job_removed", "Job removed", "Uzavřeno", "Closed", "line"),
+    ("message", None, "Zpráva", "Message", "lime"),
+    ("verification", "Verification approved", "Ověření", "Verification", "line"),
+    ("account_restricted", "Account restricted", "Omezení", "Restriction", "grey"),
+    ("job_hidden", "Job hidden after reports", "Pozastaveno", "On hold", "grey"),
+]
+LOOK = {"lime": '<span style="display:inline-block;background-color:#C5F653;',
+        "grey": '<span class="gv-tag2" ', "line": '<span class="gv-tag3" '}
+
+
+@pytest.mark.parametrize("kind,title,cs,en,look", TAGS, ids=lambda v: str(v))
+def test_every_item_has_its_status_tag_in_both_languages(kind, title, cs, en, look):
+    grp = {"message": "messages", "verification": "account", "account_restricted": "account",
+           "job_hidden": "account"}.get(kind, "applications")
+    e = compose(grp=grp, items=[{"kind": kind, "title": title, "link_id": JOB, "job": "Venčení psa", "name": None}])
+    czech, english = halves(e["html"])
+    tags = [re.findall(r'(<span [^>]*>)([^<]*)</span><p class="gv-text"', part) for part in (czech, english)]
+    assert [[t for _, t in found] for found in tags] == [[cs], [en]]
+    assert all(span.startswith(LOOK[look]) for found in tags for span, _ in found)
+    # each item is a box with the lime bar
+    assert czech.count('class="gv-box" bgcolor="#F5F5EF" style="background-color:#F5F5EF;border-left:5px solid #C5F653;') == 1
+
+
+def test_a_digest_tags_each_item_in_order():
+    items = [{"kind": k, "title": t, "link_id": JOB, "job": "Venčení psa", "name": None} for k, t, *_ in TAGS[1:6]]
+    czech, english = halves(compose(items=items)["html"])
+    assert re.findall(r'>([^<>]*)</span><p class="gv-text"', czech) == [cs for _, _, cs, *_ in TAGS[1:6]]
+    assert re.findall(r'>([^<>]*)</span><p class="gv-text"', english) == [en for _, _, _, en, _ in TAGS[1:6]]
+
+
+# Each group's email with a job title and names in it: none of them may reach
+# the header band, whose label only names the group.
+LABELLED = {
+    "applications": ("Přihlášky &middot; Applications",
+                     [{"kind": "application", "title": "New application", "link_id": JOB, "job": "Tajná práce Xyz",
+                       "name": "Petr Novák"}]),
+    "messages": ("Zprávy &middot; Messages",
+                 [{"kind": "message", "title": "t", "link_id": JOB, "job": None, "name": "Jana Malá"}]),
+    "account": ("Účet &middot; Account",
+                [{"kind": "job_hidden", "title": "Job hidden after reports", "link_id": JOB, "job": "Tajná práce Xyz",
+                  "name": None}]),
+}
+
+
+@pytest.mark.parametrize("grp", LABELLED)
+def test_the_header_label_names_the_group_and_nobody(grp):
+    want, items = LABELLED[grp]
+    e = compose(grp=grp, items=items)
+    assert label(e["html"]) == want
+    head = e["html"][:e["html"].index('<tr><td class="gv-card"')]
+    body = e["html"][len(head):]
+    secrets = [v for i in items for v in (i["job"], i["name"]) if v]
+    assert secrets and all(v in body and v not in head for v in secrets)
+
+
+def test_notification_emails_take_the_account_emails_look():
+    e = compose()
+    html = e["html"]
+    assert html.index('class="gv-hd gv-pad" bgcolor="#111310"') < html.index('height:5px') < html.index('class="gv-card"') \
+        < html.index('>CS</td>') < html.index("<h1") < html.index('>EN</td>') < html.index("<h2") \
+        < html.index('class="gv-foot gv-pad"') < html.index("Začněte v malém. Dojděte dál.")
+    assert 'class="gv-btn gv-full" bgcolor="#C5F653"' in html and "border-bottom:3px solid #9CC52F" in html
+    assert 'class="gv-btn2 gv-full" style="mso-padding-alt:14px 27px;border:2px solid #111310;' in html
+    assert "{{" not in html
+
+
+def test_a_minor_s_message_email_names_nobody_and_keeps_the_safety_line():
+    emp, teen = proven(role="employer", age=None, name="Jana Malá"), proven(age=16)
+    job = new_job(emp, title="Venčení psa")
+    ok(apply(teen, job))
+    marker = "marker-" + uuid.uuid4().hex
+    send_message(emp, teen, marker, job=job)   # an adult may write to a minor who applied
+    e = compose_for(teen, "messages")
+    assert label(e["html"]) == "Zprávy &middot; Messages"
+    assert "Jana" not in json.dumps(e, ensure_ascii=False) and marker not in json.dumps(e)
+    czech, english = halves(e["html"])
+    assert ">Zpráva</span>" in czech and ">Message</span>" in english
+    assert 'class="gv-box gv-boxline"' in czech and "v chatu Nahlásit nebo Zablokovat" in czech
+    assert "use Report or Block in the chat" in english and "use Report or Block in the chat" in e["text"]
+
+
+def test_a_full_digest_stays_compact():
+    # 12 items, ten shown, with the longest job titles and names that are kept,
+    # full of characters that HTML escapes
+    job = ('Pes & "kočka" <dům> ' * 6)[:80]
+    name = ('Žofie & "Ola" ' * 6)[:60]
+    items = [{"kind": "application", "title": "New application", "link_id": JOB, "job": job, "name": name}] * 12
+    size, big = db_scalar(f"select octet_length(m::text) || ' ' || private.email_too_big(m) from "
+                          f"private.email_compose('x@testy.gigvanta.eu', 'applications', 'employer', "
+                          f"{lit(json.dumps(items))}::jsonb, false, '{U}') m").split()
+    assert big == "false" and int(size) < 40000, size
 
 
 # ----------------------------------------------------------------------------

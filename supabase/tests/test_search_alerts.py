@@ -837,6 +837,53 @@ def test_long_filters_keep_the_alert_email_small(extra, short):
 
 
 @pytest.mark.usefixtures("email_env")
+def test_the_biggest_alert_email_fits_one_request():
+    # The most an alert email can hold: 10 searches with the longest names, one
+    # job each with the longest title that is kept, more under each, full of
+    # characters that HTML escapes, and 600-byte links with every filter Find
+    # work reads. Counts (under 18) fit with those links; titles (18 and over)
+    # fit once email_run has every search link to Saved searches, as it does
+    # for an email too big for a request
+    # (test_an_alert_email_too_big_for_a_request_links_to_saved_searches_or_fails).
+    e = proven(role="employer", age=None)
+    title = ('Pes & "kočka" <dům> ' * 6)[:80]
+    jobs = [new_job(e, title=title)["id"] for _ in range(10)]
+    keys = ["q", "cat", "loc", "remote", "dur", "oneoff", "exp", "pay", "min", "age", "when", "fit", "myskills"]
+    per = (600 - len("#/jobs?saved=") - 36 - sum(len(k) + 2 for k in keys)) // len(keys)
+    full = "#/jobs?" + "".join(f"{k}=" + ("%C5%BD" * 30)[:per] + "&" for k in keys) + "saved=" + str(uuid.uuid4())
+    assert 590 <= len(full) <= 600
+    for adult, link, most in (("false", full, 58000), ("true", SAVED_SEARCHES.replace("https://gigvanta.eu/", ""), 50000)):
+        searches = [{"search_id": str(uuid.uuid4()), "name": ('Žofie & "Ola" ' * 6)[:60], "link": link,
+                     "shown": [j], "more": 99} for j in jobs]
+        size, big, boxes = _db_scalar(
+            f"select octet_length(m::text) || ' ' || private.email_too_big(m) || ' ' "
+            f"|| (length(m ->> 'html') - length(replace(m ->> 'html', 'border-left:5px solid #C5F653', ''))) / 29 "
+            f"from private.email_compose_alerts('x@testy.gigvanta.eu', null, {adult}, {lit(json.dumps(searches))}::jsonb) m"
+        ).split()
+        assert big == "false" and int(size) < most, (adult, size)
+        assert int(boxes) == 20          # a lime-bar box per search, in both languages
+
+
+@pytest.mark.usefixtures("email_env")
+def test_alert_searches_are_boxes_with_their_job_lines_and_no_titles_for_minors():
+    e = proven(role="employer", age=None)
+    mark = marker()
+    jobs = [new_job(e, title=f"Zahrada {mark} {i}")["id"] for i in range(2)]
+    searches = [{"search_id": str(uuid.uuid4()), "name": "Víkend", "link": "#/jobs?q=a&saved=x", "shown": jobs, "more": 1}]
+    for adult in (True, False):
+        mail = json.loads(_db_scalar(f"select private.email_compose_alerts('x@testy.gigvanta.eu', null, "
+                                     f"{str(adult).lower()}, {lit(json.dumps(searches))}::jsonb)::text"))
+        assert re.search(r'<td class="gv-label"[^>]*>Uložená hledání &middot; Saved searches</td>', mail["html"])
+        for part in mail["html"].split("<h2"):
+            box = re.search(r'<td class="gv-box" bgcolor="#F5F5EF" style="[^"]*border-left:5px solid #C5F653;'
+                            r'[^"]*">\n(.*?)</td></tr>', part, re.S).group(1)
+            assert ">Víkend</p>" in box
+            assert (f"Zahrada {mark} 0" in box) == adult and (f"Zahrada {mark} 1" in box) == adult
+            assert ("Nové nabídky: 3" in box or "New jobs: 3" in box) != adult
+        assert (mark in mail["html"] + mail["text"]) == adult
+
+
+@pytest.mark.usefixtures("email_env")
 @pytest.mark.parametrize("always", [False, True])
 def test_an_alert_email_too_big_for_a_request_links_to_saved_searches_or_fails(always):
     now = anchor()

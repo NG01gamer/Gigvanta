@@ -1,5 +1,5 @@
-// The notification emails' wrapper (head, style block, logo, card, footer),
-// cut from the account emails' template so the two look alike.
+// The notification emails' wrapper (head, style block, header band, card,
+// footer band), cut from the account emails' template so the two look alike.
 //
 //   node supabase/tools/email_wrapper.mjs
 //
@@ -20,10 +20,11 @@ function find(lines, from, test, what) {
 
 /**
  * extractWrapper(html) -> {head, footOpen, footClose}
- * head: the start through the card's inner table line, with {{title}} and
- *   {{preheader}} in place of the template's title and hidden preheader text;
- * footOpen: the card's closing </table> through the footer cell's opening line;
- * footClose: the footer cell's closing </td></tr> to the end.
+ * head: the start through the card's inner table line, with {{title}},
+ *   {{preheader}} and {{label}} (the header band's label, right of the logo)
+ *   in place of the template's own;
+ * footOpen: the card's closing </table> through the footer band's opening line;
+ * footClose: the slogan line to the end.
  * The email's rows go between head and footOpen, its footer paragraphs
  * between footOpen and footClose.
  */
@@ -33,20 +34,21 @@ export function extractWrapper(html) {
   if (!lines[card + 1].startsWith('<table role="presentation" width="100%"')) {
     throw new Error('email_wrapper: the card has no inner table');
   }
-  const faint = find(lines, card, (l) => l.startsWith('<tr><td class="gv-faint"'), 'the footer cell');
-  if (lines[faint - 2] !== '</table>' || lines[faint - 1] !== '</td></tr>') {
+  const foot = find(lines, card, (l) => l.startsWith('<tr><td class="gv-foot'), 'the footer band');
+  if (lines[foot - 2] !== '</table>' || lines[foot - 1] !== '</td></tr>') {
     throw new Error('email_wrapper: the card does not close just before the footer');
   }
-  const close = find(lines, faint + 1, (l) => l === '</td></tr>', 'the end of the footer cell');
+  const slogan = find(lines, foot + 1, (l) => l.startsWith('<p ') && l.includes('Začněte v malém.'), 'the slogan');
   let head = lines.slice(0, card + 2).join('\n') + '\n';
   const titled = head.replace(/<title>[^<]*<\/title>/, '<title>{{title}}</title>');
   const pre = titled.replace(/(<div style="display:none;[^>]*>)[^&<]*(&nbsp;&zwnj;)/, '$1{{preheader}}$2');
-  if (titled === head || pre === titled) throw new Error('email_wrapper: title or preheader not found');
-  head = pre;
+  const labelled = pre.replace(/(<td class="gv-label"[^>]*>).*?(<\/td>\n)/, '$1{{label}}$2');
+  if (titled === head || pre === titled || labelled === pre) throw new Error('email_wrapper: title, preheader or label not found');
+  head = labelled;
   return {
     head,
-    footOpen: lines.slice(faint - 2, faint + 1).join('\n') + '\n',
-    footClose: lines.slice(close).join('\n'),
+    footOpen: lines.slice(foot - 2, foot + 1).join('\n') + '\n',
+    footClose: lines.slice(slogan).join('\n'),
   };
 }
 

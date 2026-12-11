@@ -260,9 +260,13 @@ test('Outlook on Windows: the card stays 560 px, buttons keep their padding, a s
     const close = html.indexOf(`</td>${spacer}</tr></table>`);
     assert.ok(open > 0 && card > open && close > card, `${file}: the card sits in the 560 px cell`);
     // Outlook ignores padding on <a>: the button cell carries it too.
-    const buttons = [...html.matchAll(/<td class="(gv-btn2?)"[^>]*style="([^"]*)"/g)];
+    const buttons = [...html.matchAll(/<td class="(gv-btn2?) gv-full"[^>]*style="([^"]*)"[^>]*><a [^>]*style="([^"]*)"/g)];
     if (html.includes('{{ .ConfirmationURL }}')) assert.equal(buttons.length, 2, file);
-    for (const [, cls, style] of buttons) assert.match(style, /mso-padding-alt:13px 24px;/, `${file}: .${cls}`);
+    for (const [, cls, style, link] of buttons) {
+      const pad = /mso-padding-alt:(\d+px \d+px);/.exec(style);
+      assert.ok(pad, `${file}: .${cls} has mso-padding-alt`);
+      assert.match(link, new RegExp(`padding:${pad[1]};`), `${file}: .${cls} pads its link the same`);
+    }
     assert.match(html, /mso-ascii-font-family: Arial !important; mso-hansi-font-family: Arial !important;/, `${file}: Outlook font`);
   }
 });
@@ -273,6 +277,27 @@ test('the footer says where to ask, on the website\'s privacy page', () => {
     const tags = parse(read(DIR + file));
     assert.ok(tags.some((t) => t.name === 'a' && t.attrs.href === PRIVACY), file);
   }
+});
+
+test('design A: ink header band with a label, lime rule, CS and EN chips, ink footer band with the slogan', () => {
+  for (const file of Object.keys(TEMPLATES)) {
+    const html = read(DIR + file);
+    const hd = html.indexOf('<tr><td class="gv-hd gv-pad" bgcolor="#111310"');
+    const rule = html.indexOf('<tr><td bgcolor="#C5F653" style="background-color:#C5F653;height:5px;');
+    const card = html.indexOf('<tr><td class="gv-card"');
+    const foot = html.indexOf('<tr><td class="gv-foot gv-pad" bgcolor="#111310"');
+    assert.ok(hd > 0 && rule > hd && card > rule && foot > card, `${file}: header, rule, card, footer in order`);
+    const label = /<td class="gv-label"[^>]*>(.*?)<\/td>/.exec(html);
+    assert.ok(label && /^[^&]+ &middot; [^&]+$/.test(label[1]), `${file}: a two-language label`);
+    assert.doesNotMatch(label[1], /\{\{/, `${file}: the label carries no variable`);
+    const chips = [...html.matchAll(/<td class="gv-lang"[^>]*>(CS|EN)<\/td>/g)].map((m) => m[1]);
+    assert.deepEqual(chips, ['CS', 'EN'], file);
+    const en = html.indexOf('<td class="gv-pad" lang="en"');
+    assert.ok(html.indexOf('>CS</td>') < en && html.indexOf('>EN</td>') > en, `${file}: each chip opens its language`);
+    assert.match(html.slice(foot), /Začněte v malém\. Dojděte dál\.[\s\S]*Start small\. Go further\./, `${file}: the slogan in the footer`);
+  }
+  // The reset code keeps its big code style.
+  assert.match(read(`${DIR}recovery.html`), /class="gv-text gv-code" style="[^"]*font-size:36px;[^"]*letter-spacing:6px;[^"]*">\{\{ \.Token \}\}</);
 });
 
 test('colours are the brand tokens of docs/BRAND.md', () => {

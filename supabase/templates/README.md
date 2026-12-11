@@ -79,8 +79,17 @@ in the dashboard):
 
 ## Look
 
-Ink `#111310` on a pale page, one lime button, the olive period of the
-wordmark; dark colours for mail apps that follow the system's dark mode.
+A white card on a pale page between two ink `#111310` bands: on top the logo,
+the wordmark with its lime period and a short label for the email in both
+languages (*Nový účet · New account*), then a 5 px lime rule; at the bottom
+the footer text, its links and the slogan *Začněte v malém. Dojděte dál. /
+Start small. Go further.* Each language starts with a small ink chip (CS, EN).
+The Czech button is lime with a darker lime bottom edge; the English one is
+outlined in ink. The reset code and the two addresses of the change-email
+message sit in light boxes with a lime bar on the left. Mail apps that follow
+the system's dark mode get dark colours (the bands stay ink); on a phone the
+card fills the width, the label is hidden and the buttons span the card.
+
 Everything is inline on tables at most 560 px wide; the one `<style>` block
 holds the dark-mode and narrow-screen rules, which a mail app may ignore, one
 rule that stops Apple Mail colouring addresses and domains in its own blue,
@@ -98,7 +107,15 @@ file), with the wordmark next to it as text, so nothing is lost when images
 are blocked. Fonts: Space Grotesk and Inter when the reader has them,
 otherwise the system's own.
 
+The notification and alert emails are written in the database in the same
+look: `node supabase/tools/email_wrapper.mjs` cuts the head (with the header
+band, its label left open), the card and the footer band out of
+`confirmation.html` into `private.email_wrapper()`, which goes into the newest
+email migration. After a change to `confirmation.html`, run it and put its
+output into a new migration; `tests/web/unit/email-texts.test.mjs` fails while
+the two differ.
+
 `tests/web/unit/email-templates.test.mjs` checks every file (variables, no
 script or outside styles, images, the formal Czech "vy", size, HTML that
 parses, these subjects, the one-hour text, wrapping addresses, the Outlook
-pieces, brand colours).
+pieces, brand colours, the two bands with their label, chips and slogan).
