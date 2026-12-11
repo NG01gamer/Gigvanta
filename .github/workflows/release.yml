@@ -94,7 +94,10 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMW_WEBSITE_URL=
           cmake --build build --target tst_online
           eval "$(supabase/dev/stack.sh env)"
-          MW_SUPABASE_URL=$SUPABASE_URL MW_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY QT_QPA_PLATFORM=offscreen \
+          # The local stack's service key (a fixed development key, not a
+          # secret) lets the tests that name an admin or play a second device run.
+          MW_SUPABASE_URL=$SUPABASE_URL MW_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY \
+          MW_SUPABASE_SERVICE_KEY=$SUPABASE_SERVICE_KEY QT_QPA_PLATFORM=offscreen \
             ./build/tests/tst_online
       - if: always()
         run: supabase/dev/stack.sh down || true
