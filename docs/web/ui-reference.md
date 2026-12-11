@@ -921,14 +921,20 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   "Uphold". Reports about the moderator are shown with both buttons off and "You can't decide
   on your own verification or on reports about you. Another moderator has to."
 - Log: the newest 50 decisions and looks at ID files, with who and when; an admin's action
-  in words ("Job edited", "Post deleted", "Messaging limited", "Added to moderators", …),
-  for an edit "Changed: title, pay", and the reason as "Note: …".
+  in words ("Job edited", "Post deleted", "Messaging limited", "Added to moderators", …)
+  followed by the item as the log kept it at the time: the job's title or the start of the
+  post or comment in quotes (“…” / „…“), or the person's name ("Job deleted · “Úklid”",
+  "Messaging limited · Jana N."; older rows: the person's name now), all as plain text; for
+  an edit "Changed: title, pay", and the reason as "Note: …".
 - Admin (`#/moderation/admin`, admins only: `rpc/am_i_admin`; a moderator who opens it reads
   "This part is for Gigvanta's admins."): "Find a person" by "Name or account ID" (the name
   everyone sees, at least 2 characters; "Found: <n>", at most 20), each person with their
   role, "Member since …", "Admin" / "Moderator" / "Can't message under-18s now", "Limit
   messaging" or "Lift the limit", and "Make moderator" or "Remove from moderators" (each
-  asked first in a dialog, the limit with "Reason (optional)"). Below, "Moderators and
+  asked first in a dialog, the limit with "Reason (optional)"). Lifting says "This account
+  can message people under 18 again. The reports about it are closed, as with Restore under
+  Reports, and the people who reported it are told." (the server closes them as a Restore
+  does). Below, "Moderators and
   admins", admins first, each moderator with "Remove from moderators"; admins are added and
   removed by the site owner in the database.
 

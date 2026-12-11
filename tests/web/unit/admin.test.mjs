@@ -10,7 +10,7 @@ import { amIAdmin, adminUpdateJob, adminDeleteJob, adminDeletePost, adminDeleteC
 import { parseRoute, href, guardDecision } from '../../../website/js/core/router.js';
 import { errorMessage } from '../../../website/js/core/refusals.js';
 import { useStrings } from '../../../website/js/core/i18n.js';
-import { changedFields, logAction } from '../../../website/js/screens/moderation.js';
+import { changedFields, logAction, logItem } from '../../../website/js/screens/moderation.js';
 import { loadStrings } from './helpers.mjs';
 import { assertFormalCzech } from './czech.mjs';
 
@@ -161,9 +161,44 @@ test('the log says what an admin did, and which parts of a job changed', () => {
   }
 });
 
+test('the log names the item an admin acted on, as it was then', () => {
+  for (const lang of ['en', 'cs']) {
+    const s = loadStrings(lang);
+    useStrings(lang, s);
+    const [open, close] = s['mod.log.item'].split('{text}');
+    const row = (decision, kind, details) => ({ action: 'admin', decision, target_kind: kind, details });
+    assert.equal(logItem(row('edit', 'job', { fields: ['title'], title: 'Úklid kanceláře' })), `${open}Úklid kanceláře${close}`);
+    assert.equal(logItem(row('delete', 'job', { title: ' Hlídání ' })), `${open}Hlídání${close}`);
+    assert.equal(logItem(row('delete', 'post', { excerpt: 'Prodám učebnice…' })), `${open}Prodám učebnice…${close}`);
+    assert.equal(logItem(row('delete', 'comment', { excerpt: '<b>Ahoj</b>' })), `${open}<b>Ahoj</b>${close}`);
+    assert.equal(logItem(row('lift', 'user', { name: 'Jana N.' })), 'Jana N.');
+    assert.equal(logItem(row('add_moderator', 'user', { name: 'Petr Novák' })), 'Petr Novák');
+    // Rows from before the server kept it, other kinds of rows, and anything odd: nothing to say.
+    assert.equal(logItem(row('edit', 'job', { fields: ['title'] })), '');
+    assert.equal(logItem(row('delete', 'post', null)), '');
+    assert.equal(logItem(row('delete', 'post', { excerpt: 5 })), '');
+    assert.equal(logItem(row('delete', 'job', { title: '   ' })), '');
+    assert.equal(logItem({ action: 'report', decision: 'restore', target_kind: 'user', details: { name: 'X' } }), '');
+    assert.equal(logItem(null), '');
+  }
+  assert.equal(loadStrings('cs')['mod.log.item'], '„{text}“');
+  assert.equal(loadStrings('en')['mod.log.item'], '“{text}”');
+});
+
+test('the lift dialog says the reports are closed, as with Restore', () => {
+  const en = loadStrings('en');
+  const cs = loadStrings('cs');
+  assert.equal(en['mod.admin.liftBody'], 'This account can message people under 18 again. The reports about it are '
+    + 'closed, as with Restore under Reports, and the people who reported it are told.');
+  assert.match(cs['mod.admin.liftBody'], /Nahlášení na něj se uzavřou stejně jako po stisknutí Obnovit/);
+  assert.ok(cs['mod.admin.liftBody'].includes(cs['mod.report.restore']) && cs['mod.admin.liftBody'].includes(cs['mod.tab.reports']));
+  assert.ok(en['mod.admin.liftBody'].includes(en['mod.report.restore']) && en['mod.admin.liftBody'].includes(en['mod.tab.reports']));
+  for (const s of [en, cs]) assert.doesNotMatch(s['mod.admin.liftBody'], /stay|zůstanou/);
+});
+
 test('the admin wording in czech is formal and names nobody after a preposition', () => {
   const cs = loadStrings('cs');
-  const keys = Object.keys(cs).filter((k) => /^(mod\.admin|mod\.job|mod\.reason|job\.mod|feed\.mod|notif\.moderation|refusal\.(not_admin|work_under_way|not_found|is_admin|moderator_minor|query_short|reason_long|draft_job))/.test(k));
+  const keys = Object.keys(cs).filter((k) => /^(mod\.admin|mod\.log\.item|mod\.job|mod\.reason|job\.mod|feed\.mod|notif\.moderation|refusal\.(not_admin|work_under_way|not_found|is_admin|moderator_minor|query_short|reason_long|draft_job))/.test(k));
   assert.ok(keys.length > 50, `${keys.length} keys`);
   for (const k of keys) assertFormalCzech(cs[k], k);
   // Nothing in it says whether the admin, the employer or the author is a man or a woman.

@@ -54,6 +54,19 @@ export function changedFields(details) {
   return FIELD_GROUPS.filter(([, c]) => c.some((x) => cols.has(x))).map(([k]) => t(`mod.field.${k}`)).join(', ');
 }
 
+/**
+ * Which item an admin's log row is about, as it was then (the server keeps it in
+ * details): a job's title or the start of a post or comment, in quotes, or an
+ * account's name. '' when the row doesn't say (other rows, and admin rows from
+ * before the server kept it).
+ */
+export function logItem(r) {
+  const d = r && r.action === 'admin' && r.details && typeof r.details === 'object' ? r.details : {};
+  const text = (v) => (typeof v === 'string' ? v.trim() : '');
+  const quoted = text(d.title) || text(d.excerpt);
+  return quoted ? t('mod.log.item', { text: quoted }) : text(d.name);
+}
+
 /** What one log row says was done, in words. */
 export function logAction(r) {
   if (r.action === 'admin') {
@@ -422,9 +435,10 @@ export async function render({ params, signal }) {
 
   function logRow(r, names) {
     const admin = r.action === 'admin';
-    // An admin's row names what was done ("Job deleted"); a person's name follows when it is about an account.
+    // An admin's row names what was done ("Job deleted") and the item as it was then (its title, the start
+    // of the post, the person's name); other rows, and older admin rows, the person's name now.
     const kind = admin || r.target_kind === 'verification' ? null : t(`mod.kind.${r.target_kind}`);
-    const who = names.get(r.target_id);
+    const who = logItem(r) || names.get(r.target_id);
     const fields = admin ? changedFields(r.details) : '';
     return el('li', { class: 'mod-log-row' },
       el('p', {}, el('strong', {}, logAction(r)),

@@ -3,7 +3,7 @@
 // limiting their messaging, naming moderators), with the log in words, in both
 // languages, at phone width and with a keyboard.
 import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, postApi, commentApi, makeModerator,
-  makeAdmin, restAs, serviceRest, stubThirdParties, axeCheck } from './fixtures.mjs';
+  makeAdmin, restAs, serviceRest, stubThirdParties, axeCheck, reportThriceApi } from './fixtures.mjs';
 
 async function admin(tag, extra = '') {
   return makeAdmin(await signUpApi({ role: 'worker', age: 30, name: `Admin ${extra}${tag}` }));
@@ -168,6 +168,16 @@ test('Admin: find a person, limit their messaging, make them a moderator', async
   expect(await notes(person, 'account_restricted')).toEqual([{ title: 'Messaging limited', link_id: null,
     body: "A Gigvanta moderator limited your account, so you can't message anyone under 18 for now. Reason: Chtěl fotky." }]);
 
+  // Lifting it again: the dialog says the reports are closed, as with Restore.
+  await card.getByRole('button', { name: `Lift the limit: Hledaný Zaměstnavatel${tag}` }).click();
+  const lift = page.getByRole('dialog', { name: `Lift the limit: Hledaný Zaměstnavatel${tag}?` });
+  await expect(lift).toContainText('This account can message people under 18 again. The reports about it are closed, '
+    + 'as with Restore under Reports, and the people who reported it are told.');
+  await lift.getByLabel('Reason (optional)').fill('Vysvětleno.');
+  await lift.getByRole('button', { name: 'Lift the limit' }).click();
+  await expect(card).not.toContainText("Can't message under-18s now");
+  await expect(card.getByRole('button', { name: `Limit messaging: Hledaný Zaměstnavatel${tag}` })).toBeFocused();
+
   await card.getByRole('button', { name: `Make moderator: Hledaný Zaměstnavatel${tag}` }).click();
   await page.getByRole('dialog', { name: `Make moderator: Hledaný Zaměstnavatel${tag}?` })
     .getByRole('button', { name: 'Make moderator' }).click();
@@ -189,9 +199,43 @@ test('Admin: find a person, limit their messaging, make them a moderator', async
   await page.goto('/#/moderation/log');
   const rows = page.locator('.mod-log li').filter({ hasText: `Hledaný Zaměstnavatel${tag}` });
   await expect(rows.filter({ hasText: 'Messaging limited' })).toContainText('Note: Chtěl fotky.');
-  for (const what of ['Messaging limited', 'Added to moderators', 'Removed from moderators']) {
+  await expect(rows.filter({ hasText: 'Messaging limit lifted' })).toContainText('Note: Vysvětleno.');
+  for (const what of ['Messaging limited', 'Messaging limit lifted', 'Added to moderators', 'Removed from moderators']) {
     await expect(rows.filter({ hasText: what })).toContainText(`Admin ${tag}`);
+    // The name as the log kept it, right after what was done.
+    await expect(rows.filter({ hasText: what }).locator('p').first()).toHaveText(`${what} · Hledaný Zaměstnavatel${tag}`);
   }
+});
+
+test('lifting a limit set by reports closes them, as Restore does', async ({ page, tag }) => {
+  const person = await signUpApi({ role: 'employer', age: 40, name: `Nahlášený ${tag}` });
+  await reportThriceApi('user', person.id);
+  const me = await admin(tag);
+  const queued = async () => (await restAs(me, 'POST', 'rpc/mod_report_queue', {})).filter((q) => q.target_id === person.id);
+  expect(await queued()).toHaveLength(1);
+  await signInPage(page, me);
+  await page.goto('/#/moderation/admin');
+  const search = page.getByRole('search', { name: 'Find a person' });
+  await search.getByLabel('Name or account ID').fill(`Nahlášený ${tag}`);
+  await search.getByLabel('Name or account ID').press('Enter');
+  const card = page.getByRole('article', { name: `Nahlášený ${tag}` });
+  await expect(card).toContainText("Can't message under-18s now");
+  await card.getByRole('button', { name: `Lift the limit: Nahlášený ${tag}` }).click();
+  await page.getByRole('dialog', { name: `Lift the limit: Nahlášený ${tag}?` }).getByRole('button', { name: 'Lift the limit' }).click();
+  await expect(card).not.toContainText("Can't message under-18s now");
+  // Nothing left under Reports, and a fourth report doesn't limit the account again.
+  expect(await queued()).toEqual([]);
+  await page.goto('/#/moderation/reports');
+  await expect(page.getByRole('heading', { name: 'Open reports' })).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(`Nahlášený ${tag}`);
+  const fourth = await signUpApi({ role: 'worker', age: 20, name: 'Reporter 4' });
+  await restAs(fourth, 'POST', 'reports', { target_kind: 'user', target_id: person.id, reason: 'Something else' });
+  expect((await restAs(me, 'POST', 'rpc/admin_find_users', { p_query: person.id }))[0].restricted).toBe(false);
+  // The log has the restore, as a moderator's, and the lift.
+  await page.goto('/#/moderation/log');
+  const rows = page.locator('.mod-log li').filter({ hasText: `Nahlášený ${tag}` });
+  await expect(rows.filter({ hasText: 'Reports: restored' })).toContainText('Account');
+  await expect(rows.filter({ hasText: 'Messaging limit lifted' })).toContainText(`Admin ${tag}`);
 });
 
 test('the log names what an admin\'s edit changed', async ({ page, tag }) => {
@@ -205,6 +249,37 @@ test('the log names what an admin\'s edit changed', async ({ page, tag }) => {
   const row = page.locator('.mod-log li').filter({ hasText: `Upřesněno ${tag}` });
   await expect(row).toContainText('Job edited');
   await expect(row).toContainText('Changed: title, pay');
+  // Which job: its title as the edit saved it.
+  await expect(row.locator('p').first()).toHaveText(`Job edited · “Úklid kanceláře ${tag}”`);
+});
+
+test('the log names each deleted item as it was, as plain text', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  const job = await newJobApi(employer, { title: `Sklad <b>${tag}</b>` });
+  const author = await signUpApi({ role: 'worker', age: 20, name: `Autor ${tag}` });
+  const post = await postApi(author, `<img src=x alt="pic"> Prodám učebnice ${tag}`);
+  const comment = await commentApi(author, post, `Napište mi ${tag}`);
+  const me = await admin(tag);
+  await restAs(me, 'POST', 'rpc/admin_delete_job', { p_job: job.id, p_reason: `Smazáno ${tag}` });
+  await restAs(me, 'POST', 'rpc/admin_delete_comment', { p_comment: comment.id, p_reason: `Komentář ${tag}` });
+  await restAs(me, 'POST', 'rpc/admin_delete_post', { p_post: post.id, p_reason: `Příspěvek ${tag}` });
+  for (const locale of ['en-US', 'cs-CZ']) {
+    const context = await page.context().browser().newContext({ locale });
+    await stubThirdParties(context);
+    const tab = await context.newPage();
+    await signInPage(tab, me);
+    await tab.goto('/#/moderation/log');
+    const head = (note) => tab.locator('.mod-log li').filter({ hasText: note }).locator('p').first();
+    const [open, close] = locale === 'en-US' ? ['“', '”'] : ['„', '“'];
+    const [jobDeleted, postDeleted, commentDeleted] = locale === 'en-US'
+      ? ['Job deleted', 'Post deleted', 'Comment deleted'] : ['Nabídka smazána', 'Příspěvek smazán', 'Komentář smazán'];
+    await expect(head(`Smazáno ${tag}`)).toHaveText(`${jobDeleted} · ${open}Sklad <b>${tag}</b>${close}`);
+    await expect(head(`Příspěvek ${tag}`)).toHaveText(`${postDeleted} · ${open}<img src=x alt="pic"> Prodám učebnice ${tag}${close}`);
+    await expect(head(`Komentář ${tag}`)).toHaveText(`${commentDeleted} · ${open}Napište mi ${tag}${close}`);
+    // Shown as text, never as markup.
+    await expect(tab.locator('.mod-log img, .mod-log b')).toHaveCount(0);
+    await context.close();
+  }
 });
 
 test('moderators and everyone else get no admin tools', async ({ page, tag }) => {
