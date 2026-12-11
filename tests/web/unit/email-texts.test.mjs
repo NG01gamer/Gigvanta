@@ -23,6 +23,8 @@ function latest(fn) {
 
 const texts = JSON.parse(/\$texts\$([\s\S]*?)\$texts\$/.exec(latest('private.email_texts'))[1]);
 const en = load('en'), cs = load('cs');
+// A moderator's notices to the employer or author (kind `moderation`), emailed in the account group.
+const MODERATION = ['jobEditedByModerator', 'jobRemovedByModerator', 'postRemovedByModerator', 'commentRemovedByModerator'];
 
 test('every text in both languages, Czech formal', () => {
   for (const [k, v] of Object.entries(texts)) {
@@ -52,21 +54,40 @@ test('every email has its subject, line, footer and button', () => {
     'subject.many.messages', 'subject.many.account', 'line.application', 'line.accepted', 'line.rejected',
     'line.cancelled', 'line.closed', 'line.removed', 'line.removedByModerator', 'line.message', 'line.verification', 'line.restricted',
     'line.jobHidden', 'preheader', 'more', 'button', 'orApp', 'safety', 'footer.why', 'footer.stop', 'footer.choose',
-    'footer.privacy', 'footer.noreply']) assert.ok(texts[k], k);
+    'footer.privacy', 'footer.noreply', ...MODERATION.flatMap((m) => [`subject.${m}`, `line.${m}`])]) assert.ok(texts[k], k);
+});
+
+test('a moderator\'s notices name no post, comment, reason or person, and only an edited job', () => {
+  assert.ok(texts['line.jobEditedByModerator'].en.includes('{job}'), 'the edited job is named as job_hidden names it');
+  assert.ok(texts['line.jobEditedByModerator.nojob'], 'and has a line without it');
+  for (const m of MODERATION) {
+    const keys = Object.keys(texts).filter((k) => k === `line.${m}` || k.startsWith(`line.${m}.`) || k === `subject.${m}`);
+    for (const k of keys) {
+      const both = texts[k].cs + texts[k].en;
+      if (k !== 'line.jobEditedByModerator') assert.doesNotMatch(both, /\{/, `${k} names nothing`);
+      assert.doesNotMatch(both, /reason|důvod|„\{text\}|excerpt/i, `${k} carries no reason or text`);
+      assert.match(texts[k].en, /Gigvanta moderator/, `${k} says a moderator did it`);
+      assert.match(texts[k].cs, /^Moderace Gigvanty /, `${k} says moderation did it`);
+    }
+  }
+  assert.deepEqual(texts['tag.moderation'], { cs: 'Moderace', en: 'Moderation' });
 });
 
 test('every group has a header label and every line a status tag, naming nobody', () => {
   for (const g of ['applications', 'messages', 'account', 'alerts']) assert.ok(texts[`label.${g}`], `label.${g}`);
-  for (const k of ['application', 'accepted', 'rejected', 'cancelled', 'closed', 'message', 'verification', 'restricted', 'jobHidden'])
+  for (const k of ['application', 'accepted', 'rejected', 'cancelled', 'closed', 'message', 'verification', 'restricted', 'jobHidden',
+    'moderation'])
     assert.ok(texts[`tag.${k}`], `tag.${k}`);
   for (const k of Object.keys(texts).filter((k) => /^(label|tag)\./.test(k))) {
     assert.doesNotMatch(texts[k].cs + texts[k].en, /[{}]/, `${k} carries no name or title`);
     assert.ok(texts[k].cs.length <= 20 && texts[k].en.length <= 20, `${k} is short`);
   }
-  // Every line has its tag (a removed job's lines, by the employer or by a moderator, use tag.closed).
+  // Every line has its tag (a removed job's lines, by the employer or by a moderator, use tag.closed;
+  // a moderator's notices to the employer or author tag.moderation).
+  const TAG_OF = { removed: 'closed', removedByModerator: 'closed', ...Object.fromEntries(MODERATION.map((m) => [m, 'moderation'])) };
   for (const k of Object.keys(texts).filter((k) => k.startsWith('line.'))) {
     const base = k.split('.')[1];
-    assert.ok(texts[`tag.${['removed', 'removedByModerator'].includes(base) ? 'closed' : base}`], `${k} has a tag`);
+    assert.ok(texts[`tag.${TAG_OF[base] ?? base}`], `${k} has a tag`);
   }
 });
 

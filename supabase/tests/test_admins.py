@@ -22,6 +22,7 @@ DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 MIGRATION = "supabase/migrations/20261222000000_admins.sql"
 FOLLOWUPS = "supabase/migrations/20261223000000_admin_followups.sql"
+MOD_EMAILS = "supabase/migrations/20261224000000_moderation_emails.sql"
 NIGHT = {**ONCE, "start_time": "22:00", "end_time": "02:00"}
 DAY = {**ONCE, "start_time": "10:00", "end_time": "14:00"}
 
@@ -909,3 +910,15 @@ def test_the_follow_ups_apply_again():
     job = new_job(employer(), title=f"Znovu {tag()}")
     ok(edit(a, job, {"title": "Znovu upraveno"}))
     assert admin_log(job["id"])[0]["details"] == {"fields": ["title"], "title": "Znovu upraveno"}
+
+
+def test_the_moderation_emails_apply_again():
+    apply_twice(MOD_EMAILS)
+    for title in ("Job edited by a moderator", "Job removed by a moderator", "Post removed by a moderator",
+                  "Comment removed by a moderator"):
+        assert _db_scalar(f"select private.email_group('moderation', '{title}')") == "account"
+    a, e = admin(), employer()
+    job = new_job(e, title=f"Znovu {tag()}")
+    ok(edit(a, job, {"title": "Znovu upraveno"}))
+    assert _db_scalar("select private.email_items_for(n.user_id, array[n.id]) -> 0 ->> 'job' from public.notifications n "
+                      f"where n.user_id = '{e.id}' and n.kind = 'moderation'") == "Znovu upraveno"

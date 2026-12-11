@@ -184,6 +184,74 @@ def test_a_job_an_admin_deleted_is_emailed_to_its_applicants_by_day_only():
         assert mark not in json.dumps(m, ensure_ascii=False)
 
 
+def test_a_moderator_s_removals_reach_an_under_18_by_day_only_and_never_their_text():
+    # The account group, as "Job hidden after reports" and a limit: nothing
+    # at night, then one email by day with both lines and no post or comment
+    # text, no reason and nobody's name.
+    mark = uuid.uuid4().hex[:10]
+    teen = proven(age=16, name=f"Tereza Unikat-{mark}")
+    poster = proven(age=30, name=f"Petr Unikat-{mark}")
+    boss = make_admin(proven(age=40, name=f"Ota Unikat-{mark}"))
+    own = ok(post("posts", {"body": f"Prispevek-{mark}"}, teen), 201)[0]
+    theirs = ok(post("posts", {"body": "Kdo pujde na brigadu?"}, poster), 201)[0]
+    c = ok(post("post_comments", {"post_id": theirs["id"], "body": f"Komentar-{mark}"}, teen), 201)[0]
+    for fn, arg, target in (("admin_delete_post", "p_post", own), ("admin_delete_comment", "p_comment", c)):
+        r = rpc(fn, {arg: target["id"], "p_reason": f"Duvod-{mark}"}, boss)
+        assert r.status_code in (200, 204), r.text
+    night = anchor(hour=22)
+    age_all(teen, night - timedelta(minutes=20))
+    assert [x["grp"] for x in cands(teen, night)] == ["account", "account"]
+    before = len(fake_requests())
+    assert run(night)["sent"] == 0
+    assert run(night + timedelta(hours=8, minutes=50))["sent"] == 0           # 06:50: still quiet hours
+    assert db_scalar(f"select count(*) from private.emails where user_id = '{teen.id}'") == "0"
+    day = night + timedelta(hours=12)
+    assert 7 <= day.astimezone(PRAGUE).hour <= 20
+    run(day)
+    mine = [m for m in _requests_after(before)[-1]["body"] if m["to"] == [teen.email]]
+    assert len(mine) == 1
+    m = mine[0]
+    assert m["subject"] == "K vašemu účtu na Gigvantě / About your Gigvanta account"
+    assert "- A Gigvanta moderator removed one of your posts." in m["text"]
+    assert "- Moderace Gigvanty odstranila jeden z vašich komentářů." in m["text"]
+    assert "&g=account" in m["headers"]["List-Unsubscribe"]
+    raw = json.dumps(m, ensure_ascii=False)
+    for secret in (mark, "brigadu", "Tereza", "Petr", "Ota", "Duvod", "Reason"):
+        assert secret not in raw, secret
+
+
+def test_a_moderator_s_notice_follows_the_your_account_setting():
+    mark = uuid.uuid4().hex[:10]
+    e = proven(role="employer", age=None, name=f"Jana Unikat-{mark}")
+    boss = make_admin(proven(age=40, name=f"Ota Unikat-{mark}"))
+    job = new_job(e, title=f"Titul-{mark}")
+    ok(post("email_settings", {"account": "off"}, e, params={"on_conflict": "user_id"},
+            prefer="resolution=merge-duplicates"))
+    r = rpc("admin_delete_job", {"p_job": job["id"], "p_reason": f"Duvod-{mark}"}, boss)
+    assert r.status_code in (200, 204), r.text
+    now = anchor()
+    age_all(e, now - timedelta(minutes=20))
+    assert cands(e, now) == []
+    assert run(now)["sent"] == 0
+    assert db_scalar(f"select count(*) from private.emails where user_id = '{e.id}'") == "0"
+    # Back on: the same notice goes, as its own email.
+    ok(post("email_settings", {"account": "on"}, e, params={"on_conflict": "user_id"},
+            prefer="resolution=merge-duplicates"))
+    assert [x["grp"] for x in cands(e, now)] == ["account"]
+    before = len(fake_requests())
+    run(now + timedelta(minutes=1))
+    mine = [m for m in _requests_after(before)[-1]["body"] if m["to"] == [e.email]]
+    assert len(mine) == 1
+    m = mine[0]
+    assert m["subject"] == "Moderace Gigvanty odstranila vaši nabídku / A Gigvanta moderator removed your job"
+    assert "A Gigvanta moderator removed one of your jobs." in m["text"]
+    assert 'href="https://gigvanta.eu/#/my-jobs"' in m["html"]
+    assert mark not in json.dumps(m, ensure_ascii=False)
+    # And the stop link turns the same group off.
+    tok = db_scalar(f"select private.email_stop_token('{e.id}')")
+    assert f"#/email-off?t={tok}&g=account" in m["text"]
+
+
 def test_priority_and_quota_limit_the_batch():
     now = anchor()
     worker_user = proven()

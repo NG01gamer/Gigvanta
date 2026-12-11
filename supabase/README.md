@@ -363,6 +363,19 @@ stricter rules:
     draft is refused (`draft_job`); a deleted account's name leaves the log
     (trigger `profiles_log_forget_name`). The admin functions that write the
     log are redefined; no table changes.
+39. **A moderator's notices are emailed**
+    (`20261224000000_moderation_emails.sql`): the employer's or author's
+    `moderation` notices ("Job edited by a moderator", "Job removed by a
+    moderator", "Post removed by a moderator", "Comment removed by a
+    moderator") are in the account group, so "Your account" in Settings
+    and its stop link govern them. Each has its own line and subject and
+    the new Moderation tag; only the edited job's line names the job (its
+    title as it is now, as "Job hidden after reports" does); never the
+    post's or comment's text, the admin's reason or a name. Links: the job
+    in My jobs, My jobs, the Community, and the post a comment was on while
+    its author can still see it (else the Community). `private.email_group`,
+    `private.email_link`, `private.email_items_for`, `private.email_texts`
+    and `private.email_compose` redefined; no table changes.
 
 ## Moderation
 
@@ -437,7 +450,8 @@ Deleting the account also removes it from `admins`.
 **What an admin calls** (own token; anyone else, moderators too, gets 403
 with hint `not_admin`). A reason is optional, at most 200 characters (400
 `reason_long`), its spaces and line breaks folded; it goes in the log and,
-where someone is told, at the end of their notification (` Reason: …`).
+where someone is told, at the end of their notification (` Reason: …`),
+never in an email.
 A missing or already deleted target is 404 with hint `not_found`.
 
 * `POST /rest/v1/rpc/am_i_admin` — `true` or `false`.
@@ -466,7 +480,8 @@ removed; the rows stay.
   age closing applications, closing telling the applicants, and the
   hidden-job and repost locks (`job_hidden_locked`, `repost`) hold as for
   the employer. Returns the job as saved. The employer gets `moderation`
-  "Job edited by a moderator"; the log row's `details` is
+  "Job edited by a moderator" (emailed in the account group, naming the
+  job as it is now); the log row's `details` is
   `{"fields": [...], "title": "..."}`. An edit that changes nothing tells
   nobody. 403 `draft_job` for a draft, `own_case` for the caller's own job.
 * `rpc/admin_delete_job {p_job, p_reason}` — deletes it where the
@@ -476,11 +491,12 @@ removed; the rows stay.
   (403 `draft_job`). Its pending and accepted applicants get `job_removed`
   "Job removed by a moderator" (emailed like the employer's own "Job
   removed": no job title, no names), the employer `moderation` "Job removed
-  by a moderator".
+  by a moderator" (emailed in the account group, without the job's title).
 * `rpc/admin_delete_post {p_post, p_reason}`, `rpc/admin_delete_comment
   {p_comment, p_reason}` — deleted as by the author (the text becomes
   `[deleted]` for good); the author gets `moderation` "Post removed by a
-  moderator" / "Comment removed by a moderator" with the start of the text.
+  moderator" / "Comment removed by a moderator" with the start of the text
+  (emailed in the account group, without the text).
   A post hidden after reports can be deleted too; the reports keep their
   copy of the text.
 * `rpc/admin_set_restricted {p_user, p_on, p_reason}` — `true` limits the
@@ -859,7 +875,8 @@ then shows no badges and no status.
 
 Short emails, Czech first and then English, tell people that something on
 Gigvanta waits for them: a new application or an answer to theirs, a message
-they haven't opened for 15 minutes, news about their verification or account.
+they haven't opened for 15 minutes, news about their verification or account,
+or a moderator's change to their job, post or comment.
 They never carry message, comment, post or review text; names only reach
 adults (both the oldest birth year given and the current one say 18 or over,
 so a worker who corrected their year to a later one counts as under 18), and

@@ -39,9 +39,42 @@ def test_every_linked_notification_is_in_a_group(row):
 @pytest.mark.parametrize("kind,title", [("application_withdrawn", "Application withdrawn"), ("job", "Pay changed"),
     ("job_closed", "Job closed"), ("job_hidden", "Job on hold"), ("application_status", "Job started"),
     ("application_status", "Job completed"), ("application_status", "Application updated"), ("review", "New review"),
-    ("comment", "New comment on your post"), ("report_reviewed", "Your report was reviewed"), ("later_kind", "x")])
+    ("comment", "New comment on your post"), ("report_reviewed", "Your report was reviewed"),
+    ("moderation", "Profile edited by a moderator"), ("later_kind", "x")])
 def test_unmapped_kinds_and_titles_are_never_emailed(kind, title):
     assert db_scalar(f"select private.email_group('{kind}', '{title}') is null") == "t"
+
+
+# The four notices of kind `moderation` an admin's action writes (admin_update_job,
+# admin_delete_job, admin_delete_post, admin_delete_comment) go with the employer's
+# "Job hidden after reports" and the account's limit: the "Your account" group.
+MOD_TITLES = ["Job edited by a moderator", "Job removed by a moderator", "Post removed by a moderator",
+              "Comment removed by a moderator"]
+
+
+@pytest.mark.parametrize("title", MOD_TITLES)
+def test_a_moderator_s_notices_are_in_the_account_group(title):
+    assert db_scalar(f"select private.email_group('moderation', {lit(title)})") == "account"
+    assert db_scalar("select private.email_group('job_hidden', 'Job hidden after reports')") == "account"
+    # The applicants' notice of a job a moderator removed stays with their applications.
+    assert db_scalar("select private.email_group('job_removed', 'Job removed by a moderator')") == "applications"
+
+
+# The job edited: that job in My jobs; removed: My jobs; a post removed: the
+# Community; a comment removed: the post it was on (link_id), or the Community
+# when email_items_for left the post out because it can't be seen any more.
+@pytest.mark.parametrize("title,link_id,link", [
+    ("Job edited by a moderator", JOB, f"#/my-jobs/{JOB}"),
+    ("Job edited by a moderator", None, "#/my-jobs"),
+    ("Job removed by a moderator", None, "#/my-jobs"),
+    ("Post removed by a moderator", None, "#/community"),
+    ("Post removed by a moderator", JOB, "#/community"),
+    ("Comment removed by a moderator", JOB, f"#/community/{JOB}"),
+    ("Comment removed by a moderator", None, "#/community"),
+])
+def test_a_moderator_s_notice_links_to_the_job_or_the_community(title, link_id, link):
+    lid = f"'{link_id}'" if link_id else "null"
+    assert db_scalar(f"select private.email_link('moderation', {lit(title)}, {lid})") == link
 
 
 @pytest.mark.parametrize("grp,role,link", [("applications", "employer", "#/my-jobs"),
@@ -277,6 +310,116 @@ def test_a_job_a_moderator_removed_has_its_own_line_and_no_title():
     assert both["subject"] == "Novinky k vašim přihláškám / News about your applications"
 
 
+# A moderator's notice to the employer or the author: title -> the line without
+# a job (Czech, English), the subject of an email with only it, the tag's look,
+# and the item's link_id as email_items_for gives it.
+MOD_EMAIL = {
+    "Job edited by a moderator": (
+        "Moderace Gigvanty upravila jednu z vašich nabídek.", "A Gigvanta moderator edited one of your jobs.",
+        "Moderace Gigvanty upravila vaši nabídku / A Gigvanta moderator edited your job", "line", JOB),
+    "Job removed by a moderator": (
+        "Moderace Gigvanty odstranila jednu z vašich nabídek.", "A Gigvanta moderator removed one of your jobs.",
+        "Moderace Gigvanty odstranila vaši nabídku / A Gigvanta moderator removed your job", "grey", None),
+    "Post removed by a moderator": (
+        "Moderace Gigvanty odstranila jeden z vašich příspěvků.", "A Gigvanta moderator removed one of your posts.",
+        "Moderace Gigvanty odstranila váš příspěvek / A Gigvanta moderator removed your post", "grey", None),
+    "Comment removed by a moderator": (
+        "Moderace Gigvanty odstranila jeden z vašich komentářů.", "A Gigvanta moderator removed one of your comments.",
+        "Moderace Gigvanty odstranila váš komentář / A Gigvanta moderator removed your comment", "grey", JOB),
+}
+MOD_LINK = {"Job edited by a moderator": f"#/my-jobs/{JOB}", "Job removed by a moderator": "#/my-jobs",
+            "Post removed by a moderator": "#/community", "Comment removed by a moderator": f"#/community/{JOB}"}
+
+
+def mod_item(title, job=None):
+    return {"kind": "moderation", "title": title, "link_id": MOD_EMAIL[title][4], "job": job, "name": None}
+
+
+def tags_of(html):
+    """[(look, Czech tag)], [(look, English tag)] of an email's items."""
+    look = {v: k for k, v in LOOK.items()}
+    return [[(next(k for p, k in look.items() if span.startswith(p)), t)
+             for span, t in re.findall(r'(<span [^>]*>)([^<]*)</span><p class="gv-text"', part)]
+            for part in halves(html)]
+
+
+@pytest.mark.parametrize("minor", [False, True], ids=["adult", "under 18"])
+@pytest.mark.parametrize("title", MOD_TITLES)
+def test_a_moderator_s_notice_has_its_own_line_tag_and_subject(title, minor):
+    cs, en, subject, look, _ = MOD_EMAIL[title]
+    e = compose(grp="account", role="employer" if title.startswith("Job") else "worker", items=[mod_item(title)],
+                minor=minor)
+    assert e["subject"] == subject
+    czech, english = halves(e["html"])
+    assert cs in plain(czech) and en in plain(english)
+    assert e["text"].index(cs) < e["text"].index("---") < e["text"].index(en)
+    assert f'href="https://gigvanta.eu/{MOD_LINK[title]}"' in e["html"]
+    assert f"Otevřít na Gigvantě: https://gigvanta.eu/{MOD_LINK[title]}" in e["text"]
+    assert tags_of(e["html"]) == [[(look, "Moderace")], [(look, "Moderation")]]
+    assert label(e["html"]) == "Účet &middot; Account"
+    tok = db_scalar(f"select private.email_stop_token('{U}')")
+    assert e["headers"] == {"List-Unsubscribe": f"<https://gigvanta.eu/#/email-off?t={tok}&g=account>"}
+    # No job, no name, no reason, and the chat's safety note is for message emails only.
+    assert "<strong>" not in e["html"]
+    assert not re.search(r"Reason|Důvod|\{(job|name)\}|Report or Block", e["html"] + e["text"])
+
+
+@pytest.mark.parametrize("minor", [False, True], ids=["adult", "under 18"])
+def test_a_job_a_moderator_edited_is_named_where_job_hidden_names_it(minor):
+    # The job's title as email_items_for gives it (the job as it is now), bold,
+    # as in the employer's "Job hidden after reports"; never in the subject.
+    e = compose(grp="account", role="employer", items=[mod_item("Job edited by a moderator", "Venčení psa")],
+                minor=minor)
+    assert "Moderace Gigvanty upravila vaši nabídku „Venčení psa“." in e["text"]
+    assert "A Gigvanta moderator edited your job “Venčení psa”." in e["text"]
+    assert e["html"].count("<strong>Venčení psa</strong>") == 2
+    assert e["subject"] == MOD_EMAIL["Job edited by a moderator"][2]
+    hidden = compose(grp="account", role="employer", minor=minor, items=[
+        {"kind": "job_hidden", "title": "Job hidden after reports", "link_id": JOB, "job": "Venčení psa", "name": None}])
+    assert hidden["html"].count("<strong>Venčení psa</strong>") == 2
+    # The removals' lines have no place for a job, even if one were given.
+    for title in MOD_TITLES[1:]:
+        e = compose(grp="account", items=[mod_item(title, "Venčení psa")], minor=minor)
+        assert "Venčení" not in e["html"] + e["text"] and MOD_EMAIL[title][1] in e["text"]
+
+
+def test_a_digest_lists_a_moderator_s_notices_with_the_other_account_news():
+    items = [{"kind": "job_hidden", "title": "Job hidden after reports", "link_id": JOB, "job": "Venčení psa",
+              "name": None},
+             mod_item("Job edited by a moderator", "Hlídání psa"), mod_item("Job removed by a moderator"),
+             mod_item("Post removed by a moderator"), mod_item("Comment removed by a moderator"),
+             {"kind": "account_restricted", "title": "Messaging limited", "link_id": None, "job": None, "name": None}]
+    for minor in (False, True):
+        e = compose(grp="account", role="employer", items=items, minor=minor)
+        assert e["subject"] == "K vašemu účtu na Gigvantě / About your Gigvanta account"
+        assert 'href="https://gigvanta.eu/#/notifications"' in e["html"]
+        assert tags_of(e["html"]) == [
+            [("grey", "Pozastaveno"), ("line", "Moderace"), ("grey", "Moderace"), ("grey", "Moderace"),
+             ("grey", "Moderace"), ("grey", "Omezení")],
+            [("grey", "On hold"), ("line", "Moderation"), ("grey", "Moderation"), ("grey", "Moderation"),
+             ("grey", "Moderation"), ("grey", "Restriction")]]
+        english = e["text"].split("---")[1]
+        assert [line for line in english.splitlines() if line.startswith("- ")] == [
+            "- Your job “Venčení psa” is on hold after reports until a moderator has reviewed it.",
+            "- A Gigvanta moderator edited your job “Hlídání psa”.",
+            "- " + MOD_EMAIL["Job removed by a moderator"][1],
+            "- " + MOD_EMAIL["Post removed by a moderator"][1],
+            "- " + MOD_EMAIL["Comment removed by a moderator"][1],
+            "- There's a limit on your account now."]
+        assert "Report or Block" not in e["text"]
+
+
+def test_a_full_digest_of_a_moderator_s_notices_stays_compact():
+    # 12 notices, ten shown, the edited jobs with the longest titles that are
+    # kept, full of characters that HTML escapes: far from a request's 60,000 bytes.
+    job = ('Pes & "kočka" <dům> ' * 6)[:80]
+    items = [mod_item(t, job if t == "Job edited by a moderator" else None) for t in MOD_TITLES] * 3
+    size, big = db_scalar(f"select octet_length(m::text) || ' ' || private.email_too_big(m) from "
+                          f"private.email_compose('x@testy.gigvanta.eu', 'account', 'employer', "
+                          f"{lit(json.dumps(items))}::jsonb, true, '{U}') m").split()
+    assert big == "false" and int(size) < 40000, size
+
+
 def test_a_name_is_used_only_where_the_line_has_one():
     e = compose(grp="applications", role="employer", items=[{**APP_ITEM, "name": "Petr Novák"}])
     assert "Petr Novák applied for “Venčení psa”." in e["text"]
@@ -463,6 +606,90 @@ def test_a_job_an_admin_deleted_reaches_its_applicants_without_its_title():
         raw = json.dumps(e_mail, ensure_ascii=False)
         for secret in ("Tajná práce", "Xyz", "Jana", "Ota", "Podvodná"):
             assert secret not in raw, secret
+
+
+def test_a_job_a_moderator_edited_is_named_as_it_is_now_and_a_removed_one_never():
+    e = proven(role="employer", age=None, name="Jana Malá")
+    boss = make_admin(proven(age=40, name="Ota Správce"))
+    job = new_job(e, title="Venčení psa")
+    ok(rpc("admin_update_job", {"p_job": job["id"], "p_patch": {"title": "Venčení psů"}, "p_reason": "Překlep"}, boss))
+    edited = {"kind": "moderation", "title": "Job edited by a moderator", "link_id": job["id"], "job": "Venčení psů",
+              "name": None}
+    assert items(e, "moderation") == [edited]
+    service_patch("jobs", {"title": "Hlídání psů"}, id=job["id"])
+    assert items(e, "moderation") == [{**edited, "job": "Hlídání psů"}]        # the title as it is now
+    mail = compose_for(e, "account")
+    assert "A Gigvanta moderator edited your job “Hlídání psů”." in mail["text"]
+    assert f'href="https://gigvanta.eu/#/my-jobs/{job["id"]}"' in mail["html"]
+    # Removed: the job is gone, so the line names none (as for its applicants).
+    r = rpc("admin_delete_job", {"p_job": job["id"], "p_reason": "Podvodná nabídka"}, boss)
+    assert r.status_code in (200, 204), r.text
+    assert items(e, "moderation") == [{**edited, "job": None},
+                                      {"kind": "moderation", "title": "Job removed by a moderator", "link_id": None,
+                                       "job": None, "name": None}]
+    mail = compose_for(e, "account")
+    assert MOD_EMAIL["Job edited by a moderator"][1] in mail["text"]
+    assert MOD_EMAIL["Job removed by a moderator"][1] in mail["text"]
+    raw = json.dumps(mail, ensure_ascii=False)
+    for secret in ("Venčení", "Hlídání", "Překlep", "Podvodná", "Ota", "Jana"):
+        assert secret not in raw, secret
+
+
+def test_a_moderator_s_removals_reach_an_under_18_without_the_text_the_reason_or_a_name():
+    teen = proven(age=16, name="Tereza Mladá")
+    poster = proven(age=30, name="Petr Novák")
+    boss = make_admin(proven(age=40, name="Ota Správce"))
+    mark = uuid.uuid4().hex[:10]
+    own = ok(post("posts", {"body": f"Prispevek-{mark} volej 777 123 456"}, teen), 201)[0]
+    theirs = ok(post("posts", {"body": "Kdo pujde na brigadu?"}, poster), 201)[0]
+    c = ok(post("post_comments", {"post_id": theirs["id"], "body": f"Komentar-{mark} napis na Insta"}, teen), 201)[0]
+    for fn, arg, target in (("admin_delete_post", "p_post", own), ("admin_delete_comment", "p_comment", c)):
+        r = rpc(fn, {arg: target["id"], "p_reason": f"Duvod-{mark}"}, boss)
+        assert r.status_code in (200, 204), r.text
+    assert items(teen, "moderation") == [
+        {"kind": "moderation", "title": "Post removed by a moderator", "link_id": None, "job": None, "name": None},
+        {"kind": "moderation", "title": "Comment removed by a moderator", "link_id": theirs["id"], "job": None,
+         "name": None}]
+    mail = compose_for(teen, "account")
+    assert MOD_EMAIL["Post removed by a moderator"][0] in mail["text"]
+    assert MOD_EMAIL["Comment removed by a moderator"][1] in mail["text"]
+    raw = json.dumps(mail, ensure_ascii=False)
+    for secret in (mark, "777", "Insta", "brigadu", "Tereza", "Petr", "Ota", "Duvod"):
+        assert secret not in raw, secret
+
+
+def test_a_comment_s_email_links_to_its_post_while_the_author_can_still_see_it():
+    commenter, poster = proven(age=20), proven(age=30)
+    p = ok(post("posts", {"body": "Kdo pujde na brigadu?"}, poster), 201)[0]
+    c = ok(post("post_comments", {"post_id": p["id"], "body": "Ja, napis mi na Insta"}, commenter), 201)[0]
+    ok(rpc("admin_delete_comment", {"p_comment": c["id"], "p_reason": None}, make_admin(proven(age=40))))
+
+    def link():
+        its = items(commenter, "moderation")
+        assert [i["title"] for i in its] == ["Comment removed by a moderator"]
+        html = compose_for(commenter, "account")["html"]
+        return its[0]["link_id"], re.search(r'href="https://gigvanta\.eu/(#/community[^"]*)"', html).group(1)
+
+    assert link() == (p["id"], f"#/community/{p['id']}")
+    service_patch("posts", {"hidden": True}, id=p["id"])                 # hidden after reports: only its author sees it
+    assert link() == (None, "#/community")
+    service_patch("posts", {"hidden": False}, id=p["id"])
+    assert link() == (p["id"], f"#/community/{p['id']}")
+    ok(post("blocked_users", {"blocked_id": commenter.id}, poster), 201)   # the post's author blocked them
+    assert link() == (None, "#/community")
+    service_patch("blocked_users", {"deleted": True}, blocker_id=poster.id)
+    assert link() == (p["id"], f"#/community/{p['id']}")
+    ok(rpc("admin_delete_post", {"p_post": p["id"], "p_reason": None}, make_admin(proven(age=41))))
+    assert link() == (None, "#/community")
+
+
+def test_a_comment_on_one_s_own_hidden_post_still_links_to_it():
+    author = proven(age=20)
+    p = ok(post("posts", {"body": "Hledam brigadu"}, author), 201)[0]
+    c = ok(post("post_comments", {"post_id": p["id"], "body": "Volejte 777 123 456"}, author), 201)[0]
+    ok(rpc("admin_delete_comment", {"p_comment": c["id"], "p_reason": None}, make_admin(proven(age=40))))
+    service_patch("posts", {"hidden": True}, id=p["id"])
+    assert items(author, "moderation")[0]["link_id"] == p["id"]
 
 
 def test_several_messages_of_one_chat_are_one_item():
