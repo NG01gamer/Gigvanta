@@ -2100,9 +2100,41 @@ void runSmokeTest(QObject* root)
         QObject* page = smokeFind(root, "notificationsPage");
         QVariant target;
         if (!page || !QMetaObject::invokeMethod(page, "targetFor", Q_RETURN_ARG(QVariant, target),
-                                                Q_ARG(QVariant, QStringLiteral("comment")), Q_ARG(QVariant, *commentedPost))
+                                                Q_ARG(QVariant, QStringLiteral("comment")), Q_ARG(QVariant, *commentedPost),
+                                                Q_ARG(QVariant, QStringLiteral("New comment on your post")))
             || target.toString() != QStringLiteral("feed:post:%1").arg(*commentedPost))
             smokeFail("Notifications: a comment notification doesn't lead to the post");
+        // A moderator's notices (the server's 20261222000000_admins.sql), each
+        // with the warning icon: an edited job opens; a removed comment opens
+        // its post while it is still there, else Community, as a removed post
+        // does; a removed job leads nowhere.
+        const auto moderation = [page](int link, const QString& title) {
+            QVariant to, icon;
+            if (page) {
+                QMetaObject::invokeMethod(page, "targetFor", Q_RETURN_ARG(QVariant, to),
+                                          Q_ARG(QVariant, QStringLiteral("moderation")), Q_ARG(QVariant, link),
+                                          Q_ARG(QVariant, title));
+                QMetaObject::invokeMethod(page, "iconFor", Q_RETURN_ARG(QVariant, icon),
+                                          Q_ARG(QVariant, QStringLiteral("moderation")), Q_ARG(QVariant, title));
+            }
+            if (icon.toString() != QLatin1String("circle-alert"))
+                smokeFail(qPrintable(QStringLiteral("Notifications: \"%1\" doesn't show the warning icon").arg(title)));
+            return to.toString();
+        };
+        const QString edited = QStringLiteral("Job edited by a moderator");
+        const QString jobGone = QStringLiteral("Job removed by a moderator");
+        const QString postGone = QStringLiteral("Post removed by a moderator");
+        const QString commentGone = QStringLiteral("Comment removed by a moderator");
+        if (moderation(7, edited) != QLatin1String("jobDetail:7") || moderation(0, edited) != QString())
+            smokeFail("Notifications: a moderator's edit doesn't open the job");
+        if (moderation(7, jobGone) != QString() || moderation(0, jobGone) != QString())
+            smokeFail("Notifications: a job a moderator removed leads somewhere");
+        if (moderation(0, postGone) != QLatin1String("feed"))
+            smokeFail("Notifications: a post a moderator removed doesn't open Community");
+        if (moderation(*commentedPost, commentGone) != QStringLiteral("feed:post:%1").arg(*commentedPost))
+            smokeFail("Notifications: a comment a moderator removed doesn't open its post");
+        if (moderation(987654321, commentGone) != QLatin1String("feed") || moderation(0, commentGone) != QLatin1String("feed"))
+            smokeFail("Notifications: a removed comment whose post is gone doesn't open Community");
         QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("feed:post:%1").arg(*commentedPost)));
     });
     // Feed keeps scrolling to the post for up to a second while the thread
@@ -2382,7 +2414,8 @@ void runSmokeTest(QObject* root)
         QObject* page = smokeFind(root, "notificationsPage");
         QVariant target;
         if (!page || !QMetaObject::invokeMethod(page, "targetFor", Q_RETURN_ARG(QVariant, target),
-                                                Q_ARG(QVariant, QStringLiteral("review")), Q_ARG(QVariant, 1))
+                                                Q_ARG(QVariant, QStringLiteral("review")), Q_ARG(QVariant, 1),
+                                                Q_ARG(QVariant, QStringLiteral("New review")))
             || target.toString() != QLatin1String("profile"))
             smokeFail("Notifications: a review notification doesn't open the profile");
     });
@@ -3628,7 +3661,8 @@ void runSmokeTest(QObject* root)
                                       Q_ARG(QVariant, QStringLiteral("job_age_rules")),
                                       Q_ARG(QVariant, QStringLiteral("Age rules not met")));
             QMetaObject::invokeMethod(page, "targetFor", Q_RETURN_ARG(QVariant, ageTarget),
-                                      Q_ARG(QVariant, QStringLiteral("job_age_rules")), Q_ARG(QVariant, 7));
+                                      Q_ARG(QVariant, QStringLiteral("job_age_rules")), Q_ARG(QVariant, 7),
+                                      Q_ARG(QVariant, QStringLiteral("Age rules not met")));
         }
         if (ageWorker.toString() != QLatin1String("circle-alert") || ageEmployer.toString() != QLatin1String("circle-alert"))
             smokeFail("Notifications: an age rules notice doesn't show the warning icon");
@@ -3886,7 +3920,8 @@ void runSmokeTest(QObject* root)
                                       Q_ARG(QVariant, QStringLiteral("verification")),
                                       Q_ARG(QVariant, QStringLiteral("Verification approved")));
             QMetaObject::invokeMethod(page, "targetFor", Q_RETURN_ARG(QVariant, target),
-                                      Q_ARG(QVariant, QStringLiteral("verification")), Q_ARG(QVariant, 0));
+                                      Q_ARG(QVariant, QStringLiteral("verification")), Q_ARG(QVariant, 0),
+                                      Q_ARG(QVariant, QStringLiteral("Verification approved")));
         }
         if (icon.toString() != QLatin1String("circle-check") || target.toString() != QLatin1String("settings:verification"))
             smokeFail("Notifications: a verification notification has no icon of its own or doesn't open Settings");

@@ -591,6 +591,35 @@ class TestOnline : public QObject
         }
         return session.value("access_token").toString().toUtf8();
     }
+    // The same for an admin (public.admins, as the owner names one in SQL).
+    QByteArray adminToken()
+    {
+        const QString email = "admin." + runTag + "@example.com";
+        QJsonObject session = passwordSignIn(email);
+        if (session.value("access_token").toString().isEmpty()) {
+            auth("signup", { { "email", email }, { "password", password },
+                             { "data", QJsonObject{ { "full_name", "Ada Admin" }, { "role", "employer" } } } });
+            session = passwordSignIn(email);
+            const QString id = session.value("user").toObject().value("id").toString();
+            if (id.isEmpty()) return {};
+            server("POST", "admins", {}, QJsonObject{ { "user_id", id }, { "note", "tst_online" } });
+        }
+        return session.value("access_token").toString().toUtf8();
+    }
+    // The signed-in account's notification of this kind and title: its link
+    // (0 for none), or -1 when there isn't exactly one.
+    int linkOfOnly(const QString& kind, const QString& title)
+    {
+        app->notificationsModel()->refresh();
+        int found = 0, link = -1;
+        for (int i = 0; i < app->notificationsModel()->rowCount(); ++i) {
+            const QVariantMap n = app->notificationsModel()->get(i);
+            if (n.value("kind").toString() != kind || n.value("title").toString() != title) continue;
+            ++found;
+            link = n.value("linkId").toInt();
+        }
+        return found == 1 ? link : -1;
+    }
     bool syncOn(OnlineService& svc)
     {
         if (!waitUntil([&] { return !svc.engine()->busy(); })) return false;
@@ -1214,6 +1243,48 @@ private slots:
             QCOMPARE(n.value("linkId").toInt(), own);
         }
         QCOMPARE(comments, 1);
+    }
+
+    // An admin's notices (kind "moderation", the server's
+    // 20261222000000_admins.sql) keep their link: an edit to the job, a
+    // removed comment to its post. The post was looked for among the jobs,
+    // so the notice came without one and opened Community at the top.
+    void moderationNoticesKeepTheirLinks()
+    {
+        QVERIFY(need("commentNotifiesThePostAuthor"));
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to name an admin");
+        const QByteArray admin = adminToken();
+        QVERIFY(!admin.isEmpty());
+
+        // The comment written on the worker's post in commentNotifiesThePostAuthor.
+        signIn("commenter." + runTag + "@example.com");
+        QVERIFY(sync());
+        const int post = postIdByBody("Anyone free on Saturday? " + runTag);
+        QVERIFY(post > 0);
+        const int comment = scalar(QStringLiteral("SELECT id FROM post_comments WHERE post_id = %1").arg(post));
+        QVERIFY(comment > 0);
+        int status = 0;
+        rpcAs(admin, "admin_delete_comment", { { "p_comment", remoteId("post_comments", comment) },
+                                               { "p_reason", "No contact details, please." } }, &status);
+        QCOMPARE(status, 204);
+        QVERIFY(sync());
+        QCOMPARE(linkOfOnly("moderation", "Comment removed by a moderator"), post);
+
+        // An employer's job an admin edits.
+        signIn(employerEmail);
+        const QString title = "Edited by an admin " + runTag;
+        const int job = app->jobs()->createJob({ { "title", title }, { "description", "Help with boxes" },
+                                                 { "category", "Retail assistance" }, { "location", "Praha 2" },
+                                                 { "paymentType", "fixed" }, { "payment", 400 },
+                                                 { "duration", "1 day" } });
+        QVERIFY(job > 0);
+        QVERIFY(sync());
+        rpcAs(admin, "admin_update_job", { { "p_job", remoteId("jobs", job) },
+                                           { "p_patch", QJsonObject{ { "skills", "lifting" } } },
+                                           { "p_reason", QJsonValue() } }, &status);
+        QCOMPARE(status, 200);
+        QVERIFY(sync());
+        QCOMPARE(linkOfOnly("moderation", "Job edited by a moderator"), job);
     }
 
     // Deleting a job used to happen on the employer's device only: the job

@@ -18,7 +18,7 @@ Item {
     }
 
     // Where a notification leads, or "" when it has nowhere to go.
-    function targetFor(kind, linkId) {
+    function targetFor(kind, linkId, title) {
         switch (kind) {
         case "application":
         case "application_status":
@@ -51,13 +51,24 @@ Item {
             // A moderator's decision on the employer's own request, or a
             // request that expired: their status is in Settings.
             return "settings:verification";
+        case "moderation":
+            // A Gigvanta moderator acted on the person's own job, post or
+            // comment (the server's 20261222000000_admins.sql). An edited
+            // job opens; a removed comment opens Community on its post while
+            // that is still there, a removed post Community; a removed job
+            // is gone.
+            if (/job edited/i.test(title || ""))
+                return linkId > 0 ? "jobDetail:" + linkId : "";
+            if (/(post|comment) removed/i.test(title || ""))
+                return linkId > 0 && App.posts.postVisible(linkId) ? "feed:post:" + linkId : "feed";
+            return "";
         default:
             return "";
         }
     }
 
-    function open(id, kind, linkId) {
-        const target = targetFor(kind, linkId);
+    function open(id, kind, linkId, title) {
+        const target = targetFor(kind, linkId, title);
         App.notificationsModel.markRead(id);
         if (target !== "") root.navigate(target);
     }
@@ -82,10 +93,11 @@ Item {
         case "comment": return "message-square";
         case "welcome": return "house";
         // Moderation: a job hidden after reports, an account's messaging
-        // limited, a report reviewed.
+        // limited, a moderator's edit or removal, a report reviewed.
         case "job_hidden":
         case "job_age_rules":
-        case "account_restricted": return "circle-alert";
+        case "account_restricted":
+        case "moderation": return "circle-alert";
         case "report_reviewed": return "flag";
         case "verification":
             return /not approved/i.test(title || "") ? "x"
@@ -180,7 +192,7 @@ Item {
                 readonly property bool read: model.read
                 readonly property string createdAtDisplay: model.createdAtDisplay
 
-                readonly property bool linked: root.targetFor(kind, linkId) !== ""
+                readonly property bool linked: root.targetFor(kind, linkId, title) !== ""
 
                 width: ListView.view.width - ListView.view.ringRoom * 2
                 height: implicitHeight
@@ -198,7 +210,7 @@ Item {
                 // preview and time tell the rows apart.
                 accessibleName: (row.read ? "" : "Unread: ") + row.title
                                 + (row.body ? ": " + row.body : "") + (row.createdAtDisplay ? ", " + row.createdAtDisplay : "")
-                onClicked: root.open(row.notificationId, row.kind, row.linkId)
+                onClicked: root.open(row.notificationId, row.kind, row.linkId, row.title)
 
                 // Unread: an indicator dot in the left margin.
                 Rectangle {

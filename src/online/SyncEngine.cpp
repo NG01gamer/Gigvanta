@@ -85,19 +85,23 @@ QString reportTargetTable(const QString& kind)
 }
 
 // A notification links to the conversation for "message", the post for
-// "comment", otherwise the job.
-QString notificationLinkTable(const QString& kind)
+// "comment" and for a moderator's "Comment removed by a moderator" (kind
+// "moderation", 20261222000000_admins.sql), otherwise the job.
+QString notificationLinkTable(const QString& kind, const QString& title)
 {
     if (kind == QLatin1String("message")) return QStringLiteral("conversations");
     if (kind == QLatin1String("comment")) return QStringLiteral("posts");
+    if (kind == QLatin1String("moderation") && title == QLatin1String("Comment removed by a moderator"))
+        return QStringLiteral("posts");
     return QStringLiteral("jobs");
 }
 
 // Which local table a polymorphic reference points into for this row.
-QString refTable(const QString& ref, const QString& targetKind, const QString& notificationKind)
+QString refTable(const QString& ref, const QString& targetKind, const QString& notificationKind,
+                 const QString& notificationTitle)
 {
     if (ref == QLatin1String("*report")) return reportTargetTable(targetKind);
-    if (ref == QLatin1String("*notify")) return notificationLinkTable(notificationKind);
+    if (ref == QLatin1String("*notify")) return notificationLinkTable(notificationKind, notificationTitle);
     return ref;
 }
 
@@ -940,7 +944,7 @@ bool SyncEngine::buildBody(const RowSpec& spec, const QMap<QString, QVariant>& r
         }
         case Type::Ref: {
             const QString table = refTable(c.ref, row.value("target_kind").toString(),
-                                           row.value("kind").toString());
+                                           row.value("kind").toString(), row.value("title").toString());
             const int localId = v.toInt();
             if (localId <= 0) {
                 if (!nullableRef(spec.local, c.local)) return false;
@@ -1944,7 +1948,7 @@ bool SyncEngine::applyRow(const RowSpec& spec, const QJsonObject& r)
                 break;
             }
             const QString table = refTable(c.ref, r.value("target_kind").toString(),
-                                           r.value("kind").toString());
+                                           r.value("kind").toString(), r.value("title").toString());
             const int id = table == QLatin1String("users") ? ensureUser(v.toString()) : localIdOf(table, v.toString());
             if (!id) {
                 if (!nullableRef(spec.local, c.local)) return false;   // parent not visible to us
