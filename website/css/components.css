@@ -352,6 +352,18 @@ a.menu-item { color: var(--fg); text-decoration: none; }
   .header-tools .header-signup { display: none; }
   .site-header.signed-in .brand .wordmark { display: none; }
 }
+/* Signed in, the same widths also bring the tools closer and show the
+   language button's code (EN) for its name (still its accessible name), so the
+   row keeps room to spare where fonts come out a little wider. */
+.lang-btn .lang-code { display: none; }
+@media (min-width: 760px) and (max-width: 1023px) {
+  .site-header.signed-in .header-row { column-gap: 12px; }
+  .site-header.signed-in .site-nav { column-gap: 8px; }
+  .site-header.signed-in .site-nav .nav-link { padding: 0 2px; }
+  .site-header.signed-in .header-tools { gap: 4px; }
+  .site-header.signed-in .lang-btn .lang-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .site-header.signed-in .lang-btn .lang-code { display: inline; }
+}
 @media (min-width: 760px) and (max-width: 1099px) {
   .site-header.signed-in .account-btn { padding: 0 7px; min-width: 44px; justify-content: center; }
   .site-header.signed-in .account-btn .account-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

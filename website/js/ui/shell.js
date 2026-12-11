@@ -183,12 +183,17 @@ function drawCounts() {
 }
 
 /** Switches to the other language; its label is that language's own name. */
+/**
+ * The other language, by name ("English"), or by its code ("EN") where the
+ * signed-in header is tight (760-1023 px); the name stays the button's name.
+ */
 function langButton() {
   const other = getLang() === 'cs' ? 'en' : 'cs';
   return el('button', {
     class: 'icon-btn lang-btn', attrs: { type: 'button', lang: other },
     on: { click: () => { setLang(other).catch(() => {}); } },
-  }, t('app.langSwitch'));
+  }, el('span', { class: 'lang-name' }, t('app.langSwitch')),
+  el('span', { class: 'lang-code', attrs: { 'aria-hidden': 'true' } }, other.toUpperCase()));
 }
 
 function navLink(href, label, route, iconPath) {

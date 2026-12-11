@@ -107,26 +107,65 @@ async function wrappedHeaderLabels(page) {
   });
 }
 
-test('the header fits from 760 px up, in Czech with a long name @desktop', async ({ page, tag }) => {
+/**
+ * Where the header's controls sit in its row, inside the page's side padding:
+ * `over` is how far the rightmost control reaches past the row's content edge
+ * (0 when it fits) and `spare` the free room left between the nav and the
+ * tools. A header that only just fits here can overflow on another computer,
+ * where the same fonts come out a few pixels wider, so where nothing in it can
+ * give way (the account shows its avatar only) the tests ask for room to spare.
+ */
+async function headerRoom(page) {
+  return page.evaluate(() => {
+    const row = document.querySelector('.header-row');
+    const style = getComputedStyle(row);
+    const edge = row.getBoundingClientRect().right - parseFloat(style.paddingRight);
+    const controls = [...row.querySelectorAll('.header-tools a, .header-tools button')]
+      .filter((c) => c.checkVisibility())
+      .map((c) => c.getBoundingClientRect());
+    const nav = row.querySelector('.site-nav');
+    const before = (nav && nav.checkVisibility() ? nav : row.querySelector('.brand')).getBoundingClientRect().right;
+    return {
+      over: Math.max(0, Math.round(Math.max(...controls.map((r) => r.right)) - edge)),
+      spare: Math.round(Math.min(...controls.map((r) => r.left)) - before - (parseFloat(style.columnGap) || 0)),
+    };
+  });
+}
+
+test('the header fits from 760 px up, in Czech and English with a long name @desktop', async ({ page, tag }) => {
   const worker = await signUpApi({ role: 'worker', age: 19, name: `Bartoloměj Svatopluk Novotný-Křižanovský ${tag}` });
+  const words = {
+    cs: { main: 'Hlavní', download: 'Stáhnout aplikaci', signIn: 'Přihlásit se',
+          own: ['Najít práci', 'Moje přihlášky', 'Zprávy', 'Komunita'], public: ['Najít práci', 'Průvodce', 'Stáhnout'] },
+    en: { main: 'Main', download: 'Download app', signIn: 'Sign in',
+          own: ['Find work', 'My applications', 'Messages', 'Community'], public: ['Find work', 'Guide', 'Download'] },
+  };
   await page.goto('/');
-  await page.evaluate(() => localStorage.setItem('gv.lang', 'cs'));
-  for (const signedIn of [false, true]) {
-    if (signedIn) await signInPage(page, worker);
-    else await page.reload();
-    for (const width of [760, 900, 1024, 1280, 1440]) {
-      await page.setViewportSize({ width, height: 800 });
-      const nav = page.getByRole('navigation', { name: 'Hlavní' }).filter({ visible: true });
-      const names = signedIn ? ['Najít práci', 'Moje přihlášky', 'Zprávy', 'Komunita'] : ['Najít práci', 'Průvodce', 'Stáhnout'];
-      for (const name of names) {
-        await expect(nav.getByRole('link', { name })).toBeInViewport({ ratio: 1 });
+  for (const lang of ['cs', 'en']) {
+    await page.evaluate((l) => localStorage.setItem('gv.lang', l), lang);
+    for (const signedIn of [false, true]) {
+      if (signedIn) await signInPage(page, worker);
+      else {
+        await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k !== 'gv.lang') localStorage.removeItem(k); });
+        await page.reload();
       }
-      if (signedIn) await expect(page.getByRole('button', { name: /Bartoloměj/ })).toBeInViewport({ ratio: 1 });
-      if (signedIn) await expect(page.locator('header').getByRole('link', { name: 'Stáhnout aplikaci' })).toBeInViewport({ ratio: 1 });
-      else await expect(page.getByRole('link', { name: 'Přihlásit se' })).toBeInViewport({ ratio: 1 });
-      expect(await wrappedHeaderLabels(page), `wrapped labels at ${width} px`).toEqual([]);
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      expect(overflow, `sideways scroll at ${width} px`).toBe(0);
+      for (const width of [760, 800, 900, 1024, 1100, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        const nav = page.getByRole('navigation', { name: words[lang].main }).filter({ visible: true });
+        for (const name of signedIn ? words[lang].own : words[lang].public) {
+          await expect(nav.getByRole('link', { name })).toBeInViewport({ ratio: 1 });
+        }
+        if (signedIn) await expect(page.getByRole('button', { name: /Bartoloměj/ })).toBeInViewport({ ratio: 1 });
+        if (signedIn) await expect(page.locator('header').getByRole('link', { name: words[lang].download })).toBeInViewport({ ratio: 1 });
+        else await expect(page.getByRole('link', { name: words[lang].signIn })).toBeInViewport({ ratio: 1 });
+        const where = `${signedIn ? 'signed in' : 'signed out'} at ${width} px in ${lang}`;
+        expect(await wrappedHeaderLabels(page), `wrapped labels ${where}`).toEqual([]);
+        const room = await headerRoom(page);
+        expect(room.over, `header past its edge ${where}`).toBe(0);
+        if (!signedIn || width < 1100) expect(room.spare, `room to spare ${where}`).toBeGreaterThanOrEqual(8);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(overflow, `sideways scroll ${where}`).toBe(0);
+      }
     }
   }
 });
@@ -159,7 +198,7 @@ test('an employer\'s header fits from 760 px up in Czech and English, and the bo
     await page.evaluate((l) => localStorage.setItem('gv.lang', l), lang);
     await signInPage(page, employer);
     const [findWork, ...rest] = words[lang].links;
-    for (const width of [760, 900, 1024, 1100, 1280, 1440]) {
+    for (const width of [760, 800, 900, 1024, 1100, 1280, 1440]) {
       await page.setViewportSize({ width, height: 800 });
       const nav = page.getByRole('navigation', { name: words[lang].main }).filter({ visible: true });
       // Below 1024 px Find work gives its place to Post a job, as in the phone bar.
@@ -174,6 +213,9 @@ test('an employer\'s header fits from 760 px up in Czech and English, and the bo
       await expect(page.locator('header').getByRole('link', { name: words[lang].download })).toBeInViewport({ ratio: 1 });
       expect((await account.boundingBox()).width, `account button at ${width} px`).toBeGreaterThanOrEqual(44);
       expect(await wrappedHeaderLabels(page), `wrapped labels at ${width} px in ${lang}`).toEqual([]);
+      const room = await headerRoom(page);
+      expect(room.over, `header past its edge at ${width} px in ${lang}`).toBe(0);
+      if (width < 1100) expect(room.spare, `room to spare at ${width} px in ${lang}`).toBeGreaterThanOrEqual(8);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, `sideways scroll at ${width} px in ${lang}`).toBe(0);
     }
