@@ -342,6 +342,16 @@ stricter rules:
     the job's times within the limits meanwhile. An earlier or cleared year,
     or a worker who still fits, changes nothing. Not in the moderators'
     queue, which lists reports only.
+37. **Admins** (`20261222000000_admins.sql`):
+    accounts in `public.admins` are moderators everywhere and can also edit
+    or delete other people's jobs, delete posts and comments, limit an
+    account's messaging to under-18s and name moderators, through
+    `rpc/admin_*` (see *Admins* under Moderation), with every rule of a
+    client's save still holding. `moderation_log` takes `action` `admin`
+    and gained `details`; a new notification kind `moderation` tells the
+    person concerned; a job a moderator deleted tells its applicants
+    `job_removed` "Job removed by a moderator" (`private.jobs_before_delete`
+    redefined).
 
 ## Moderation
 
@@ -382,11 +392,94 @@ For anyone else they answer 403 with hint `not_moderator`.
 * `POST /rest/v1/rpc/mod_log` with `{"p_limit": 50}` — the newest decisions of
   all moderators (1 to 200, default 50), newest first: `id`, `moderator_id`,
   `moderator_name` (while the account exists), `action` (`report`,
-  `verification`, or `view` for opening someone's ID documents), `target_kind`,
-  `target_id`, `decision`, `note`, `created_at`.
+  `verification`, `view` for opening someone's ID documents, or `admin` for
+  an admin's action, below), `target_kind`, `target_id`, `decision`, `note`,
+  `details` (an admin's edit: the fields changed), `created_at`.
 * The verification functions (`mod_verification_queue`, `mod_open_document`,
   `mod_decide_verification`, `mod_documents_deleted`) are under "Employer
   verification" below.
+
+### Admins
+
+Accounts named in `public.admins` are moderators everywhere
+(`private.is_moderator` says yes for them: the queues, the decisions, the
+log, the ID-document window) and can also act on other people's content
+and accounts, from the website while signed in (job page: *Edit as
+moderator*, *Delete job*; Community: *Delete as moderator*; Moderation →
+*Admin*). Every rule a client's save meets still holds, each action goes in
+`moderation_log` (`action` `admin`, the reason as `note`) and the person it
+concerns is told. Nobody acts on their own job, post, comment or account
+this way (`own_case`). An admin reads nothing a moderator can't: no
+messages, no private details, no passwords, ID documents only in the
+moderators' window, and there is no way to act as someone else.
+
+**Adding or removing an admin** happens only here, in the SQL editor (no
+function adds or removes one), with the account's id (Authentication →
+Users, or `select id from auth.users where email = '<email>';`):
+```sql
+insert into public.admins(user_id, note) values ('<uuid>', '<who>');
+delete from public.admins where user_id = '<uuid>';   -- no longer an admin
+```
+Deleting the account also removes it from `admins`.
+
+**What an admin calls** (own token; anyone else, moderators too, gets 403
+with hint `not_admin`). A reason is optional, at most 200 characters (400
+`reason_long`), its spaces and line breaks folded; it goes in the log and,
+where someone is told, at the end of their notification (` Reason: …`).
+A missing or already deleted target is 404 with hint `not_found`.
+
+* `POST /rest/v1/rpc/am_i_admin` — `true` or `false`.
+* `rpc/admin_update_job {p_job, p_patch, p_reason}` — edits a published
+  (open or closed) job of someone else: `p_patch` is an object of the
+  fields the employer's own save writes (`title`, `description`,
+  `category`, `location`, `payment_type`, `payment`, `duration`,
+  `duration_kind`, `experience_level`, `remote`, `skills`, `min_age`,
+  `schedule_kind`, `start_date`, `end_date`, `weekdays`, `start_time`,
+  `end_time`) and `status` `open` or `closed`; anything else is 400
+  `bad_patch`. Only the fields whose value changes are written, in one
+  UPDATE through every trigger on `jobs`, so the youth hours
+  (`youth_hours`, `youth_hours_started`), ended jobs (`job_ended`), the
+  schedule (`bad_schedule`), pay once someone is accepted, a raised minimum
+  age closing applications, closing telling the applicants, and the
+  hidden-job and repost locks (`job_hidden_locked`, `repost`) hold as for
+  the employer. Returns the job as saved. The employer gets `moderation`
+  "Job edited by a moderator"; the log row's `details` is
+  `{"fields": [...]}`. An edit that changes nothing tells nobody. 403
+  `draft_job` for a draft, `own_case` for the caller's own job.
+* `rpc/admin_delete_job {p_job, p_reason}` — deletes it where the
+  employer's own delete would: not with work under way or done or with
+  reviews (403 `work_under_way`; close it instead), not while hidden after
+  reports (403 `job_hidden_locked`: decide its reports first). Its pending
+  and accepted applicants get `job_removed` "Job removed by a moderator",
+  the employer `moderation` "Job removed by a moderator".
+* `rpc/admin_delete_post {p_post, p_reason}`, `rpc/admin_delete_comment
+  {p_comment, p_reason}` — deleted as by the author (the text becomes
+  `[deleted]` for good); the author gets `moderation` "Post removed by a
+  moderator" / "Comment removed by a moderator" with the start of the text.
+  A post hidden after reports can be deleted too; the reports keep their
+  copy of the text.
+* `rpc/admin_set_restricted {p_user, p_on, p_reason}` — `true` limits the
+  account from messaging anyone under 18 (the same limit three reporters or
+  a moderator's uphold set; `moderation_restrictions` shows `reason`
+  `moderator`) and tells it (`account_restricted` "Messaging limited", "A
+  Gigvanta moderator limited your account, …"); `false` lifts it and tells
+  nobody, as a moderator's restore doesn't. Open reports about the account
+  stay in the queue (with three reporters, the next report limits it
+  again). Returns whether it is limited now; asking for what already is
+  changes nothing.
+* `rpc/admin_list_moderators` — `[{user_id, display_name, role, is_admin,
+  note, created_at}]`, admins first.
+* `rpc/admin_add_moderator {p_user}` — `"added"`, `"already"` or `"admin"`
+  (an admin moderates already; nothing changes). 403 `moderator_minor` for
+  someone whose year of birth says under 18.
+* `rpc/admin_remove_moderator {p_user}` — `"removed"` or
+  `"not_moderator"`. An admin is never removed this way (403 `is_admin`).
+* `rpc/admin_find_users {p_query}` — accounts by the name everyone sees
+  (`display_name`: "Jana N." for a private profile), ignoring case and
+  accents, or by their id; at most 20, the same name first, then names
+  that start with it: `[{id, display_name, role, created_at, is_moderator,
+  is_admin, restricted}]`. Never an email, a year of birth or another
+  private detail. 400 `query_short` under 2 characters.
 
 ### The operator's tools (service key)
 
