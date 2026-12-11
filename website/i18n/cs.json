@@ -1209,7 +1209,7 @@
   "settings.notifyEmails.applicationsWorker": "Přihlášky: když vás zaměstnavatel přijme, odmítne nebo zruší vaše místo, nebo když se nabídka odstraní.",
   "settings.notifyEmails.applicationsEmployer": "Přihlášky: nové přihlášky na vaše nabídky.",
   "settings.notifyEmails.messages": "Zprávy, které jste 15 minut neotevřeli. Jeden e-mail za chat, dokud ho neotevřete.",
-  "settings.notifyEmails.account": "Váš účet: rozhodnutí o ověření, omezení účtu a nabídky pozastavené po nahlášení.",
+  "settings.notifyEmails.account": "Váš účet: rozhodnutí o ověření, omezení účtu, nabídky pozastavené po nahlášení a změny, které moderace provede ve vašich nabídkách, příspěvcích nebo komentářích.",
   "settings.notifyEmails.alerts": "Upozornění na nabídky: jeden e-mail denně s novými nabídkami pro uložené hledání. Zapínáte je u každého hledání v sekci",
   "settings.notifyEmails.quiet": "Mezi 21:00 a 7:00 nic neposíláme a denně dostanete nanejvýš pár e-mailů.",
   "settings.notifyEmails.unproven": "Na adresu {email} tyto e-maily neposíláme, protože nebyla potvrzena. Pokud je chcete dostávat, změňte výše e-mailovou adresu a potvrďte ji.",

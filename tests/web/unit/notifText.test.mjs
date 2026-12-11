@@ -106,11 +106,13 @@ const CASES = [
   ['moderation job removed', row({ kind: 'moderation', title: 'Job removed by a moderator', link_id: null,
     body: `A Gigvanta moderator removed your job "${T}". Reason: Podvod` }), {}, '#/my-jobs', [T, 'Podvod']],
   ['moderation post removed', row({ kind: 'moderation', title: 'Post removed by a moderator', link_id: null,
-    body: 'A Gigvanta moderator removed your post "Prodám kolo, volejte 777 123 456".' }), {}, null,
+    body: 'A Gigvanta moderator removed your post "Prodám kolo, volejte 777 123 456".' }), {}, '#/community',
    ['Prodám kolo, volejte 777 123 456']],
   ['moderation comment removed', row({ kind: 'moderation', title: 'Comment removed by a moderator', link_id: CONV,
     body: 'A Gigvanta moderator removed your comment "Napiš mi na Insta". Reason: Žádné kontakty.' }), {},
    `#/community/${CONV}`, ['Napiš mi na Insta', 'Žádné kontakty.']],
+  ['moderation comment removed, no post', row({ kind: 'moderation', title: 'Comment removed by a moderator', link_id: null,
+    body: 'A Gigvanta moderator removed your comment "Napiš mi na Insta".' }), {}, '#/community', ['Napiš mi na Insta']],
   ['job_removed by a moderator', row({ kind: 'job_removed', title: 'Job removed by a moderator', link_id: null,
     body: `"${T}" was removed by a Gigvanta moderator, so your application was closed.` }), {}, '#/applications', [T]],
   ['account_restricted by a moderator', row({ kind: 'account_restricted', title: 'Messaging limited', link_id: null,
@@ -300,4 +302,17 @@ test('an admin\'s notice without a reason says nothing about one, and keeps a qu
   const byModerator = notificationText(CASES.find((c) => c[0] === 'job_removed by a moderator')[1], {});
   assert.match(byEmployer.body, /by the employer/);
   assert.match(byModerator.body, /by a Gigvanta moderator/);
+});
+
+test('a moderator\'s notice links by its title too, as its email does, when the body doesn\'t parse', () => {
+  useStrings('en', strings.en);
+  const odd = (title, link_id) => notificationText(row({ kind: 'moderation', title, link_id, body: 'Something else.' }), {});
+  assert.equal(odd('Job edited by a moderator', JOB).href, `#/my-jobs/${JOB}`);
+  assert.equal(odd('Job edited by a moderator', null).href, '#/my-jobs');
+  assert.equal(odd('Job removed by a moderator', null).href, '#/my-jobs');
+  assert.equal(odd('Post removed by a moderator', null).href, '#/community');
+  assert.equal(odd('Comment removed by a moderator', CONV).href, `#/community/${CONV}`);
+  assert.equal(odd('Comment removed by a moderator', null).href, '#/community');
+  assert.equal(odd('Profile edited by a moderator', JOB).href, null);
+  assert.equal(odd('Job edited by a moderator', JOB).body, 'Something else.');
 });

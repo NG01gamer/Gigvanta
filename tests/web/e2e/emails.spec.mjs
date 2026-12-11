@@ -5,6 +5,7 @@ import { test, expect, signUpApi, signInPage, serviceRest, dbScalar, axeCheck, f
 
 const strings = (lang) => JSON.parse(readFileSync(new URL(`../../../website/i18n/${lang}.json`, import.meta.url), 'utf8'));
 const en = strings('en');
+const cs = strings('cs');
 
 test('Settings → Emails: Messages off stays off after a reload, in English and Czech', async ({ page, tag }) => {
   const w = await signUpApi({ role: 'worker', age: 16, name: `Eva ${tag}` });
@@ -21,12 +22,15 @@ test('Settings → Emails: Messages off stays off after a reload, in English and
   await page.reload();
   await expect(box.getByRole('checkbox', { name: /^Messages/ })).not.toBeChecked();
   await expect(box.getByRole('checkbox', { name: /^Applications/ })).toBeChecked();
-  await expect(box.getByRole('checkbox', { name: /^Your account/ })).toBeChecked();
+  await expect(box.getByRole('checkbox', { name: en['settings.notifyEmails.account'] })).toBeChecked();
   // Job alerts are switched per search; the section says where.
   await expect(box).toContainText(en['settings.notifyEmails.alerts']);
   await expect(box.getByRole('link', { name: 'Saved searches' })).toHaveAttribute('href', '#/saved?tab=searches');
   await page.getByRole('button', { name: en['app.langSwitch'], exact: true }).click();
   await expect(page.getByRole('region', { name: 'E-maily' }).getByRole('checkbox', { name: /^Zprávy/ })).not.toBeChecked();
+  // "Your account" also covers what a moderator changes in your jobs, posts or comments.
+  await expect(page.getByRole('region', { name: 'E-maily' }).getByRole('checkbox', { name: cs['settings.notifyEmails.account'] }))
+    .toBeChecked();
 });
 
 test('an address never confirmed, and a reserved one, say why no emails come', async ({ page, tag }) => {
@@ -55,6 +59,7 @@ test('an employer reads the employer sentence for applications', async ({ page, 
   await page.goto('/#/settings/emails');
   const box = page.getByRole('region', { name: 'Emails' });
   await expect(box.getByRole('checkbox', { name: en['settings.notifyEmails.applicationsEmployer'] })).toBeChecked();
+  await expect(box.getByRole('checkbox', { name: en['settings.notifyEmails.account'] })).toBeChecked();
   await expect(box).not.toContainText(en['settings.notifyEmails.alerts']);
 });
 

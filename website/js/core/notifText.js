@@ -102,6 +102,10 @@ const RULES = {
   ],
 };
 
+// A moderator's notices by their title, for a row whose body doesn't parse (and
+// for the emails' links, which know only the title).
+const MODERATION_BY_TITLE = Object.fromEntries(RULES.moderation.map((r) => [r.title, r.variant]));
+
 // Kinds sent to the employer about their own job open it in My jobs. Emails
 // about notifications link the same way (supabase/tests/fixtures/email_links.json).
 export function hrefFor(n, variant) {
@@ -121,10 +125,14 @@ export function hrefFor(n, variant) {
       return id ? `#/job/${id}` : null;
     case 'job_removed': return '#/applications';
     case 'moderation':
-      if (variant === 'jobEdited') return id ? `#/my-jobs/${id}` : '#/my-jobs';
-      if (variant === 'jobRemoved') return '#/my-jobs';
-      if (variant === 'commentRemoved') return id ? `#/community/${id}` : null;
-      return null;
+      // A removed post, or a comment whose post the email left out (gone, hidden, blocked): the Community.
+      switch (variant || MODERATION_BY_TITLE[n.title]) {
+        case 'jobEdited': return id ? `#/my-jobs/${id}` : '#/my-jobs';
+        case 'jobRemoved': return '#/my-jobs';
+        case 'postRemoved': return '#/community';
+        case 'commentRemoved': return id ? `#/community/${id}` : '#/community';
+        default: return null;
+      }
     case 'message': return id ? `#/messages/${id}` : '#/messages';
     case 'comment': return id ? `#/community/${id}` : '#/community';
     case 'review': return '#/me';

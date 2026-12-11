@@ -21,6 +21,13 @@ test('Settings → Emails copy: every key in both languages, Czech formal', () =
   }
 });
 
+test('Settings → Emails: "Your account" names what a moderator changes, as the account emails do', () => {
+  // The account group also carries a moderator's notices about your jobs, posts and comments
+  // (supabase/migrations/20261224000000_moderation_emails.sql).
+  assert.match(en['settings.notifyEmails.account'], /^Your account: .*verification.*limits.*on hold.*moderator.*jobs, posts or comments\.$/);
+  assert.match(cs['settings.notifyEmails.account'], /^Váš účet: .*ověření.*omezení.*pozastavené.*moderace.*nabídkách, příspěvcích nebo komentářích\.$/);
+});
+
 const EMAIL_OFF_KEYS = ['pageTitle', 'title', 'group.applications', 'group.messages', 'group.account', 'stopOne', 'stopAll',
   'done', 'bad'];
 

@@ -704,6 +704,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 | comment | New comment on your post | feed post |
 | review | New review | own profile |
 | account_restricted | Messaging limited | |
+| moderation | Job edited by a moderator / Job removed by a moderator / Post removed by a moderator / Comment removed by a moderator | the job in My jobs (or My jobs) / My jobs / Community / the post the comment was on (or Community) |
 | report_reviewed | Your report was reviewed | |
 
   The web writes each text itself from `kind`, `actor_id`, `link_id` and
