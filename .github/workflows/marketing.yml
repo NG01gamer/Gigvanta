@@ -1,0 +1,242 @@
+name: Marketing
+
+# The advertisement system (marketing/README.md). Nothing here publishes on its
+# own: "generate" only fills the approval queue, "publish" posts only what a
+# person approved and scheduled in the dashboard, "metrics" only reads.
+#
+#   generate  daily 05:17 UTC: footage from a local stack with made-up data, concepts, renders, checks, queue
+#   publish   hourly at :23: the scheduled ads whose time has come (never during the emergency stop)
+#   metrics   daily 06:41 UTC: views, likes, comments, shares; the accounts' state
+#   dry-run   by hand: renders and checks today's concepts, no upload, no database write; the files are kept as an artifact
+#
+# Secrets (Settings -> Secrets and variables -> Actions), each passed only to the step that needs it:
+#   SUPABASE_SERVICE_KEY (all jobs; without it they explain and stop), ANTHROPIC_API_KEY (optional),
+#   ELEVENLABS_API_KEY + ELEVENLABS_VOICE_ID (optional voice-over, with the variable MARKETING_TTS=elevenlabs),
+#   YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET / YOUTUBE_REFRESH_TOKEN, META_ACCESS_TOKEN / INSTAGRAM_USER_ID /
+#   FACEBOOK_PAGE_ID, TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET / TIKTOK_REFRESH_TOKEN (each platform optional).
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+    - cron: '23 * * * *'
+    - cron: '41 6 * * *'
+  workflow_dispatch:
+    inputs:
+      job:
+        description: What to run
+        type: choice
+        options: [dry-run, generate, publish, metrics]
+        default: dry-run
+  push:
+    branches: [main, master]
+    paths: ['marketing/**', '.github/workflows/marketing.yml']
+  pull_request:
+    paths: ['marketing/**', '.github/workflows/marketing.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: marketing-unit-${{ github.ref }}
+      cancel-in-progress: true
+    defaults:
+      run:
+        working-directory: marketing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: marketing/package-lock.json
+      - name: FFmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+      - run: npm ci
+      - name: Unit tests
+        run: node --test 'test/*.test.mjs'
+      - name: Types
+        run: npx tsc -p .
+      - name: Every fact backed by the site
+        run: node check/check.mjs
+
+  generate:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '17 5 * * *') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.job == 'generate' || inputs.job == 'dry-run'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    concurrency:
+      group: marketing-generate
+      cancel-in-progress: false
+    steps:
+      - name: Service key
+        id: key
+        env:
+          KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          DRY: ${{ inputs.job == 'dry-run' }}
+        run: |
+          if [ -n "$KEY" ] || [ "$DRY" = "true" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "::notice::SUPABASE_SERVICE_KEY is not set, so there is no approval queue to fill. Add it under Settings -> Secrets and variables -> Actions, or run the dry-run."
+          echo "go=false" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.go == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.go == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: marketing/package-lock.json
+      - uses: actions/setup-python@v5
+        if: steps.key.outputs.go == 'true'
+        with:
+          python-version: '3.12'
+      - name: Tools
+        if: steps.key.outputs.go == 'true'
+        working-directory: marketing
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          pip install numpy==2.2.6
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Music
+        if: steps.key.outputs.go == 'true'
+        run: python3 marketing/audio/make_music.py
+      # A local stack with made-up sample data: no live secret is in this step's environment.
+      - name: Footage from the local stack
+        if: steps.key.outputs.go == 'true'
+        run: marketing/capture/run.sh
+      - name: Generate (to the approval queue)
+        if: steps.key.outputs.go == 'true' && inputs.job != 'dry-run'
+        working-directory: marketing
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://sdgsjpczhbdfxgtkvayw.supabase.co' }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MARKETING_TTS: ${{ vars.MARKETING_TTS }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+        run: node worker/generate.mjs
+      - name: Dry run (nothing uploaded or written)
+        if: steps.key.outputs.go == 'true' && inputs.job == 'dry-run'
+        working-directory: marketing
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://sdgsjpczhbdfxgtkvayw.supabase.co' }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: node worker/generate.mjs --dry-run
+      - name: Keep the dry run's files
+        if: steps.key.outputs.go == 'true' && inputs.job == 'dry-run'
+        uses: actions/upload-artifact@v4
+        with:
+          name: marketing-dry-run
+          path: marketing/out/*/dry-run
+          retention-days: 7
+      - name: Stop the local stack
+        if: always() && steps.key.outputs.go == 'true'
+        env:
+          MICROWORK_STACK: mkt
+          MICROWORK_GW_PORT: 57321
+          MICROWORK_DB_PORT: 57322
+          MICROWORK_AUTH_PORT: 57331
+          MICROWORK_REST_PORT: 57332
+          MICROWORK_STORAGE_PORT: 57333
+          MICROWORK_FAKE_RESEND_PORT: 57334
+        run: supabase/dev/stack.sh down || true
+
+  publish:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '23 * * * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.job == 'publish')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    concurrency:
+      group: marketing-publish
+      cancel-in-progress: false
+    steps:
+      - name: Service key
+        id: key
+        env:
+          KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "::notice::SUPABASE_SERVICE_KEY is not set, so there is nothing scheduled to read. Nothing was published."
+          echo "go=false" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.go == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.go == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: marketing/package-lock.json
+      - name: Install
+        if: steps.key.outputs.go == 'true'
+        working-directory: marketing
+        run: npm ci --omit=dev
+      - name: Publish what is due
+        if: steps.key.outputs.go == 'true'
+        working-directory: marketing
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://sdgsjpczhbdfxgtkvayw.supabase.co' }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+          FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID }}
+          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
+        run: node worker/publish.mjs
+
+  metrics:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '41 6 * * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.job == 'metrics')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: marketing-metrics
+      cancel-in-progress: false
+    steps:
+      - name: Service key
+        id: key
+        env:
+          KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "::notice::SUPABASE_SERVICE_KEY is not set, so there are no published ads to measure."
+          echo "go=false" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.go == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.go == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: marketing/package-lock.json
+      - name: Install
+        if: steps.key.outputs.go == 'true'
+        working-directory: marketing
+        run: npm ci --omit=dev
+      - name: Collect metrics
+        if: steps.key.outputs.go == 'true'
+        working-directory: marketing
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://sdgsjpczhbdfxgtkvayw.supabase.co' }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+          FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID }}
+          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
+        run: node worker/metrics.mjs
