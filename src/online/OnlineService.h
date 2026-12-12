@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
@@ -84,6 +85,20 @@ public:
     // the person is already here.
     Q_INVOKABLE void checkContact(int localUserId);
 
+    // The completed jobs on someone's profile (local user id) as the server
+    // counts them (rpc/profile_completed_jobs): what this copy has is only
+    // what the account may read, so a stranger's count would be 0. Answers
+    // with completedJobsChanged; completedJobs() is the last answer, or -1.
+    Q_INVOKABLE void fetchCompletedJobs(int localUserId);
+    Q_INVOKABLE int completedJobs(int localUserId) const { return m_completedJobs.value(localUserId, -1); }
+
+    // An online employer without a year of birth (an account from before
+    // sign-up asked employers for one) confirms it, once, 18 or over
+    // (rpc/confirm_birth_year). Until then the server publishes none of
+    // their jobs and starts no chat with anyone under 18. Answers with
+    // birthYearConfirmed() or birthYearFailed(why).
+    Q_INVOKABLE void confirmBirthYear(int year);
+
     // Handles gigvanta://job/<uuid> and gigvanta://profile/<uuid> (and the same
     // links with microwork://, shared before the rename). Without an
     // open online account the link waits until the person signs in.
@@ -152,6 +167,9 @@ signals:
     // signIn opened an account kept only on this computer (see setLocalSignIn).
     void signedInLocally();
     void contactChecked(int localUserId, QString refusal);
+    void completedJobsChanged(int localUserId, int count);
+    void birthYearConfirmed();
+    void birthYearFailed(QString reason);
     void humanCheckChanged();
 
 private:
@@ -185,6 +203,7 @@ private:
     QTimer m_periodic;
     QTimer m_debounce;
     QString m_pendingLink;               // opens after the next sign-in
+    QHash<int, int> m_completedJobs;     // local user id -> the server's count (fetchCompletedJobs)
     QMetaObject::Connection m_linkSynced; // a link waiting for a sync to bring its row
     QMetaObject::Connection m_linkFailed;
     QMetaObject::Connection m_firstSynced;   // a sign-in waiting for its first sync

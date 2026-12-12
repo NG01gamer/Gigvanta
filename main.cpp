@@ -1061,6 +1061,48 @@ void runSmokeTest(QObject* root)
         root->setProperty("showRegister", false);
     });
 
+    // Employers are 18 or over (the server refuses an employer's sign-up
+    // without such a year): "Hire people" keeps the Year of birth field, its
+    // note and example year follow the role, and a year that says under 18
+    // is refused in the form.
+    steps->push_back([root] { root->setProperty("showRegister", true); });
+    steps->push_back([root] {
+        QObject* hire = smokeFind(root, "registerRoleEmployer");
+        if (!hire) { smokeFail("Create account: no Hire people choice"); return; }
+        smokeClick(root, hire);
+    });
+    steps->push_back([root] {
+        auto* birth = qobject_cast<QQuickItem*>(smokeFind(root, "registerBirth"));
+        QObject* note = smokeFind(root, "registerBirthNote");
+        if (!birth || !birth->isVisible()) { smokeFail("Create account: an employer isn't asked for a year of birth"); return; }
+        if (!note || !note->property("text").toString().startsWith(QLatin1String("Employers must be 18 or over")))
+            smokeFail("Create account: the note under Year of birth doesn't say employers must be 18 or over");
+        const int year = mw::SafetyService::yearInPrague(QDateTime::currentDateTimeUtc());
+        if (birth->property("hint").toString() != QStringLiteral("Four digits, for example %1").arg(year - 30))
+            smokeFail(qPrintable(QStringLiteral("Create account: an employer's example year reads \"%1\"")
+                                     .arg(birth->property("hint").toString())));
+        birth->setProperty("text", QString::number(year - 18));   // 17 by the year
+        if (QObject* submit = smokeFind(root, "registerSubmit")) smokeClick(root, submit);
+    });
+    steps->push_back([root] {
+        QObject* birth = smokeFind(root, "registerBirth");
+        if (!birth || birth->property("errorText").toString() != QLatin1String("Employers on Gigvanta must be 18 or over"))
+            smokeFail(qPrintable(QStringLiteral("Create account: an employer under 18 is told \"%1\"")
+                                     .arg(birth ? birth->property("errorText").toString() : QString())));
+        if (mw::AppContext::instance()->session()->loggedIn())
+            smokeFail("Create account: an employer under 18 got an account");
+        smokeCheckLayouts(root, QStringLiteral("Create account as an employer"));
+        if (birth) birth->setProperty("text", QString());
+        if (QObject* work = smokeFind(root, "registerRoleWorker")) smokeClick(root, work);
+    });
+    steps->push_back([root] {
+        QObject* birth = smokeFind(root, "registerBirth");
+        const int year = mw::SafetyService::yearInPrague(QDateTime::currentDateTimeUtc());
+        if (!birth || birth->property("hint").toString() != QStringLiteral("Four digits, for example %1").arg(year - 18))
+            smokeFail("Create account: back on Find work, the example year isn't a worker's");
+        root->setProperty("showRegister", false);
+    });
+
     // Regression: Return in the sign-in Email field did nothing; only the
     // Password field submitted.
     steps->push_back([root] {
@@ -3668,6 +3710,19 @@ void runSmokeTest(QObject* root)
             smokeFail("Notifications: an age rules notice doesn't show the warning icon");
         if (ageTarget.toString() != QLatin1String("jobDetail:7"))
             smokeFail("Notifications: an age rules notice for the employer doesn't open the job");
+        // "Your profile is now private" (the server's 20261224100000_minor_privacy.sql)
+        // opens Settings, where the switch is.
+        QVariant privateIcon, privateTarget;
+        if (page) {
+            QMetaObject::invokeMethod(page, "iconFor", Q_RETURN_ARG(QVariant, privateIcon),
+                                      Q_ARG(QVariant, QStringLiteral("profile_private")),
+                                      Q_ARG(QVariant, QStringLiteral("Your profile is now private")));
+            QMetaObject::invokeMethod(page, "targetFor", Q_RETURN_ARG(QVariant, privateTarget),
+                                      Q_ARG(QVariant, QStringLiteral("profile_private")), Q_ARG(QVariant, 0),
+                                      Q_ARG(QVariant, QStringLiteral("Your profile is now private")));
+        }
+        if (privateIcon.toString() != QLatin1String("user") || privateTarget.toString() != QLatin1String("settings"))
+            smokeFail("Notifications: the notice of a profile made private has no icon of its own or doesn't open Settings");
     });
     // The worker's list showed a closed job's application as plainly pending.
     steps->push_back([auth] { auth->logout(); auth->loginAsDemo(QStringLiteral("worker2")); });

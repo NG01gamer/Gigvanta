@@ -17,6 +17,9 @@ Item {
     property string focusSection: ""
 
     readonly property bool isWorker: App.session.currentUserRole === "worker"
+    // Counts data refreshes: a text that depends on the account's age follows a sync.
+    property int _refreshTick: 0
+    Connections { target: App; function onDataRefreshed() { root._refreshTick++; } }
     readonly property int gutter: Theme.gutter(width)
     readonly property int hiddenCount: App.settings.prohibitedCategories.length
     // Heading column beside the settings when there's room for both.
@@ -192,6 +195,12 @@ Item {
             y: Theme.spacingXXL
             width: Math.min(960, flick.width - root.gutter * 2)
             spacing: Theme.spacingXL
+
+            // An online employer who must confirm being 18 or over first.
+            AdultConfirm {
+                objectName: "settingsAdultConfirm"
+                width: parent.width
+            }
 
             // ----- ACCOUNT -----
             Section {
@@ -435,10 +444,12 @@ Item {
                                        : "Who can join as a worker on this computer."
                 SettingRow {
                     visible: root.isWorker
+                    objectName: "privateProfileRow"
                     label: "Private profile"
-                    help: App.online.active
-                          ? "Off: anyone on the web can see your full name, profile, reviews and posts. On: everyone sees only your first name and initial, for example Eva N., and you're left off the Gigvanta website."
-                          : "Other people see only your first name and initial, for example Eva N."
+                    // What a public profile shows, and that signed-out visitors
+                    // never see anyone under 18 (the server's rule, whatever
+                    // the switch says).
+                    help: root._refreshTick >= 0 ? App.safety.privateProfileHelp(App.online.active) : ""
                     MwSwitch {
                         id: privateSwitch
                         leftPadding: 0

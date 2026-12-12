@@ -12,6 +12,8 @@ Item {
     anchors.fill: parent
 
     property string role: "worker"
+    // The year's rule follows the role: a shown error is checked again.
+    onRoleChanged: if (birthInput.errorText.length > 0) birthInput.errorText = birthError()
     signal gotoLogin()
 
     // Prague's year, as the server counts ages (not this computer's).
@@ -38,13 +40,16 @@ Item {
     function passwordError() {
         return passwordInput.text.length < 8 ? "Use at least 8 characters" : "";
     }
+    // Workers and employers both give it; employers must be 18 or over
+    // (Czech law; the server refuses an employer's sign-up otherwise).
     function birthError() {
-        if (root.role !== "worker") return "";
         var year = parseInt(birthInput.text, 10);
         if (isNaN(year) || year < root.thisYear - 100 || year > root.thisYear)
-            return "Enter the year you were born, e.g. 2008";
-        if (root.thisYear - year - 1 < root.minAge)
+            return "Enter the year you were born, e.g. " + (root.role === "worker" ? "2008" : "1990");
+        if (root.role === "worker" && root.thisYear - year - 1 < root.minAge)
             return "You need to be at least " + root.minAge + " to join as a worker";
+        if (root.role === "employer" && root.thisYear - year - 1 < 18)
+            return "Employers on Gigvanta must be 18 or over";
         return "";
     }
 
@@ -77,7 +82,7 @@ Item {
             }
             return;
         }
-        var year = root.role === "worker" ? parseInt(birthInput.text, 10) : 0;
+        var year = parseInt(birthInput.text, 10);
         formError.text = "";
         if (App.online.available) {
             root._signingUp = true;
@@ -315,6 +320,7 @@ Item {
                             SecondaryButton {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1   // equal halves whatever the labels
+                                objectName: "registerRoleWorker"
                                 text: "Find work"
                                 selected: root.role === "worker"
                                 onClicked: root.role = "worker"
@@ -322,6 +328,7 @@ Item {
                             SecondaryButton {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
+                                objectName: "registerRoleEmployer"
                                 text: "Hire people"
                                 selected: root.role === "employer"
                                 onClicked: root.role = "employer"
@@ -363,7 +370,6 @@ Item {
 
                     ColumnLayout {
                         Layout.fillWidth: true
-                        visible: root.role === "worker"
                         spacing: Theme.spacingXS
                         MwTextField {
                             id: birthInput
@@ -372,9 +378,12 @@ Item {
                             Layout.fillWidth: true
                             objectName: "registerBirth"
                             labelText: "Year of birth"
-                            placeholder: String(root.thisYear - 18)
+                            // An example the chosen role may enter: 17 for a
+                            // worker, 30 for an employer (18 or over).
+                            readonly property int exampleYear: root.thisYear - (root.role === "worker" ? 18 : 30)
+                            placeholder: String(exampleYear)
                             // A bare year would sound like a value already typed in.
-                            hint: "Four digits, for example " + (root.thisYear - 18)
+                            hint: "Four digits, for example " + exampleYear
                             // Digits only: an IntValidator also took digit groups
                             // ("2,008" in English), which parseInt read as 2.
                             validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
@@ -382,7 +391,10 @@ Item {
                         Text {
                             textFormat: Text.PlainText
                             Layout.fillWidth: true
-                            text: "Workers must be at least " + root.minAge + ". We count your age as of 1 January and show only jobs you're allowed to do."
+                            objectName: "registerBirthNote"
+                            text: root.role === "worker"
+                                  ? "Workers must be at least " + root.minAge + ". We count your age as of 1 January and show only jobs you're allowed to do."
+                                  : "Employers must be 18 or over (Czech law). We count your age as of 1 January. Nobody else sees your year of birth."
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontXS
                             font.family: Theme.fontFamily
@@ -409,8 +421,9 @@ Item {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         visible: App.online.available
+                        objectName: "registerPublicNote"
                         text: root.role === "worker"
-                              ? "Your account is stored online. Your name, profile, reviews and posts are public on the web, also to people who aren't signed in. To show only your first name and initial and stay off the website, turn on Private profile in Settings."
+                              ? "Your account is stored online. From 18, your name, profile, reviews and posts are public on the web, also to people who aren't signed in; to show only your first name and initial and stay off the website, turn on Private profile in Settings. Under 18, your profile starts private, and people who aren't signed in never see it."
                               : "Your account is stored online. Your name, profile, open jobs, reviews and posts are public on the web, also to people who aren't signed in."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontXS

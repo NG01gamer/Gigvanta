@@ -283,6 +283,37 @@ private slots:
         app->auth()->registerUser("Ann Lee", "ann@test.cz", "longenough", "worker", year - 12); // too young
         app->auth()->registerUser("Ann Lee", "worker1@demo.cz", "longenough", "worker", year - 20); // taken
         QCOMPARE(failed.count(), 6);
+        // Employers are 18 or over: a year that says under 18 is refused.
+        app->auth()->registerUser("Young Boss", "young.boss@test.cz", "longenough", "employer", year - 17);
+        QCOMPARE(failed.count(), 7);
+        QCOMPARE(failed.last().at(0).toString(), QStringLiteral("Employers on Gigvanta must be 18 or over."));
+        QCOMPARE(userId("young.boss@test.cz"), 0);
+    }
+
+    // Settings says what a public profile shows, and that signed-out visitors
+    // never see anyone under 18 whatever the switch says (the server's
+    // 20261224100000_minor_privacy.sql).
+    void privateProfileHelpSaysWhoSeesWhat()
+    {
+        const int year = QDate::currentDate().year();
+        QVERIFY(newAccount("Ema Mala", "ema.help@test.cz", "worker", year - 17) > 0);
+        QVERIFY(app->safety()->meUnder18());
+        const QString online = app->safety()->privateProfileHelp(true);
+        QVERIFY2(online.contains("signed-in members see your full name, profile text, skills, location, experience, "
+                                 "reviews and posts"), qPrintable(online));
+        QVERIFY(online.contains("People who aren't signed in never see the profile of anyone under 18, whatever this "
+                                "setting says."));
+        QVERIFY(online.contains("You're under 18, so people who aren't signed in never see your profile"));
+        // An account kept on this computer only: nothing about the website.
+        QCOMPARE(app->safety()->privateProfileHelp(false),
+                 QStringLiteral("Other people see only your first name and initial, for example Eva N."));
+
+        QVERIFY(newAccount("Olga Velka", "olga.help@test.cz", "worker", year - 30) > 0);
+        QVERIFY(!app->safety()->meUnder18());
+        const QString adult = app->safety()->privateProfileHelp(true);
+        QVERIFY(adult.contains("never see the profile of anyone under 18"));
+        QVERIFY(!adult.contains("You're under 18"));
+        app->auth()->logout();
     }
 
     void registerThenLogin()
@@ -4584,8 +4615,14 @@ private slots:
         const int year = QDate::currentDate().year();
         const int kid = userId("kaja@test.cz");
         QVERIFY(kid > 0);
-        const int boss = newAccount("Mladý Šéf", "youngboss@test.cz", "employer", year - 17);
+        // Create account no longer takes an employer under 18; such a year
+        // can still be in a copy from before (or come from the server).
+        const int boss = newAccount("Mladý Šéf", "youngboss@test.cz", "employer", year - 40);
         QVERIFY(boss > 0);
+        QSqlQuery young = Database::prepared(QStringLiteral("UPDATE profiles SET birth_year = :y WHERE user_id = :id"));
+        young.bindValue(QStringLiteral(":y"), year - 17);
+        young.bindValue(QStringLiteral(":id"), boss);
+        QVERIFY(young.exec());
         QSignalSpy failed(app->messaging(), &MessagingService::messagingFailed);
         QCOMPARE(app->messaging()->openConversation(kid, 0), 0);
         QVERIFY(!failed.isEmpty() && failed.last().at(0).toString().contains("under 18"));

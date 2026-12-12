@@ -278,6 +278,12 @@ void OnlineService::createAccount(const QString& fullName, const QString& email,
         emit accountCreationFailed(tr("You need to be at least 15 to join Gigvanta as a worker."));
         return;
     }
+    // Employers are 18 or over (Czech law); the server refuses a sign-up
+    // without such a year (20261224100000_minor_privacy.sql).
+    if (role == QLatin1String("employer") && (birthYear <= 0 || thisYear - birthYear - 1 < 18)) {
+        emit accountCreationFailed(tr("Employers on Gigvanta must be 18 or over."));
+        return;
+    }
     setWorking(true);
     QVariantMap meta{ { "full_name", fullName.trimmed() }, { "role", role } };
     if (birthYear > 0) meta.insert("birth_year", birthYear);
@@ -362,6 +368,7 @@ void OnlineService::stopWaitingForFirstSync()
 
 void OnlineService::enterAccount(bool firstTime, bool announce)
 {
+    m_completedJobs.clear();   // local ids are another copy's
     stopWaitingForLink();   // never resolve a link against another account's copy
     stopWaitingForFirstSync();
     const QString uid = m_client->userId();
@@ -491,6 +498,7 @@ void OnlineService::retryResume()
 
 void OnlineService::signOut()
 {
+    m_completedJobs.clear();
     // A request waiting for the bot check ends with it (as cancelled).
     cancelHumanCheck();
     stopWaitingForLink();
@@ -800,6 +808,65 @@ void OnlineService::checkContact(int localUserId)
                              : r.ok()        ? r.json.object().value(QStringLiteral("refusal")).toString()
                                              : QString();
         emit contactChecked(localUserId, SafetyService::refusalText(hint));
+    });
+}
+
+void OnlineService::fetchCompletedJobs(int localUserId)
+{
+    const QString rid = m_active && m_client->signedIn() ? remoteIdFor(QStringLiteral("users"), localUserId) : QString();
+    if (rid.isEmpty()) return;
+    m_client->request("POST", "rpc/profile_completed_jobs", {}, QJsonDocument(QJsonObject{ { "p_user", rid } }), {},
+                      [this, localUserId](const SupabaseClient::Reply& r) {
+        // A server without the function (404), offline, or no number: the
+        // profile keeps the copy's own count.
+        if (!r.ok()) return;
+        bool ok = false;
+        const int n = QString::fromUtf8(r.body).trimmed().toInt(&ok);
+        if (!ok || n < 0) return;
+        if (m_completedJobs.value(localUserId, -1) == n) return;
+        m_completedJobs.insert(localUserId, n);
+        emit completedJobsChanged(localUserId, n);
+    });
+}
+
+void OnlineService::confirmBirthYear(int year)
+{
+    if (!m_active || !m_client->signedIn()) {
+        emit birthYearFailed(tr("Sign in to your online account first."));
+        return;
+    }
+    const int thisYear = SafetyService::yearInPrague(QDateTime::currentDateTimeUtc());   // as the server counts
+    if (year < thisYear - 100 || year > thisYear) {
+        emit birthYearFailed(SafetyService::refusalText(QStringLiteral("bad_year")));
+        return;
+    }
+    if (thisYear - year - 1 < 18) {
+        emit birthYearFailed(SafetyService::refusalText(QStringLiteral("employer_under_18")));
+        return;
+    }
+    m_client->request("POST", "rpc/confirm_birth_year", {}, QJsonDocument(QJsonObject{ { "p_birth_year", year } }), {},
+                      [this, year](const SupabaseClient::Reply& r) {
+        if (!r.ok()) {
+            const QString why = SafetyService::refusalText(r.json.object().value(QStringLiteral("hint")).toString());
+            emit birthYearFailed(!why.isEmpty() ? why
+                                 : r.status == 0 ? tr("Can't reach Gigvanta. Check your internet connection.")
+                                                 : tr("Your year of birth couldn't be saved. Try again."));
+            return;
+        }
+        // The copy has it at once (the next sync brings the server's row);
+        // written under the sync guard, so it isn't sent back as an edit.
+        const int me = m_session ? m_session->currentUserId() : 0;
+        if (me > 0) {
+            Database::exec(QStringLiteral("UPDATE sync_guard SET active = 1"));
+            QSqlQuery u = Database::prepared(QStringLiteral(
+                "UPDATE profiles SET birth_year = :y WHERE user_id = :me AND birth_year IS NULL"));
+            u.bindValue(QStringLiteral(":y"), year);
+            u.bindValue(QStringLiteral(":me"), me);
+            u.exec();
+            Database::exec(QStringLiteral("UPDATE sync_guard SET active = 0"));
+        }
+        emit birthYearConfirmed();
+        scheduleSync();
     });
 }
 

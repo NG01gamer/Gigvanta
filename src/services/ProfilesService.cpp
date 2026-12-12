@@ -3,6 +3,7 @@
 #include "core/AppContext.h"
 #include "core/Session.h"
 #include "database/Database.h"
+#include "online/OnlineService.h"
 #include "services/JobsService.h"
 #include "services/SavedJobsService.h"
 #include "services/SafetyService.h"
@@ -78,7 +79,11 @@ QVariantMap ProfilesService::publicProfile(int userId) const
                       "AND reviewer_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id = :me) "
                       "AND reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id = :me)").toInt());
     out.insert(QStringLiteral("openJobs"), openJobsBy(userId).size());
-    out.insert(QStringLiteral("completedJobs"), scalar(
+    // Online, the server's count (OnlineService::fetchCompletedJobs): this
+    // copy holds only the applications the viewer may read, so a stranger's
+    // would be 0. Until it answers (and offline), the copy's own count.
+    const int served = AppContext::instance()->online() ? AppContext::instance()->online()->completedJobs(userId) : -1;
+    out.insert(QStringLiteral("completedJobs"), served >= 0 ? QVariant(served) : scalar(
         "SELECT COUNT(*) FROM applications a JOIN jobs j ON j.id = a.job_id "
         "WHERE a.status = 'completed' AND (a.worker_id = :id OR j.employer_id = :id)").toInt());
     // Like the profile's Posts list: only the posts the viewer is shown.
@@ -154,6 +159,29 @@ QVariantMap ProfilesService::ownVerification() const
     // VERIFICATION_OPEN): neither the texts nor the button promise them, and
     // the website says what it offers.
     out.insert(QStringLiteral("actionText"), tr("Open on the website"));
+    return out;
+}
+
+QVariantMap ProfilesService::adultCheck() const
+{
+    // An online employer whose year of birth is missing (an account from
+    // before sign-up asked employers for one) or says under 18: the server
+    // publishes none of their jobs and starts no chat with anyone under 18
+    // until they confirm 18 or over (hint adult_unconfirmed).
+    QVariantMap out{ { QStringLiteral("needed"), false }, { QStringLiteral("under18"), false } };
+    const int me = m_session ? m_session->currentUserId() : 0;
+    OnlineService* online = AppContext::instance()->online();
+    if (me <= 0 || !online || !online->active() || m_session->currentUserRole() != QLatin1String("employer"))
+        return out;
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT birth_year FROM profiles WHERE user_id = :me"));
+    q.bindValue(QStringLiteral(":me"), me);
+    if (!q.exec() || !q.next()) return out;
+    if (q.value(0).isNull() || q.value(0).toInt() <= 0) {
+        out.insert(QStringLiteral("needed"), true);
+        return out;
+    }
+    const int thisYear = SafetyService::yearInPrague(QDateTime::currentDateTimeUtc());
+    if (thisYear - q.value(0).toInt() - 1 < 18) out.insert(QStringLiteral("under18"), true);
     return out;
 }
 

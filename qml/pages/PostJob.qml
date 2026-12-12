@@ -443,6 +443,9 @@ Item {
                 wrapMode: Text.Wrap
             }
 
+            // An employer who must confirm being 18 or over publishes nothing until then.
+            AdultConfirm {}
+
             Card {
                 id: formCard
                 Layout.fillWidth: true

@@ -51,6 +51,9 @@ Item {
             // A moderator's decision on the employer's own request, or a
             // request that expired: their status is in Settings.
             return "settings:verification";
+        case "profile_private":
+            // A year of birth made the profile private: the switch is in Settings.
+            return "settings";
         case "moderation":
             // A Gigvanta moderator acted on the person's own job, post or
             // comment (the server's 20261222000000_admins.sql). An edited
@@ -99,6 +102,7 @@ Item {
         case "account_restricted":
         case "moderation": return "circle-alert";
         case "report_reviewed": return "flag";
+        case "profile_private": return "user";
         case "verification":
             return /not approved/i.test(title || "") ? "x"
                  : /expired/i.test(title || "") ? "clock" : "circle-check";

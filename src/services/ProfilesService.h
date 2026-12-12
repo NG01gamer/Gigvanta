@@ -39,6 +39,12 @@ public:
     // website" when there is something to ask for, else "Open on the
     // website").
     Q_INVOKABLE QVariantMap ownVerification() const;
+    // { needed, under18 } for the signed-in online employer: needed when
+    // their year of birth is missing and must be confirmed (once, 18 or
+    // over, OnlineService::confirmBirthYear) before the server publishes a
+    // job or lets them start a chat with anyone under 18; under18 when the
+    // year given says under 18. Both false for anyone else.
+    Q_INVOKABLE QVariantMap adultCheck() const;
     // The user's open jobs the viewer is allowed to see (JobsService::jobById maps).
     Q_INVOKABLE QVariantList openJobsBy(int userId) const;
 

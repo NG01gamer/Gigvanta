@@ -116,6 +116,9 @@ signals:
 
 private:
     static QString publishedAtSql();
+    // An online employer who must confirm being 18 or over first: no job opens.
+    bool mayNotPublish() const;
+    static QString currentStatus(int jobId);
     Session* m_session = nullptr;
 };
 

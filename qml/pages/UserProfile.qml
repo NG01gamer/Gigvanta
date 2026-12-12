@@ -24,8 +24,14 @@ Item {
         profile = App.profiles.publicProfile(userId);
         jobs = profile.role === "employer" ? App.profiles.openJobsBy(userId) : [];
     }
-    onUserIdChanged: reload()
-    Component.onCompleted: reload()
+    // The completed jobs as the server counts them (this copy holds only
+    // what the viewer may read); the figure follows when it answers.
+    onUserIdChanged: { reload(); App.online.fetchCompletedJobs(userId); }
+    Component.onCompleted: { reload(); App.online.fetchCompletedJobs(userId); }
+    Connections {
+        target: App.online
+        function onCompletedJobsChanged(changedUserId, count) { if (changedUserId === root.userId) root.reload(); }
+    }
 
     Connections { target: App.safety;  function onChanged() { root.reload(); } }
     Connections {

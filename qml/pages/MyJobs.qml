@@ -290,6 +290,11 @@ Item {
                 }
             }
 
+            // ----- An employer who must confirm being 18 or over first -----
+            AdultConfirm {
+                Layout.topMargin: Theme.spacingLG
+            }
+
             // ----- Verification: the employer's own status, as in Settings -----
             RowLayout {
                 id: verificationLine

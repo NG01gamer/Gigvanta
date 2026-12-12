@@ -252,6 +252,26 @@ int SafetyService::maxJobAgeFor(int userId, const QString& role)
     return age < 0 ? 999 : age;
 }
 
+bool SafetyService::meUnder18() const
+{
+    const int me = m_session ? m_session->currentUserId() : 0;
+    return me > 0 && isMinor(me);
+}
+
+QString SafetyService::privateProfileHelp(bool online) const
+{
+    if (!online) return tr("Other people see only your first name and initial, for example Eva N.");
+    QString text = tr("Off (public profile): signed-in members see your full name, profile text, skills, location, "
+                      "experience, reviews and posts, and if you're 18 or over, so can anyone on the web without "
+                      "signing in. On (private profile): everyone sees only your first name and initial, for example "
+                      "Eva N., and people who aren't signed in don't see your profile at all. People who aren't "
+                      "signed in never see the profile of anyone under 18, whatever this setting says.");
+    if (meUnder18())
+        text += QLatin1Char(' ') + tr("You're under 18, so people who aren't signed in never see your profile or "
+                                      "what you post, even with Private profile off.");
+    return text;
+}
+
 bool SafetyService::isMinor(int userId)
 {
     const int age = ageOf(userId);
@@ -365,6 +385,15 @@ QString SafetyService::refusalText(const QString& hint)
         return tr("This job's last day has passed. Change the dates before you open it again.");
     if (hint == QLatin1String("bad_schedule"))
         return tr("The dates or times of this job can't be saved. Check them and try again.");
+    // Employers are 18 or over (20261224100000_minor_privacy.sql).
+    if (hint == QLatin1String("adult_unconfirmed"))
+        return tr("Employers on Gigvanta must be 18 or over. Confirm your year of birth in Settings first.");
+    if (hint == QLatin1String("employer_under_18"))
+        return tr("Employers on Gigvanta must be 18 or over.");
+    if (hint == QLatin1String("birth_year_set"))
+        return tr("Your year of birth is already saved.");
+    if (hint == QLatin1String("bad_year"))
+        return tr("Enter the year you were born, e.g. 1990.");
     return {};
 }
 

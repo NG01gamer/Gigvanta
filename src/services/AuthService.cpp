@@ -78,6 +78,10 @@ void AuthService::registerUser(const QString& fullName, const QString& email,
         }
     } else if (birthYear != 0 && (birthYear < thisYear - 100 || birthYear > thisYear)) {
         birthYear = 0;
+    } else if (birthYear != 0 && thisYear - birthYear - 1 < 18) {
+        // Employers are 18 or over (Czech law); Create account asks for the year.
+        emit registerFailed(QStringLiteral("Employers on Gigvanta must be 18 or over."));
+        return;
     }
 
     QSqlDatabase db = Database::db();

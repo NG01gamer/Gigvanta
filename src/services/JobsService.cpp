@@ -5,6 +5,7 @@
 #include "core/Session.h"
 #include "database/Database.h"
 #include "services/NotificationsService.h"
+#include "services/ProfilesService.h"
 #include "services/SafetyService.h"
 #include "utils/Formatting.h"
 #include "utils/Schedule.h"
@@ -352,6 +353,21 @@ void notifyWorker(int workerId, const QString& kind, const QString& title, const
 
 } // namespace
 
+// An online employer who hasn't confirmed being 18 or over (ProfilesService::
+// adultCheck): the server opens none of their jobs (hint adult_unconfirmed).
+bool JobsService::mayNotPublish() const
+{
+    const QVariantMap check = AppContext::instance()->profiles()->adultCheck();
+    return check.value(QStringLiteral("needed")).toBool() || check.value(QStringLiteral("under18")).toBool();
+}
+
+QString JobsService::currentStatus(int jobId)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral("SELECT status FROM jobs WHERE id = :id"));
+    q.bindValue(QStringLiteral(":id"), jobId);
+    return q.exec() && q.next() ? q.value(0).toString() : QString();
+}
+
 int JobsService::createJob(const QVariantMap& given)
 {
     // "Schedule details" left empty takes the schedule's own text.
@@ -394,6 +410,11 @@ int JobsService::createJob(const QVariantMap& given)
     }
     if (status != QLatin1String("open") && status != QLatin1String("draft")) {
         emit jobFailed(tr("A new job can only be published or saved as a draft."));
+        return -1;
+    }
+    // The server would refuse it (and the job would go): a draft is fine.
+    if (status == QLatin1String("open") && mayNotPublish()) {
+        emit jobFailed(SafetyService::refusalText(QStringLiteral("adult_unconfirmed")));
         return -1;
     }
     if (SafetyService::repostsHiddenJob(m_session->currentUserId(), 0, title, description)) {
@@ -468,6 +489,11 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
     auto text = [&](const char* key) { return fields.value(QString::fromLatin1(key)).toString().trimmed(); };
     if (fields.contains(QStringLiteral("status")) && !jobStatuses().contains(text("status"))) {
         emit jobFailed(tr("A job can only be open, closed or a draft."));
+        return;
+    }
+    if (fields.contains(QStringLiteral("status")) && text("status") == QLatin1String("open")
+        && currentStatus(jobId) != QLatin1String("open") && mayNotPublish()) {
+        emit jobFailed(SafetyService::refusalText(QStringLiteral("adult_unconfirmed")));
         return;
     }
 
@@ -797,6 +823,10 @@ bool JobsService::setJobStatus(int jobId, const QString& status)
         return false;
     }
     if (owner.value(1).toString() == status) return true;   // already there
+    if (status == QLatin1String("open") && mayNotPublish()) {
+        emit jobFailed(SafetyService::refusalText(QStringLiteral("adult_unconfirmed")));
+        return false;
+    }
 
     QSqlQuery q = Database::prepared(QStringLiteral("UPDATE jobs SET status=:status, %1 WHERE id=:id")
                                          .arg(publishedAtSql()));

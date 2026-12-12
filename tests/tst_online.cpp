@@ -583,7 +583,8 @@ class TestOnline : public QObject
         QJsonObject session = passwordSignIn(email);
         if (session.value("access_token").toString().isEmpty()) {
             auth("signup", { { "email", email }, { "password", password },
-                             { "data", QJsonObject{ { "full_name", "Mira Moderator" }, { "role", "employer" } } } });
+                             { "data", QJsonObject{ { "full_name", "Mira Moderator" }, { "role", "employer" },
+                                                             { "birth_year", QDate::currentDate().year() - 41 } } } });
             session = passwordSignIn(email);
             const QString id = session.value("user").toObject().value("id").toString();
             if (id.isEmpty()) return {};
@@ -598,7 +599,8 @@ class TestOnline : public QObject
         QJsonObject session = passwordSignIn(email);
         if (session.value("access_token").toString().isEmpty()) {
             auth("signup", { { "email", email }, { "password", password },
-                             { "data", QJsonObject{ { "full_name", "Ada Admin" }, { "role", "employer" } } } });
+                             { "data", QJsonObject{ { "full_name", "Ada Admin" }, { "role", "employer" },
+                                                             { "birth_year", QDate::currentDate().year() - 41 } } } });
             session = passwordSignIn(email);
             const QString id = session.value("user").toObject().value("id").toString();
             if (id.isEmpty()) return {};
@@ -853,6 +855,10 @@ private slots:
         workerEmail = "worker." + run + "@example.com";
         jobTitle = "Online test job " + run;
         adultJobTitle = "Evening bar help " + run;
+        // Employer verification is closed on the server until the owner opens
+        // it (20261224100000_minor_privacy.sql); open it on the test stack.
+        if (haveServiceKey())
+            server("POST", "rpc/set_verification_open", {}, QJsonObject{ { "p_open", true } });
     }
 
     void cleanupTestCase()
@@ -872,7 +878,7 @@ private slots:
         // Main.qml shows "Account created. Signed in as ..." on this signal;
         // the online path used to emit nothing, so no toast appeared.
         QSignalSpy signedIn(app->online(), &OnlineService::signedIn);
-        app->online()->createAccount("Online Café", employerEmail, password, "employer", 0);
+        app->online()->createAccount("Online Café", employerEmail, password, "employer", QDate::currentDate().year() - 31);
         QVERIFY(waitForAccount());
         QTRY_COMPARE(signedIn.count(), 1);
         QCOMPARE(signedIn.first().at(0).toBool(), true);
@@ -1004,7 +1010,9 @@ private slots:
         app->receivedApps()->refresh();
         QCOMPARE(app->receivedApps()->rowCount(), 1);
         const QVariantMap application = app->receivedApps()->get(0);
-        QCOMPARE(application.value("workerName").toString(), QStringLiteral("Ema Testová"));
+        // She is 16, so her profile started private (the server's
+        // 20261224100000_minor_privacy.sql): the employer sees "Ema T.".
+        QCOMPARE(application.value("workerName").toString(), QStringLiteral("Ema T."));
 
         app->applications()->acceptApplication(application.value("id").toInt());
         const int workerId = application.value("workerId").toInt();
@@ -1239,7 +1247,8 @@ private slots:
             if (n.value("kind").toString() != QLatin1String("comment")) continue;
             ++comments;
             QCOMPARE(n.value("title").toString(), QStringLiteral("New comment on your post"));
-            QVERIFY(n.value("body").toString().startsWith("Comment Writer: Count me in"));
+            // 17 by the year, so private from the start: "Comment W.".
+            QVERIFY(n.value("body").toString().startsWith("Comment W.: Count me in"));
             QCOMPARE(n.value("linkId").toInt(), own);
         }
         QCOMPARE(comments, 1);
@@ -1439,6 +1448,8 @@ private slots:
         QVERIFY(sync());
         app->online()->signOut();
         wandaEmail = "wanda." + runTag + "@example.com";
+        // 17 by her year of birth, so her profile started private: others see "Wanda W."
+        // (the server's 20261224100000_minor_privacy.sql).
         app->online()->createAccount("Wanda Worker", wandaEmail, password, "worker", QDate::currentDate().year() - 18);
         QVERIFY(waitForAccount());
         QVERIFY(app->applications()->apply(jobIdByTitle(title), "I can do it"));
@@ -1459,7 +1470,7 @@ private slots:
             return (q.exec() && q.next()) ? q.value(0).toString() : QString();
         };
         const QString expected =
-            QStringLiteral("Wanda Worker withdrew their application before your decision reached Gigvanta, "
+            QStringLiteral("Wanda W. withdrew their application before your decision reached Gigvanta, "
                            "so it wasn't saved.");
 
         // The worker withdraws while this device is offline; it accepts.
@@ -1564,7 +1575,7 @@ private slots:
         QVERIFY(sync());
         QCOMPARE(rejected.count(), 1);
         QCOMPARE(rejected.first().first().toString(),
-                 QStringLiteral("\"%1\" is only open to people aged 18 or over, and Wanda Worker is younger, "
+                 QStringLiteral("\"%1\" is only open to people aged 18 or over, and Wanda W. is younger, "
                                 "so your decision wasn't saved.").arg(titleA));
         QCOMPARE(status(appA), QStringLiteral("pending"));
 
@@ -1676,7 +1687,7 @@ private slots:
         const QStringList toms{ QStringLiteral("Tom Novy applied again to \"%1\"").arg(title),
                                 QStringLiteral("Tom Novy applied to \"%1\"").arg(title),
                                 QStringLiteral("Tom Novy withdrew from \"%1\"").arg(title) };
-        const QStringList wandas{ QStringLiteral("Wanda Worker applied to \"%1\"").arg(title) };
+        const QStringList wandas{ QStringLiteral("Wanda W. applied to \"%1\"").arg(title) };
         QCOMPARE(shown(), QStringList(toms + wandas));
 
         QVERIFY(app->safety()->block(tom));
@@ -1724,7 +1735,7 @@ private slots:
             q.bindValue(":j", jobId);
             QVERIFY(q.exec());
             while (q.next()) {
-                if (q.value(2).toString() == QLatin1String("Wanda Worker")) {
+                if (q.value(2).toString() == QLatin1String("Wanda W.")) {
                     wandaApp = q.value(0).toInt();
                     wandaUser = q.value(1).toInt();
                 } else {
@@ -1877,7 +1888,7 @@ private slots:
             q.bindValue(":j", jobId);
             QVERIFY(q.exec());
             while (q.next()) {
-                if (q.value(2).toString() == QLatin1String("Wanda Worker")) {
+                if (q.value(2).toString() == QLatin1String("Wanda W.")) {
                     wandaApp = q.value(0).toInt();
                     wandaUser = q.value(1).toInt();
                 } else {
@@ -2960,7 +2971,7 @@ private slots:
         svc->signOut();
         const QString email = "m_switch." + runTag + "@example.com";
         QSignalSpy signedIn(svc.get(), &OnlineService::signedIn);
-        svc->createAccount("M Switch Employer", email, password, "employer", 0);
+        svc->createAccount("M Switch Employer", email, password, "employer", QDate::currentDate().year() - 31);
         QVERIFY(waitForAccount(svc.get(), [&] { return signedIn.count() == 1; }));
         QCOMPARE(app->session()->currentUserName(), QStringLiteral("M Switch Employer"));
         QCOMPARE(app->session()->currentUserRole(), QStringLiteral("employer"));
@@ -3006,7 +3017,8 @@ private slots:
         const QString email = "m_slow." + runTag + "@example.com";
         int status = 0;
         auth("signup", { { "email", email }, { "password", password },
-                         { "data", QJsonObject{ { "full_name", "M Slow Employer" }, { "role", "employer" } } } },
+                         { "data", QJsonObject{ { "full_name", "M Slow Employer" }, { "role", "employer" },
+                                                             { "birth_year", QDate::currentDate().year() - 41 } } } },
              {}, &status);
         QCOMPARE(status, 200);
 
@@ -3059,7 +3071,8 @@ private slots:
         const QString email = "m_unloaded." + runTag + "@example.com";
         int status = 0;
         auth("signup", { { "email", email }, { "password", password },
-                         { "data", QJsonObject{ { "full_name", "M Unloaded Employer" }, { "role", "employer" } } } },
+                         { "data", QJsonObject{ { "full_name", "M Unloaded Employer" }, { "role", "employer" },
+                                                             { "birth_year", QDate::currentDate().year() - 41 } } } },
              {}, &status);
         QCOMPARE(status, 200);
 
@@ -3590,7 +3603,7 @@ private slots:
             ok = signedIn.count() == 1;
             message = signInFailed.isEmpty() ? QString() : signInFailed.first().at(0).toString();
         } else if (call == "signUp") {
-            svc->createAccount("Bot Check", fake.email, password, "employer", 0);
+            svc->createAccount("Bot Check", fake.email, password, "employer", QDate::currentDate().year() - 31);
             QVERIFY(waitUntil([&] { return confirm.count() + creationFailed.count() > 0; }));
             ok = confirm.count() == 1;
             message = creationFailed.isEmpty() ? QString() : creationFailed.first().at(0).toString();
@@ -3642,7 +3655,7 @@ private slots:
         QSignalSpy confirm(svc.get(), &OnlineService::confirmEmail);
         QSignalSpy creationFailed(svc.get(), &OnlineService::accountCreationFailed);
         if (call == "signUp") {
-            svc->createAccount("Bot Check", fake.email, password, "employer", 0);
+            svc->createAccount("Bot Check", fake.email, password, "employer", QDate::currentDate().year() - 31);
             QVERIFY(waitUntil([&] { return confirm.count() + creationFailed.count() > 0; }));
             ok = confirm.count() == 1;
             message = creationFailed.isEmpty() ? QString() : creationFailed.first().at(0).toString();
@@ -3861,6 +3874,123 @@ private slots:
         app->online()->signOut();
     }
 
+    // Employers are 18 or over (20261224100000_minor_privacy.sql): the app
+    // asks for the year before the server would refuse the sign-up.
+    void employerSignUpNeedsAYearOf18OrOver()
+    {
+        app->online()->signOut();
+        QSignalSpy failed(app->online(), &OnlineService::accountCreationFailed);
+        const int year = QDate::currentDate().year();
+        app->online()->createAccount("Kavárna Bez Roku", "noyear." + runTag + "@example.com", password, "employer", 0);
+        app->online()->createAccount("Kavárna Mladá", "young." + runTag + "@example.com", password, "employer", year - 18);
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(failed.at(0).at(0).toString(), QStringLiteral("Employers on Gigvanta must be 18 or over."));
+        QVERIFY(!app->online()->active());
+        // And the server, asked directly, refuses it too.
+        int status = 0;
+        auth("signup", { { "email", "young.direct." + runTag + "@example.com" }, { "password", password },
+                         { "data", QJsonObject{ { "full_name", "Mladý Šéf" }, { "role", "employer" },
+                                                { "birth_year", year - 17 } } } }, {}, &status);
+        QVERIFY2(status >= 400, qPrintable(QString::number(status)));
+    }
+
+    // "N completed jobs" on someone else's profile is the server's count:
+    // this copy holds only what the viewer may read, so a stranger had 0.
+    void strangerSeesTheServersCompletedJobs()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to make the finished jobs");
+        app->online()->signOut();
+        const int year = QDate::currentDate().year();
+        const QJsonObject e = auth("signup", { { "email", "done.employer." + runTag + "@example.com" }, { "password", password },
+                                               { "data", QJsonObject{ { "full_name", "Hotovo Firma" }, { "role", "employer" },
+                                                                      { "birth_year", year - 41 } } } });
+        const QJsonObject w = auth("signup", { { "email", "done.worker." + runTag + "@example.com" }, { "password", password },
+                                               { "data", QJsonObject{ { "full_name", "Pilný Pracant" }, { "role", "worker" },
+                                                                      { "birth_year", year - 26 } } } });
+        const QString eid = e.value("user").toObject().value("id").toString();
+        const QString wid = w.value("user").toObject().value("id").toString();
+        QVERIFY(!eid.isEmpty() && !wid.isEmpty());
+        for (int i = 0; i < 2; ++i) {
+            const QJsonArray job = server("POST", "jobs", {}, QJsonObject{
+                { "employer_id", eid }, { "title", QStringLiteral("Hotová práce %1 %2").arg(i).arg(runTag) },
+                { "payment", 150 }, { "category", "Gardening" }, { "location", "Praha 4" } });
+            QVERIFY(!job.isEmpty());
+            const QJsonArray app_ = server("POST", "applications", {}, QJsonObject{
+                { "job_id", job.first().toObject().value("id").toString() }, { "worker_id", wid } });
+            QVERIFY(!app_.isEmpty());
+            for (const char* st : { "accepted", "in_progress", "completed" })
+                server("PATCH", "applications", "id=eq." + app_.first().toObject().value("id").toString(),
+                       { { "status", st } });
+        }
+
+        app->online()->createAccount("Cizí Člověk", "stranger." + runTag + "@example.com", password, "worker", year - 30);
+        QVERIFY(waitForAccount());
+        QVERIFY(sync());
+        const int worker = userIdByRemote(wid);
+        const int employer = userIdByRemote(eid);
+        QVERIFY(worker > 0 && employer > 0);
+        QSignalSpy counted(app->online(), &OnlineService::completedJobsChanged);
+        app->online()->fetchCompletedJobs(worker);
+        app->online()->fetchCompletedJobs(employer);
+        QTRY_COMPARE(counted.count(), 2);
+        QCOMPARE(app->profiles()->publicProfile(worker).value("completedJobs").toInt(), 2);
+        QCOMPARE(app->profiles()->publicProfile(employer).value("completedJobs").toInt(), 2);
+        app->online()->signOut();
+    }
+
+    // An employer from before sign-up asked for a year of birth: the app
+    // publishes nothing (the server would refuse it, and the job would go)
+    // until they confirm 18 or over, once; a draft is fine.
+    void employerWithoutAYearConfirmsItBeforePublishing()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to clear the year, as for an older account");
+        app->online()->signOut();
+        const int year = QDate::currentDate().year();
+        const QString email = "legacy.employer." + runTag + "@example.com";
+        app->online()->createAccount("Stará Firma", email, password, "employer", year - 41);
+        QVERIFY(waitForAccount());
+        const QString me = myRemoteId();
+        QVERIFY(!me.isEmpty());
+        QCOMPARE(app->profiles()->adultCheck().value("needed").toBool(), false);
+        server("PATCH", "private_details", "user_id=eq." + me, QJsonObject{ { "birth_year", QJsonValue::Null } });
+        QVERIFY(sync());
+        QCOMPARE(app->profiles()->adultCheck().value("needed").toBool(), true);
+
+        const QVariantMap job{ { "title", "Bez roku " + runTag }, { "description", "Zahrada" },
+                               { "category", "Gardening" }, { "location", "Praha 4" }, { "paymentType", "hourly" },
+                               { "payment", 150 }, { "duration", "2 h" } };
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        QCOMPARE(app->jobs()->createJob(job), -1);
+        QCOMPARE(failed.last().at(0).toString(),
+                 QStringLiteral("Employers on Gigvanta must be 18 or over. Confirm your year of birth in Settings first."));
+        QVariantMap draft = job; draft.insert("status", "draft");
+        const int draftId = app->jobs()->createJob(draft);
+        QVERIFY(draftId > 0);
+        QVERIFY(!app->jobs()->setJobStatus(draftId, "open"));
+
+        // Under 18 is refused here; 18 or over is saved once.
+        QSignalSpy refused(app->online(), &OnlineService::birthYearFailed);
+        QSignalSpy confirmed(app->online(), &OnlineService::birthYearConfirmed);
+        app->online()->confirmBirthYear(year - 18);
+        QCOMPARE(refused.count(), 1);
+        QCOMPARE(refused.first().at(0).toString(), QStringLiteral("Employers on Gigvanta must be 18 or over."));
+        app->online()->confirmBirthYear(year - 45);
+        QTRY_COMPARE(confirmed.count(), 1);
+        QCOMPARE(app->profiles()->adultCheck().value("needed").toBool(), false);
+        QCOMPARE(server("GET", "private_details", "select=birth_year&user_id=eq." + me, {})
+                     .first().toObject().value("birth_year").toInt(), year - 45);
+        // Once: the server says the year is saved.
+        app->online()->confirmBirthYear(year - 50);
+        QTRY_COMPARE(refused.count(), 2);
+        QCOMPARE(refused.last().at(0).toString(), QStringLiteral("Your year of birth is already saved."));
+
+        QVERIFY(app->jobs()->setJobStatus(draftId, "open"));
+        QVERIFY(sync());
+        QCOMPARE(server("GET", "jobs", "select=status&id=eq." + remoteId("jobs", draftId), {})
+                     .first().toObject().value("status").toString(), QStringLiteral("open"));
+        app->online()->signOut();
+    }
+
     // An employer verified on the server (they ask on the website, a
     // moderator approves) shows the badge with the company name on their job
     // in a worker's copy. The employer's own copy gets the status and the
@@ -3870,7 +4000,7 @@ private slots:
         if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to make a moderator");
         app->online()->signOut();
         const QString email = "verified." + runTag + "@example.com";
-        app->online()->createAccount("Verified Bakery", email, password, "employer", 0);
+        app->online()->createAccount("Verified Bakery", email, password, "employer", QDate::currentDate().year() - 31);
         QVERIFY(waitForAccount());
         const QString title = "Bread rounds " + runTag;
         const int job = app->jobs()->createJob({ { "title", title }, { "description", "Bread to the neighbours" },
@@ -3927,12 +4057,13 @@ private slots:
     // refused there (403, 42501).
     void ownVerificationStatusSyncs()
     {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to open verification on the server");
         app->online()->signOut();
         Relay relay;
         auto svc = serviceThrough(relay);
         QVERIFY(svc);
         const QString email = "pending." + runTag + "@example.com";
-        svc->createAccount("Waiting Workshop", email, password, "employer", 0);
+        svc->createAccount("Waiting Workshop", email, password, "employer", QDate::currentDate().year() - 31);
         QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         int status = 0;
         rpcAs(passwordSignIn(email).value("access_token").toString().toUtf8(), "request_verification",
@@ -3975,7 +4106,7 @@ private slots:
         QVERIFY(svc);
         QSignalSpy told(svc.get(), &OnlineService::rejected);
         const QString email = "oldserver." + runTag + "@example.com";
-        svc->createAccount("Old Server Shop", email, password, "employer", 0);
+        svc->createAccount("Old Server Shop", email, password, "employer", QDate::currentDate().year() - 31);
         QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         const int me = app->session()->currentUserId();
         // After such an answer the request waits an hour (kept in the copy,
@@ -4080,7 +4211,7 @@ private slots:
         auto svc = serviceThrough(relay);
         QVERIFY(svc);
         const QString email = "cutshort." + runTag + "@example.com";
-        svc->createAccount("Cut Short Shop", email, password, "employer", 0);
+        svc->createAccount("Cut Short Shop", email, password, "employer", QDate::currentDate().year() - 31);
         QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
         QVERIFY(syncOn(*svc));
         QCOMPARE(app->profiles()->publicProfile(app->session()->currentUserId()).value("verification").toString(),

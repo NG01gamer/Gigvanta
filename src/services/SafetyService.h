@@ -60,6 +60,15 @@ public:
     static int yearInPrague(const QDateTime& at);
     // yearInPrague() now, for QML (Create account's year of birth).
     Q_INVOKABLE int currentYear() const;
+    // The signed-in person is under 18 by their year of birth (Settings
+    // says signed-out visitors never see their profile).
+    Q_INVOKABLE bool meUnder18() const;
+    // Settings' text under "Private profile": for an online account, what a
+    // public profile shows, what a private one shows, and that signed-out
+    // visitors never see anyone under 18 whatever the switch says (said once
+    // more to someone under 18); for an account kept on this computer, only
+    // what other people here see.
+    Q_INVOKABLE QString privateProfileHelp(bool online) const;
     // Lowest possible age from profiles.birth_year (year only), or -1 when unknown.
     static int ageOf(int userId);
     // Highest job min_age this user may see/apply to: their age for workers
