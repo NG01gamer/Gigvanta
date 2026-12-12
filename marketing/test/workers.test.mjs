@@ -83,6 +83,7 @@ test('generate uploads each checked ad and queues it as pending_review with its 
     assert.deepEqual([ad.check_report.failed, ad.check_report.passed], [0, 1]);
     assert.match(ad.link, /^https:\/\/gigvanta\.eu\/\?utm_campaign=organic-2026-12&utm_source=(tiktok|instagram|youtube|facebook)$/);
     assert.ok(ad.caption.length > 20 && ad.hashtags.includes('#gigvanta'));
+    assert.equal(ad.concept.captions.youtube.title.endsWith('#Shorts'), ad.format === 'vertical');
     if (ad.format.startsWith('static')) {
       assert.equal(ad.video_path, null);
       assert.equal(ad.poster_path, `ads/2026-12-12/${ad.id}.png`);
@@ -224,6 +225,18 @@ test('a failed post is marked failed with the reason and no secret', async () =>
   assert.equal(ad.status, 'failed');
   assert.ok(!ad.error.includes('super-secret-token-123') && !ad.error.includes('access_token=abc'));
   assert.equal(rest.db.marketing_accounts[0].status, 'error');
+});
+
+test('an ad withdrawn while the publisher works is left alone', async () => {
+  const rest = fakeRest({ marketing_settings: [SETTINGS], marketing_ads: [due({ id: 'a1' }), due({ id: 'a2' })] });
+  const posted = [];
+  await publishDue({ rest, now: NOW, log: () => {}, connectors: connector(async ({ ad }) => {
+    posted.push(ad.id);
+    rest.db.marketing_ads[1].status = 'withdrawn'; // the admin withdraws a2 while a1 is posted
+    return { post_id: 'P1' };
+  }) });
+  assert.deepEqual(posted, ['a1']);
+  assert.deepEqual(rest.db.marketing_ads.map((a) => a.status), ['published', 'withdrawn']);
 });
 
 test('pressing the emergency stop mid-run stops before the next post', async () => {

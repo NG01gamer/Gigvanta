@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkOutput, loadFacts, loadSite } from '../check/lib.mjs';
 import { aiHooks } from '../src/ai.mjs';
-import { generateConcepts, planObjectives, seededRandom, templatesFor } from '../src/concepts.mjs';
+import { captionsFor, generateConcepts, planObjectives, seededRandom, templatesFor } from '../src/concepts.mjs';
 import { isStill, TEMPLATES } from '../src/templates/specs.mjs';
 import { SECRET_NAMES, logEvent, readSettings, redact, restFromEnv } from './rest.mjs';
 
@@ -158,7 +158,8 @@ export async function generate({
       }
       const exts = isStill(format) ? ['png', 'jpg'] : ['mp4', 'jpg', 'srt'];
       const keys = Object.fromEntries(exts.map((x) => [x, `ads/${date}/${id}.${x}`]));
-      const row = adRow({ id, concept, format, report, keys });
+      // Captions per format: a YouTube title says #Shorts only for the vertical video.
+      const row = adRow({ id, concept: { ...concept, captions: captionsFor(concept, facts, { campaign: concept.utm_campaign, format }) }, format, report, keys });
       if (write) {
         for (const x of exts) await rest.upload(keys[x], fs.readFileSync(`${base}.${x}`), TYPES[x]);
         await rest.insert('marketing_ads', row, { returning: false });

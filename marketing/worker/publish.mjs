@@ -70,6 +70,12 @@ export async function publishDue({ rest, env = process.env, connectors = CONNECT
       await logEvent(rest, { source: 'publisher', kind: 'publish_refused', ad_id: ad.id, details: { reason: 'not approved and scheduled by a person' } }, log);
       continue;
     }
+    // Read it again just before posting: the admin may have withdrawn or moved it meanwhile.
+    const [fresh] = (await rest.select('marketing_ads', { select: 'status,platform,scheduled_for,reviewed_by', id: `eq.${ad.id}` })) || [];
+    if (!fresh || fresh.status !== 'scheduled' || fresh.platform !== ad.platform || !fresh.reviewed_by || new Date(fresh.scheduled_for) > now()) {
+      log(`${ad.id} changed before posting; left as it is`);
+      continue;
+    }
     const platform = ad.platform;
     const connector = connectors[platform];
     if (!connector) {
