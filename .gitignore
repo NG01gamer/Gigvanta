@@ -20,6 +20,7 @@ __pycache__/
 .venv/
 aqtinstall.log
 supabase/dev/.run/
+supabase/dev/.run-*/
 .serena/
 node_modules/
 tests/web/node_modules/
