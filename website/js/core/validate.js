@@ -29,13 +29,19 @@ export function signInPassword(s) {
   return len(s) >= 4 ? null : err('form.err.passwordRequired');
 }
 
-/** Workers must give a year and count as 15 or over (year-only, Prague year); employers may leave it out. */
+/**
+ * Workers must give a year and count as 15 or over (year-only, Prague year); employers
+ * must give one and count as 18 or over (20261224100000_minor_privacy.sql).
+ */
 export function birthYear(s, role, now = new Date()) {
   const v = str(s).trim();
-  if (!v) return role === 'worker' ? err('auth.err.birthYear') : null;
+  // Each role's message gives an example year that role may enter.
+  const bad = err(role === 'employer' ? 'refusal.bad_year' : 'auth.err.birthYear');
+  if (!v) return role === 'worker' || role === 'employer' ? bad : null;
   const year = pragueYear(now);
-  if (!/^\d{4}$/.test(v) || Number(v) < year - 100 || Number(v) > year) return err('auth.err.birthYear');
+  if (!/^\d{4}$/.test(v) || Number(v) < year - 100 || Number(v) > year) return bad;
   if (role === 'worker' && year - Number(v) - 1 < 15) return err('auth.err.tooYoung');
+  if (role === 'employer' && year - Number(v) - 1 < 18) return err('auth.err.employerTooYoung');
   return null;
 }
 

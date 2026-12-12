@@ -13,7 +13,8 @@ export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_
   'repost', 'blocked', 'not_employer', 'bad_ico', 'under_18', 'documents_missing', 'not_moderator', 'own_case',
   'not_pending', 'reason_needed', 'name_mismatch', 'documents_remain', 'no_documents', 'youth_hours', 'youth_hours_started', 'bad_schedule',
   'job_ended', 'too_many_searches', 'not_admin', 'work_under_way', 'not_found', 'is_admin', 'moderator_minor', 'query_short',
-  'reason_long', 'draft_job'];
+  'reason_long', 'draft_job', 'adult_unconfirmed', 'birth_year_set', 'employer_under_18', 'bad_year',
+  'verification_closed'];
 
 const CONFLICT = { application: 'apply.already', review: 'review.already', report: 'report.already' };
 

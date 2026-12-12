@@ -27,6 +27,7 @@ import { toast } from '../ui/toast.js';
 import { botCheck } from '../ui/botCheck.js';
 import { themeChanged } from '../ui/shell.js';
 import { empty } from '../ui/empty.js';
+import { adultConfirm } from '../ui/adultConfirm.js';
 
 let seq = 0;
 const isAbort = (err) => err && err.name === 'AbortError';
@@ -301,9 +302,12 @@ export async function render({ signal }) {
       box.disabled = false;
       box.focus();
     });
+    // Under 18, signed-out visitors never see the profile, whatever the switch says.
+    const minor = typeof me.age === 'number' && me.age < 18;
     privateSection = section('private', t('settings.private'),
       el('label', { class: 'switch', attrs: { for: id } }, box, el('span', {}, t('settings.private'))),
-      el('p', { class: 'muted', attrs: { id: `${id}-body` } }, t('settings.privateBody')));
+      el('p', { class: 'muted', attrs: { id: `${id}-body` } }, t('settings.privateBody')),
+      minor ? el('p', { class: 'note' }, t('settings.privateMinor')) : null);
   }
 
   // Hidden categories (workers)
@@ -596,6 +600,7 @@ export async function render({ signal }) {
   return el('section', { class: 'wrap screen settings-screen' },
     el('h1', { attrs: { tabindex: '-1' } }, t('settings.title')),
     el('div', { class: 'settings-list' },
+      employer ? adultConfirm() : null,
       account, password, emailSection, notifySection, privateSection, hiddenSection, availabilitySection,
       verificationSection, blockedSection, language, appearance,
       download, del));

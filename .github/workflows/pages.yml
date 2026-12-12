@@ -140,6 +140,27 @@ jobs:
               else:
                   print('%s: TURNSTILE_SITE_KEY not set, keeping the key in the page' % p)
           PY
+      # A tab left open across a deploy keeps running the modules it loaded. The
+      # modules go out under a folder named after the commit (js-<build>/), and
+      # index.html starts from there, so a screen such a tab opens later is never
+      # mixed with newer modules: its import fails (the old folder is gone) and the
+      # page loads again, once (website/js/core/staleReload.js). js/ stays as it is
+      # for tabs opened before the first deploy with a build folder.
+      - name: Stamp the build on the module URLs
+        run: |
+          BUILD="$(git rev-parse --short=12 HEAD)" python3 - <<'PY'
+          import os, re, shutil
+          build = os.environ['BUILD'].strip()
+          assert re.fullmatch(r'[0-9a-f]{12,40}', build), 'BUILD'
+          p = 'website/index.html'
+          s = open(p, encoding='utf-8').read()
+          old = '<script type="module" src="js/main.js"></script>'
+          assert s.count(old) == 1, old
+          shutil.copytree('website/js', 'website/js-' + build)
+          open(p, 'w', encoding='utf-8').write(
+              s.replace(old, '<script type="module" src="js-%s/main.js"></script>' % build))
+          print('modules published under js-%s/' % build)
+          PY
       - uses: actions/upload-pages-artifact@v5
         with:
           path: website

@@ -121,6 +121,9 @@ const CASES = [
     body: 'A Gigvanta moderator removed your comment "Napiš mi na Insta".' }), {}, '#/community', ['Napiš mi na Insta']],
   ['job_removed by a moderator', row({ kind: 'job_removed', title: 'Job removed by a moderator', link_id: null,
     body: `"${T}" was removed by a Gigvanta moderator, so your application was closed.` }), {}, '#/applications', [T]],
+  // A birth year made the profile private (20261224100000_minor_privacy.sql).
+  ['profile_private', row({ kind: 'profile_private', title: 'Your profile is now private', link_id: null,
+    body: PRIVATE_BODY }), {}, '#/settings', ['18']],
   ['account_restricted by a moderator', row({ kind: 'account_restricted', title: 'Messaging limited', link_id: null,
     body: "A Gigvanta moderator limited your account, so you can't message anyone under 18 for now. Reason: Žádal o fotky" }),
    {}, null, ['18', 'Žádal o fotky']],

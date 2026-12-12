@@ -23,12 +23,20 @@ test('validate birth year', () => {
   assert.deepEqual(check(v.birthYear('2012', 'worker', NOW)), { key: 'auth.err.tooYoung' });
   assert.deepEqual(v.birthYear('2011', 'worker', NOW), { key: 'auth.err.tooYoung' });
   assert.equal(v.birthYear('2010', 'worker', NOW), null);
-  assert.equal(v.birthYear('', 'employer'), null);
+  // Employers give a year too, 18 or over (20261224100000_minor_privacy.sql).
+  // Their message gives an example year an employer may enter.
+  assert.equal(check(v.birthYear('', 'employer', NOW)).key, 'refusal.bad_year');
   assert.equal(check(v.birthYear('', 'worker', NOW)).key, 'auth.err.birthYear');
   assert.equal(v.birthYear('19x5', 'worker', NOW).key, 'auth.err.birthYear');
   assert.equal(v.birthYear('1900', 'worker', NOW).key, 'auth.err.birthYear');
-  assert.equal(v.birthYear('2030', 'employer', NOW).key, 'auth.err.birthYear');
+  assert.equal(v.birthYear('2030', 'employer', NOW).key, 'refusal.bad_year');
+  assert.equal(v.birthYear('19x5', 'employer', NOW).key, 'refusal.bad_year');
   assert.equal(v.birthYear('1980', 'employer', NOW), null);
+  const year = Number(new Intl.DateTimeFormat('en', { timeZone: 'Europe/Prague', year: 'numeric' }).format(NOW));
+  assert.equal(v.birthYear(String(year - 19), 'employer', NOW), null);                 // 18
+  assert.deepEqual(check(v.birthYear(String(year - 18), 'employer', NOW)), { key: 'auth.err.employerTooYoung' });  // 17
+  assert.equal(v.birthYear(String(year - 18), 'worker', NOW), null);
+  assert.equal(v.birthYear('', 'someone'), null);
 });
 
 test('job fields', () => {

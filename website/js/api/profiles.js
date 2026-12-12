@@ -88,22 +88,37 @@ export async function profileReviews(id, { signal } = {}) {
  * profileStats({id, role}, {reviews}) -> {rating, reviewCount, completed, openJobs}
  * rating and reviewCount come from the reviews shown (so they agree with the list);
  * rating is null with no reviews. openJobs is for employers only (else null).
- * completed counts the completed applications this viewer can see, as the app
- * does; signed out it is null (none are readable).
+ * completed is the server's count (rpc/profile_completed_jobs: a worker's completed
+ * applications, or those on an employer's jobs), the same for every viewer; null
+ * when the server gives none (signed out, a profile the website doesn't show).
  */
 export async function profileStats(profile, { reviews = [], signal } = {}) {
   const ratings = reviews.map((r) => Number(r.rating)).filter((n) => n >= 1 && n <= 5);
   const rating = ratings.length ? Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 100) / 100 : null;
   const employer = profile.role === 'employer';
-  const signedIn = !!getSession();
   const count = async (path, query) => (await rest('GET', path, { query: { ...query, limit: '0' }, count: true, signal })).count || 0;
   const [openJobs, completed] = await Promise.all([
     employer ? count('public_jobs', { select: 'id', employer_id: `eq.${profile.id}` }) : null,
-    !signedIn ? null : employer
-      ? count('applications', { select: 'id,jobs!inner(employer_id)', status: 'eq.completed', 'jobs.employer_id': `eq.${profile.id}` })
-      : count('applications', { select: 'id', status: 'eq.completed', worker_id: `eq.${profile.id}` }),
+    completedJobs(profile.id, { signal }),
   ]);
   return { rating, reviewCount: ratings.length, completed, openJobs };
+}
+
+/** completedJobs(id) -> the completed jobs on that profile, as the server counts them, or null. */
+export async function completedJobs(id, { signal } = {}) {
+  const { data } = await rest('POST', 'rpc/profile_completed_jobs', { body: { p_user: id }, signal });
+  return typeof data === 'number' && Number.isInteger(data) && data >= 0 ? data : null;
+}
+
+/**
+ * confirmBirthYear(year) -> 'confirmed': an employer without a year of birth
+ * (an account from before sign-up asked for one) gives it, once, 18 or over.
+ * Refusals: hints birth_year_set, employer_under_18, bad_year, not_employer.
+ */
+export async function confirmBirthYear(year) {
+  const id = me();
+  const { data } = await rest('POST', 'rpc/confirm_birth_year', { body: { p_birth_year: Number(year) }, asUser: id });
+  return data;
 }
 
 /** profilePosts(id) -> that person's newest Community posts the viewer may see (up to 200). */

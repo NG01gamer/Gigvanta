@@ -104,9 +104,15 @@ function routeUser() {
   return getMe() || { id: s.user.id, role: null, isModerator: false, isAdmin: false };
 }
 
+// A screen that couldn't load or draw. Try again draws it again; after a failed
+// import (a tab from before a deploy) it loads the page again (core/router.js).
 function errorNode() {
+  const here = location.hash && location.hash !== '#' ? location.hash : '#/';
   return el('section', { class: 'wrap screen' },
-    empty({ title: t('error.screen'), action: { label: t('error.goHome'), href: '#/' }, level: 1 }));
+    empty({ title: t('error.screen'), level: 1,
+            action: el('div', { class: 'settings-actions' },
+              el('a', { class: 'btn btn-primary', attrs: { href: here, 'data-retry': '' } }, t('form.retry')),
+              el('a', { class: 'btn', attrs: { href: '#/' } }, t('error.goHome'))) }));
 }
 
 /** What the header shows for the signed-in person, or null when signed out. */

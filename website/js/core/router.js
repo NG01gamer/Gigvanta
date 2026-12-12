@@ -6,6 +6,7 @@
 // The pure helpers at the top don't touch document or window, so node --test
 // can import this module.
 import { t } from './i18n.js';
+import { reloadAfterFailedImport, importWorked, serverReachable } from './staleReload.js';
 
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 
@@ -239,6 +240,9 @@ export function startRouter(routes, ctx) {
   let controller = null;
   let keySeq = 0;
   let firstRender = true;
+  // The last screen failed to import: the browser keeps that failure for the
+  // page, so its Try again loads the page again (when the site answers).
+  let importFailed = false;
   const scrolls = new Map();
   try { history.scrollRestoration = 'manual'; } catch { /* old browsers */ }
 
@@ -274,7 +278,17 @@ export function startRouter(routes, ctx) {
       } else if (decision && decision.wrongRole) {
         node = ctx.wrongRole(decision.wrongRole);
       } else {
-        const mod = await def.load();
+        let mod;
+        try {
+          mod = await def.load();
+        } catch (err) {
+          // A tab from before a deploy: load the page again, once (staleReload.js).
+          if (my === gen && !signal.aborted && await reloadAfterFailedImport()) return;
+          importFailed = true;
+          throw err;
+        }
+        importFailed = false;
+        importWorked();
         if (my !== gen) return;
         node = await mod.render({ params: route.params, query: route.query, signal });
       }
@@ -375,6 +389,11 @@ export function startRouter(routes, ctx) {
     if (a.target && a.target !== '_self') return;
     if (a.getAttribute('href') !== location.hash || !state || !state.route) return;
     e.preventDefault();
+    if (importFailed) {
+      const route = state.route;
+      serverReachable().then((up) => { if (up) location.reload(); else render(route); });
+      return;
+    }
     render(state.route);
   };
   state = { route: null, hash: null, go };

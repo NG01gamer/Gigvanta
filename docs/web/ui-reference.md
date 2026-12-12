@@ -279,6 +279,7 @@ January". Workers see and apply only to jobs with `min_age` ≤ their age (serve
 | email | `^[^\s@]+@[^\s@]+\.[^\s@]+$` | | "Enter a valid email address" |
 | password | ≥ 8 (sign-in accepts ≥ 4) | | "Use at least 8 characters" |
 | birth year (worker) | thisYear−100 … thisYear, age ≥ 15 | 1900–2100 | "Enter the year you were born, e.g. 2008" / "You need to be at least 15 to join as a worker" |
+| birth year (employer) | thisYear−100 … thisYear, age ≥ 18 | required, age ≥ 18 (sign-up and `rpc/confirm_birth_year`) | "Enter the year you were born, e.g. 1990" / "Employers on Gigvanta must be 18 or over." |
 | bio | 1000 | 2000 | "Keep your bio to 1000 characters or fewer (N over)." |
 | experience | 2000 | 2000 | "Keep this to 2000 characters or fewer (N over)." |
 | skills (profile) | ≤ 15 items, each ≤ 40, deduplicated | 1000 | "List at most 15 skills." / "Keep each skill to 40 characters or fewer." |
@@ -354,19 +355,25 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 - Name label: "Full name" (placeholder "Eva Nováková") or "Name or organisation" ("Café
   Letná").
 - "Email". "Password" ("At least 8 characters").
-- "Year of birth", for workers only. Hint "Four digits, for example <thisYear−18>". Note
-  "Workers must be at least 15. We count your age as of 1 January and show only jobs
-  you're allowed to do."
+- "Year of birth", for both roles (employers since `20261224100000_minor_privacy.sql`).
+  Hint "Four digits, for example <thisYear−18>" for workers and "<thisYear−30>" for
+  employers (a year that role may enter). Note for workers "Workers must be at
+  least 15. We count your age as of 1 January and show only jobs you're allowed to do.";
+  for employers "Employers must be 18 or over (Czech law). We count your age as of
+  1 January. Nobody else sees your year of birth." An employer under 18 gets "Employers
+  on Gigvanta must be 18 or over." on the field, before anything is sent.
 - Brand side: "Join as a worker" / "Join as an employer". Worker: "Find small jobs in
   Prague and across Czechia, apply and message the people who post them." Employer:
   "Post a small job in Prague, elsewhere in Czechia or online, and message the people
   who apply."
   - Line: "Gigvanta doesn't handle payments or check employers. You agree on pay directly
     with each other." **This must change once verification ships.**
-- Public notice. Worker: "Your account is stored online. Your name, profile, reviews and
-  posts are public on the web, also to people who aren't signed in. To show only your
-  first name and initial and stay off the website, turn on Private profile in Settings."
-  The employer version adds "open jobs" and drops the last sentence.
+- Public notice. Worker: "Your account is stored online. From 18, your name, profile,
+  reviews and posts are public on the web, also to people who aren't signed in; to show
+  only your first name and initial and stay off the website, turn on Private profile in
+  Settings. Under 18, your profile starts private, and people who aren't signed in never
+  see it." The employer version: "Your account is stored online. Your name, profile,
+  reviews, posts and open jobs are public on the web, also to people who aren't signed in."
 - Button "Create account" ("Creating your account…"). "Already have an account?" with
   "Sign in".
 - On submit, focus goes to the first invalid field.
@@ -751,7 +758,12 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 ### 5.17 Profile (someone else)
 - Avatar, name, role, "Member since", "Copy link" ("Link copied."), "Message" (after
   contact_check), "Report" / "Reported", "Block".
-- Stats: average rating, reviews, completed jobs, open jobs.
+- Stats: average rating, reviews, completed jobs (the server's count,
+  `rpc/profile_completed_jobs`, the same for every viewer and also signed out for a
+  profile the website shows), open jobs.
+- Signed out, nobody whose birth year says they may be under 18 is ever shown, whatever
+  their Private profile setting: the profile is "This profile isn't available", and
+  their posts, comments and reviews aren't on the website.
 - Sections: About ("No bio yet."), Skills, Experience.
 - Tabs, for an employer: "Open jobs", "Reviews", "Posts". For a worker: "Reviews",
   "Posts".
@@ -873,9 +885,25 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   - "Theme": "Dark or light…" (web: add "System");
   - "Reduce motion" (web: follow the OS, optional override).
 - **Safety:**
-  - "Private profile" (workers): "Off: anyone on the web can see your full name, profile,
-    reviews and posts. On: everyone sees only your first name and initial, for example
-    Eva N., and you're left off the Gigvanta website." Stored in `profiles.private_profile`.
+  - "Private profile" (workers): "Off (public profile): signed-in members see your full
+    name, profile text, skills, location, experience, reviews and posts, and if you're 18
+    or over, so can anyone on the web without signing in. On (private profile): everyone
+    sees only your first name and initial, for example Eva N., and people who aren't
+    signed in don't see your profile at all. People who aren't signed in never see the
+    profile of anyone under 18, whatever this setting says." Under 18 also: "You're under
+    18, so people who aren't signed in never see your profile or what you post, even with
+    Private profile off." Stored in `profiles.private_profile`; a worker under 18 starts
+    with it on.
+  - **Confirm your year of birth** (an employer without a year of birth, an account from
+    before sign-up asked employers for one; web: at the top of Settings, My jobs and Post
+    a job; app 1.4: the same three places): "Employers on Gigvanta must be 18 or over
+    (Czech law). Until you confirm your year of birth, you can't publish jobs or start a
+    chat with anyone under 18. Your jobs and chats stay as they are. You can enter it
+    only once, so check it first. Nobody else sees it." A "Year of birth" field and
+    "Confirm" (`rpc/confirm_birth_year`), then "Thank you. You can publish jobs and write
+    to people again." An employer whose year says under 18 sees "Your year of birth says
+    you're under 18. Employers on Gigvanta must be 18 or over, so you can't publish jobs
+    or start a chat with anyone under 18." and no field.
   - The "Minimum age to join as a worker" setting is **app-only (per computer)**. Leave
     it out on the web; the server enforces 15+.
   - "Hidden categories" (workers): "None hidden" / "N hidden". "You won't see or be able
@@ -975,6 +1003,15 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   - reduced motion;
   - 4.5:1 contrast on all text (tokens pre-checked in Theme.qml comments).
 - **Text from users** is always inserted as text, never HTML (website `el()` pattern).
+- **A screen that can't be imported** (web: a tab left open across a deploy): the router
+  loads the page again once, when the site answers (`core/staleReload.js`, a note in
+  sessionStorage `gv.importReload` keeps it to once); if it still fails, "This page
+  couldn't be loaded. Please try again." with "Try again" (which loads the page again,
+  since the browser keeps a failed import for the page) and "Go to the front page".
+  Offline it doesn't reload. The Pages workflow publishes the modules under
+  `js-<commit>/` and points `index.html` there, so such a tab never mixes its old
+  modules with new ones: the screen's import fails and the page loads again (`js/`
+  is still published for tabs opened before the first deploy with a build folder).
 
 ---
 
@@ -993,6 +1030,9 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 | repost | posting text like a hidden job | "A job with this title or description was hidden after reports, so it can't be posted again until a moderator has reviewed it." |
 | blocked | application step across a block | "One of you has blocked the other, so this application can't go ahead." |
 | id_fixed | changing a row's id | internal, never shown. Give a generic "Couldn't save. Please try again." |
+| adult_unconfirmed | opening a job (posting, publishing a draft, reopening) or starting a chat with someone under 18, by an employer without a year of birth or one under 18 | "Employers on Gigvanta must be 18 or over. Confirm your year of birth in Settings first." The app checks first and keeps the job, so a draft is never lost. |
+| employer_under_18 / birth_year_set / bad_year | `rpc/confirm_birth_year` | "Employers on Gigvanta must be 18 or over." / "Your year of birth is already saved." / "Enter the year you were born, e.g. 1990." |
+| verification_closed | `rpc/request_verification` while verification is closed on the server | "Verification opens soon. Until then your jobs and messages work as usual." |
 
 Errors are PostgREST JSON `{code, message, hint, details}`. The code is 42501 for
 refusals and PT429, which returns HTTP 429. A new-chat refusal can also come as HTTP 403

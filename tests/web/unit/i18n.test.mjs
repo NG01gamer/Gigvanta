@@ -144,10 +144,26 @@ test('the Community house rules say who can really read a post', () => {
   const en = load('en')['feed.rules.read'];
   const cs = load('cs')['feed.rules.read'];
   assert.match(en, /^Anyone can read what you post here, even without an account\b/);
-  assert.match(en, /private profile, only people signed in to Gigvanta/);
+  assert.match(en, /private profile, or if you're under 18, only people signed in to Gigvanta/);
   assert.match(cs, /kdokoli, i bez účtu/);
   assert.match(cs, /soukromý profil/);
+  assert.match(cs, /není 18/);
   assert.match(cs, /přihlášen/);
+});
+
+test('the texts about who sees a profile say that signed-out visitors never see anyone under 18', () => {
+  const en = load('en');
+  const cs = load('cs');
+  for (const k of ['settings.privateBody', 'auth.notice.worker', 'settings.privateMinor', 'notif.profile_private.switched.body']) {
+    assert.match(en[k], /under 18/i, `en ${k}`);
+    assert.match(cs[k], /18/, `cs ${k}`);
+  }
+  // What a public profile shows, said in full.
+  for (const w of ['full name', 'profile text', 'skills', 'location', 'reviews', 'posts']) {
+    assert.ok(en['settings.privateBody'].includes(w), w);
+  }
+  assert.match(en['privacy.keep.body'][1], /under 18 starts private and is never shown to people who aren't signed in/);
+  assert.match(en['home.faq.data.a'][0], /Under 18, the profile starts private/);
 });
 
 test('in czech, progress messages always speak as "we"', () => {

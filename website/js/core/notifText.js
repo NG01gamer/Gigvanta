@@ -96,6 +96,11 @@ const RULES = {
     { title: 'Verification not approved', body: /^([\s\S]*)$/, variant: 'notApproved', fields: ['reason'] },
     { title: 'Verification request expired', body: /^Nobody reviewed your (documents|request) within 30 days/, variant: 'expired', fields: [] },
   ],
+  // A birth year made the profile private (20261224100000_minor_privacy.sql).
+  profile_private: [
+    { title: 'Your profile is now private', body: /^Because your year of birth says you may be under 18, your profile is now private/,
+      variant: 'switched', fields: [] },
+  ],
   report_reviewed: [
     { title: 'Your report was reviewed', body: /moderator agreed and took action\.$/, variant: 'upheld', fields: [] },
     { title: 'Your report was reviewed', body: /found no rule broken\.$/, variant: 'dismissed', fields: [] },
@@ -137,6 +142,7 @@ export function hrefFor(n, variant) {
     case 'comment': return id ? `#/community/${id}` : '#/community';
     case 'review': return '#/me';
     case 'verification': return '#/verification';
+    case 'profile_private': return '#/settings';
     default: return null;
   }
 }

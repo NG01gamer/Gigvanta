@@ -42,6 +42,7 @@ import { formError } from '../ui/authForm.js';
 import { skillList } from '../ui/jobCard.js';
 import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
+import { adultConfirm } from '../ui/adultConfirm.js';
 
 let seq = 0;
 
@@ -542,6 +543,8 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
   const page = el('section', { class: 'wrap screen post-job' },
     el('h1', { attrs: { tabindex: '-1' } }, t(job ? 'post_job.editTitle' : 'post_job.title')),
     el('p', { class: 'lede' }, t(`post_job.intro.${intro}`)),
+    // An employer without a year of birth publishes nothing until it is confirmed.
+    adultConfirm(),
     el('div', { class: 'post-job-layout' }, form, guide()));
   if (job) page.dataset.screenTitle = t('post_job.editTitle');
   return page;

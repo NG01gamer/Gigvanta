@@ -4,7 +4,8 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
 import { acceptSession, signOut, accessToken } from '../../../website/js/api/auth.js';
-import { getPrivateDetails, updateProfile, updatePrivateDetails, profileStats, profileReviews, profilePosts }
+import { getPrivateDetails, updateProfile, updatePrivateDetails, profileStats, profileReviews, profilePosts,
+         confirmBirthYear }
   from '../../../website/js/api/profiles.js';
 import { blockedPeople, blockedEitherWay, forgetBlocks, block } from '../../../website/js/api/blocks.js';
 
@@ -111,20 +112,33 @@ test('profile reviews signed out: no block checks, unknown names stay null', asy
   assert.equal(sent('GET', '/rest/v1/blocked_users').length, 0);
 });
 
-test('profile stats: rating and count from the shown reviews, open jobs and completed jobs', async () => {
+test('profile stats: rating and count from the shown reviews, open jobs and the server\'s completed jobs', async () => {
   signIn();
   routes.push({ method: 'GET', prefix: '/rest/v1/public_jobs', status: 200, body: [], headers: { 'content-range': '*/3' } });
-  routes.push({ method: 'GET', prefix: '/rest/v1/applications', status: 200, body: [], headers: { 'content-range': '*/2' } });
+  on('POST', '/rest/v1/rpc/profile_completed_jobs', 200, 2);
   const stats = await profileStats({ id: OTHER, role: 'employer' }, { reviews: [{ rating: 4 }, { rating: 5 }] });
   assert.deepEqual(stats, { rating: 4.5, reviewCount: 2, completed: 2, openJobs: 3 });
-  const apps = path(sent('GET', '/rest/v1/applications')[0]);
-  assert.ok(apps.includes('status=eq.completed') && apps.includes(`jobs.employer_id=eq.${OTHER}`), apps);
+  // Counted by the server (row-level security let a stranger count none), never from applications.
+  assert.deepEqual(sent('POST', '/rest/v1/rpc/profile_completed_jobs').map((c) => c.body), [{ p_user: OTHER }]);
+  assert.equal(sent('GET', '/rest/v1/applications').length, 0);
 });
 
-test('profile stats of a worker signed out: no completed count, no open jobs', async () => {
-  const stats = await profileStats({ id: OTHER, role: 'worker' }, { reviews: [] });
-  assert.deepEqual(stats, { rating: null, reviewCount: 0, completed: null, openJobs: null });
-  assert.equal(calls.length, 0);
+test('profile stats signed out: the server\'s count when it gives one, else none; no open jobs for a worker', async () => {
+  on('POST', '/rest/v1/rpc/profile_completed_jobs', 200, 5);
+  assert.deepEqual(await profileStats({ id: OTHER, role: 'worker' }, { reviews: [] }),
+                   { rating: null, reviewCount: 0, completed: 5, openJobs: null });
+  assert.equal(sent('GET', '/rest/v1/public_jobs').length, 0);
+  assert.equal(sent('POST', '/rest/v1/rpc/profile_completed_jobs')[0].headers.Authorization, 'Bearer anon');
+  routes = [];
+  on('POST', '/rest/v1/rpc/profile_completed_jobs', 200, null);   // a profile the website doesn't show
+  assert.equal((await profileStats({ id: OTHER, role: 'worker' }, { reviews: [] })).completed, null);
+});
+
+test('confirmBirthYear sends the year as a number, as the signed-in account', async () => {
+  signIn();
+  on('POST', '/rest/v1/rpc/confirm_birth_year', 200, 'confirmed');
+  assert.equal(await confirmBirthYear('1985'), 'confirmed');
+  assert.deepEqual(sent('POST', '/rest/v1/rpc/confirm_birth_year')[0].body, { p_birth_year: 1985 });
 });
 
 test('profile posts: the newest visible posts', async () => {

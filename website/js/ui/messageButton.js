@@ -5,13 +5,21 @@ import { el } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href, navigateFrom } from '../core/router.js';
 import { errorMessage } from '../core/refusals.js';
+import { reloadAfterFailedImport } from '../core/staleReload.js';
 import { toast } from './toast.js';
 
 /** Opens the chat with otherId (about jobId) or shows the refusal. Returns true when it opened. */
 export async function startChat(otherId, jobId = null) {
   const from = location.hash;
   try {
-    const m = await import('../api/messages.js');
+    let m;
+    try {
+      m = await import('../api/messages.js');
+    } catch (err) {
+      // A tab from before a deploy: load the page again, once (core/staleReload.js).
+      if (await reloadAfterFailedImport()) return false;
+      throw err;
+    }
     const r = await m.openConversation(otherId, jobId);
     if (r && r.conversationId) {
       // Opens the chat only while the person is still on the screen they tapped on.

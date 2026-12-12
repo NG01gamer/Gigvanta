@@ -1,6 +1,6 @@
 // Create account (#/sign-up). Behind SIGNUP_OPEN: until the owner opens it, the
 // screen only says that it opens soon and links to sign in.
-import { el, clear } from '../core/dom.js';
+import { el } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { navigate } from '../core/router.js';
 import * as validate from '../core/validate.js';
@@ -43,9 +43,13 @@ export async function render() {
   const email = field({ id: 'su-email', label: t('auth.email'), type: 'email', autocomplete: 'email', required: true });
   const password = field({ id: 'su-password', label: t('auth.password'), type: 'password',
                            placeholder: t('auth.newPasswordPlaceholder'), autocomplete: 'new-password', required: true });
-  const year = field({ id: 'su-year', label: t('auth.birthYear'), hint: t('auth.birthYearHint', { year: String(pragueYear() - 18) }),
+  // Workers and employers both give it: employers must be 18 or over. The
+  // example year is one the chosen role may enter (17 for a worker, 30 for an employer).
+  const yearHint = (r) => t('auth.birthYearHint', { year: String(pragueYear() - (r === 'worker' ? 18 : 30)) });
+  const year = field({ id: 'su-year', label: t('auth.birthYear'), hint: yearHint('worker'),
                        autocomplete: 'bday-year', maxLength: 4, required: true });
   year.input.setAttribute('inputmode', 'numeric');
+  const yearHintEl = year.root.querySelector('.field-hint');
   const yearNote = el('p', { class: 'field-hint' }, t('auth.birthYearNote'));
   const yearSlot = el('div', { class: 'field-slot' }, year.root, yearNote);
   const notice = el('p', { class: 'muted small' }, t('auth.notice.worker'));
@@ -61,9 +65,9 @@ export async function render() {
     nameLabel.textContent = t(worker ? 'auth.fullName' : 'auth.orgName');
     name.input.placeholder = t(worker ? 'auth.fullNamePlaceholder' : 'auth.orgNamePlaceholder');
     name.input.autocomplete = worker ? 'name' : 'organization';
-    clear(yearSlot);
-    if (worker) yearSlot.append(year.root, yearNote);
-    else year.setError(null);
+    year.setError(null);
+    yearHintEl.textContent = yearHint(r);
+    yearNote.textContent = t(worker ? 'auth.birthYearNote' : 'auth.birthYearNoteEmployer');
     notice.textContent = t(`auth.notice.${r}`);
     if (pageApi) pageApi.setSide(side(r));
   }
@@ -71,12 +75,12 @@ export async function render() {
   async function onSubmit() {
     if (busy) return;
     error.clear();
-    const fields = [name, email, password, role === 'worker' ? year : null].filter(Boolean);
+    const fields = [name, email, password, year];
     const ok = [
       check(name, validate.fullName(name.input.value)),
       check(email, validate.email(email.input.value)),
       check(password, validate.newPassword(password.input.value)),
-      role === 'worker' ? check(year, validate.birthYear(year.input.value, role)) : true,
+      check(year, validate.birthYear(year.input.value, role)),
     ];
     if (ok.includes(false)) { focusFirstError(fields); return; }
     busy = true;
@@ -84,7 +88,7 @@ export async function render() {
     const address = email.input.value.trim();
     // What was checked is what goes, even if a field changes while the bot check finishes.
     const details = { email: address, password: password.input.value, fullName: name.input.value, role,
-                      birthYear: role === 'worker' ? year.input.value.trim() : undefined };
+                      birthYear: year.input.value.trim() };
     try {
       const c = await bot.takeWhenReady();
       if (c.wait) { error.show(t('auth.check.wait')); return; }

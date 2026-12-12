@@ -31,12 +31,13 @@ test('worker signs up, signs out and signs in', async ({ page }) => {
   const email = uniqueEmail();
   await page.goto('/#/sign-up');
   await expect(page.getByRole('heading', { level: 1, name: 'Create your account' })).toBeVisible();
+  // 16 by the year: the profile starts private, so the header shows "Eva T.".
   await fillSignUp(page, { email, year: YEAR - 17 });
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page).toHaveURL(/#\/jobs$/);
-  await expect(accountButton(page, 'Eva Testová')).toBeVisible();
+  await expect(accountButton(page, 'Eva T.')).toBeVisible();
 
-  await accountButton(page, 'Eva Testová').click();
+  await accountButton(page, 'Eva T.').click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(signInLink(page)).toBeVisible();
   expect(await stored(page, 'gv.session')).toBe(null);
@@ -46,7 +47,7 @@ test('worker signs up, signs out and signs in', async ({ page }) => {
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(accountButton(page, 'Eva Testová')).toBeVisible();
+  await expect(accountButton(page, 'Eva T.')).toBeVisible();
   await expect(page).toHaveURL(/#\/jobs$/);
 });
 
@@ -62,17 +63,46 @@ test("under-15 can't sign up", async ({ page }) => {
   expect(signups).toEqual([]);
 });
 
-test('the year of birth and the name label follow the role', async ({ page }) => {
+test('the year of birth note and the name label follow the role', async ({ page }) => {
   await page.goto('/#/sign-up');
   await page.getByRole('radio', { name: 'Hire people' }).check();
   await expect(page.getByLabel('Name or organisation')).toBeVisible();
-  await expect(page.getByLabel('Year of birth')).toHaveCount(0);
+  // Employers give a year of birth too: they must be 18 or over.
+  await expect(page.getByLabel('Year of birth')).toBeVisible();
+  await expect(page.getByText('Employers must be 18 or over (Czech law).', { exact: false })).toBeVisible();
+  // The example year is one an employer may give (30), not a 17-year-old's.
+  await expect(page.getByText(`Four digits, for example ${YEAR - 30}`)).toBeVisible();
   await expect(page.getByText(/open jobs/)).toBeVisible();
   await page.getByRole('radio', { name: 'Find work' }).check();
   await expect(page.getByLabel('Full name')).toBeVisible();
   await expect(page.getByLabel('Year of birth')).toBeVisible();
+  await expect(page.getByText('Workers must be at least 15.', { exact: false })).toBeVisible();
+  await expect(page.getByText(`Four digits, for example ${YEAR - 18}`)).toBeVisible();
+  // Under 18, the profile starts private and stays off the website.
+  await expect(page.getByText('Under 18, your profile starts private', { exact: false })).toBeVisible();
   await expect(page.getByRole('link', { name: 'How we handle your data' })).toHaveAttribute('href', '#/privacy');
   await expect(page.getByText("Gigvanta doesn't handle payments. Each job shows whether its employer is verified.")).toBeVisible();
+});
+
+test("an employer under 18 can't sign up, and one of 18 can", async ({ page }) => {
+  const signups = [];
+  page.on('request', (r) => { if (r.url().includes('/auth/v1/signup')) signups.push(r.postDataJSON()); });
+  await page.goto('/#/sign-up');
+  await fillSignUp(page, { role: 'Hire people', name: 'Kavárna Mladá' });
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByText('Enter the year you were born, e.g. 1990.')).toBeVisible();
+  await expect(page.getByLabel('Year of birth')).toBeFocused();
+  await page.getByLabel('Year of birth').fill(String(YEAR - 18));   // 17
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByText('Employers on Gigvanta must be 18 or over.')).toBeVisible();
+  await expect(page.getByLabel('Year of birth')).toHaveAttribute('aria-invalid', 'true');
+  expect(signups).toEqual([]);
+
+  await page.getByLabel('Year of birth').fill(String(YEAR - 19));   // 18
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page).toHaveURL(/#\/jobs$/);
+  await expect(accountButton(page, 'Kavárna Mladá')).toBeVisible();
+  expect(signups.map((b) => b.data)).toEqual([{ full_name: 'Kavárna Mladá', role: 'employer', birth_year: YEAR - 19 }]);
 });
 
 test('wrong password is explained', async ({ page }) => {

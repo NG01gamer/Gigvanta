@@ -20,6 +20,7 @@ import { openDialog } from '../ui/dialog.js';
 import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
 import { render as renderApplicants } from './applicants.js';
+import { adultConfirm } from '../ui/adultConfirm.js';
 
 const GROUPS = ['open', 'draft', 'closed'];
 let seq = 0;
@@ -224,5 +225,6 @@ export async function render(ctx) {
     el('div', { class: 'my-jobs-head' },
       el('div', {}, h1, el('p', { class: 'muted' }, t('my_jobs.intro')), verified ? verifyLine(verified.status) : null),
       postButton),
+    adultConfirm(),
     content);
 }
