@@ -84,6 +84,9 @@ public:
     // new chats; over its limit the reason says to wait, unless a chat with
     // the person is already here.
     Q_INVOKABLE void checkContact(int localUserId);
+    // The worker says a completed job happened (rpc/confirm_completed). On
+    // success the copy here is marked as the server is, and done(true, "").
+    void confirmCompleted(int localApplicationId, std::function<void(bool ok, const QString& message)> done);
 
     // The completed jobs on someone's profile (local user id) as the server
     // counts them (rpc/profile_completed_jobs): what this copy has is only

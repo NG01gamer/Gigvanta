@@ -19,7 +19,7 @@ namespace mw {
 
 namespace {
 const QStringList kTargetKinds = { QStringLiteral("job"), QStringLiteral("user"), QStringLiteral("message"),
-                                   QStringLiteral("post"), QStringLiteral("comment") };
+                                   QStringLiteral("post"), QStringLiteral("comment"), QStringLiteral("review") };
 }
 
 SafetyService::SafetyService(Session* session, QObject* parent)
@@ -394,6 +394,15 @@ QString SafetyService::refusalText(const QString& hint)
         return tr("Your year of birth is already saved.");
     if (hint == QLatin1String("bad_year"))
         return tr("Enter the year you were born, e.g. 1990.");
+    // Work and reviews (20261224200000_review_safety.sql).
+    if (hint == QLatin1String("before_start"))
+        return tr("This job hasn't reached its first day yet. The work can be started, and confirmed complete, "
+                  "from that day.");
+    if (hint == QLatin1String("not_confirmed"))
+        return tr("You can review this person once they confirm the job happened.");
+    if (hint == QLatin1String("reason_refused"))
+        return tr("You can't write to this person, so the work can only be cancelled without a reason. "
+                  "Clear the reason and try again.");
     return {};
 }
 
@@ -478,7 +487,19 @@ QString SafetyService::visibleRatingExpr(const QString& target)
     return QStringLiteral(
         "COALESCE((SELECT AVG(rv.rating) FROM reviews rv WHERE rv.target_id=%1 "
         "  AND rv.reviewer_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id=:me) "
-        "  AND rv.reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id=:me)), 0)").arg(target);
+        "  AND rv.reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id=:me) %2), 0)")
+        .arg(target, reviewShownClause(QStringLiteral("rv")));
+}
+
+QString SafetyService::reviewShownClause(const QString& alias)
+{
+    // alias comes from code. `hidden` (after reports) and `deleted` (by a
+    // moderator) are the server's; offline, three people reporting a review
+    // here (not its writer) hide it, as for posts.
+    return QStringLiteral(
+        " AND %1.hidden = 0 AND %1.deleted = 0 "
+        " AND (SELECT COUNT(DISTINCT rr.reporter_id) FROM reports rr WHERE rr.target_kind = 'review' "
+        "      AND rr.target_id = %1.id AND rr.reporter_id <> %1.reviewer_id) < %2 ").arg(alias).arg(kAutoHideReports);
 }
 
 void SafetyService::bindContentVisibility(QSqlQuery& q, int viewerId)

@@ -45,7 +45,18 @@ QtObject {
 
     function statusLabel(s) {
         return ({ "pending": "Pending", "accepted": "Accepted", "in_progress": "In progress",
-                  "completed": "Completed", "rejected": "Rejected", "withdrawn": "Withdrawn" })[s] || s;
+                  "completed": "Completed", "rejected": "Rejected", "withdrawn": "Withdrawn",
+                  "cancelled": "Cancelled" })[s] || s;
+    }
+
+    // Cancelled work: "Cancelled by the employer. Reason: ..." as the viewer
+    // ("worker" or "employer") reads it; "" when nothing is known.
+    function cancelNote(cancelledBy, reason, viewer) {
+        var by = cancelledBy === viewer ? "You cancelled this work."
+               : cancelledBy === "worker" ? "Cancelled by the worker."
+               : cancelledBy === "employer" ? "Cancelled by the employer." : "";
+        var why = String(reason || "").trim();
+        return by + (by && why ? " " : "") + (why ? "Reason: " + why : "");
     }
 
     // Colour of the dot in a status label (Badge). The word next to it

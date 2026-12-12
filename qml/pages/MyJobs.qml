@@ -24,6 +24,15 @@ Item {
         root._openedJob = current ? 0 : jobId;
         openedTimer.restart();
     }
+    // Keeps a job's applicant list open once the employer acts on one of its
+    // rows, where it would otherwise close by itself: completed work that
+    // waits for the worker's confirmation, or cancelled work, stays in view.
+    function keepOpen(jobId) {
+        if (expanded[jobId] !== undefined) return;
+        var e = Object.assign({}, expanded);
+        e[jobId] = true;
+        expanded = e;
+    }
     // The job whose applicant list was just opened: only those rows fade in,
     // not every list that rebuilds after a status change.
     property int _openedJob: 0
@@ -706,6 +715,20 @@ Item {
                                                         }
                                                     }
 
+                                                    // Cancelled work: who cancelled it, and why.
+                                                    Text {
+                                                        objectName: "cancelNote"
+                                                        textFormat: Text.PlainText
+                                                        Layout.fillWidth: true
+                                                        Layout.maximumWidth: Theme.textMaxWidth
+                                                        visible: appRow.status === "cancelled" && text.length > 0
+                                                        text: Labels.cancelNote(appRow.modelData.cancelledBy, appRow.modelData.cancelReason, "employer")
+                                                        color: Theme.textMuted
+                                                        font.pixelSize: Theme.fontSM
+                                                        font.family: Theme.fontFamily
+                                                        wrapMode: Text.Wrap
+                                                    }
+
                                                     Text {
                                                         textFormat: Text.PlainText
                                                         Layout.fillWidth: true
@@ -733,7 +756,8 @@ Item {
                                                     onNavigate: function(page) { root.navigate(page); }
                                                     onReviewRequested: function(workerId, jobId, name) { reviewDialog.openFor(workerId, jobId, name); }
                                                     onRejectRequested: function(appId) { stepDialog.openReject(appId); }
-                                                    onCompleteRequested: function(appId) { stepDialog.openComplete(appId); }
+                                                    onCompleteRequested: function(appId) { root.keepOpen(appRow.jobId); stepDialog.openComplete(appId); }
+                                                    onCancelRequested: function(appId) { root.keepOpen(appRow.jobId); cancelDialog.openFor(appId, "employer"); }
                                                 }
                                             }
                                         }
@@ -806,6 +830,7 @@ Item {
     // ---------- Dialogs: review, reject / complete, delete ----------
     ReviewDialog { id: reviewDialog }
     ApplicationStepDialog { id: stepDialog }
+    CancelWorkDialog { id: cancelDialog }
 
     MwDialog {
         id: deleteDialog

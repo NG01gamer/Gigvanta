@@ -234,7 +234,9 @@ QByteArray AccountService::localExport() const
         { "messages", "SELECT m.* FROM messages m JOIN conversations c ON c.id = m.conversation_id "
                       "WHERE :me IN (c.user_a, c.user_b) ORDER BY m.created_at, m.id" },
         { "reviews_written", "SELECT * FROM reviews WHERE reviewer_id = :me ORDER BY created_at, id" },
-        { "reviews_received", "SELECT * FROM reviews WHERE target_id = :me ORDER BY created_at, id" },
+        // Not the ones hidden after reports or removed by a moderator (as the server's export).
+        { "reviews_received", "SELECT * FROM reviews WHERE target_id = :me AND hidden = 0 AND deleted = 0 "
+                              "ORDER BY created_at, id" },
         { "transactions", "SELECT t.* FROM transactions t JOIN applications a ON a.id = t.application_id "
                           "JOIN jobs j ON j.id = a.job_id WHERE :me IN (a.worker_id, j.employer_id) ORDER BY t.id" },
         { "saved_jobs", "SELECT * FROM saved_jobs WHERE user_id = :me" },

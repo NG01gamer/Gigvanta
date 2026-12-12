@@ -6,6 +6,7 @@
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QSqlError>
+#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -460,6 +461,81 @@ DELETE FROM sync_state WHERE table_name IN ('jobs', 'applications', 'reviews');
 INSERT OR REPLACE INTO meta(key, value) VALUES('sync_backfill_v16', '1')
 )SQL";
 
+// v17: cancelled work and moderated reviews (server:
+// 20261224200000_review_safety.sql). applications.status takes 'cancelled'
+// (work under way that either side cancelled), with cancel_reason and
+// cancelled_by ('worker' or 'employer'); worker_confirmed_at is when the
+// worker said the job happened (pulled, or set here offline), which an
+// employer's review waits for. reviews.hidden (after reports) and
+// reviews.deleted (by a moderator) keep a review out of every list, average
+// and count. SQLite can't change a CHECK in place: applications is copied
+// into a table with the wider check (same columns, rows, indexes and
+// triggers; transactions keep pointing at it). The applications and reviews
+// pulls start over so the new columns come in.
+static const char* kSchemaV17 = R"SQL(
+ALTER TABLE applications ADD COLUMN worker_confirmed_at INTEGER;
+ALTER TABLE applications ADD COLUMN cancel_reason TEXT;
+ALTER TABLE applications ADD COLUMN cancelled_by TEXT;
+ALTER TABLE reviews ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE reviews ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+DELETE FROM sync_state WHERE table_name IN ('applications', 'reviews')
+)SQL";
+
+bool Migrations::applyV17()
+{
+    QSqlDatabase conn = Database::db();
+    QStringList statements;
+    {
+        QSqlQuery def(conn);
+        def.exec(QStringLiteral("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'applications'"));
+        const QString old = def.next() ? def.value(0).toString() : QString();
+        const QString narrow = QStringLiteral("'withdrawn')");
+        // A table made before v17 has the old check; anything else is left as it is.
+        if (old.contains(narrow) && !old.contains(QStringLiteral("'cancelled'"))) {
+            QString wide = old;
+            wide.replace(narrow, QStringLiteral("'withdrawn','cancelled')"));
+            wide.replace(QRegularExpression(QStringLiteral("^CREATE TABLE\\s+(IF NOT EXISTS\\s+)?\"?applications\"?")),
+                         QStringLiteral("CREATE TABLE applications_v17"));
+            QSqlQuery extra(conn);
+            extra.exec(QStringLiteral("SELECT sql FROM sqlite_master WHERE tbl_name = 'applications' "
+                                      "AND type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY type, name"));
+            QStringList again;
+            while (extra.next()) again << extra.value(0).toString();
+            // The id counter moves with the table, so an id used before
+            // (also by a row since deleted) is never given out again.
+            QSqlQuery seq(conn);
+            seq.exec(QStringLiteral("SELECT seq FROM sqlite_sequence WHERE name = 'applications'"));
+            const qlonglong lastId = seq.next() ? seq.value(0).toLongLong() : 0;
+            statements << wide
+                       << QStringLiteral("INSERT INTO applications_v17 SELECT * FROM applications")
+                       << QStringLiteral("DROP TABLE applications")
+                       << QStringLiteral("ALTER TABLE applications_v17 RENAME TO applications")
+                       << again;
+            if (lastId > 0) {
+                statements << QStringLiteral("INSERT INTO sqlite_sequence(name, seq) SELECT 'applications', %1 "
+                                             "WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'applications')")
+                                  .arg(lastId)
+                           << QStringLiteral("UPDATE sqlite_sequence SET seq = %1 WHERE name = 'applications' AND seq < %1")
+                                  .arg(lastId);
+            }
+        }
+    }
+    statements << splitStatements(QString::fromUtf8(kSchemaV17));
+    // Foreign keys off (outside the transaction, where the pragma works), so
+    // dropping the old table doesn't take the transactions with it.
+    QSqlQuery pragma(conn);
+    pragma.exec(QStringLiteral("PRAGMA foreign_keys = OFF"));
+    bool ok = applyStatements(17, statements);
+    if (ok) {
+        QSqlQuery check(conn);
+        if (check.exec(QStringLiteral("PRAGMA foreign_key_check")) && check.next()) {
+            qWarning() << "mw::Migrations: v17 left a broken foreign key in" << check.value(0).toString();
+        }
+    }
+    pragma.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+    return ok;
+}
+
 bool Migrations::applyStatements(int version, const char* sql)
 {
     return applyStatements(version, splitStatements(QString::fromUtf8(sql)));
@@ -717,6 +793,13 @@ bool Migrations::migrate()
             return false;
         }
         current = 16;
+    }
+
+    if (current < 17) {
+        if (!applyV17()) {
+            return false;
+        }
+        current = 17;
     }
 
     if (current != kCurrentVersion) {

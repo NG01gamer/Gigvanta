@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import MicroWork
 
-// Report a job, user, message, post or comment. Call openFor("job", id, "this job").
+// Report a job, user, message, post, comment or review. Call openFor("job", id, "this job").
 MwDialog {
     id: dialog
     objectName: "reportDialog"
@@ -52,6 +52,9 @@ MwDialog {
         case "post":
         case "comment":
             return "When three different people report it, it is hidden from everyone but its author"
+                   + (_online ? " until a Gigvanta moderator has reviewed it." : ".");
+        case "review":
+            return "When three different people report a review, it is hidden from everyone but whoever wrote it"
                    + (_online ? " until a Gigvanta moderator has reviewed it." : ".");
         case "message":
             return "The message is hidden from you straight away. When three different people report someone or their "

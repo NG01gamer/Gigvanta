@@ -24,7 +24,8 @@ public:
 
     // True when the current user may review targetUserId for jobId: the two
     // of them are the worker and the employer of a completed application for
-    // that job, and the current user hasn't reviewed them for it yet.
+    // that job (an employer only once the worker confirmed the job happened),
+    // and the current user hasn't reviewed them for it yet.
     Q_INVOKABLE bool   canReview(int targetUserId, int jobId) const;
     // True once the signed-in user has reviewed targetUserId for jobId.
     Q_INVOKABLE bool   hasReviewed(int targetUserId, int jobId) const;
@@ -33,7 +34,8 @@ public:
     Q_INVOKABLE void   addReview(int targetUserId, int jobId, int rating,
                                  const QString& comment);
     // Average over the reviews the signed-in user is shown: reviewers blocked
-    // either way are left out (0 when none are left).
+    // either way, and reviews hidden after reports or removed by a moderator,
+    // are left out (0 when none are left).
     Q_INVOKABLE double averageRating(int targetUserId) const;
 
 signals:

@@ -7,11 +7,14 @@
 #include "database/Database.h"
 #include "services/SafetyService.h"
 #include "services/NotificationsService.h"
+#include "online/OnlineService.h"
 #include "utils/Formatting.h"
 #include "utils/Schedule.h"
 
 #include <QDate>
 #include <QDateTime>
+#include <QLocale>
+#include <QRegularExpression>
 #include <QHash>
 #include <QSqlDatabase>
 #include <QStringList>
@@ -42,13 +45,16 @@ struct AppRow {
     QString paymentType;
     QString status;
     int     minAge      = 15;
+    QDate   startDate;              // the job's first day; invalid when it has none
+    bool    workerConfirmed = false;   // the worker said the job happened
 };
 
 bool loadAppRow(int applicationId, AppRow& out, QString& err)
 {
     auto q = Database::prepared(QStringLiteral(
         "SELECT a.id, a.job_id, a.worker_id, "
-        "       j.employer_id, j.title, j.payment, u.full_name, a.status, j.payment_type, j.min_age "
+        "       j.employer_id, j.title, j.payment, u.full_name, a.status, j.payment_type, j.min_age, "
+        "       j.start_date, a.worker_confirmed_at IS NOT NULL "
         "FROM applications a "
         "JOIN jobs j ON j.id = a.job_id "
         "JOIN users u ON u.id = a.worker_id "
@@ -72,7 +78,16 @@ bool loadAppRow(int applicationId, AppRow& out, QString& err)
     out.status     = q.value(7).toString();
     out.paymentType = q.value(8).toString();
     out.minAge      = q.value(9).toInt();
+    out.startDate   = QDate::fromString(q.value(10).toString(), Qt::ISODate);
+    out.workerConfirmed = q.value(11).toInt() != 0;
     return true;
+}
+
+// Why work can't start yet: the job's first day is later.
+QString startsLaterText(const QDate& first)
+{
+    return QStringLiteral("This job's first day is %1. The work can be started or marked completed from then.")
+        .arg(QLocale(QLocale::English).toString(first, QStringLiteral("d MMMM yyyy")));
 }
 
 void pushTo(int userId, const QString& kind, const QString& title,
@@ -284,6 +299,13 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to, dou
                                    .arg(row.minAge).arg(SafetyService::displayNameFor(row.workerId)));
         return false;
     }
+    // Work starts, and is completed, no earlier than the job's first day
+    // (the server refuses it too: private.applications_guard_work).
+    if ((to == QLatin1String("in_progress") || to == QLatin1String("completed"))
+        && row.startDate.isValid() && row.startDate > schedule::pragueToday()) {
+        emit applicationFailed(startsLaterText(row.startDate));
+        return false;
+    }
     // Nobody is hired for a job hidden after reports, or across a block
     // (the server refuses both too: private.applications_safety_guard).
     if (to == QLatin1String("accepted") || to == QLatin1String("in_progress")) {
@@ -375,6 +397,148 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to, dou
 
     emit applicationsChanged();
     return true;
+}
+
+void ApplicationsService::cancelWork(int applicationId, const QString& reason)
+{
+    if (!m_session || !m_session->loggedIn()) {
+        emit applicationFailed(QStringLiteral("You must be logged in."));
+        return;
+    }
+    AppRow row;
+    QString err;
+    if (!loadAppRow(applicationId, row, err)) {
+        emit applicationFailed(QStringLiteral("This application no longer exists."));
+        return;
+    }
+    const int me = m_session->currentUserId();
+    if (me != row.workerId && me != row.employerId) {
+        emit applicationFailed(QStringLiteral("Only the worker or the employer can cancel this work."));
+        return;
+    }
+    if (row.status != QLatin1String("in_progress")) {
+        emit applicationFailed(QStringLiteral("Only work under way can be cancelled."));
+        return;
+    }
+    // As the server keeps it: spaces folded, none when empty.
+    static const QRegularExpression spaces(QStringLiteral("\\s+"));
+    const QString why = QString(reason).replace(spaces, QStringLiteral(" ")).trimmed();
+    if (why.size() > kMaxCancelReasonLength) {
+        emit applicationFailed(QStringLiteral("Keep the reason to %1 characters or fewer.").arg(kMaxCancelReasonLength));
+        return;
+    }
+    // A reason is a message to the other side: where the two can't write to
+    // each other (a block either way, or an account limited after reports
+    // writing to someone under 18), the work is cancelled without one (the
+    // server refuses it too: private.applications_guard_work).
+    const int other = me == row.workerId ? row.employerId : row.workerId;
+    if (!why.isEmpty() && (SafetyService::blockedEitherWay(me, other)
+                           || !SafetyService::contactRefusal(me, other, false).isEmpty())) {
+        emit applicationFailed(SafetyService::refusalText(QStringLiteral("reason_refused")));
+        return;
+    }
+    const QString by = me == row.workerId ? QStringLiteral("worker") : QStringLiteral("employer");
+    auto up = Database::prepared(QStringLiteral(
+        "UPDATE applications SET status = 'cancelled', cancel_reason = :why, cancelled_by = :by, updated_at = :ts "
+        "WHERE id = :id AND status = 'in_progress'"));
+    up.bindValue(QStringLiteral(":why"), why.isEmpty() ? QVariant(QMetaType(QMetaType::QString)) : QVariant(why));
+    up.bindValue(QStringLiteral(":by"), by);
+    up.bindValue(QStringLiteral(":ts"), Database::now());
+    up.bindValue(QStringLiteral(":id"), applicationId);
+    if (!up.exec() || up.numRowsAffected() != 1) {
+        qWarning("ApplicationsService::cancelWork: %s", qUtf8Printable(up.lastError().text()));
+        emit applicationFailed(QStringLiteral("Couldn't cancel the work. Please try again."));
+        return;
+    }
+    // The server's texts (private.applications_after), so both read the same.
+    const QString because = why.isEmpty() ? QString() : QStringLiteral(" Reason: ") + why;
+    if (by == QLatin1String("worker")) {
+        pushTo(row.employerId, QStringLiteral("application_withdrawn"), QStringLiteral("Work cancelled"),
+               SafetyService::displayNameFor(row.workerId) + QStringLiteral(" cancelled the work on \"")
+                   + row.jobTitle + QStringLiteral("\".") + because,
+               row.jobId, row.workerId);
+    } else {
+        pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Place cancelled"),
+               QStringLiteral("The employer cancelled the work on \"") + row.jobTitle + QStringLiteral("\".") + because,
+               row.jobId);
+    }
+    emit applicationsChanged();
+}
+
+void ApplicationsService::confirmCompleted(int applicationId)
+{
+    if (!m_session || !m_session->loggedIn()) {
+        emit applicationFailed(QStringLiteral("You must be logged in."));
+        return;
+    }
+    AppRow row;
+    QString err;
+    if (!loadAppRow(applicationId, row, err) || row.workerId != m_session->currentUserId()) {
+        emit applicationFailed(QStringLiteral("This isn't one of your applications."));
+        return;
+    }
+    if (row.status != QLatin1String("completed")) {
+        emit applicationFailed(QStringLiteral("This job isn't marked completed yet."));
+        return;
+    }
+    if (row.workerConfirmed) return;   // the first time is kept
+    // An online account says so to the server (rpc/confirm_completed), which
+    // sets it; the copy here follows when it answers.
+    OnlineService* online = AppContext::instance() ? AppContext::instance()->online() : nullptr;
+    if (online && online->active()) {
+        online->confirmCompleted(applicationId, [this](bool ok, const QString& message) {
+            if (!ok) { emit applicationFailed(message); return; }
+            emit applicationsChanged();
+        });
+        return;
+    }
+    if (!markConfirmed(applicationId)) {
+        emit applicationFailed(QStringLiteral("Couldn't save that. Please try again."));
+        return;
+    }
+    emit applicationsChanged();
+}
+
+bool ApplicationsService::markConfirmed(int applicationId)
+{
+    // The time it was first confirmed is kept; the reviews the two wrote
+    // about the job are marked, as the server marks them.
+    auto up = Database::prepared(QStringLiteral(
+        "UPDATE applications SET worker_confirmed_at = COALESCE(worker_confirmed_at, :ts) WHERE id = :id"));
+    up.bindValue(QStringLiteral(":ts"), Database::now());
+    up.bindValue(QStringLiteral(":id"), applicationId);
+    if (!up.exec()) return false;
+    auto rv = Database::prepared(QStringLiteral(
+        "UPDATE reviews SET confirmed_job = 1 "
+        "WHERE confirmed_job = 0 AND job_id = (SELECT job_id FROM applications WHERE id = :id) "
+        "  AND ((reviewer_id = (SELECT worker_id FROM applications WHERE id = :id) "
+        "        AND target_id = (SELECT j.employer_id FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.id = :id)) "
+        "    OR (target_id = (SELECT worker_id FROM applications WHERE id = :id) "
+        "        AND reviewer_id = (SELECT j.employer_id FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.id = :id)))"));
+    rv.bindValue(QStringLiteral(":id"), applicationId);
+    return rv.exec();
+}
+
+bool ApplicationsService::confirmedByWorker(int applicationId) const
+{
+    AppRow row;
+    QString err;
+    return loadAppRow(applicationId, row, err) && row.workerConfirmed;
+}
+
+bool ApplicationsService::startsLater(int applicationId) const
+{
+    AppRow row;
+    QString err;
+    return loadAppRow(applicationId, row, err) && row.startDate.isValid() && row.startDate > schedule::pragueToday();
+}
+
+QString ApplicationsService::firstDayText(int applicationId) const
+{
+    AppRow row;
+    QString err;
+    if (!loadAppRow(applicationId, row, err) || !row.startDate.isValid()) return {};
+    return QLocale(QLocale::English).toString(row.startDate, QStringLiteral("d MMMM yyyy"));
 }
 
 void ApplicationsService::withdraw(int applicationId)
@@ -547,7 +711,7 @@ QVariantMap ApplicationsService::applicationCounts() const
 {
     QVariantMap out;
     int total = 0;
-    for (const char* status : { "pending", "accepted", "in_progress", "completed", "rejected", "withdrawn" })
+    for (const char* status : { "pending", "accepted", "in_progress", "completed", "rejected", "withdrawn", "cancelled" })
         out.insert(QString::fromLatin1(status), 0);
     if (m_session && m_session->loggedIn()) {
         auto q = Database::prepared(QStringLiteral(

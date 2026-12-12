@@ -56,7 +56,10 @@ QHash<int, QByteArray> ApplicationsListModel::roleNames() const
         { EmployerAvatarColorRole, "employerAvatarColor" },
         { JobStatusRole,        "jobStatus" },
         { ShortlistedRole,      "shortlisted" },
-        { ShortlistedAtRole,    "shortlistedAt" }
+        { ShortlistedAtRole,    "shortlistedAt" },
+        { WorkerConfirmedRole,  "workerConfirmed" },
+        { CancelReasonRole,     "cancelReason" },
+        { CancelledByRole,      "cancelledBy" }
     };
 }
 
@@ -94,6 +97,9 @@ QVariant ApplicationsListModel::data(const QModelIndex& index, int role) const
     case JobStatusRole:        return a.jobStatus;
     case ShortlistedRole:      return a.status == QLatin1String("pending") && a.shortlistedAt > 0;
     case ShortlistedAtRole:    return static_cast<qlonglong>(a.shortlistedAt);
+    case WorkerConfirmedRole:  return a.workerConfirmedAt > 0;
+    case CancelReasonRole:     return a.cancelReason;
+    case CancelledByRole:      return a.cancelledBy;
     default:                   return {};
     }
 }
@@ -141,6 +147,9 @@ QVariantMap ApplicationsListModel::get(int row) const
     m.insert(QStringLiteral("jobStatus"),        a.jobStatus);
     m.insert(QStringLiteral("shortlisted"),      a.status == QLatin1String("pending") && a.shortlistedAt > 0);
     m.insert(QStringLiteral("shortlistedAt"),    static_cast<qlonglong>(a.shortlistedAt));
+    m.insert(QStringLiteral("workerConfirmed"),  a.workerConfirmedAt > 0);
+    m.insert(QStringLiteral("cancelReason"),     a.cancelReason);
+    m.insert(QStringLiteral("cancelledBy"),      a.cancelledBy);
     return m;
 }
 
@@ -161,7 +170,8 @@ void ApplicationsListModel::refresh()
         "       COALESCE(wp.private_profile, 0) AS worker_private, "
         "       (j.description LIKE '(Demo)%') AS is_demo, "
         "       COALESCE(wu.avatar_color, ''), COALESCE(eu.avatar_color, ''), j.status, "
-        "       COALESCE(a.shortlisted_at, 0) "
+        "       COALESCE(a.shortlisted_at, 0), COALESCE(a.worker_confirmed_at, 0), "
+        "       COALESCE(a.cancel_reason, ''), COALESCE(a.cancelled_by, '') "
         "FROM applications a "
         "JOIN jobs j ON j.id = a.job_id "
         "JOIN users wu ON wu.id = a.worker_id "
@@ -233,6 +243,9 @@ void ApplicationsListModel::refresh()
         a.employerAvatarColor = q.value(16).toString();
         a.jobStatus    = q.value(17).toString();
         a.shortlistedAt = q.value(18).toLongLong();
+        a.workerConfirmedAt = q.value(19).toLongLong();
+        a.cancelReason = q.value(20).toString();
+        a.cancelledBy  = q.value(21).toString();
         m_rows.push_back(std::move(a));
     }
 

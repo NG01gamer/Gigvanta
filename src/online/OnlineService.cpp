@@ -6,6 +6,7 @@
 #include "database/Database.h"
 #include "online/SupabaseClient.h"
 #include "online/SyncEngine.h"
+#include "services/ApplicationsService.h"
 #include "services/SafetyService.h"
 #include "utils/Formatting.h"
 
@@ -867,6 +868,29 @@ void OnlineService::confirmBirthYear(int year)
         }
         emit birthYearConfirmed();
         scheduleSync();
+    });
+}
+
+void OnlineService::confirmCompleted(int localApplicationId, std::function<void(bool, const QString&)> done)
+{
+    const QString rid = m_active && m_client->signedIn() ? remoteIdFor(QStringLiteral("applications"), localApplicationId)
+                                                         : QString();
+    if (rid.isEmpty()) {
+        done(false, tr("This job isn't on Gigvanta's server yet. Try again once it has synced."));
+        return;
+    }
+    m_client->request("POST", "rpc/confirm_completed", {}, QJsonDocument(QJsonObject{ { "p_application", rid } }), {},
+                      [this, localApplicationId, done](const SupabaseClient::Reply& r) {
+        if (!r.ok()) {
+            const QString hint = r.json.object().value(QStringLiteral("hint")).toString();
+            done(false, hint == QLatin1String("not_completed") ? tr("This job isn't marked completed yet.")
+                        : r.status == 0 ? tr("You're offline. Try again once you're connected.")
+                                        : tr("Couldn't save that. Please try again."));
+            return;
+        }
+        ApplicationsService::markConfirmed(localApplicationId);
+        scheduleSync();
+        done(true, {});
     });
 }
 

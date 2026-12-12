@@ -164,6 +164,7 @@ Item {
 
     ReviewDialog { id: reviewDialog }
     ApplicationStepDialog { id: stepDialog }
+    CancelWorkDialog { id: cancelDialog }
 
     // Same apply flow as Find Work and Job details, without leaving Home.
     ApplyDialog { id: applyDialog }
@@ -508,6 +509,7 @@ Item {
                                 onReviewRequested: function(workerId, jobId, name) { reviewDialog.openFor(workerId, jobId, name); }
                                 onRejectRequested: function(appId) { stepDialog.openReject(appId); }
                                 onCompleteRequested: function(appId) { stepDialog.openComplete(appId); }
+                                onCancelRequested: function(appId) { cancelDialog.openFor(appId, "employer"); }
                             }
                         }
                     }

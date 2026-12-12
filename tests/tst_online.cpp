@@ -761,6 +761,11 @@ class TestOnline : public QObject
                                  "ALTER TABLE jobs DROP COLUMN start_time", "ALTER TABLE jobs DROP COLUMN end_time",
                                  "ALTER TABLE applications DROP COLUMN shortlisted_at",
                                  "ALTER TABLE reviews DROP COLUMN confirmed_job",
+                                 // v17's, which a 1.2 copy doesn't have either.
+                                 "ALTER TABLE applications DROP COLUMN worker_confirmed_at",
+                                 "ALTER TABLE applications DROP COLUMN cancel_reason",
+                                 "ALTER TABLE applications DROP COLUMN cancelled_by",
+                                 "ALTER TABLE reviews DROP COLUMN hidden", "ALTER TABLE reviews DROP COLUMN deleted",
                                  "UPDATE meta SET value = '15' WHERE key = 'schema_version'" }) {
             if (!run(QString::fromLatin1(sql))) {
                 qWarning("downgradeToV15: %s failed", sql);
@@ -1079,9 +1084,11 @@ private slots:
     void employerCompletesAndBothReview()
     {
         QVERIFY(need("workerSeesAcceptanceMessageAndNotifications"));
-        // Employer starts and confirms the job (twice: a double click), then
-        // reviews the worker; the worker reviews the employer. The server
-        // accepts all of it, and records a single transaction.
+        // Employer starts and confirms the job (twice: a double click). The
+        // employer's review waits for the worker to say the job happened
+        // (the server: 20261224200000_review_safety.sql); the worker confirms
+        // and reviews the employer, then the employer reviews the worker.
+        // The server accepts all of it, and records a single transaction.
         signIn(employerEmail);
         app->receivedApps()->refresh();
         const QVariantMap application = app->receivedApps()->get(0);
@@ -1096,9 +1103,8 @@ private slots:
         app->applications()->markCompleted(appId, 2);
         app->applications()->markCompleted(appId, 2);
         QCOMPARE(failed.count(), 1);
-        QVERIFY(app->reviews()->canReview(workerId, jobId));
-        app->reviews()->addReview(workerId, jobId, 5, "Reliable and friendly");
-        QVERIFY(!app->reviews()->canReview(workerId, jobId));
+        QVERIFY(!app->reviews()->canReview(workerId, jobId));    // not until the worker confirms
+        QVERIFY(!app->applications()->confirmedByWorker(appId));
         QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
         QVERIFY(sync());
         QCOMPARE(rejected.count(), 0);
@@ -1107,15 +1113,23 @@ private slots:
         QVERIFY(sync());
         app->myApplications()->refresh();
         QCOMPARE(app->myApplications()->get(0).value("status").toString(), QStringLiteral("completed"));
+        QCOMPARE(app->myApplications()->get(0).value("workerConfirmed").toBool(), false);
+        const int myApp = app->myApplications()->get(0).value("id").toInt();
         const int localJob = app->myApplications()->get(0).value("jobId").toInt();
         QSqlQuery e("SELECT employer_id FROM jobs WHERE id = " + QString::number(localJob), Database::db());
         QVERIFY(e.next());
         const int employerId = e.value(0).toInt();
-        ReviewsListModel mine;
-        mine.setTargetUserId(app->session()->currentUserId());
-        mine.refresh();
-        QCOMPARE(mine.rowCount(), 1);
-        QCOMPARE(mine.get(0).value("comment").toString(), QStringLiteral("Reliable and friendly"));
+        // "Yes, it happened": the server sets it, and the copy here follows.
+        QSignalSpy confirmFailed(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->confirmCompleted(myApp);
+        QVERIFY(waitUntil([this, myApp] { return app->applications()->confirmedByWorker(myApp); }));
+        QCOMPARE(confirmFailed.count(), 0);
+        if (haveServiceKey()) {
+            const QJsonArray confirmed = server("GET", "applications", "select=worker_confirmed_at&id=eq."
+                                                                       + remoteId("applications", myApp));
+            QCOMPARE(confirmed.size(), 1);
+            QVERIFY(!confirmed.at(0).toObject().value("worker_confirmed_at").isNull());
+        }
         QVERIFY(app->reviews()->canReview(employerId, localJob));
         app->reviews()->addReview(employerId, localJob, 4, "Clear instructions");
         QVERIFY(!app->reviews()->canReview(employerId, localJob));
@@ -1125,6 +1139,30 @@ private slots:
         QSqlQuery r("SELECT remote_id FROM reviews WHERE reviewer_id = "
                     + QString::number(app->session()->currentUserId()), Database::db());
         QVERIFY(r.next() && !r.value(0).toString().isEmpty());
+
+        // The employer's copy learns of the confirmation and may review now.
+        signIn(employerEmail);
+        QVERIFY(sync());
+        app->receivedApps()->refresh();
+        const QVariantMap again = app->receivedApps()->get(0);
+        QCOMPARE(again.value("workerConfirmed").toBool(), true);
+        const int workerNow = again.value("workerId").toInt();
+        const int jobNow = again.value("jobId").toInt();
+        QVERIFY(app->reviews()->canReview(workerNow, jobNow));
+        app->reviews()->addReview(workerNow, jobNow, 5, "Reliable and friendly");
+        QVERIFY(!app->reviews()->canReview(workerNow, jobNow));
+        QSignalSpy rejected3(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        QCOMPARE(rejected3.count(), 0);
+
+        signIn(workerEmail);
+        QVERIFY(sync());
+        ReviewsListModel mine;
+        mine.setTargetUserId(app->session()->currentUserId());
+        mine.refresh();
+        QCOMPARE(mine.rowCount(), 1);
+        QCOMPARE(mine.get(0).value("comment").toString(), QStringLiteral("Reliable and friendly"));
+        QCOMPARE(mine.get(0).value("confirmedJob").toBool(), true);
         QSqlQuery t("SELECT COUNT(*) FROM transactions", Database::db());
         QVERIFY(t.next());
         QCOMPARE(t.value(0).toInt(), 1);
@@ -4324,7 +4362,12 @@ private slots:
         QCOMPARE(scalar("SELECT COUNT(*) FROM applications WHERE shortlisted_at IS NULL AND job_id = " + job), 1);
         const int reviews = scalar("SELECT COUNT(*) FROM reviews WHERE job_id = " + job);
         QVERIFY(reviews > 0);
-        QCOMPARE(scalar("SELECT COUNT(*) FROM reviews WHERE confirmed_job = 0 AND job_id = " + job), reviews);
+        // The worker confirmed this job (the employer's review waited for
+        // it), so its reviews are marked; work never confirmed stays empty
+        // (cancelledWorkReachesTheServerAndTheOtherSide).
+        QCOMPARE(scalar("SELECT COUNT(*) FROM reviews WHERE confirmed_job = 1 AND job_id = " + job), reviews);
+        QCOMPARE(scalar("SELECT COUNT(*) FROM applications WHERE cancel_reason IS NULL AND cancelled_by IS NULL "
+                        "AND job_id = " + job), 1);
         QCOMPARE(scalar("SELECT COUNT(*) FROM jobs WHERE schedule_kind IS NULL AND start_date IS NULL "
                         "AND end_date IS NULL AND weekdays IS NULL AND start_time IS NULL AND end_time IS NULL "
                         "AND id = " + job), 1);
@@ -4658,6 +4701,109 @@ private slots:
         QCOMPARE(rejected.first().first().toString(), SafetyService::refusalText(QStringLiteral("youth_hours_started")));
         QVERIFY(rejected.first().first().toString().contains(QLatin1String("confirm completion")));
         QCOMPARE(localText(QStringLiteral("SELECT end_time FROM jobs WHERE id = %1").arg(id)), QStringLiteral("18:00:00"));
+    }
+
+    // Work under way that the worker cancels here reaches the server with
+    // its reason; the server says who cancelled, records no payment and
+    // tells the employer, whose copy shows it (the server's
+    // 20261224200000_review_safety.sql).
+    void cancelledWorkReachesTheServerAndTheOtherSide()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        QVERIFY(need("employerSignsUpAndPosts"));
+        const QString title = "Cancelled stock run " + runTag;
+        const auto ids = jobWithApplication(title);
+        QVERIFY(!ids.first.isEmpty() && !ids.second.isEmpty());
+
+        signIn(employerEmail);
+        QVERIFY(sync());
+        const int appId = localIdByRemote("applications", ids.second);
+        QVERIFY(appId > 0);
+        app->applications()->acceptApplication(appId);
+        app->applications()->markInProgress(appId);
+        QVERIFY(sync());
+
+        QVERIFY(signInScheduleWorker());
+        QVERIFY(sync());
+        const int mine = localIdByRemote("applications", ids.second);
+        QVERIFY(mine > 0);
+        QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->cancelWork(mine, "  I fell\n ill ");
+        QCOMPARE(failed.count(), 0);
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 0);
+        const QJsonObject row = server("GET", "applications", "id=eq." + ids.second).first().toObject();
+        QCOMPARE(row.value("status").toString(), QStringLiteral("cancelled"));
+        QCOMPARE(row.value("cancel_reason").toString(), QStringLiteral("I fell ill"));
+        QCOMPARE(row.value("cancelled_by").toString(), QStringLiteral("worker"));
+        QVERIFY(server("GET", "transactions", "application_id=eq." + ids.second).isEmpty());
+        // Cancelled is final here too, and nobody reviews it.
+        app->applications()->cancelWork(mine, "");
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(sync());
+        QCOMPARE(localText(QStringLiteral("SELECT status || ':' || cancelled_by FROM applications WHERE id = %1").arg(mine)),
+                 QStringLiteral("cancelled:worker"));
+
+        signIn(employerEmail);
+        QVERIFY(sync());
+        app->receivedApps()->refresh();
+        bool seen = false;
+        for (int i = 0; i < app->receivedApps()->rowCount(); ++i) {
+            const QVariantMap a = app->receivedApps()->get(i);
+            if (a.value("jobTitle").toString() != title) continue;
+            QCOMPARE(a.value("status").toString(), QStringLiteral("cancelled"));
+            QCOMPARE(a.value("cancelledBy").toString(), QStringLiteral("worker"));
+            QCOMPARE(a.value("cancelReason").toString(), QStringLiteral("I fell ill"));
+            QCOMPARE(a.value("workerConfirmed").toBool(), false);
+            QCOMPARE(localText(QStringLiteral("SELECT worker_confirmed_at FROM applications WHERE id = %1")
+                                   .arg(a.value("id").toInt())), QStringLiteral("(null)"));
+            QVERIFY(!app->reviews()->canReview(a.value("workerId").toInt(), a.value("jobId").toInt()));
+            seen = true;
+        }
+        QVERIFY(seen);
+        QCOMPARE(localText(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE title = 'Work cancelled' "
+                                          "AND kind = 'application_withdrawn' AND body LIKE '%cancelled the work on \"")
+                           + title + QStringLiteral("\". Reason: I fell ill'")),
+                 QStringLiteral("1"));
+    }
+
+    // A review hidden after reports (or removed by a moderator) leaves the
+    // copy of everyone but its writer, who keeps it flagged and shown in no
+    // list; shown again by a moderator, it comes back.
+    void hiddenReviewLeavesTheOtherCopies()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the moderators");
+        QVERIFY(need("employerCompletesAndBothReview"));
+        signIn(workerEmail);
+        QVERIFY(sync());
+        const int me = app->session()->currentUserId();
+        const QString rid = localText(QStringLiteral("SELECT remote_id FROM reviews WHERE target_id = %1").arg(me));
+        QVERIFY(rid.size() > 30);
+        // The copies of it here, and those of them a list would show.
+        const QString copies = QStringLiteral("SELECT COUNT(*) FROM reviews r WHERE r.remote_id = '%1'").arg(rid);
+        const QString listed = copies + SafetyService::reviewShownClause(QStringLiteral("r"));
+        QCOMPARE(localText(listed), QStringLiteral("1"));
+        auto restore = qScopeGuard([&] { server("PATCH", "reviews", "id=eq." + rid, { { "hidden", false } }); });
+
+        QCOMPARE(server("PATCH", "reviews", "id=eq." + rid, { { "hidden", true } }).size(), 1);
+        QVERIFY(sync());
+        QCOMPARE(localText(copies), QStringLiteral("0"));       // the person it is about no longer has it
+
+        // Its writer still has it, flagged, and no list of theirs shows it.
+        signIn(employerEmail);
+        QVERIFY(sync());
+        QCOMPARE(localText(QStringLiteral("SELECT hidden FROM reviews WHERE remote_id = '%1'").arg(rid)),
+                 QStringLiteral("1"));
+        QCOMPARE(localText(listed), QStringLiteral("0"));
+
+        // A moderator's Restore shows it again, on both copies.
+        QCOMPARE(server("PATCH", "reviews", "id=eq." + rid, { { "hidden", false } }).size(), 1);
+        QVERIFY(sync());
+        QCOMPARE(localText(listed), QStringLiteral("1"));
+        signIn(workerEmail);
+        QVERIFY(sync());
+        QCOMPARE(localText(listed), QStringLiteral("1"));
     }
 };
 

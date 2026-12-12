@@ -91,11 +91,14 @@ C++ and QML:
   `createdAt`, `createdAtDisplay`, `updatedAt`, `updatedAtDisplay`,
   `payment`, `paymentDisplay`, `paymentType`, `isDemo`, `workerAvatarColor`,
   `employerAvatarColor`, `jobStatus`, `shortlisted` (pending and shortlisted
-  by the employer), `shortlistedAt`. Modes `Mine`, `ReceivedByMe`, `ForJob`
+  by the employer), `shortlistedAt`, `workerConfirmed` (the worker said the
+  job happened), `cancelReason` and `cancelledBy` (`worker` or `employer`, for
+  cancelled work). Modes `Mine`, `ReceivedByMe`, `ForJob`
   (with `jobFilter`); `statusFilter` (`""` is all).
 - `ReviewsListModel`: `id`, `jobId`, `jobTitle`, `reviewerId`, `reviewerName`,
   `rating`, `comment`, `createdAt`, `createdAtDisplay`, `reviewerAvatarColor`,
-  `confirmedJob` (the worker confirmed the job happened).
+  `confirmedJob` (the worker confirmed the job happened). A review hidden after
+  reports or removed by a moderator is never in it.
 - `ConversationsListModel`: `id`, `otherUserId`, `otherUserName`,
   `otherUserAvatarColor`, `otherUserInitials`, `jobId`, `jobTitle`,
   `jobIsDemo`, `lastMessage`, `lastMessageAt`, `lastMessageDisplay`,

@@ -122,7 +122,8 @@ void ReviewsListModel::refresh()
 
     const int me = (AppContext::instance() && AppContext::instance()->session())
                        ? AppContext::instance()->session()->currentUserId() : 0;
-    // Reviews by people blocked either way are hidden; private reviewers are
+    // Reviews by people blocked either way are hidden, and so are reviews
+    // hidden after reports or removed by a moderator; private reviewers are
     // shown as "First L." to everyone but themselves.
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT r.id, r.job_id, r.reviewer_id, r.target_id, r.rating, r.comment, "
@@ -135,8 +136,9 @@ void ReviewsListModel::refresh()
         "LEFT JOIN profiles p ON p.user_id=r.reviewer_id "
         "WHERE r.target_id=:target_id "
         "  AND r.reviewer_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id=:me) "
-        "  AND r.reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id=:me) "
-        "ORDER BY r.created_at DESC"));
+        "  AND r.reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id=:me) ")
+        + SafetyService::reviewShownClause(QStringLiteral("r"))
+        + QStringLiteral("ORDER BY r.created_at DESC"));
     q.bindValue(QStringLiteral(":target_id"), m_targetUserId);
     q.bindValue(QStringLiteral(":me"), me);
 

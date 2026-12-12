@@ -55,7 +55,10 @@ public:
         // Set by the employer on the website while the application is
         // pending: shortlisted, and since when (0 = not).
         ShortlistedRole,
-        ShortlistedAtRole
+        ShortlistedAtRole,
+        WorkerConfirmedRole,
+        CancelReasonRole,
+        CancelledByRole
     };
 
     explicit ApplicationsListModel(Mode mode,

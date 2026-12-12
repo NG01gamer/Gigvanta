@@ -172,6 +172,7 @@ Item {
                         case "in_progress": return "Job in progress";
                         case "completed": return "Job completed";
                         case "rejected": return "Application not accepted";
+                        case "cancelled": return "Work cancelled";
                         }
                         return root.takingApplications ? "Apply" : "Not taking applications";
                     }

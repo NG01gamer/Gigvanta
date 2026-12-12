@@ -42,6 +42,13 @@ Item {
         target: App.reviews
         function onChanged() { root.reload(); }
     }
+    // Report on a review of me says "Reported" once sent; a review three
+    // people reported leaves the list and the figures.
+    property int _reportTick: 0
+    Connections {
+        target: App.safety
+        function onReported(kind, id) { root._reportTick++; if (kind === "review") root.reload(); }
+    }
 
     readonly property string bio: profile.bio || ""
     readonly property string skills: profile.skills || ""
@@ -118,8 +125,14 @@ Item {
         property string comment: ""
         property string jobTitle: ""
         property string when: ""
-        // The worker confirmed the job happened (on the website).
+        // The worker confirmed the job happened.
         property bool confirmed: false
+        // Report: for anyone signed in but the review's writer (the person
+        // it is about too). `reported` says so once it is.
+        property int reviewId: 0
+        property bool canReport: false
+        property bool reported: false
+        signal reportRequested()
 
         implicitHeight: reviewBody.implicitHeight + Theme.spacingLG * 2 + 1
 
@@ -212,6 +225,17 @@ Item {
                     font.pixelSize: Theme.fontSM
                     font.family: Theme.fontFamily
                 }
+            }
+            TextButton {
+                objectName: "reportReviewButton"
+                visible: reviewRow.canReport
+                text: reviewRow.reported ? "Reported" : "Report"
+                accessibleName: (reviewRow.reported ? "Reported: the review by " : "Report the review by ")
+                                + (reviewRow.name || "Anonymous")
+                icon: "flag"
+                muted: true
+                fontSize: Theme.fontSM
+                onClicked: reviewRow.reportRequested()
             }
         }
         Divider { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom }
@@ -433,6 +457,11 @@ Item {
                     jobTitle: model.jobTitle || ""
                     when: model.createdAtDisplay || ""
                     confirmed: !!model.confirmedJob
+                    // Every review here is about me, written by someone else.
+                    reviewId: model.id || 0
+                    canReport: model.reviewerId !== App.session.currentUserId
+                    reported: root._reportTick >= 0 && App.safety.hasReported("review", model.id || 0)
+                    onReportRequested: reportDialog.openFor("review", model.id, "the review by " + (model.reviewerName || "Anonymous"))
                 }
                     }
 
@@ -565,6 +594,8 @@ Item {
             }
         }
     }
+
+    ReportDialog { id: reportDialog }
 
     // ----- EDIT PROFILE DIALOG -----
     MwDialog {

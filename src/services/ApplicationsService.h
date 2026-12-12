@@ -25,6 +25,8 @@ public:
     static constexpr int kMaxCoverMessageLength = 2000;
     // Hours an employer can confirm for one hourly job (the server's limit).
     static constexpr int kMaxHoursWorked = 1000;
+    // The longest reason kept with cancelled work (the server's limit).
+    static constexpr int kMaxCancelReasonLength = 150;
 
     explicit ApplicationsService(Session* session, QObject* parent = nullptr);
 
@@ -37,6 +39,20 @@ public:
     // An hourly job needs the hours worked (> 0): its payment is the rate
     // times the hours. A fixed-price job ignores them.
     Q_INVOKABLE void markCompleted(int applicationId, double hoursWorked = 0);
+    // Either side cancels work under way (in_progress -> cancelled), with an
+    // optional reason the other side is told. No payment, no reviews; final.
+    Q_INVOKABLE void cancelWork(int applicationId, const QString& reason);
+    // The worker says a completed job really happened: only then may the
+    // employer review them. Online it goes to the server (rpc/confirm_completed).
+    Q_INVOKABLE void confirmCompleted(int applicationId);
+    Q_INVOKABLE bool confirmedByWorker(int applicationId) const;
+    // True while the job's first day is after today (Prague): no work starts
+    // or is completed before it. firstDayText() is that day, written out.
+    Q_INVOKABLE bool startsLater(int applicationId) const;
+    Q_INVOKABLE QString firstDayText(int applicationId) const;
+    // Sets worker_confirmed_at here (kept if set) and marks the two's reviews
+    // of the job; for OnlineService once the server agreed.
+    static bool markConfirmed(int applicationId);
     // What the employer's Reject / Confirm completion dialog shows:
     // { jobTitle, workerName, paymentType, payment, paymentDisplay }.
     Q_INVOKABLE QVariantMap applicationSummary(int applicationId) const;
@@ -47,14 +63,15 @@ public:
     // withdrawn: a withdrawn application can be sent again with apply()).
     Q_INVOKABLE bool hasApplied(int jobId) const;
     // Status of the signed-in worker's application to this job ("pending",
-    // "accepted", "in_progress", "completed" or "rejected"; withdrawn ones
+    // "accepted", "in_progress", "completed", "cancelled" or "rejected"; withdrawn ones
     // don't count), or "" when there is none.
     Q_INVOKABLE QString myApplicationStatus(int jobId) const;
 
     // Spec §9 workflow (same rules as the server's applications_guard):
     //   employer: pending -> accepted | rejected, accepted -> in_progress |
-    //             rejected, in_progress -> completed
-    //   worker:   pending | accepted -> withdrawn
+    //             rejected, in_progress -> completed | cancelled (cancelWork)
+    //   worker:   pending | accepted -> withdrawn, in_progress -> cancelled
+    // Starting and completing wait for the job's first day.
     // Anything else emits applicationFailed(reason) and changes nothing.
     // Repeating the current status (a double click) is a silent no-op, so
     // markCompleted never records a second transaction.
@@ -73,7 +90,7 @@ public:
     Q_INVOKABLE QVariantList earningsByMonth(int months = 6) const;
     // The signed-in worker's own applications counted by status, whatever
     // the My applications tab shows: { total, pending, accepted,
-    // in_progress, completed, rejected, withdrawn }.
+    // in_progress, completed, rejected, withdrawn, cancelled }.
     Q_INVOKABLE QVariantMap applicationCounts() const;
 
 signals:

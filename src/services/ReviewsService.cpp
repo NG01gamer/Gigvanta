@@ -46,10 +46,12 @@ QString ReviewsService::reviewBlocker(int targetUserId, int jobId) const
     if (SafetyService::blockedEitherWay(me, targetUserId))
         return tr("You can't review someone you've blocked or who has blocked you.");
 
-    // Only the two sides of a completed application for this job (the server
+    // Only the two sides of a completed application for this job, and the
+    // employer only once the worker confirmed the job happened (the server
     // applies the same rule, private.can_review).
     QSqlQuery q = Database::prepared(QStringLiteral(
-        "SELECT 1 FROM applications a JOIN jobs j ON j.id = a.job_id "
+        "SELECT a.worker_id = :me, a.worker_confirmed_at IS NOT NULL "
+        "FROM applications a JOIN jobs j ON j.id = a.job_id "
         "WHERE a.job_id = :job AND a.status = 'completed' "
         "  AND ((a.worker_id = :me AND j.employer_id = :target) "
         "    OR (j.employer_id = :me AND a.worker_id = :target))"));
@@ -58,6 +60,8 @@ QString ReviewsService::reviewBlocker(int targetUserId, int jobId) const
     q.bindValue(QStringLiteral(":target"), targetUserId);
     if (!q.exec() || !q.next())
         return tr("You can review someone once you've completed a job together.");
+    if (q.value(0).toInt() == 0 && q.value(1).toInt() == 0)
+        return tr("You can review this person once they confirm the job happened.");
 
     QSqlQuery dup = Database::prepared(QStringLiteral(
         "SELECT 1 FROM reviews WHERE job_id = :job AND reviewer_id = :me AND target_id = :target"));
@@ -88,9 +92,12 @@ void ReviewsService::addReview(int targetUserId, int jobId, int rating,
     }
     const int me = m_session->currentUserId();
 
+    // Marked when the worker confirmed the job, as the server marks it.
     QSqlQuery q = Database::prepared(QStringLiteral(
-        "INSERT INTO reviews (job_id, reviewer_id, target_id, rating, comment, created_at) "
-        "VALUES (:job_id, :reviewer_id, :target_id, :rating, :comment, :created_at)"));
+        "INSERT INTO reviews (job_id, reviewer_id, target_id, rating, comment, created_at, confirmed_job) "
+        "VALUES (:job_id, :reviewer_id, :target_id, :rating, :comment, :created_at, "
+        "        EXISTS (SELECT 1 FROM applications a WHERE a.job_id = :job_id AND a.status = 'completed' "
+        "                AND a.worker_confirmed_at IS NOT NULL AND a.worker_id IN (:reviewer_id, :target_id)))"));
     q.bindValue(QStringLiteral(":job_id"),      jobId);
     q.bindValue(QStringLiteral(":reviewer_id"), me);
     q.bindValue(QStringLiteral(":target_id"),   targetUserId);

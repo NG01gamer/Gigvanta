@@ -3,9 +3,10 @@ import QtQuick.Layouts
 import MicroWork
 
 // Employer-side buttons for one application, by its status (spec §9):
-// pending -> Reject / Accept, accepted -> Start job, in_progress ->
-// Confirm completion, completed -> Review worker (once). Message is offered
-// while the job is accepted or under way.
+// pending -> Reject / Accept, accepted -> Start job (from the job's first
+// day), in_progress -> Confirm completion or Cancel work, completed -> Review
+// worker (once, after the worker confirmed the job happened). Message is
+// offered while the job is accepted or under way.
 RowLayout {
     id: root
     objectName: "applicantActions"
@@ -30,6 +31,9 @@ RowLayout {
     // first (ApplicationStepDialog), for the same reason it owns the review.
     signal rejectRequested(int applicationId)
     signal completeRequested(int applicationId)
+    // Cancelling work under way asks first too, and takes a reason
+    // (CancelWorkDialog).
+    signal cancelRequested(int applicationId)
 
     spacing: Theme.spacingSM
 
@@ -56,6 +60,15 @@ RowLayout {
     // The tick must be part of the expression for the binding to track it.
     readonly property bool _canReview: root._reviewTick >= 0 && root.status === "completed"
                                        && App.reviews.canReview(root.workerId, root.jobId)
+    readonly property bool _reviewed: root._reviewTick >= 0 && root.status === "completed" && !root._canReview
+                                      && App.reviews.hasReviewed(root.workerId, root.jobId)
+    // The employer's review waits for the worker to say the job happened.
+    readonly property bool _awaitsConfirmation: root._reviewTick >= 0 && root.status === "completed"
+                                                && !root._canReview && !root._reviewed
+                                                && !App.applications.confirmedByWorker(root.applicationId)
+    // Work starts on the job's first day: until then there is no Start job.
+    readonly property bool _startsLater: root._reviewTick >= 0 && root.status === "accepted"
+                                         && App.applications.startsLater(root.applicationId)
 
     // Compact controls in a row: Message as a text link, Reject as a quiet
     // muted link, the next step of the workflow as an outlined button with
@@ -101,7 +114,7 @@ RowLayout {
     SecondaryButton {
         id: startButton
         objectName: "startJobButton"
-        visible: root.status === "accepted"
+        visible: root.status === "accepted" && !root._startsLater
         compact: true
         icon: "arrow-right"
         Layout.preferredWidth: root._nextStepWidth
@@ -109,6 +122,30 @@ RowLayout {
         accessibleName: "Start job with " + root._who
         onClicked: root._step((apps, id) => apps.markInProgress(id), "in_progress",
                               "Job started with " + root.workerName + ".")
+    }
+
+    Text {
+        objectName: "startsOnNote"
+        textFormat: Text.PlainText
+        visible: root._startsLater
+        text: "Starts " + App.applications.firstDayText(root.applicationId)
+        color: Theme.textMuted
+        font.pixelSize: Theme.fontSM
+        font.family: Theme.fontFamily
+        Accessible.role: Accessible.StaticText
+        Accessible.name: "The job starts on " + App.applications.firstDayText(root.applicationId)
+                         + ". You can start it from that day."
+    }
+
+    TextButton {
+        objectName: "cancelWorkButton"
+        visible: root.status === "in_progress"
+        Layout.leftMargin: Theme.spacingSM
+        Layout.rightMargin: Theme.spacingXS
+        text: "Cancel work"
+        accessibleName: "Cancel work with " + root._who
+        muted: true
+        onClicked: root.cancelRequested(root.applicationId)
     }
 
     SecondaryButton {
@@ -130,9 +167,20 @@ RowLayout {
         onClicked: root.reviewRequested(root.workerId, root.jobId, root.workerName)
     }
 
+    Text {
+        objectName: "reviewWaitsNote"
+        textFormat: Text.PlainText
+        visible: root._awaitsConfirmation
+        text: "Review once they confirm the job"
+        color: Theme.textMuted
+        font.pixelSize: Theme.fontSM
+        font.family: Theme.fontFamily
+        Accessible.role: Accessible.StaticText
+        Accessible.name: "You can review " + root.workerName + " once they confirm the job happened."
+    }
+
     RowLayout {
-        visible: root.status === "completed" && !root._canReview && root._reviewTick >= 0
-                 && App.reviews.hasReviewed(root.workerId, root.jobId)
+        visible: root._reviewed
         spacing: Theme.spacingXS
         Icon { name: "check"; size: 14; color: Theme.success }
         Text {

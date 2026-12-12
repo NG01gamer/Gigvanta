@@ -70,14 +70,18 @@ QVariantMap ProfilesService::publicProfile(int userId) const
     };
     // Rating and count over the reviews the viewer is shown (the list leaves
     // out reviewers blocked either way), so the figures match the list.
+    // Hidden and removed reviews count nowhere.
+    const QByteArray shown = SafetyService::reviewShownClause(QStringLiteral("r")).toUtf8();
     out.insert(QStringLiteral("rating"),
-               scalar("SELECT COALESCE(AVG(rating), 0) FROM reviews WHERE target_id = :id "
-                      "AND reviewer_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id = :me) "
-                      "AND reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id = :me)").toDouble());
+               scalar(QByteArray("SELECT COALESCE(AVG(r.rating), 0) FROM reviews r WHERE r.target_id = :id "
+                      "AND r.reviewer_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id = :me) "
+                      "AND r.reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id = :me)"
+                      + shown).constData()).toDouble());
     out.insert(QStringLiteral("reviewCount"),
-               scalar("SELECT COUNT(*) FROM reviews WHERE target_id = :id "
-                      "AND reviewer_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id = :me) "
-                      "AND reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id = :me)").toInt());
+               scalar(QByteArray("SELECT COUNT(*) FROM reviews r WHERE r.target_id = :id "
+                      "AND r.reviewer_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id = :me) "
+                      "AND r.reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id = :me)"
+                      + shown).constData()).toInt());
     out.insert(QStringLiteral("openJobs"), openJobsBy(userId).size());
     // Online, the server's count (OnlineService::fetchCompletedJobs): this
     // copy holds only the applications the viewer may read, so a stranger's

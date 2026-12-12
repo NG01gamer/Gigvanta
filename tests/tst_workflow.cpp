@@ -369,10 +369,13 @@ private slots:
 
         const int worker1 = userId("worker1@demo.cz");
         const int employer1 = userId("employer1@demo.cz");
-        app->reviews()->addReview(worker1, jobId, 5, "Excellent");
         loginAs("worker1");
+        app->applications()->confirmCompleted(appId);
         app->reviews()->addReview(employer1, jobId, 4, "Clear instructions");
+        loginAs("employer1");
+        app->reviews()->addReview(worker1, jobId, 5, "Excellent");
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM reviews WHERE job_id=%1").arg(jobId)), 2);
+        loginAs("worker1");
 
         QSignalSpy badRating(app->reviews(), &ReviewsService::reviewFailed);
         app->reviews()->addReview(employer1, jobId, 6, "off the scale");
@@ -720,6 +723,10 @@ private slots:
 
         app->applications()->markInProgress(appId);
         app->applications()->markCompleted(appId, 2);
+        QVERIFY(!app->reviews()->canReview(worker1, jobId));          // the worker hasn't confirmed yet
+        loginAs("worker1");
+        app->applications()->confirmCompleted(appId);
+        loginAs("employer1");
         QVERIFY(app->reviews()->canReview(worker1, jobId));
         app->reviews()->addReview(worker1, jobId, 6, "off the scale");    // bad rating
         QCOMPARE(failed.count(), 2);
@@ -766,6 +773,9 @@ private slots:
         app->jobs()->deleteJob(jobId);                     // work under way
         QCOMPARE(failed.count(), 1);
         app->applications()->markCompleted(appId, 2);
+        loginAs("worker1");
+        app->applications()->confirmCompleted(appId);
+        loginAs("employer1");
         app->reviews()->addReview(userId("worker1@demo.cz"), jobId, 5, "Great");
         app->jobs()->deleteJob(jobId);                     // finished and reviewed
         QCOMPARE(failed.count(), 2);
@@ -1082,6 +1092,8 @@ private slots:
                                                  "ORDER BY COUNT(*) DESC, target_id LIMIT 1"));
         QVERIFY(target > 0);
         const int confirmed = scalar(QStringLiteral("SELECT MIN(id) FROM reviews WHERE target_id = %1").arg(target));
+        // Jobs confirmed by earlier tests marked their reviews too: start from none.
+        Database::exec(QStringLiteral("UPDATE reviews SET confirmed_job = 0"));
         Database::exec(QStringLiteral("UPDATE reviews SET confirmed_job = 1 WHERE id = %1").arg(confirmed));
         auto cleanup = qScopeGuard([] { Database::exec(QStringLiteral("UPDATE reviews SET confirmed_job = 0")); });
         ReviewsListModel reviews;
@@ -1641,6 +1653,10 @@ private slots:
                  "ALTER TABLE jobs DROP COLUMN start_time", "ALTER TABLE jobs DROP COLUMN end_time",
                  "ALTER TABLE applications DROP COLUMN shortlisted_at",
                  "ALTER TABLE reviews DROP COLUMN confirmed_job",
+                 "ALTER TABLE applications DROP COLUMN worker_confirmed_at",
+                 "ALTER TABLE applications DROP COLUMN cancel_reason",
+                 "ALTER TABLE applications DROP COLUMN cancelled_by",
+                 "ALTER TABLE reviews DROP COLUMN hidden", "ALTER TABLE reviews DROP COLUMN deleted",
                  "UPDATE jobs SET category = 'Social media' WHERE category = 'Social media management'",
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('jobs', '2026-12-01T00:00:00+00:00'), ('profiles', '2026-12-01T00:00:00+00:00'), "
@@ -1726,6 +1742,10 @@ private slots:
                  "ALTER TABLE jobs DROP COLUMN start_time", "ALTER TABLE jobs DROP COLUMN end_time",
                  "ALTER TABLE applications DROP COLUMN shortlisted_at",
                  "ALTER TABLE reviews DROP COLUMN confirmed_job",
+                 "ALTER TABLE applications DROP COLUMN worker_confirmed_at",
+                 "ALTER TABLE applications DROP COLUMN cancel_reason",
+                 "ALTER TABLE applications DROP COLUMN cancelled_by",
+                 "ALTER TABLE reviews DROP COLUMN hidden", "ALTER TABLE reviews DROP COLUMN deleted",
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('profiles', '2026-12-01T00:00:00+00:00'), ('messages', '2026-12-01T00:00:00+00:00')",
                  "UPDATE meta SET value = '14' WHERE key = 'schema_version'" }) {
@@ -1773,6 +1793,10 @@ private slots:
                  "ALTER TABLE jobs DROP COLUMN start_time", "ALTER TABLE jobs DROP COLUMN end_time",
                  "ALTER TABLE applications DROP COLUMN shortlisted_at",
                  "ALTER TABLE reviews DROP COLUMN confirmed_job",
+                 "ALTER TABLE applications DROP COLUMN worker_confirmed_at",
+                 "ALTER TABLE applications DROP COLUMN cancel_reason",
+                 "ALTER TABLE applications DROP COLUMN cancelled_by",
+                 "ALTER TABLE reviews DROP COLUMN hidden", "ALTER TABLE reviews DROP COLUMN deleted",
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('jobs', '2026-12-01T00:00:00+00:00'), ('applications', '2026-12-01T00:00:00+00:00'), "
                  "  ('reviews', '2026-12-01T00:00:00+00:00'), ('messages', '2026-12-01T00:00:00+00:00')",
@@ -1796,6 +1820,290 @@ private slots:
                                 .arg(QLatin1String(t))), 0);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name = 'messages'")), 1);
         QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key = 'sync_backfill_v16'")), 1);
+
+        QVERIFY(Database::instance().open(mainDb));
+    }
+
+    // Work under way can be cancelled by either side (server:
+    // 20261224200000_review_safety.sql): no payment, no reviews, the other
+    // side told with the reason, and cancelled is final.
+    void eitherSideCancelsWorkUnderWay()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Cancelled by the worker", &jobId);
+        QVERIFY(appId > 0);
+        const int worker1 = userId("worker1@demo.cz");
+        const int employer1 = userId("employer1@demo.cz");
+        loginAs("employer1");
+        QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->cancelWork(appId, "Too early");          // pending: decline instead
+        QCOMPARE(failed.count(), 1);
+        app->applications()->acceptApplication(appId);
+        app->applications()->cancelWork(appId, "");                   // accepted: decline instead
+        QCOMPARE(failed.count(), 2);
+        app->applications()->markInProgress(appId);
+        QCOMPARE(appStatus(appId), QStringLiteral("in_progress"));
+
+        loginAs("worker2");                                           // a stranger
+        QSignalSpy stranger(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->cancelWork(appId, "");
+        QCOMPARE(stranger.count(), 1);
+
+        loginAs("worker1");
+        QSignalSpy mine(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->cancelWork(appId, QString(151, 'x'));    // reason too long
+        QCOMPARE(mine.count(), 1);
+        QCOMPARE(appStatus(appId), QStringLiteral("in_progress"));
+        app->applications()->cancelWork(appId, "  I fell\n ill  ");
+        QCOMPARE(mine.count(), 1);
+        QCOMPARE(appStatus(appId), QStringLiteral("cancelled"));
+        QSqlQuery row = Database::prepared(QStringLiteral(
+            "SELECT cancel_reason, cancelled_by FROM applications WHERE id = :id"));
+        row.bindValue(QStringLiteral(":id"), appId);
+        QVERIFY(row.exec() && row.next());
+        QCOMPARE(row.value(0).toString(), QStringLiteral("I fell ill"));
+        QCOMPARE(row.value(1).toString(), QStringLiteral("worker"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM transactions WHERE application_id=%1").arg(appId)), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND kind='application_withdrawn' "
+                                       "AND title='Work cancelled' AND link_id=%2 AND body LIKE '%cancelled the work on%' "
+                                       "AND body LIKE '%Reason: I fell ill'").arg(employer1).arg(jobId)), 1);
+        QVERIFY(!app->reviews()->canReview(employer1, jobId));
+        app->applications()->confirmCompleted(appId);                // nothing to confirm
+        QCOMPARE(mine.count(), 2);
+        app->applications()->withdraw(appId);                        // final
+        QCOMPARE(mine.count(), 3);
+        loginAs("employer1");
+        QVERIFY(!app->reviews()->canReview(worker1, jobId));
+        QSignalSpy finalSpy(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->markCompleted(appId, 2);
+        app->applications()->markInProgress(appId);
+        QCOMPARE(finalSpy.count(), 2);
+        QCOMPARE(appStatus(appId), QStringLiteral("cancelled"));
+
+        // The employer cancels: the worker hears "Place cancelled".
+        int jobId2 = 0;
+        const int appId2 = applyToNewJob("Cancelled by the employer", &jobId2);
+        loginAs("employer1");
+        app->applications()->acceptApplication(appId2);
+        app->applications()->markInProgress(appId2);
+        app->applications()->cancelWork(appId2, "");
+        QCOMPARE(appStatus(appId2), QStringLiteral("cancelled"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM applications WHERE id=%1 AND cancelled_by='employer' "
+                                       "AND cancel_reason IS NULL").arg(appId2)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND title='Place cancelled' "
+                                       "AND body = 'The employer cancelled the work on \"Cancelled by the employer\".'")
+                            .arg(worker1)), 1);
+        // My applications shows who cancelled and why.
+        loginAs("worker1");
+        app->myApplications()->refresh();
+        bool seen = false;
+        for (int i = 0; i < app->myApplications()->rowCount(); ++i) {
+            const QVariantMap a = app->myApplications()->get(i);
+            if (a.value("id").toInt() == appId) {
+                QCOMPARE(a.value("status").toString(), QStringLiteral("cancelled"));
+                QCOMPARE(a.value("cancelledBy").toString(), QStringLiteral("worker"));
+                QCOMPARE(a.value("cancelReason").toString(), QStringLiteral("I fell ill"));
+                seen = true;
+            }
+        }
+        QVERIFY(seen);
+        QCOMPARE(app->applications()->applicationCounts().value("cancelled").toInt() >= 2, true);
+    }
+
+    // Work starts, and is completed, no earlier than the job's first day.
+    void workStartsOnTheFirstDay()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Starts later job", &jobId);
+        QVERIFY(appId > 0);
+        const QDate today = schedule::pragueToday();
+        Database::exec(QStringLiteral("UPDATE jobs SET schedule_kind = 'once', start_date = '%1' WHERE id = %2")
+                           .arg(today.addDays(3).toString(Qt::ISODate)).arg(jobId));
+        loginAs("employer1");
+        QSignalSpy failed(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->acceptApplication(appId);
+        QCOMPARE(failed.count(), 0);
+        app->applications()->markInProgress(appId);
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(failed.last().at(0).toString().contains(QStringLiteral("first day")));
+        QCOMPARE(appStatus(appId), QStringLiteral("accepted"));
+        QVERIFY(app->applications()->startsLater(appId));
+        Database::exec(QStringLiteral("UPDATE jobs SET start_date = '%1' WHERE id = %2")
+                           .arg(today.toString(Qt::ISODate)).arg(jobId));
+        QVERIFY(!app->applications()->startsLater(appId));
+        app->applications()->markInProgress(appId);
+        app->applications()->markCompleted(appId, 1);
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(appStatus(appId), QStringLiteral("completed"));
+    }
+
+    // An employer reviews a worker only once the worker said the job happened;
+    // the worker's review of the employer is as before.
+    void employerReviewsAfterTheWorkerConfirms()
+    {
+        int jobId = 0;
+        const int appId = applyToNewJob("Confirm before review", &jobId);
+        QVERIFY(appId > 0);
+        const int worker1 = userId("worker1@demo.cz");
+        const int employer1 = userId("employer1@demo.cz");
+        loginAs("employer1");
+        app->applications()->acceptApplication(appId);
+        app->applications()->markInProgress(appId);
+        app->applications()->markCompleted(appId, 2);
+        QVERIFY(!app->reviews()->canReview(worker1, jobId));
+        QSignalSpy refused(app->reviews(), &ReviewsService::reviewFailed);
+        app->reviews()->addReview(worker1, jobId, 1, "Never came");
+        QCOMPARE(refused.count(), 1);
+        QVERIFY(refused.last().at(0).toString().contains(QStringLiteral("confirm")));
+        QCOMPARE(app->applications()->confirmedByWorker(appId), false);
+
+        loginAs("worker1");
+        QVERIFY(app->reviews()->canReview(employer1, jobId));
+        QSignalSpy notYours(app->applications(), &ApplicationsService::applicationFailed);
+        app->applications()->confirmCompleted(appId);
+        QCOMPARE(notYours.count(), 0);
+        QVERIFY(app->applications()->confirmedByWorker(appId));
+        loginAs("employer1");
+        app->applications()->confirmCompleted(appId);                // only the worker confirms
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM applications WHERE id=%1 AND worker_confirmed_at IS NOT NULL")
+                            .arg(appId)), 1);
+        QVERIFY(app->reviews()->canReview(worker1, jobId));
+        app->reviews()->addReview(worker1, jobId, 4, "Did the work");
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM reviews WHERE job_id=%1 AND reviewer_id=%2 AND confirmed_job=1")
+                            .arg(jobId).arg(employer1)), 1);
+    }
+
+    // A review hidden after reports or removed by a moderator is in no list,
+    // average or count; three people reporting it here hide it too.
+    void hiddenAndRemovedReviewsLeaveEveryList()
+    {
+        const int target = scalar(QStringLiteral("SELECT target_id FROM reviews GROUP BY target_id "
+                                                 "HAVING COUNT(*) >= 2 ORDER BY COUNT(*) DESC, target_id LIMIT 1"));
+        QVERIFY(target > 0);
+        auto cleanup = qScopeGuard([] {
+            Database::exec(QStringLiteral("UPDATE reviews SET hidden = 0, deleted = 0"));
+            Database::exec(QStringLiteral("DELETE FROM reports WHERE target_kind = 'review'"));
+        });
+        loginAs("worker2");
+        auto shown = [target] {
+            ReviewsListModel list;
+            list.setTargetUserId(target);
+            list.refresh();
+            QList<int> ids;
+            for (int i = 0; i < list.rowCount(); ++i) ids << list.get(i).value("id").toInt();
+            return ids;
+        };
+        const QList<int> all = shown();
+        QVERIFY(all.size() >= 2);
+        const int first = all.at(0), second = all.at(1);
+        const int countBefore = app->profiles()->publicProfile(target).value("reviewCount").toInt();
+        QCOMPARE(countBefore, all.size());
+
+        Database::exec(QStringLiteral("UPDATE reviews SET hidden = 1 WHERE id = %1").arg(first));
+        Database::exec(QStringLiteral("UPDATE reviews SET deleted = 1 WHERE id = %1").arg(second));
+        const QList<int> now = shown();
+        QVERIFY(!now.contains(first) && !now.contains(second));
+        QCOMPARE(now.size(), all.size() - 2);
+        const QVariantMap profile = app->profiles()->publicProfile(target);
+        QCOMPARE(profile.value("reviewCount").toInt(), all.size() - 2);
+        QSqlQuery avg(QStringLiteral("SELECT COALESCE(AVG(rating), 0) FROM reviews WHERE target_id=%1 AND hidden=0 "
+                                     "AND deleted=0").arg(target), Database::db());
+        QVERIFY(avg.next());
+        QCOMPARE(app->reviews()->averageRating(target), avg.value(0).toDouble());
+        QCOMPARE(profile.value("rating").toDouble(), avg.value(0).toDouble());
+
+        // Reports: anyone but its writer can report a review; three hide it.
+        Database::exec(QStringLiteral("UPDATE reviews SET hidden = 0, deleted = 0"));
+        for (int i = 1; i <= 3; ++i) {
+            QVERIFY(newAccount(QStringLiteral("Review Reporter %1").arg(i),
+                               QStringLiteral("review.reporter%1@test.cz").arg(i), QStringLiteral("worker"), 2000) > 0);
+            QVERIFY(shown().contains(first));
+            QVERIFY(app->safety()->report(QStringLiteral("review"), first, QStringLiteral("Inappropriate or offensive"), {}));
+            QVERIFY(app->safety()->hasReported(QStringLiteral("review"), first));
+        }
+        QVERIFY(!shown().contains(first));
+        QVERIFY(shown().contains(second));
+    }
+
+    // A 1.3 database (v16) upgraded to v17 keeps every row, its indexes and
+    // triggers, and takes cancelled work.
+    void upgradeFromV16TakesCancelledWork()
+    {
+        const QString mainDb = Database::instance().fileName();
+        QVERIFY(Database::instance().open(QStringLiteral("upgrade-v16.db")));
+        QVERIFY(Migrations::migrate());
+        SeedData::populateIfEmpty(nullptr);
+        const QStringList tables{ "users", "jobs", "applications", "reviews", "transactions", "notifications" };
+        QHash<QString, int> before;
+        for (const QString& t : tables) before.insert(t, scalar(QStringLiteral("SELECT COUNT(*) FROM ") + t));
+        QVERIFY(before.value("applications") > 0 && before.value("transactions") > 0);
+        const int extras = scalar(QStringLiteral("SELECT COUNT(*) FROM sqlite_master WHERE tbl_name = 'applications' "
+                                                 "AND type IN ('index', 'trigger')"));
+        QVERIFY(extras >= 5);
+
+        // Back to what 1.3 had: the old status check, none of the new columns.
+        QSqlQuery def(QStringLiteral("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'applications'"),
+                      Database::db());
+        QVERIFY(def.next());
+        QString oldSql = def.value(0).toString();
+        def.finish();   // SQLite drops no table while a read of it is still open
+        QVERIFY(oldSql.contains(QStringLiteral(",'cancelled')")));
+        oldSql.replace(QStringLiteral(",'cancelled')"), QStringLiteral(")"));
+        // After the v17 rebuild SQLite keeps the name quoted.
+        oldSql.replace(QRegularExpression(QStringLiteral("^CREATE TABLE\\s+\"?applications\"?")),
+                       QStringLiteral("CREATE TABLE applications_v16"));
+        QVERIFY(oldSql.startsWith(QStringLiteral("CREATE TABLE applications_v16")));
+        QSqlQuery saved(QStringLiteral("SELECT sql FROM sqlite_master WHERE tbl_name = 'applications' "
+                                       "AND type IN ('index', 'trigger') AND sql IS NOT NULL"), Database::db());
+        QStringList again;
+        while (saved.next()) again << saved.value(0).toString();
+        QSqlQuery off(Database::db());
+        QVERIFY(off.exec(QStringLiteral("PRAGMA foreign_keys = OFF")));
+        for (const QString& sql : QStringList{ oldSql, QStringLiteral("INSERT INTO applications_v16 SELECT * FROM applications"),
+                                               QStringLiteral("DROP TABLE applications"),
+                                               QStringLiteral("ALTER TABLE applications_v16 RENAME TO applications") }
+                                      + again
+                                      + QStringList{
+                 QStringLiteral("ALTER TABLE applications DROP COLUMN worker_confirmed_at"),
+                 QStringLiteral("ALTER TABLE applications DROP COLUMN cancel_reason"),
+                 QStringLiteral("ALTER TABLE applications DROP COLUMN cancelled_by"),
+                 QStringLiteral("ALTER TABLE reviews DROP COLUMN hidden"),
+                 QStringLiteral("ALTER TABLE reviews DROP COLUMN deleted"),
+                 QStringLiteral("INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
+                                "('applications', '2026-12-01T00:00:00+00:00'), ('reviews', '2026-12-01T00:00:00+00:00'), "
+                                "('messages', '2026-12-01T00:00:00+00:00')"),
+                 QStringLiteral("UPDATE meta SET value = '16' WHERE key = 'schema_version'") }) {
+            QSqlQuery q(Database::db());
+            QVERIFY2(q.exec(sql), qPrintable(sql + QStringLiteral(": ") + q.lastError().text()));
+        }
+        QVERIFY(off.exec(QStringLiteral("PRAGMA foreign_keys = ON")));
+        QSqlQuery refused(Database::db());
+        QVERIFY(!refused.exec(QStringLiteral("UPDATE applications SET status = 'cancelled' WHERE id = "
+                                             "(SELECT MIN(id) FROM applications)")));
+        // An application made and deleted since: its id is never given out again.
+        const int lastId = scalar(QStringLiteral("SELECT MAX(id) FROM applications")) + 5;
+        Database::exec(QStringLiteral("UPDATE sqlite_sequence SET seq = %1 WHERE name = 'applications'").arg(lastId));
+
+        QVERIFY(Migrations::migrate());
+        QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key='schema_version'")),
+                 Migrations::kCurrentVersion);
+        for (const QString& t : tables)
+            QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM ") + t), before.value(t));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sqlite_master WHERE tbl_name = 'applications' "
+                                       "AND type IN ('index', 'trigger')")), extras);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM applications WHERE worker_confirmed_at IS NOT NULL "
+                                       "OR cancel_reason IS NOT NULL OR cancelled_by IS NOT NULL")), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM reviews WHERE hidden <> 0 OR deleted <> 0")), 0);
+        QSqlQuery takes(Database::db());
+        QVERIFY2(takes.exec(QStringLiteral("UPDATE applications SET status = 'cancelled' WHERE id = "
+                                           "(SELECT MIN(id) FROM applications)")), qPrintable(takes.lastError().text()));
+        QSqlQuery fk(QStringLiteral("PRAGMA foreign_key_check"), Database::db());
+        QVERIFY(!fk.next());
+        QCOMPARE(scalar(QStringLiteral("SELECT seq FROM sqlite_sequence WHERE name = 'applications'")), lastId);
+        for (const char* t : { "applications", "reviews" })
+            QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name = '%1'")
+                                .arg(QLatin1String(t))), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sync_state WHERE table_name = 'messages'")), 1);
 
         QVERIFY(Database::instance().open(mainDb));
     }
@@ -3062,7 +3370,8 @@ private slots:
         const QString started = SafetyService::refusalText(QStringLiteral("youth_hours_started"));
         QVERIFY(!started.isEmpty());
         QVERIFY(started != SafetyService::refusalText(QStringLiteral("youth_hours")));
-        const QString day = schedule::pragueToday().addDays(10).toString(Qt::ISODate);
+        // Today: work starts no earlier than the job's first day.
+        const QString day = schedule::pragueToday().toString(Qt::ISODate);
         loginAs("employer1");
         const int id = app->jobs()->createJob({ { "title", "Afternoon stock count" },
                                                 { "description", "Counting the shelves after school" },
@@ -3266,6 +3575,9 @@ private slots:
         app->applications()->acceptApplication(appId3);
         app->applications()->markInProgress(appId3);
         app->applications()->markCompleted(appId3, 2);
+        loginAs("worker1");
+        app->applications()->confirmCompleted(appId3);
+        loginAs("employer1");
         QVERIFY(app->reviews()->canReview(worker, jobId3));
         loginAs("worker1");
         QVERIFY(app->safety()->block(employer));

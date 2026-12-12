@@ -5,7 +5,8 @@ import MicroWork
 
 // Worker: every application they sent, as rows grouped into Active and
 // Finished, with a status filter above. Each row offers the next step:
-// withdraw, message the employer or review them.
+// withdraw, message the employer, cancel work under way, say a completed job
+// happened, or review the employer. Cancelled work says who cancelled it and why.
 Item {
     id: root
 
@@ -17,6 +18,7 @@ Item {
         { label: "Accepted", value: "accepted" },
         { label: "In progress", value: "in_progress" },
         { label: "Completed", value: "completed" },
+        { label: "Cancelled", value: "cancelled" },
         { label: "Rejected", value: "rejected" },
         { label: "Withdrawn", value: "withdrawn" }
     ]
@@ -80,7 +82,7 @@ Item {
     readonly property int pageSize: 20
     readonly property var groups: [
         { key: "active",   title: "Active",   hint: "Waiting on the employer, or work you have agreed to do." },
-        { key: "finished", title: "Finished", hint: "Completed, rejected or withdrawn." }
+        { key: "finished", title: "Finished", hint: "Completed, cancelled, rejected or withdrawn." }
     ]
 
     // Rows fade and rise in when the page opens or the filter changes; rows
@@ -292,6 +294,11 @@ Item {
                             readonly property bool jobClosed: app.jobStatus === "closed"
                             // The employer shortlisted it (on the website); pending only.
                             readonly property bool shortlisted: !!app.shortlisted
+                            // A completed job waits for the worker to say it happened:
+                            // only then may the employer review them.
+                            readonly property bool awaitsConfirmation: status === "completed" && !app.workerConfirmed
+                            readonly property string cancelNote: status === "cancelled"
+                                ? Labels.cancelNote(app.cancelledBy, app.cancelReason, "worker") : ""
                             function focusTitle() { titleMouse.forceActiveFocus(Qt.TabFocusReason); }
                             readonly property bool talking: status === "accepted" || status === "in_progress"
                             readonly property bool reviewable: status === "completed"
@@ -434,6 +441,61 @@ Item {
                                                 muted: true
                                                 onClicked: withdrawDialog.openFor(appRow.appId, appRow.jobTitle)
                                             }
+                                            TextButton {
+                                                objectName: "cancelWorkButton"
+                                                visible: appRow.status === "in_progress"
+                                                text: "Cancel work"
+                                                accessibleName: "Cancel work on " + appRow.jobTitle
+                                                muted: true
+                                                onClicked: cancelDialog.openFor(appRow.appId, "worker")
+                                            }
+                                            Item { Layout.fillWidth: true }
+                                        }
+
+                                        // Cancelled work: who cancelled it, and why.
+                                        Text {
+                                            objectName: "cancelNote"
+                                            textFormat: Text.PlainText
+                                            Layout.fillWidth: true
+                                            Layout.maximumWidth: Theme.textMaxWidth
+                                            visible: appRow.cancelNote.length > 0
+                                            text: appRow.cancelNote
+                                            color: Theme.textMuted
+                                            font.pixelSize: Theme.fontSM
+                                            font.family: Theme.fontFamily
+                                            wrapMode: Text.Wrap
+                                        }
+
+                                        // "Did this job happen?": Yes confirms it (the employer may
+                                        // then review); otherwise the report form about the employer.
+                                        RowLayout {
+                                            objectName: "confirmPanel"
+                                            visible: appRow.awaitsConfirmation
+                                            Layout.fillWidth: true
+                                            Layout.topMargin: Theme.spacingXS
+                                            spacing: Theme.spacingLG
+                                            Text {
+                                                textFormat: Text.PlainText
+                                                text: "Did this job happen?"
+                                                color: Theme.text
+                                                font.pixelSize: Theme.fontSM
+                                                font.weight: Font.Medium
+                                                font.family: Theme.fontFamily
+                                            }
+                                            TextButton {
+                                                objectName: "confirmHappenedButton"
+                                                text: "Yes, it happened"
+                                                accessibleName: "Yes, " + appRow.jobTitle + " happened"
+                                                icon: "check"
+                                                onClicked: App.applications.confirmCompleted(appRow.appId)
+                                            }
+                                            TextButton {
+                                                text: "Something went wrong"
+                                                accessibleName: "Something went wrong with " + appRow.jobTitle
+                                                           + ": report " + appRow.employerName
+                                                muted: true
+                                                onClicked: reportDialog.openFor("user", appRow.employerId, appRow.employerName)
+                                            }
                                             Item { Layout.fillWidth: true }
                                         }
                                     }
@@ -512,4 +574,7 @@ Item {
     ReviewDialog {
         id: reviewDialog
     }
+
+    CancelWorkDialog { id: cancelDialog }
+    ReportDialog { id: reportDialog }
 }

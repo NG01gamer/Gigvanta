@@ -80,7 +80,7 @@ QString reportTargetTable(const QString& kind)
 {
     static const QHash<QString, QString> map = {
         { "job", "jobs" }, { "user", "users" }, { "message", "messages" },
-        { "post", "posts" }, { "comment", "post_comments" } };
+        { "post", "posts" }, { "comment", "post_comments" }, { "review", "reviews" } };
     return map.value(kind);
 }
 
@@ -234,7 +234,14 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
           { ref("job_id", "jobs"), ref("worker_id", "users"), text("cover_message", true),
             text("status", true), real("hours", true), time("created_at"), time("updated_at"),
             // Set by the employer on the website (null when not shortlisted).
-            pulled("shortlisted_at", Type::OptTime) } },
+            pulled("shortlisted_at", Type::OptTime),
+            // Set by the server when the worker confirms the job happened
+            // (rpc/confirm_completed): an employer's review waits for it.
+            pulled("worker_confirmed_at", Type::OptTime),
+            // Cancelled work: the reason goes with the cancel (never on an
+            // insert); who cancelled is the server's.
+            { "cancel_reason", "cancel_reason", Type::OptText, {}, false, true },
+            pulled("cancelled_by", Type::OptText) } },
         { "conversations", "conversations", "user_a = :me OR user_b = :me",
           { ref("user_a", "users"), ref("user_b", "users"), ref("job_id", "jobs"),
             time("last_message_at"),
@@ -247,7 +254,11 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
           { ref("job_id", "jobs"), ref("reviewer_id", "users"), ref("target_id", "users"),
             integer("rating"), text("comment"), time("created_at"),
             // Set by the server: the worker confirmed the job happened.
-            pulled("confirmed_job", Type::Bool) } },
+            pulled("confirmed_job", Type::Bool),
+            // Set by the server: hidden after reports, removed by a moderator.
+            // Only the reviewer still reads such a review (reconcile drops
+            // the others'); no list shows it.
+            pulled("hidden", Type::Bool), pulled("deleted", Type::Bool) } },
         { "transactions", "transactions", {},
           { ref("application_id", "applications"), real("amount"), time("completed_at") } },
         { "reports", "reports", "reporter_id = :me",
@@ -340,7 +351,9 @@ void SyncEngine::sync()
     // The account's own jobs go too when they are gone from the server
     // (deleted on another device or on the website); the owner always sees
     // their jobs otherwise.
-    for (const char* table : { "applications", "jobs", "posts", "post_comments" })
+    // Reviews go when hidden after reports or removed by a moderator (only
+    // their reviewer still reads them), before the jobs they would keep.
+    for (const char* table : { "applications", "reviews", "jobs", "posts", "post_comments" })
         steps << [this, table](Next n) { reconcile(QString::fromLatin1(table), n); };
     run(steps, 0);
 }
@@ -2047,6 +2060,8 @@ QString SyncEngine::keepSqlFor(const QString& local)
                               "AND id IN (SELECT job_id FROM conversations WHERE job_id IS NOT NULL))");
     if (local == QLatin1String("posts") || local == QLatin1String("post_comments"))
         return QStringLiteral("author_id = :me");
+    if (local == QLatin1String("reviews"))
+        return QStringLiteral("reviewer_id = :me");
     return QStringLiteral("0");
 }
 

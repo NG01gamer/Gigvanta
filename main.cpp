@@ -30,6 +30,7 @@
 #include "services/ApplicationsService.h"
 #include "services/JobsService.h"
 #include "services/PostsService.h"
+#include "services/ReviewsService.h"
 #include "services/SafetyService.h"
 #include "core/Settings.h"
 #include "models/JobsListModel.h"
@@ -3395,6 +3396,13 @@ void runSmokeTest(QObject* root)
         auto* apps = mw::AppContext::instance()->applications();
         apps->markInProgress(*reviewApp);
         apps->markCompleted(*reviewApp, 2);
+        // The employer's review waits for the worker to say the job happened.
+        QSqlQuery who = mw::Database::prepared(QStringLiteral("SELECT worker_id, job_id FROM applications WHERE id = :id"));
+        who.bindValue(QStringLiteral(":id"), *reviewApp);
+        if (who.exec() && who.next()
+            && mw::AppContext::instance()->reviews()->canReview(who.value(0).toInt(), who.value(1).toInt()))
+            smokeFail("My jobs: the worker can be reviewed before they confirmed the job happened");
+        mw::ApplicationsService::markConfirmed(*reviewApp);
         QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("myJobs")));
     });
     steps->push_back([root, reviewApp] {
@@ -3434,6 +3442,71 @@ void runSmokeTest(QObject* root)
                             .arg(*reviewApp)) != 1)
             smokeFail("My jobs: the review was not saved");
     });
+    // Work under way can be cancelled by either side: Cancel work asks
+    // first and takes a reason, nothing is paid, and the row then says who
+    // cancelled it and why.
+    auto cancelApp = std::make_shared<int>(0);
+    steps->push_back([root, cancelApp] {
+        QSqlQuery pick = mw::Database::prepared(QStringLiteral(
+            "SELECT j.id, w.id FROM jobs j, users w "
+            "WHERE j.employer_id = (SELECT id FROM users WHERE email = 'employer1@demo.cz') AND j.status = 'open' "
+            "  AND w.role = 'worker' "
+            "  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id AND a.worker_id = w.id) "
+            "ORDER BY j.id, w.id LIMIT 1"));
+        if (!pick.exec() || !pick.next()) { smokeFail("My jobs: no job and worker for the cancel check"); return; }
+        QSqlQuery add = mw::Database::prepared(QStringLiteral(
+            "INSERT INTO applications(job_id, worker_id, cover_message, status, created_at, updated_at) "
+            "VALUES(:job, :worker, 'Smoke: work to cancel', 'in_progress', :now, :now)"));
+        add.bindValue(QStringLiteral(":job"), pick.value(0));
+        add.bindValue(QStringLiteral(":worker"), pick.value(1));
+        add.bindValue(QStringLiteral(":now"), mw::Database::now());
+        if (!add.exec()) { smokeFail("My jobs: couldn't add work to cancel"); return; }
+        *cancelApp = add.lastInsertId().toInt();
+        mw::AppContext::instance()->refreshAll();
+        QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QStringLiteral("myJobs")));
+    });
+    steps->push_back([root, cancelApp] {
+        QObject* dialog = smokeFind(root, "cancelWorkDialog");
+        QObject* row = nullptr;
+        for (QObject* r : smokeItems(root, "applicantActions"))
+            if (r->property("applicationId").toInt() == *cancelApp) row = r;
+        if (!dialog || !row) { smokeFail("My jobs: no cancel dialog, or the work under way isn't listed"); return; }
+        bool offered = false;
+        for (QObject* b : row->findChildren<QObject*>(QStringLiteral("cancelWorkButton")))
+            offered = offered || b->property("visible").toBool();
+        if (!offered) smokeFail("My jobs: work under way has no Cancel work");
+        QMetaObject::invokeMethod(row, "cancelRequested", Q_ARG(int, *cancelApp));
+        if (!dialog->property("visible").toBool()) { smokeFail("My jobs: Cancel work didn't ask first"); return; }
+        const QString body = dialog->property("body").toString();
+        if (!body.contains(QLatin1String("No payment is recorded")) || !body.contains(QLatin1String("can't be undone")))
+            smokeFail("My jobs: the cancel dialog doesn't say what cancelling does");
+        if (smokeScalar(QStringLiteral("SELECT status = 'in_progress' FROM applications WHERE id = %1").arg(*cancelApp)) != 1)
+            smokeFail("My jobs: Cancel work acted without confirmation");
+        QObject* reason = dialog->findChild<QObject*>(QStringLiteral("cancelReasonField"));
+        if (!reason) { smokeFail("My jobs: the cancel dialog has no reason field"); return; }
+        reason->setProperty("text", QString(151, QLatin1Char('x')));
+        if (dialog->property("confirmEnabled").toBool() || reason->property("errorText").toString().isEmpty())
+            smokeFail("My jobs: a cancel reason over 150 characters isn't refused in the dialog");
+        reason->setProperty("text", QStringLiteral("  Rained\n off "));
+        QMetaObject::invokeMethod(dialog, "accepted");
+    });
+    steps->push_back([root, cancelApp] {
+        if (smokeScalar(QStringLiteral("SELECT status = 'cancelled' AND cancelled_by = 'employer' "
+                                       "AND cancel_reason = 'Rained off' FROM applications WHERE id = %1").arg(*cancelApp)) != 1)
+            smokeFail("My jobs: the work wasn't cancelled with its reason");
+        if (smokeScalar(QStringLiteral("SELECT COUNT(*) FROM transactions WHERE application_id = %1").arg(*cancelApp)) != 0)
+            smokeFail("My jobs: cancelled work recorded a payment");
+        QObject* dialog = smokeFind(root, "cancelWorkDialog");
+        if (dialog && dialog->property("visible").toBool()) smokeFail("My jobs: the cancel dialog stayed open");
+        if (!smokeToasts(root).join(QLatin1Char('|')).contains(QLatin1String("The work is cancelled")))
+            smokeFail("My jobs: Cancel work doesn't say it worked");
+        bool noted = false;
+        for (QObject* n : smokePageItems(root, "cancelNote"))
+            noted = noted || (n->property("visible").toBool()
+                              && n->property("text").toString() == QLatin1String("You cancelled this work. Reason: Rained off"));
+        if (!noted) smokeFail("My jobs: cancelled work doesn't say who cancelled it and why");
+    });
+
     // Regression: Start job and Close on My jobs hid or moved the focused
     // button, focus dropped to nowhere, and Shift+Tab then went to the last
     // job's Delete. Focus moves to the row's next step or the next job.
