@@ -1,0 +1,318 @@
+{
+  "_about": "The allow-list of what a Gigvanta advertisement may say. Every line of every ad is one of these phrasings, carries its fact id, and check/check.mjs verifies that the site text named under sources (website/i18n/<lang>.json) says the same: each key exists and each listed phrase appears in it, and every number a phrasing uses appears in its sources. Hooks are tied to facts the same way. Add a fact only for something the live site does today, with the site text that says so.",
+  "url": "gigvanta.eu",
+  "facts": {
+    "small-jobs": {
+      "about": "Small jobs in Prague and the rest of Czechia.",
+      "sources": [{ "key": "home.lede", "cs": ["Drobné brigády", "v Praze i jinde v Česku"], "en": ["Small jobs", "Prague and across Czechia"] }],
+      "cs": [{ "text": "Drobné brigády v Praze i jinde v Česku", "accent": "Drobné brigády" }],
+      "en": [{ "text": "Small jobs in Prague and across Czechia", "accent": "Small jobs" }]
+    },
+    "ages-15": {
+      "about": "Open to young people from 15.",
+      "sources": [{ "key": "home.lede", "cs": ["od 15 let"], "en": ["from 15"] }, { "key": "home.youngMarker", "cs": ["Od 15 let"], "en": ["From 15"] }],
+      "cs": [{ "text": "Brigády pro mladé od 15 let", "accent": "od 15 let" }],
+      "en": [{ "text": "Jobs for young people from 15", "accent": "from 15" }]
+    },
+    "job-kinds": {
+      "about": "Examples of the jobs on the site.",
+      "sources": [{ "key": "home.lede", "cs": ["doučování", "venčení psů", "pomoc na akcích"], "en": ["tutoring", "dog walking", "help at events"] }],
+      "cs": [{ "text": "Doučování, venčení psů, pomoc na akcích", "accent": "Doučování," }],
+      "en": [{ "text": "Tutoring, dog walking, help at events", "accent": "Tutoring," }]
+    },
+    "search-filters": {
+      "about": "Search by category, place and pay; only jobs open to your age.",
+      "sources": [{ "key": "home.young1", "cs": ["podle kategorie, místa a odměny", "jen nabídky pro svůj věk"], "en": ["category, place and pay", "only jobs open to your age"] }],
+      "cs": [{ "text": "Hledejte podle kategorie, místa a odměny", "accent": "Hledejte" }, { "text": "Uvidíte jen nabídky pro svůj věk", "accent": "svůj věk" }],
+      "en": [{ "text": "Search by category, place and pay", "accent": "Search" }, { "text": "See only jobs open to your age", "accent": "your age" }]
+    },
+    "apply-note": {
+      "about": "Apply with a short note.",
+      "sources": [{ "key": "home.young2", "cs": ["přihlášku s krátkou zprávou"], "en": ["Apply with a short note"] }],
+      "cs": [{ "text": "Pošlete přihlášku s krátkou zprávou", "accent": "přihlášku" }],
+      "en": [{ "text": "Apply with a short note", "accent": "Apply" }]
+    },
+    "follow-applications": {
+      "about": "See when the employer replies; follow each application.",
+      "sources": [{ "key": "home.young2", "cs": ["kdy zaměstnavatel odpoví"], "en": ["when the employer replies"] }, { "key": "home.whatWork2", "cs": ["sledujte, jak pokračuje"], "en": ["follow each application"] }],
+      "cs": [{ "text": "Uvidíte, kdy zaměstnavatel odpoví", "accent": "odpoví" }, { "text": "Sledujte, jak vaše přihláška pokračuje", "accent": "Sledujte," }],
+      "en": [{ "text": "See when the employer replies", "accent": "replies" }, { "text": "Follow each application", "accent": "Follow" }]
+    },
+    "messages": {
+      "about": "Message the employer on Gigvanta.",
+      "sources": [{ "key": "home.whatWork3", "cs": ["Pište si se zaměstnavatelem"], "en": ["Message the employer"] }],
+      "cs": [{ "text": "Pište si se zaměstnavatelem", "accent": "Pište" }],
+      "en": [{ "text": "Message the employer", "accent": "Message" }]
+    },
+    "chat-safety-note": {
+      "about": "A chat between an adult and someone under 18 shows a safety note.",
+      "sources": [{ "key": "safety.note.minor", "cs": ["Píšete si s dospělým", "Nahlásit nebo Zablokovat"], "en": ["chatting with an adult", "Report or Block"] }, { "key": "safety.note.adult", "cs": ["mladším 18 let"], "en": ["someone under 18"] }],
+      "cs": [{ "text": "V chatu s dospělým uvidíte bezpečnostní tipy", "accent": "bezpečnostní" }],
+      "en": [{ "text": "Chats with an adult show safety tips", "accent": "safety" }]
+    },
+    "reviews": {
+      "about": "Reviews after the work, on both sides.",
+      "sources": [{ "key": "home.whatWork3", "cs": ["sbírejte hodnocení"], "en": ["collect reviews"] }, { "key": "home.whatHire3", "cs": ["napište hodnocení"], "en": ["leave a review"] }],
+      "cs": [{ "text": "Sbírejte hodnocení za odvedenou práci", "accent": "hodnocení" }],
+      "en": [{ "text": "Collect reviews for work done", "accent": "reviews" }]
+    },
+    "saved-jobs": {
+      "about": "Save jobs for later, on a phone or a computer.",
+      "sources": [{ "key": "home.young3", "cs": ["Ukládejte si nabídky na později", "v telefonu i v počítači"], "en": ["Save jobs to look at later", "from your phone or your computer"] }],
+      "cs": [{ "text": "Ukládejte si nabídky na později", "accent": "Ukládejte" }, { "text": "V telefonu i v počítači", "accent": "telefonu" }],
+      "en": [{ "text": "Save jobs to look at later", "accent": "Save" }, { "text": "On your phone or your computer", "accent": "phone" }]
+    },
+    "saved-searches": {
+      "about": "Keep a search with its filters under a name.",
+      "sources": [{ "key": "saved.search.save", "cs": ["Uložit hledání"], "en": ["Save this search"] }, { "key": "saved.search.empty", "cs": ["zvolte filtry"], "en": ["choose filters"] }],
+      "cs": [{ "text": "Uložte si hledání i s filtry", "accent": "Uložte" }],
+      "en": [{ "text": "Save a search with its filters", "accent": "Save" }]
+    },
+    "job-alerts": {
+      "about": "A saved search can email new jobs once a day.",
+      "sources": [{ "key": "saved.search.alert", "cs": ["nové nabídky e-mailem jednou denně"], "en": ["Email me new jobs once a day"] }],
+      "cs": [{ "text": "Nové nabídky e-mailem jednou denně", "accent": "jednou denně" }],
+      "en": [{ "text": "New jobs by email, once a day", "accent": "once a day" }]
+    },
+    "youth-protection": {
+      "about": "Rules for under-18s hold on the server.",
+      "sources": [{ "key": "home.parentsLede", "cs": ["mladších 18 let", "pravidla platí na serveru"], "en": ["under 18", "rules hold on the server"] }],
+      "cs": [{ "text": "Pravidla, která chrání mladší 18 let", "accent": "chrání" }],
+      "en": [{ "text": "Rules that protect under-18s", "accent": "protect" }]
+    },
+    "youth-night": {
+      "about": "Jobs open to under-18s can't ask for work between 22:00 and 6:00.",
+      "sources": [{ "key": "u18.noTimes", "cs": ["mezi 22:00 a 6:00"], "en": ["between 22:00 and 6:00"] }, { "key": "home.faq.oldApp.a", "cs": ["mezi 22:00 a 6:00"], "en": ["between 22:00 and 6:00"] }],
+      "cs": [{ "text": "Do 18 let žádná práce mezi 22:00 a 6:00", "accent": "22:00" }],
+      "en": [{ "text": "Under 18: no work between 22:00 and 6:00", "accent": "22:00" }]
+    },
+    "youth-hours": {
+      "about": "Under 18: at most 8 hours a day and 40 a week, all jobs together.",
+      "sources": [{ "key": "u18.allJobs", "cs": ["8 hodin denně a 40 hodin týdně"], "en": ["8 hours a day and 40 hours a week"] }],
+      "cs": [{ "text": "Nejvýš 8 hodin denně a 40 hodin týdně", "accent": "8 hodin" }],
+      "en": [{ "text": "At most 8 hours a day and 40 a week", "accent": "8 hours" }]
+    },
+    "youth-box": {
+      "about": "A job open to under-18s shows an 'Under 18?' box with the rules that apply.",
+      "sources": [{ "key": "u18.title", "cs": ["Je vám méně než 18?"], "en": ["Under 18?"] }, { "key": "u18.allJobs", "cs": ["Do 18 let"], "en": ["Under 18"] }],
+      "cs": [{ "text": "Nabídky pro mladší 18 let ukazují pravidla", "accent": "pravidla" }],
+      "en": [{ "text": "Jobs open to under-18s show the rules", "accent": "rules" }]
+    },
+    "safety-summary": {
+      "about": "No night work for under-18s; anyone can report and block.",
+      "sources": [{ "key": "u18.noTimes", "cs": ["22:00 a 6:00"], "en": ["22:00 and 6:00"] }, { "key": "home.parents2", "cs": ["nahlásit", "blokovat"], "en": ["report", "block"] }],
+      "cs": [{ "text": "Žádná práce v noci. Nahlášení i blokování.", "accent": "" }],
+      "en": [{ "text": "No night work. Reporting and blocking.", "accent": "" }]
+    },
+    "report-block": {
+      "about": "Anyone can report a job, a person or a message, and block people; moderators review reports.",
+      "sources": [{ "key": "home.parents2", "cs": ["nahlásit nabídku, člověka nebo zprávu", "blokovat", "moderátoři Gigvanty"], "en": ["report a job, a person or a message", "block people", "Gigvanta's moderators"] }],
+      "cs": [{ "text": "Nahlaste nabídku, člověka nebo zprávu", "accent": "Nahlaste" }, { "text": "Nahlášení posuzují moderátoři Gigvanty", "accent": "moderátoři" }],
+      "en": [{ "text": "Report a job, a person or a message", "accent": "Report" }, { "text": "Reports go to Gigvanta's moderators", "accent": "moderators" }]
+    },
+    "adult-contact": {
+      "about": "An adult can only write to someone under 18 who applied to their job or wrote first.",
+      "sources": [{ "key": "home.parents1", "cs": ["jen tehdy, když se nezletilý přihlásil", "napsal první"], "en": ["only write to someone under 18", "wrote to them first"] }],
+      "cs": [{ "text": "Dospělý napíše nezletilému, jen když se nezletilý přihlásil nebo napsal první", "accent": "jen" }],
+      "en": [{ "text": "Adults can only write to under-18s who applied or wrote first", "accent": "only" }]
+    },
+    "min-age": {
+      "about": "Every job has a minimum age; younger people can't see it or apply.",
+      "sources": [{ "key": "home.parents3", "cs": ["minimální věk"], "en": ["minimum age"] }],
+      "cs": [{ "text": "Každá nabídka má minimální věk", "accent": "minimální věk" }],
+      "en": [{ "text": "Every job has a minimum age", "accent": "minimum age" }]
+    },
+    "public-meet": {
+      "about": "Safety advice the site gives: meet in public, never pay to apply.",
+      "sources": [{ "key": "home.liveLede", "cs": ["na veřejných místech", "za přihlášku nikdy neplaťte"], "en": ["Meet in public places", "never pay to apply"] }],
+      "cs": [{ "text": "Scházejte se na veřejných místech", "accent": "veřejných" }, { "text": "Za přihlášku nikdy neplaťte", "accent": "nikdy" }],
+      "en": [{ "text": "Meet in public places", "accent": "public" }, { "text": "Never pay to apply", "accent": "Never" }]
+    },
+    "free": {
+      "about": "No fees, subscriptions or in-app purchases.",
+      "sources": [{ "key": "home.faq.free.a", "cs": ["Žádné poplatky"], "en": ["No fees"] }, { "key": "download.free", "cs": ["Zdarma"], "en": ["Free"] }],
+      "cs": [{ "text": "Zdarma. Bez poplatků.", "accent": "Zdarma." }],
+      "en": [{ "text": "Free. No fees.", "accent": "Free." }]
+    },
+    "pay-direct": {
+      "about": "Pay is agreed directly; Gigvanta never handles money or asks for card details.",
+      "sources": [{ "key": "home.faq.free.a", "cs": ["přímo", "údaje o kartě"], "en": ["directly", "card details"] }, { "key": "home.whatLede", "cs": ["s penězi nikdy nepracuje"], "en": ["never handles money"] }],
+      "cs": [{ "text": "Odměnu si domluvíte přímo se zaměstnavatelem.", "accent": "" }, { "text": "Odměnu si domluvíte přímo mezi sebou.", "accent": "" }, { "text": "Gigvanta nikdy nechce údaje o kartě.", "accent": "" }],
+      "en": [{ "text": "You agree on pay directly with the employer.", "accent": "" }, { "text": "Pay is agreed directly between you.", "accent": "" }, { "text": "Gigvanta never asks for card details.", "accent": "" }]
+    },
+    "browser": {
+      "about": "Works in the browser on a phone or a computer, no install.",
+      "sources": [{ "key": "home.faq.browser.a", "cs": ["v telefonu i v počítači", "bez instalace"], "en": ["on a phone or a computer", "without installing anything"] }],
+      "cs": [{ "text": "V prohlížeči, v telefonu i v počítači", "accent": "prohlížeči," }],
+      "en": [{ "text": "In the browser, on a phone or a computer", "accent": "browser," }]
+    },
+    "desktop-app": {
+      "about": "A free app for Windows and Mac computers (there is no mobile app).",
+      "sources": [{ "key": "home.appPromo.body", "cs": ["Bezplatná aplikace pro Windows a Mac"], "en": ["free app for Windows and Mac"] }],
+      "cs": [{ "text": "Bezplatná aplikace pro Windows a Mac", "accent": "Windows" }],
+      "en": [{ "text": "A free app for Windows and Mac", "accent": "Windows" }]
+    },
+    "languages": {
+      "about": "The site switches between Czech and English.",
+      "sources": [{ "key": "app.langSwitch", "cs": ["English"], "en": ["Čeština"] }, { "key": "settings.notifyEmails.lede", "cs": ["česky i anglicky"], "en": ["Czech and English"] }],
+      "cs": [{ "text": "Česky i anglicky", "accent": "anglicky" }],
+      "en": [{ "text": "In Czech and English", "accent": "English" }]
+    },
+    "first-job": {
+      "about": "A first job can start small.",
+      "sources": [{ "key": "home.youngLede", "cs": ["První brigáda nemusí být velká", "pár hodinami"], "en": ["Your first job doesn't have to be a big one", "a few hours"] }],
+      "cs": [{ "text": "Začněte pár hodinami", "accent": "pár hodinami" }],
+      "en": [{ "text": "Start with a few hours", "accent": "a few hours" }]
+    },
+    "guide": {
+      "about": "A short guide to the rules for 15 to 17-year-olds.",
+      "sources": [{ "key": "home.young4", "cs": ["v 15, 16 nebo 17 letech", "krátkého průvodce"], "en": ["at 15, 16 or 17", "short guide"] }],
+      "cs": [{ "text": "Krátký průvodce prací v 15, 16 a 17 letech", "accent": "průvodce" }],
+      "en": [{ "text": "A short guide to working at 15, 16 and 17", "accent": "guide" }]
+    },
+    "employers-lede": {
+      "about": "Families, shops and small firms find help for a few hours, a day or longer.",
+      "sources": [{ "key": "home.employersLede", "cs": ["Rodiny, obchody i malé firmy", "na pár hodin, den nebo déle"], "en": ["Families, shops and small firms", "a few hours, a day or longer"] }],
+      "cs": [{ "text": "Pomoc na pár hodin, den nebo déle", "accent": "pár hodin," }, { "text": "Pro rodiny, obchody i malé firmy", "accent": "malé firmy" }],
+      "en": [{ "text": "Help for a few hours, a day or longer", "accent": "a few hours," }, { "text": "For families, shops and small firms", "accent": "small firms" }]
+    },
+    "post-job": {
+      "about": "Post a job with hourly or fixed pay, a place and a minimum age.",
+      "sources": [{ "key": "home.whatHire1", "cs": ["hodinovou nebo pevnou odměnou za minutu"], "en": ["hourly or fixed pay in a minute"] }, { "key": "home.employers1", "cs": ["místem a minimálním věkem"], "en": ["a place and a minimum age"] }],
+      "cs": [{ "text": "Zadejte nabídku za minutu", "accent": "za minutu" }, { "text": "Hodinová nebo pevná odměna, místo a věk", "accent": "odměna," }],
+      "en": [{ "text": "Post a job in a minute", "accent": "in a minute" }, { "text": "Hourly or fixed pay, a place and a minimum age", "accent": "pay," }]
+    },
+    "applicants": {
+      "about": "See who applied; accept or decline in one list.",
+      "sources": [{ "key": "home.whatHire2", "cs": ["Přijímejte nebo odmítejte uchazeče v jednom seznamu"], "en": ["Accept or decline applicants in one list"] }, { "key": "home.employers2", "cs": ["kdo se přihlásil"], "en": ["See who applied"] }],
+      "cs": [{ "text": "Přijímejte uchazeče v jednom seznamu", "accent": "Přijímejte" }, { "text": "Podívejte se, kdo se přihlásil", "accent": "přihlásil" }],
+      "en": [{ "text": "Accept or decline applicants in one list", "accent": "Accept" }, { "text": "See who applied", "accent": "applied" }]
+    },
+    "work-done": {
+      "about": "Confirm the work is done and leave a review.",
+      "sources": [{ "key": "home.whatHire3", "cs": ["Potvrďte hotovou práci a napište hodnocení"], "en": ["Confirm the work is done and leave a review"] }],
+      "cs": [{ "text": "Potvrďte hotovou práci a napište hodnocení", "accent": "hodnocení" }],
+      "en": [{ "text": "Confirm the work is done and leave a review", "accent": "review" }]
+    },
+    "employer-badge": {
+      "about": "RESTRICTED: the site says every job shows whether its employer is verified. Employer verification is not open yet, so this may only ever be said in exactly these words; never that employers are verified.",
+      "restricted": true,
+      "allows": ["verified", "ověřen"],
+      "sources": [{ "key": "home.parents4", "cs": ["zda je zaměstnavatel ověřený"], "en": ["whether its employer is verified"] }],
+      "cs": [{ "text": "U každé nabídky je vidět, zda je zaměstnavatel ověřený", "accent": "" }],
+      "en": [{ "text": "Every job shows whether its employer is verified", "accent": "" }]
+    },
+    "slogan": {
+      "about": "The slogan, in two parts.",
+      "sources": [{ "key": "home.heroStart", "cs": ["Začněte v malém."], "en": ["Start small."] }, { "key": "home.heroGo", "cs": ["Dojděte dál."], "en": ["Go further."] }],
+      "cs": [{ "text": "Začněte v malém.", "accent": "" }, { "text": "Dojděte dál.", "accent": "" }],
+      "en": [{ "text": "Start small.", "accent": "" }, { "text": "Go further.", "accent": "" }]
+    },
+    "cta-find-work": {
+      "about": "The call to action for workers: the site's own button.",
+      "sources": [{ "key": "home.findWork", "cs": ["Najít práci"], "en": ["Find work"] }],
+      "cs": [{ "text": "Najít práci", "accent": "" }],
+      "en": [{ "text": "Find work", "accent": "" }]
+    },
+    "cta-post-job": {
+      "about": "The call to action for employers: the site's own button.",
+      "sources": [{ "key": "home.postJob", "cs": ["Zadat nabídku"], "en": ["Post a job"] }],
+      "cs": [{ "text": "Zadat nabídku", "accent": "" }],
+      "en": [{ "text": "Post a job", "accent": "" }]
+    },
+    "sample-data": {
+      "about": "Disclosure, not a claim: the screens show made-up sample data.",
+      "kind": "disclosure",
+      "sources": [],
+      "cs": [{ "text": "Ukázka s vymyšlenými daty", "accent": "" }],
+      "en": [{ "text": "Shown with made-up sample data", "accent": "" }]
+    }
+  },
+  "hooks": [
+    {
+      "id": "first-job-15", "audiences": ["workers", "all"], "facts": ["ages-15"], "objectives": ["awareness", "worker_signups"], "templates": ["ad30", "static"],
+      "cs": [{ "text": "Brigáda", "accent": "" }, { "text": "už od 15 let?", "accent": "15 let?" }],
+      "en": [{ "text": "A first job", "accent": "" }, { "text": "from age 15?", "accent": "15?" }]
+    },
+    {
+      "id": "first-small", "audiences": ["workers", "all"], "facts": ["first-job"], "objectives": ["awareness", "worker_signups"], "templates": ["ad30", "static"],
+      "cs": [{ "text": "První brigáda", "accent": "" }, { "text": "nemusí být velká.", "accent": "velká." }],
+      "en": [{ "text": "Your first job", "accent": "" }, { "text": "doesn't have to be big.", "accent": "big." }]
+    },
+    {
+      "id": "job-kinds", "audiences": ["workers", "all"], "facts": ["job-kinds", "ages-15"], "objectives": ["awareness", "worker_signups"], "templates": ["ad30", "static"],
+      "cs": [{ "text": "Doučování? Venčení psů?", "accent": "" }, { "text": "Brigády od 15 let.", "accent": "15 let." }],
+      "en": [{ "text": "Tutoring? Dog walking?", "accent": "" }, { "text": "Small jobs from 15.", "accent": "15." }]
+    },
+    {
+      "id": "few-hours", "audiences": ["workers"], "facts": ["first-job", "small-jobs"], "objectives": ["worker_signups", "awareness"], "templates": ["ad30", "static"],
+      "cs": [{ "text": "Máte pár volných hodin?", "accent": "" }, { "text": "Najděte si brigádu.", "accent": "brigádu." }],
+      "en": [{ "text": "Got a few free hours?", "accent": "" }, { "text": "Find a small job.", "accent": "small job." }]
+    },
+    {
+      "id": "free-worker", "audiences": ["workers"], "facts": ["free", "small-jobs"], "objectives": ["worker_signups"], "templates": ["ad30", "static"],
+      "cs": [{ "text": "Hledáte brigádu?", "accent": "" }, { "text": "Zdarma. Bez poplatků.", "accent": "Zdarma." }],
+      "en": [{ "text": "Looking for a small job?", "accent": "" }, { "text": "Free. No fees.", "accent": "Free." }]
+    },
+    {
+      "id": "parents", "audiences": ["parents", "all"], "facts": ["ages-15", "youth-protection"], "objectives": ["awareness"], "templates": ["ad30", "static"],
+      "cs": [{ "text": "Hledá vaše dítě", "accent": "" }, { "text": "první brigádu?", "accent": "první" }],
+      "en": [{ "text": "Is your teenager", "accent": "" }, { "text": "looking for a first job?", "accent": "first job?" }]
+    },
+    {
+      "id": "hire-hours", "audiences": ["employers"], "facts": ["employers-lede"], "objectives": ["employer_signups"], "templates": ["hire20", "static"],
+      "cs": [{ "text": "Potřebujete pomoc", "accent": "" }, { "text": "na pár hodin?", "accent": "pár hodin?" }],
+      "en": [{ "text": "Need help", "accent": "" }, { "text": "for a few hours?", "accent": "a few hours?" }]
+    },
+    {
+      "id": "hire-minute", "audiences": ["employers"], "facts": ["post-job"], "objectives": ["employer_signups"], "templates": ["hire20", "static"],
+      "cs": [{ "text": "Zadejte nabídku", "accent": "" }, { "text": "za minutu.", "accent": "minutu." }],
+      "en": [{ "text": "Post a job", "accent": "" }, { "text": "in a minute.", "accent": "minute." }]
+    },
+    {
+      "id": "hire-free", "audiences": ["employers"], "facts": ["free", "employers-lede"], "objectives": ["employer_signups"], "templates": ["hire20", "static"],
+      "cs": [{ "text": "Hledáte pomoc?", "accent": "" }, { "text": "Zdarma. Bez poplatků.", "accent": "Zdarma." }],
+      "en": [{ "text": "Hiring help?", "accent": "" }, { "text": "Free. No fees.", "accent": "Free." }]
+    },
+    {
+      "id": "saved-later", "audiences": ["workers"], "facts": ["saved-jobs"], "objectives": ["feature"], "templates": ["feature15", "static"], "feature": "saved-jobs",
+      "cs": [{ "text": "Líbí se vám nabídka?", "accent": "" }, { "text": "Uložte si ji.", "accent": "Uložte" }],
+      "en": [{ "text": "Like a job?", "accent": "" }, { "text": "Save it for later.", "accent": "Save" }]
+    },
+    {
+      "id": "alerts-daily", "audiences": ["workers"], "facts": ["job-alerts", "saved-searches"], "objectives": ["feature"], "templates": ["feature15", "static"], "feature": "saved-searches",
+      "cs": [{ "text": "Nové nabídky", "accent": "" }, { "text": "jednou denně e-mailem.", "accent": "jednou denně" }],
+      "en": [{ "text": "New jobs,", "accent": "" }, { "text": "once a day by email.", "accent": "once a day" }]
+    },
+    {
+      "id": "under-18-rules", "audiences": ["workers", "parents"], "facts": ["youth-protection", "youth-box"], "objectives": ["feature", "awareness"], "templates": ["feature15", "static"], "feature": "youth-rules",
+      "cs": [{ "text": "Je vám méně než 18?", "accent": "" }, { "text": "Pravidla vás chrání.", "accent": "chrání." }],
+      "en": [{ "text": "Under 18?", "accent": "" }, { "text": "Rules that protect you.", "accent": "protect" }]
+    },
+    {
+      "id": "no-night", "audiences": ["workers", "parents"], "facts": ["youth-night"], "objectives": ["feature", "awareness"], "templates": ["feature15", "static"], "feature": "youth-rules",
+      "cs": [{ "text": "Je vám méně než 18?", "accent": "" }, { "text": "Po 22:00 se nepracuje.", "accent": "22:00" }],
+      "en": [{ "text": "Under 18?", "accent": "" }, { "text": "No work after 22:00.", "accent": "22:00." }]
+    },
+    {
+      "id": "ask-employer", "audiences": ["workers"], "facts": ["messages"], "objectives": ["feature"], "templates": ["feature15", "static"], "feature": "messages",
+      "cs": [{ "text": "Otázka k nabídce?", "accent": "" }, { "text": "Napište zaměstnavateli.", "accent": "Napište" }],
+      "en": [{ "text": "A question about a job?", "accent": "" }, { "text": "Message the employer.", "accent": "Message" }]
+    }
+  ],
+  "features": {
+    "saved-jobs": { "line": "saved-jobs", "sub": "saved-jobs", "subIndex": 1, "screens": ["phone-saved"], "ring": ["phone-saved", "firstCard"], "tap": ["phone-saved", "star"] },
+    "saved-searches": { "line": "saved-searches", "sub": "job-alerts", "screens": ["phone-search", "phone-search-dialog", "phone-search-saved"], "ring": ["phone-search", "save"], "tap": ["phone-search-dialog", "confirm"] },
+    "youth-rules": { "line": "youth-box", "sub": "youth-hours", "screens": ["phone-job-full"], "ring": ["phone-job-full", "youth"], "scrollTo": ["phone-job-full", "youth"] },
+    "messages": { "line": "messages", "sub": "chat-safety-note", "screens": ["phone-chat"], "ring": ["phone-chat", "safety"] }
+  },
+  "never": {
+    "_about": "Words an ad may never use, matched at the start of a word, any case. A fact listed under 'allows' may use one in exactly its own phrasings and nowhere else.",
+    "cs": ["garant", "zaruč", "platba přes", "plaťte přes", "mobilní aplikac", "aplikace do telefonu", "ios", "android", "app store", "google play", "iphone", "tisíce", "tisíc ", "milion", "nejlepší", "nejvíc", "ověřen", "okamžit", "pojišt", "%", "uživatel", "recenze od", "výdělek až", "vyděláte až", "č. 1", "jednička"],
+    "en": ["guarantee", "pay through", "mobile app", "phone app", "ios", "android", "app store", "google play", "iphone", "thousands", "million", "best", "#1", "number one", "verified", "instant", "insured", "insurance", "%", "users", "earn up to", "testimonial", "rated", "five-star", "5-star"]
+  },
+  "hashtags": {
+    "cs": { "common": ["#gigvanta", "#brigada", "#praha"], "workers": ["#brigady", "#prvnibrigada", "#studenti"], "employers": ["#brigadnici", "#malefirmy"], "parents": ["#rodice", "#brigada15"], "all": ["#prace"] },
+    "en": { "common": ["#gigvanta", "#prague", "#czechia"], "workers": ["#parttimejob", "#firstjob", "#studentjobs"], "employers": ["#hiring", "#smallbusiness"], "parents": ["#parents", "#teenjobs"], "all": ["#jobs"] }
+  }
+}

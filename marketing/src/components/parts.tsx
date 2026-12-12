@@ -1,7 +1,8 @@
 import React from 'react';
 import { AbsoluteFill, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig, Easing } from 'remotion';
 import { C, CHEVRON_PATH, FONT_DISPLAY } from '../brand';
-import type { Line } from '../copy';
+import type { Line } from '../templates/types';
+import { fitSize } from '../templates/specs.mjs';
 
 export type Box = { x: number; y: number; w: number; h: number } | null | undefined;
 export type Chrome = { file: string; box: Box };
@@ -17,6 +18,8 @@ export const Caption: React.FC<{ line: Line; from: number; size: number; width: 
   const words = line.text.split(' ');
   const accent = new Set((line.accent || '').split(' ').filter(Boolean));
   const leave = out === undefined ? 1 : interpolate(frame, [out - 8, out], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  // A long word (Czech has many) makes the whole line smaller rather than run off the frame.
+  size = fitSize(line.text, size, width);
   return (
     <div style={{ width, fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: size, lineHeight: 1.06, letterSpacing: '-0.02em',
       color: C.text, textAlign: align, display: 'flex', flexWrap: 'wrap', justifyContent: align === 'center' ? 'center' : 'flex-start',
@@ -45,7 +48,7 @@ export const Sub: React.FC<{ text: string; from: number; size: number; width: nu
 /** One screen of the site inside a device: a still or a frame sequence, scrolled by `scroll` CSS px. */
 export type Screen = { frames: string[]; from: number; until: number; fps?: number; scroll?: [number, number, number, number]; full?: boolean; height?: number | null;
   chrome?: { header?: Chrome; bottom?: Chrome };
-  enter?: 'cut' | 'slide' | 'fade'; zoom?: [number, number, number, number, number, number] };
+  enter?: 'cut' | 'slide' | 'fade'; zoom?: [number, number, number, number, number] };
 
 const ScreenLayer: React.FC<{ s: Screen; vw: number; vh: number }> = ({ s, vw, vh }) => {
   const frame = useCurrentFrame();

@@ -5,10 +5,16 @@ and belongs to the project (released under CC0 like the rest of marketing/).
 
     python3 audio/make_music.py [out_dir]   # default: public/audio
 
-Writes music-30.wav (a 30-second track: 120 BPM, a one-bar intro, a groove in
-C major with a lift at bar 7, and a clean ending on beat 60 so the logo lands
-on the last hit), whoosh.wav and tap.wav. 48 kHz, 16-bit stereo. Loudness is
-set later by FFmpeg (render.mjs), not here.
+Writes three tracks on the same 120 BPM grid, one per template length, each
+with a one-bar intro under the hook, a groove in C major, a lift, and a clean
+ending hit on a bar line so the logo lands on it:
+
+  music-30.wav  30 s, Am-F-C-G, lift at bar 7, the hit at 28 s (ad30)
+  music-20.wav  20 s, F-G-Am-C, lift at bar 5, the hit at 18 s (hire20)
+  music-15.wav  15 s, C-G-Am-F, lift at bar 3, the hit at 12 s (feature15)
+
+and whoosh.wav and tap.wav. 48 kHz, 16-bit stereo. Loudness is set later by
+FFmpeg (render.mjs), not here.
 """
 import os
 import sys
@@ -20,7 +26,6 @@ SR = 48000
 BPM = 120
 BEAT = 60 / BPM          # 0.5 s
 BAR = 4 * BEAT           # 2 s
-LENGTH = 30.0
 rng = np.random.default_rng(7)   # fixed seed: the same file every time
 
 
@@ -97,28 +102,33 @@ def place(track, sample, at, gain=1.0):
     track[i:j] += sample[: j - i] * gain
 
 
-def main(out_dir):
-    os.makedirs(out_dir, exist_ok=True)
-    N = int(LENGTH * SR) + int(1.5 * SR)       # room for the last tail; trimmed below
+# The chords (MIDI notes) and bass roots of each track; the last bar ends on C.
+AM_F_C_G = ([(57, 60, 64), (53, 57, 60), (48, 55, 60, 64), (55, 59, 62)], [45, 41, 36, 43], 2)
+F_G_AM_C = ([(53, 57, 60), (55, 59, 62), (57, 60, 64), (48, 55, 60, 64)], [41, 43, 45, 36], 3)
+C_G_AM_F = ([(48, 55, 60, 64), (55, 59, 62), (57, 60, 64), (53, 57, 60)], [36, 43, 45, 41], 0)
+
+
+def compose(length, chords_roots_end, lift, fills):
+    """A track of `length` seconds: intro bar, groove, the lift from bar `lift`
+    (0-based), short fills in the bars listed, the ending hit on the last bar."""
+    prog, roots, end_chord = chords_roots_end
+    N = int(length * SR) + int(1.5 * SR)       # room for the last tail; trimmed below
     drums = np.zeros(N); bass = np.zeros(N); chords = np.zeros(N); lead = np.zeros(N); fx = np.zeros(N)
 
-    # C major: Am - F - C - G, a bar each, repeated; the lift (bar 7) and the end on C.
-    prog = [(57, 60, 64), (53, 57, 60), (48, 55, 60, 64), (55, 59, 62)]
-    roots = [45, 41, 36, 43]
-    bars = int(LENGTH / BAR)                   # 15 bars; bar 15 is the ending hit
+    bars = int(length / BAR)                   # the last bar is the ending hit
     for b in range(bars):
         t0 = b * BAR
         last = b == bars - 1
         intro = b == 0
-        ci = 2 if last else b % 4
+        ci = end_chord if last else b % 4
         # Drums: four on the floor from bar 1, claps on 2 and 4, eighth hats.
         if not intro and not last:
             for k in range(4):
                 place(drums, kick(), t0 + k * BEAT)
                 if k in (1, 3): place(drums, clap(), t0 + k * BEAT, 0.8)
                 place(drums, hat(), t0 + k * BEAT + BEAT / 2, 0.9)
-                if b >= 6: place(drums, hat(), t0 + k * BEAT, 0.45)
-            if b in (5, 12):                     # a short fill into the next section
+                if b >= lift: place(drums, hat(), t0 + k * BEAT, 0.45)
+            if b in fills:                       # a short fill into the next section
                 for k in range(4): place(drums, clap(), t0 + 3 * BEAT + k * BEAT / 4, 0.35 + 0.1 * k)
         if intro:                                # the hook: a hit, then a rising swell
             place(drums, kick(), t0)
@@ -140,15 +150,15 @@ def main(out_dir):
         # Chords: a soft pad under everything, stabs on the off-beats from bar 3.
         n = int(BAR * SR) if not last else int(2.8 * SR)
         pad = sum(saw(note(m), n, detune=0.004) for m in prog[ci]) / len(prog[ci])
-        pad = lowpass(pad, 1400 if b < 6 else 2200) * adsr(n, a=0.06 if not last else 0.005, d=0.4, s=0.7, r=0.3 if not last else 2.4)
+        pad = lowpass(pad, 1400 if b < lift else 2200) * adsr(n, a=0.06 if not last else 0.005, d=0.4, s=0.7, r=0.3 if not last else 2.4)
         place(chords, pad, t0, 0.22 if not intro else 0.16)
         if 2 <= b < bars - 1:
             for k in (0.5, 1.5, 2.5, 3.5):
                 sn = int(0.14 * SR)
                 st = sum(saw(note(m + 12), sn, detune=0.006) for m in prog[ci]) / len(prog[ci])
                 place(chords, lowpass(st, 3200) * adsr(sn, a=0.002, d=0.08, s=0.2, r=0.04), t0 + k * BEAT, 0.16)
-        # Lead: a plucked arpeggio in sixteenths from the lift (bar 7) to the end.
-        if 6 <= b < bars - 1:
+        # Lead: a plucked arpeggio in sixteenths from the lift to the end.
+        if lift <= b < bars - 1:
             pattern = [0, 1, 2, 1, 2, 0, 1, 2] * 2
             chord = list(prog[ci]) if len(prog[ci]) == 3 else list(prog[ci][1:])
             for k, idx in enumerate(pattern):
@@ -171,11 +181,17 @@ def main(out_dir):
     L = drums + bass + chords + lead * 1.0 + fx
     R = drums + bass + np.concatenate([np.zeros(d), chords[:-d]]) + np.concatenate([np.zeros(d * 2), lead[:-d * 2]]) * 0.9 + fx
     mix = np.stack([L, R], axis=1)
-    mix = mix[: int(LENGTH * SR)]
+    mix = mix[: int(length * SR)]
     fade = int(0.25 * SR); mix[-fade:] *= np.linspace(1, 0, fade)[:, None]
     mix = np.tanh(mix * 1.1) / np.tanh(1.1)          # gentle limiter
     mix /= np.max(np.abs(mix)) * 1.02
-    write(os.path.join(out_dir, 'music-30.wav'), mix)
+    return mix
+
+
+def main(out_dir):
+    os.makedirs(out_dir, exist_ok=True)
+    # The order matters: the random generator is shared, so music-30 stays the same file.
+    write(os.path.join(out_dir, 'music-30.wav'), compose(30.0, AM_F_C_G, lift=6, fills=(5, 12)))
 
     # Sound effects: a soft whoosh for scene changes, a tap for touches.
     n = int(0.45 * SR); tt = t_of(n)
@@ -185,6 +201,8 @@ def main(out_dir):
     n = int(0.09 * SR); tt = t_of(n)
     tp = np.sin(2 * np.pi * (1400 - 4000 * tt) * tt) * np.exp(-tt * 70)
     tp /= np.max(np.abs(tp)); write(os.path.join(out_dir, 'tap.wav'), np.stack([tp * 0.5, tp * 0.5], 1))
+    write(os.path.join(out_dir, 'music-20.wav'), compose(20.0, F_G_AM_C, lift=4, fills=(3, 8)))
+    write(os.path.join(out_dir, 'music-15.wav'), compose(15.0, C_G_AM_F, lift=2, fills=(5,)))
     print('music and effects in', out_dir)
 
 

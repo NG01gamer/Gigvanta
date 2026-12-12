@@ -1,6 +1,7 @@
 // Fills a LOCAL Gigvanta stack with invented sample data for advertisement
-// footage: two sample employers, a dozen jobs, one sample student who has
-// applied and been accepted, and a short chat. Everything goes through the
+// footage: three sample employers, eight jobs, one sample student who has
+// applied and been accepted, a short chat and a few saved jobs, and a second
+// sample worker whose applications wait for the employer's answer. Everything goes through the
 // public API, like the apps, so the real rules (ages, contact limits) apply.
 //
 // It refuses any URL that is not 127.0.0.1 or localhost: footage is never
@@ -57,6 +58,8 @@ const family = await account('family', 'employer', 'Jana Dvořáková', 38,
   { bio: 'Hledám pomoc s doučováním a venčením psa. Ukázkový účet pro video.', location: 'Praha 6' });
 const student = await account('student', 'worker', 'Tereza Nováková', 16,
   { bio: 'Studentka gymnázia, ráda pracuji s lidmi.', location: 'Praha 7', skills: 'komunikace, angličtina, káva' });
+const adam = await account('adam', 'worker', 'Adam Svoboda', 19,
+  { bio: 'Student fotografie, rád fotím jídlo.', location: 'Praha 3', skills: 'fotografie, Instagram, Canva' });
 
 const JOBS = [
   [cafe, 'Pomoc za barem o víkendu', 'Retail assistance', 'Praha 7', 'hourly', 170, 'So–Ne, 6 h', false, 'komunikace, pečlivost', 15,
@@ -113,5 +116,22 @@ if (!conv) {
   }
 }
 
-const out = { password: PASSWORD, accounts: Object.fromEntries([cafe, garden, family, student].map((a) => [a.key, { email: a.email, id: a.id }])), jobs };
+// A second sample worker has applied to two of the café's jobs and waits for an
+// answer (the employer footage accepts one per language), and the student has
+// starred a few jobs.
+for (const [title, note] of [
+  ['Fotky jídel na Instagram', 'Dobrý den, fotím jídlo pro školní časopis a rád připravím i texty k příspěvkům.'],
+  ['Úprava jídelního lístku v Canvě', 'Dobrý den, v Canvě dělám plakáty pro školu, pošlu vám dvě varianty.'],
+]) {
+  const mine = await call('GET', '/rest/v1/applications', { token: adam.token, query: { select: 'id', job_id: `eq.${jobs[title]}` } });
+  if (!mine.length) {
+    await call('POST', '/rest/v1/applications', { token: adam.token, prefer: 'return=minimal', body: { job_id: jobs[title], cover_message: note } });
+  }
+}
+for (const title of ['Sázení cibulovin', 'Doučování angličtiny', 'Venčení psa po škole', 'Pomoc na vánočních trzích']) {
+  await call('POST', '/rest/v1/saved_jobs', { token: student.token, prefer: 'resolution=merge-duplicates,return=minimal',
+    query: { on_conflict: 'user_id,job_id' }, body: { user_id: student.id, job_id: jobs[title], deleted: false } });
+}
+
+const out = { password: PASSWORD, accounts: Object.fromEntries([cafe, garden, family, student, adam].map((a) => [a.key, { email: a.email, id: a.id }])), jobs };
 console.log(JSON.stringify(out));

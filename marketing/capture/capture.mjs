@@ -117,7 +117,8 @@ for (const lang of LANGS) {
     await go(page, `#/job/${seed.jobs[target]}`);
     const apply = page.getByRole('button', { name: T['job.applyFor'].replace('{title}', target) });
     await shot(page, L('phone-job'), { boxes: { apply: await boxOf(page, apply) } });
-    await shot(page, L('phone-job-full'), { full: true });
+    // The "Under 18?" box the site shows a young person on a job open to them.
+    await shot(page, L('phone-job-full'), { full: true, boxes: { youth: await boxOf(page, page.locator('.youth-box')) } });
     await apply.first().click();
     const box = page.getByRole('textbox').first();
     await box.waitFor();
@@ -146,6 +147,23 @@ for (const lang of LANGS) {
     const first = page.locator('a[href^="#/messages/"]').first();
     if (await first.count()) { await first.click(); await settle(page); }
     await shot(page, L('phone-chat'), { boxes: { safety: await boxOf(page, page.locator('.safety-note')) } });
+    // Her saved jobs (starred by seed.mjs).
+    await go(page, '#/saved');
+    await shot(page, L('phone-saved'), { boxes: { firstCard: await boxOf(page, page.locator('.saved-list .job-card')),
+      star: await boxOf(page, page.locator('.saved-list .save-star')) } });
+    // A search with filters, kept under a name with "Save this search".
+    await go(page, '#/jobs?pay=hourly&min=160');
+    const keep = page.locator('button.save-search');
+    await shot(page, L('phone-search'), { boxes: { save: await boxOf(page, keep) } });
+    await keep.first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    await page.waitForTimeout(400);
+    const confirm = dialog.getByRole('button', { name: T['saved.search.save'] });
+    await shot(page, L('phone-search-dialog'), { boxes: { confirm: await boxOf(page, confirm) } });
+    await confirm.first().click();
+    await page.waitForTimeout(700);
+    await shot(page, L('phone-search-saved'));
     await ctx.close();
   }
 
@@ -154,8 +172,45 @@ for (const lang of LANGS) {
     const { ctx, page } = await newPage(browser, 'phone', lang, 'cafe');
     await go(page, `#/my-jobs/${seed.jobs['Pomoc za barem o víkendu']}`);
     await shot(page, L('phone-applicants'));
+    // Posting a job: the title typed, then the rest of the form filled in (never sent).
     await go(page, '#/post-job');
     await shot(page, L('phone-post'));
+    const title = page.getByLabel(T['post_job.field.title'], { exact: true });
+    const jobTitle = lang === 'cs' ? 'Pomoc s inventurou v kavárně' : 'Help with the café stocktake';
+    await shot(page, L('phone-post-0'), { boxes: { title: await boxOf(page, title) } });
+    for (let i = 1; i <= 8; i++) {
+      await title.fill(jobTitle.slice(0, Math.round(jobTitle.length * i / 8)));
+      await shot(page, L(`phone-post-${i}`));
+    }
+    await page.getByLabel(T['post_job.field.description'], { exact: true }).fill(lang === 'cs'
+      ? 'Počítání zásob a úklid skladu, jedno sobotní dopoledne.' : 'Counting stock and tidying the store room, one Saturday morning.');
+    await page.getByLabel(T['post_job.field.category'], { exact: true }).selectOption('Retail assistance');
+    await page.getByLabel(T['post_job.field.location'], { exact: true }).selectOption('Praha 7');
+    await page.getByLabel(T['post_job.field.payHourly'], { exact: true }).fill('180');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    await shot(page, L('phone-post-filled-full'), { full: true, boxes: {
+      pay: await boxOf(page, page.getByLabel(T['post_job.field.payHourly'], { exact: true })),
+      age: await boxOf(page, page.getByLabel(T['post_job.field.minAge'], { exact: true })) } });
+    // A new applicant, accepted, then the work started and confirmed done (a
+    // different job per language: each application goes through this once).
+    const pending = lang === 'cs' ? 'Fotky jídel na Instagram' : 'Úprava jídelního lístku v Canvě';
+    await go(page, `#/my-jobs/${seed.jobs[pending]}`);
+    const accept = page.getByRole('button', { name: T['applicants.acceptLabel'].replace('{name}', 'Adam Svoboda') });
+    await shot(page, L('phone-applicants-new'), { boxes: { accept: await boxOf(page, accept) } });
+    await accept.first().click();
+    await page.waitForTimeout(700);
+    await shot(page, L('phone-applicants-accepted'), { boxes: { accepted: await boxOf(page, page.locator('article').filter({ hasText: 'Adam Svoboda' })) } });
+    await page.waitForTimeout(5000);
+    await page.getByRole('button', { name: T['applicants.startLabel'].replace('{name}', 'Adam Svoboda') }).first().click();
+    await page.waitForTimeout(800);
+    await page.getByRole('button', { name: T['applicants.completeLabel'].replace('{name}', 'Adam Svoboda') }).first().click();
+    const done = page.getByRole('dialog');
+    await done.waitFor();
+    await done.getByRole('button', { name: T['applicants.complete'] }).first().click();
+    await page.waitForTimeout(5500);
+    await go(page, `#/my-jobs/${seed.jobs[pending]}`);
+    await shot(page, L('phone-applicants-done'), { boxes: { review: await boxOf(page, page.getByRole('button', { name: T['applicants.reviewLabel'].replace('{name}', 'Adam Svoboda') })) } });
     await ctx.close();
   }
 
@@ -170,6 +225,16 @@ for (const lang of LANGS) {
     await go(page, '#/applications');
     await shot(page, L('desk-applications'));
     await ctx.close();
+    const emp = await newPage(browser, 'desktop', lang, 'cafe');
+    await go(emp.page, '#/my-jobs');
+    await shot(emp.page, L('desk-myjobs'));
+    await go(emp.page, `#/my-jobs/${seed.jobs['Pomoc za barem o víkendu']}`);
+    await shot(emp.page, L('desk-applicants'));
+    await go(emp.page, `#/my-jobs/${seed.jobs[lang === 'cs' ? 'Fotky jídel na Instagram' : 'Úprava jídelního lístku v Canvě']}`);
+    await shot(emp.page, L('desk-applicants-done'), { boxes: {
+      review: await boxOf(emp.page, emp.page.getByRole('button', { name: T['applicants.reviewLabel'].replace('{name}', 'Adam Svoboda') })),
+      applicant: await boxOf(emp.page, emp.page.locator('article').filter({ hasText: 'Adam Svoboda' })) } });
+    await emp.ctx.close();
     const out = await newPage(browser, 'desktop', lang, null);
     await go(out.page, '#/');
     await shot(out.page, L('desk-home'));
