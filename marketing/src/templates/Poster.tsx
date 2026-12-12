@@ -6,7 +6,7 @@ import { AbsoluteFill, Img, staticFile } from 'remotion';
 import { C, CHEVRON_PATH, FONT_DISPLAY, FONT_BODY } from '../brand';
 import { Logo, type Box, type Manifest } from '../components/parts';
 import facts from '../facts.json';
-import { SIZES, fitSize } from './specs.mjs';
+import { SIZES, fitSize, keepLastTwo } from './specs.mjs';
 import { line, type Concept, type Line, type StillFormat } from './types';
 
 export type PosterProps = { concept: Concept; format: StillFormat; manifest: Manifest };
@@ -17,9 +17,12 @@ export const noOrphan = (text: string) => text.replace(/ (\S+)$/, '\u00a0$1');
 const Headline: React.FC<{ l: Line; size: number; width: number }> = ({ l, size, width }) => {
   const accent = new Set((l.accent || '').split(' ').filter(Boolean));
   const words = l.text.split(' ');
+  const fontSize = fitSize(l.text, size, width);
+  // The last two words stay together only where they fit side by side.
+  const glue = keepLastTwo(l.text, fontSize, width) ? '\u00a0' : ' ';
   return (
-    <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: fitSize(l.text, size, width), lineHeight: 1.04, letterSpacing: '-0.025em', color: C.text }}>
-      {words.map((w, i) => <span key={i} style={{ color: accent.has(w) ? C.lime : C.text }}>{i === 0 ? '' : i === words.length - 1 ? '\u00a0' : ' '}{w}</span>)}
+    <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize, lineHeight: 1.04, letterSpacing: '-0.025em', color: C.text }}>
+      {words.map((w, i) => <span key={i} style={{ color: accent.has(w) ? C.lime : C.text }}>{i === 0 ? '' : i === words.length - 1 ? glue : ' '}{w}</span>)}
     </div>
   );
 };
@@ -37,9 +40,15 @@ function shotFor(concept: Concept, manifest: Manifest) {
   return { shot, ring, scroll };
 }
 
+/** The phone frame around a screen `width` wide: its bezel and its outer size. */
+const phoneFrame = (width: number) => {
+  const bez = Math.round(width * 0.035);
+  return { bez, w: width + bez * 2, h: (844 * width) / 390 + bez * 2 };
+};
+
 const PhoneStill: React.FC<{ concept: Concept; manifest: Manifest; width: number }> = ({ concept, manifest, width }) => {
   const { shot, ring, scroll } = shotFor(concept, manifest);
-  const vw = 390, vh = 844, k = width / vw, bez = Math.round(width * 0.035);
+  const vw = 390, vh = 844, k = width / vw, { bez } = phoneFrame(width);
   return (
     <div style={{ width: width + bez * 2, height: vh * k + bez * 2, borderRadius: 64 * k + bez, background: C.bezel, padding: bez,
       boxShadow: `0 0 0 2px ${C.line}, 0 40px 120px -40px rgba(0,0,0,.8)` }}>
@@ -75,6 +84,9 @@ export const Poster: React.FC<PosterProps> = ({ concept, format, manifest }) => 
     </svg>
   );
   if (vertical) {
+    // The phone, then the sample-data note just under its frame, then the call to action.
+    const phone = { width: 440, top: 700 };
+    const frame = phoneFrame(phone.width);
     return (
       <AbsoluteFill style={{ background: C.ink, overflow: 'hidden' }}>
         {chevrons}
@@ -84,8 +96,8 @@ export const Poster: React.FC<PosterProps> = ({ concept, format, manifest }) => 
           <Headline l={b} size={104} width={w - 144} />
           <div style={{ marginTop: 28, fontFamily: FONT_BODY, fontWeight: 500, fontSize: 40, lineHeight: 1.3, color: C.muted }}>{noOrphan(line(concept, 'line').text)}</div>
         </div>
-        <div style={{ position: 'absolute', left: (w - 460 * 1.07) / 2, top: 700 }}><PhoneStill concept={concept} manifest={manifest} width={460} /></div>
-        <div style={{ position: 'absolute', left: 0, width: w, top: 1716, display: 'flex', justifyContent: 'center' }}>{note}</div>
+        <div style={{ position: 'absolute', left: (w - frame.w) / 2, top: phone.top }}><PhoneStill concept={concept} manifest={manifest} width={phone.width} /></div>
+        <div style={{ position: 'absolute', left: 0, width: w, top: Math.round(phone.top + frame.h + 22), display: 'flex', justifyContent: 'center' }}>{note}</div>
         <div style={{ position: 'absolute', left: 0, width: w, top: 1770, display: 'flex', justifyContent: 'center' }}><Cta concept={concept} size={40} /></div>
       </AbsoluteFill>
     );

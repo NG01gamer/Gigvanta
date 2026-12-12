@@ -71,6 +71,19 @@ test('a dry run renders and checks into out/ and writes nothing anywhere', async
   assert.equal(out2.made, 4);
 });
 
+test('the dry-run report keeps only the settings the generator uses: no account id, no times', async () => {
+  const admin = '0b6f5a52-0000-4000-8000-00000000a11d';
+  const rest = fakeRest({ marketing_settings: [{ ...SETTINGS, updated_by: admin, updated_at: '2026-12-11T20:00:00Z' }], marketing_campaigns: [] });
+  const dir = tmp();
+  await generate(base({ rest, dryRun: true, renderer: fakeRenderer(), outDir: dir }));
+  const text = fs.readFileSync(path.join(dir, 'report.json'), 'utf8');
+  assert.ok(!text.includes(admin), 'the admin\'s account id is not in the report');
+  assert.deepEqual(Object.keys(JSON.parse(text).settings).sort(), Object.keys(DRY_RUN_SETTINGS).sort());
+  // Nor is it read: the generator asks for its own columns only.
+  const read = rest.calls.find((c) => c[0] === 'select' && c[1] === 'marketing_settings');
+  assert.deepEqual(read[2].select.split(',').sort(), Object.keys(DRY_RUN_SETTINGS).sort());
+});
+
 test('generate uploads each checked ad and queues it as pending_review with its report, caption and link', async () => {
   const rest = fakeRest({ marketing_settings: [{ ...SETTINGS, formats: ['vertical', 'static-square'] }], marketing_campaigns: [] });
   const out = await generate(base({ rest, renderer: fakeRenderer(), outDir: tmp() }));

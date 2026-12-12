@@ -186,3 +186,23 @@ test('tiktok: a failed post reports TikTok\'s reason, never a secret', async () 
     return true;
   });
 });
+
+test('tiktok: a post recorded under its publish id gets metrics through the public id, once TikTok gives one', async () => {
+  // TikTok gives the public video id only once the post is public; until then the publish id stands in.
+  const pending = fakeFetch([
+    ['POST', /oauth\/token\/$/, { body: { access_token: 'tt-access-xyz' } }],
+    ['POST', /status\/fetch\/$/, { body: { data: { status: 'PUBLISH_COMPLETE' }, error: { code: 'ok' } } }],
+  ]);
+  assert.deepEqual(await tiktok.metrics({ ad: { ...AD, post_id: 'v_pub_file~v2-1.7311' }, env: TT, fetchImpl: pending }), { skipped: 'no_public_id' });
+  assert.ok(!pending.requests.some((r) => r.url.includes('video/query')), 'a publish id is never sent as a video id');
+  assert.equal(JSON.parse(pending.requests.find((r) => r.url.endsWith('status/fetch/')).body).publish_id, 'v_pub_file~v2-1.7311');
+  const f = fakeFetch([
+    ['POST', /oauth\/token\/$/, { body: { access_token: 'tt-access-xyz' } }],
+    ['POST', /status\/fetch\/$/, { body: { data: { status: 'PUBLISH_COMPLETE', publicaly_available_post_id: [7311111111] }, error: { code: 'ok' } } }],
+    ['POST', /video\/query\//, { body: { data: { videos: [{ id: '7311111111', view_count: 500, like_count: 20, comment_count: 2, share_count: 4 }] }, error: { code: 'ok' } } }],
+  ]);
+  const m = await tiktok.metrics({ ad: { ...AD, post_id: 'v_pub_1' }, env: TT, fetchImpl: f });
+  assert.deepEqual(m, { views: 500, likes: 20, comments: 2, shares: 4 });
+  const q = f.requests.find((r) => r.url.includes('video/query'));
+  assert.deepEqual(JSON.parse(q.body).filters.video_ids, ['7311111111']);
+});

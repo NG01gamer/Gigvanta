@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkConcept, loadFacts, loadSite, neverHits } from '../check/lib.mjs';
 import {
-  armWeights, armsFor, captionsFor, chooseArms, generateConcepts, learn, linkFor, organicCampaign, planObjectives, seededRandom, utmLink,
+  armWeights, armsFor, captionsFor, chooseArms, chooseLines, generateConcepts, learn, linkFor, organicCampaign, planObjectives, seededRandom, utmLink,
 } from '../src/concepts.mjs';
 import { buildConcept, libraryHook } from '../src/story.mjs';
 import { ROTATION } from '../src/templates/specs.mjs';
@@ -179,8 +179,8 @@ test('feature15 variants keep the feature when another hook shows it', () => {
 
 test('a checked AI hook takes part like a library hook', () => {
   const extra = [{ id: 'ai-1234567890', source: 'ai', facts: ['ages-15', 'small-jobs'], audiences: ['workers'], objectives: ['worker_signups'], templates: ['ad30'],
-    cs: [{ text: 'Volno po škole?', accent: '' }, { text: 'Brigády od 15 let.', accent: '' }],
-    en: [{ text: 'Free after school?', accent: '' }, { text: 'Small jobs from 15.', accent: '' }] }];
+    cs: [{ text: 'Od 15 let?', accent: '' }, { text: 'Brigády pro mladé od 15 let', accent: '' }],
+    en: [{ text: 'From 15?', accent: '' }, { text: 'Jobs for young people from 15', accent: '' }] }];
   const settings = { ...SETTINGS, variants_per_concept: 4 };
   const plan = planObjectives({ campaigns: [], date: '2026-12-12', n: 1 })[0];
   const campaigns = [{ id: 'w', status: 'active', objective: 'worker_signups', audience: 'workers', utm_campaign: 'workers-dec' }];
@@ -189,4 +189,46 @@ test('a checked AI hook takes part like a library hook', () => {
   const ai = list.filter((c) => c.hook.source === 'ai');
   for (const c of list) assert.deepEqual(checkConcept(c, facts, site).fails, []);
   assert.ok(ai.every((c) => c.hook.id === 'ai-1234567890'));
+});
+
+const said = (t) => t.toLowerCase().replace(/[.,?!]/g, '').trim();
+
+test('a line never says the hook again: a slot whose only fact a hook uses takes that fact\'s other phrasing', () => {
+  const choices = chooseLines(facts, 'hire20', ['post-job'], seededRandom(1));
+  assert.deepEqual(choices.post, { fact: 'post-job', phrasing: 1 });
+  for (const lang of ['cs', 'en']) {
+    const hook = libraryHook(facts, 'hire-minute', lang);
+    const c = buildConcept(facts, { template: 'hire20', lang, hook, choices });
+    const post = c.lines.find((l) => l.slot === 'post').text;
+    assert.notEqual(said(post), said(hook.lines.map((l) => l.text).join(' ')), `${lang}: "${post}"`);
+    assert.deepEqual(checkConcept(c, facts, site).fails, []);
+  }
+  // The same without explicit choices, as the example renders and the preview build it.
+  for (const lang of ['cs', 'en']) {
+    const hook = libraryHook(facts, 'hire-minute', lang);
+    const c = buildConcept(facts, { template: 'hire20', lang, hook });
+    assert.equal(c.lines.find((l) => l.slot === 'post').text, facts.facts['post-job'][lang][1].text);
+    const other = buildConcept(facts, { template: 'hire20', lang, hook: libraryHook(facts, 'hire-hours', lang) });
+    assert.equal(other.lines.find((l) => l.slot === 'post').text, facts.facts['post-job'][lang][0].text);
+  }
+  // feature15 keeps its feature's line and sub as they are, though its hook names the same fact.
+  const feat = buildConcept(facts, { template: 'feature15', lang: 'en', hook: libraryHook(facts, 'saved-later', 'en') });
+  assert.deepEqual(feat.lines.filter((l) => ['line', 'sub'].includes(l.slot)).map((l) => l.text), ['Save jobs to look at later', 'On your phone or your computer']);
+  // A hook that doesn't use the slot's fact leaves its default phrasing.
+  assert.equal(chooseLines(facts, 'hire20', ['employers-lede'], seededRandom(1)).post, undefined);
+  // A fact with one phrasing has nothing else to say.
+  assert.equal(chooseLines(facts, 'hire20', ['free'], seededRandom(1)).free, undefined);
+});
+
+test('the lines shared by variants A and B repeat neither hook', () => {
+  // hire-hours and hire-minute are the two employer hooks of hire20: whichever comes first, neither is said again.
+  const campaigns = [{ id: 'c1', status: 'active', objective: 'employer_signups', audience: 'employers', utm_campaign: 'shops-dec', languages: ['cs', 'en'] }];
+  for (let seed = 1; seed <= 12; seed++) {
+    const list = generateConcepts({ facts, settings: { ...SETTINGS, variants_per_concept: 3 }, campaigns, date: '2026-12-12', rng: seededRandom(seed), now: NOW });
+    for (const c of list) {
+      const hook = said(c.hook.lines.map((l) => l.text).join(' '));
+      for (const l of c.lines) assert.notEqual(said(l.text), hook, `seed ${seed} ${c.lang} ${c.variant} ${c.hook.id}: ${l.slot}`);
+      assert.deepEqual(checkConcept(c, facts, site).fails, []);
+    }
+  }
 });

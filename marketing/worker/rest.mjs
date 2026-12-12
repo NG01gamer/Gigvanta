@@ -86,9 +86,13 @@ export async function logEvent(rest, { source, kind, ad_id = null, details = {} 
   }
 }
 
-/** The settings row (id 1). */
+/** The settings the workers use: never who changed them or when (updated_by is an admin's account id). */
+export const SETTINGS_COLUMNS = ['automation_enabled', 'emergency_stop', 'concepts_per_day', 'variants_per_concept', 'formats', 'languages',
+  'ai_enabled', 'ai_monthly_budget_usd', 'paid_ads_budget_czk'];
+
+/** The settings row (id 1), those columns only. */
 export async function readSettings(rest) {
-  const rows = await rest.select('marketing_settings', { id: 'eq.1', select: '*' });
+  const rows = await rest.select('marketing_settings', { id: 'eq.1', select: SETTINGS_COLUMNS.join(',') });
   if (!rows || !rows[0]) throw new Error('marketing_settings has no row 1');
-  return rows[0];
+  return Object.fromEntries(SETTINGS_COLUMNS.map((k) => [k, rows[0][k]]));
 }

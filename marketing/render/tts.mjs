@@ -3,8 +3,9 @@
 // set; otherwise voiceOver() returns no clips and the ad has music only. It
 // never makes up audio: no key, no voice.
 //
-// Provider implemented: ElevenLabs (official HTTP API, multilingual model that
-// speaks Czech and English).
+// Provider implemented: ElevenLabs (official HTTP API, the Multilingual v2
+// model, which speaks Czech and English and takes the language from the text;
+// it refuses a language_code, which only the v2.5 Flash and Turbo models take).
 //   MARKETING_TTS=elevenlabs  ELEVENLABS_API_KEY=...  ELEVENLABS_VOICE_ID=<a voice from your ElevenLabs library>
 //   MARKETING_TTS_MAX_CHARS   characters per run, at most (default 1500): a cost cap.
 //
@@ -28,7 +29,7 @@ export const PROVIDERS = {
       const r = await fetchImpl(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
         method: 'POST',
         headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-        body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2', language_code: lang }),
+        body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
       });
       if (!r.ok) throw new Error(`ElevenLabs answered ${r.status}`);
       return Buffer.from(await r.arrayBuffer());

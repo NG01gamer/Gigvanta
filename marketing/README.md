@@ -64,9 +64,12 @@ dashboard, and nothing here can spend money on advertising.
 - **Every line is a fact, word for word.** Each line of a concept carries its
   fact id, and its text must equal one of that fact's phrasings, in a slot of
   the template allowed to use that fact. Hooks come from the hook library
-  (each tied to facts) or, optionally, from the Claude API under the same rules.
+  (each tied to facts) or, optionally, from the Claude API, whose hooks must
+  have an approved shape and may add no word but small ones to what the
+  facts they name say (see below).
 - **Never.** No word from the NEVER list (`facts.json`: "guarantee",
-  "verified", "mobile app", "thousands", "best", "%", ...). Employer
+  "verified", "vetted", "mobile app", "smartphone", "thousands", "best",
+  "most popular", "%", ...). Employer
   verification is not open yet: the only sentence about it is the site's own
   "every job shows whether its employer is verified", kept as a restricted fact
   that no template uses. There is no mobile app: the facts say website and an
@@ -115,7 +118,13 @@ in as one more entry in `PROVIDERS`.
 - **each concept**: every slot has one line; each line's fact may be used in
   that slot, is not restricted, and its text is one of the fact's phrasings;
   the hook is the library's word for word (or a Claude API hook that passes the
-  same rules); the call to action points at gigvanta.eu; the hook opens the ad.
+  checks below, stored so that its two lines joined with a space, as captions,
+  the YouTube title and the voice-over join them, read as they do on screen);
+  the hook speaks to the side the ad speaks to (a hook on a
+  fact only employer ads use, such as `post-job` or `employers-lede`, only
+  opens an ad that ends on **Post a job**; one on facts only worker ads use,
+  only an ad that ends on **Find work**; never one on facts of both sides);
+  the call to action points at gigvanta.eu; the hook opens the ad.
 - **each video**: the template's length (± 0.2 s), 30 fps, the format's size,
   H.264 + AAC, -14 LUFS (± 1.5) with true peak at most -1 dBTP, under 60 MB, no
   black stretch, no frozen stretch before the end card, the poster frame, and
@@ -128,12 +137,124 @@ these hold: `ANTHROPIC_API_KEY` is set, an admin switched AI on in the
 dashboard, and this month's recorded spend plus the call's worst case stays
 within the monthly budget the admin set (0 to 50 USD). The model sees only
 `facts.json` (ids, meanings, approved phrasings, the example hooks and the
-NEVER list), never any user content. It answers in JSON; each hook must pass
-the same rules as a library hook in both languages (facts that exist and are
-not restricted, no NEVER word, no number that isn't in its facts, no quotes,
-links or hashtags, two short lines), or it is dropped. Every call's cost goes
-to `marketing_spend`. Any error means the library is used. A dry run never
-calls it. One call costs well under a cent.
+NEVER list, each fact marked with the side it speaks to), never any user
+content. It answers in JSON, and each hook is dropped unless all of these
+hold:
+
+- it names one to three facts that exist, are not restricted and hold
+  without their context (`"hook": false` marks those that don't: the
+  under-18 hours, the safety summary, the chat's safety note, which shows
+  only in a chat between an adult and someone under 18 and as a hook reads
+  as every chat with an adult, and the desktop app, whose headline over the
+  phone every ad shows would read as a phone app);
+- **it has an approved shape** in each language, because approved words in a
+  new order, or with new punctuation, make new claims ("Pay directly / from
+  Gigvanta.", "Free? / No. Fees."). One of:
+  - *a split*: line 1, a space and line 2 give one approved phrasing (or one
+    library hook built on its facts) character for character, capitals
+    included. The break may stand for a ".", ",", ":" or ";" there (never a
+    "?": "Hiring help / Free. No fees." reads as free help), and line 2 may
+    add or drop a final "." or "!", never a "?". Line 1 may not end on a word
+    that negates what follows ("no", "never", "doesn't"; "žádná", "bez",
+    "ani", "ne"), so "Under 18: no / work between 22:00 and 6:00" fails, nor
+    on a one-word sentence after another ("Hiring help? Free. / No fees.").
+    Line 1 shows alone first, so a break inside a sentence may not put a
+    negation on one line and a time on the other: "Under 18: no work /
+    between 22:00 and 6:00" (no work at all) and "Je vám méně než 18? Po
+    22:00 / se nepracuje." (night work) fail, "Under 18: / no work between
+    22:00 and 6:00" and "Under 18? / No work after 22:00." pass;
+  - *a question*: line 1 is one short question, or a few (at most five words
+    in all, no "every", "never", "no", "only" or the brand), that only echoes its answer,
+    line 2, a whole sentence of a fact's phrasing of two words or more,
+    written exactly ("Free." alone is not one). Echoing means its words other
+    than small words are a run of the answer's words in order, prepositions,
+    conjunctions and clause words included and a number with the word before
+    it ("Od 15 let?" for "Brigády pro mladé od 15 let", not "Do 15 let?"), and
+    never the end of a clause without the word that opens it ("The employer
+    replies?" does not echo "See when the employer replies"). The verbs a
+    question opens with ("need", "want", "looking"; "potřebujete", "chcete",
+    "hledáte", "máte") are part of that run, since they say whom the ad
+    speaks to: "Need a job? / Post a job in a minute" fails. If the answer
+    negates before the words the question echoes ("no", "never", "without";
+    "žádný", "bez", "nikdy", "ne-"), the run reaches the end of its sentence:
+    "Pay to apply? / Never pay to apply" and "Fees? / No fees." pass, "Does it
+    pay? / Never pay to apply" fails. A line of a few questions passes only
+    if each echoes the answer on its own too, since a viewer reads each by
+    itself: "Tutoring? Dog walking?" and "Jobs? For young people?" pass, "Does
+    it pay? To apply? / Never pay to apply" ("Does it pay?" answered "Never"),
+    "When? The employer replies?" and "Kdo? Přihlásil se?" fail. In Czech only a noun's or adjective's
+    case or number ending may change (brigáda, brigádu; mladé, mladí), never
+    to or from a singular gendered ending (mladé is not mladá, mladý or
+    mladou), never a verb's (Uložte is not Ulož; přihlásil is not přihlásila),
+    a comparative (mladé is not mladší) or another word of the root (anglicky
+    is not Anglie). Or the question is the question line of a library hook
+    built on its facts ("Hledáte brigádu? / Bez poplatků.");
+  - *two sentences*: each line is a whole sentence of a fact's phrasing, two
+    words or more, written exactly; a sentence that says "every" or "only"
+    ("každá", "jen") goes only with another of its own fact, since its reach
+    would cover the other line ("Every job has a minimum age / Jobs for young
+    people from 15").
+
+  A sentence ends at ".", "!" or "?", so a phrasing loses nothing before a
+  ":" or after a ",". A kept hook is stored with line 1 ending as in running
+  text: a split gets back the mark its break stood for ("Help for a few
+  hours," not "Help for a few hours", which joined reads as a few hours a
+  day), and the first of two sentences its full stop ("Start with a few
+  hours." / "Free. No fees.", whose title would otherwise read "Start with a
+  few hours Free. No fees.": free hours). The concept check holds every ad to
+  that;
+- **no word but small ones that its facts don't say**: every other word is in
+  their approved phrasings, or in a library hook built only on them. The free
+  small words are articles, pronouns, prepositions, conjunctions, "is"/"do"
+  and question words ("a", "the", "your", "is", "what"; "v", "pro", "vám",
+  "je", "co"); not the verbs a question opens with ("need", "looking";
+  "hledáte", "máte"), nor a Czech word with a gender ("ten", "ta"). In Czech
+  a noun's or adjective's case or number ending may change, never its gender
+  or a verb's ending (as above). The site sentences
+  behind a fact don't count, since a word can mean something else on its own
+  ("pravidla platí": the rules hold; "platí": pays);
+- its Czech and its English rest on the same approved texts in the same shape
+  (a fact's phrasings are parallel in the two languages), so the two can't
+  say different things;
+- it speaks to the side of the ads asked for: a hook on a fact only employer
+  ads use opens only employer ads (and the poster beside them), one on facts
+  only worker ads use only worker ads, one on facts of both sides none. Which
+  side a fact speaks to is read from the templates' slots and the library
+  hooks' audiences, not kept as a separate list; the concept check holds the
+  stored ad to the same;
+- it never speaks of an app and a phone together; no NEVER word, no number
+  that isn't in its facts, no quotes, links, hashtags, emoji or symbols, two
+  lines of at most 32 characters.
+
+What this guarantees: every Claude API hook that is kept is, in both
+languages and on the same approved texts, one approved phrasing of the facts
+it names written exactly over two lines (never cut right after a negation,
+nor between a negation and its time), two whole approved sentences, or one
+whole approved sentence after a short question, or a few, each made of that
+sentence's own words in order (plus small words), or of a library hook's
+question line; its lines joined with a space read as on screen; and it opens
+only ads for the side its facts speak to. What it doesn't: it doesn't judge
+tone, nor every way two true lines can be read together beyond the rules
+above. Line 1 shows alone for about 0.4 to 0.5 s before line 2, and the words
+of each line rise in one by one, 3 frames apart, so even "Under 18: / no work
+between 22:00 and 6:00" shows "Under 18: no work" for a moment (about 0.1 to
+0.2 s) before its time. So it is a strong filter,
+not the last word: every ad, a library or a Claude API one, still waits for an
+admin's approval in the dashboard before anything is published.
+
+"Every employer is vetted", "An app for your phone", "Gigvanta pays you",
+"Students love it", "Nejoblíbenější brigády", recombined ones such as "Pay
+directly / from Gigvanta." and ones that passed earlier versions of the check
+("Free? / No. Fees.", "Under 18: no / Work between 22:00 and 6:00?", "Do 15
+let? / Brigády pro mladé od 15 let", "Hiring help? / Free.", "Ulož si
+hledání?", "Need a job? / Post a job in a minute", "Mladá od 15 let?", "Does
+it pay? / Never pay to apply", "Does it pay? To apply? / Never pay to apply",
+"Under 18: no work / between 22:00 and 6:00", "V chatu s dospělým / uvidíte
+bezpečnostní tipy") are all dropped; `test/facts.test.mjs` and `test/ai.test.mjs` have
+these and more, end to end. Every call's cost goes to `marketing_spend`; a call
+is never retried, since one that timed out may still be billed. Any error means
+the library is used. A dry run never calls it. One call costs well under a
+cent.
 
 ## No paid advertising
 
@@ -153,12 +274,34 @@ gets only the secrets it needs.
 | `SUPABASE_SERVICE_KEY` | all | the service key; without it the jobs explain and stop. `SUPABASE_URL` comes from the repository variable or the live project's address. |
 | `ANTHROPIC_API_KEY` | generate | optional, see above |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | generate | optional voice-over, with the repository variable `MARKETING_TTS=elevenlabs` |
-| `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `YOUTUBE_REFRESH_TOKEN` | publish, metrics | an OAuth client with `youtube.upload` and `youtube.readonly`, authorised once by the channel owner. Uploads from an API project that hasn't passed YouTube's audit stay private; `YOUTUBE_PRIVACY` can be `unlisted` or `private`. |
+| `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `YOUTUBE_REFRESH_TOKEN` | publish, metrics | an OAuth client of type *Desktop app* with `youtube.upload` and `youtube.readonly`, authorised once by the channel owner (`tools/authorise.mjs youtube`, below). Uploads from an API project that hasn't passed YouTube's audit stay private; the repository variable `YOUTUBE_PRIVACY` can be `unlisted` or `private`. |
 | `META_ACCESS_TOKEN`, `INSTAGRAM_USER_ID`, `FACEBOOK_PAGE_ID` | publish, metrics | a long-lived Page token with `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights`, `pages_manage_posts`, `pages_read_engagement`, `read_insights` (Meta's app review); the Instagram professional account's id and the Page's id. Instagram fetches the video through a signed link that expires after an hour. |
-| `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_REFRESH_TOKEN` | publish, metrics | an app with `video.publish`, `video.list`, `user.info.basic`; the refresh token lasts a year. **TikTok must audit and approve the app before it may post publicly**; until then it can only post privately, and the publisher fails with that reason instead. |
+| `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_REFRESH_TOKEN` | publish, metrics | an app with Login Kit and the Content Posting API (`video.publish`, `video.list`, `user.info.basic`), authorised once by the account owner (`tools/authorise.mjs tiktok`, below); the refresh token lasts a year. **TikTok must audit and approve the app before it may post publicly**; until then it can only post privately: set the repository variable `TIKTOK_PRIVACY=SELF_ONLY` to post privately meanwhile, otherwise the publisher fails with that reason. |
 
 Each platform is optional: without its secrets it is "not connected" in the
 dashboard and its scheduled ads wait.
+
+**Getting the refresh tokens.** The account owner runs `tools/authorise.mjs`
+once on their own computer. It shows a sign-in link, waits for access to be
+allowed, and writes only the refresh token to stdout, so piped into `gh secret
+set` it is stored without being shown (everything else goes to the terminal):
+
+```bash
+cd marketing
+export TIKTOK_CLIENT_KEY=...                                  # from the TikTok app's page
+read -rs TIKTOK_CLIENT_SECRET && export TIKTOK_CLIENT_SECRET  # typed, not shown
+node tools/authorise.mjs tiktok | gh secret set TIKTOK_REFRESH_TOKEN --repo NG01gamer/Gigvanta
+```
+
+For TikTok, register `https://gigvanta.eu/` as the app's redirect URI (or set
+`TIKTOK_REDIRECT_URI` to the one registered); after you allow access, TikTok
+opens that page with a code in the address bar, and you paste the whole address
+into the terminal. The code is single-use, expires within minutes and is
+useless without the client secret. For YouTube (`YOUTUBE_CLIENT_ID`,
+`YOUTUBE_CLIENT_SECRET`, then `node tools/authorise.mjs youtube | gh secret set
+YOUTUBE_REFRESH_TOKEN …`) the browser comes back to this computer by itself.
+TikTok and Google may hand out a new refresh token later; the publisher's log
+says when to renew the secret.
 
 ## Costs
 
@@ -231,6 +374,7 @@ always the same sample data and never comes from the live service.
 | `worker/publish.mjs` | The publisher. |
 | `worker/metrics.mjs` | The metrics collector. |
 | `worker/platforms/` | YouTube Data API v3, Instagram and Facebook Graph API, TikTok Content Posting API. |
+| `tools/authorise.mjs` | gets the TikTok and YouTube refresh tokens, once, on the account owner's computer. |
 | `worker/rest.mjs` | The database and file store client, and the secret redaction. |
 | `test/` | Unit tests with a stand-in database and mocked platform APIs. |
 

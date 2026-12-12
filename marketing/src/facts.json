@@ -45,7 +45,8 @@
       "en": [{ "text": "Message the employer", "accent": "Message" }]
     },
     "chat-safety-note": {
-      "about": "A chat between an adult and someone under 18 shows a safety note.",
+      "about": "A chat between an adult and someone under 18 shows a safety note. Not for a hook: the note shows only in a chat between an adult and someone under 18; without that it reads as every chat with an adult. Only beside the chat screen (the messages feature).",
+      "hook": false,
       "sources": [{ "key": "safety.note.minor", "cs": ["Píšete si s dospělým", "Nahlásit nebo Zablokovat"], "en": ["chatting with an adult", "Report or Block"] }, { "key": "safety.note.adult", "cs": ["mladším 18 let"], "en": ["someone under 18"] }],
       "cs": [{ "text": "V chatu s dospělým uvidíte bezpečnostní tipy", "accent": "bezpečnostní" }],
       "en": [{ "text": "Chats with an adult show safety tips", "accent": "safety" }]
@@ -88,6 +89,7 @@
     },
     "youth-hours": {
       "about": "Under 18: at most 8 hours a day and 40 a week, all jobs together.",
+      "hook": false,
       "sources": [{ "key": "u18.allJobs", "cs": ["8 hodin denně a 40 hodin týdně"], "en": ["8 hours a day and 40 hours a week"] }],
       "cs": [{ "text": "Nejvýš 8 hodin denně a 40 hodin týdně", "accent": "8 hodin" }],
       "en": [{ "text": "At most 8 hours a day and 40 a week", "accent": "8 hours" }]
@@ -100,6 +102,7 @@
     },
     "safety-summary": {
       "about": "No night work for under-18s; anyone can report and block.",
+      "hook": false,
       "sources": [{ "key": "u18.noTimes", "cs": ["22:00 a 6:00"], "en": ["22:00 and 6:00"] }, { "key": "home.parents2", "cs": ["nahlásit", "blokovat"], "en": ["report", "block"] }],
       "cs": [{ "text": "Žádná práce v noci. Nahlášení i blokování.", "accent": "" }],
       "en": [{ "text": "No night work. Reporting and blocking.", "accent": "" }]
@@ -147,7 +150,8 @@
       "en": [{ "text": "In the browser, on a phone or a computer", "accent": "browser," }]
     },
     "desktop-app": {
-      "about": "A free app for Windows and Mac computers (there is no mobile app).",
+      "about": "A free app for Windows and Mac computers (there is no mobile app). Not for a hook: every ad and poster shows the site on a phone, so an app headline over it reads as a phone app.",
+      "hook": false,
       "sources": [{ "key": "home.appPromo.body", "cs": ["Bezplatná aplikace pro Windows a Mac"], "en": ["free app for Windows and Mac"] }],
       "cs": [{ "text": "Bezplatná aplikace pro Windows a Mac", "accent": "Windows" }],
       "en": [{ "text": "A free app for Windows and Mac", "accent": "Windows" }]
@@ -308,8 +312,8 @@
   },
   "never": {
     "_about": "Words an ad may never use, matched at the start of a word, any case. A fact listed under 'allows' may use one in exactly its own phrasings and nowhere else.",
-    "cs": ["garant", "zaruč", "platba přes", "plaťte přes", "mobilní aplikac", "aplikace do telefonu", "ios", "android", "app store", "google play", "iphone", "tisíce", "tisíc ", "milion", "nejlepší", "nejvíc", "ověřen", "okamžit", "pojišt", "%", "uživatel", "recenze od", "výdělek až", "vyděláte až", "č. 1", "jednička"],
-    "en": ["guarantee", "pay through", "mobile app", "phone app", "ios", "android", "app store", "google play", "iphone", "thousands", "million", "best", "#1", "number one", "verified", "instant", "insured", "insurance", "%", "users", "earn up to", "testimonial", "rated", "five-star", "5-star"]
+    "cs": ["garant", "zaruč", "platba přes", "plaťte přes", "mobilní aplikac", "mobil", "telefonní aplikac", "aplikace do telefonu", "aplikace pro telefon", "aplikace v telefonu", "appk", "ios", "android", "app store", "google play", "iphone", "smartphon", "tisíce", "tisíc ", "milion", "nejlepší", "nejvíc", "nejoblíben", "ověřen", "prověřen", "okamžit", "týž den", "tentýž den", "pojišt", "%", "uživatel", "recenze od", "výdělek až", "vyděláte až", "č. 1", "jednička"],
+    "en": ["guarantee", "pay through", "mobile app", "phone app", "app for your phone", "app on your phone", "smartphone", "ios", "android", "app store", "google play", "iphone", "thousands", "million", "best", "most popular", "#1", "number one", "verified", "vetted", "instant", "same day", "same-day", "insured", "insurance", "%", "users", "earn up to", "testimonial", "rated", "five-star", "5-star"]
   },
   "hashtags": {
     "cs": { "common": ["#gigvanta", "#brigada", "#praha"], "workers": ["#brigady", "#prvnibrigada", "#studenti"], "employers": ["#brigadnici", "#malefirmy"], "parents": ["#rodice", "#brigada15"], "all": ["#prace"] },

@@ -1,6 +1,8 @@
 // TikTok, through the TikTok Content Posting API (official): a direct post
 // with FILE_UPLOAD in chunks, then the publish status until TikTok has it.
-// Statistics come from the Display API's video query.
+// Statistics come from the Display API's video query. TikTok names the public
+// video id only once the post is public; until then the post is recorded
+// under its publish id, and the metrics look the public id up first.
 //
 // Secrets: TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET and TIKTOK_REFRESH_TOKEN of
 // an app with the video.publish, video.list and user.info.basic scopes,
@@ -79,7 +81,7 @@ export async function publish({ ad, media, text, env = process.env, fetchImpl = 
   for (let i = 0; ; i++) {
     const st = await api(fetchImpl, `${API}/post/publish/status/fetch/`, token, { publish_id: init.publish_id }, 'TikTok post status', env);
     if (st.status === 'PUBLISH_COMPLETE') {
-      const id = (st.publicaly_available_post_id || st.publicly_available_post_id || [])[0];
+      const id = publicId(st);
       const user = creator.creator_username;
       return { post_id: id ? String(id) : init.publish_id, post_url: id && user ? `https://www.tiktok.com/@${user}/video/${id}` : null };
     }
@@ -89,11 +91,22 @@ export async function publish({ ad, media, text, env = process.env, fetchImpl = 
   }
 }
 
+/** The public video id in a publish status (TikTok's field is spelled "publicaly"). */
+const publicId = (st) => (st.publicaly_available_post_id || st.publicly_available_post_id || [])[0];
+
 export async function metrics({ ad, env = process.env, fetchImpl = fetch }) {
   if (!configured(env)) return { skipped: 'not_connected' };
   const token = await accessToken(env, fetchImpl);
+  let videoId = String(ad.post_id);
+  // A public video id is a number; anything else is the publish id the post was recorded under.
+  if (!/^\d+$/.test(videoId)) {
+    const st = await api(fetchImpl, `${API}/post/publish/status/fetch/`, token, { publish_id: videoId }, 'TikTok post status', env);
+    const id = publicId(st);
+    if (!id) return { skipped: 'no_public_id' };
+    videoId = String(id);
+  }
   const data = await api(fetchImpl, `${API}/video/query/?fields=id,view_count,like_count,comment_count,share_count`, token,
-    { filters: { video_ids: [String(ad.post_id)] } }, 'TikTok video stats', env);
+    { filters: { video_ids: [videoId] } }, 'TikTok video stats', env);
   const v = (data.videos || [])[0];
   if (!v) throw new Error('TikTok has no statistics for this video (private, or removed?)');
   return { views: v.view_count ?? null, likes: v.like_count ?? null, comments: v.comment_count ?? null, shares: v.share_count ?? null };

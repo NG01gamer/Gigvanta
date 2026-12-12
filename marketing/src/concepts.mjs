@@ -222,18 +222,31 @@ export function armsFor(facts, { objective, audience, extraHooks = [] }) {
   return [];
 }
 
-/** Line choices shared by all variants of one concept: a fact not already in the hook, and one of its phrasings. */
+/**
+ * Line choices shared by all variants of one concept: a fact no hook of theirs
+ * already says, and one of its phrasings. hookFacts: the facts of every
+ * variant's hook. A slot with a single fact that a hook uses takes another
+ * phrasing of it where there is one, so no line says a hook again (hire20's
+ * "Post a job in a minute" after the hook "Post a job / in a minute.").
+ */
 export function chooseLines(facts, template, hookFacts, rng) {
   const spec = TEMPLATES[template];
   const choices = {};
+  const inHooks = new Set(hookFacts);
   const used = new Set(hookFacts);
+  const count = (fact) => Math.min(phrasings(facts, fact, 'cs').length, phrasings(facts, fact, 'en').length);
   for (const [slot, s] of Object.entries(spec.slots)) {
+    if (s.facts.length === 1) {
+      const [fact] = s.facts;
+      const n = count(fact);
+      if (inHooks.has(fact) && n > 1) choices[slot] = { fact, phrasing: ((s.phrasing || 0) + 1) % n };
+      continue;
+    }
     const options = s.facts.filter((f) => !used.has(f));
-    if (s.facts.length < 2 || !options.length) continue;
+    if (!options.length) continue;
     const fact = options[Math.floor(rng() * options.length)];
     used.add(fact);
-    const n = Math.min(phrasings(facts, fact, 'cs').length, phrasings(facts, fact, 'en').length);
-    choices[slot] = { fact, phrasing: Math.floor(rng() * n) };
+    choices[slot] = { fact, phrasing: Math.floor(rng() * count(fact)) };
   }
   return choices;
 }
@@ -261,7 +274,8 @@ export function generateConcepts({ facts, settings, campaigns = [], history = {}
     const picks = chooseArms(arms, stats, { rng, count: variants });
     if (!picks.length) return;
     const template = picks[0].template;
-    const choices = chooseLines(facts, template, picks[0].hook.facts, rng);
+    // The variants of a template share their lines, so no line may repeat any of their hooks.
+    const choices = chooseLines(facts, template, picks.filter((p) => p.template === template).flatMap((p) => p.hook.facts), rng);
     const key = `${date}-${i + 1}`;
     picks.forEach((pick, v) => {
       const variant = String.fromCharCode(65 + v);

@@ -41,7 +41,8 @@ test('with ElevenLabs on, each caption window is read aloud and placed in its wi
   const body = JSON.parse(req.body);
   assert.equal(body.text, 'Líbí se vám nabídka? Uložte si ji.');
   assert.equal(body.model_id, 'eleven_multilingual_v2');
-  assert.equal(body.language_code, 'cs');
+  // Multilingual v2 takes the language from the text; ElevenLabs refuses language_code for it.
+  assert.ok(!('language_code' in body), 'no language_code for eleven_multilingual_v2');
   assert.match(JSON.parse(f.requests[3].body).text, /^Najít práci: gigvanta\.eu$/);
   // The same lines again come from the cache: no new calls.
   await voiceOver(concept, { env: ENV, fetchImpl, publicDir: dir });

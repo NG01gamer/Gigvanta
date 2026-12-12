@@ -131,3 +131,13 @@ export const fitSize = (text, size, width) => {
   const longest = Math.max(1, ...String(text).split(/\s+/).map((w) => [...w].length));
   return Math.min(size, Math.floor(width / (longest * GLYPH_EM)));
 };
+
+/**
+ * Whether the last two words of a headline fit `width` together at `size`, so
+ * they may be held on one line (no word alone on the last line). Where they
+ * don't ("Napište zaměstnavateli."), they must be free to wrap.
+ */
+export const keepLastTwo = (text, size, width) => {
+  const words = String(text).trim().split(/\s+/);
+  return words.length < 2 || [...words.slice(-2).join(' ')].length * GLYPH_EM * size <= width;
+};
