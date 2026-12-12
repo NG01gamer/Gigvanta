@@ -1,0 +1,231 @@
+{
+  "cs": {
+    "hook": [
+      {
+        "text": "Brigáda"
+      },
+      {
+        "text": "už od 15 let?",
+        "accent": "15 let"
+      }
+    ],
+    "scenes": {
+      "home": {
+        "text": "Drobné brigády v Praze i jinde v Česku",
+        "accent": "Drobné brigády"
+      },
+      "jobs": {
+        "text": "Doučování, venčení psů, pomoc na akcích",
+        "accent": "Doučování"
+      },
+      "apply": {
+        "text": "Pošlete přihlášku s krátkou zprávou",
+        "accent": "přihlášku"
+      },
+      "status": {
+        "text": "Uvidíte, kdy zaměstnavatel odpoví",
+        "accent": "odpoví"
+      },
+      "safety": {
+        "text": "Pravidla, která chrání mladší 18 let",
+        "accent": "chrání"
+      },
+      "safetySub": "Žádná práce v noci. Nahlášení i blokování."
+    },
+    "free": {
+      "text": "Zdarma. Bez poplatků.",
+      "accent": "Zdarma."
+    },
+    "freeSub": "Odměnu si domluvíte přímo se zaměstnavatelem.",
+    "slogan": [
+      "Začněte v malém.",
+      "Dojděte dál."
+    ],
+    "cta": "Najít práci",
+    "url": "gigvanta.eu",
+    "sample": "Ukázka s vymyšlenými daty"
+  },
+  "en": {
+    "hook": [
+      {
+        "text": "A first job"
+      },
+      {
+        "text": "from age 15?",
+        "accent": "15"
+      }
+    ],
+    "scenes": {
+      "home": {
+        "text": "Small jobs in Prague and across Czechia",
+        "accent": "Small jobs"
+      },
+      "jobs": {
+        "text": "Tutoring, dog walking, help at events",
+        "accent": "Tutoring"
+      },
+      "apply": {
+        "text": "Apply with a short note",
+        "accent": "Apply"
+      },
+      "status": {
+        "text": "See when the employer replies",
+        "accent": "replies"
+      },
+      "safety": {
+        "text": "Rules that protect under-18s",
+        "accent": "protect"
+      },
+      "safetySub": "No night work. Reporting and blocking."
+    },
+    "free": {
+      "text": "Free. No fees.",
+      "accent": "Free."
+    },
+    "freeSub": "You agree on pay directly with the employer.",
+    "slogan": [
+      "Start small.",
+      "Go further."
+    ],
+    "cta": "Find work",
+    "url": "gigvanta.eu",
+    "sample": "Shown with made-up sample data"
+  },
+  "_sources": {
+    "about": "Every claim in the advertisement and the place on the live site (website/i18n/<lang>.json keys) that says the same. check.mjs verifies the keys exist and that each listed phrase appears in them.",
+    "claims": [
+      {
+        "claim": "hook / scenes.home: small jobs in Prague and across Czechia, from 15",
+        "keys": [
+          "home.lede"
+        ],
+        "phrases": {
+          "cs": [
+            "Drobné brigády",
+            "od 15 let",
+            "v Praze i jinde v Česku"
+          ],
+          "en": [
+            "Small jobs",
+            "from 15",
+            "Prague and across Czechia"
+          ]
+        }
+      },
+      {
+        "claim": "scenes.jobs: tutoring, dog walking, help at events",
+        "keys": [
+          "home.lede"
+        ],
+        "phrases": {
+          "cs": [
+            "doučování",
+            "venčení psů",
+            "pomoc na akcích"
+          ],
+          "en": [
+            "tutoring",
+            "dog walking",
+            "help at events"
+          ]
+        }
+      },
+      {
+        "claim": "scenes.apply / scenes.status: apply with a short note, see when the employer replies",
+        "keys": [
+          "home.young2"
+        ],
+        "phrases": {
+          "cs": [
+            "krátkou zprávou",
+            "kdy zaměstnavatel odpoví"
+          ],
+          "en": [
+            "short note",
+            "when the employer replies"
+          ]
+        }
+      },
+      {
+        "claim": "scenes.safety: rules protecting under-18s hold on the server",
+        "keys": [
+          "home.parentsLede"
+        ],
+        "phrases": {
+          "cs": [
+            "18"
+          ],
+          "en": [
+            "under 18"
+          ]
+        }
+      },
+      {
+        "claim": "scenes.safetySub: no work 22:00-6:00 for under-18s; report and block",
+        "keys": [
+          "home.faq.oldApp.a",
+          "home.parents2"
+        ],
+        "phrases": {
+          "cs": [
+            "22:00",
+            "nahlásit",
+            "blokovat"
+          ],
+          "en": [
+            "22:00",
+            "report",
+            "block"
+          ]
+        }
+      },
+      {
+        "claim": "free / freeSub: free, no fees; pay agreed directly",
+        "keys": [
+          "home.faq.free.a"
+        ],
+        "phrases": {
+          "cs": [
+            "poplat",
+            "přímo"
+          ],
+          "en": [
+            "No fees",
+            "directly"
+          ]
+        }
+      },
+      {
+        "claim": "slogan",
+        "keys": [
+          "home.heroStart",
+          "home.heroGo"
+        ],
+        "phrases": {
+          "cs": [
+            "Začněte v malém.",
+            "Dojděte dál."
+          ],
+          "en": [
+            "Start small.",
+            "Go further."
+          ]
+        }
+      },
+      {
+        "claim": "cta",
+        "keys": [
+          "home.findWork"
+        ],
+        "phrases": {
+          "cs": [
+            "Najít práci"
+          ],
+          "en": [
+            "Find work"
+          ]
+        }
+      }
+    ]
+  }
+}

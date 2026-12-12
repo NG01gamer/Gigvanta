@@ -1,0 +1,25 @@
+{
+  "name": "gigvanta-marketing",
+  "private": true,
+  "type": "module",
+  "description": "Gigvanta's advertisement generator: footage from the real website, videos with Remotion and FFmpeg.",
+  "scripts": {
+    "capture": "node capture/capture.mjs",
+    "music": "python3 audio/make_music.py",
+    "render": "node render/render.mjs",
+    "studio": "remotion studio src/index.ts"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.549",
+    "@remotion/cli": "4.0.549",
+    "@remotion/renderer": "4.0.549",
+    "playwright": "1.63.0",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.7",
+    "typescript": "5.9.3"
+  }
+}
