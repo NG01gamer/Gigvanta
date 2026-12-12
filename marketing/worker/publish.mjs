@@ -1,0 +1,128 @@
+// The publisher: posts the advertisements a person approved and scheduled,
+// once their time has come, through each platform's official API.
+//
+//   node worker/publish.mjs            (SUPABASE_URL, SUPABASE_SERVICE_KEY and the platform secrets in the environment)
+//
+// It refuses to do anything while the emergency stop is on (checked before
+// every post), and it only ever takes ads with status 'scheduled' whose time
+// has come and that a person reviewed (reviewed_by set): an ad that was never
+// approved can't be scheduled in the first place (marketing_schedule), and is
+// left alone here too. A platform without its secrets is skipped (the ad stays
+// scheduled, with a note), never reported as posted. A failed post is marked
+// failed with the platform's reason, never with a secret.
+import { fileURLToPath } from 'node:url';
+import { linkFor } from '../src/concepts.mjs';
+import { TEMPLATES } from '../src/templates/specs.mjs';
+import { CONNECTORS } from './platforms/index.mjs';
+import { logEvent, readSettings, redact, restFromEnv } from './rest.mjs';
+
+export const PER_RUN = 10;
+
+/** The words a platform gets: the concept's caption for it, or the ad's own with that platform's link. */
+export function textFor(ad, platform) {
+  const c = ad.concept && ad.concept.captions && ad.concept.captions[platform];
+  if (c) return { caption: c.caption, hashtags: c.hashtags || [], link: c.link, title: c.title || String(ad.caption || '').split('\n')[0].slice(0, 100) };
+  const link = ad.link ? linkFor(ad.link, platform) : 'https://gigvanta.eu/';
+  return { caption: ad.caption, hashtags: ad.hashtags || [], link, title: String(ad.caption || '').split('\n')[0].slice(0, 100) };
+}
+
+/** The ad's file as the connectors want it: its kind, its bytes (read once), or a short-lived link. */
+export function mediaFor(rest, ad) {
+  // A poster goes out as its JPEG copy (Instagram takes JPEG only).
+  const key = ad.video_path || String(ad.poster_path || '').replace(/\.png$/, '.jpg');
+  let bytes = null;
+  return {
+    kind: ad.video_path ? 'video' : 'image',
+    key,
+    bytes: async () => (bytes ||= await rest.download(key)),
+    signedUrl: () => rest.signedUrl(key, 3600),
+  };
+}
+
+async function setAccount(rest, platform, patch, log) {
+  try {
+    await rest.update('marketing_accounts', { platform: `eq.${platform}` }, { ...patch, last_checked_at: new Date().toISOString() });
+  } catch (e) { log(`(could not update the ${platform} account: ${redact(e.message)})`); }
+}
+
+/**
+ * publishDue({rest, env, connectors, now, log}) -> {published, failed, skipped, refused, stopped}
+ */
+export async function publishDue({ rest, env = process.env, connectors = CONNECTORS, now = () => new Date(), log = console.log, fetchImpl = fetch, sleep } = {}) {
+  const result = { published: 0, failed: 0, skipped: 0, refused: 0, stopped: false };
+  const settings = await readSettings(rest);
+  if (settings.emergency_stop) {
+    log('emergency stop is on: nothing is published');
+    result.stopped = true;
+    return result;
+  }
+  const due = await rest.select('marketing_ads', {
+    select: '*', status: 'eq.scheduled', scheduled_for: `lte.${now().toISOString()}`, order: 'scheduled_for.asc', limit: PER_RUN });
+  for (const ad of due || []) {
+    // The stop button may be pressed while we work: look again before every post.
+    if ((await readSettings(rest)).emergency_stop) {
+      log('emergency stop switched on: stopping');
+      result.stopped = true;
+      break;
+    }
+    if (ad.status !== 'scheduled' || !ad.reviewed_by || !ad.reviewed_at || !ad.scheduled_for || new Date(ad.scheduled_for) > now()) {
+      result.refused++;
+      await logEvent(rest, { source: 'publisher', kind: 'publish_refused', ad_id: ad.id, details: { reason: 'not approved and scheduled by a person' } }, log);
+      continue;
+    }
+    const platform = ad.platform;
+    const connector = connectors[platform];
+    if (!connector) {
+      result.refused++;
+      await logEvent(rest, { source: 'publisher', kind: 'publish_refused', ad_id: ad.id, details: { reason: `unknown platform ${platform}` } }, log);
+      continue;
+    }
+    let out;
+    try {
+      const spec = TEMPLATES[ad.template];
+      const withLength = { ...ad, duration_sec: spec && spec.durationInFrames ? spec.durationInFrames / 30 : null };
+      out = await connector.publish({ ad: withLength, media: mediaFor(rest, ad), text: textFor(ad, platform), env, fetchImpl, log, ...(sleep ? { sleep } : {}) });
+    } catch (e) {
+      const error = redact(e.message, env);
+      result.failed++;
+      await rest.update('marketing_ads', { id: `eq.${ad.id}`, status: 'eq.scheduled' }, { status: 'failed', error });
+      await setAccount(rest, platform, { status: 'error', last_error: error }, log);
+      await logEvent(rest, { source: 'publisher', kind: 'publish_failed', ad_id: ad.id, details: { platform, error } }, log);
+      continue;
+    }
+    if (out && out.skipped) {
+      result.skipped++;
+      const note = `not_connected: add the ${platform} secrets to post this ad; it stays scheduled`;
+      if (ad.error !== note) {
+        await rest.update('marketing_ads', { id: `eq.${ad.id}`, status: 'eq.scheduled' }, { error: note });
+        await logEvent(rest, { source: 'publisher', kind: 'publish_skipped', ad_id: ad.id, details: { platform, reason: out.skipped } }, log);
+      }
+      await setAccount(rest, platform, { status: 'not_connected', last_error: null }, log);
+      continue;
+    }
+    if (!out || !out.post_id) {
+      result.failed++;
+      const error = `${platform} returned no post id`;
+      await rest.update('marketing_ads', { id: `eq.${ad.id}`, status: 'eq.scheduled' }, { status: 'failed', error });
+      await logEvent(rest, { source: 'publisher', kind: 'publish_failed', ad_id: ad.id, details: { platform, error } }, log);
+      continue;
+    }
+    result.published++;
+    await rest.update('marketing_ads', { id: `eq.${ad.id}`, status: 'eq.scheduled' },
+      { status: 'published', published_at: now().toISOString(), post_id: String(out.post_id), post_url: out.post_url || null, error: null });
+    await setAccount(rest, platform, { status: 'connected', last_error: null }, log);
+    await logEvent(rest, { source: 'publisher', kind: 'published', ad_id: ad.id, details: { platform, post_id: String(out.post_id), post_url: out.post_url || null } }, log);
+  }
+  return result;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const rest = restFromEnv();
+  if (!rest) {
+    console.log('SUPABASE_URL and SUPABASE_SERVICE_KEY are not set: nothing to publish.');
+    process.exit(0);
+  }
+  publishDue({ rest }).then((r) => {
+    console.log(`published ${r.published}, failed ${r.failed}, skipped (not connected) ${r.skipped}, refused ${r.refused}${r.stopped ? ', stopped by the emergency stop' : ''}`);
+  }, (e) => { console.error(redact(e.message)); process.exit(1); });
+}

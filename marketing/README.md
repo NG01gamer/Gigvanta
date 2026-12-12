@@ -1,68 +1,238 @@
 # Gigvanta advertisements
 
-Short videos about Gigvanta, made from the real website. Everything here runs
-on your own computer or in CI. Nothing is published and no money is spent
-unless a person approves it.
+Short videos and posters about Gigvanta, made from the real website, checked
+against what the site actually says, and put in a queue for a person to
+approve. Nothing is published unless a person approves it in the marketing
+dashboard, and nothing here can spend money on advertising.
 
-## What it makes
+## How it works, end to end
 
-A 30-second advertisement in Czech and English. Each language comes in three
-formats:
+```
+ every day 05:17 UTC (GitHub Actions)                       the dashboard (admins only)
+ ┌──────────────────────────────────────────────┐           ┌────────────────────────────┐
+ │ worker/generate.mjs                           │           │ approve or reject each ad, │
+ │  settings: automation on? emergency stop off? │  queue    │ then schedule it on a      │
+ │  footage: local stack, made-up sample data    │ ───────▶  │ platform and a time        │
+ │  concepts: objective, template, hook, lines   │ pending_  └─────────────┬──────────────┘
+ │  render (Remotion + FFmpeg), check every ad   │ review                  │ scheduled
+ └──────────────────────────────────────────────┘                         ▼
+ every hour at :23   worker/publish.mjs   posts what is due, through the official APIs
+ every day 06:41     worker/metrics.mjs   views, likes, comments, shares; account state
+                     sign-ups per day and utm link (a database trigger, no personal data)
+                                    └──▶ learning: tomorrow's concepts favour what worked
+```
 
-| Format | Size | For |
-|---|---|---|
-| vertical | 1080 × 1920 (9:16) | TikTok, Instagram Reels, YouTube Shorts, Facebook Reels |
-| square | 1080 × 1080 (1:1) | Instagram and Facebook feeds |
-| landscape | 1920 × 1080 (16:9) | YouTube, websites |
-
-Each video comes with a poster image (`.jpg`) and captions (`.srt`).
-
-**The story** follows a 120 BPM beat, so the cuts land on the music:
-
-1. The hook (0–2 s).
-2. The site in use: the home page, the job list, a job, an application with a short note being typed and sent, the application accepted, and the chat with its safety note for under-18s.
-3. "Free. No fees."
-4. The logo, the slogan, and **Find work · gigvanta.eu**.
+1. **Settings.** The generator reads `marketing_settings`. With automation off,
+   or the emergency stop on, it stops before doing anything.
+2. **Objective.** Each concept serves the active campaign's objective, or, with
+   no campaign running, the next in a daily rotation: awareness, worker
+   sign-ups, employer sign-ups, a feature.
+3. **Template and hook.** An epsilon-greedy bandit picks a (template, hook)
+   pair: 80 % of the time the one with the best results so far, 20 % of the
+   time a random one, so new hooks get tried. Results are each published ad's
+   views per day and the sign-ups attributed to its link; one sign-up counts
+   as much as 10,000 views a day. Variants A and B of a concept say the same
+   lines with different hooks, so the comparison is fair.
+4. **Lines.** Every line is a phrasing of a fact in `src/facts.json`, the
+   allow-list of what Gigvanta can say today (see Honesty rules).
+5. **Render.** Remotion draws the template with the concept's words and the
+   real screens; FFmpeg sets the loudness for social video. Each video gets a
+   poster frame and captions (`.srt`); posters are PNGs.
+6. **Check.** `check/lib.mjs` checks every ad (below). An ad that fails never
+   reaches the queue; the failure is in the activity log.
+7. **Queue.** What passed is uploaded to the private `marketing` bucket
+   (`ads/<date>/<id>.mp4|jpg|srt|png`) and added to `marketing_ads` as
+   `pending_review`, with its check report, caption, hashtags and tracked link.
+8. **Approval.** A person watches it in the dashboard and approves or rejects
+   it. Only an approved ad can be scheduled, on one platform at one time.
+9. **Publish.** Every hour the publisher posts the scheduled ads whose time has
+   come. It checks the emergency stop before every post and never touches an
+   ad no person reviewed. A platform without its secrets is skipped (the ad
+   stays scheduled with a note); it never pretends to have posted.
+10. **Measure and learn.** Every day the metrics worker reads each post's
+    numbers from the platform. Sign-ups are counted by a database trigger as a
+    per-day number per `utm_campaign` and `utm_source`, never linked to a
+    person. Tomorrow's concepts use both.
 
 ## Honesty rules
 
-- **Real screens only.** Every screen is the real website, captured by `capture/capture.mjs`. It runs against a local copy of the service filled with made-up sample data (`capture/seed.mjs`). The video says so on screen: "Shown with made-up sample data". Footage is never taken from, and sample data is never written to, the live service; both scripts refuse any address that isn't 127.0.0.1 or localhost.
-- **Every claim comes from the live site.** The wording lives in `src/copy.json`. Its `_sources` section names the site text (in `website/i18n`) behind each claim. `check/check.mjs` checks that this text exists, and that the ad never uses words such as "guarantee", "verified" (employer verification is not open yet), "mobile app" or invented numbers.
-- **No testimonials, statistics or reviews.** The ad contains no quotes and no figures, so none can be made up.
-- **The music is our own.** `audio/make_music.py` composes it from scratch, along with the two sound effects. No licence is needed and nothing is downloaded. The track is 120 BPM in C major, 30 s long, and ends on a hit at 28 s where the logo lands.
-- **Fonts and logo come from the repository:** Inter and Space Grotesk in `assets/fonts` (SIL OFL), and the logo path from `website/img/logo.svg`. The colours follow `docs/BRAND.md`.
+- **Only what the site says.** `src/facts.json` lists every claim an ad may
+  make, each with short Czech and English phrasings and its sources: keys in
+  `website/i18n/<lang>.json` and the phrases that must appear there. The check
+  verifies each source and that **every number a phrasing uses is in its
+  sources**. A fact can't be added without the site text that backs it.
+- **Every line is a fact, word for word.** Each line of a concept carries its
+  fact id, and its text must equal one of that fact's phrasings, in a slot of
+  the template allowed to use that fact. Hooks come from the hook library
+  (each tied to facts) or, optionally, from the Claude API under the same rules.
+- **Never.** No word from the NEVER list (`facts.json`: "guarantee",
+  "verified", "mobile app", "thousands", "best", "%", ...). Employer
+  verification is not open yet: the only sentence about it is the site's own
+  "every job shows whether its employer is verified", kept as a restricted fact
+  that no template uses. There is no mobile app: the facts say website and an
+  app for Windows and Mac.
+- **No testimonials, statistics or reviews.** No quotes, no figures beyond the
+  site's own (ages, hours, times), so none can be made up.
+- **Real screens, sample data.** Footage is the real website captured by
+  Playwright from a local copy of the service filled with made-up sample data
+  (`capture/seed.mjs`). Every video and poster says so on screen. The capture
+  scripts refuse any address other than 127.0.0.1 or localhost.
+- **Own music.** `audio/make_music.py` composes the three tracks and the two
+  sound effects from scratch; no licence is needed and nothing is downloaded.
+- **Brand.** Inter and Space Grotesk from `assets/fonts` (SIL OFL), the logo's
+  chevrons from `website/img/logo.svg`, the colours of `docs/BRAND.md`.
 
-## Make the videos
+## What it makes
 
-You need Docker (for the local stack), Node 22, Python 3 with numpy, FFmpeg and Chromium. Playwright's Chromium works: set `PLAYWRIGHT_BROWSERS_PATH` if it is not in the default place.
+| Template | Length | For | Story |
+|---|---|---|---|
+| `ad30` | 30 s | people looking for work | hook, the front page, jobs, applying with a note, the application accepted, the chat's safety note, free, logo and **Find work** |
+| `hire20` | 20 s | people hiring | hook, a job being posted (title typed, pay, minimum age), an applicant accepted, the finished job on a computer with its review button, free, logo and **Post a job** |
+| `feature15` | 15 s | one feature | hook, the feature on its real screen with its fact (saved jobs, saved searches with daily emails, the "Under 18?" box on a job, the chat with its safety note), logo |
+| `static` | poster | any | the hook as the headline, one fact, a real screen in a phone frame, logo, call to action |
+
+Videos come in **vertical** 1080 × 1920 (TikTok, Reels, Shorts, Facebook
+Reels), **square** 1080 × 1080 and **landscape** 1920 × 1080; posters in
+**static-square** 1080 × 1080 and **static-vertical** 1080 × 1920. Every
+video has the hook in its first second, animated captions, the brand, real
+screens, the sample-data note, the call to action to gigvanta.eu, captions as
+`.srt`, and music on a 120 BPM grid whose last hit lands the logo. Czech copy
+uses vykání and gender-neutral wording.
+
+**Voice-over (optional, off by default).** `render/tts.mjs` reads the ad's own
+caption lines aloud through ElevenLabs' official API when `MARKETING_TTS=elevenlabs`
+and `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` are set; the music ducks
+under it, and `MARKETING_TTS_MAX_CHARS` (default 1,500 per run) caps the cost.
+Without them there is no voice; no audio is ever faked. Another provider plugs
+in as one more entry in `PROVIDERS`.
+
+## The checks
+
+`check/check.mjs` (and the generator, on every ad) checks:
+
+- **facts.json** against the site: every source key exists, every phrase is in
+  it, every number in a phrasing is in its sources, no NEVER word.
+- **each concept**: every slot has one line; each line's fact may be used in
+  that slot, is not restricted, and its text is one of the fact's phrasings;
+  the hook is the library's word for word (or a Claude API hook that passes the
+  same rules); the call to action points at gigvanta.eu; the hook opens the ad.
+- **each video**: the template's length (± 0.2 s), 30 fps, the format's size,
+  H.264 + AAC, -14 LUFS (± 1.5) with true peak at most -1 dBTP, under 60 MB, no
+  black stretch, no frozen stretch before the end card, the poster frame, and
+  captions that match the concept. **Each poster**: PNG of the format's size.
+
+## The Claude API (optional, off by default)
+
+`src/ai.mjs` asks Claude Haiku 5.5 for new hook phrasings only when **all** of
+these hold: `ANTHROPIC_API_KEY` is set, an admin switched AI on in the
+dashboard, and this month's recorded spend plus the call's worst case stays
+within the monthly budget the admin set (0 to 50 USD). The model sees only
+`facts.json` (ids, meanings, approved phrasings, the example hooks and the
+NEVER list), never any user content. It answers in JSON; each hook must pass
+the same rules as a library hook in both languages (facts that exist and are
+not restricted, no NEVER word, no number that isn't in its facts, no quotes,
+links or hashtags, two short lines), or it is dropped. Every call's cost goes
+to `marketing_spend`. Any error means the library is used. A dry run never
+calls it. One call costs well under a cent.
+
+## No paid advertising
+
+There is no code path that creates a paid campaign or spends money on ads.
+The paid budget is fixed at 0 in the database (a check constraint), and the
+generator refuses to run if it ever isn't.
+
+## Secrets
+
+Secrets live only in GitHub Actions secrets (or your shell's environment),
+never in the repository or the database, and never appear in a log or an error
+message (`worker/rest.mjs` `redact`). Each step of `.github/workflows/marketing.yml`
+gets only the secrets it needs.
+
+| Secret | Used by | What |
+|---|---|---|
+| `SUPABASE_SERVICE_KEY` | all | the service key; without it the jobs explain and stop. `SUPABASE_URL` comes from the repository variable or the live project's address. |
+| `ANTHROPIC_API_KEY` | generate | optional, see above |
+| `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | generate | optional voice-over, with the repository variable `MARKETING_TTS=elevenlabs` |
+| `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `YOUTUBE_REFRESH_TOKEN` | publish, metrics | an OAuth client with `youtube.upload` and `youtube.readonly`, authorised once by the channel owner. Uploads from an API project that hasn't passed YouTube's audit stay private; `YOUTUBE_PRIVACY` can be `unlisted` or `private`. |
+| `META_ACCESS_TOKEN`, `INSTAGRAM_USER_ID`, `FACEBOOK_PAGE_ID` | publish, metrics | a long-lived Page token with `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights`, `pages_manage_posts`, `pages_read_engagement`, `read_insights` (Meta's app review); the Instagram professional account's id and the Page's id. Instagram fetches the video through a signed link that expires after an hour. |
+| `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_REFRESH_TOKEN` | publish, metrics | an app with `video.publish`, `video.list`, `user.info.basic`; the refresh token lasts a year. **TikTok must audit and approve the app before it may post publicly**; until then it can only post privately, and the publisher fails with that reason instead. |
+
+Each platform is optional: without its secrets it is "not connected" in the
+dashboard and its scheduled ads wait.
+
+## Costs
+
+- **GitHub Actions**: free for a public repository. (For a private one, the
+  daily generate run takes about 20 to 30 minutes and the hourly publish runs
+  about a minute each: roughly 1,500 minutes a month, inside the Free plan's
+  2,000.)
+- **Supabase**: the database rows are tiny; the bucket is the cost to watch. A
+  20 s vertical video is about 7 MB, so the default (1 concept, 2 variants, 2
+  languages, vertical) adds about 30 MB a day. To stay within the free tier's
+  1 GB, the generator removes the files of ads rejected or withdrawn over 14
+  days ago and of ads published over 60 days ago (the rows, words, reports,
+  post links and numbers stay). Review the queue: ads waiting for review keep
+  their files.
+- **Claude API**: optional and off by default; capped by the monthly budget.
+- **Voice-over**: optional and off by default; capped per run.
+- **Remotion**: free for individuals and companies of up to three people; a
+  bigger company needs a Remotion company licence
+  ([remotion.dev/license](https://www.remotion.dev/license)). FFmpeg and
+  Playwright are open source.
+- **Advertising**: none. Posting through the platforms' APIs is free.
+
+## Run it
+
+You need Docker (for the local stack), Node 22, Python 3 with numpy, FFmpeg
+and Chromium (Playwright's works; set `PLAYWRIGHT_BROWSERS_PATH` if it isn't in
+the default place).
 
 ```bash
 cd marketing
 npm ci
-python3 audio/make_music.py            # public/audio: music-30.wav, whoosh.wav, tap.wav
+node --test 'test/*.test.mjs'           # unit tests (no network, no browser)
+python3 audio/make_music.py             # public/audio: music-30/20/15.wav, whoosh.wav, tap.wav
 capture/run.sh                          # a fresh local stack "mkt", sample data, screens into public/footage
-node render/render.mjs                  # out/<date>/: 6 videos, posters, captions (about 1 minute each)
-node check/check.mjs out/<date>         # facts, length, size, loudness, black or frozen stretches
+node worker/generate.mjs --dry-run      # today's concepts rendered and checked into out/<date>/dry-run; nothing uploaded or written
+node render/render.mjs --templates hire20,feature15,static --langs cs,en --sheets   # examples from the library
+node check/check.mjs out/<date>         # facts, words, length, size, loudness, black or frozen stretches
 ```
 
-- **Fewer formats:** `node render/render.mjs --only ad30-cs-vertical,ad30-en-square` renders only those.
-- **Single frames:** `node render/stills.mjs <dir> 40,300,880 ad30-cs-vertical` renders a few frames, for checking a layout.
+- **Some formats only:** `--formats vertical,static-square`; **chosen hooks:** `--hooks hire-hours,alerts-daily`.
+- **Frame sheets:** `--sheets` (or `node render/sheets.mjs out/<date>`) writes `<name>.frames.png`, one frame from each caption window.
+- **Single frames:** `node render/stills.mjs <dir> 40,300,880 ad30-vertical,hire20-square --lang en`.
 - **Live preview:** `npm run studio` opens Remotion's preview.
+- **The real thing:** with `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` set,
+  `node worker/generate.mjs` fills the queue, `node worker/publish.mjs`
+  posts what is due, `node worker/metrics.mjs` collects the numbers. In CI,
+  Actions → Marketing → Run workflow offers dry-run, generate, publish and metrics.
 
-**The local stack.** `capture/run.sh` uses its own stack, named `mkt`, on ports 573xx. It never touches the stack that the tests use. It resets the stack each time, so the footage is always the same sample data.
-
-**Licences.** Remotion is free for individuals and for companies of up to three people. A bigger company needs a Remotion company licence ([remotion.dev/license](https://www.remotion.dev/license)). FFmpeg and Playwright are open source.
+**The local stack.** `capture/run.sh` uses its own stack, named `mkt`, on ports
+573xx, resets it each time and runs without any live secret, so the footage is
+always the same sample data and never comes from the live service.
 
 ## Files
 
 | Path | What it is |
 |---|---|
-| `capture/seed.mjs` | Sample accounts and jobs for a local stack: a café, a garden centre, a parent and a 16-year-old student. |
-| `capture/capture.mjs` | Phone (390 × 844 at 3×) and desktop (1280 × 800 at 2×) screenshots, in both languages. It also records where the buttons and boxes are on screen, so the video can point at them. |
-| `capture/run.sh` | Reset the stack, seed it, serve the site and capture, in one go. |
+| `src/facts.json` | The allow-list: facts with phrasings and site sources, the hook library, the features, the NEVER list, hashtags. |
+| `src/story.mjs` | Builds a concept (hook + one line per slot, each with its fact id), its storyboard and captions. |
+| `src/concepts.mjs` | Objectives, the bandit, line choices, variants, captions per platform, tracked links. |
+| `src/ai.mjs` | The optional Claude API hooks, budget and checks. |
+| `src/templates/specs.mjs` | The templates: length, formats, music, slots and the facts each may use, caption windows. |
+| `src/templates/*.tsx` | The compositions: `Ad30`, `Hire20`, `Feature15`, `Poster`, and their shared parts (`common.tsx`). |
+| `src/components/parts.tsx` | Phone and browser frames, captions, taps, rings, the chevron wipe, the logo. |
+| `capture/` | Sample data (`seed.mjs`), screen capture (`capture.mjs`), and both in one go (`run.sh`). |
 | `audio/make_music.py` | The original music and sound effects. |
-| `src/Ad30.tsx` | The advertisement: scenes, timing and the three layouts. |
-| `src/components/parts.tsx` | Phone and browser frames, captions, taps, highlights, and the chevron wipe taken from the logo. |
-| `src/copy.json` | Every word in the ad, in both languages, with its sources. |
-| `render/render.mjs` | Renders the videos, sets the loudness (-14 LUFS, -1 dBTP) with FFmpeg, and writes the posters and captions. |
-| `check/check.mjs` | The fact and quality checks. They must pass before a video goes into the approval queue. |
+| `render/lib.mjs`, `render/render.mjs` | Rendering, loudness, poster frames, captions, frame sheets. |
+| `render/tts.mjs` | The optional voice-over. |
+| `check/lib.mjs`, `check/check.mjs` | The fact and quality checks. |
+| `worker/generate.mjs` | The daily generator (and `--dry-run`), and the bucket's clean-up. |
+| `worker/publish.mjs` | The publisher. |
+| `worker/metrics.mjs` | The metrics collector. |
+| `worker/platforms/` | YouTube Data API v3, Instagram and Facebook Graph API, TikTok Content Posting API. |
+| `worker/rest.mjs` | The database and file store client, and the secret redaction. |
+| `test/` | Unit tests with a stand-in database and mocked platform APIs. |
+
+The database tables, the bucket, the admin functions and the dashboard live in
+`supabase/migrations` and `website/`.
