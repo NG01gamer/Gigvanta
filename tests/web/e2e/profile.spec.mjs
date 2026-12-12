@@ -1,6 +1,6 @@
 // Profiles: your own profile at #/me with Edit profile, and someone
 // else's with stats, reviews, Report, Block and Copy link.
-import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, serviceRest, reviewApi,
+import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, serviceRest, reviewApi, confirmApi,
          blockApi } from './fixtures.mjs';
 
 test('own profile edit', async ({ page, tag }) => {
@@ -61,6 +61,7 @@ test('other profile shows reviews and blocks', async ({ page, tag, context, base
   const job = await newJobApi(employer, { title: `Stěhování ${tag}` });
   const app = await applyApi(worker, job);
   await setStatusApi(employer, app.id, 'completed');
+  await confirmApi(worker, app);
   await reviewApi(employer, job, worker, 4, `Spolehlivý ${tag}`);
 
   await signInPage(page, viewer);

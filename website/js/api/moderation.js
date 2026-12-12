@@ -1,6 +1,6 @@
 // The moderator page's calls: the verification queue, a logged look at someone's
 // ID files, deciding a request, the report queue and the decision log, and the
-// admins' own (editing or deleting other people's jobs, posts and comments,
+// admins' own (editing or deleting other people's jobs, posts, comments and reviews,
 // limiting an account, naming moderators; docs/web/server-reference.md §4). The
 // server checks every call against its lists of moderators and admins; nothing
 // here decides who may do what.
@@ -173,6 +173,11 @@ export async function adminDeletePost(id, reason) {
 /** adminDeleteComment(id, reason): the comment is deleted for good and its author told. */
 export async function adminDeleteComment(id, reason) {
   await rpc('admin_delete_comment', { p_comment: id, p_reason: orNull(reason) }, asMe());
+}
+
+/** adminDeleteReview(id, reason): the review is removed for good (shown to nobody) and its writer told. */
+export async function adminDeleteReview(id, reason) {
+  await rpc('admin_delete_review', { p_review: id, p_reason: orNull(reason) }, asMe());
 }
 
 /** adminSetRestricted(userId, on, reason) -> boolean: whether the account can't message under-18s now. */

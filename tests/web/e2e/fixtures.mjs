@@ -169,6 +169,11 @@ export async function reviewApi(user, job, target, rating, comment = '') {
   return rows[0];
 }
 
+/** The worker confirms a completed job happened (rpc/confirm_completed): the employer may then review them. */
+export async function confirmApi(worker, app) {
+  return call('POST', restUrl('rpc/confirm_completed'), { token: worker.token, body: { p_application: app.id } });
+}
+
 /** `user` blocks `other`, as the Block button does. */
 export async function blockApi(user, other) {
   await call('POST', restUrl('blocked_users?on_conflict=blocker_id,blocked_id'), {

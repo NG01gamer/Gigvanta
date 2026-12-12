@@ -1,6 +1,7 @@
 // An application's progress: applied → shortlisted (only while pending, once the
 // employer shortlisted it) → accepted → started → completed → confirmed (the
-// worker says the job happened), or applied → declined / withdrawn. The current
+// worker says the job happened), or applied → declined / withdrawn, or applied →
+// accepted → started → cancelled (either side cancelled the work). The current
 // step is the one being waited for (or under way); it carries aria-current="step".
 import { el } from '../core/dom.js';
 import { t } from '../core/i18n.js';
@@ -15,6 +16,10 @@ const ENDS = { rejected: 'declined', withdrawn: 'withdrawn' };
  * shortlisted: the application is on the employer's shortlist; confirmed: the worker confirmed the job.
  */
 export function timelineSteps(status, { shortlisted = false, confirmed = false } = {}) {
+  // Work under way that either side cancelled: started, then cancelled.
+  if (status === 'cancelled') {
+    return [...MAIN.slice(0, 3).map((key) => ({ key, state: 'done' })), { key: 'cancelled', state: 'current' }];
+  }
   if (ENDS[status]) return [{ key: 'applied', state: 'done' }, { key: ENDS[status], state: 'current' }];
   const done = status === 'completed' && confirmed ? MAIN.length : DONE[status] ?? 1;
   const steps = MAIN.map((key, i) => ({ key, state: i < done ? 'done' : i === done ? 'current' : 'todo' }));
@@ -24,7 +29,7 @@ export function timelineSteps(status, { shortlisted = false, confirmed = false }
 
 /** applicationTimeline(status, marks) -> <ol> with aria-current="step" on the current step. */
 export function applicationTimeline(status, marks = {}) {
-  return el('ol', { class: `timeline${ENDS[status] ? ' timeline-ended' : ''}`, attrs: { 'aria-label': t('timeline.label') } },
+  return el('ol', { class: `timeline${ENDS[status] || status === 'cancelled' ? ' timeline-ended' : ''}`, attrs: { 'aria-label': t('timeline.label') } },
     ...timelineSteps(status, marks).map((s) => el('li', {
       class: `timeline-step timeline-${s.state} timeline-${s.key}`,
       attrs: { 'aria-current': s.state === 'current' ? 'step' : null },

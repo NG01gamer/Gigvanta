@@ -1,5 +1,6 @@
 // Applications: mine for a job, mine by job, applying, my list with the jobs and
-// withdrawing; for employers, a job's applicants and moving each one on a step.
+// withdrawing; for employers, a job's applicants and moving each one on a step;
+// for either side, cancelling work under way.
 import { rest, rpc, ApiError } from './http.js';
 import { getSession } from './auth.js';
 
@@ -96,6 +97,34 @@ export async function withdraw(appId) {
  */
 export async function confirmCompleted(appId) {
   return rpc('confirm_completed', { p_application: appId }, { asUser: me() });
+}
+
+/** The longest reason the server keeps with cancelled work. */
+export const CANCEL_REASON_MAX = 150;
+
+/**
+ * cancelWork(appId, reason) -> the application, now cancelled. Either side may
+ * cancel work under way (in progress, and only from there: work that moved on
+ * meanwhile comes back as code 'changed'). The reason is optional; the other
+ * side is told it. No payment is recorded and nobody reviews cancelled work.
+ */
+export async function cancelWork(appId, reason) {
+  const text = String(reason ?? '').replace(/\s+/g, ' ').trim();
+  if ([...text].length > CANCEL_REASON_MAX) {
+    throw new ApiError({ status: 400, code: 'reason_long', message: 'reason too long' });
+  }
+  const asUser = me();
+  const { data } = await rest('PATCH', 'applications', {
+    query: { id: `eq.${appId}`, status: 'eq.in_progress' }, body: { status: 'cancelled', cancel_reason: text || null },
+    prefer: 'return=representation', asUser,
+  });
+  if (!Array.isArray(data) || !data[0]) throw new ApiError({ status: 409, code: 'changed', message: 'changed meanwhile' });
+  return data[0];
+}
+
+/** Whether the employer may review the worker: the job is completed and the worker confirmed it happened. */
+export function canReviewWorker(a) {
+  return !!(a && a.status === 'completed' && a.worker_confirmed_at);
 }
 
 // ---------------------------------------------------------------------------

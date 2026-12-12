@@ -282,7 +282,7 @@ select.input { appearance: auto; }
 .status-accepted .status-dot { background: var(--accent-text); }
 .status-in_progress .status-dot { background: var(--warning); }
 .status-completed .status-dot { background: var(--success); }
-.status-rejected .status-dot, .status-closed .status-dot { background: var(--danger); }
+.status-rejected .status-dot, .status-closed .status-dot, .status-cancelled .status-dot { background: var(--danger); }
 .applied { color: var(--accent-text); font-weight: 600; font-size: .875rem; }
 
 /* Job card ------------------------------------------------------------------------ */

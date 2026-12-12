@@ -1,9 +1,10 @@
-// Pieces both profile screens use: the figures, the reviews and the posts
-// (each list shows 20 at a time with "Show more").
+// Pieces both profile screens use: the figures, the reviews (with Report, and an
+// admin's Delete) and the posts (each list shows 20 at a time with "Show more").
 import { el, mount } from '../core/dom.js';
 import { t, getLang } from '../core/i18n.js';
 import { href, routeAvailable } from '../core/router.js';
 import { relativeTime, dateTimeText } from '../core/format.js';
+import { actionMenu } from './actionMenu.js';
 
 const PAGE = 20;
 
@@ -59,14 +60,42 @@ function starsLine(rating) {
     '★'.repeat(n), el('span', { class: 'review-stars-off' }, '★'.repeat(5 - n)));
 }
 
-/** One review: who, the stars, "For <job>", the comment and when. */
-export function reviewItem(r) {
+/**
+ * reviewActions(review, {me, admin, reported}) -> [{key: 'report'|'reported'|'modDelete'}] (pure).
+ * Anyone signed in may report a review, the person it is about too, but not its writer.
+ * An admin may also remove it, unless they wrote it or it is about them.
+ */
+export function reviewActions(r, { me = null, admin = false, reported = null } = {}) {
+  if (!me || !r || r.reviewer_id === me) return [];
+  const out = [{ key: reported && reported.has(r.id) ? 'reported' : 'report' }];
+  if (admin && r.target_id !== me) out.push({ key: 'modDelete' });
+  return out;
+}
+
+/** "More actions" on a review, or null: Report / Reported, and for an admin Delete as moderator. */
+function reviewMenu(r, opts) {
+  if (!reviewActions(r, opts).length) return null;
+  const name = r.reviewer_name || t('profile.anonymous');
+  return actionMenu({ label: t('review.moreActions', { name }), items: () => reviewActions(r, opts).map((a) => (
+    a.key === 'modDelete'
+      ? { label: t('feed.modDelete'), ariaLabel: t('review.modDeleteName', { name }), danger: true,
+          onSelect: () => opts.onDelete && opts.onDelete(r) }
+      : { label: t(a.key === 'reported' ? 'feed.reported' : 'feed.report'), ariaLabel: t('review.reportName', { name }),
+          onSelect: () => opts.onReport && opts.onReport(r) })) }).root;
+}
+
+/**
+ * One review: who, the stars, "For <job>", the comment and when. With actions
+ * ({me, admin, reported, onReport(r), onDelete(r)}), its "More actions" menu.
+ */
+export function reviewItem(r, actions = null) {
   const name = r.reviewer_name || t('profile.anonymous');
   const who = r.reviewer_name
     ? el('a', { attrs: { href: href('profile', { id: r.reviewer_id }) } }, name)
     : el('span', {}, name);
-  return el('article', { class: 'review-item' },
-    el('div', { class: 'review-head' }, el('h3', { class: 'review-who' }, who), starsLine(r.rating)),
+  return el('article', { class: 'review-item', attrs: { 'data-review': r.id } },
+    el('div', { class: 'review-head' }, el('h3', { class: 'review-who' }, who), starsLine(r.rating),
+      actions ? reviewMenu(r, actions) : null),
     r.job_title ? el('p', { class: 'muted small' }, t('profile.reviewFor', { job: r.job_title })) : null,
     r.confirmed_job ? el('p', { class: 'success small review-confirmed' }, '✓ ', t('review.confirmed')) : null,
     r.comment ? el('p', { class: 'prewrap' }, r.comment) : null,
@@ -74,14 +103,17 @@ export function reviewItem(r) {
       el('time', { attrs: { datetime: r.created_at, title: dateTimeText(r.created_at) } }, relativeTime(r.created_at))) : null);
 }
 
-/** reviewsBlock(reviews, {emptyTitle?, emptyBody}) -> the list, or the empty line. */
-export function reviewsBlock(reviews, { emptyTitle, emptyBody }) {
+/**
+ * reviewsBlock(reviews, {emptyTitle?, emptyBody, actions?}) -> the list, or the empty line.
+ * actions: as for reviewItem (signed in: Report on each review, and Delete for an admin).
+ */
+export function reviewsBlock(reviews, { emptyTitle, emptyBody, actions = null }) {
   if (!reviews.length) {
     return el('div', { class: 'empty-inline' },
       emptyTitle ? el('h3', {}, emptyTitle) : null,
       el('p', { class: 'muted' }, emptyBody));
   }
-  return pagedList(reviews, reviewItem, { className: 'plain-list review-list' });
+  return pagedList(reviews, (r) => reviewItem(r, actions), { className: 'plain-list review-list' });
 }
 
 /** postsBlock(posts, {emptyTitle, emptyBody}) -> the person's posts, newest first. */

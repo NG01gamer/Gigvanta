@@ -1,7 +1,8 @@
 // Someone's profile (#/profile/<id>, ui-reference §5.17): who they are, the badge for
 // employers, the figures, About, Skills, Experience, and tabs for an
 // employer's open jobs, the reviews and the posts. Signed in: Message, Report,
-// Block, and Copy link for everyone. Blocked either way, the profile gives way
+// Block, and Copy link for everyone; Report on each review someone else wrote
+// (and for an admin, Delete as moderator). Blocked either way, the profile gives way
 // to "This profile isn't available" (with Unblock when the block is mine).
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
@@ -23,7 +24,10 @@ import { messageButton } from '../ui/messageButton.js';
 import { statsList, reviewsBlock, postsBlock } from '../ui/profileParts.js';
 import { openReportDialog } from '../ui/reportDialog.js';
 import { openBlockDialog } from '../ui/blockDialog.js';
+import { confirmModeration } from '../ui/modDialog.js';
 import { toast } from '../ui/toast.js';
+import { getMe } from '../core/store.js';
+import { adminDeleteReview } from '../api/moderation.js';
 
 let seq = 0;
 const isAbort = (err) => err && err.name === 'AbortError';
@@ -116,9 +120,10 @@ async function build({ params, signal, redraw }) {
   }
 
   const n = ++seq;
-  const [reviews, posts] = await Promise.all([
+  const [reviews, posts, reportedReviews] = await Promise.all([
     quiet(profileReviews(profile.id, { signal }), []),
     quiet(profilePosts(profile.id, { signal }), []),
+    session ? quiet(myReportedIds('review', { signal }), new Set()) : Promise.resolve(new Set()),
   ]);
   const stats = await quiet(profileStats(profile, { reviews, signal }),
     { rating: null, reviewCount: reviews.length, completed: null, openJobs: null });
@@ -141,11 +146,31 @@ async function build({ params, signal, redraw }) {
     jobsPanel = list;
   }
 
+  // Report on each review someone else wrote (the person it is about too), and an admin's Delete.
+  const me = getMe();
+  const reviewActions = session ? {
+    me: myId, admin: !!(me && me.isAdmin), reported: reportedReviews,
+    onReport: async (r) => {
+      const already = reportedReviews.has(r.id);
+      const sent = await openReportDialog({ kind: 'review', targetId: r.id, alreadyReported: already,
+        subject: t('review.subject', { name: r.reviewer_name || t('profile.anonymous') }) });
+      if (sent) { reportedReviews.add(r.id); toast(t('report.sent'), 'success'); }
+    },
+    onDelete: async (r) => {
+      const done = await confirmModeration({
+        title: t('review.modDeleteTitle'), body: t('review.modDeleteBody'), confirmLabel: t('feed.delete'),
+        hint: t('mod.reason.toPerson'), run: (reason) => adminDeleteReview(r.id, reason),
+      });
+      if (done) { toast(t('review.modDeleted'), 'success'); await redraw(); }
+    },
+  } : null;
+
   // Tabs: Open jobs (employers), Reviews, Posts.
   const tabs = [
     employer ? { key: 'jobs', label: t('profile.tab.jobs', { count: jobCount }), panel: () => jobsPanel } : null,
     { key: 'reviews', label: t('profile.tab.reviews', { count: reviews.length }),
-      panel: () => reviewsBlock(reviews, { emptyTitle: t('profile.noReviews'), emptyBody: t('profile.noReviewsBody', { name }) }) },
+      panel: () => reviewsBlock(reviews, { emptyTitle: t('profile.noReviews'), emptyBody: t('profile.noReviewsBody', { name }),
+                                           actions: reviewActions }) },
     { key: 'posts', label: t('profile.tab.posts'),
       panel: () => postsBlock(posts, { emptyTitle: t('profile.noPosts'), emptyBody: t('profile.noPostsBody', { name }) }) },
   ].filter(Boolean);

@@ -1,7 +1,8 @@
 // My applications (#/applications?status=, workers, ui-reference §5.10): filter tabs with
 // counts, "Active" and "Finished" groups, each row with its progress timeline,
 // and the row's actions: Withdraw (pending), Message employer (accepted or in
-// progress), Leave review / Reviewed (completed). A completed job the worker
+// progress), Cancel work (in progress), Leave review / Reviewed (completed);
+// cancelled work says who cancelled it and why. A completed job the worker
 // hasn't confirmed asks "Did this job happen?": Yes confirms it, "Something went
 // wrong" opens the report form about the employer.
 import { el, mount } from '../core/dom.js';
@@ -17,11 +18,12 @@ import { applicationTimeline } from '../ui/timeline.js';
 import { openReviewDialog } from '../ui/reviewDialog.js';
 import { openReportDialog } from '../ui/reportDialog.js';
 import { openDialog } from '../ui/dialog.js';
+import { openCancelWorkDialog, cancelNote } from '../ui/cancelDialog.js';
 import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
 import { startChat } from '../ui/messageButton.js';
 
-const STATUSES = ['pending', 'accepted', 'in_progress', 'completed', 'rejected', 'withdrawn'];
+const STATUSES = ['pending', 'accepted', 'in_progress', 'completed', 'cancelled', 'rejected', 'withdrawn'];
 const ACTIVE = new Set(['pending', 'accepted', 'in_progress']);
 
 let seq = 0;
@@ -81,6 +83,10 @@ export async function render({ query, signal }) {
       out.push(el('button', { class: 'btn btn-sm', attrs: { type: 'button' }, on: { click: () => messageEmployer(a) } },
         t('applications.message')));
     }
+    if (a.status === 'in_progress') {
+      out.push(el('button', { class: 'btn btn-sm btn-danger-quiet', attrs: { type: 'button' },
+                              on: { click: (e) => askCancel(a, e.currentTarget) } }, t('cancel.action')));
+    }
     if (a.status === 'completed' && job && job.employer_id) {
       if (reviewed.has(`${job.id}:${job.employer_id}`)) {
         out.push(el('span', { class: 'reviewed success' }, '✓ ', t('applications.reviewed')));
@@ -135,6 +141,7 @@ export async function render({ query, signal }) {
           ' ', el('time', { class: 'visually-hidden', attrs: { datetime: a.created_at } }, `(${dateTimeText(a.created_at)})`)),
         pendingNote(a),
         applicationTimeline(a.status, { shortlisted: !!a.shortlisted_at, confirmed: !!a.worker_confirmed_at }),
+        cancelNote(a, 'worker'),
         confirmPanel(a),
         actions(a)));
   }
@@ -197,6 +204,25 @@ export async function render({ query, signal }) {
     // Newest change first, as the server orders them.
     apps = [a, ...apps.filter((x) => x !== a)];
     toast(t('applications.withdrawn'), 'success');
+    redrawAt(a);
+  }
+
+  /** Cancel work under way: the dialog takes an optional reason; the employer is told. */
+  async function askCancel(a, button) {
+    const { app, changed } = await openCancelWorkDialog({
+      appId: a.id, side: 'worker', job: a.job ? a.job.title : t('applications.jobGone'),
+      name: a.job && a.job.employer_name ? a.job.employer_name : '',
+    });
+    if (changed) {
+      try { apps = await myApplications({ signal }); } catch (err) { if (signal && signal.aborted) return; }
+      toast(t('cancel.err.changed'), 'info');
+      draw();
+      return;
+    }
+    if (!app) { if (button.isConnected) button.focus(); return; }
+    Object.assign(a, app);
+    apps = [a, ...apps.filter((x) => x !== a)];
+    toast(t('cancel.done'), 'success');
     redrawAt(a);
   }
 

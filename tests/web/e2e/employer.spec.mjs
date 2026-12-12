@@ -1,6 +1,6 @@
 // Screens for employers: Post a job (new and edit) and My jobs.
 import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, serviceRest, stubThirdParties,
-  stackEnv, restAs } from './fixtures.mjs';
+  stackEnv, restAs, confirmApi } from './fixtures.mjs';
 
 const nav = (page) => page.getByRole('navigation', { name: 'Main' }).filter({ visible: true });
 
@@ -385,13 +385,17 @@ test('hourly job completed with hours records the payment', async ({ page, tag }
   await expect(toastText(page, 'Completion confirmed and the payment recorded.')).toBeVisible();
   await expect(dlg).toHaveCount(0);
   await expect(row).toContainText('Completed');
-  await expect(row.getByRole('button', { name: `Review ${name}` })).toBeVisible();
+  // The worker is reviewed only once they confirm the job happened.
+  await expect(row.getByRole('button', { name: `Review ${name}` })).toHaveCount(0);
+  await expect(row).toContainText(`You can review ${name} once they confirm the job happened.`);
 
   const [tx] = await restAs(worker, 'GET', `transactions?select=amount&application_id=eq.${app.id}`);
   expect(Number(tx.amount)).toBe(630);
   expect(Number((await serviceRest('GET', `applications?select=hours&id=eq.${app.id}`))[0].hours)).toBe(3.5);
 
-  // Reviewing the worker from here.
+  // Reviewing the worker from here, once they confirmed.
+  await confirmApi(worker, app);
+  await page.reload();
   await row.getByRole('button', { name: `Review ${name}` }).click();
   const rev = page.getByRole('dialog', { name: `Review ${name}` });
   await rev.locator('label.star').nth(4).click();

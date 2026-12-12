@@ -411,6 +411,8 @@ export async function render({ params, signal }) {
       el('h4', {}, t('mod.report.content')),
       content ? el('p', { class: 'prewrap wrap-anywhere mod-content' }, content) : el('p', { class: 'muted' }, t('mod.report.noContent')),
       r.account_id ? el('p', {}, el('a', { attrs: { href: href('profile', { id: r.account_id }) } }, t('mod.report.account'))) : null,
+      // A review: whom it is about (someone under 18, maybe).
+      r.about_id ? el('p', {}, el('a', { attrs: { href: href('profile', { id: r.about_id }) } }, t('mod.report.about'))) : null,
       own ? el('p', { class: 'note note-warning' }, t('refusal.own_case')) : null,
       el('p', { class: 'muted small', attrs: { id: helpId } }, t(account ? 'mod.report.help.account' : 'mod.report.help.content')),
       note.root,

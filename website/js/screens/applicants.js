@@ -1,7 +1,9 @@
 // A job's applicants (#/my-jobs/<id>, employers, ui-reference §5.9 and §5.13): who
 // applied, in "Waiting on you", "Accepted or under way" and "Finished", and the
-// next step for each: Accept or Reject, Start job, Confirm completion (hourly
-// jobs ask for the hours and show the payment as they are typed), then Review.
+// next step for each: Accept or Reject, Start job (from the job's first day),
+// Confirm completion (hourly jobs ask for the hours and show the payment as they
+// are typed) or Cancel work, then Review once the worker confirmed the job
+// happened.
 // Pending applicants can be put on a shortlist; once someone is on it, "Waiting
 // on you" has All and Shortlisted.
 //
@@ -11,11 +13,12 @@
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href } from '../core/router.js';
-import { payParts, payText, placeText, relativeTime, dateTimeText } from '../core/format.js';
+import { payParts, payText, placeText, relativeTime, dateTimeText, longDate } from '../core/format.js';
+import { startsLater } from '../core/schedule.js';
 import { errorMessage } from '../core/refusals.js';
 import { hours as hoursError } from '../core/validate.js';
 import { myJob } from '../api/jobs.js';
-import { applicantsFor, setStatus, setShortlisted } from '../api/applications.js';
+import { applicantsFor, setStatus, setShortlisted, canReviewWorker } from '../api/applications.js';
 import { myReviewKeys } from '../api/reviews.js';
 import { statusBadge } from '../ui/badges.js';
 import { avatar } from '../ui/avatar.js';
@@ -23,6 +26,7 @@ import { payFigure } from '../ui/jobCard.js';
 import { pagedList } from '../ui/profileParts.js';
 import { openDialog } from '../ui/dialog.js';
 import { openReviewDialog } from '../ui/reviewDialog.js';
+import { openCancelWorkDialog, cancelNote } from '../ui/cancelDialog.js';
 import { messageButton } from '../ui/messageButton.js';
 import { field } from '../ui/field.js';
 import { empty } from '../ui/empty.js';
@@ -31,7 +35,7 @@ import { toast } from '../ui/toast.js';
 const GROUPS = [
   ['waiting', ['pending']],
   ['hired', ['accepted', 'in_progress']],
-  ['finished', ['completed', 'rejected', 'withdrawn']],
+  ['finished', ['completed', 'cancelled', 'rejected', 'withdrawn']],
 ];
 let seq = 0;
 
@@ -262,6 +266,16 @@ export async function render({ params, signal }) {
     if (pressed) pressed.focus();
   }
 
+  /** Cancel work under way: the dialog takes an optional reason; the worker is told. */
+  async function askCancel(a, button) {
+    const { app, changed } = await openCancelWorkDialog({ appId: a.id, side: 'employer', job: job.title, name: nameOf(a) });
+    if (changed) { await changedMeanwhile(a); return; }
+    if (!app) { if (button.isConnected) button.focus(); return; }
+    Object.assign(a, app);
+    toast(t('cancel.done'), 'success');
+    redrawAt(a.id, { toName: true });
+  }
+
   async function review(a) {
     const ok = await openReviewDialog({ jobId: job.id, targetId: a.worker_id, name: a.worker.display_name });
     if (!ok) return;
@@ -291,19 +305,25 @@ export async function render({ params, signal }) {
                       'btn btn-sm btn-primary'));
       out.push(button(t('applicants.reject'), t('applicants.rejectLabel', { name }), () => askReject(a), 'btn btn-sm btn-danger-quiet'));
     } else if (a.status === 'accepted') {
-      out.push(button(t('applicants.start'), t('applicants.startLabel', { name }), (b) => quickStep(a, 'in_progress', b),
-                      'btn btn-sm btn-primary'));
+      // The work starts on the job's first day: until then, no Start job.
+      if (!startsLater(job)) {
+        out.push(button(t('applicants.start'), t('applicants.startLabel', { name }), (b) => quickStep(a, 'in_progress', b),
+                        'btn btn-sm btn-primary'));
+      }
       out.push(button(t('applicants.reject'), t('applicants.rejectLabel', { name }), () => askReject(a), 'btn btn-sm btn-danger-quiet'));
       out.push(message());
     } else if (a.status === 'in_progress') {
       out.push(button(t('applicants.complete'), t('applicants.completeLabel', { name }), () => askComplete(a),
                       'btn btn-sm btn-primary'));
+      out.push(button(t('cancel.action'), t('cancel.actionLabel', { name }), (b) => askCancel(a, b), 'btn btn-sm btn-danger-quiet'));
       out.push(message());
     } else if (a.status === 'completed') {
       if (reviewed.has(`${job.id}:${a.worker_id}`)) {
         out.push(el('span', { class: 'reviewed success' }, '✓ ', t('applications.reviewed')));
-      } else {
+      } else if (canReviewWorker(a)) {
         out.push(button(t('applicants.review'), t('applicants.reviewLabel', { name }), () => review(a), 'btn btn-sm btn-primary'));
+      } else {
+        out.push(el('span', { class: 'muted small' }, t('applicants.reviewWaits', { name })));
       }
     }
     return out.length ? el('div', { class: 'job-row-actions' }, ...out) : null;
@@ -325,6 +345,9 @@ export async function render({ params, signal }) {
         statusBadge(a.status)),
       a.status === 'pending' ? shortlistToggle(a, { nameId, onToggle: (on, b) => toggleShortlist(a, on, b) }) : null,
       cover ? el('p', { class: 'applicant-cover' }, cover) : null,
+      a.status === 'accepted' && startsLater(job)
+        ? el('p', { class: 'muted small' }, t('applicants.startsOn', { date: longDate(job.start_date) })) : null,
+      cancelNote(a, 'employer'),
       actions(a),
       el('p', { class: 'field-error applicant-error', attrs: { role: 'alert' }, hidden: true }));
   }

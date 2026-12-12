@@ -43,6 +43,19 @@ const CASES = [
    { jobTitle: T }, `#/job/${JOB}`, [T]],
   ['application_status cancelled', row({ kind: 'application_status', title: 'Place cancelled', body: `The employer cancelled your place on ${T}.` }),
    { jobTitle: T }, `#/job/${JOB}`, [T]],
+  // Work under way cancelled (20261224200000_review_safety.sql): by the employer (the worker's
+  // "Place cancelled"), by the worker (the employer's "Work cancelled"), each with an optional reason.
+  ['application_status work cancelled', row({ kind: 'application_status', title: 'Place cancelled',
+    body: `The employer cancelled the work on "${T}".` }), { jobTitle: T }, `#/job/${JOB}`, [T]],
+  ['application_status work cancelled, reason', row({ kind: 'application_status', title: 'Place cancelled',
+    body: `The employer cancelled the work on "${T}". Reason: Prší, přesuneme to` }),
+   { jobTitle: T }, `#/job/${JOB}`, [T, 'Prší, přesuneme to']],
+  ['application_withdrawn work cancelled', row({ kind: 'application_withdrawn', title: 'Work cancelled',
+    body: `${NAME} cancelled the work on "${T}".`, actor_id: ACTOR }),
+   { actorName: NAME, jobTitle: T }, `#/my-jobs/${JOB}`, [NAME, T]],
+  ['application_withdrawn work cancelled, reason', row({ kind: 'application_withdrawn', title: 'Work cancelled',
+    body: `${NAME} cancelled the work on "${T}". Reason: Onemocněla jsem`, actor_id: ACTOR }),
+   { actorName: NAME, jobTitle: T }, `#/my-jobs/${JOB}`, [NAME, T, 'Onemocněla jsem']],
   ['application_status cancelled for age', row({ kind: 'application_status', title: 'Place cancelled',
     body: `"${T}" is now only open to people aged 18 or over, so your place was cancelled.` }),
    { jobTitle: T }, `#/job/${JOB}`, [T, '18']],
@@ -119,6 +132,12 @@ const CASES = [
    `#/community/${CONV}`, ['Napiš mi na Insta', 'Žádné kontakty.']],
   ['moderation comment removed, no post', row({ kind: 'moderation', title: 'Comment removed by a moderator', link_id: null,
     body: 'A Gigvanta moderator removed your comment "Napiš mi na Insta".' }), {}, '#/community', ['Napiš mi na Insta']],
+  // An admin removed a review (20261224200000_review_safety.sql): its start, or its stars when it has no words.
+  ['moderation review removed', row({ kind: 'moderation', title: 'Review removed by a moderator', link_id: null,
+    body: 'A Gigvanta moderator removed your review "Líná a drzá holka". Reason: Urážka' }), {}, null,
+   ['Líná a drzá holka', 'Urážka']],
+  ['moderation review removed, stars only', row({ kind: 'moderation', title: 'Review removed by a moderator', link_id: null,
+    body: 'A Gigvanta moderator removed your review "1/5".' }), {}, null, ['1/5']],
   ['job_removed by a moderator', row({ kind: 'job_removed', title: 'Job removed by a moderator', link_id: null,
     body: `"${T}" was removed by a Gigvanta moderator, so your application was closed.` }), {}, '#/applications', [T]],
   // A birth year made the profile private (20261224100000_minor_privacy.sql).
@@ -332,4 +351,21 @@ test('the profile_private fixture is the server\'s own text', () => {
   assert.ok(m, 'the migration writes the notice');
   const body = [...m[1].matchAll(/'((?:[^']|'')*)'/g)].map((x) => x[1].replace(/''/g, "'")).join('');
   assert.equal(body, PRIVATE_BODY);
+});
+
+test('cancelled work: the reason follows as written, and each side reads its own words', () => {
+  const pick = (name) => CASES.find((c) => c[0] === name)[1];
+  for (const lang of ['en', 'cs']) {
+    useStrings(lang, strings[lang]);
+    const plain = notificationText(pick('application_status work cancelled'), { jobTitle: T });
+    assert.doesNotMatch(plain.body, /Reason|Důvod/);
+    const why = notificationText(pick('application_status work cancelled, reason'), { jobTitle: T });
+    assert.ok(why.body.endsWith(lang === 'en' ? 'Reason: Prší, přesuneme to' : 'Důvod: Prší, přesuneme to'), why.body);
+    // The employer cancelling work isn't the employer cancelling a place someone was accepted for.
+    assert.notEqual(plain.body, notificationText(pick('application_status cancelled'), { jobTitle: T }).body);
+    const byWorker = notificationText(pick('application_withdrawn work cancelled, reason'), { actorName: NAME, jobTitle: T });
+    assert.ok(byWorker.body.startsWith(NAME), byWorker.body);
+    assert.notEqual(byWorker.title, notificationText(CASES[2][1], { actorName: NAME, jobTitle: T }).title,
+                    'not "Application withdrawn"');
+  }
 });

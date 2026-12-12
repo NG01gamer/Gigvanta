@@ -110,8 +110,8 @@ test('the review form confirms the job with its ticked box; unticked, it doesn\'
   const a2 = await applyApi(worker, no);
   await complete(employer, a1);
   await complete(employer, a2);
-  await reviewApi(employer, yes, worker, 5, `Výborně ${tag}`);
-  await reviewApi(employer, no, worker, 3, `Dobře ${tag}`);
+  // The employer reviews her only once she confirmed the job happened.
+  await expect(reviewApi(employer, yes, worker, 5, `Výborně ${tag}`)).rejects.toMatchObject({ status: 403 });
 
   await signInPage(page, worker);
   await page.goto('/#/applications');
@@ -136,10 +136,13 @@ test('the review form confirms the job with its ticked box; unticked, it doesn\'
   await expect(rev2).toHaveCount(0);
   await expect(second.getByRole('group', { name: 'Did this job happen?' })).toBeVisible();
 
-  const marks = await serviceRest('GET', `reviews?select=job_id,confirmed_job&or=(reviewer_id.eq.${worker.id},target_id.eq.${worker.id})`);
+  // Confirmed: the employer's review goes in, marked; not confirmed: it is still refused.
+  await reviewApi(employer, yes, worker, 5, `Výborně ${tag}`);
+  await expect(reviewApi(employer, no, worker, 3, `Dobře ${tag}`)).rejects.toMatchObject({ status: 403 });
+  const marks = await serviceRest('GET', `reviews?select=job_id,reviewer_id,confirmed_job&or=(reviewer_id.eq.${worker.id},target_id.eq.${worker.id})`);
   expect(marks.filter((r) => r.job_id === yes.id).map((r) => r.confirmed_job)).toEqual([true, true]);
-  expect(marks.filter((r) => r.job_id === no.id).map((r) => r.confirmed_job)).toEqual([false, false]);
+  expect(marks.filter((r) => r.job_id === no.id).map((r) => [r.reviewer_id, r.confirmed_job])).toEqual([[worker.id, false]]);
   await page.goto(`/#/profile/${worker.id}`);
   await expect(page.locator('.review-item').filter({ hasText: `Výborně ${tag}` })).toContainText('Confirmed by both sides');
-  await expect(page.locator('.review-item').filter({ hasText: `Dobře ${tag}` })).not.toContainText('Confirmed by both sides');
+  await expect(page.locator('.review-item').filter({ hasText: `Dobře ${tag}` })).toHaveCount(0);
 });

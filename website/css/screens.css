@@ -145,6 +145,7 @@
 .review-item { display: grid; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--line); min-width: 0; }
 .review-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .review-who { font-size: 1rem; margin: 0; overflow-wrap: anywhere; min-width: 0; }
+.review-head .action-menu { margin-left: auto; align-self: center; }
 .review-stars { color: var(--accent-text); letter-spacing: 2px; }
 .review-stars-off { color: var(--muted); }
 .post-item { display: grid; gap: 6px; padding: 14px 16px; min-width: 0; }

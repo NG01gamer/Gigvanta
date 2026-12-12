@@ -484,7 +484,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 
 ### 5.9 Application states and transitions (server: private.applications_guard)
 - States: pending → accepted → in_progress → completed. Also rejected (from pending or
-  accepted) and withdrawn.
+  accepted), withdrawn, and cancelled (from in_progress, by either side).
 - The worker may withdraw from pending or accepted. The app UI only offers Withdraw on
   pending.
 - The employer moves forward only. The server also accepts forward jumps such as
@@ -504,22 +504,44 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 - Completing an hourly job needs `hours`. The payment = rate × hours goes into a
   transactions row (server trigger). Blocking someone closes not-started applications
   both ways (worker side: withdrawn; employer side: rejected).
+- Work starts, and is confirmed complete, no earlier than the job's first day
+  (`jobs.start_date`, Prague's date; server hint `before_start`). Until then the
+  employer has no "Start job": the applicant row reads "The job starts on <date>. You
+  can start it from that day." (app: "Starts <date>"). A job without a first day is as
+  before.
+- Cancelling work under way (in_progress → cancelled, either side): "Cancel work" opens
+  "Cancel the work?" / "You're cancelling the work on “<job>”. No payment is recorded,
+  nobody can review it, and the employer (for the employer: <name>) is told. This can't
+  be undone." with "Reason (optional)" (at most 150 characters; hint "The other side
+  reads it in their notice.") and the buttons "Cancel the work" (danger) and "Keep it".
+  Toast "The work is cancelled. The other side was told." The row then reads
+  "Cancelled" with "You cancelled this work." / "Cancelled by the employer." /
+  "Cancelled by the worker." and "Reason: <reason>". Cancelled is final: no payment, no
+  reviews, no "Did this job happen?". A reason is refused where the two can't write to
+  each other (a block, or an account limited after reports and someone under 18): "You
+  can't write to this person, so the work can only be cancelled without a reason. Clear
+  the reason and try again." Work that moved on meanwhile: "This work isn't under way
+  any more, so nothing was cancelled. The list is up to date now."
 
 ### 5.10 My applications (workers)
-- Filter tabs: All, Pending, Accepted, In progress, Completed, Rejected, Withdrawn.
+- Filter tabs: All, Pending, Accepted, In progress, Completed, Cancelled, Rejected,
+  Withdrawn.
 - Groups: "Active" ("Waiting on the employer, or work you have agreed to do.") and
-  "Finished" ("Completed, rejected or withdrawn.").
+  "Finished" ("Completed, cancelled, rejected or withdrawn.").
 - Row: job title link, status badge, "<employer> · Applied <ago>", "Job closed" badge
   (pending on a closed job).
-- Actions: "Message employer" (accepted or in progress), "Leave review" or ✓
-  "Reviewed" (completed), "Withdraw" (pending).
+- Actions: "Message employer" (accepted or in progress), "Cancel work" (in progress,
+  see 5.9), "Leave review" or ✓ "Reviewed" (completed), "Withdraw" (pending).
+- A completed job the worker hasn't confirmed asks "Did this job happen?": "Yes, it
+  happened" (`rpc/confirm_completed`; only then can the employer review the worker) and
+  "Something went wrong" (the report form about the employer). The app has the same row.
 - Withdraw dialog: "Withdraw your application?" / "The employer is told you withdrew
   from “<job>”. You can apply again while the job is open." Button "Withdraw" (danger).
 - Empty: "No applications yet" / "Browse open jobs and apply to get started." with "Find
   work". Or "Nothing with this status" / "Pick another status, or show all your
   applications." with "Show all".
 - The web adds a progress timeline (applied → accepted → started → completed, or
-  withdrawn/declined).
+  withdrawn/declined, or applied → accepted → started → cancelled).
 
 ### 5.11 Saved jobs (workers)
 - Count "N saved job(s)". Hint "Click a star again to remove a job from this list." (on
@@ -598,8 +620,14 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   Buttons by status:
   - pending: "Accept" (toast "Accepted <name>. They'll be told.") and "Reject";
   - accepted: "Start job" ("Job started with <name>."), "Reject" and "Message";
-  - in_progress: "Confirm completion" and "Message";
-  - completed: "Review worker" or ✓ "Reviewed".
+  - accepted before the job's first day: no "Start job", and "The job starts on <date>.
+    You can start it from that day.";
+  - in_progress: "Confirm completion", "Cancel work" (see 5.9) and "Message";
+  - completed: "Review worker" once the worker confirmed the job happened, until then
+    "You can review <name> once they confirm the job happened." (app: "Review once they
+    confirm the job"), or ✓ "Reviewed";
+  - cancelled: who cancelled and the reason, no actions. The web's "Finished" group
+    reads "Completed, cancelled, rejected or withdrawn."
 - Reject dialog: "Decline <name>?" Pending: "<name> will be told their application for
   “<job>” was declined. This can't be undone." Accepted: "<name> was accepted for “<job>”.
   They will be told you cancelled their place. This can't be undone." Button "Decline"
@@ -702,7 +730,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 |---|---|---|
 | application | New application | the job |
 | application_status | Accepted / Rejected / Place cancelled / Application closed / Job in progress / Job completed | the job |
-| application_withdrawn | Application withdrawn | the job |
+| application_withdrawn | Application withdrawn / Work cancelled (the worker cancelled work under way) | the job |
 | job | Pay changed | the job |
 | job_closed | Job closed | the job |
 | job_hidden | Job hidden after reports / Job on hold | the job |
@@ -720,7 +748,12 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   for "<job>" is now <pay>.", ""<job>" is now only open to people aged N or over, so your
   place was cancelled.", ""<job>" was removed by the employer, so your application was
   closed.", "You received a N-star review from <name>." Names follow `actor_id` (private
-  profiles become "First L.").
+  profiles become "First L."). Work under way that was cancelled reads "The employer
+  cancelled the work on “<job>”." (title "Work cancelled" on the web; the server's title
+  is "Place cancelled", so its email still goes out) or "<name> cancelled the work on
+  “<job>”.", each followed by "Reason: <reason>" as written when one was given. An
+  admin's "Review removed by a moderator" reads "A Gigvanta moderator removed your review
+  “<start, or N/5>”." and opens nothing.
 
 ### 5.16 Profile (own)
 - Header: avatar, name, role, location, "Member since …", "Sign out", "Edit profile".
@@ -733,7 +766,8 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   - "Experience" ("Add past jobs, volunteering or anything else you've done.");
   - "Reviews" (empty worker: "Finish a job to receive your first rating from an
     employer."; employer: "Reviews from workers you have hired will appear here."). Each
-    review: name or "Anonymous", stars, "For <job>";
+    review: name or "Anonymous", stars, "For <job>", and "Report" (see 5.18): the person
+    a review is about can report it;
   - "Jobs you have posted" with "Manage in My jobs" (empty: "No posted jobs" / "Post your
     first job and it will show up here.");
   - "Details": Email, Phone, Location ("Not set"). Note "Your email and phone are not
@@ -774,6 +808,9 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 - Unavailable: "This profile isn't available" / "Profile not found". Body "You've
   blocked <name>." with an "Unblock" button, or "You can't view this person's profile."
 - The web adds the verification badge and, for a company, the verified company name.
+- Each review someone else wrote has "Report" / "Reported" for anyone signed in (web: in
+  the review's "More actions: review by <name>" menu, where an admin also has "Delete as
+  moderator"; app: a "Report" link under the review). See 5.18.
 
 ### 5.18 Reviews
 - Dialog "Review <name>" (or "Leave a review"). Body "Your rating and comment appear on
@@ -782,16 +819,26 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 - Field "Comment (optional)" ("What went well? Anything others should know?").
 - Button "Submit review". Toast "Review posted. Thank you."
 - Rules: only the two sides of a completed application, once per job and target, no
-  self-review, not across a block.
+  self-review, not across a block; an employer reviews a worker only once the worker
+  confirmed the job happened ("Did this job happen?" in My applications).
 - Messages:
   - "You can review someone once you've completed a job together."
+  - "You can review this person once they confirm the job happened."
   - "You've already reviewed this job."
   - "You can't review someone you've blocked or who has blocked you."
 - Averages leave out reviewers blocked in either direction.
+- Reporting: anyone signed in but the review's writer can report a review, the person it
+  is about too (subject "the review by <name>"). Three reporters hide it from everyone
+  but its writer until a moderator decides (Restore / Uphold in Moderation → Reports); an
+  admin can remove it for good ("Delete this review?" / "It is removed for good: nobody
+  sees it or counts it any more, and whoever wrote it is told.", with "Reason
+  (optional)"; toast "Review deleted. Whoever wrote it was told."). A hidden or removed
+  review is in no list, average or count, on the website and in the app (offline, three
+  people reporting it on this computer hide it, as for posts).
 
 ### 5.19 Reports (ReportDialog)
-- Targets: job, user, message, post, comment. Title "Report <subject>", or "You've
-  already reported <subject>".
+- Targets: job, user, message, post, comment, review. Title "Report <subject>", or
+  "You've already reported <subject>".
 - Reasons (radio):
   - "Scam, or asks me to pay money"
   - "Unsafe or unsuitable for young people"
@@ -807,6 +854,8 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
     moderator has reviewed it. Work already agreed can still be finished."
   - post or comment: "When three different people report it, it is hidden from everyone
     but its author until a Gigvanta moderator has reviewed it."
+  - review: "When three different people report a review, it is hidden from everyone
+    but whoever wrote it until a Gigvanta moderator has reviewed it."
   - message: "The message is hidden from you straight away. When three different people
     report someone or their messages, that account can't message anyone under 18 until a
     Gigvanta moderator has reviewed the reports."
@@ -948,9 +997,13 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   language, the reporter's own words as written), the text that was reported,
   "Hidden now" or "Can't message under-18s now", "Note for the log (optional)", "Restore" and
   "Uphold". Reports about the moderator are shown with both buttons off and "You can't decide
-  on your own verification or on reports about you. Another moderator has to."
+  on your own verification or on reports about you. Another moderator has to." A reported
+  review (kind "Review") shows its stars and comment ("1/5" and the text), "See the
+  account" (who wrote it) and "See whom it is about"; Restore shows it again, Uphold keeps
+  it hidden; nobody decides a review they wrote or one about them.
 - Log: the newest 50 decisions and looks at ID files, with who and when; an admin's action
-  in words ("Job edited", "Post deleted", "Messaging limited", "Added to moderators", …)
+  in words ("Job edited", "Post deleted", "Review deleted", "Messaging limited", "Added to
+  moderators", …)
   followed by the item as the log kept it at the time: the job's title or the start of the
   post or comment in quotes (“…” / „…“), or the person's name ("Job deleted · “Úklid”",
   "Messaging limited · Jana N."; older rows: the person's name now), all as plain text; for
@@ -982,6 +1035,8 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   can't be edited here".
 - Community: someone else's post has "Delete as moderator" in "More actions"; someone
   else's comment a "Delete as moderator" button; both ask first, with "Reason (optional)".
+- Profiles: a review has "Delete as moderator" in its "More actions" menu (not on a
+  review the admin wrote or one about them); see 5.18.
 
 ---
 
@@ -1029,6 +1084,9 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 | job_hidden_locked | editing or deleting a hidden job | "This job was hidden after reports. It can't be edited or deleted until a moderator has reviewed it, but you can close it." |
 | repost | posting text like a hidden job | "A job with this title or description was hidden after reports, so it can't be posted again until a moderator has reviewed it." |
 | blocked | application step across a block | "One of you has blocked the other, so this application can't go ahead." |
+| before_start | starting or completing work before the job's first day | "This job hasn't reached its first day yet. The work can be started, and confirmed complete, from that day." |
+| not_confirmed | an employer's review before the worker confirmed the job | "You can review this person once they confirm the job happened." |
+| reason_refused | a cancel reason across a block, or from an account that may not write to the under-18 on the other side | "You can't write to this person, so the work can only be cancelled without a reason. Clear the reason and try again." |
 | id_fixed | changing a row's id | internal, never shown. Give a generic "Couldn't save. Please try again." |
 | adult_unconfirmed | opening a job (posting, publishing a draft, reopening) or starting a chat with someone under 18, by an employer without a year of birth or one under 18 | "Employers on Gigvanta must be 18 or over. Confirm your year of birth in Settings first." The app checks first and keeps the job, so a draft is never lost. |
 | employer_under_18 / birth_year_set / bad_year | `rpc/confirm_birth_year` | "Employers on Gigvanta must be 18 or over." / "Your year of birth is already saved." / "Enter the year you were born, e.g. 1990." |

@@ -9,10 +9,11 @@ function me() {
   return s.user.id;
 }
 
-/** reviewsFor(userId) -> the reviews of that person, newest first. */
+/** reviewsFor(userId) -> the reviews of that person shown to everyone (not hidden or removed), newest first. */
 export async function reviewsFor(userId, { signal } = {}) {
   const { data } = await rest('GET', 'reviews', {
-    query: { select: '*', target_id: `eq.${userId}`, order: 'created_at.desc' }, signal,
+    query: { select: '*', target_id: `eq.${userId}`, hidden: 'is.false', deleted: 'is.false', order: 'created_at.desc' },
+    signal,
   });
   return Array.isArray(data) ? data : [];
 }

@@ -7,7 +7,7 @@ import { openDialog } from './dialog.js';
 import { field } from './field.js';
 
 const EFFECT = { job: 'report.effect.job', post: 'report.effect.content', comment: 'report.effect.content',
-                 message: 'report.effect.message', user: 'report.effect.user' };
+                 review: 'report.effect.review', message: 'report.effect.message', user: 'report.effect.user' };
 let seq = 0;
 
 /**

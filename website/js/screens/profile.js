@@ -1,6 +1,7 @@
 // Your own profile (#/me, ui-reference §5.16): who you are, the figures, About, Skills,
-// Experience, Reviews, an employer's posted jobs and the private Details, with
-// "Edit profile" (name and phone go to private_details, the rest to profiles).
+// Experience, Reviews (each one can be reported), an employer's posted jobs and the
+// private Details, with "Edit profile" (name and phone go to private_details, the
+// rest to profiles).
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href, routeAvailable } from '../core/router.js';
@@ -18,6 +19,8 @@ import { avatar } from '../ui/avatar.js';
 import { skillTags, skillList } from '../ui/jobCard.js';
 import { statsList, reviewsBlock, pagedList } from '../ui/profileParts.js';
 import { openDialog } from '../ui/dialog.js';
+import { openReportDialog } from '../ui/reportDialog.js';
+import { myReportedIds } from '../api/reports.js';
 import { field, focusFirstError } from '../ui/field.js';
 import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
@@ -50,20 +53,21 @@ async function load(signal) {
   if (!me) me = await loadMe();
   if (!me) throw Object.assign(new Error('no profile'), { status: 401 });
   const employer = me.role === 'employer';
-  const [profile, details, reviews, jobs, verify] = await Promise.all([
+  const [profile, details, reviews, jobs, verify, reportedReviews] = await Promise.all([
     getProfile(me.id, { signal }),
     getPrivateDetails({ signal }),
     profileReviews(me.id, { signal }).catch((err) => { if (isAbort(err)) throw err; return []; }),
     employer ? myJobs(me.id, { signal }).catch((err) => { if (isAbort(err)) throw err; return []; }) : [],
     // Only to know whether a rename still waits for new ID files.
     employer ? myStatus({ signal }).catch((err) => { if (isAbort(err)) throw err; return null; }) : null,
+    myReportedIds('review', { signal }).catch((err) => { if (isAbort(err)) throw err; return new Set(); }),
   ]);
   if (!profile) throw Object.assign(new Error('no profile'), { status: 404 });
   const stats = await profileStats(profile, { reviews, signal })
     .catch((err) => { if (isAbort(err)) throw err; return { rating: null, reviewCount: reviews.length, completed: null, openJobs: null }; });
   // After a verified person's rename, until the new ID photo and selfie are uploaded.
   const recheck = !!verify && verify.status.state === 'renamed';
-  return { me, profile, details: details || {}, reviews, jobs, stats, recheck };
+  return { me, profile, details: details || {}, reviews, jobs, stats, recheck, reportedReviews };
 }
 
 function openEditDialog({ profile, details, employer }) {
@@ -163,6 +167,19 @@ export async function render({ signal }) {
       el('h2', { attrs: { id: hid } }, title), ...content);
   }
 
+  /** Report on each review of me (all written by someone else). */
+  function reviewActions(me) {
+    const reported = data.reportedReviews || new Set();
+    return {
+      me: me.id, admin: false, reported,
+      onReport: async (r) => {
+        const sent = await openReportDialog({ kind: 'review', targetId: r.id, alreadyReported: reported.has(r.id),
+          subject: t('review.subject', { name: r.reviewer_name || t('profile.anonymous') }) });
+        if (sent) { reported.add(r.id); toast(t('report.sent'), 'success'); }
+      },
+    };
+  }
+
   function draw({ focusHeading = false } = {}) {
     const { me, profile, details, reviews, jobs, stats } = data;
     const employer = profile.role === 'employer';
@@ -205,7 +222,8 @@ export async function render({ signal }) {
       section('experience', t('profile.experience'),
         el('p', { class: profile.experience ? 'prewrap' : 'muted' }, profile.experience || t('profile.emptyExperience'))),
       section('reviews', t('profile.reviews'),
-        reviewsBlock(reviews, { emptyBody: t(`profile.emptyReviews.${employer ? 'employer' : 'worker'}`) })),
+        reviewsBlock(reviews, { emptyBody: t(`profile.emptyReviews.${employer ? 'employer' : 'worker'}`),
+                                actions: reviewActions(me) })),
       jobsList,
       section('details', t('profile.details'),
         el('dl', { class: 'details-list' },

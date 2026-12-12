@@ -25,6 +25,9 @@ const RULES = {
   ],
   application_withdrawn: [
     { title: 'Application withdrawn', body: /^([\s\S]*) withdrew from "([\s\S]*)"$/, variant: 'withdrawn', fields: ['name', 'job'] },
+    // The worker cancelled work under way (20261224200000_review_safety.sql), maybe with a reason.
+    { title: 'Work cancelled', body: /^([\s\S]*?) cancelled the work on "([\s\S]*?)"\.(?: Reason: ([\s\S]*))?$/,
+      variant: 'cancelled', fields: ['name', 'job', 'reason'], reason: true },
   ],
   application_status: [
     { title: 'Application accepted', body: q(': accepted$'), variant: 'accepted', fields: ['job'] },
@@ -33,6 +36,9 @@ const RULES = {
     { title: 'Job completed', body: q(': completed$'), variant: 'completed', fields: ['job'] },
     { title: 'Shortlisted', body: q(': shortlisted$'), variant: 'shortlisted', fields: ['job'] },
     { title: 'Place cancelled', body: /^The employer cancelled your place on ([\s\S]*)\.$/, variant: 'cancelled', fields: ['job'] },
+    // The employer cancelled work under way (20261224200000_review_safety.sql), maybe with a reason.
+    { title: 'Place cancelled', body: /^The employer cancelled the work on "([\s\S]*?)"\.(?: Reason: ([\s\S]*))?$/,
+      variant: 'cancelledWork', fields: ['job', 'reason'], reason: true },
     { title: 'Place cancelled', body: q(' is now only open to people aged (\\d+) or over, so your place was cancelled\\.$'),
       variant: 'cancelledAge', fields: ['job', 'age'] },
     { title: 'Application closed', body: q(' is now only open to people aged (\\d+) or over, so your application was closed\\.$'),
@@ -82,13 +88,15 @@ const RULES = {
     { title: 'Messaging limited', body: /^A Gigvanta moderator limited your account, so you can't message anyone under 18 for now\.(?: Reason: ([\s\S]*))?$/,
       variant: 'moderator', fields: ['reason'], reason: true },
   ],
-  // What an admin did to the person's own job, post or comment (20261222000000_admins.sql);
+  // What an admin did to the person's own job, post, comment or review (20261222000000_admins.sql);
   // the reason, when one was given, follows "Reason: " as the admin wrote it.
   moderation: [
     { title: 'Job edited by a moderator', body: modBody('edited your job'), variant: 'jobEdited', fields: ['job', 'reason'], reason: true },
     { title: 'Job removed by a moderator', body: modBody('removed your job'), variant: 'jobRemoved', fields: ['job', 'reason'], reason: true },
     { title: 'Post removed by a moderator', body: modBody('removed your post'), variant: 'postRemoved', fields: ['text', 'reason'], reason: true },
     { title: 'Comment removed by a moderator', body: modBody('removed your comment'), variant: 'commentRemoved', fields: ['text', 'reason'], reason: true },
+    // 20261224200000_review_safety.sql: the start of the review, or its stars ("2/5").
+    { title: 'Review removed by a moderator', body: modBody('removed your review'), variant: 'reviewRemoved', fields: ['text', 'reason'], reason: true },
   ],
   verification: [
     { title: 'Verification approved', body: /^Your account now shows the "Verified (company|person)" badge\.$/,

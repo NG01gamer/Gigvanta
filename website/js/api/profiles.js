@@ -59,12 +59,15 @@ export async function updatePrivateDetails(patch) {
  * profileReviews(id) -> reviews of that person, newest first, each with
  * reviewer_name (null when their profile can't be read: "Anonymous") and
  * job_title (null when the job can't be read). Signed in, reviewers blocked
- * either way are left out, as the app does.
+ * either way are left out, as the app does. A review hidden after reports or
+ * removed by a moderator is never in it.
  */
 export async function profileReviews(id, { signal } = {}) {
   let list = rows(await rest('GET', 'reviews', {
     query: { select: 'id,job_id,reviewer_id,target_id,rating,comment,created_at,confirmed_job', target_id: `eq.${id}`,
-             order: 'created_at.desc', limit: '1000' }, signal }));
+             // Hidden after reports or removed by a moderator: shown to nobody, counted nowhere
+             // (its writer could still read it).
+             hidden: 'is.false', deleted: 'is.false', order: 'created_at.desc', limit: '1000' }, signal }));
   const s = getSession();
   if (s && list.length) {
     const { blocked } = await blockedEitherWay(s.user.id, list.map((r) => r.reviewer_id), { signal });

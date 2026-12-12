@@ -165,6 +165,14 @@ export function lastDay(job) {
   return null;
 }
 
+/**
+ * startsLater(job, today) -> true while the job's first day (start_date) is after
+ * today in Prague: the server starts or completes no work before it.
+ */
+export function startsLater(job, today = pragueToday()) {
+  return !!(job && job.start_date && String(job.start_date) > today);
+}
+
 /** True when the job's last day is before `today` (Prague's): it takes no more applications. */
 export function hasEnded(job, today = pragueToday()) {
   const last = lastDay(job);

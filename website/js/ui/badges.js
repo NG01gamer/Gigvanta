@@ -3,7 +3,7 @@
 import { el } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 
-const APP = ['pending', 'accepted', 'in_progress', 'completed', 'rejected', 'withdrawn'];
+const APP = ['pending', 'accepted', 'in_progress', 'completed', 'rejected', 'withdrawn', 'cancelled'];
 const JOB = ['open', 'closed', 'draft'];
 
 /**

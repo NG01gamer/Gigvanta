@@ -218,7 +218,8 @@ test('reviews: for a person, my keys, and a 409 counts as done', async () => {
   signIn();
   reply(200, [{ id: 'r1', rating: 5 }]);
   assert.equal((await reviewsFor(OTHER))[0].rating, 5);
-  assert.equal(path(calls[0]), `/rest/v1/reviews?select=*&target_id=eq.${OTHER}&order=created_at.desc`);
+  assert.equal(path(calls[0]),
+    `/rest/v1/reviews?select=*&target_id=eq.${OTHER}&hidden=is.false&deleted=is.false&order=created_at.desc`);
   reply(200, [{ job_id: JOB, target_id: OTHER }]);
   assert.deepEqual([...await myReviewKeys()], [`${JOB}:${OTHER}`]);
   assert.equal(path(calls[1]), `/rest/v1/reviews?select=job_id,target_id&reviewer_id=eq.${ME}`);
