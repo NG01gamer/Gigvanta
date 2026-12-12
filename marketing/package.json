@@ -2,14 +2,21 @@
   "name": "gigvanta-marketing",
   "private": true,
   "type": "module",
-  "description": "Gigvanta's advertisement generator: footage from the real website, videos with Remotion and FFmpeg.",
+  "description": "Gigvanta's advertisement system: footage from the real website, videos and posters with Remotion and FFmpeg, fact checks, an approval queue, publishing and metrics.",
   "scripts": {
+    "test": "node --test 'test/*.test.mjs'",
+    "check": "node check/check.mjs",
     "capture": "node capture/capture.mjs",
     "music": "python3 audio/make_music.py",
     "render": "node render/render.mjs",
+    "dry-run": "node worker/generate.mjs --dry-run",
+    "generate": "node worker/generate.mjs",
+    "publish": "node worker/publish.mjs",
+    "metrics": "node worker/metrics.mjs",
     "studio": "remotion studio src/index.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
     "@remotion/bundler": "4.0.549",
     "@remotion/cli": "4.0.549",
     "@remotion/renderer": "4.0.549",
