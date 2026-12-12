@@ -83,7 +83,7 @@ Production facts marked **[prod, checked 2026-12-07]** come from read-only calls
 
 | Call | Body / notes |
 |---|---|
-| `POST /auth/v1/signup` | `{email, password, data: {full_name, role, birth_year}}`. `full_name` 1..100 chars after trim (required); `role` `worker`/`employer` (lowercased); `birth_year` 4-digit string/number, 1900..Prague year; **workers must give it and be >= 15** by `prague_year - birth_year - 1`; employers may omit. Invalid -> 500 "Database error saving new user" (validate first; app wording: "Enter your full name.", "Use at least 8 characters for your password.", "You need to be at least 15 to join Gigvanta as a worker."). App sends `birth_year` as an int, only when > 0. No birth *date* exists anywhere: ages are year-only, conservative, Prague calendar year. |
+| `POST /auth/v1/signup` | `{email, password, data: {full_name, role, birth_year}}`. `full_name` 1..100 chars after trim (required); `role` `worker`/`employer` (lowercased); `birth_year` 4-digit string/number, 1900..Prague year; **workers must give it and be >= 15** by `prague_year - birth_year - 1`; **employers must give it and be >= 18** (`20261224100000_minor_privacy.sql`; before it they could omit it). A worker under 18 starts with `private_profile = true`. Invalid -> 500 "Database error saving new user" (validate first; app wording: "Enter your full name.", "Use at least 8 characters for your password.", "You need to be at least 15 to join Gigvanta as a worker."). App sends `birth_year` as an int, only when > 0. No birth *date* exists anywhere: ages are year-only, conservative, Prague calendar year. |
 | `POST /auth/v1/token?grant_type=password` | `{email, password}` -> session. |
 | `POST /auth/v1/token?grant_type=refresh_token` | `{refresh_token}`. JWT expiry 3600 s; refresh-token rotation on. App refreshes 60 s before expiry; a 4xx on refresh = signed out. |
 | `POST /auth/v1/logout?scope=local` | ends this session only (without `scope=local` every device is signed out). |
@@ -118,7 +118,12 @@ value ignored), `role` (`worker|employer`, immutable), `avatar_color` (<=32, ran
 `verification` (`company|person`, null = not verified), `verified_company_name` (<=200). The last two are the
 public badge: server only (a client's value is replaced by the stored one without an error).
 - Grants: A select (all listed columns); U select/insert/update.
-- RLS: A sees only `not private_profile`; U sees all. U insert/update own row only (`id = uid`).
+- RLS: A sees only `not private_profile` and nobody whose birth year says they may be under 18
+  (`private.shown_to_anon`, `20261224100000_minor_privacy.sql`), whatever their setting; U sees all. U
+  insert/update own row only (`id = uid`).
+- A birth year set or corrected so that a worker may be under 18 who wasn't switches a public profile to private
+  and tells them (`profile_private`, §6); a minor may switch it off again (signed-in members then see the full
+  name; anon still nothing). Workers only: an employer's profile is never switched.
 - Rules: id/role can't change (403; id -> `hint id_fixed`). Changing display name (via full_name or private
   toggle) rewrites the name in every notification this person caused (section 6).
 
@@ -132,7 +137,9 @@ public badge: server only (a client's value is replaced by the stored one withou
 - availability is for the owner only: no other function returns it (employers of an application, moderator
   queues), and the website uses it only to filter jobs for its owner. Part of `export_my_data`.
 - U select/insert/update own (`user_id = uid`).
-- birth_year: may be filled if empty; afterwards only moved **later** (younger), never earlier or to null
+- birth_year: may be filled if empty (not by an employer: their missing year goes through
+  `rpc/confirm_birth_year`, a PATCH is 403 `adult_unconfirmed`, `20261224100000_minor_privacy.sql`);
+  afterwards only moved **later** (younger), never earlier or to null
   (403 "birth_year can only be corrected to a later year"); never in the future, workers never under 15
   (403 "workers must be at least 15 years old"). The oldest year ever given is kept in
   `private.birth_year_floor` and is what counts for "may write to minors as a minor".
@@ -141,6 +148,8 @@ public badge: server only (a client's value is replaced by the stored one withou
   under its `min_age`, or under 18 and its times break the youth hours, §3 jobs) a pending application is closed
   and an accepted place cancelled (`rejected`, as for a raised min_age); work in progress goes on, and the
   employer and worker are told (`job_age_rules` / "Age rules not met", see 6). An earlier year changes nothing.
+- A birth year that makes a worker possibly under 18 who wasn't turns a public profile private and tells them
+  (`profile_private`, see 6; `20261224100000_minor_privacy.sql`).
 - Changing full_name recomputes `profiles.display_name`.
 
 ### jobs
@@ -388,9 +397,10 @@ U select/insert/update/delete own; A nothing. At most 10 per person: the 11th in
 - post_comments: `id, post_id, author_id, body 1..500, deleted, hidden, timestamps`; created_at >= post's.
 - post_likes: PK (post_id, user_id), `deleted` toggle.
 - A select: non-deleted, non-hidden, author public (comments: also post visible); likes non-deleted.
+  "Author public" means a profile anon can read: not private and not possibly under 18.
   A column grants: posts (id, author_id, body, deleted, hidden, created_at, updated_at); comments
-  (id, post_id, author_id, body, deleted, hidden, created_at, updated_at); likes (post_id, user_id, deleted,
-  created_at, updated_at).
+  (id, post_id, author_id, body, deleted, hidden, created_at, updated_at); likes (post_id, deleted,
+  created_at, updated_at; `user_id` no longer, since `20261224100000_minor_privacy.sql`).
 - U select: own always (incl. deleted/hidden), others' unless hidden or blocked either way; likes all.
 - U insert own; comment/like only on a visible post (not deleted, not hidden, not blocked). Insert with
   `deleted=true` -> 403. Soft delete scrubs body to `[deleted]`, final. author/post_id immutable, hidden kept.
@@ -411,21 +421,25 @@ owner's email tools for the SQL editor: `private.email_switch(true|false)`, `pri
 `private.email_health()`, `private.email_run()` (the minute job `gigvanta-email`) and
 `private.email_housekeeping()` (the daily job `gigvanta-email-daily`); see `supabase/README.md`, *Email notifications*;
 and `private.close_past_jobs()` (the nightly job `gigvanta-past-jobs`; returns how many jobs it closed).
+`rpc/set_verification_open(p_open)` (service key, or `select public.set_verification_open(true);` in the SQL editor):
+opens or closes employer verification on the server (requests and ID uploads), closed until the owner opens it.
 
 ---------------------------------------------------------------------------------------------------------
 
-## 4. RPCs callable by authenticated (and the one anon RPC)
+## 4. RPCs callable by authenticated (and the anon ones)
 
 | RPC | Returns / raises |
 |---|---|
-| `POST rpc/contact_check {p_other uuid}` (volatile) | `{"refusal": null | "minor_contact" | "minor_reply_needed" | "restricted"}`. Not signed in -> 42501. Caller a minor sender -> always null, not counted. Existing general chat with them -> refusal for sending a message (not counted). Only a job chat with them -> checks `contact_check` + `conversation` limits without counting (429 `rate_limit` possible) and answers. Otherwise counts one `contact_check` (429 over limit). App: on 429 shows "You're starting a lot of chats in a short time. Wait a little and try again." unless it already has the general chat. |
+| `POST rpc/contact_check {p_other uuid}` (volatile) | `{"refusal": null | "minor_contact" | "minor_reply_needed" | "restricted" | "adult_unconfirmed"}`. Not signed in -> 42501. Caller a minor sender -> always null, not counted. Existing general chat with them -> refusal for sending a message (not counted). Only a job chat with them -> checks `contact_check` + `conversation` limits without counting (429 `rate_limit` possible) and answers. Otherwise counts one `contact_check` (429 over limit). App: on 429 shows "You're starting a lot of chats in a short time. Wait a little and try again." unless it already has the general chat. |
 | `POST rpc/delete_my_account {p_password}` | JSON string: `"deleted"`, `"wrong_password"`, `"too_many_attempts"` (5 wrong in 15 min; slow on purpose), `"password_changed_recently"` (within 1 day of any password change). App wording: "That password isn't right." / "Too many wrong passwords. Wait 15 minutes, then try again." / "Your password was changed less than a day ago. To keep your account safe, it can be deleted a day after that change. Try again tomorrow." / "Your account and everything in it has been deleted." Then sign out locally. Other people's notifications from the person say "Former member". Reported content, reports filed, adult–minor chats kept one year for moderators. |
 | `POST rpc/export_my_data {}` | One JSON object: `format: "gigvanta-export-1"`, `exported_at`, `account` {id, email, new_email, created_at, last_sign_in_at}, `profile`, `private_details`, `jobs`, `applications`, `conversations`, `messages`, `reviews_written`, `reviews_received`, `transactions`, `saved_jobs`, `blocked_users`, `reports`, `posts`, `post_comments`, `post_likes`, `notifications`, `verification` (the own `employer_verifications` row without `decided_by`, or null), `email_settings` {applications, messages, account, updated_at} (`on, on, on, null` without a row), `emails` (each email sent to the account, oldest first: {group, item_count, state, created_at, sent_at}; never its address, subject or content), `saved_searches` (the own rows, oldest first). |
 | `POST rpc/email_unsubscribe {p_token, p_group}` (**anon and authenticated**) | The stop link in an email (`#/email-off?t=<token>&g=<group>`): turns `p_group` (`applications`, `messages`, `account`, `alerts` = the alert email of every saved search, which become `alert: 'off'`, or `all` = all four) off for the account the token was made for, without signing in. Always `{"group": p_group}`, also for an account that no longer exists (nothing is written then). 400 hint `bad_group` (22023) for another or a missing group; 403 hint `bad_link` (PT403) for a token that isn't valid. The token (44 characters, base64url) is signed by the server and names no account to the page. |
 | `POST rpc/confirm_completed {p_application}` | JSON string `"confirmed"`: the worker says a completed job happened. Sets `applications.worker_confirmed_at` (once; again -> `"confirmed"`, the first time kept) and `confirmed_job` on the reviews between that worker and the employer for that job. 403 hints `not_yours` (not the caller's application, or none), `not_completed` (status isn't `completed`). |
+| `POST rpc/confirm_birth_year {p_birth_year int}` | JSON string `"confirmed"`: an employer without a birth year (accounts from before `20261224100000_minor_privacy.sql`) gives one, once, 18 or over. 403 hints `not_employer`, `birth_year_set` (the account has a year; also a new employer), `employer_under_18`; 400 `bad_year` (not 1900..this Prague year, or null). Until then the employer can't open a job or start a chat with someone under 18 (`adult_unconfirmed`, §5). The only way to give the missing year: a PATCH of `private_details.birth_year` from null by an employer is 403 `adult_unconfirmed`. |
+| `POST rpc/profile_completed_jobs {p_user uuid}` (**anon and authenticated**) | int or null: the completed jobs on a profile (a worker's completed applications; an employer's: the completed applications on their jobs), counted by the server, the same for every viewer. Signed out: null unless anon can read the profile (public, not possibly under 18). null for an unknown id. |
 | `POST rpc/viewer_max_age {}` | int: workers with birth year -> `prague_year - birth_year - 1`; everyone else 999 (employers see 18+ jobs but can't apply). |
 | `POST rpc/is_blocked {a, b}` | bool, only answers for pairs including the caller (else false). |
-| `POST rpc/request_verification {p_kind 'company'\|'person', p_company_name, p_ico, p_business_email, p_website, p_legal_name}` | JSON string, the new state (`"pending"`, or the current `"pending"`/`"verified"` when the same details are sent again, not counted). 403 hints `not_employer`, `bad_ico`, `under_18`, `documents_missing`; 429 `rate_limit` (kind `verification`, 3 a day); 400 for an unknown kind or a bad website. New details from a verified employer clear the badge. |
+| `POST rpc/request_verification {p_kind 'company'\|'person', p_company_name, p_ico, p_business_email, p_website, p_legal_name}` | JSON string, the new state (`"pending"`, or the current `"pending"`/`"verified"` when the same details are sent again, not counted). 403 hints `not_employer`, `verification_closed` (the owner hasn't opened verification on the server), `bad_ico`, `under_18`, `documents_missing`; 429 `rate_limit` (kind `verification`, 3 a day); 400 for an unknown kind or a bad website. New details from a verified employer clear the badge. |
 | `POST rpc/am_i_moderator {}` | bool: the caller is in `public.moderators`. Never refused for a signed-in account. |
 | `POST rpc/mod_report_queue {}` | Moderators only (else 403 hint `not_moderator`). JSON array of `moderation_queue` rows (`target_kind, target_id, reporters, first_reported, last_reported, reasons, acted_on, account_id, content, reported_versions`), most recently reported first, at most 500, each with `own_case` bool (the item or account is the caller's own). |
 | `POST rpc/mod_resolve_report {p_target_kind, p_target_id, p_decision 'restore'\|'uphold', p_note}` | Moderators only. Same effect as `moderation_resolve`, plus a `moderation_log` row (`action 'report'`). Returns nothing (204). The caller's own item or account -> 403 hint `own_case`; a bad decision or kind -> 400 (22023). |
@@ -459,6 +473,9 @@ and `private.close_past_jobs()` (the nightly job `gigvanta-past-jobs`; returns h
 | `job_hidden_locked` | edit title/description or delete a hidden job | 403 | "This job was hidden after reports. It can't be edited or deleted until a moderator has reviewed it, but you can close it." |
 | `repost` | job insert / title-description change matching a hidden job's text | 403 | "A job with this title or description was hidden after reports, so it can't be posted again until a moderator has reviewed it." |
 | `not_employer` | rpc/request_verification by a worker | 403 | (web) "Only employer accounts can be verified." |
+| `verification_closed` | rpc/request_verification while verification is closed on the server (`20261224100000_minor_privacy.sql`) | 403 | (web) the "opens soon" text of `#/verification`. ID uploads are refused then too (Storage 403, message starting `uploads_closed`). |
+| `adult_unconfirmed` | job insert or status change to open (a new open job, a draft published, a closed job opened again) by an employer without a birth year or whose year says under 18; a new chat (header), contact_check, with someone under 18 by such an employer when the two have no chat yet | 403 / 200 JSON | (web) "Employers on Gigvanta must be 18 or over. Confirm your year of birth in Settings first.", and the confirm card on Settings, My jobs and Post a job. Server: "Employers on Gigvanta must be 18 or over. Confirm your year of birth first, then publish the job." |
+| `birth_year_set` / `employer_under_18` / `bad_year` | rpc/confirm_birth_year | 403 / 403 / 400 | (web) "Your year of birth is already saved." / "Employers on Gigvanta must be 18 or over." / "Enter the year you were born, e.g. 1990." |
 | `bad_ico` | rpc/request_verification: company without a name or with an IČO failing its check digit | 403 | (web) "That IČO isn't valid. It has 8 digits; check it in the business register." |
 | `under_18` | rpc/request_verification: a person whose birth year says under 18 | 403 | (web) "You need to be 18 or over to be verified as a private person." |
 | `documents_missing` | rpc/request_verification: a person without `document` and `selfie` files uploaded since the last decision; rpc/mod_decide_verification approving such a person | 403 | (web) "Upload a photo of your ID and a selfie holding it first." |
@@ -541,6 +558,7 @@ Client-side safety UI (no server data needed beyond `minor_adult` and own birth 
 | `account_restricted` | restricted account | NULL | — | "Messaging limited" / `Several people reported your account, so you can't message anyone under 18 for now. A Gigvanta moderator will review the reports.`; limited by an admin (`rpc/admin_set_restricted`): `A Gigvanta moderator limited your account, so you can't message anyone under 18 for now.` + ` Reason: <reason>` when given |
 | `moderation` | the employer / author concerned | job (edited), post (comment removed), else NULL | — | an admin's action (`20261222000000_admins.sql`), each + ` Reason: <reason>` when one was given: "Job edited by a moderator" / `A Gigvanta moderator edited your job "<title>".`; "Job removed by a moderator" / `A Gigvanta moderator removed your job "<title>".`; "Post removed by a moderator" / `A Gigvanta moderator removed your post "<start, 80 max, …>".`; "Comment removed by a moderator" / `A Gigvanta moderator removed your comment "<start>".` Emailed (account group, `20261224000000_moderation_emails.sql`): a line of its own, never the text or the reason. Web (by the title when the body doesn't parse, as the email links): My jobs (`#/my-jobs/<id>`, `#/my-jobs`), the post (`#/community/<id>`), or the Community (`#/community`: a removed post, or a comment without its post). |
 | `report_reviewed` | each reporter of an open report | NULL | — | "Your report was reviewed" / upheld vs no rule broken |
+| `profile_private` | a worker a birth year (theirs, an operator's correction, or the migration's one-time catch-up) made possibly under 18 while their profile was public | NULL | — | "Your profile is now private" / `Because your year of birth says you may be under 18, your profile is now private: signed-in members see only your first name and the first letter of your surname. People who aren't signed in never see the profile of anyone under 18. You can turn Private profile off in Settings; your full name and profile are then shown to signed-in members only.` (`20261224100000_minor_privacy.sql`; not emailed; web link `#/settings`) |
 | `verification` | the employer | NULL | — | "Verification approved" / `Your account now shows the "Verified company" badge.` or `"Verified person"`; "Verification not approved" / the moderator's reason as written; "Verification request expired" / "Nobody reviewed your request within 30 days, so it was closed and your documents will be deleted. You can ask again." (also for a company request; before `20261214000400` it read "Nobody reviewed your documents within 30 days, so we deleted them. You can ask again.") |
 
 Names follow renames/private toggles; a deleted actor shows "Former member" and actor_id NULL. To localise, the

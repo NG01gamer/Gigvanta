@@ -136,7 +136,8 @@ test('user text is never markup', async ({ page, tag }) => {
   await expect(page.locator('.thread-list')).toContainText(`<b>Ahoj</b><img src=x onerror=alert(3)> ${tag}`);
   await expect(page.locator('.thread-about')).toContainText(title);
   await page.goto('/#/me');
-  await expect(page.getByRole('heading', { level: 1, name: `<i>Eva</i> ${tag}` })).toBeVisible();
+  // Under 18, so private from the start: "<i>Eva</i> T.", still as text.
+  await expect(page.getByRole('heading', { level: 1, name: '<i>Eva</i> T.' })).toBeVisible();
   await page.goto(`/#/profile/${employer.id}`);
   await expect(page.getByRole('heading', { level: 1, name: `<b>Boss</b> ${tag}` })).toBeVisible();
 
@@ -147,7 +148,7 @@ test('user text is never markup', async ({ page, tag }) => {
   await page.goto('/#/community');
   await expect(page.getByText(postText)).toBeVisible();
   await page.goto(`/#/community/${post.id}`);
-  await expect(page.getByRole('heading', { level: 1, name: `Post by <i>Eva</i> ${tag}` })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Post by <i>Eva</i> T.' })).toBeVisible();
   await expect(page.getByText(postText)).toBeVisible();
   await expect(page.locator('.comment-list')).toContainText(commentText);
 
@@ -159,7 +160,7 @@ test('user text is never markup', async ({ page, tag }) => {
   await page.goto(`/#/my-jobs/${job.id}`);
   await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
   await expect(page.getByRole('article', { name: `<img src=x onerror=alert(7)>Jan ${tag}` })).toContainText(cover);
-  await expect(page.getByRole('article', { name: `<i>Eva</i> ${tag}` })).toBeVisible();
+  await expect(page.getByRole('article', { name: '<i>Eva</i> T.' })).toBeVisible();
 
   // The moderator page shows reported text, reasons and names as text too.
   await reportThriceApi('post', post.id, `<b>Důvod</b><img src=x onerror=alert(8)> ${tag}`);

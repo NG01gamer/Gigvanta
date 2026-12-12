@@ -92,8 +92,10 @@ def worker(age=20, name="Petr Svoboda"):
     return signup(name, "worker", age)
 
 
-def employer(name="Firma Novak"):
-    return signup(name, "employer", None)
+def employer(name="Firma Novak", age=30):
+    """Employers sign up with a birth year that says 18 or over
+    (20261224100000_minor_privacy.sql)."""
+    return signup(name, "employer", age)
 
 
 def get(path, user=None, params=None, **kw):
@@ -169,14 +171,15 @@ def test_signup_creates_profile_and_private_details():
     prof = ok(get("profiles", w, params={"id": f"eq.{w.id}"}))
     assert len(prof) == 1
     assert prof[0]["role"] == "worker"
-    assert prof[0]["display_name"] == "Jana Novakova"
-    assert prof[0]["private_profile"] is False
+    # Under 18: private from the start (20261224100000_minor_privacy.sql).
+    assert prof[0]["display_name"] == "Jana N."
+    assert prof[0]["private_profile"] is True
     det = ok(get("private_details", w, params={"user_id": f"eq.{w.id}"}))
     assert det == [dict(det[0], user_id=w.id, full_name="Jana Novakova", birth_year=YEAR - 18)]
 
     e = employer("Kavarna u Mostu")
     det = ok(get("private_details", e))
-    assert len(det) == 1 and det[0]["birth_year"] is None
+    assert len(det) == 1 and det[0]["birth_year"] == YEAR - 31
     assert ok(get("profiles", e, params={"id": f"eq.{e.id}"}))[0]["role"] == "employer"
 
 
@@ -210,7 +213,7 @@ def test_underage_or_missing_birth_year_worker_rejected():
 # ----------------------------------------------------------------------------
 
 def test_anon_reads_public_data_but_never_private():
-    w = signup("Tajna Osoba", "worker", 16)
+    w = signup("Tajna Osoba", "worker", 20)
     e = employer()
     new_job(e)
     ok(post("posts", {"body": "Ahoj vsichni"}, w), 201)
@@ -264,7 +267,7 @@ def test_private_details_owner_only():
 
 
 def test_private_profile_masks_display_name():
-    w = signup("Eliska Marie Dvorakova", "worker", 16)
+    w = signup("Eliska Marie Dvorakova", "worker", 20)
     assert ok(get("profiles", params={"id": f"eq.{w.id}"}))[0]["display_name"] == "Eliska Marie Dvorakova"
     upd = ok(patch("profiles", {"private_profile": True, "bio": "Hi"}, w, params={"id": f"eq.{w.id}"}))
     assert upd[0]["display_name"] == "Eliska D."
@@ -613,7 +616,7 @@ def test_three_distinct_reports_hide_a_post_and_a_comment():
 
 
 def test_private_profile_is_invisible_to_anon():
-    w = signup("Klara Mlada", "worker", 15)
+    w = signup("Klara Mlada", "worker", 19)
     e = employer("Soukroma Firma")
     pub = worker(name="Verejny Clovek")
     p = ok(post("posts", {"body": "Soukromy prispevek"}, w), 201)[0]
@@ -3728,7 +3731,8 @@ def _cloudflare_reachable_from_auth():
                            "`CAPTCHA=1 pytest -k turnstile`")
 def test_turnstile_is_required_when_switched_on():
     email = f"t-{uuid.uuid4().hex[:12]}@example.com"
-    body = {"email": email, "password": PASSWORD, "data": {"full_name": "Bot Check", "role": "employer"}}
+    body = {"email": email, "password": PASSWORD,
+            "data": {"full_name": "Bot Check", "role": "employer", "birth_year": YEAR - 31}}
 
     # Without a token every guarded call is refused. GoTrue (v2.164) answers a
     # missing token with a 500 "captcha verification process failed" and a

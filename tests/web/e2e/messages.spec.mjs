@@ -17,7 +17,8 @@ test("adult can't start a chat with a minor who didn't apply", async ({ page, ta
   const minor = await signUpApi({ role: 'worker', age: 16, name: `Eva ${tag}` });
   await signInPage(page, employer);
   await page.goto(`/#/profile/${minor.id}`);
-  await expect(page.getByRole('heading', { level: 1, name: `Eva ${tag}` })).toBeVisible();
+  // Under 18, so private from the start: "Eva T.".
+  await expect(page.getByRole('heading', { level: 1, name: 'Eva T.' })).toBeVisible();
   await page.getByRole('button', { name: 'Message', exact: true }).click();
   await expect(page.locator('.toast-danger')).toHaveText(MINOR_CONTACT);
   await expect(page).toHaveURL(new RegExp(`#/profile/${minor.id}$`));

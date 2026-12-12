@@ -62,7 +62,8 @@ test.describe('the author waits for the bell', () => {
 
     await card.getByRole('button', { name: 'More actions' }).click();
     await card.getByRole('button', { name: 'Report', exact: true }).click();
-    const dialog = other.page.getByRole('dialog', { name: `Report the post by Eva ${tag}` });
+    // Under 18, the author's profile is private: others see "Eva T.".
+    const dialog = other.page.getByRole('dialog', { name: 'Report the post by Eva T.' });
     await dialog.getByText('Inappropriate or offensive').click();
     await dialog.getByRole('button', { name: 'Send report' }).click();
     await expect(dialog).toBeHidden();
@@ -154,7 +155,8 @@ test('delete your own post and comment, and unlike', async ({ page, tag }) => {
   await expect(card.getByRole('button', { name: /^Hide comments/ })).toBeVisible();
 
   await page.goto(`/#/community/${mine.id}`);
-  await expect(page.getByRole('heading', { level: 1, name: `Post by Jana ${tag}` })).toBeFocused();
+  // Under 18, so private from the start: "Jana T.".
+  await expect(page.getByRole('heading', { level: 1, name: 'Post by Jana T.' })).toBeFocused();
   const own = page.getByRole('article').first();
   await own.getByRole('button', { name: 'More actions' }).click();
   await expect(own.getByRole('button', { name: 'Report', exact: true })).toHaveCount(0);

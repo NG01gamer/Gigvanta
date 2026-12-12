@@ -128,7 +128,10 @@ def test_an_unconfirmed_address_is_never_used():
 def test_adult_means_a_birth_year_saying_18_or_over():
     assert db_scalar(f"select private.email_adult('{proven(age=20).id}')") == "t"
     assert db_scalar(f"select private.email_adult('{proven(age=16).id}')") == "f"
-    assert db_scalar(f"select private.email_adult('{proven(role='employer', age=None).id}')") == "f"
+    assert db_scalar(f"select private.email_adult('{proven(role='employer').id}')") == "t"
+    # An employer from before sign-up asked for a birth year
+    legacy = forget_birth_year(proven(role="employer"))
+    assert db_scalar(f"select private.email_adult('{legacy.id}')") == "f"
 
 
 def test_a_birth_year_corrected_to_under_18_is_not_adult():
@@ -560,6 +563,7 @@ def test_names_only_for_adults_titles_as_they_are_now():
     job = new_job(e, title="Venčení psa")
     send_message(e, adult, "ahoj")
     ok(apply(teen, job)); send_message(e, teen, "ahoj", job=job)   # an adult may write to a minor who applied
+    forget_birth_year(e)                                              # an employer from before birth years
     service_patch("jobs", {"title": "Hlídání psa"}, id=job["id"])
     assert items(adult, "message")[0]["name"] == "Jana Malá"
     assert items(teen, "message")[0]["name"] is None

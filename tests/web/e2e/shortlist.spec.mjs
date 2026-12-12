@@ -22,12 +22,13 @@ test('the employer shortlists; the worker sees it and confirms the job; reviews 
   await signInPage(page, employer);
   await page.goto(`/#/my-jobs/${job.id}`);
   const waiting = page.getByRole('region', { name: /^Waiting on you/ });
-  const eva = waiting.getByRole('article', { name: `Eva ${tag}` });
+  // Under 18, so private from the start: the employer sees "Eva T.".
+  const eva = waiting.getByRole('article', { name: 'Eva T.' });
   const jan = waiting.getByRole('article', { name: `Jan ${tag}` });
   await expect(waiting.getByRole('button', { name: 'All', exact: true })).toHaveCount(0);
   await eva.getByRole('button', { name: 'Shortlist', exact: true }).click();
   await expect(eva.getByRole('button', { name: 'Remove from shortlist' })).toBeFocused();
-  await expect(eva.getByRole('button', { name: 'Remove from shortlist' })).toHaveAccessibleDescription(`Eva ${tag}`);
+  await expect(eva.getByRole('button', { name: 'Remove from shortlist' })).toHaveAccessibleDescription('Eva T.');
   await expect(eva.getByText('Shortlisted', { exact: true })).toBeVisible();
   const [stored] = await serviceRest('GET', `applications?select=shortlisted_at&id=eq.${app.id}`);
   expect(stored.shortlisted_at).not.toBeNull();
@@ -95,7 +96,7 @@ test('the employer shortlists; the worker sees it and confirms the job; reviews 
   await reviewApi(employer, job, worker, 4, `Spolehlivá ${tag}`);
   await page.goto(`/#/profile/${employer.id}`);
   await page.getByRole('group', { name: 'Show on this profile' }).getByRole('button', { name: 'Reviews (1)' }).click();
-  await expect(page.locator('.review-item').filter({ hasText: `Eva ${tag}` })).toContainText('Confirmed by both sides');
+  await expect(page.locator('.review-item').filter({ hasText: 'Eva T.' })).toContainText('Confirmed by both sides');
   await page.goto(`/#/profile/${worker.id}`);
   await expect(page.locator('.review-item').filter({ hasText: `Spolehlivá ${tag}` })).toContainText('Confirmed by both sides');
 });

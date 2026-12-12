@@ -38,7 +38,7 @@ __all__ = [
     # constants
     "FAKE", "FAKE_IN_STACK", "LOCK_KEY", "SETTINGS_MIGRATION", "SENDING_MIGRATION", "JOB", "U", "APP_ITEM",
     # accounts and data
-    "proven", "app_id", "send_message", "notes", "set_created", "age_all", "due_account_note",
+    "proven", "forget_birth_year", "app_id", "send_message", "notes", "set_created", "age_all", "due_account_note",
     "due_application_note", "due_message", "due_messages", "fake_sent_email",
     # clock and SQL
     "anchor", "ts", "lit", "rows", "db_with_notices", "PgTx", "migrate_again", "reapply_later",
@@ -219,13 +219,26 @@ def migrate_again(path):
 
 def proven(role="worker", age=20, name="Eva Testová"):
     """A new account whose address counts as proven (confirmation was sent),
-    on testy.gigvanta.eu."""
+    on testy.gigvanta.eu. An employer gives a birth year (40 by default), as
+    sign-up asks since 20261224100000_minor_privacy.sql; forget_birth_year()
+    makes one like the employers from before, who gave none."""
+    if role == "employer" and age is None:
+        age = 40
     birth_year = None if age is None else YEAR - age - 1
     email, data, r = signup_raw(name, role, birth_year, email=f"t-{uuid.uuid4().hex[:12]}@testy.gigvanta.eu")
     assert r.status_code == 200, r.text
     body = r.json()
     user = User(email, data, body["access_token"], body["user"]["id"])
     db_scalar(f"update auth.users set confirmation_sent_at = now() where id = '{user.id}'")
+    return user
+
+
+def forget_birth_year(user):
+    """The account as an employer's from before sign-up asked for a birth
+    year: none given, never. Such an employer publishes no new job and starts
+    no chat with someone under 18, so do those first."""
+    db_scalar(f"update public.private_details set birth_year = null where user_id = '{user.id}';"
+              f"delete from private.birth_year_floor where user_id = '{user.id}';")
     return user
 
 

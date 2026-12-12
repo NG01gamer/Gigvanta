@@ -88,10 +88,13 @@ export function toStoredSession(s) {
 let madeInThisTest = [];
 
 /** A new account through GoTrue (the local stack confirms at once).
- *  age: null gives no birth year (employers). */
+ *  Employers give a birth year too (30 when age is null): sign-up asks them
+ *  for 18 or over since 20261224100000_minor_privacy.sql. forgetBirthYear()
+ *  makes an employer like those from before, who gave none. */
 export async function signUpApi({ role = 'worker', age = 20, name } = {}) {
   const email = uniqueEmail();
   const data = { full_name: name || (role === 'employer' ? 'Test Employer' : 'Test Worker'), role };
+  if ((age === null || age === undefined) && role === 'employer') age = 30;
   if (age !== null && age !== undefined) data.birth_year = pragueYear() - age - 1;
   const s = await call('POST', `${stackEnv().SUPABASE_URL}/auth/v1/signup`, {
     body: { email, password: PASSWORD, data },
@@ -203,6 +206,13 @@ export function dbScalar(sql) {
   return execFileSync('docker', ['exec', '-i', '-e', 'PGPASSWORD=postgres', process.env.MICROWORK_DB_CONTAINER || 'microwork-db',
     'psql', '-X', '-qtA', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'postgres', '-c', sql],
   { encoding: 'utf8' }).trim();
+}
+
+/** The account as an employer's from before sign-up asked for a birth year: none, ever. */
+export function forgetBirthYear(user) {
+  dbScalar(`update public.private_details set birth_year = null where user_id = '${user.id}';`
+           + `delete from private.birth_year_floor where user_id = '${user.id}';`);
+  return user;
 }
 
 /** What the dev stack's fake Resend (supabase/dev/fake_resend.py) was sent, oldest first. */
@@ -376,6 +386,13 @@ export const test = base.extend({
   clock: [false, { option: true }],
 
   tag: async ({}, use) => { await use('t' + rand6()); },
+
+  // Employer verification is closed on the server until the owner opens it
+  // (20261224100000_minor_privacy.sql); the tests open it on their stack.
+  verificationOpenOnServer: [async ({}, use) => {
+    await serviceRest('POST', 'rpc/set_verification_open', { p_open: true });
+    await use();
+  }, { auto: true, scope: 'worker' }],
 
   page: async ({ page, clock }, use) => {
     await stubThirdParties(page.context());

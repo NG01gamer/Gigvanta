@@ -124,8 +124,8 @@ begin;
 set local session_replication_role = replica;
 insert into public.profiles (id, role, display_name) values ('{emp}', 'employer', 'Lookup test');
 set local session_replication_role = origin;
-insert into public.jobs (id, employer_id, title, category, location, payment)
-values ('{job}', '{emp}', 'Lookup test job', 'Tutoring', 'Praha 2', 200);
+insert into public.jobs (id, employer_id, title, category, location, payment, status)
+values ('{job}', '{emp}', 'Lookup test job', 'Tutoring', 'Praha 2', 200, 'draft');
 select set_config('gigvanta.deleting_account', 'NOT-A-UUID', true) is not null;
 delete from public.jobs where id = '{job}';
 select 'left ' || count(*) from public.jobs where id = '{job}';

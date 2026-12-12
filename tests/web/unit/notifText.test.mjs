@@ -2,6 +2,7 @@
 // in the reader's language. Fixtures are the exact English the latest migration
 // that inserts each kind writes (grep "private.notify(" supabase/migrations).
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { useStrings } from '../../../website/js/core/i18n.js';
 import { notificationText } from '../../../website/js/core/notifText.js';
@@ -13,6 +14,11 @@ const CONV = '99999999-2222-4333-8444-555555555555';
 const ACTOR = 'aaaaaaaa-2222-4333-8444-555555555555';
 const T = 'Hlídání psa';
 const NAME = 'Eva N.';
+
+const PRIVATE_BODY = 'Because your year of birth says you may be under 18, your profile is now private: signed-in '
+  + 'members see only your first name and the first letter of your surname. People who aren\'t signed in never see the '
+  + 'profile of anyone under 18. You can turn Private profile off in Settings; your full name and profile are then '
+  + 'shown to signed-in members only.';
 
 const row = (o) => ({ id: 'n1', user_id: 'u1', link_id: JOB, actor_id: null, read: false,
                       created_at: '2026-12-07T10:00:00Z', ...o });
@@ -315,4 +321,12 @@ test('a moderator\'s notice links by its title too, as its email does, when the 
   assert.equal(odd('Comment removed by a moderator', null).href, '#/community');
   assert.equal(odd('Profile edited by a moderator', JOB).href, null);
   assert.equal(odd('Job edited by a moderator', JOB).body, 'Something else.');
+});
+
+test('the profile_private fixture is the server\'s own text', () => {
+  const sql = readFileSync(new URL('../../../supabase/migrations/20261224100000_minor_privacy.sql', import.meta.url), 'utf8');
+  const m = /private\.notify\(p_user, 'profile_private', 'Your profile is now private',\s*((?:'(?:[^']|'')*'\s*)+),\s*null\)/.exec(sql);
+  assert.ok(m, 'the migration writes the notice');
+  const body = [...m[1].matchAll(/'((?:[^']|'')*)'/g)].map((x) => x[1].replace(/''/g, "'")).join('');
+  assert.equal(body, PRIVATE_BODY);
 });

@@ -801,7 +801,9 @@ def find(user, q):
 def test_find_by_part_of_the_name_without_private_details():
     t = tag()
     a = admin()
-    w = worker(age=17, name=f"Zuzana Hledana{t}")
+    # An adult: someone under 18 starts with a private profile, found only by
+    # the name others see (below).
+    w = worker(age=19, name=f"Zuzana Hledana{t}")
     e = employer(f"Kavarna Hledana{t}")
     make_moderator(e)
     found = find(a, f"hledana{t}")
@@ -815,7 +817,7 @@ def test_find_by_part_of_the_name_without_private_details():
     raw = str(found)
     assert w.email not in raw and e.email not in raw
     for f in found:
-        assert YEAR - 18 not in f.values() and str(YEAR - 18) not in f.values()
+        assert YEAR - 20 not in f.values() and str(YEAR - 20) not in f.values()
 
 
 def test_a_private_profile_is_found_only_by_the_name_others_see():
@@ -826,6 +828,10 @@ def test_a_private_profile_is_found_only_by_the_name_others_see():
     assert find(a, f"Skryta{t}") == []
     found = find(a, f"Jana{t}")
     assert [(f["id"], f["display_name"]) for f in found] == [(w.id, f"Jana{t} S.")]
+    # Someone under 18 starts that way (20261224100000_minor_privacy.sql).
+    kid = worker(age=17, name=f"Ema{t} Mlada{t}")
+    assert find(a, f"Mlada{t}") == []
+    assert [(f["id"], f["display_name"]) for f in find(a, f"Ema{t}")] == [(kid.id, f"Ema{t} M.")]
 
 
 def test_find_by_account_id_and_the_limits_of_a_search():

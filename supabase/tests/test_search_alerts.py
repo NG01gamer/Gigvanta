@@ -18,8 +18,8 @@ import uuid
 
 import pytest
 
-from email_kit import (email_env, proven, anchor, run, fake_requests, fake_script, wait_response, set_config, rows,
-                       lit, ts, db_scalar, due_account_note)
+from email_kit import (email_env, proven, forget_birth_year, anchor, run, fake_requests, fake_script, wait_response,
+                       set_config, rows, lit, ts, db_scalar, due_account_note)
 from test_backend import worker, employer, get, post, patch, ok, rpc, new_job, PASSWORD, YEAR, _db_scalar
 from test_scheduling import apply_twice
 
@@ -485,6 +485,8 @@ def test_a_job_counted_under_an_earlier_search_is_not_counted_again():
 @pytest.mark.parametrize("age,role", [(16, "worker"), (None, "employer")])
 def test_minors_get_counts_not_titles(age, role):
     who, e = proven(age=age, role=role), proven(role="employer", age=None)
+    if age is None:
+        forget_birth_year(who)   # an employer from before sign-up asked for a birth year
     mark = marker()
     s = search(who, {"q": mark}, name="Víkend")
     jobs = [new_job(e, title=f"Nabidka {i} {mark}") for i in range(3)]
@@ -713,7 +715,7 @@ insert into auth.users (id, instance_id, aud, role, email, encrypted_password, e
 select gen_random_uuid(), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
        'v{tag}-' || i || '@testy.gigvanta.eu', '', now(), now(),
        case when i <= 5 then jsonb_build_object('full_name', 'Eva ' || i, 'role', 'worker', 'birth_year', 1990)
-            else jsonb_build_object('full_name', 'Firma ' || i, 'role', 'employer') end, now(), now()
+            else jsonb_build_object('full_name', 'Firma ' || i, 'role', 'employer', 'birth_year', 1980) end, now(), now()
   from generate_series(1, 6) i;
 update private.email_config set sending_since = {ts(now)} - interval '5 days' where id;
 create temp table people as

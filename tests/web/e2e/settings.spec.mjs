@@ -129,8 +129,14 @@ test('private profile, language and theme', async ({ page, tag }) => {
   await page.goto('/#/settings');
   await expect(page.getByRole('region', { name: 'Online account' })).toContainText(`Signed in as ${worker.email}.`);
 
+  // Under 18, the profile starts private; she may make it public (to signed-in members) and private again.
   const priv = page.getByRole('checkbox', { name: 'Private profile' });
-  await expect(priv).not.toBeChecked();
+  await expect(priv).toBeChecked();
+  await expect(page.locator('.account-btn')).toContainText('Eva N.');
+  await priv.uncheck();
+  await expect(page.getByRole('status').filter({ hasText: 'Your profile is now public.' })).toBeVisible();
+  await expect.poll(async () => (await serviceRest('GET', `profiles?select=display_name,private_profile&id=eq.${worker.id}`))[0])
+    .toEqual({ display_name: `Eva ${tag} Nováková`, private_profile: false });
   await priv.check();
   await expect(page.getByRole('status').filter({ hasText: 'Your profile is now private.' })).toBeVisible();
   await expect.poll(async () => (await serviceRest('GET', `profiles?select=display_name,private_profile&id=eq.${worker.id}`))[0])

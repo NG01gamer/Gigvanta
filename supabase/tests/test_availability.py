@@ -22,6 +22,7 @@ CODES = [f"{d}-{p}" for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun") f
 # own row). A new function that touches the table must be read and added here.
 READERS = {
     "private.blocked_users_after_change",
+    "private.employer_unconfirmed",
     "private.handle_new_user",
     "private.is_minor",
     "private.jobs_visible_to",
@@ -32,6 +33,7 @@ READERS = {
     "private.profiles_guard",
     "private.saved_search_digest",
     "private.worker_max_age",
+    "public.confirm_birth_year",
     "public.export_my_data",
     "public.mod_decide_verification",
     "public.mod_verification_queue",

@@ -211,10 +211,12 @@ def test_finished_and_withdrawn_applications_are_left_alone():
     ok(set_status(emp, a1["id"], "completed"))
     a2 = hire(emp, w, gone, "pending")
     ok(set_status(w, a2["id"], "withdrawn"))
-    before_w, before_e = len(notifications(w)), len(notifications(emp))
+    # Only the notice that the profile is now private (20261224100000_minor_privacy.sql).
+    told = lambda u: [n for n in notifications(u) if n["kind"] != "profile_private"]   # noqa: E731
+    before_w, before_e = len(told(w)), len(told(emp))
     ok(my_year(w, 16))
     assert (status(a1), status(a2)) == ("completed", "withdrawn")
-    assert (len(notifications(w)), len(notifications(emp))) == (before_w, before_e)
+    assert (len(told(w)), len(told(emp))) == (before_w, before_e)
 
 
 def test_the_file_applies_twice():

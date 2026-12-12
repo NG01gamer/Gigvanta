@@ -102,7 +102,8 @@ def sign_in(email):
 def sign_up(emp):
     code, body = call("POST", "/auth/v1/signup", {
         "email": emp["email"], "password": PASSWORD,
-        "data": {"full_name": emp["full_name"], "role": "employer"}})
+        # Employers give a birth year of 18 or over (20261224100000_minor_privacy.sql).
+        "data": {"full_name": emp["full_name"], "role": "employer", "birth_year": 1985}})
     if code != 200:
         sys.exit(f"sign-up of {emp['email']} failed ({code}): {body}")
     if not body.get("access_token"):

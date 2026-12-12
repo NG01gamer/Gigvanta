@@ -10,7 +10,8 @@ test('own profile edit', async ({ page, tag }) => {
   await bar.getByRole('button', { name: 'Me' }).click();
   await page.getByRole('link', { name: 'Profile' }).filter({ visible: true }).click();
   await expect(page).toHaveURL(/#\/me$/);
-  await expect(page.getByRole('heading', { level: 1, name: `Eva ${tag}` })).toBeFocused();
+  // Under 18, the profile starts private: the name others see is "Eva T.".
+  await expect(page.getByRole('heading', { level: 1, name: 'Eva T.' })).toBeFocused();
   const about = page.getByRole('region', { name: 'About' });
   await expect(about).toContainText('Add a short bio so employers know what you\'re good at.');
   await expect(page.getByRole('region', { name: 'Reviews' })).toContainText('Finish a job to receive your first rating from an employer.');
@@ -43,12 +44,14 @@ test('own profile edit', async ({ page, tag }) => {
   await expect(dlg.getByLabel('Full name')).toHaveAttribute('aria-invalid', 'true');
   await expect(dlg.getByLabel('Full name')).toBeFocused();
 
-  // A new name shows in the header and on the page.
+  // A new name shows in the header and on the page, as others see it (private: first name and initial).
   await dlg.getByLabel('Full name').fill(`Eva Nová ${tag}`);
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(dlg).toHaveCount(0);
-  await expect(page.getByRole('heading', { level: 1, name: `Eva Nová ${tag}` })).toBeVisible();
-  await expect(page.locator('.account-btn')).toContainText(`Eva Nová ${tag}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Eva T.' })).toBeVisible();
+  await expect(page.locator('.account-btn')).toContainText('Eva T.');
+  expect((await serviceRest('GET', `private_details?select=full_name&user_id=eq.${worker.id}`))[0].full_name)
+    .toBe(`Eva Nová ${tag}`);
 });
 
 test('other profile shows reviews and blocks', async ({ page, tag, context, baseURL }) => {

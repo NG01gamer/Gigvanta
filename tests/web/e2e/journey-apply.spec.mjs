@@ -77,10 +77,12 @@ test('sign up → apply → chat → employer accepts @desktop', async ({ page, 
   }).toPass();
 
   await boss.goto(`/#/my-jobs/${job.id}`);
-  const row = boss.getByRole('article', { name });
+  // She is 16, so her profile started private: the employer sees "Eliška T.".
+  const shown = 'Eliška T.';
+  const row = boss.getByRole('article', { name: shown });
   await expect(row).toContainText('Ráda pomůžu');
-  await row.getByRole('button', { name: `Accept ${name}` }).click();
-  await expect(boss.locator('.toast').filter({ hasText: `Accepted ${name}. They'll be told.` })).toBeVisible();
+  await row.getByRole('button', { name: `Accept ${shown}` }).click();
+  await expect(boss.locator('.toast').filter({ hasText: `Accepted ${shown}. They'll be told.` })).toBeVisible();
   await expect(row).toContainText(EN['app_status.accepted']);
 
   await boss.getByRole('navigation', { name: 'Main' }).filter({ visible: true }).getByRole('link', { name: /^Messages/ }).click();

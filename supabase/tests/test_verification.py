@@ -272,7 +272,9 @@ def test_person_without_a_legal_name_uses_the_account_name():
 
 
 def test_person_under_18_is_refused():
-    young = signup("Mlady Podnikatel", "employer", 16)  # birth year YEAR - 17
+    # Sign-up asks employers for 18 or over; an operator's correction can still say 16.
+    young = signup("Mlady Podnikatel", "employer", 30)
+    ok(_svc("PATCH", "private_details", {"birth_year": YEAR - 17}, params={"user_id": f"eq.{young.id}"}))
     assert hint(request(young, "person", legal_name="Mlady Podnikatel")) == "under_18"
     # A company account isn't checked for age here; a moderator checks the company.
     assert ok(company_request(young)) == "pending"

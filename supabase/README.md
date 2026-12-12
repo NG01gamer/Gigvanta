@@ -52,13 +52,15 @@ stricter rules:
    executable only by `authenticated` (not `anon`).
 11. `transactions` also has `created_at`/`updated_at` (as all tables).
 12. Text length limits were added (titles 200, bio 2000, cover message 2000, ...).
-13. Workers who give no `birth_year` cannot sign up; employers may omit it.
+13. Workers who give no `birth_year` cannot sign up; employers may omit it
+    (since item 40 an employer must give one that says 18 or over).
     Sign-up also requires `full_name` (1..100 chars) and `role` ∈ {worker, employer}.
 14. **Posts and comments are moderated like jobs** (`20261203000000_content_moderation.sql`):
     three distinct reporters (not the author) set `hidden = true`, which clients
     cannot set or clear. Hidden rows are gone for anon and other users; the author
     still reads them, flagged.
-15. **Private profiles are invisible to anon** (the website): the profile itself,
+15. **Private profiles are invisible to anon** (the website; since item 40 so is
+    everyone who may be under 18, whatever their setting): the profile itself,
     its jobs, posts, comments, and reviews written by or about it. Signed-in users
     still see them, with the masked name.
 16. **Spec fields** (`20261203010000_spec_fields.sql`): `jobs.duration_kind`
@@ -376,6 +378,62 @@ stricter rules:
     its author can still see it (else the Community). `private.email_group`,
     `private.email_link`, `private.email_items_for`, `private.email_texts`
     and `private.email_compose` redefined; no table changes.
+40. **Nobody under 18 on the public website, employers are adults**
+    (`20261224100000_minor_privacy.sql`):
+    * Signed-out visitors (anon) never see the profile of anyone whose birth
+      year says they may be under 18 (`private.possibly_minor`: the oldest or
+      the current year given), whatever their Private profile setting, nor
+      anything that hangs on it: their posts and comments (also in
+      `public_feed`), reviews written by or about them, an employer's jobs.
+      `profiles_select_anon` checks `private.shown_to_anon(id)` (anon has
+      USAGE on schema `private` for it and EXECUTE on that one function;
+      PostgREST doesn't expose the schema, so `rpc/shown_to_anon` is a 404);
+      the other anon policies find the author's profile through it. Who liked
+      a post (`post_likes.user_id`) isn't readable by anon any more; the
+      counts in `public_feed` are unchanged. Signed-in members see what they
+      saw before.
+    * A worker under 18 signs up with `private_profile = true` (name "Jana
+      N."), and a birth year change that makes a worker possibly under 18 who
+      wasn't (their own later year, an operator's correction) switches a
+      public profile to private and tells them: kind `profile_private`, "Your
+      profile is now private" (no link, not emailed). They may switch it off
+      again; signed-out visitors still don't see them. The migration did the
+      same once for every worker already there
+      (`private.minor_privacy_catch_up()`, which records whom it looked at in
+      `private.minor_privacy_applied`, so running it again switches nobody
+      back). Workers only: Private profile is their switch. An employer whose
+      year says under 18 keeps their profile as it is for signed-in members,
+      is off the public website like everyone under 18, and publishes nothing
+      (below).
+    * Sign-up as an employer needs a `birth_year` saying 18 or over
+      (otherwise "Database error saving new user", like any refused sign-up).
+      An employer without a birth year (accounts from before) or whose year
+      says under 18 can't open a job (posting it open, publishing a draft,
+      opening a closed one again: 403, `42501`, hint `adult_unconfirmed`, for
+      every writer) and can't start a chat with anyone under 18 when the two
+      have none yet (403 `adult_unconfirmed` on the new conversation, and in
+      `contact_check`; a young person may still write first). Jobs already
+      open stay open and chats go on. `rpc/confirm_birth_year {p_birth_year}`
+      sets the year once: `"confirmed"`; refusals `not_employer`,
+      `birth_year_set` (the account has one), `employer_under_18` (403) and
+      `bad_year` (400, not a year from 1900 to this one). Writing the missing
+      year into `private_details` directly is refused (403
+      `adult_unconfirmed`, trigger `private_details_employer_year`); a year
+      once given changes as before (only to a later one).
+    * `rpc/profile_completed_jobs {p_user}`: the completed jobs on a profile (a
+      worker's completed applications, or those on an employer's jobs), only
+      the number, the same for every viewer (row-level security let a stranger
+      count none). Signed out it answers only for a profile anon can read, else
+      null; null for an account that doesn't exist.
+    * Employer verification is closed on the server until the owner opens it:
+      `request_verification` refuses with 403 hint `verification_closed`, and
+      ID uploads with `uploads_closed` (`private.id_upload_refusal`, which the
+      upload policy and the upload trigger use). See *Opening verification on
+      the website*.
+    `private.handle_new_user`, `private.contact_refusal`,
+    `private.refuse_contact`, `public.request_verification`,
+    `private.id_upload_refusal` and `private.id_documents_check_upload` are
+    redefined from their newest bodies.
 
 ## Moderation
 
@@ -803,12 +861,21 @@ python3 supabase/tools/purge_id_documents.py
 The website shows no way to send a request or upload ID files while
 `VERIFICATION_OPEN` in `website/js/config.js` is `false` (My jobs, Settings
 and `#/verification` say that verification opens soon); badges, the
-moderator page and the application limit work either way. To open it:
+moderator page and the application limit work either way. The server refuses
+requests and ID uploads too until it is opened there
+(`20261224100000_minor_privacy.sql`; hints `verification_closed` and
+`uploads_closed`). To open it:
 1. add the two Vault secrets above and check that
    `select private.purge_id_documents_http();` prints no notice about them;
 2. make at least one moderator ([Adding or removing a
    moderator](#adding-or-removing-a-moderator));
-3. set `export const VERIFICATION_OPEN = true;` in one commit and push `main`
+3. open it on the server, in the SQL editor:
+   ```sql
+   select public.set_verification_open(true);
+   ```
+   (`false` closes it again; `select private.verification_open();` says
+   which it is). The tests open it on their own stack;
+4. set `export const VERIFICATION_OPEN = true;` in one commit and push `main`
    (the Website workflow publishes it).
 
 The desktop app shows badges and the employer's own status from 1.2.0 on and
@@ -824,9 +891,10 @@ then shows no badges and no status.
   `Prefer: return=representation`.
 * **Sign-up:** `POST /auth/v1/signup {email, password, data:{full_name, role, birth_year}}`
   (min. password length 8 locally). With confirmations off the response contains
-  `access_token`/`refresh_token`/`user`. An invalid sign-up (under 15, missing
-  birth year...) fails with HTTP 500 `"Database error saving new user"` —
-  validate age locally first to show a useful message.
+  `access_token`/`refresh_token`/`user`. An invalid sign-up (a worker under 15,
+  an employer under 18, a missing birth year...) fails with HTTP 500
+  `"Database error saving new user"` — validate age locally first to show a
+  useful message.
 * **Upserts** (`Prefer: resolution=merge-duplicates`): the conflict target is
   the primary key unless you pass `?on_conflict=`. Composite keys:
   `saved_jobs (user_id, job_id)`, `blocked_users (blocker_id, blocked_id)`,
@@ -854,7 +922,8 @@ then shows no badges and no status.
   `link_id` = conversation), `review` (to the target, `link_id` = job),
   `comment` (to the post's author, `link_id` = post), `job_hidden` (to the
   employer and pending/accepted applicants of a job hidden after reports,
-  `link_id` = job), `account_restricted` and `report_reviewed` (no link). The
+  `link_id` = job), `account_restricted`, `report_reviewed` and
+  `profile_private` (no link). The
   ones that name a person carry `actor_id`, and their text changes when that
   person's name does. Clients may only flip `read`.
 * **Account:** change the password or email with `PUT /auth/v1/user`
@@ -868,8 +937,9 @@ then shows no badges and no status.
   `employer_rating`, `employer_review_count`, and at the end
   `employer_verification`, `employer_company_name`) and `public_feed`
   (`author_name`, `author_avatar_color`, `body`, `like_count`, `comment_count`).
-* `viewer_max_age()` is 999 for employers, as designed: a minor who signs up
-  as an employer can *see* 18+ jobs but can never apply.
+* `viewer_max_age()` is 999 for employers, as designed: an employer can *see*
+  18+ jobs but can never apply. (Since `20261224100000_minor_privacy.sql` an
+  employer signs up only with a birth year that says 18 or over.)
 
 ## Email notifications
 
