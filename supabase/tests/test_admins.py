@@ -330,6 +330,7 @@ def test_a_started_minor_keeps_the_youth_hours_whatever_the_admin_sets():
     job = new_job(e, min_age=15, **DAY)
     app = ok(apply(kid, job), 201)[0]
     ok(set_status(e, app["id"], "accepted"))
+    backdate(job["id"], start_date=d(0))                    # work starts on the job's first day
     ok(set_status(e, app["id"], "in_progress"))
     a = admin()
     r = edit(a, job, {"min_age": 18, "start_time": "22:00", "end_time": "06:00"})

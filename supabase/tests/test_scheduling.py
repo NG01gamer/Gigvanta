@@ -271,6 +271,7 @@ def started_minor_job(age=16):
     job = new_job(emp, min_age=15, **ONCE, start_time="10:00", end_time="14:00")
     app = ok(apply(w, job))[0]
     ok(set_status(emp, app["id"], "accepted"))
+    backdate(job["id"], start_date=d(0))   # work starts on its first day (20261224200000_review_safety.sql)
     ok(set_status(emp, app["id"], "in_progress"))
     return emp, w, job, {"id": f"eq.{job['id']}"}
 

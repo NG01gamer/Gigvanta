@@ -77,7 +77,8 @@ def test_signed_out_visitors_never_see_someone_under_18_even_with_a_public_profi
     adult_comment = ok(post("post_comments", {"post_id": kid_post["id"], "body": "Komentar od dospeleho"}, adult),
                        201)[0]
     ok(post("post_likes", {"post_id": adult_post["id"], "user_id": kid.id}, kid), 201)
-    job, _ = complete_application(emp, kid)
+    job, app = complete_application(emp, kid)
+    ok(rpc("confirm_completed", {"p_application": app["id"]}, kid))   # an employer reviews confirmed work only
     ok(post("reviews", {"job_id": job["id"], "target_id": kid.id, "rating": 5, "comment": "Sikovna"}, emp), 201)
     ok(post("reviews", {"job_id": job["id"], "target_id": emp.id, "rating": 4, "comment": "Fajn"}, kid), 201)
 

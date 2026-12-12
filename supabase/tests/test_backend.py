@@ -402,6 +402,10 @@ def test_reviews_only_after_completion_between_the_two_sides():
     for st in ("accepted", "in_progress", "completed"):
         ok(set_status(e, app["id"], st))
     r1 = ok(post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 5, "comment": "Super"}, w), 201)
+    # the employer reviews the worker once the worker confirmed the job happened
+    # (20261224200000_review_safety.sql)
+    assert post("reviews", {"job_id": job["id"], "target_id": w.id, "rating": 4}, e).status_code == 403
+    ok(rpc("confirm_completed", {"p_application": app["id"]}, w))
     r2 = ok(post("reviews", {"job_id": job["id"], "target_id": w.id, "rating": 4}, e), 201)
     assert r1[0]["reviewer_id"] == w.id and r2[0]["reviewer_id"] == e.id
     # duplicates, outsiders, self-reviews, bad ratings
@@ -1976,6 +1980,7 @@ def test_application_and_review_notifications_say_who_they_are_from():
     assert all(n["actor_id"] is None for n in notifications(a))
 
     ok(post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 5}, a), 201)
+    ok(rpc("confirm_completed", {"p_application": app_a["id"]}, a))
     ok(post("reviews", {"job_id": job["id"], "target_id": a.id, "rating": 4}, e), 201)
     assert _last_note(e, "review")["actor_id"] == a.id
     assert _last_note(a, "review")["actor_id"] == e.id
@@ -2570,6 +2575,7 @@ def test_a_minor_deleting_their_account_leaves_nothing_of_them():
     e, w, other = employer(name="Kavarna Lipa"), worker(age=15, name="Tereza Mlada"), worker(name="Jiri Jiny")
     job, app = complete_application(e, w)
     ok(post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 5}, w), 201)
+    ok(rpc("confirm_completed", {"p_application": app["id"]}, w))
     ok(post("reviews", {"job_id": job["id"], "target_id": w.id, "rating": 4}, e), 201)
     conv = _conversation(w, e)
     ok(post("messages", {"conversation_id": conv["id"], "body": "Dekuji za praci"}, w), 201)
@@ -2628,6 +2634,7 @@ def test_export_has_everything_about_the_person_and_nothing_private_of_others():
     e, w = employer(name="Obchod Export"), worker(age=17, name="Marie Exportova")
     ok(patch("private_details", {"phone": "+420 777 111 222"}, e, params={"user_id": f"eq.{e.id}"}))
     job, app = complete_application(e, w)
+    ok(rpc("confirm_completed", {"p_application": app["id"]}, w))
     ok(post("reviews", {"job_id": job["id"], "target_id": w.id, "rating": 5}, e), 201)
     conv = _conversation(w, e)
     ok(post("messages", {"conversation_id": conv["id"], "body": "Ahoj"}, e), 201)

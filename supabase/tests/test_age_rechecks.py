@@ -7,7 +7,7 @@ import pytest
 
 from test_backend import (YEAR, employer, worker, new_job, apply, notifications, set_status,
                           get, patch, ok, _svc, _job_notes)
-from test_scheduling import ONCE, backdate, bad, apply_twice
+from test_scheduling import ONCE, backdate, bad, apply_twice, d
 
 NIGHT = {**ONCE, "start_time": "22:00", "end_time": "02:00"}
 DAY = {**ONCE, "start_time": "10:00", "end_time": "14:00"}
@@ -31,6 +31,9 @@ def hire(emp, w, job, to="accepted"):
     app = ok(apply(w, job), 201)[0]
     steps = {"pending": [], "accepted": ["accepted"], "in_progress": ["accepted", "in_progress"]}[to]
     for st in steps:
+        if st == "in_progress" and job.get("start_date"):
+            # Work starts on the job's first day (20261224200000_review_safety.sql): that day has come.
+            backdate(job["id"], start_date=d(0))
         ok(set_status(emp, app["id"], st))
     return app
 

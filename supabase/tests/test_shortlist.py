@@ -134,7 +134,9 @@ def test_a_client_insert_cannot_preset_it():
 def test_old_client_shape():
     assert columns("applications") == ("id:uuid job_id:uuid worker_id:uuid cover_message:text status:text "
                                        "created_at:timestamptz updated_at:timestamptz hours:numeric "
-                                       "shortlisted_at:timestamptz worker_confirmed_at:timestamptz")
+                                       "shortlisted_at:timestamptz worker_confirmed_at:timestamptz "
+                                       # 20261224200000_review_safety.sql: cancelled work, at the end
+                                       "cancel_reason:text cancelled_by:text")
 
 
 # ----------------------------------------------------------------------------
@@ -200,10 +202,14 @@ def test_review_mark():
     job, app = complete_application(emp, w)
     other_job, other_app = complete_application(emp, w)
     review(w, job, emp, confirmed_job=True)
-    review(emp, job, w, confirmed_job=True)
+    # The employer reviews the worker only once the worker confirmed the job
+    # (20261224200000_review_safety.sql).
+    assert post("reviews", {"job_id": job["id"], "target_id": w.id, "rating": 5}, emp).status_code == 403
     review(w, other_job, emp, confirmed_job=True)
-    assert review_marks(job) == {w.id: False, emp.id: False}
+    assert review_marks(job) == {w.id: False}
     ok(confirm(w, app["id"]))
+    assert review_marks(job) == {w.id: True}
+    assert review(emp, job, w, confirmed_job=False)["confirmed_job"] is True
     assert review_marks(job) == {w.id: True, emp.id: True}
     assert review_marks(other_job) == {w.id: False}
     # a review written after the worker confirmed is marked from the start
@@ -211,9 +217,9 @@ def test_review_mark():
     ok(confirm(w, later_app["id"]))
     assert review(emp, later_job, w)["confirmed_job"] is True
     assert review(w, later_job, emp, confirmed_job=False)["confirmed_job"] is True
-    # another job between the same two stays as it was
-    assert review(emp, other_job, w)["confirmed_job"] is False
-    assert review_marks(other_job) == {w.id: False, emp.id: False}
+    # another job between the same two stays as it was, and its worker isn't reviewed yet
+    assert post("reviews", {"job_id": other_job["id"], "target_id": w.id, "rating": 5}, emp).status_code == 403
+    assert review_marks(other_job) == {w.id: False}
 
 
 def test_anon_reads_the_mark():
@@ -224,7 +230,9 @@ def test_anon_reads_the_mark():
     rows = ok(get("reviews", params={"job_id": f"eq.{job['id']}", "select": "*"}))
     assert len(rows) == 1 and rows[0]["confirmed_job"] is True
     assert columns("reviews") == ("id:uuid job_id:uuid reviewer_id:uuid target_id:uuid rating:int4 comment:text "
-                                  "created_at:timestamptz updated_at:timestamptz confirmed_job:bool")
+                                  "created_at:timestamptz updated_at:timestamptz confirmed_job:bool "
+                                  # 20261224200000_review_safety.sql: the moderators' flags, at the end
+                                  "hidden:bool deleted:bool")
 
 
 def test_shortlist_file_applies_twice():

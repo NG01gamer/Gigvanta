@@ -434,6 +434,64 @@ stricter rules:
     `private.refuse_contact`, `public.request_verification`,
     `private.id_upload_refusal` and `private.id_documents_check_upload` are
     redefined from their newest bodies.
+41. **Reviews are moderated, an employer reviews only work that happened,
+    work under way can be cancelled** (`20261224200000_review_safety.sql`):
+    * **Reviews can be reported, hidden and removed.** `reports.target_kind`
+      takes `review` (anyone signed in, the person it is about too; the
+      reviewer's own report is closed when filed). `reviews` gained
+      `hidden` and `deleted` (both false; a client can set neither, and
+      reviews still have no update). Three reporters hide a review as they
+      hide a post, with no notice; a moderator decides in Reports
+      (`mod_resolve_report` / `moderation_resolve` take `review`: Restore
+      shows it again, Uphold hides it; nobody decides a review they wrote
+      or one about them). `moderation_queue` shows it as `<stars>/5` and
+      the comment, with `account_id` its reviewer and the new last column
+      `about_id` (whom it is about; null for other kinds).
+      `rpc/admin_delete_review {p_review, p_reason}` removes one for good
+      (`deleted`; the reviewer gets `moderation` "Review removed by a
+      moderator", the log `details {"excerpt"}`: the start of the comment,
+      or its stars). A hidden or removed review is read by nobody but its
+      reviewer (row-level security), is out of `public_jobs`' rating and
+      count for everyone, and out of `reviews_received` in
+      `rpc/export_my_data`. A reported review an account deletion removes
+      is kept for the moderators, and its id can't be reused, as for posts.
+    * **An employer reviews a worker only after the worker confirmed the
+      job** (`applications.worker_confirmed_at`, `rpc/confirm_completed`):
+      before that the insert is refused, 403 `not_confirmed` (Accept, Start
+      and Confirm completion in a minute, or a jump from pending to
+      completed, no longer open a review of someone who never worked). A
+      worker's review of the employer is as before. And no client moves an
+      application to `in_progress` or `completed` before the job's first
+      day (`jobs.start_date` in Prague, when it has one): 403
+      `before_start`. The operator (service key) isn't held to it.
+    * **Either side cancels work under way**: `applications.status` takes
+      `cancelled`, from `in_progress` only, by the worker or the employer,
+      with an optional `cancel_reason` (at most 150 characters, 400
+      `reason_long`); the server records `cancelled_by` (`worker` or
+      `employer`). Cancelled is final: no payment, no reviews, no
+      confirmation. The worker is told "Place cancelled" (`The employer
+      cancelled the work on "<title>".`; emailed as every "Place cancelled",
+      without the reason), the employer `application_withdrawn` "Work
+      cancelled" (`<name> cancelled the work on "<title>".`; **not
+      emailed**: `private.email_group` knows no such title), each followed
+      by ` Reason: <reason>` when one was given. The reason is a message to
+      the other side, so it is refused (403 `reason_refused`; the cancel
+      without one still works) across a block and where
+      `private.contact_refusal` says the canceller may not write to the
+      under-18 on the other side. "Review removed by a moderator" isn't
+      emailed either.
+
+    Redefined from their newest bodies: `private.applications_guard`,
+    `private.applications_after`, `private.can_review`, the report helpers
+    (`reports_auto_hide`, `reports_snapshot`, `report_target_owner`,
+    `report_target_live`, `report_target_live_of`, `report_snapshot_text`,
+    `reported_id_guard`, `keep_reported_row`), `moderation_queue`,
+    `moderation_resolve`, `mod_report_queue`, `mod_resolve_report`,
+    `private.notification_names_as`, `private.notification_name_slot`,
+    `export_my_data` and `public_jobs`. New: `private.reviews_guard` and
+    `private.applications_guard_work` (triggers), `private.review_text`,
+    `private.review_subject`, `private.work_cancel_reason`. Columns are
+    added at the end of their tables.
 
 ## Moderation
 
@@ -464,13 +522,15 @@ For anyone else they answer 403 with hint `not_moderator`.
   signed-in account.
 * `POST /rest/v1/rpc/mod_report_queue` — the rows of `moderation_queue`
   (below), most recently reported first (at most 500), each with `own_case`:
-  `true` when the item is the caller's own.
+  `true` when the item is the caller's own (a review: also when it is
+  about the caller).
 * `POST /rest/v1/rpc/mod_resolve_report` with
   `{"p_target_kind": "job", "p_target_id": "<uuid>", "p_decision": "restore" | "uphold", "p_note": "optional"}`
   — the same effect as `moderation_resolve` (below), plus a log row
-  (`action` `report`). The caller's own item or account: 403 with hint
-  `own_case`, nothing changed. A decision other than `restore`/`uphold` or an
-  unknown kind: 400.
+  (`action` `report`). The caller's own item or account (or a review
+  about the caller): 403 with hint `own_case`, nothing changed. A decision
+  other than `restore`/`uphold` or an unknown kind: 400. The kinds are
+  `job`, `post`, `comment`, `review`, `user` and `message`.
 * `POST /rest/v1/rpc/mod_log` with `{"p_limit": 50}` — the newest decisions of
   all moderators (1 to 200, default 50), newest first: `id`, `moderator_id`,
   `moderator_name` (while the account exists), `action` (`report`,
@@ -488,11 +548,11 @@ Accounts named in `public.admins` are moderators everywhere
 (`private.is_moderator` says yes for them: the queues, the decisions, the
 log, the ID-document window) and can also act on other people's content
 and accounts, from the website while signed in (job page: *Edit as
-moderator*, *Delete job*; Community: *Delete as moderator*; Moderation →
-*Admin*). Every rule a client's save meets still holds, each action goes in
+moderator*, *Delete job*; Community and a review's menu on a profile:
+*Delete as moderator*; Moderation → *Admin*). Every rule a client's save meets still holds, each action goes in
 `moderation_log` (`action` `admin`, the reason as `note`) and the person it
-concerns is told. Nobody acts on their own job, post, comment or account
-this way (`own_case`). An admin reads nothing a moderator can't: no
+concerns is told. Nobody acts on their own job, post, comment, review or
+account this way (`own_case`; nor on a review about them). An admin reads nothing a moderator can't: no
 messages, no private details, no passwords, ID documents only in the
 moderators' window, and there is no way to act as someone else.
 
@@ -517,8 +577,8 @@ A missing or already deleted target is 404 with hint `not_found`.
 Each admin row in `moderation_log` says in `details` which item it was
 about, as it was at the time: `{"title": …}` for a job (an edit also has
 `"fields"`, the columns it changed, and the title as saved), `{"excerpt":
-…}` for a post or comment (its first 80 characters, as in the author's
-notification), `{"name": …}` for an account (the name everyone sees, "Jana
+…}` for a post, comment or review (its first 80 characters, as in the
+author's notification; a review without words: its stars, `2/5`), `{"name": …}` for an account (the name everyone sees, "Jana
 N." for a private profile). Never an email, a year of birth or a message.
 Rows from before `20261223000000_admin_followups.sql` have only the fields
 of an edit. When an account is deleted, the `name` in the rows about it is
@@ -557,6 +617,13 @@ removed; the rows stay.
   (emailed in the account group, without the text).
   A post hidden after reports can be deleted too; the reports keep their
   copy of the text.
+* `rpc/admin_delete_review {p_review, p_reason}` — removes a review for
+  good (`reviews.deleted`): nobody but its reviewer reads it any more and
+  no rating or count has it; the row and its text stay for the moderators.
+  The reviewer gets `moderation` "Review removed by a moderator" with the
+  start of the comment (or its stars). Also for a review hidden after
+  reports. 403 `own_case` for a review the caller wrote or one about them.
+  A moderator's later *Restore* doesn't bring it back.
 * `rpc/admin_set_restricted {p_user, p_on, p_reason}` — `true` limits the
   account from messaging anyone under 18 (the same limit three reporters or
   a moderator's uphold set; `moderation_restrictions` shows `reason`
@@ -593,25 +660,27 @@ Nothing in this part is reachable with the anon key or a user's token.
   `first_reported`, `last_reported`, `reasons`, `acted_on` (hidden already,
   or the account already limited), `account_id` (whose it is), `content`
   (the text now, or the kept copy if the row has gone: the job's title and
-  description, the post, comment or message, or the person's name and bio;
+  description, the post, comment or message, a review's `<stars>/5` and
+  comment, or the person's name and bio;
   then, each under `--- As reported from <time> UTC:`, every different text
   the open reports kept when they were filed, so an edit before or after
   the reports hides nothing) and `reported_versions` (those texts as
-  `[{first_reported, text}]`, oldest first). Reports on one's own content
+  `[{first_reported, text}]`, oldest first), and `about_id` (a review:
+  whom it is about; otherwise null). Reports on one's own content
   are closed when filed and aren't in it. Filter it like any table, e.g.
   `?order=reporters.desc` or `?account_id=eq.<uuid>`.
 * `GET /rest/v1/moderation_restrictions` — accounts that can't message
   anyone under 18 now, with why (`reports` or `moderator`) and since when.
 * `POST /rest/v1/rpc/moderation_resolve` with
   `{"p_target_kind": "job", "p_target_id": "<uuid>", "p_decision": "restore" | "uphold", "p_note": "optional"}`:
-  * `restore` — nothing wrong: a hidden job, post or comment is shown again
-    (a job takes applications and hires again, and its words may be posted
-    again), an account's limit is lifted (for `user`/`message`), and the
+  * `restore` — nothing wrong: a hidden job, post, comment or review is
+    shown again (a job takes applications and hires again, and its words
+    may be posted again; a review an admin removed stays removed), an account's limit is lifted (for `user`/`message`), and the
     reports are marked `dismissed` so they no longer count: open ones and
     ones upheld earlier (an appeal); for an account, every report about it
     or its messages.
-  * `uphold` — the reports were right: the job, post or comment stays (or
-    becomes) hidden; a job hidden now notifies its employer and its pending
+  * `uphold` — the reports were right: the job, post, comment or review
+    stays (or becomes) hidden; a job hidden now notifies its employer and its pending
     or accepted applicants (`job_hidden`), as an automatic hide does; for
     `user`/`message` the account (the message's sender) can't message
     anyone under 18. Open reports are marked `upheld`.

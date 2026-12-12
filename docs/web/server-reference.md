@@ -278,16 +278,18 @@ re-check waits), `decided_by` (not readable by U), `documents_deleted_at`, `crea
 
 ### applications
 `id`, `job_id`, `worker_id` (default uid), `cover_message` (<=2000), `status`
-(`pending|accepted|rejected|in_progress|completed|withdrawn`), `hours` numeric(6,2) (0 < h <= 1000, null),
-`created_at`, `updated_at`, `shortlisted_at` timestamptz (null), `worker_confirmed_at` timestamptz (null).
+(`pending|accepted|rejected|in_progress|completed|withdrawn|cancelled`), `hours` numeric(6,2) (0 < h <= 1000, null),
+`created_at`, `updated_at`, `shortlisted_at` timestamptz (null), `worker_confirmed_at` timestamptz (null),
+`cancel_reason` text (null, 1..150), `cancelled_by` (`worker|employer`, null; server).
 Unique (job_id, worker_id).
 - U select: worker or the job's employer. U insert: `worker_id = uid`, status pending, role worker, job open
   for viewer (open, not hidden, age OK, not own, not blocked) — else 403 RLS. Insert with hours -> 403.
 - U update by either party; state machine (403 otherwise):
   - worker: pending|accepted -> withdrawn; withdrawn -> pending (re-apply, only if job still open for them,
-    else "this job is no longer accepting applications"); cover_message editable while pending or when re-applying.
+    else "this job is no longer accepting applications"); in_progress -> cancelled; cover_message editable while
+    pending or when re-applying.
   - employer: pending -> accepted|in_progress|completed|rejected; accepted -> in_progress|completed|rejected;
-    in_progress -> completed (forward jumps allowed; the app moves one step at a time).
+    in_progress -> completed|cancelled (forward jumps allowed; the app moves one step at a time).
   - `hours` only set by employer in the same update that moves to completed; never changed after.
   - Same status again = no-op.
 - Extra refusals on status -> accepted / in_progress / (pending -> completed):
@@ -300,7 +302,21 @@ Unique (job_id, worker_id).
   (accepted, rejected, withdrawn, ...), so a re-applied application starts off the shortlist. The worker is told
   once per application, ever (see 6). A client insert stores null in `shortlisted_at` and `worker_confirmed_at`.
 - `worker_confirmed_at`: set only by `rpc/confirm_completed` (see 4); any PATCH changing it -> 403, the stored
-  value sent again is fine. Never cleared.
+  value sent again is fine. Never cleared. The employer's review of the worker waits for it (see reviews).
+- **No work before the job's first day** (`20261224200000_review_safety.sql`): a client's move to `in_progress`
+  or `completed` while `jobs.start_date` is after today in Prague -> 403 `hint: before_start` (message names the
+  date). A job without a `start_date` (flexible, a weekly one without a first day, an older job) is as before.
+  Accepting, rejecting and withdrawing are not held to the date.
+- **Cancelling work under way** (same migration): either side PATCHes `status: 'cancelled'` from `in_progress`
+  (from any other status -> 403), optionally with `cancel_reason` in the same PATCH (spaces and line breaks
+  folded, empty -> null, over 150 characters -> 400 `hint: reason_long`). The server sets `cancelled_by`
+  (`worker` or `employer`; a client's value is ignored). Final: no status leaves `cancelled`, no `transactions`
+  row, no reviews (`can_review` needs `completed`), `rpc/confirm_completed` -> `not_completed`. `cancel_reason`
+  can't be written at any other time (403), and an insert stores null in both. The reason is a message to the
+  other side, so with one the cancel is refused, 403 `hint: reason_refused`, where the two can't write to each
+  other: a block either way, or `private.contact_refusal` (an adult limited after reports writing to someone
+  under 18); the same cancel without a reason goes through. The other side is told (see 6). A job whose only
+  started work was cancelled can be deleted again (`job_deletable` counts `in_progress` and `completed`).
 - On completed: `transactions` row (amount = rate x hours for hourly with hours, else payment).
 - Notifications: see 6.
 - Rate limit `application` on new rows (429 `rate_limit`, `details: application`): 30 per 24 h for a new account,
@@ -336,9 +352,20 @@ Unique (user_a, user_b, job_id) NULLS NOT DISTINCT -> one general chat per pair 
 confirmed_job` bool (A and U select). `confirmed_job` is the server's: on insert it is whether the worker of that
 job's completed application between the two had confirmed it (`rpc/confirm_completed`), whatever the client sends;
 confirming later turns it on for the reviews the two wrote about that job. Show "Confirmed by both sides" when true.
-Unique (job_id, reviewer_id, target_id). No update. A select: only when both profiles are public. U select all.
+`hidden` bool and `deleted` bool (A and U select; server, `20261224200000_review_safety.sql`): hidden after
+reports (three reporters, or a moderator's Uphold; a Restore shows it again) / removed for good by an admin
+(`rpc/admin_delete_review`; the row and its text stay for the moderators). A client's values are ignored (stored
+false) and there is no update.
+Unique (job_id, reviewer_id, target_id). No update. A select: only when both profiles are public and the review is
+neither hidden nor deleted. U select: every review that is neither, plus the caller's own (as reviewer) whatever
+its flags, so "Reviewed" still shows; **filter `hidden=is.false&deleted=is.false` in every list, average and
+count** (the person a hidden or removed review is about never reads it: not by id, and not in `reviews_received`
+of `rpc/export_my_data`). `public_jobs.employer_rating` / `employer_review_count` leave both out for everyone.
 U insert: as self, not self-review, only the two sides of a **completed** application for that job, not
-across a block. Re-push: `Prefer: resolution=ignore-duplicates` or treat 409 as done. Notifies target (`review`).
+across a block; **the employer only once the worker confirmed the job** (`applications.worker_confirmed_at`):
+before that 403 `hint: not_confirmed`. The worker's review of the employer needs no confirmation.
+Re-push: `Prefer: resolution=ignore-duplicates` or treat 409 as done. Notifies target (`review`).
+Reviews can be reported (`reports.target_kind = 'review'`, by anyone signed in, the person it is about too).
 
 ### saved_jobs (pair table)
 PK (user_id, job_id); `deleted` toggles. U select/insert/update own. Upsert with
@@ -353,14 +380,15 @@ both ways, stop new messages, conversations, reviews, comment notifications, hir
 
 ### reports
 `id`, `reporter_id` (default uid; nullable — set null when reporter deletes account), `target_kind`
-(`job|user|message|post|comment`), `target_id`, `reason` (<=1000), `resolution` (`upheld|dismissed`, server),
+(`job|user|message|post|comment|review`), `target_id`, `reason` (<=1000), `resolution` (`upheld|dismissed`, server),
 `reviewed_at` (server), `former_reporter_id` (server), `own` bool (server), `created_at` (server), `updated_at`.
 Unique (reporter_id, target_kind, target_id). U select own, insert own; no update.
 - Re-push: `on_conflict=reporter_id,target_kind,target_id` + `resolution=ignore-duplicates`, or 409 = done.
 - Rate limit `report` (429). A report on one's own content: accepted, `own=true`, closed at once (dismissed),
   counts for nothing.
-- Effects: 3 distinct reporters (by email key, not owner, not dismissed) -> job/post/comment `hidden=true`
-  (job: employer + pending/accepted applicants get `job_hidden`); reports on a user or their messages ->
+- Effects: 3 distinct reporters (by email key, not owner, not dismissed) -> job/post/comment/review `hidden=true`
+  (job: employer + pending/accepted applicants get `job_hidden`; a post, comment or review: nobody is told; a
+  review's owner is its reviewer); reports on a user or their messages ->
   account restricted from messaging under-18s (`account_restricted` notification). Reporter's text snapshot
   kept for moderators. Reporters get `report_reviewed` when a moderator decides.
 - App shows "already reported" from its own report rows (`reports_select_own`).
@@ -432,7 +460,7 @@ opens or closes employer verification on the server (requests and ID uploads), c
 |---|---|
 | `POST rpc/contact_check {p_other uuid}` (volatile) | `{"refusal": null | "minor_contact" | "minor_reply_needed" | "restricted" | "adult_unconfirmed"}`. Not signed in -> 42501. Caller a minor sender -> always null, not counted. Existing general chat with them -> refusal for sending a message (not counted). Only a job chat with them -> checks `contact_check` + `conversation` limits without counting (429 `rate_limit` possible) and answers. Otherwise counts one `contact_check` (429 over limit). App: on 429 shows "You're starting a lot of chats in a short time. Wait a little and try again." unless it already has the general chat. |
 | `POST rpc/delete_my_account {p_password}` | JSON string: `"deleted"`, `"wrong_password"`, `"too_many_attempts"` (5 wrong in 15 min; slow on purpose), `"password_changed_recently"` (within 1 day of any password change). App wording: "That password isn't right." / "Too many wrong passwords. Wait 15 minutes, then try again." / "Your password was changed less than a day ago. To keep your account safe, it can be deleted a day after that change. Try again tomorrow." / "Your account and everything in it has been deleted." Then sign out locally. Other people's notifications from the person say "Former member". Reported content, reports filed, adult–minor chats kept one year for moderators. |
-| `POST rpc/export_my_data {}` | One JSON object: `format: "gigvanta-export-1"`, `exported_at`, `account` {id, email, new_email, created_at, last_sign_in_at}, `profile`, `private_details`, `jobs`, `applications`, `conversations`, `messages`, `reviews_written`, `reviews_received`, `transactions`, `saved_jobs`, `blocked_users`, `reports`, `posts`, `post_comments`, `post_likes`, `notifications`, `verification` (the own `employer_verifications` row without `decided_by`, or null), `email_settings` {applications, messages, account, updated_at} (`on, on, on, null` without a row), `emails` (each email sent to the account, oldest first: {group, item_count, state, created_at, sent_at}; never its address, subject or content), `saved_searches` (the own rows, oldest first). |
+| `POST rpc/export_my_data {}` | One JSON object: `format: "gigvanta-export-1"`, `exported_at`, `account` {id, email, new_email, created_at, last_sign_in_at}, `profile`, `private_details`, `jobs`, `applications`, `conversations`, `messages`, `reviews_written`, `reviews_received` (without the ones hidden after reports or removed by a moderator), `transactions`, `saved_jobs`, `blocked_users`, `reports`, `posts`, `post_comments`, `post_likes`, `notifications`, `verification` (the own `employer_verifications` row without `decided_by`, or null), `email_settings` {applications, messages, account, updated_at} (`on, on, on, null` without a row), `emails` (each email sent to the account, oldest first: {group, item_count, state, created_at, sent_at}; never its address, subject or content), `saved_searches` (the own rows, oldest first). |
 | `POST rpc/email_unsubscribe {p_token, p_group}` (**anon and authenticated**) | The stop link in an email (`#/email-off?t=<token>&g=<group>`): turns `p_group` (`applications`, `messages`, `account`, `alerts` = the alert email of every saved search, which become `alert: 'off'`, or `all` = all four) off for the account the token was made for, without signing in. Always `{"group": p_group}`, also for an account that no longer exists (nothing is written then). 400 hint `bad_group` (22023) for another or a missing group; 403 hint `bad_link` (PT403) for a token that isn't valid. The token (44 characters, base64url) is signed by the server and names no account to the page. |
 | `POST rpc/confirm_completed {p_application}` | JSON string `"confirmed"`: the worker says a completed job happened. Sets `applications.worker_confirmed_at` (once; again -> `"confirmed"`, the first time kept) and `confirmed_job` on the reviews between that worker and the employer for that job. 403 hints `not_yours` (not the caller's application, or none), `not_completed` (status isn't `completed`). |
 | `POST rpc/confirm_birth_year {p_birth_year int}` | JSON string `"confirmed"`: an employer without a birth year (accounts from before `20261224100000_minor_privacy.sql`) gives one, once, 18 or over. 403 hints `not_employer`, `birth_year_set` (the account has a year; also a new employer), `employer_under_18`; 400 `bad_year` (not 1900..this Prague year, or null). Until then the employer can't open a job or start a chat with someone under 18 (`adult_unconfirmed`, §5). The only way to give the missing year: a PATCH of `private_details.birth_year` from null by an employer is 403 `adult_unconfirmed`. |
@@ -441,8 +469,8 @@ opens or closes employer verification on the server (requests and ID uploads), c
 | `POST rpc/is_blocked {a, b}` | bool, only answers for pairs including the caller (else false). |
 | `POST rpc/request_verification {p_kind 'company'\|'person', p_company_name, p_ico, p_business_email, p_website, p_legal_name}` | JSON string, the new state (`"pending"`, or the current `"pending"`/`"verified"` when the same details are sent again, not counted). 403 hints `not_employer`, `verification_closed` (the owner hasn't opened verification on the server), `bad_ico`, `under_18`, `documents_missing`; 429 `rate_limit` (kind `verification`, 3 a day); 400 for an unknown kind or a bad website. New details from a verified employer clear the badge. |
 | `POST rpc/am_i_moderator {}` | bool: the caller is in `public.moderators`. Never refused for a signed-in account. |
-| `POST rpc/mod_report_queue {}` | Moderators only (else 403 hint `not_moderator`). JSON array of `moderation_queue` rows (`target_kind, target_id, reporters, first_reported, last_reported, reasons, acted_on, account_id, content, reported_versions`), most recently reported first, at most 500, each with `own_case` bool (the item or account is the caller's own). |
-| `POST rpc/mod_resolve_report {p_target_kind, p_target_id, p_decision 'restore'\|'uphold', p_note}` | Moderators only. Same effect as `moderation_resolve`, plus a `moderation_log` row (`action 'report'`). Returns nothing (204). The caller's own item or account -> 403 hint `own_case`; a bad decision or kind -> 400 (22023). |
+| `POST rpc/mod_report_queue {}` | Moderators only (else 403 hint `not_moderator`). JSON array of `moderation_queue` rows (`target_kind, target_id, reporters, first_reported, last_reported, reasons, acted_on, account_id, content, reported_versions, about_id`), most recently reported first, at most 500, each with `own_case` bool (the item or account is the caller's own; a review also when it is about the caller). A reported review: `target_kind` `review`, `content` `"<stars>/5"` and the comment on the next line, `account_id` its reviewer, `about_id` the person it is about (null for every other kind), `acted_on` true while hidden or removed. |
+| `POST rpc/mod_resolve_report {p_target_kind, p_target_id, p_decision 'restore'\|'uphold', p_note}` | Moderators only. Same effect as `moderation_resolve`, plus a `moderation_log` row (`action 'report'`). Returns nothing (204). The caller's own item or account -> 403 hint `own_case`; a bad decision or kind -> 400 (22023). `p_target_kind` `review`: Restore shows it again, Uphold hides it (or keeps it hidden); a review an admin removed stays removed; `own_case` also for a review about the caller. |
 | `POST rpc/mod_log {p_limit}` | Moderators only. JSON array of the newest log rows (1..200, default 50), newest first: `id, moderator_id, moderator_name, action ('report'\|'verification'\|'view'\|'admin'), target_kind, target_id, decision, note, details, created_at`. An admin's row: `target_kind` `job`/`post`/`comment`/`user`, `decision` `edit`, `delete`, `restrict`, `lift`, `add_moderator` or `remove_moderator`; `details` names the item as it was then (`20261223000000_admin_followups.sql`): `{"title"}` for a job (an edit also `"fields"`, and the title as saved), `{"excerpt"}` for a post or comment (its first 80 characters), `{"name"}` for an account (`display_name`, masked for a private profile); never an email, birth year or message. Older admin rows: `{"fields"}` for an edit, else null. Other rows: null. |
 | `POST rpc/mod_verification_queue {}` | Moderators only. `{"requests": [...], "overdue_documents": n}`. `requests`: pending rows except the caller's own, oldest `requested_at` first (at most 200), each `user_id, kind, company_name, ico, business_email, website, legal_name, name_changed_from, requested_at, display_name, full_name, birth_year, created_at` (the account's), `documents` (full object names, `<uid>/<slot>-<hex>.<ext>`, only those uploaded after the last decision, sorted; empty unless the request is a private person's and both `document` and `selfie` are there) and `waiting_for_documents` (a person without both `document` and `selfie`). `overdue_documents`: ID files more than a day past their deletion date; not 0 means the clean-up isn't running. |
 | `POST rpc/mod_open_document {p_user}` | Moderators only. Call before listing or signing someone's files: writes a `moderation_log` row (`action 'view'`, `target_kind 'verification'`, `decision 'opened'`), which opens that folder to this moderator in Storage for 5 minutes, for this request only. 204. Hints `own_case` (own folder), `not_pending` (no waiting request), `no_documents` (a company's request, or a person's folder without both `document` and `selfie`). |
@@ -452,6 +480,7 @@ opens or closes employer verification on the server (requests and ID uploads), c
 | `POST rpc/admin_update_job {p_job, p_patch, p_reason}` | Admins only (everyone else, moderators too: 403 hint `not_admin`). `p_patch`: an object of the fields the employer's own save writes (`title, description, category, location, payment_type, payment, duration, duration_kind, experience_level, remote, skills, min_age, schedule_kind, start_date, end_date, weekdays, start_time, end_time`) plus `status` `'open'\|'closed'`; any other key or status, an empty object or not an object -> 400 `bad_patch`. `p_reason` optional, at most 200 characters after folding white space (400 `reason_long`). Only the fields whose value changes are written, in one UPDATE through every jobs trigger: `youth_hours`, `youth_hours_started`, `job_ended`, `bad_schedule`, `job_hidden_locked` (title/description of a hidden job), `repost`, the pay refusal by message (§5), a raised `min_age` closing applications and closing notifying applicants as for the employer. Returns the job row as saved (JSON). Changed nothing -> the row, nobody told, no log row. Otherwise the employer gets `moderation` "Job edited by a moderator" (§6, emailed) and the log a row (`action 'admin'`, `decision 'edit'`, `note` the reason, `details {"fields": [...], "title": "<as saved>"}`). 403 `own_case` (the caller's own job), `draft_job` (a draft); 404 `not_found` (PT404). |
 | `POST rpc/admin_delete_job {p_job, p_reason}` | Admins only. Deletes another employer's job where the employer's own delete would: 403 `work_under_way` with an `in_progress` or `completed` application or a review; 403 `job_hidden_locked` while hidden after reports; 403 `draft_job` for a draft; `own_case`; 404 `not_found`. Pending/accepted applicants get `job_removed` "Job removed by a moderator" (emailed, §6), the employer `moderation` "Job removed by a moderator" (emailed); log `decision 'delete'`, `details {"title"}`. 204. |
 | `POST rpc/admin_delete_post {p_post, p_reason}` / `rpc/admin_delete_comment {p_comment, p_reason}` | Admins only. A soft delete as the author's (body `[deleted]`, final), also of a hidden post; the author gets `moderation` "Post removed by a moderator" / "Comment removed by a moderator" with the start of the text (comment: `link_id` = the post; emailed without it, §6); log `details {"excerpt"}`, the same start. `own_case`; 404 `not_found` when missing or deleted already. 204. |
+| `POST rpc/admin_delete_review {p_review, p_reason}` | Admins only (`20261224200000_review_safety.sql`). Removes a review for good: `reviews.deleted = true` (the row and its text stay for the moderators; nobody but its reviewer reads it, and no list, average or count has it). The reviewer gets `moderation` "Review removed by a moderator" with the start of the comment, or `<stars>/5` when it has none (`link_id` null); log `target_kind 'review'`, `decision 'delete'`, `details {"excerpt"}`, the same text. 204. `own_case` for a review the caller wrote or one about them; 404 `not_found` (no such review, or removed already); 400 `reason_long`. A moderator's later Restore doesn't bring it back. |
 | `POST rpc/admin_set_restricted {p_user, p_on, p_reason}` | Admins only. bool, whether the account is limited now. `true`: the account can't message anyone under 18 (`private.account_restrictions`, reason `moderator`, the same limit as three reporters or an uphold) and gets `account_restricted` "Messaging limited" with the moderator's wording (§6); `false`: lifted as a moderator's Restore of the account does (`moderation_resolve` 'user' 'restore'): the reports about the account and its messages dismissed (so the next one counts from one), the reporters of the open ones told (`report_reviewed`, "found no rule broken"), the account told nothing; the log gets `action 'report'` `decision 'restore'` (when reports counted) and then the admin's `lift`. Log rows' `details {"name"}` (removed when the account is deleted). Asking for the current state changes nothing (lifting an account that isn't limited closes no reports). 400 without `p_on`; `own_case`; 404 `not_found`. |
 | `POST rpc/admin_list_moderators {}` | Admins only. `[{user_id, display_name, role, is_admin, note, created_at}]`, admins first, then moderators, longest first. |
 | `POST rpc/admin_add_moderator {p_user}` | Admins only. JSON string `"added"`, `"already"`, or `"admin"` (an admin moderates already; nothing changes). 403 `moderator_minor` when the account's birth year says under 18; 404 `not_found`. |
@@ -509,6 +538,9 @@ opens or closes employer verification on the server (requests and ID uploads), c
 | `is_admin` | rpc/admin_remove_moderator on an admin | 403 | (web) "Admins can't be removed here. The site owner does that." |
 | `query_short` | rpc/admin_find_users under 2 characters | 400 | (web) "Type at least 2 characters of the name, or the account ID." |
 | `id_fixed` | any client UPDATE changing id / pair key (jobs, applications, conversations, messages, posts, post_comments, notifications, profiles, private_details.user_id, post_likes, saved_jobs, blocked_users, saved_searches) | 403 | none in the app (it never changes ids); web: generic "couldn't be saved". |
+| `before_start` | application status -> in_progress / completed by a client before the job's `start_date` (`20261224200000_review_safety.sql`) | 403 | "This job hasn't reached its first day yet. The work can be started, and confirmed complete, from that day." (the website shows no Start job until then, and names the day) |
+| `not_confirmed` | review insert by the employer before the worker confirmed the job (`rpc/confirm_completed`) | 403 | "You can review this person once they confirm the job happened." |
+| `reason_refused` | cancelling work under way with a `cancel_reason` across a block, or from an account that may not write to the under-18 on the other side | 403 | "You can't write to this person, so the work can only be cancelled without a reason. Clear the reason and try again." |
 
 Refusals recognised by message (no hint):
 - `this worker is under the job's minimum age of N` -> app: `"<title>" is only open to people aged N or over,
@@ -542,8 +574,8 @@ Client-side safety UI (no server data needed beyond `minor_adult` and own birth 
 | kind | to | link_id | actor | title / body |
 |---|---|---|---|---|
 | `application` | employer | job | worker | "New application" / `<name> applied to "<title>"` or `applied again to` |
-| `application_withdrawn` | employer | job | worker | "Application withdrawn" / `<name> withdrew from "<title>"` |
-| `application_status` | worker | job | — | "Application accepted" / "Application rejected" / "Job started" / "Job completed" / "Place cancelled" (`The employer cancelled your place on <title>.`, or age-raise variant) / "Application closed" (age raise) ; body `"<title>": <status>` |
+| `application_withdrawn` | employer | job | worker | "Application withdrawn" / `<name> withdrew from "<title>"`; the worker cancelled work under way (`20261224200000_review_safety.sql`): "Work cancelled" / `<name> cancelled the work on "<title>".` + ` Reason: <reason>` when one was given (the name follows renames, as in "withdrew from") |
+| `application_status` | worker | job | — | "Application accepted" / "Application rejected" / "Job started" / "Job completed" / "Place cancelled" (`The employer cancelled your place on <title>.`, or age-raise variant; the employer cancelled work under way: `The employer cancelled the work on "<title>".` + ` Reason: <reason>` when one was given) / "Application closed" (age raise) ; body `"<title>": <status>` |
 | `application_status` | worker | job | — | after the worker's birth year was made later (`20261220000000_age_rechecks.sql`): "Application closed" / `"<title>" has age rules that you no longer meet after the change to your year of birth, so your application was closed.`; "Place cancelled" / `… so your place was cancelled.`; work in progress: "Age rules not met" / `"<title>" has age rules that you no longer meet after the change to your year of birth. You can only do work the rules allow; the employer was asked to confirm completion once that is done, or now to end the work.` |
 | `job_age_rules` | employer | job | — (no name, no age) | "Age rules not met" / `Someone working on "<title>" no longer meets the job's age rules. Give them no work outside what the rules allow, and press Confirm completion in My jobs when their work is done, or now to end it.` (once per worker whose later birth year made them stop fitting a job they are working on) |
 | `application_status` | worker | job | — | "Shortlisted" / `"<title>": shortlisted` (the first time the employer shortlists the application; never again for it, not on removal) |
@@ -556,7 +588,7 @@ Client-side safety UI (no server data needed beyond `minor_adult` and own birth 
 | `comment` | post author | post | commenter | "New comment on your post" / `<name>: <comment elided to 80>` |
 | `review` | target | job | reviewer | "New review" / `<name> rated you N/5 for "<title>"` |
 | `account_restricted` | restricted account | NULL | — | "Messaging limited" / `Several people reported your account, so you can't message anyone under 18 for now. A Gigvanta moderator will review the reports.`; limited by an admin (`rpc/admin_set_restricted`): `A Gigvanta moderator limited your account, so you can't message anyone under 18 for now.` + ` Reason: <reason>` when given |
-| `moderation` | the employer / author concerned | job (edited), post (comment removed), else NULL | — | an admin's action (`20261222000000_admins.sql`), each + ` Reason: <reason>` when one was given: "Job edited by a moderator" / `A Gigvanta moderator edited your job "<title>".`; "Job removed by a moderator" / `A Gigvanta moderator removed your job "<title>".`; "Post removed by a moderator" / `A Gigvanta moderator removed your post "<start, 80 max, …>".`; "Comment removed by a moderator" / `A Gigvanta moderator removed your comment "<start>".` Emailed (account group, `20261224000000_moderation_emails.sql`): a line of its own, never the text or the reason. Web (by the title when the body doesn't parse, as the email links): My jobs (`#/my-jobs/<id>`, `#/my-jobs`), the post (`#/community/<id>`), or the Community (`#/community`: a removed post, or a comment without its post). |
+| `moderation` | the employer / author concerned | job (edited), post (comment removed), else NULL | — | an admin's action (`20261222000000_admins.sql`), each + ` Reason: <reason>` when one was given: "Job edited by a moderator" / `A Gigvanta moderator edited your job "<title>".`; "Job removed by a moderator" / `A Gigvanta moderator removed your job "<title>".`; "Post removed by a moderator" / `A Gigvanta moderator removed your post "<start, 80 max, …>".`; "Comment removed by a moderator" / `A Gigvanta moderator removed your comment "<start>".`; "Review removed by a moderator" / `A Gigvanta moderator removed your review "<start, or N/5>".` (the reviewer; `20261224200000_review_safety.sql`, not emailed). The first four are emailed (account group, `20261224000000_moderation_emails.sql`): a line of its own, never the text or the reason. Web (by the title when the body doesn't parse, as the email links): My jobs (`#/my-jobs/<id>`, `#/my-jobs`), the post (`#/community/<id>`), or the Community (`#/community`: a removed post, or a comment without its post); a removed review has no link. |
 | `report_reviewed` | each reporter of an open report | NULL | — | "Your report was reviewed" / upheld vs no rule broken |
 | `profile_private` | a worker a birth year (theirs, an operator's correction, or the migration's one-time catch-up) made possibly under 18 while their profile was public | NULL | — | "Your profile is now private" / `Because your year of birth says you may be under 18, your profile is now private: signed-in members see only your first name and the first letter of your surname. People who aren't signed in never see the profile of anyone under 18. You can turn Private profile off in Settings; your full name and profile are then shown to signed-in members only.` (`20261224100000_minor_privacy.sql`; not emailed; web link `#/settings`) |
 | `verification` | the employer | NULL | — | "Verification approved" / `Your account now shows the "Verified company" badge.` or `"Verified person"`; "Verification not approved" / the moderator's reason as written; "Verification request expired" / "Nobody reviewed your request within 30 days, so it was closed and your documents will be deleted. You can ask again." (also for a company request; before `20261214000400` it read "Nobody reviewed your documents within 30 days, so we deleted them. You can ask again.") |
@@ -571,10 +603,13 @@ outcome of `report_reviewed` (only in body). Blocked notifications are filtered 
 "Application accepted" / "Application rejected" / "Place cancelled" / "Application closed", `job_removed` ("Job removed", and
 "Job removed by a moderator" since `20261223000000_admin_followups.sql`, whose line says Gigvanta's moderators removed it);
 **messages** = `message`; **account** = `verification` (all three titles), `account_restricted`, the employer's
-`job_hidden` "Job hidden after reports", and `moderation` (all four titles: the employer's or author's notice of an admin's
-action, since `20261224000000_moderation_emails.sql`; each its own line with the Moderation tag, naming only an edited job,
+`job_hidden` "Job hidden after reports", and `moderation` ("Job edited by a moderator", "Job removed by a moderator", "Post removed by a moderator" and
+"Comment removed by a moderator": the employer's or author's notice of an admin's action, since
+`20261224000000_moderation_emails.sql`; each its own line with the Moderation tag, naming only an edited job,
 by its title as it is now, never the post's or comment's text or the admin's reason; a removed comment links to its post
-while its author can still see it, else to `#/community`). Everything else (withdrawals, shortlisted, pay changed, job
+while its author can still see it, else to `#/community`). The worker's "Place cancelled" for work under way the
+employer cancelled (`20261224200000_review_safety.sql`) is emailed as every "Place cancelled" (the job's title only, never
+the reason). Everything else (withdrawals, the employer's "Work cancelled", "Review removed by a moderator", shortlisted, pay changed, job
 closed, started or completed, the applicants' "Job on hold", `job_ended`, "Age rules not met" (both), reviews, comments,
 reviewed reports, any later kind) stays in the app only. Only
 unread notifications are emailed, after a wait (applications 10 min, messages 15, account 5), never between 21:00
