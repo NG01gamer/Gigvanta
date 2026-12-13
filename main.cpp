@@ -1083,9 +1083,16 @@ void runSmokeTest(QObject* root)
             smokeFail(qPrintable(QStringLiteral("Create account: an employer's example year reads \"%1\"")
                                      .arg(birth->property("hint").toString())));
         birth->setProperty("text", QString::number(year - 18));   // 17 by the year
-        if (QObject* submit = smokeFind(root, "registerSubmit")) smokeClick(root, submit);
+        // From the keyboard, as above: a click lands where the button is on
+        // screen, and in a small window it can be below the visible form.
+        auto* submit = qobject_cast<QQuickItem*>(smokeFind(root, "registerSubmit"));
+        if (!submit) { smokeFail("Create account: no Create account button"); return; }
+        mw::AppContext::instance()->input()->setKeyboard(true);
+        submit->forceActiveFocus(Qt::TabFocusReason);
+        smokeKey(root, Qt::Key_Space, submit);
     });
     steps->push_back([root] {
+        mw::AppContext::instance()->input()->setKeyboard(false);
         QObject* birth = smokeFind(root, "registerBirth");
         if (!birth || birth->property("errorText").toString() != QLatin1String("Employers on Gigvanta must be 18 or over"))
             smokeFail(qPrintable(QStringLiteral("Create account: an employer under 18 is told \"%1\"")
