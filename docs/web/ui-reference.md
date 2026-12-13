@@ -1038,6 +1038,88 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 - Profiles: a review has "Delete as moderator" in its "More actions" menu (not on a
   review the admin wrote or one about them); see 5.18.
 
+### 5.26 Marketing (web only, Gigvanta's admins)
+- `#/marketing` (Overview), `#/marketing/queue`, `/calendar`, `/campaigns`, `/accounts`,
+  `/analytics`, `/brand`, `/log` (`rpc/marketing_*`, server reference §4); anyone who isn't an
+  admin gets "Page not found". Linked from the account menu ("Marketing", admins only, after
+  "Moderation") and from Moderation → Admin ("Open Marketing"). No polling: a "Refresh" button.
+  Each tab is a link with `aria-current="page"`, as in Moderation.
+- Overview: "Emergency stop" first, in its own outlined block: a red "Emergency stop" button
+  asks "Stop all marketing now?" ("Automation switches off and every scheduled ad goes back to
+  Approved, so nothing is generated or published.", "Stop everything" / "Cancel"); while on,
+  "The emergency stop is on. Nothing is generated or published." and "Lift the emergency stop"
+  (dialog: "Automation stays off until you switch it on. Ads that went back to Approved need
+  scheduling again."). "Automation": a switch "Make new ads every day" (off while stopped).
+  "Ads": the count of each state, each a link to its tab; "Running campaigns: n". "Spending":
+  "Claude API this month: $x of $y" with a bar, whether the Claude API is on, and "Paid
+  advertising is off: Gigvanta spends no money on ads. Turning it on is a separate decision, not
+  a setting here." (there is no field for it). "Limits": ideas a day (0-10), versions of each
+  idea (1-4), formats, languages, "Use the Claude API for new ideas (optional)" with its note
+  (only Gigvanta's own facts, every line checked against the site) and the monthly budget in
+  USD (0-50); "Save limits". The form checks what the server checks first.
+- Queue: "Waiting for review (n)", newest first, then "Approved and scheduled" (failed, approved,
+  scheduled). Each ad: "30-second ad · Czech · 9:16 vertical · Version A", its state, when it was
+  made; "Show the preview" downloads the video and poster with the admin's own session
+  (`/storage/v1/object/authenticated/marketing/…`), types them by their bytes (MP4, JPEG, PNG;
+  anything else: "A file here isn't an MP4, JPEG or PNG, so it isn't shown.") and plays them from
+  `blob:` URLs in `<video controls>` (CSP `media-src 'self' blob:`); "Hide the preview" revokes
+  them. Then the opening line, the lines (the generator's concept: `hook.lines[].text`, then each
+  of `lines[].text`), caption, hashtags, link, campaign, "Facts used" (each fact id of
+  `facts_used`, else of `hook.facts` and `lines[].fact`, with the ad's words that come from it),
+  "Checks" ("All checks passed (n)" / "Failed checks: n of m", every check under "Every check",
+  from the report's `ok` and `fails`), a note, and for a scheduled ad the publisher's note
+  ("Waiting: Instagram isn't connected yet. Its secrets are listed under Accounts.") or a failed
+  ad's error. Waiting
+  ads: "Note (optional)" (500), "Approve", "Reject"; an approved ad turns into its scheduled form
+  in place, with focus on its heading. Approved, scheduled or failed ads: "Platform", "Date",
+  "Time" ("Your computer's time."), "Schedule", and "Withdraw" (dialog "Withdraw this ad?", "This
+  ad won't be published. This can't be undone."). Each button's name says which ad.
+- Calendar: "Next 30 days" (scheduled, earliest first) and "Last 30 days" (published, latest
+  first), by Prague day and with Prague's time ("Days and times are Prague time."): time,
+  platform, the ad, the campaign, "Due, not out yet" (or the publisher's note) for a scheduled ad
+  whose time has passed, "Open the post" (named "Open the post: <ad> on <platform>").
+- Campaigns: "New campaign"; each campaign with its state, what and who it is for, languages,
+  platforms, "Links": one per platform of the campaign
+  (`https://gigvanta.eu/?utm_campaign=<link name>&utm_source=<platform>`, without a source when
+  it has none), dates,
+  "Ads: n · Sign-ups: n", notes, "Edit". The form: name, what it is for, who it is for,
+  languages, platforms, "Link name" (3-40 small letters, digits or dashes; read-only once the
+  campaign has left draft), start and end dates, state, notes.
+- Accounts: TikTok, Instagram, YouTube, Facebook with "Not connected" / "Connected" /
+  "Connection problem" (the publisher's), when last checked, the account's handle (saved for
+  reference) and the GitHub Actions secrets that connect it, as the publisher and the statistics
+  read them (`.github/workflows/marketing.yml`, `marketing/README.md`): `TIKTOK_CLIENT_KEY`,
+  `TIKTOK_CLIENT_SECRET`, `TIKTOK_REFRESH_TOKEN`; `META_ACCESS_TOKEN`, `INSTAGRAM_USER_ID`;
+  `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `YOUTUBE_REFRESH_TOKEN`; `META_ACCESS_TOKEN`,
+  `FACEBOOK_PAGE_ID`; for all: `SUPABASE_SERVICE_KEY`, and optionally `ANTHROPIC_API_KEY`,
+  `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` (the voice-over). "Secrets are never stored in
+  the database or shown on this page."
+- Analytics: a period (7, 30, 90 days); plain tables with captions and CSS bars (no chart
+  library): each ad's latest numbers (views, likes, comments, shares, clicks), sign-ups from
+  campaign links by campaign and source (looking for work, employers, other) and by day ("Nobody's
+  account is linked to a campaign."), and versions compared by template and version (views per
+  ad). A wide table scrolls inside its own focusable box.
+- Brand: the colours (ink, lime, surface, text, muted, olive, paper), Space Grotesk and Inter
+  with samples, the logo, the music (our own, `marketing/audio/make_music.py`, no licence), and
+  the rules every ad keeps (real screens with made-up sample data, only the site's own claims, no
+  testimonials, reviews or invented numbers, gigvanta.eu at the end, an admin's approval, no paid
+  advertising).
+- Log: the newest 100 events: what happened ("Ad approved", "Ad scheduled", "Emergency stop",
+  "Settings changed", and the workers' "Ad made, waiting for review", "The day's ads are made",
+  "An ad's video couldn't be made", "An ad failed its checks and was left out", "Old ads' files
+  removed from storage", "Post numbers collected", "The publisher refused an ad", "Not posted yet:
+  the platform isn't connected", "Ad published", "Ad couldn't be published"; an unknown kind as it
+  is), then the ad it was about ("30-second ad · Czech · 9:16 vertical · Version A"), the
+  platform, the generator's counts ("Made: n · Left out: n", "Failed checks: n", "Files: n",
+  "Posts measured: n") or the error, the campaign, who (the admin, or "Generator", "Publisher",
+  "Statistics") and when, the note. A picture ad names only its shape ("Picture ad · Czech · 1:1
+  square").
+- Sign-up keeps a campaign link: on boot the page reads `utm_campaign` (`^[a-z0-9-]{3,40}$`) and
+  `utm_source` (`^[a-z0-9-]{1,20}$`, left out otherwise) from the address once, keeps them in the
+  tab's `sessionStorage` (`gv.utm`), sends them with the sign-up's `data`, and forgets them as
+  soon as the sign-up has gone. Nothing else of the address is kept; the server counts the
+  sign-up per day and removes both from the account and from the copy Auth keeps in its identity.
+
 ---
 
 ## 6. Global UI behaviour to carry over

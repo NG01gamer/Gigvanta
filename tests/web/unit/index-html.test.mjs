@@ -22,7 +22,8 @@ test('index.html keeps the strings the publish workflow rewrites', () => {
 // third-party origin, and only in script-src, frame-src and connect-src.
 const TURNSTILE = 'https://challenges.cloudflare.com';
 const CSP = `default-src 'self'; script-src 'self' ${TURNSTILE}; style-src 'self'; img-src 'self' data: blob:; ` +
-  `font-src 'self'; connect-src 'self' https://api.github.com https://*.supabase.co ${TURNSTILE}; ` +
+  // The admins' Marketing page plays its video previews from blob: URLs.
+  `media-src 'self' blob:; font-src 'self'; connect-src 'self' https://api.github.com https://*.supabase.co ${TURNSTILE}; ` +
   `frame-src ${TURNSTILE}; object-src 'none'; base-uri 'self'; form-action 'self'; require-trusted-types-for 'script'; ` +
   // The one Trusted Types policy the site makes (ui/botCheck.js); no other name, and no 'default'.
   `trusted-types gv-turnstile`;

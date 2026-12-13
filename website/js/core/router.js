@@ -35,9 +35,11 @@ const TABLE = [
   ['moderation', 'moderation', 'section?'],
   ['modJob', 'moderate-job', 'id'],
   ['emailOff', 'email-off'],
+  ['marketing', 'marketing', 'section?'],
 ];
 // The sections a `section?` route accepts; any other section is notFound.
-const SECTIONS = { moderation: ['verifications', 'reports', 'log', 'admin'], settings: ['emails'] };
+const SECTIONS = { moderation: ['verifications', 'reports', 'log', 'admin'], settings: ['emails'],
+  marketing: ['queue', 'calendar', 'campaigns', 'accounts', 'analytics', 'brand', 'log'] };
 const BY_NAME = new Map(TABLE.map((r) => [r[0], r]));
 const BY_PATH = new Map(TABLE.map((r) => [r[1], r]));
 const UUID_RE = new RegExp(`^${UUID}$`);

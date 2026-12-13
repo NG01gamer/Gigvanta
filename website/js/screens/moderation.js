@@ -2,7 +2,7 @@
 // verification requests with a logged look at the ID files, the open reports
 // with Restore and Uphold, and the log of recent decisions; for admins also
 // Admin: finding an account to limit its messaging to under-18s (or lift that),
-// and the moderators, to add and remove. The server checks every call; this page
+// the moderators, to add and remove, and a link to Marketing (#/marketing). The server checks every call; this page
 // only shows what it allows.
 //
 // No polling here: the lists change when someone acts, so there is a Refresh
@@ -458,7 +458,15 @@ export async function render({ params, signal }) {
     if (!isAdmin) return empty({ title: t('mod.admin.only'), level: 2 });
     const list = await adminModerators({ signal });
     drawModerators(list);
-    return [findBlock(), moderatorsBlock];
+    return [findBlock(), moderatorsBlock, marketingBlock()];
+  }
+
+  /** The admins' Marketing page: the advertisements waiting for review and their controls. */
+  function marketingBlock() {
+    return el('section', { class: 'mod-admin-block', attrs: { 'aria-labelledby': fid('mkt-h') } },
+      el('h2', { attrs: { id: fid('mkt-h') } }, t('mod.admin.marketingTitle')),
+      el('p', { class: 'muted' }, t('mod.admin.marketingLede')),
+      el('p', {}, el('a', { class: 'btn btn-sm', attrs: { href: href('marketing') } }, t('mod.admin.marketingOpen'))));
   }
 
   const modsHeading = el('h2', { attrs: { id: fid('mods-h'), tabindex: '-1' } }, t('mod.admin.modsTitle'));

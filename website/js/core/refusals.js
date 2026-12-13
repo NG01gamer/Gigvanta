@@ -6,7 +6,7 @@
 
 /** Where the request came from; each has its own fallback sentence error.<ctx>. */
 export const CONTEXTS = ['message', 'conversation', 'contact', 'job', 'post', 'comment', 'review', 'application',
-  'save', 'search', 'report', 'profile', 'account', 'auth', 'verification', 'moderation', 'generic'];
+  'save', 'search', 'report', 'profile', 'account', 'auth', 'verification', 'moderation', 'marketing', 'generic'];
 
 /** Server hints with their own sentence refusal.<hint>, also those of verification, moderation and admins. */
 export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_hidden', 'job_hidden_locked',
@@ -14,7 +14,12 @@ export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_
   'not_pending', 'reason_needed', 'name_mismatch', 'documents_remain', 'no_documents', 'youth_hours', 'youth_hours_started', 'bad_schedule',
   'job_ended', 'too_many_searches', 'not_admin', 'work_under_way', 'not_found', 'is_admin', 'moderator_minor', 'query_short',
   'reason_long', 'draft_job', 'adult_unconfirmed', 'birth_year_set', 'employer_under_18', 'bad_year',
-  'verification_closed', 'before_start', 'not_confirmed', 'reason_refused'];
+  'verification_closed', 'before_start', 'not_confirmed', 'reason_refused',
+  // The admins' Marketing page (rpc/marketing_*).
+  'ad_not_pending', 'ad_not_approved', 'ad_not_withdrawable', 'review_first', 'bad_platform', 'bad_time', 'note_long',
+  'paid_ads_off', 'emergency_stopped', 'stop_separate', 'bad_concepts', 'bad_variants', 'bad_formats', 'bad_languages',
+  'bad_ai_budget', 'campaign_name', 'campaign_objective', 'campaign_audience', 'campaign_languages', 'campaign_platforms',
+  'campaign_status', 'campaign_utm', 'campaign_dates', 'campaign_notes', 'utm_taken', 'utm_locked', 'bad_handle'];
 
 const CONFLICT = { application: 'apply.already', review: 'review.already', report: 'report.already' };
 

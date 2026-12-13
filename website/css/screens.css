@@ -540,3 +540,83 @@ a.pill { text-decoration: none; }
 .search-alert { margin: 4px 0 8px; }
 .search-alert .switch { font-weight: 500; }
 .search-alert .search-paused { margin: 0; }
+
+/* Marketing (admins) ------------------------------------------------------------ */
+.marketing { max-width: 1040px; }
+.mkt-panel h3 { margin: 0; font-size: 1.0625rem; }
+.mkt-stop { padding: 16px; border: 1px solid var(--danger); border-radius: var(--r-card); }
+.mod-admin-block.mkt-stop + .mod-admin-block { border-top: 0; }
+.mkt-stop.is-on { border-color: var(--warning); background: var(--surface); }
+.mkt-stop .note { margin: 0; }
+.mkt-counts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.mkt-counts a {
+  display: grid; gap: 2px; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-control);
+  color: var(--fg); text-decoration: none;
+}
+.mkt-counts a:hover { background: var(--surface-alt); }
+.mkt-count { font: 700 1.5rem/1.1 var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.mkt-bar { display: block; width: 100%; max-width: 320px; height: 6px; margin-top: 4px; border-radius: var(--r-tag); background: var(--surface-alt); overflow: hidden; }
+.mkt-bar-fill { display: block; height: 100%; background: var(--muted); }
+td .mkt-bar { margin-left: auto; min-width: 48px; }
+.mkt-two, .mkt-three { display: grid; gap: 12px 16px; }
+@media (min-width: 560px) { .mkt-two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 720px) { .mkt-three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.mkt-form { gap: 16px; }
+.mkt-form h2, .mkt-form h3, .mkt-form p { margin: 0; }
+.mkt-form h2 { font-size: 1.25rem; }
+.mkt-ai { gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-control); }
+.mkt-ai p { margin: 0; }
+.mkt-ad .mkt-details { margin: 0; }
+.mkt-preview { display: grid; gap: 8px; justify-items: start; }
+.mkt-media { display: grid; gap: 8px; width: 100%; }
+.mkt-media:empty { display: none; }
+.mkt-video, .mkt-poster {
+  display: block; max-width: 100%; max-height: 560px; border: 1px solid var(--line); border-radius: var(--r-control); background: #000;
+}
+.mkt-poster { background: var(--surface-alt); object-fit: contain; }
+.mkt-facts, .mkt-lines, .mkt-check-list, .mkt-secrets, .mkt-rules, .mkt-links { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.mkt-facts code, .mkt-secrets code, .mkt-details code { font-family: var(--font-mono); font-size: .8125rem; overflow-wrap: anywhere; }
+.mkt-check { display: grid; gap: 4px; }
+.mkt-check p { margin: 0; }
+.mkt-check-passed strong { color: var(--success); }
+.mkt-check-failed strong { color: var(--danger); }
+/* The summary keeps its disclosure triangle (display stays list-item). */
+.mkt-check summary { cursor: pointer; min-height: 44px; padding: 11px 0; font-weight: 600; }
+.mkt-badge-pending_review, .mkt-badge-approved { color: var(--accent-text); border-color: var(--accent-text); }
+.mkt-badge-scheduled, .mkt-badge-published, .mkt-acc-connected { color: var(--success); border-color: var(--success); }
+.mkt-badge-failed, .mkt-acc-error { color: var(--warning); border-color: var(--warning); }
+.mkt-badge-rejected, .mkt-badge-withdrawn { color: var(--muted); }
+.mkt-schedule h4 { margin: 0; }
+.mkt-handle { align-items: flex-end; flex-wrap: wrap; }
+.mkt-handle .field { flex: 1 1 220px; min-width: 0; }
+.mkt-days, .mkt-day-ads { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.mkt-days { gap: 20px; }
+.mkt-days > li { display: grid; gap: 8px; }
+.mkt-day-ads li { padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.mkt-time { font-family: var(--font-display); font-weight: 700; font-variant-numeric: tabular-nums; }
+.mkt-late { color: var(--warning); font-weight: 600; }
+.mkt-period .input { max-width: 260px; }
+.mkt-table-wrap { overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-control); }
+.mkt-table-wrap:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.mkt-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.mkt-table caption { text-align: left; font-weight: 600; padding: 10px 12px; color: var(--muted); }
+.mkt-table th, .mkt-table td { padding: 8px 12px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+/* Cells keep their words whole; a table wider than the screen scrolls in its box. */
+.mkt-table td { white-space: nowrap; }
+.mkt-table thead th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.mkt-table tbody th { font-weight: 600; min-width: 180px; max-width: 280px; }
+.mkt-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mkt-sub { display: block; font-weight: 400; }
+.mkt-swatches { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.mkt-swatches li { display: flex; align-items: center; gap: 12px; }
+.mkt-swatch { width: 44px; height: 44px; flex: none; border-radius: var(--r-control); border: 1px solid var(--line-strong); }
+.mkt-swatch-ink { background: #111310; }
+.mkt-swatch-lime { background: #C5F653; }
+.mkt-swatch-surface { background: #292D27; }
+.mkt-swatch-text { background: #F2F3EC; }
+.mkt-swatch-muted { background: #ABB1A4; }
+.mkt-swatch-olive { background: #4A6400; }
+.mkt-swatch-paper { background: #F5F5EF; }
+.mkt-font-display { margin: 0; font: 700 clamp(1.75rem, 5vw, 2.5rem)/1.1 var(--font-display); letter-spacing: -0.03em; }
+.mkt-font-body { margin: 0; font: 400 1.125rem/1.5 var(--font-body); }
+.mkt-logo img { display: block; width: 96px; height: 96px; border-radius: 22px; }

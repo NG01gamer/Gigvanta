@@ -8,6 +8,7 @@ import { pragueYear } from '../core/format.js';
 import { errorMessage } from '../core/refusals.js';
 import { loadMe } from '../core/store.js';
 import { signupOpen } from '../config.js';
+import { signupUtm, forgetUtm, tabStorage } from '../core/utm.js';
 import * as auth from '../api/auth.js';
 import { field, focusFirstError } from '../ui/field.js';
 import { botCheck } from '../ui/botCheck.js';
@@ -92,7 +93,9 @@ export async function render() {
     try {
       const c = await bot.takeWhenReady();
       if (c.wait) { error.show(t('auth.check.wait')); return; }
-      const r = await auth.signUp({ ...details, captchaToken: c.token });
+      const r = await auth.signUp({ ...details, captchaToken: c.token, attribution: signupUtm(tabStorage()) });
+      // The account is made: the campaign link isn't kept any longer.
+      forgetUtm(tabStorage());
       if (r.needsConfirmation) {
         const done = el('div', { class: 'auth-done' },
           el('p', { class: 'success', attrs: { role: 'status' } }, t('auth.checkEmail', { email: address })),

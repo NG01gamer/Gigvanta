@@ -13,6 +13,7 @@ import { configure, rest } from './api/http.js';
 import * as auth from './api/auth.js';
 import { loadMe, getMe, clearMe, refreshCounts, subscribe } from './core/store.js';
 import { dropStaleDrafts } from './core/drafts.js';
+import { captureUtm, tabStorage } from './core/utm.js';
 
 // Shown before any text is loaded, so these two live here.
 const OPEN_IN_TAB = { cs: 'Otevřít Gigvantu na vlastní kartě', en: 'Open Gigvanta in its own tab' };
@@ -64,6 +65,7 @@ const ROUTES = {
   moderation: { load: () => import('./screens/moderation.js'), title: 'mod.title', guard: 'moderator' },
   modJob: { load: () => import('./screens/modJob.js'), title: 'mod.job.title', guard: 'admin' },
   emailOff: { load: () => import('./screens/emailOff.js'), title: 'emailOff.pageTitle' },
+  marketing: { load: () => import('./screens/marketing.js'), title: 'mkt.title', guard: 'admin' },
   notFound: { load: () => import('./screens/notFound.js'), title: 'error.notFoundTitle' },
 };
 
@@ -122,8 +124,8 @@ function accountOf() {
   const me = getMe();
   return me && me.id === s.user.id
     ? { name: me.displayName || me.fullName || s.user.email, color: me.avatarColor, role: me.role,
-        isModerator: !!me.isModerator }
-    : { name: s.user.email, color: null, role: null, isModerator: false };
+        isModerator: !!me.isModerator, isAdmin: !!me.isAdmin }
+    : { name: s.user.email, color: null, role: null, isModerator: false, isAdmin: false };
 }
 
 // The unread counters: polled every minute while signed in and the page is
@@ -200,6 +202,8 @@ async function boot() {
   configure({ url: config.supabaseUrl, anonKey: config.anonKey, getToken: (o) => auth.accessToken(o) });
   auth.configureAuth({ siteUrl: config.siteUrl });
   applyTheme();
+  // A campaign link (?utm_campaign=…&utm_source=…) is kept in this tab until sign-up.
+  captureUtm(location.search, tabStorage());
   // Someone signed out (in another tab) while this tab was on another site: its
   // chat drafts go now, and again when the page comes back from the back-forward
   // cache, together with the session it may still think it has.

@@ -31,7 +31,7 @@ const ICONS = {
 let mainEl = null;
 let closers = [];
 let outsideListening = false;
-let account = null;      // {name, color, role, isModerator} when signed in
+let account = null;      // {name, color, role, isModerator, isAdmin} when signed in
 let onSignOut = null;
 let toolsEl = null;
 let bottomEl = null;
@@ -117,7 +117,8 @@ function themeMenu() {
 
 /**
  * The person's own places (the "Me" sheet): Saved jobs (workers), Profile,
- * Settings, the desktop app, then Sign out. Only screens this build has are listed.
+ * Settings, Moderation (moderators), Marketing (admins), the desktop app, then
+ * Sign out. Only screens this build has are listed.
  */
 function meItems(a, close) {
   const link = (route, hash, label) => (routeAvailable(route)
@@ -131,6 +132,7 @@ function meItems(a, close) {
     link('settings', '#/settings', t('nav.settings')),
     a.role === 'employer' ? link('verification', '#/verification', t('nav.verification')) : null,
     a.isModerator ? link('moderation', '#/moderation', t('nav.moderation')) : null,
+    a.isAdmin ? link('marketing', '#/marketing', t('nav.marketing')) : null,
     link('download', '#/download', t('nav.downloadApp')),
     signOut,
   ].filter(Boolean);

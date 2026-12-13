@@ -212,11 +212,19 @@ export async function pkcePair() {
 
 const security = (captchaToken) => (captchaToken ? { gotrue_meta_security: { captcha_token: captchaToken } } : {});
 
-/** signUp({email, password, fullName, role, birthYear?, captchaToken?}) -> {needsConfirmation} */
-export async function signUp({ email, password, fullName, role, birthYear, captchaToken }) {
+/**
+ * signUp({email, password, fullName, role, birthYear?, captchaToken?, attribution?}) -> {needsConfirmation}
+ * attribution: the campaign link that brought the person here ({utm_campaign, utm_source?},
+ * core/utm.js); only those two keys go, and the server counts it per day, never per account.
+ */
+export async function signUp({ email, password, fullName, role, birthYear, captchaToken, attribution }) {
   const data = { full_name: String(fullName).trim(), role };
   const year = Number(birthYear);
   if (Number.isInteger(year) && year > 0) data.birth_year = year;
+  if (attribution && typeof attribution.utm_campaign === 'string') {
+    data.utm_campaign = attribution.utm_campaign;
+    if (typeof attribution.utm_source === 'string') data.utm_source = attribution.utm_source;
+  }
   const { verifier, challenge } = await pkcePair();
   writeRaw(PKCE_KEY, JSON.stringify({ verifier, email: String(email).trim(), until: Date.now() + PKCE_TTL_MS }));
   const path = siteUrl ? `signup?redirect_to=${encodeURIComponent(siteUrl)}` : 'signup';

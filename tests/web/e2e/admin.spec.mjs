@@ -343,6 +343,8 @@ test.describe('in Czech', () => {
 });
 
 test('the admin screens are accessible and fit a phone, light and dark', async ({ browser, tag }) => {
+  // Three pages checked with axe in four contexts: more than the default 30 s when two workers share the stack.
+  test.setTimeout(120000);
   const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${'Dlouhatánská'.repeat(4)} ${tag}` });
   const job = await newJobApi(employer, { title: `Velmi dlouhý název nabídky pro kontrolu šířky ${tag}` });
   const me = await admin(tag, 'Přemysloslavová ');

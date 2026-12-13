@@ -141,9 +141,9 @@ export async function authRequest(method, path, body, { token, signal } = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Storage (only the private bucket for ID files uses it). Storage answers most
-// refusals with HTTP 400 and the real status in the body's statusCode, so the
-// error carries that one. Nothing here sends x-upsert: replacing a file is a
+// Storage (the private buckets for ID files and for the admins' marketing
+// files). Storage answers most refusals with HTTP 400 and the real status in
+// the body's statusCode, so the error carries that one. Nothing here sends x-upsert: replacing a file is a
 // delete and then an upload.
 // ---------------------------------------------------------------------------
 
@@ -240,6 +240,15 @@ export async function storageFetch(signedPath, { signal } = {}) {
   }
   if (!r.ok) throw storageError(r.status, await parse(r));
   return r.arrayBuffer();
+}
+
+/**
+ * storageDownload(bucket, path) -> Promise<ArrayBuffer>: a file the signed-in
+ * user may read, fetched with their own token (never a public or signed link).
+ * The caller types it by its bytes, as storageFetch's callers do.
+ */
+export async function storageDownload(bucket, path, { asUser, signal } = {}) {
+  return storageRequest('GET', `object/authenticated/${storagePath(bucket, path)}`, { asUser, signal, bytes: true });
 }
 
 /** storageList(bucket, prefix) -> the names of the files directly in the folder `prefix` that the caller may see. */
