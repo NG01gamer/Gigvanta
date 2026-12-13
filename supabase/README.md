@@ -492,6 +492,69 @@ stricter rules:
     `private.applications_guard_work` (triggers), `private.review_text`,
     `private.review_subject`, `private.work_cancel_reason`. Columns are
     added at the end of their tables.
+42. **Marketing** (`20261226000000_marketing.sql`): Gigvanta's own
+    advertisements. Eight tables (`marketing_settings`, one row;
+    `marketing_campaigns`, `marketing_ads`, `marketing_accounts`,
+    `marketing_metrics`, `marketing_events`, `marketing_signups`,
+    `marketing_spend`) reached only by the service key and the admins'
+    `rpc/marketing_*` (row-level security on, no policies, no client
+    grants); a private Storage bucket `marketing` that the service key
+    writes and admins download (policy `marketing_select_admin`, which
+    asks `public.am_i_admin()`). A
+    trigger on `marketing_ads` lets only an admin approve, reject,
+    schedule, unschedule or withdraw an ad, for every key; the paid-ads
+    budget is held at 0 by a check constraint. The trigger
+    `marketing_attribution` on `auth.users` counts a sign-up from a
+    campaign's link per Prague day, source and role and takes the link out
+    of the account's sign-up details; the trigger of the same name on
+    `auth.identities` takes it out of the copy Auth keeps there (see
+    *Marketing* below). No existing function is redefined.
+
+## Marketing
+
+The admins' Marketing page on the website (`#/marketing`) is the approval
+queue and the controls of the advertisement generator (`marketing/`). The
+generator and the publisher run with the service key (a GitHub Actions
+secret, never in the repository or the database); the website only calls
+`rpc/marketing_*`, which answer admins only (403 `not_admin`).
+
+- **Nothing goes out without a person.** The generator adds ads as
+  `pending_review` only. An admin approves or rejects each one, then
+  schedules it on one platform at a time; the publisher only records
+  `published` or `failed` for an ad an admin scheduled. The trigger
+  `marketing_ads_guard` refuses anything else (42501 `review_first` or
+  `ad_state`), for the service key too. Published, rejected and withdrawn
+  are final.
+- **No paid advertising.** `marketing_settings.paid_ads_budget_czk` is 0
+  and the check constraint `marketing_settings_no_paid_ads` keeps it there
+  for every role, the SQL editor included. Starting paid advertising is a
+  separate decision and needs a new migration.
+- **The emergency stop** (`rpc/marketing_emergency_stop`, the red button
+  on the page) switches automation off and sends every scheduled ad back
+  to approved, so nothing goes out by itself afterwards. While it is on,
+  automation can't be switched on (`marketing_settings_stop_holds`); only
+  the button lifts it, and automation then stays off until an admin
+  switches it on. From the SQL editor:
+  `update public.marketing_settings set automation_enabled = false, emergency_stop = true;`
+  (scheduled ads then stay scheduled; the publisher doesn't run them while
+  the stop is on).
+- **The optional Claude API** is off by default; `ai_monthly_budget_usd`
+  (0 to 50) caps it, and the generator writes a `marketing_spend` row for
+  each call. The overview shows the sum for the current Prague month.
+- **Sign-ups from a campaign's link** (`https://gigvanta.eu/?utm_campaign=<campaign's link name>&utm_source=<platform>`):
+  the website adds both to the sign-up details; the trigger counts one in
+  `marketing_signups` (day in Prague, campaign, source, role) when the link
+  name is a campaign's, then removes both keys before the account is
+  stored, and again on any later change of the details. Auth copies the
+  sign-up details into the account's email identity too
+  (`auth.identities.identity_data`, written again when it confirms the
+  account); a second trigger removes both keys there, before every write.
+  No row anywhere
+  says which account came from which link. A campaign's link name is fixed
+  once it leaves draft.
+- **Files** go to `marketing/ads/<YYYY-MM-DD>/<ad id>.<mp4|jpg|png|srt>`
+  (private, 60 MB, MP4, JPEG, PNG or plain text). Admins download them with
+  their own session to preview; nobody else can read them.
 
 ## Moderation
 
@@ -1271,6 +1334,19 @@ If either fails (for example `must be owner of table objects`), don't push
 `main` yet: applying the migrations would stop at that file (each file runs in
 its own transaction, so the files before it stay applied and the desktop apps
 keep working, but nothing after it is applied).
+
+**Before the first push that brings `20261226000000_marketing.sql`:** besides
+its trigger on `auth.users`, that file creates one on `auth.identities` (owned
+by `supabase_auth_admin`; `postgres` holds the TRIGGER privilege on it, as on
+`auth.users`). Check it with the same kind of dry run, which must finish
+without an error:
+```sql
+begin;
+create trigger gv_dry_run_probe before update on auth.identities
+  for each row when (false) execute function suppress_redundant_updates_trigger();
+rollback;
+```
+If it fails, don't push `main` yet, for the same reason.
 
 **`20261214000100_verification.sql` can't be applied a second time on the
 hosted project.** It begins its trigger section with `drop trigger if exists

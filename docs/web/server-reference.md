@@ -452,6 +452,50 @@ and `private.close_past_jobs()` (the nightly job `gigvanta-past-jobs`; returns h
 `rpc/set_verification_open(p_open)` (service key, or `select public.set_verification_open(true);` in the SQL editor):
 opens or closes employer verification on the server (requests and ID uploads), closed until the owner opens it.
 
+Marketing (`20261226000000_marketing.sql`; RLS on, no policies, no grants to anon or authenticated: the generator,
+publisher and metrics workers use the service key, admins the `rpc/marketing_*` in §4):
+- `marketing_settings`, one row (`id` 1): `automation_enabled` (false), `emergency_stop` (false; never both on:
+  `marketing_settings_stop_holds`), `concepts_per_day` 0..10 (1), `variants_per_concept` 1..4 (2), `formats` a non-empty
+  subset of `vertical, square, landscape, static-square, static-vertical` (`{vertical}`), `languages` of `cs, en`
+  (`{cs,en}`), `ai_enabled` (false), `ai_monthly_budget_usd` numeric(8,2) 0..50 (0), `paid_ads_budget_czk` always 0
+  (check constraint `marketing_settings_no_paid_ads`, for every role), `updated_at`, `updated_by`.
+- `marketing_campaigns`: `id`, `name` 1..80, `objective` (`awareness, worker_signups, employer_signups, feature`),
+  `audience` (`workers, employers, parents, all`), `languages`, `platforms` (subset of `tiktok, instagram, youtube,
+  facebook`), `status` (`draft, active, paused, ended`), `utm_campaign` unique `^[a-z0-9-]{3,40}$`, `starts_on`,
+  `ends_on` (not before the start), `notes` <= 2000, `created_at`, `created_by`.
+- `marketing_ads`: `id`, `campaign_id` (set null when the campaign goes), `template` (`ad30, hire20, feature15,
+  static`), `concept` (object, the generator's: `hook` {`id`, `source`, `facts`, `lines` [{`text`, `accent`}]},
+  `lines` [{`slot`, `fact`, `text`, `accent`}], `facts_used` (the fact ids), `storyboard`, …), `lang`, `format`,
+  `variant` (`^[A-Za-z0-9-]{1,16}$`, 'A'), `status` (`pending_review, approved, rejected, scheduled, published, failed,
+  withdrawn`), `check_report`, `video_path` / `poster_path` (object keys `ads/<YYYY-MM-DD>/<name>.<mp4|jpg|png|srt>` in
+  the `marketing` bucket), `caption` <= 2200, `hashtags` (<= 30), `link` (`^https://gigvanta\.eu(/|$)`), `platform`,
+  `scheduled_for`, `published_at`, `post_id`, `post_url` (https), `error`, `created_at`, `created_by` ('generator'),
+  `reviewed_by`, `reviewed_at`, `review_note` <= 500. A scheduled ad has a platform and a time. Trigger
+  `marketing_ads_guard`, for every key: a new ad is `pending_review` with no reviewer; only an admin (in the RPCs)
+  moves it pending_review -> approved/rejected, approved -> scheduled/withdrawn, scheduled -> approved (the emergency
+  stop)/withdrawn, failed -> scheduled/withdrawn; anyone with the key may record scheduled -> published/failed; any
+  other change of status is refused (403 `review_first` or `ad_state`).
+- `marketing_accounts`: `platform` (the four, seeded `not_connected`), `handle` <= 100, `status` (`not_connected,
+  connected, error`; the worker's), `last_checked_at`, `last_error`.
+- `marketing_metrics`: `id`, `ad_id` (cascade), `platform`, `captured_at`, `views`, `likes`, `comments`, `shares`,
+  `clicks` (null when the platform doesn't say), all >= 0.
+- `marketing_events` (the log): `id`, `at`, `actor` (an admin, or null), `source` (`admin, generator, publisher,
+  metrics, system`), `kind`, `ad_id`, `details`.
+- `marketing_signups`: `day` (Prague), `utm_campaign`, `utm_source` (`^[a-z0-9-]{1,20}$`), `role` (`worker, employer,
+  unknown`), `count`; primary key the first four. Written only by the trigger `marketing_attribution` on
+  `auth.users` (before insert, and before an update of `raw_user_meta_data`): a new account whose sign-up details
+  (`data`) have a `utm_campaign` naming a campaign counts one; `utm_source` that doesn't match is `unknown`; the role
+  is the sign-up's. Both keys are then removed from the details. Auth also copies the sign-up details into the
+  account's email identity (`auth.identities.identity_data`) and writes that copy again later (it merges
+  `email_verified` in on confirmation): the trigger `marketing_attribution` on `auth.identities` (before insert, and
+  before an update of `identity_data`) removes both keys there too, and changes nothing else. So no account keeps
+  them; nothing stores who signed up from which link. A bad value is ignored, never refused.
+- `marketing_spend`: `id`, `at`, `kind` (`ai`), `usd` numeric(10,4) >= 0, `details` (model, tokens). One row per
+  Claude API call the generator makes.
+- Storage bucket `marketing`: private, 60 MB, `video/mp4, image/jpeg, image/png, text/plain`. Only the service key
+  writes; admins download (`GET /storage/v1/object/authenticated/marketing/<key>` with their own token; policy
+  `marketing_select_admin`, `public.am_i_admin()`, i.e. `private.is_admin(auth.uid())`); everyone else gets 400/404.
+
 ---------------------------------------------------------------------------------------------------------
 
 ## 4. RPCs callable by authenticated (and the anon ones)
@@ -486,6 +530,18 @@ opens or closes employer verification on the server (requests and ID uploads), c
 | `POST rpc/admin_add_moderator {p_user}` | Admins only. JSON string `"added"`, `"already"`, or `"admin"` (an admin moderates already; nothing changes). 403 `moderator_minor` when the account's birth year says under 18; 404 `not_found`. |
 | `POST rpc/admin_remove_moderator {p_user}` | Admins only. `"removed"` or `"not_moderator"`. 403 `is_admin` for an admin (the owner removes admins in SQL). |
 | `POST rpc/admin_find_users {p_query}` | Admins only. At most 20 accounts whose `display_name` contains the text (case and accents ignored; `%` and `_` are plain characters), or the one with that id: exact name first, then names starting with it. `[{id, display_name, role, created_at, is_moderator (in moderators), is_admin, restricted}]`; never an email, birth year or other private detail; a private profile is found only by its masked name. 400 `query_short` under 2 characters (after trimming). |
+| `POST rpc/marketing_overview {}` | Admins only (everyone else, moderators too: 403 `not_admin`; anon 401). `{settings, counts: {<status>: n} for the seven statuses, accounts: [the four, tiktok, instagram, youtube, facebook], events: [the newest 20, as in marketing_events_list], ai_spend_month_usd (marketing_spend this month in Prague), campaigns_active}`. |
+| `POST rpc/marketing_list_ads {p_status, p_limit}` | Admins only. Ads newest first, `p_status` one status or null for all (400 `bad_status`), `p_limit` 1..200 (default 50): each the `marketing_ads` row plus `campaign_name`, `campaign_utm`. |
+| `POST rpc/marketing_review {p_ad, p_decision 'approve'\|'reject', p_note}` | Admins only. The ad must be `pending_review` (403 `ad_not_pending`); sets the status, `reviewed_by`, `reviewed_at`, `review_note` (spaces folded, empty -> null, <= 500: 400 `note_long`). Logs `approved`/`rejected` (`details {"note"}`). Returns the ad as in list_ads. 400 `bad_decision`; 404 `not_found`. |
+| `POST rpc/marketing_schedule {p_ad, p_platform, p_at}` | Admins only. An `approved`, `scheduled` (moved) or `failed` (tried again) ad (else 403 `ad_not_approved`) goes `scheduled` on `p_platform` (the four, else 400 `bad_platform`) at `p_at` (from 5 minutes ago up to 400 days ahead, else 400 `bad_time`); `error` cleared. Logs `scheduled` (`{"platform", "at"}`). Returns the ad. |
+| `POST rpc/marketing_withdraw {p_ad}` | Admins only. `approved`, `scheduled` or `failed` -> `withdrawn` (final; else 403 `ad_not_withdrawable`). Logs `withdrawn` (`{"was"}`). Returns the ad. |
+| `POST rpc/marketing_save_campaign {p}` | Admins only. JSON string, the campaign's id. `p` without `id` adds one (needs `name`, `objective`, `audience`, `utm_campaign`; `languages` default cs+en, `platforms` none, `status` draft); with `id` changes only the keys given. 400: `bad_campaign` (not an object, another key), `campaign_name` (1..80 after folding spaces), `campaign_objective`, `campaign_audience`, `campaign_languages` (non-empty subset of cs, en), `campaign_platforms`, `campaign_status`, `campaign_utm` (`^[a-z0-9-]{3,40}$`), `campaign_dates` (YYYY-MM-DD, the end not before the start), `campaign_notes` (<= 2000); 403 `utm_locked` (changing the link name of a campaign that left draft); 404 `not_found`; 409 `utm_taken`. Logs `campaign_created`/`campaign_updated` (`{"campaign", "name", "utm_campaign"}`). |
+| `POST rpc/marketing_list_campaigns {}` | Admins only. Campaigns newest first, each the row plus `ads` (how many) and `signups` (all counted under its link name). |
+| `POST rpc/marketing_update_settings {p}` | Admins only. Changes the keys given and returns the settings row. `automation_enabled`, `ai_enabled` booleans (400 `bad_switch`); `concepts_per_day` integer 0..10 (`bad_concepts`); `variants_per_concept` 1..4 (`bad_variants`); `formats` (`bad_formats`), `languages` (`bad_languages`), non-empty, kept in a fixed order without repeats; `ai_monthly_budget_usd` 0..50 in cents (`bad_ai_budget`); `paid_ads_budget_czk` only 0 (else 403 `paid_ads_off`); `emergency_stop` true stops as below, false while stopped 403 `stop_separate`; automation on while stopped 403 `emergency_stopped`; any other key 400 `bad_setting`. A change logs one `settings_updated` (`{"changed": {key: new value}}`); the same values log nothing. |
+| `POST rpc/marketing_emergency_stop {p_on}` | Admins only. `{settings, unscheduled}`. On: `emergency_stop` true, `automation_enabled` false, every scheduled ad back to `approved` (each logged `unscheduled`), logged `emergency_stop_on`. Off: the stop lifted (`emergency_stop_off`), automation stays off. 400 `bad_switch` without `p_on`. |
+| `POST rpc/marketing_events_list {p_limit}` | Admins only. The log newest first, 1..500 (default 100): `{id, at, actor, actor_name, source, kind, ad_id, details}`. |
+| `POST rpc/marketing_analytics {p_days}` | Admins only. `p_days` 1..365 (default 30). `{days, since (the first Prague day), ads: [{ad_id, template, variant, lang, format, status, platform, campaign_id, campaign_name, published_at, post_url, captured_at, views, likes, comments, shares, clicks}] (the latest numbers of each ad whose numbers were captured since then, most viewed first), signups: [{day, utm_campaign, campaign_id, campaign_name, utm_source, role, count}], variants: [{template, variant, ads, views, likes, comments, shares, clicks}] (sums of those latest numbers)}`. |
+| `POST rpc/marketing_set_account {p_platform, p_handle}` | Admins only. Sets the handle (trimmed; empty -> null; one line of at most 100 characters, else 400 `bad_handle`) of one of the four platforms (400 `bad_platform`); the status stays the worker's. Logs `account_handle`. Returns the account row. |
 
 ---------------------------------------------------------------------------------------------------------
 
@@ -537,6 +593,17 @@ opens or closes employer verification on the server (requests and ID uploads), c
 | `moderator_minor` | rpc/admin_add_moderator: the account's birth year says under 18 | 403 | (web) "Moderators must be 18 or over." |
 | `is_admin` | rpc/admin_remove_moderator on an admin | 403 | (web) "Admins can't be removed here. The site owner does that." |
 | `query_short` | rpc/admin_find_users under 2 characters | 400 | (web) "Type at least 2 characters of the name, or the account ID." |
+| `not_admin` (marketing) | every `rpc/marketing_*` for a non-admin | 403 | (web) the page is "Page not found" for anyone but an admin. |
+| `ad_not_pending` | rpc/marketing_review on an ad already decided | 403 | (web) "Someone already decided on this ad. Refresh the list." |
+| `ad_not_approved` | rpc/marketing_schedule on an ad that isn't approved, scheduled or failed | 403 | (web) "Only an approved ad can be scheduled. Refresh the list." |
+| `ad_not_withdrawable` | rpc/marketing_withdraw on a pending, rejected, published or withdrawn ad | 403 | (web) "This ad can't be withdrawn any more. Refresh the list." |
+| `review_first` / `ad_state` | trigger `marketing_ads_guard` (service key or a bug) | 403 | (web) never sent: the page calls the RPCs. |
+| `bad_platform`, `bad_time`, `note_long` | rpc/marketing_schedule, rpc/marketing_set_account; rpc/marketing_review | 400 | (web) "Pick TikTok, Instagram, YouTube or Facebook." / "Pick a time from now on, within 400 days." / "The note can be at most 500 characters." |
+| `paid_ads_off` | rpc/marketing_update_settings with a paid budget other than 0 | 403 | (web) "Paid advertising is off. Turning it on is a separate decision, not a setting." |
+| `emergency_stopped`, `stop_separate` | rpc/marketing_update_settings | 403 | (web) "The emergency stop is on. Lift it first, then switch automation on." / "Lift the emergency stop with its own button." |
+| `bad_concepts`, `bad_variants`, `bad_formats`, `bad_languages`, `bad_ai_budget`, `bad_switch`, `bad_setting` | rpc/marketing_update_settings | 400 | (web) the field's own sentence (the form checks first). |
+| `campaign_*`, `bad_campaign`, `utm_taken`, `utm_locked` | rpc/marketing_save_campaign | 400 / 409 / 403 | (web) the field's own sentence; "Another campaign already uses this link name."; "A campaign's link name stays once it has started: sign-ups are counted under it." |
+| `bad_handle` | rpc/marketing_set_account | 400 | (web) "The handle is one line of at most 100 characters." |
 | `id_fixed` | any client UPDATE changing id / pair key (jobs, applications, conversations, messages, posts, post_comments, notifications, profiles, private_details.user_id, post_likes, saved_jobs, blocked_users, saved_searches) | 403 | none in the app (it never changes ids); web: generic "couldn't be saved". |
 | `before_start` | application status -> in_progress / completed by a client before the job's `start_date` (`20261224200000_review_safety.sql`) | 403 | "This job hasn't reached its first day yet. The work can be started, and confirmed complete, from that day." (the website shows no Start job until then, and names the day) |
 | `not_confirmed` | review insert by the employer before the worker confirmed the job (`rpc/confirm_completed`) | 403 | "You can review this person once they confirm the job happened." |
