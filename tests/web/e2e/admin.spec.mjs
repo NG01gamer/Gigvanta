@@ -1,9 +1,11 @@
 // Admins: Edit as moderator and Delete job on someone else's job, deleting
-// posts and comments on Community, and Moderation → Admin (finding a person,
-// limiting their messaging, naming moderators), with the log in words, in both
+// posts and comments on Community, Moderation → Admin (finding a person,
+// limiting their messaging, naming moderators) and Moderation → Users
+// (suspending an account and lifting it), with the log in words, in both
 // languages, at phone width and with a keyboard.
 import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, postApi, commentApi, makeModerator,
-  makeAdmin, restAs, serviceRest, stubThirdParties, axeCheck, reportThriceApi } from './fixtures.mjs';
+  makeAdmin, restAs, serviceRest, stubThirdParties, axeCheck, reportThriceApi, dbScalar, useSuspensionContact,
+  suspendApi, pragueDate } from './fixtures.mjs';
 
 async function admin(tag, extra = '') {
   return makeAdmin(await signUpApi({ role: 'worker', age: 30, name: `Admin ${extra}${tag}` }));
@@ -343,12 +345,19 @@ test.describe('in Czech', () => {
 });
 
 test('the admin screens are accessible and fit a phone, light and dark', async ({ browser, tag }) => {
-  // Three pages checked with axe in four contexts: more than the default 30 s when two workers share the stack.
-  test.setTimeout(120000);
+  // Four pages and a dialog checked with axe in four contexts: more than the default 30 s when two workers share the stack.
+  test.setTimeout(240000);
   const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${'Dlouhatánská'.repeat(4)} ${tag}` });
   const job = await newJobApi(employer, { title: `Velmi dlouhý název nabídky pro kontrolu šířky ${tag}` });
   const me = await admin(tag, 'Přemysloslavová ');
   await signUpApi({ role: 'worker', age: 30, name: `Žluťoučká${'Přemysloslavová'.repeat(3)} ${tag}` });
+  // Users: one account suspended (with an earlier suspension in its history), one not.
+  const suspended = await signUpApi({ role: 'employer', age: null, name: `Pozastavená ${'Dlouhatánská'.repeat(3)} ${tag}` });
+  await newJobApi(suspended, { title: `Skrytá ${tag}` });
+  await suspendApi(me, suspended, 'První pozastavení');
+  await restAs(me, 'POST', 'rpc/admin_lift_suspension', { p_user: suspended.id, p_reason: 'Vyřešeno' });
+  await suspendApi(me, suspended, `Podvodné nabídky ${'a'.repeat(150)}`, new Date(Date.now() + 9 * 864e5).toISOString());
+  const free = await signUpApi({ role: 'worker', age: 30, name: `Nepozastavený ${tag}` });
   for (const theme of ['light', 'dark']) {
     for (const locale of ['en-US', 'cs-CZ']) {
       const context = await browser.newContext({ bypassCSP: true, viewport: { width: 390, height: 844 }, locale });
@@ -356,7 +365,8 @@ test('the admin screens are accessible and fit a phone, light and dark', async (
       await context.addInitScript((th) => { try { localStorage.setItem('gv.theme', th); } catch {} }, theme);
       const page = await context.newPage();
       await signInPage(page, me);
-      for (const hash of [`#/job/${job.id}`, `#/moderate-job/${job.id}`, '#/moderation/admin']) {
+      for (const hash of [`#/job/${job.id}`, `#/moderate-job/${job.id}`, '#/moderation/admin',
+        `#/moderation/users?user=${suspended.id}`, `#/moderation/users?user=${free.id}`]) {
         await page.goto(`/${hash}`);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
         if (hash === '#/moderation/admin') {
@@ -364,11 +374,152 @@ test('the admin screens are accessible and fit a phone, light and dark', async (
           await page.locator('.mod-search input').press('Enter');
           await expect(page.locator('.mod-people article').first()).toBeVisible();
         }
+        if (hash.includes(free.id)) {
+          // The suspend dialog, with its reason and end date.
+          await page.locator('.mod-status-card .btn-danger').click();
+          await expect(page.getByRole('dialog')).toBeVisible();
+        } else if (hash.includes('users')) {
+          await expect(page.locator('.mod-status-card')).toBeVisible();
+        }
         expect(await noOverflow(page), `${theme} ${locale} ${hash}`).toBeLessThanOrEqual(0);
         const problems = (await axeCheck(page)).map((v) => `${theme} ${locale} ${hash}: ${v.id} at ${v.nodes.map((nd) => nd.target.join(' ')).join(', ')}`);
         expect(problems).toEqual([]);
+        if (hash.includes(free.id)) await page.keyboard.press('Escape');
       }
       await context.close();
     }
   }
+});
+
+test('Users: an admin suspends an account with a reason and an end date, and lifts it; nothing is deleted', async ({ page, browser, tag }) => {
+  test.setTimeout(90000);
+  const contact = useSuspensionContact();
+  const name = `Podezřelá firma ${tag}`;
+  const employer = await signUpApi({ role: 'employer', age: null, name });
+  const job = await newJobApi(employer, { title: `Záloha předem ${tag}` });
+  const post = await postApi(employer, `Pište na WhatsApp ${tag}`);
+  const reporter = await signUpApi({ role: 'worker', age: 20 });
+  await restAs(reporter, 'POST', 'reports', { target_kind: 'user', target_id: employer.id,
+    reason: `Something else: Píše mimo Gigvantu ${tag}` });
+
+  // The employer is signed in somewhere else all along.
+  const theirs = await browser.newContext({ locale: 'en-US', viewport: { width: 360, height: 740 } });
+  await stubThirdParties(theirs);
+  const them = await theirs.newPage();
+  await signInPage(them, employer);
+
+  // From the report, the admin opens the account's status on the Users tab.
+  await signInPage(page, await admin(tag));
+  await page.goto('/#/moderation/reports');
+  await page.locator('.mod-card').filter({ hasText: `Píše mimo Gigvantu ${tag}` })
+    .getByRole('link', { name: 'Suspension of this account' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/moderation/users\\?user=${employer.id}$`));
+  await expect(page.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
+  const status = page.getByRole('region', { name: `Suspension: ${name}` });
+  await expect(status).toContainText("This account isn't suspended.");
+  await expect(status).toContainText('None.');
+
+  // Find it by name too.
+  await page.getByRole('searchbox', { name: 'Name or account ID' }).fill(name);
+  await page.getByRole('searchbox', { name: 'Name or account ID' }).press('Enter');
+  await page.getByRole('button', { name: `Show status: ${name}` }).click();
+  await expect(status.getByRole('heading', { level: 2 })).toBeFocused();
+
+  // A reason is needed; the end date is a day in the future.
+  await status.getByRole('button', { name: `Suspend account: ${name}` }).click();
+  const dialog = page.getByRole('dialog', { name: `Suspend account: ${name}?` });
+  await expect(dialog).toContainText('nothing is deleted');
+  // The contact address is set, so there is nothing to warn about.
+  await expect(dialog).not.toContainText('No contact address is set');
+  await dialog.getByRole('button', { name: 'Suspend account' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Say why the account is suspended.');
+  await expect(dialog.getByLabel('Reason')).toBeFocused();
+  await dialog.getByLabel('Reason').fill(`Chce zálohu předem ${tag}`);
+  const end = pragueDate(10);
+  await dialog.getByLabel('Ends on (optional)').fill(end);
+  await dialog.getByRole('button', { name: 'Suspend account' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.toast', { hasText: `Suspended: ${name}. Hidden: 1 job, 1 post, 0 comments.` })).toBeVisible();
+  await expect(status).toContainText(`Chce zálohu předem ${tag}`);
+  await expect(status).toContainText('1 job, 1 post, 0 comments');
+  await expect(status.getByRole('heading', { level: 2 })).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Suspended now' })).toContainText(name);
+
+  // On the server: until the start of that day in Prague, banned at sign-in, nothing deleted, only hidden.
+  const until = dbScalar(`select to_char(until at time zone 'Europe/Prague', 'YYYY-MM-DD HH24:MI') from private.suspensions `
+    + `where user_id = '${employer.id}' and lifted_at is null`);
+  expect(until).toBe(`${end} 00:00`);
+  expect(dbScalar(`select banned_until is not null from auth.users where id = '${employer.id}'`)).toBe('t');
+  expect(await serviceRest('GET', `jobs?id=eq.${job.id}&select=hidden,status`)).toEqual([{ hidden: true, status: 'open' }]);
+  expect(await serviceRest('GET', `posts?id=eq.${post.id}&select=hidden,deleted`)).toEqual([{ hidden: true, deleted: false }]);
+
+  // The suspended account's next action says so, with the address to write to.
+  await them.goto('/#/community');
+  await them.getByRole('textbox', { name: 'Write a post' }).fill(`Zase tady ${tag}`);
+  await them.getByRole('button', { name: 'Post', exact: true }).click();
+  await expect(them.getByText(`Your account is suspended, so you can't post, message, apply or change your profile. To ask about it, write to ${contact}.`))
+    .toBeVisible();
+  expect(await serviceRest('GET', `posts?author_id=eq.${employer.id}&select=id`)).toEqual([{ id: post.id }]);
+
+  // Lifting it: an optional reason for the log; what it hid comes back.
+  await status.getByRole('button', { name: `Lift suspension: ${name}` }).click();
+  const liftDialog = page.getByRole('dialog', { name: `Lift suspension: ${name}?` });
+  await liftDialog.getByLabel('Reason (optional)').fill('Vysvětleno');
+  await liftDialog.getByRole('button', { name: 'Lift suspension' }).click();
+  await expect(page.locator('.toast', { hasText: `Suspension lifted: ${name}. Shown again: 1 job, 1 post, 0 comments.` })).toBeVisible();
+  await expect(status).toContainText("This account isn't suspended.");
+  await expect(status.locator('.mod-log li')).toHaveCount(1);
+  await expect(status.locator('.mod-log li')).toContainText('Reason for lifting: Vysvětleno');
+  await expect(page.getByRole('region', { name: 'Suspended now' })).not.toContainText(name);
+  expect(await serviceRest('GET', `jobs?id=eq.${job.id}&select=hidden`)).toEqual([{ hidden: false }]);
+  expect(await serviceRest('GET', `posts?id=eq.${post.id}&select=hidden`)).toEqual([{ hidden: false }]);
+  expect(dbScalar(`select banned_until is null from auth.users where id = '${employer.id}'`)).toBe('t');
+
+  // The log says what was done.
+  await page.goto('/#/moderation/log');
+  await expect(page.locator('.mod-log li').filter({ hasText: `Chce zálohu předem ${tag}` }).locator('p').first())
+    .toHaveText(`Account suspended · ${name}`);
+  await expect(page.locator('.mod-log li').filter({ hasText: 'Vysvětleno' }).locator('p').first())
+    .toHaveText(`Suspension lifted · ${name}`);
+  await theirs.close();
+});
+
+test('Users: admins can\'t be suspended, nor your own account; moderators get no Users tab', async ({ page, tag }) => {
+  const me = await admin(tag);
+  const other = await admin(tag, 'Druhý ');
+  await signInPage(page, me);
+  await page.goto(`/#/moderation/users?user=${other.id}`);
+  const status = page.locator('.mod-status-card');
+  await expect(status).toContainText("Admins can't be suspended.");
+  await expect(status.getByRole('button', { name: /^Suspend account/ })).toHaveCount(0);
+  await page.goto(`/#/moderation/users?user=${me.id}`);
+  await expect(page.locator('.mod-status-card')).toContainText('This is your own account.');
+  await expect(page.locator('.mod-status-card').getByRole('button', { name: /^Suspend account/ })).toHaveCount(0);
+
+  const mod = await makeModerator(await signUpApi({ role: 'worker', age: 30, name: `Moderátor ${tag}` }));
+  await signInPage(page, mod);
+  await page.goto('/#/moderation');
+  await expect(page.getByRole('link', { name: 'Reports' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Users' })).toHaveCount(0);
+  await page.goto(`/#/moderation/users?user=${other.id}`);
+  await expect(page.getByText("This part is for Gigvanta's admins.")).toBeVisible();
+});
+
+test('Users: the suspend dialog warns while no contact address is set', async ({ page, tag }) => {
+  // The address is one setting for the whole stack, so this page is told there is none
+  // (rpc/suspension_contact answers null, as on a fresh project) instead of clearing it.
+  await page.route('**/rest/v1/rpc/suspension_contact', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: 'null' }));
+  const name = `Bez kontaktu ${tag}`;
+  const user = await signUpApi({ role: 'worker', age: 30, name });
+  await signInPage(page, await admin(tag));
+  await page.goto(`/#/moderation/users?user=${user.id}`);
+  await page.getByRole('button', { name: `Suspend account: ${name}` }).click();
+  const dialog = page.getByRole('dialog', { name: `Suspend account: ${name}?` });
+  await expect(dialog.locator('.note-warning')).toHaveText(
+    "No contact address is set for suspended accounts yet, so they are told to use the contact details on Gigvanta's "
+    + 'website, which today is a public page. Set the address first (supabase/README.md, item 44).');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(dbScalar(`select private.is_suspended('${user.id}')`)).toBe('f');
 });

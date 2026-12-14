@@ -64,6 +64,24 @@ test('postgrest error becomes ApiError', async () => {
     && err.message === 'User already registered');
 });
 
+test('a suspended account\'s refused write carries the contact address, asked once per page', async () => {
+  reply(403, { code: '42501', hint: 'suspended', message: 'your account is suspended' });
+  reply(500, { message: 'down' }); // the first ask fails: nothing is kept, the next refusal asks again
+  await assert.rejects(rpc('send_message', { p_body: 'x' }), (err) => err.hint === 'suspended' && err.contact === null);
+  assert.equal(calls[1].url, 'http://sb.test/rest/v1/rpc/suspension_contact');
+  assert.equal(calls[1].headers.authorization, 'Bearer anon');
+  reply(403, { code: '42501', hint: 'suspended', message: 'x' });
+  reply(200, 'pomoc@example.org');
+  await assert.rejects(rest('POST', 'posts', { body: { body: 'x' } }), (err) => err.contact === 'pomoc@example.org');
+  reply(403, { code: '42501', hint: 'suspended', message: 'x' });
+  await assert.rejects(rest('PATCH', 'profiles?id=eq.1', { body: { bio: 'x' } }), (err) => err.contact === 'pomoc@example.org');
+  assert.equal(calls.length, 5, 'the address is asked for once it was found');
+  // Other refusals ask nothing.
+  reply(403, { code: '42501', hint: 'blocked', message: 'x' });
+  await assert.rejects(rest('POST', 'messages', { body: {} }), (err) => err.hint === 'blocked' && !('contact' in err));
+  assert.equal(calls.length, 6);
+});
+
 test('401 refreshes once then retries', async () => {
   reply(401, { message: 'JWT expired' });
   reply(200, [{ ok: true }]);

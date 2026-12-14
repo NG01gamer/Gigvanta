@@ -25,7 +25,7 @@ const TEMPLATES = {
 const ALLOWED_VARS = new Set(['.ConfirmationURL', '.Token', '.TokenHash', '.SiteURL', '.Email', '.NewEmail', '.Data', '.RedirectTo']);
 const SAMPLE = {
   '.ConfirmationURL': 'https://example.supabase.co/auth/v1/verify?token=pkce_0123456789abcdef&type=signup&redirect_to=https://gigvanta.eu/',
-  '.Token': '482913',
+  '.Token': '48291375',
   '.TokenHash': '0123456789abcdef',
   '.SiteURL': 'https://gigvanta.eu/',
   // Long addresses with no hyphen: they must wrap on a phone, not widen the page.
@@ -197,11 +197,12 @@ test('a button link always has the address written out below it', () => {
   }
 });
 
-test('every email says its link or code works for one hour (Email OTP Expiration)', () => {
+test('every email says its link or code works for 15 minutes (Email OTP Expiration)', () => {
   for (const file of Object.keys(TEMPLATES)) {
     const text = visibleText(read(DIR + file));
-    assert.match(text, /platí jednu hodinu/, `${file}: Czech expiry`);
-    assert.match(text, /valid for one hour/, `${file}: English expiry`);
+    assert.match(text, /platí 15 minut/, `${file}: Czech expiry`);
+    assert.match(text, /valid for 15 minutes/, `${file}: English expiry`);
+    assert.doesNotMatch(text, /hodin|hour/i, `${file}: no expiry left from before`);
   }
   // A link that ran out: the sign-up email says what to do next.
   const signup = visibleText(read(`${DIR}confirmation.html`));
@@ -210,13 +211,17 @@ test('every email says its link or code works for one hour (Email OTP Expiration
   const change = visibleText(read(`${DIR}email_change.html`));
   assert.match(change, /požádejte o změnu e-mailu znovu/);
   assert.match(change, /ask for the change again/);
-  // The README ties the text to the setting, and config.toml uses it.
+  // The README ties the text to the setting, and config.toml and the local stack use it.
   const md = read(`${DIR}README.md`);
-  assert.match(md, /Email OTP Expiration\*?:?\s*\*\*3600\*\*/);
-  assert.match(md, /Email OTP Length\*?:?\s*\*\*6\*\*/);
+  assert.match(md, /Email OTP Expiration\*?:?\s*\*\*900\*\*/);
+  assert.match(md, /Email OTP Length\*?:?\s*\*\*8\*\*/);
+  assert.match(md, /change together/);
   const toml = read(`${ROOT}supabase/config.toml`);
-  assert.match(toml, /^otp_expiry = 3600$/m);
-  assert.match(toml, /^otp_length = 6$/m);
+  assert.match(toml, /^otp_expiry = 900$/m);
+  assert.match(toml, /^otp_length = 8$/m);
+  const stack = read(`${ROOT}supabase/dev/stack.sh`);
+  assert.match(stack, /-e GOTRUE_MAILER_OTP_LENGTH=8 /);
+  assert.match(stack, /-e GOTRUE_MAILER_OTP_EXP=900 /);
 });
 
 test('long addresses wrap on a phone instead of widening the email', () => {
@@ -296,8 +301,11 @@ test('design A: ink header band with a label, lime rule, CS and EN chips, ink fo
     assert.ok(html.indexOf('>CS</td>') < en && html.indexOf('>EN</td>') > en, `${file}: each chip opens its language`);
     assert.match(html.slice(foot), /Začněte v malém\. Dojděte dál\.[\s\S]*Start small\. Go further\./, `${file}: the slogan in the footer`);
   }
-  // The reset code keeps its big code style.
-  assert.match(read(`${DIR}recovery.html`), /class="gv-text gv-code" style="[^"]*font-size:36px;[^"]*letter-spacing:6px;[^"]*">\{\{ \.Token \}\}</);
+  // The reset code keeps its big code style, with room for eight digits that never wrap.
+  const recovery = read(`${DIR}recovery.html`);
+  assert.equal([...recovery.matchAll(/class="gv-text gv-code" style="[^"]*font-size:36px;[^"]*letter-spacing:4px;white-space:nowrap;[^"]*">\{\{ \.Token \}\}</g)].length, 2);
+  assert.match(recovery, /\.gv-code \{ font-size: 28px !important; letter-spacing: 3px !important; \}/);
+  assert.match(recovery, /class="gv-box" align="center"[^>]*padding:18px 8px 18px 12px;/);
 });
 
 test('colours are the brand tokens of docs/BRAND.md', () => {

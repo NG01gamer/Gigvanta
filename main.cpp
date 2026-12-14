@@ -1916,8 +1916,85 @@ void runSmokeTest(QObject* root)
                                   Q_ARG(QVariant, QStringLiteral("this job")));
         if (!dialog->property("alreadyReported").toBool())
             smokeFail("Job detail: the report dialog doesn't say the job was already reported");
+    });
+    // The dialog's enter animation waits for the new page's first frame:
+    // give it time before checking that it opened.
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+
+    // Every report and block dialog says where to get help at once: 112,
+    // Linka bezpečí 116 111 and the labour inspectorate (as on the website).
+    auto visibleHelpLine = [](QObject* root) -> QString {
+        for (QObject* o : smokeItems(root, "helpLine"))
+            if (auto* item = qobject_cast<QQuickItem*>(o); item && item->isVisible()) return o->property("text").toString();
+        return {};
+    };
+    auto saysWhereToGetHelp = [](const QString& text) {
+        return text.contains(QStringLiteral("call 112")) && text.contains(QStringLiteral("Linka bezpečí: 116 111"))
+               && text.contains(QStringLiteral("labour inspectorate (SÚIP)"));
+    };
+    // Also the "already reported" dialog: someone back at Report because it
+    // goes on needs the numbers most.
+    steps->push_back([root, visibleHelpLine, saysWhereToGetHelp] {
+        QObject* dialog = smokeFind(root, "reportDialog");
+        if (!dialog) { smokeFail("Job detail: no report dialog"); return; }
+        if (!dialog->property("opened").toBool()) smokeFail("Report: the dialog didn't open");
+        else if (!saysWhereToGetHelp(visibleHelpLine(root)))
+            smokeFail(qPrintable(QStringLiteral("Report: the \"already reported\" dialog doesn't say where to get help (\"%1\")")
+                                     .arg(visibleHelpLine(root))));
+        // Closed also when a check failed, so one failure doesn't cascade.
         QMetaObject::invokeMethod(dialog, "close");
     });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});  // the exit animation
+    // ... and 112 and 116 111 can be called from it (tel: links), as on the website.
+    auto visibleHelpLinks = [](QObject* root) -> QString {
+        for (QObject* o : smokeItems(root, "helpLine"))
+            if (auto* item = qobject_cast<QQuickItem*>(o); item && item->isVisible()) return o->property("links").toString();
+        return {};
+    };
+    const QString helpLinks = QStringLiteral("tel:112 tel:116111 https://www.suip.cz/");
+    steps->push_back([root, visibleHelpLine] {
+        QObject* dialog = smokeFind(root, "reportDialog");
+        if (!dialog) { smokeFail("Job detail: no report dialog"); return; }
+        if (!visibleHelpLine(root).isEmpty()) smokeFail("Report: a help line shows while no dialog is open");
+        QMetaObject::invokeMethod(dialog, "openFor", Q_ARG(QVariant, QStringLiteral("user")), Q_ARG(QVariant, 2),
+                                  Q_ARG(QVariant, QStringLiteral("this person")));
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, visibleHelpLine, saysWhereToGetHelp, visibleHelpLinks, helpLinks] {
+        QObject* dialog = smokeFind(root, "reportDialog");
+        if (!dialog) { smokeFail("Job detail: no report dialog"); return; }
+        if (!dialog->property("opened").toBool()) {
+            smokeFail("Report: the dialog didn't open");
+        } else {
+            if (!saysWhereToGetHelp(visibleHelpLine(root)))
+                smokeFail(qPrintable(QStringLiteral("Report: the dialog doesn't say where to get help (\"%1\")")
+                                         .arg(visibleHelpLine(root))));
+            if (visibleHelpLinks(root) != helpLinks)
+                smokeFail(qPrintable(QStringLiteral("Report: the help line's links are \"%1\"").arg(visibleHelpLinks(root))));
+            smokeCheckLayouts(root, QStringLiteral("report dialog"));
+        }
+        QMetaObject::invokeMethod(dialog, "close");
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});  // the exit animation
+    steps->push_back([root] {
+        if (QObject* block = smokeFind(root, "blockDialog")) QMetaObject::invokeMethod(block, "open");
+        else smokeFail("Job detail: no block dialog");
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});
+    steps->push_back([root, visibleHelpLine, saysWhereToGetHelp, visibleHelpLinks, helpLinks] {
+        QObject* block = smokeFind(root, "blockDialog");
+        if (!block) return;
+        if (!block->property("opened").toBool()) {
+            smokeFail("Block: the dialog didn't open");
+        } else {
+            if (!saysWhereToGetHelp(visibleHelpLine(root)))
+                smokeFail("Block: the confirmation doesn't say where to get help");
+            if (visibleHelpLinks(root) != helpLinks) smokeFail("Block: the help line can't call 112 and 116 111");
+            smokeCheckLayouts(root, QStringLiteral("block dialog"));
+        }
+        QMetaObject::invokeMethod(block, "close");
+    });
+    for (int i = 0; i < 2; ++i) steps->push_back([] {});  // the exit animation
 
     // A job whose last day has passed but that the night hasn't closed yet
     // (opened from a notification or a link; the lists leave it out): it

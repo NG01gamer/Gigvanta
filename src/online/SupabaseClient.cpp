@@ -268,6 +268,14 @@ QString SupabaseClient::enc(const QString& value)
     return QString::fromLatin1(QUrl::toPercentEncoding(value));
 }
 
+void SupabaseClient::publicRequest(const QByteArray& method, const QString& path, const QJsonDocument& body,
+                                   Callback done)
+{
+    QUrl url = m_base;
+    url.setPath(m_base.path() + QStringLiteral("/rest/v1/") + path);
+    send(method, url, body, {}, false, std::move(done));
+}
+
 void SupabaseClient::request(const QByteArray& method, const QString& table, const QString& query,
                              const QJsonDocument& body, const QString& prefer, Callback done,
                              const Headers& headers)

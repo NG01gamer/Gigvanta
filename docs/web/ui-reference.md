@@ -345,6 +345,10 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   - "Can't reach Gigvanta. Check your internet connection."
   - "That email and password don't match an account."
   - "Confirm your email address first: open the link we sent you."
+  - a suspended account (Auth's `user_banned`): "Your account is suspended. To ask about
+    it, write to <contact>." (`rpc/suspension_contact`, asked signed out), or "… use the
+    contact details on Gigvanta's website." while the owner has set no address. Web and
+    desktop alike.
 - Brand side: "Czechia · short-term work", "Small jobs that\nlead somewhere.", "Tutoring,
   dog walking, help at events. Paid work for students and young people, posted by people
   nearby." The demo-account panel is app-only.
@@ -392,11 +396,16 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   - Result: "If <email> has a Gigvanta account, we've sent it an email with a code. It
     can take a minute or two to arrive." plus " Enter the code from it and your new
     password."
-- Step 2: "Choose a new password". Fields "Code from the email", "New password", "New
+- Step 2: "Choose a new password". Fields "Code from the email" (hint "The digits from the
+  email we sent you."; numeric keyboard, `autocomplete="one-time-code"`), "New password", "New
   password again" ("The two passwords aren't the same."). Link "Didn't get it? Send a new
   code". Button "Set password and sign in" ("Please wait…").
 - Flow: `/auth/v1/recover`, then `/verify {type: recovery, token}`, then `PUT
   /auth/v1/user`.
+- The code has 8 digits and works for 15 minutes (`supabase/config.toml`; the hosted
+  project may still send 6 digits for an hour until its dashboard is changed). The website
+  takes 6 to 10 digits, spaces dropped ("Enter the whole code from the email, digits
+  only." before anything is sent); the desktop takes any code and lets the server judge.
 - Errors: "Enter the code from the email." / "That code isn't right or has expired. Ask
   for a new one."
 - Done: "Password changed. You're signed in."
@@ -863,6 +872,13 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 - Already reported: "Thanks, your report is stored with your account. Each person can
   report something once."
 - Each person can report a thing once. "Choose a reason for the report."
+- Under the form, the help line (web `ui/helpLine.js`, desktop `HelpLine.qml`), also in
+  every block confirmation, the "Under 18?" box and the guide: "Need help now?" — "In
+  danger, call 112." (`tel:112`), "Under 18 and need to talk to someone? Linka bezpečí:
+  116 111, free, day and night." (`tel:116111`), "Danger or unfair treatment at work: tell
+  the labour inspectorate (SÚIP)." (https://www.suip.cz/, its own tab). The desktop says
+  the same and has the links "Call 112" (`tel:112`), "Call 116 111" (`tel:116111`) and
+  "suip.cz" under it.
 
 ### 5.20 Blocks
 - Rows in `blocked_users`. The effect works both ways: their jobs are hidden, neither can
@@ -1008,6 +1024,24 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   post or comment in quotes (“…” / „…“), or the person's name ("Job deleted · “Úklid”",
   "Messaging limited · Jana N."; older rows: the person's name now), all as plain text; for
   an edit "Changed: title, pay", and the reason as "Note: …".
+- Users (`#/moderation/users[?user=<id>]`, admins only): "Find a person" by name or id
+  ("Show status"), and "Suspended now" (`rpc/admin_list_suspensions`: name, since, until,
+  reason). A report about an account links here for admins ("Suspension of this account").
+  The status ("Suspension: <name>", `rpc/admin_suspension`) says "This account isn't
+  suspended." or "Suspended until <time>" / "until an admin lifts it" with the reason, since,
+  by whom and what it hid ("2 jobs, 1 post, 0 comments"), and lists earlier suspensions.
+  "Suspend account" asks in a dialog for a "Reason" (required, at most 200 characters; it
+  goes in the account's notification and the log) and "Ends on (optional)" (a date: the
+  suspension ends at midnight as that day starts, Prague time), with a warning while no
+  contact address is set (`rpc/suspension_contact` null: "No contact address is set for
+  suspended accounts yet, …"); "Lift suspension" asks for
+  an optional reason for the log. Admins ("Admins can't be suspended.") and your own
+  account get no button. Toasts "Suspended: <name>. Hidden: …" and "Suspension lifted:
+  <name>. Shown again: …" (plus "<n> items stay hidden because of reports."). The log
+  says "Account suspended", "Suspension lifted", "Suspension ended".
+- A suspended account's refused write (hint `suspended`) reads "Your account is suspended,
+  so you can't post, message, apply or change your profile. To ask about it, write to
+  <contact>." (the address from `rpc/suspension_contact`, asked once per page).
 - Admin (`#/moderation/admin`, admins only: `rpc/am_i_admin`; a moderator who opens it reads
   "This part is for Gigvanta's admins."): "Find a person" by "Name or account ID" (the name
   everyone sees, at least 2 characters; "Found: <n>", at most 20), each person with their

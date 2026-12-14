@@ -42,6 +42,9 @@ Item {
         onAccepted: {
             if (App.safety.block(root.job.employerId)) root.back()
         }
+
+        // Where to get help at once: blocking stops the contact, not the danger.
+        HelpLine {}
     }
 
     Connections {

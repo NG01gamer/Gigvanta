@@ -262,6 +262,32 @@ export async function makeAdmin(user, note = 'website test') {
   return user;
 }
 
+/** The address a suspended account is told to write to on this stack (private.suspension_settings.contact). */
+export const SUSPENSION_CONTACT = 'pomoc@example.org';
+
+/** Sets the suspension contact address as the owner does in the SQL editor. The same value every time, so
+ *  tests running at once agree on it; the server tests (supabase/tests/test_suspension.py CONTACT) use the
+ *  same address and leave it set. (The server suite's email tests mark other accounts' fresh notifications
+ *  read, so don't run the browser suite's bell counts while it runs on the same stack.) */
+export function useSuspensionContact() {
+  dbScalar(`update private.suspension_settings set contact = '${SUSPENSION_CONTACT}' where id`);
+  return SUSPENSION_CONTACT;
+}
+
+/** An admin suspends `user` (rpc/admin_suspend_account); until: an ISO time or null. */
+export async function suspendApi(adminUser, user, reason = 'Website test', until = null) {
+  return restAs(adminUser, 'POST', 'rpc/admin_suspend_account', { p_user: user.id, p_reason: reason, p_until: until });
+}
+
+/** Today's date on Prague's calendar plus `days`, 'YYYY-MM-DD' (for date fields). */
+export function pragueDate(days = 0) {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(new Date());
+  const d = new Date(`${today}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 /** The names of the files directly in `prefix` of a bucket, read with the service key (tests only). */
 export async function storageListApi(bucket, prefix) {
   const { SUPABASE_URL, SUPABASE_SERVICE_KEY } = stackEnv();

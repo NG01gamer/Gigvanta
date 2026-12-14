@@ -31,7 +31,9 @@ test('what the box says', () => {
   assert.ok(text.includes(en['u18.allJobs']));
   assert.ok(text.includes(en['u18.footer']));
   assert.ok(text.includes(en['u18.guide']));
-  const find = (n, pred) => (pred(n) ? n : (n.childNodes || []).map((c) => find(c, pred)).find(Boolean) || null);
-  const link = find(box, (n) => n.tagName && n.tagName.toLowerCase() === 'a');
-  assert.equal(link.getAttribute('href'), '#/guide');
+  const all = (n, pred, out = []) => { if (pred(n)) out.push(n); for (const c of n.childNodes || []) all(c, pred, out); return out; };
+  const links = all(box, (n) => n.tagName && n.tagName.toLowerCase() === 'a').map((a) => a.getAttribute('href'));
+  // Where to get help at once, then the guide.
+  assert.deepEqual(links, ['tel:112', 'tel:116111', 'https://www.suip.cz/', '#/guide']);
+  assert.ok(text.includes(en['help.title']));
 });

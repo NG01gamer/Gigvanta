@@ -72,6 +72,8 @@ test('export, hidden categories, block and delete account', async ({ page, tag }
   expect(await page.evaluate(() => localStorage.getItem('gv.session'))).toBeNull();
 
   await page.goto('/#/sign-in');
+  // The home page the deletion went to may still be on its way: wait for Sign in.
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
   await page.getByLabel('Email').fill(worker.email);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();

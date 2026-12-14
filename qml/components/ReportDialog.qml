@@ -155,4 +155,8 @@ MwDialog {
                    ? "Keep the details to " + dialog.maxDetails + " characters or fewer (" + text.trim().length + " now)."
                    : ""
     }
+
+    // Where to get help at once: moderators read reports, they can't send help.
+    // Also when it was reported already: someone back because it goes on needs the numbers most.
+    HelpLine {}
 }

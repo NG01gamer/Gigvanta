@@ -1,10 +1,12 @@
 // Report something to the moderators (ui-reference §5.19). Each person can report a thing once.
+// The help line under the form says where to get help at once (ui/helpLine.js).
 import { el } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { errorMessage } from '../core/refusals.js';
 import { report, REPORT_REASONS } from '../api/reports.js';
 import { openDialog } from './dialog.js';
 import { field } from './field.js';
+import { helpLine } from './helpLine.js';
 
 const EFFECT = { job: 'report.effect.job', post: 'report.effect.content', comment: 'report.effect.content',
                  review: 'report.effect.review', message: 'report.effect.message', user: 'report.effect.user' };
@@ -18,7 +20,8 @@ export async function openReportDialog({ kind, targetId, subject, alreadyReporte
   if (alreadyReported) {
     await openDialog({
       title: t('report.titleAlready', { subject }),
-      body: t('report.alreadyBody'),
+      // The help line here too: someone back at Report because it goes on needs it most.
+      body: el('div', { class: 'stack' }, el('p', {}, t('report.alreadyBody')), helpLine()),
       confirmLabel: t('report.ok'),
       cancelLabel: t('form.cancel'),
     });
@@ -37,7 +40,8 @@ export async function openReportDialog({ kind, targetId, subject, alreadyReporte
     el('fieldset', { class: 'choice-group' },
       el('legend', { class: 'field-label' }, t('report.reason')),
       ...radios.map((r) => r.row)),
-    details.root);
+    details.root,
+    helpLine());
   return openDialog({
     title: t('report.title', { subject }),
     body,

@@ -152,6 +152,10 @@ public:
     // What to tell the person when the check didn't happen (a reason
     // above), or "captcha_failed": the server refused the pass too.
     static QString humanCheckText(const QString& reason);
+    // What a suspended account is told when it signs in (GoTrue's
+    // user_banned): with the address it can write to
+    // (rpc/suspension_contact), or the website's contact details.
+    static QString suspendedText(const QString& contact);
     // Tests and the smoke test: how the browser is opened, and how long the
     // check waits (5 minutes).
     void setHumanCheckOpener(HumanCheck::Opener opener) { m_humanCheckOpener = std::move(opener); }

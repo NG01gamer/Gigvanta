@@ -16,6 +16,9 @@ export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_
   'reason_long', 'draft_job', 'adult_unconfirmed', 'birth_year_set', 'employer_under_18', 'bad_year',
   'verification_closed', 'before_start', 'not_confirmed', 'reason_refused', 'comment_refused', 'name_locked',
   'job_text_locked',
+  // Suspended accounts and the admins' Users tab (rpc/admin_suspend_account).
+  'suspended', 'reason_required', 'bad_until', 'already_suspended', 'is_moderator', 'admin_suspension',
+  'account_suspended',
   // The admins' Marketing page (rpc/marketing_*).
   'ad_not_pending', 'ad_not_approved', 'ad_not_withdrawable', 'review_first', 'bad_platform', 'bad_time', 'note_long',
   'paid_ads_off', 'emergency_stopped', 'stop_separate', 'bad_concepts', 'bad_variants', 'bad_formats', 'bad_languages',
@@ -23,6 +26,16 @@ export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_
   'campaign_status', 'campaign_utm', 'campaign_dates', 'campaign_notes', 'utm_taken', 'utm_locked', 'bad_handle'];
 
 const CONFLICT = { application: 'apply.already', review: 'review.already', report: 'report.already' };
+
+/**
+ * A suspended account (hint `suspended` on a write, `user_banned` at sign-in): the
+ * sentence with the contact address the request found (api/http.js suspensionContact),
+ * or the one that points to the website's contact details.
+ */
+function suspended(key, contact) {
+  const c = typeof contact === 'string' ? contact.trim() : '';
+  return c ? { key: `${key}Contact`, params: { contact: c } } : { key };
+}
 
 const AUTH_PATTERNS = [
   [/Invalid login|invalid_credentials/i, 'auth.err.badLogin'],
@@ -52,6 +65,7 @@ export function errorMessage(err, ctx = 'generic') {
   // 4: server hints. A limited account's comment on the post of someone under 18
   // (20261227000000_safety_highs.sql) says so, not "can't message".
   if (e.hint === 'restricted' && c === 'comment') return { key: 'refusal.restricted_comment' };
+  if (e.hint === 'suspended') return suspended('refusal.suspended', e.contact);
   if (HINTS.includes(e.hint)) return { key: `refusal.${e.hint}` };
   // A file refused for its type or size, here (bad_file) or by Storage (413, 415).
   if (e.code === 'bad_file' || (c === 'verification' && (status === 413 || status === 415))) return { key: 'verify.err.file' };
@@ -59,6 +73,8 @@ export function errorMessage(err, ctx = 'generic') {
   // or the folder is full, or ten were uploaded today. A moderator who just
   // looked at someone's ID files is told why their own upload waits.
   if (c === 'verification' && status === 403 && e.code === 'AccessDenied') {
+    // A suspended account's upload (20261227100100_suspension.sql) says it is suspended.
+    if (/^suspended\b/.test(e.message || '')) return suspended('refusal.suspended', e.contact);
     return { key: /^moderator_block\b/.test(e.message || '') ? 'verify.err.moderatorBlock' : 'verify.err.upload' };
   }
   if (e.hint === 'id_fixed') return { key: 'error.generic' };
@@ -69,6 +85,7 @@ export function errorMessage(err, ctx = 'generic') {
   if (/no longer accepting applications/.test(text)) return { key: 'apply.closed' };
   if (/already in use/.test(text)) return { key: 'error.generic' };
   if (c === 'auth' || c === 'account') {
+    if (/user_banned|User is banned/i.test(text)) return suspended('auth.err.suspended', e.contact);
     for (const [re, key] of AUTH_PATTERNS) if (re.test(text)) return { key };
   }
   // 6: duplicates

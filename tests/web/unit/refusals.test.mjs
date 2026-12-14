@@ -100,6 +100,13 @@ test('verification and moderation hints, and refused files', () => {
   assert.deepEqual(errorMessage(e({ status: 403, code: 'AccessDenied',
                                     message: "moderator_block: moderators can't upload their own ID files for 15 minutes" }),
                                 'verification'), { key: 'verify.err.moderatorBlock' });
+  // A suspended account's upload, also through a link made before the suspension.
+  assert.deepEqual(errorMessage(e({ status: 403, code: 'AccessDenied',
+                                    message: "suspended: this account is suspended, so it can't upload ID files for now" }),
+                                'verification'), { key: 'refusal.suspended' });
+  // A moderator approving a suspended account's verification.
+  assert.deepEqual(errorMessage(e({ status: 403, code: '42501', hint: 'account_suspended' }), 'moderation'),
+    { key: 'refusal.account_suspended' });
   assert.deepEqual(errorMessage(e({ status: 403, code: 'AccessDenied', message: 'rate_limit: that\'s 10 uploads today' }),
                                 'verification'), { key: 'verify.err.upload' });
   assert.deepEqual(errorMessage(e({ status: 0 }), 'verification'), { key: 'error.network' });
@@ -173,4 +180,45 @@ test("a limited employer's job text is refused in its own words", () => {
   const en = loadStrings('en')['refusal.job_text_locked'], cs = loadStrings('cs')['refusal.job_text_locked'];
   assert.ok(en.includes('its text, pay, dates') && en.includes('raise its minimum age') && !en.includes('change its pay'), en);
   assert.ok(cs.includes('odměnu, termíny') && cs.includes('minimální věk') && !cs.includes('změnit její odměnu'), cs);
+});
+
+test('a suspended account: the sentence names the contact address when the request found one', () => {
+  assert.deepEqual(errorMessage(e({ status: 403, code: '42501', hint: 'suspended', contact: 'pomoc@example.org' }), 'message'),
+    { key: 'refusal.suspendedContact', params: { contact: 'pomoc@example.org' } });
+  // Without one (the owner hasn't set it, or it couldn't be read): the website's contact details.
+  for (const contact of [null, undefined, '', '  ']) {
+    assert.deepEqual(errorMessage(e({ status: 403, hint: 'suspended', contact }), 'post'), { key: 'refusal.suspended' });
+  }
+  // Every context: a job, a review, a profile edit…
+  for (const c of CONTEXTS) assert.equal(errorMessage(e({ status: 403, hint: 'suspended' }), c).key, 'refusal.suspended');
+  const en = loadStrings('en');
+  const cs = loadStrings('cs');
+  for (const k of ['refusal.suspended', 'refusal.suspendedContact', 'auth.err.suspended', 'auth.err.suspendedContact']) {
+    assert.match(en[k], /^Your account is suspended/, k);
+    assert.match(cs[k], /^Váš účet je pozastavený/, k);
+  }
+  assert.match(en['refusal.suspendedContact'], /write to \{contact\}\.$/);
+  assert.match(cs['refusal.suspendedContact'], /napište na \{contact\}\.$/);
+});
+
+test('a suspended account signing in (user_banned) is told so, with the contact address', () => {
+  const banned = { status: 400, code: 'user_banned', message: 'User is banned' };
+  assert.deepEqual(errorMessage(e({ ...banned, contact: 'pomoc@example.org' }), 'auth'),
+    { key: 'auth.err.suspendedContact', params: { contact: 'pomoc@example.org' } });
+  assert.deepEqual(errorMessage(e({ ...banned, contact: null }), 'auth'), { key: 'auth.err.suspended' });
+  assert.deepEqual(errorMessage(e({ status: 400, message: 'User is banned' }), 'account'), { key: 'auth.err.suspended' });
+  // Not a wrong password.
+  assert.notEqual(errorMessage(e(banned), 'auth').key, 'auth.err.badLogin');
+});
+
+test('the suspension refusals of the Users tab have their own sentences', () => {
+  for (const h of ['reason_required', 'bad_until', 'already_suspended', 'is_moderator', 'admin_suspension']) {
+    assert.deepEqual(errorMessage(e({ status: 400, hint: h }), 'moderation'), { key: `refusal.${h}` });
+  }
+  assert.equal(loadStrings('en')['refusal.bad_until'], 'Pick an end in the future, at most 10 years away, or none.');
+});
+
+test('an unknown hint still gives the fallback sentence for where it happened', () => {
+  assert.deepEqual(errorMessage(e({ status: 403, hint: 'something_new' }), 'message'), { key: 'error.message' });
+  assert.deepEqual(errorMessage(e({ status: 403, hint: 'something_new' }), 'moderation'), { key: 'error.moderation' });
 });

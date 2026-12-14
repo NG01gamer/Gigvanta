@@ -5,6 +5,7 @@ import { el } from '../core/dom.js';
 import { t, tList } from '../core/i18n.js';
 import { href } from '../core/router.js';
 import { longDate } from '../core/format.js';
+import { helpLine } from '../ui/helpLine.js';
 
 export const LAST_CHECKED = '2026-12-07';
 const SECTIONS = ['who', 'hours', 'when', 'what', 'pay', 'contracts', 'food'];
@@ -29,6 +30,9 @@ export async function render() {
     el('aside', { class: 'note note-warning doc-check', attrs: { 'aria-labelledby': 'guide-check-h' } },
       el('h2', { attrs: { id: 'guide-check-h' } }, t('guide.check.title')), ...paras('guide.check.body')),
     ...SECTIONS.map((s) => part(s, `guide.${s}.title`, ...paras(`guide.${s}.body`))),
+    // Where to get help at once: 112, Linka bezpečí and the labour inspectorate.
+    el('section', { class: 'doc-sec', attrs: { id: 'guide-help', 'aria-labelledby': 'guide-help-h' } },
+      helpLine({ level: 2, id: 'guide-help-h' })),
     part('sources', 'guide.sources.title',
       el('ul', { class: 'doc-links' },
         ...SOURCES.map(([k, url]) => el('li', {},

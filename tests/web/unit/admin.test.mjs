@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
 import { acceptSession, signOut, accessToken } from '../../../website/js/api/auth.js';
 import { amIAdmin, adminUpdateJob, adminDeleteJob, adminDeletePost, adminDeleteComment, adminSetRestricted,
-  adminModerators, adminAddModerator, adminRemoveModerator, adminFindUsers, FIND_MIN }
+  adminModerators, adminAddModerator, adminRemoveModerator, adminFindUsers, FIND_MIN, adminSuspend, adminLiftSuspension,
+  adminSuspension, adminSuspensions, pragueMidnight, SUSPEND_REASON_MAX, suspensionEnd, SUSPEND_MAX_DAYS }
   from '../../../website/js/api/moderation.js';
 import { parseRoute, href, guardDecision } from '../../../website/js/core/router.js';
 import { errorMessage } from '../../../website/js/core/refusals.js';
 import { useStrings } from '../../../website/js/core/i18n.js';
-import { changedFields, logAction, logItem } from '../../../website/js/screens/moderation.js';
+import { changedFields, logAction, logItem, hiddenText, untilText, suspendRefusal } from '../../../website/js/screens/moderation.js';
 import { loadStrings } from './helpers.mjs';
 import { assertFormalCzech } from './czech.mjs';
 
@@ -203,4 +204,81 @@ test('the admin wording in czech is formal and names nobody after a preposition'
   for (const k of keys) assertFormalCzech(cs[k], k);
   // Nothing in it says whether the admin, the employer or the author is a man or a woman.
   for (const k of keys) assert.doesNotMatch(cs[k], /\b(upravil|smazal|omezil|přidal|odebral|byl jste|byla jste)\b/i, k);
+});
+
+test('suspending and lifting send what the server takes, as the signed-in account', async () => {
+  answer('admin_suspend_account', { user_id: USER, suspended: true, signed_out: true, hidden: { jobs: 2, posts: 1, comments: 0 } });
+  assert.equal((await adminSuspend(USER, '  Podvodné nabídky  ', '2027-01-14T23:00:00.000Z')).suspended, true);
+  await adminSuspend(USER, 'Spam', null);
+  await adminSuspend(USER, 'Spam');
+  answer('admin_lift_suspension', { user_id: USER, lifted: true, restored: { jobs: 2, posts: 1, comments: 0 }, kept_hidden: 0 });
+  assert.equal((await adminLiftSuspension(USER, '  ')).lifted, true);
+  await adminLiftSuspension(USER, 'Vyřešeno');
+  answer('admin_suspension', { user_id: USER, suspended: false, current: null });
+  assert.deepEqual((await adminSuspension(USER)).history, [], 'history is always a list');
+  answer('admin_list_suspensions', null);
+  assert.deepEqual(await adminSuspensions(), []);
+  assert.deepEqual(said(), [
+    ['/rest/v1/rpc/admin_suspend_account', { p_user: USER, p_reason: 'Podvodné nabídky', p_until: '2027-01-14T23:00:00.000Z' }],
+    ['/rest/v1/rpc/admin_suspend_account', { p_user: USER, p_reason: 'Spam', p_until: null }],
+    ['/rest/v1/rpc/admin_suspend_account', { p_user: USER, p_reason: 'Spam', p_until: null }],
+    ['/rest/v1/rpc/admin_lift_suspension', { p_user: USER, p_reason: null }],
+    ['/rest/v1/rpc/admin_lift_suspension', { p_user: USER, p_reason: 'Vyřešeno' }],
+    ['/rest/v1/rpc/admin_suspension', { p_user: USER }],
+    ['/rest/v1/rpc/admin_list_suspensions', {}],
+  ]);
+  for (const c of calls) assert.equal(c.auth, 'Bearer at');
+  assert.equal(SUSPEND_REASON_MAX, 200);
+});
+
+test('an end date is the start of that day in Prague, summer or winter', () => {
+  assert.equal(pragueMidnight('2027-01-15'), '2027-01-14T23:00:00.000Z');
+  assert.equal(pragueMidnight('2027-07-15'), '2027-07-14T22:00:00.000Z');
+  // The days the clocks change (at 2:00 and 3:00): midnight is still the old time.
+  assert.equal(pragueMidnight('2027-03-28'), '2027-03-27T23:00:00.000Z');
+  assert.equal(pragueMidnight('2027-10-31'), '2027-10-30T22:00:00.000Z');
+  for (const bad of ['2027-02-30', '15.1.2027', '', null, undefined]) assert.equal(pragueMidnight(bad), null, String(bad));
+});
+
+test('a suspension end is after today and at most 10 years away (the server refuses anything else)', () => {
+  assert.equal(SUSPEND_MAX_DAYS, 3650);
+  assert.equal(suspensionEnd('2027-01-15', '2027-01-14', '2037-01-11'), '2027-01-14T23:00:00.000Z');
+  assert.equal(suspensionEnd('2037-01-11', '2027-01-14', '2037-01-11'), pragueMidnight('2037-01-11'));
+  for (const bad of ['2027-01-14', '2027-01-13', '2037-01-12', '10000-01-01', '+275760-09-13', '', null, 'infinity']) {
+    assert.equal(suspensionEnd(bad, '2027-01-14', '2037-01-11'), null, String(bad));
+  }
+});
+
+test('the Users tab: its route, its words and its refusals', () => {
+  assert.deepEqual(parseRoute(`#/moderation/users?user=${USER}`).params, { section: 'users' });
+  assert.equal(parseRoute(`#/moderation/users?user=${USER}`).query.get('user'), USER);
+  assert.equal(href('moderation', { section: 'users' }, { user: USER }), `#/moderation/users?user=${USER}`);
+  for (const lang of ['en', 'cs']) {
+    useStrings(lang, loadStrings(lang));
+    for (const d of ['suspend', 'lift_suspension', 'suspension_ended']) {
+      const text = logAction({ action: 'admin', decision: d, target_kind: 'user' });
+      assert.ok(text && text !== d, `${lang} ${d}`);
+    }
+  }
+  useStrings('en', loadStrings('en'));
+  assert.equal(hiddenText({ jobs: 2, posts: 1, comments: 0 }), '2 jobs, 1 post, 0 comments');
+  assert.equal(hiddenText(null), '0 jobs, 0 posts, 0 comments');
+  assert.equal(untilText(null), 'until an admin lifts it');
+  assert.match(untilText('2027-01-14T23:00:00Z'), /^until /);
+  assert.equal(suspendRefusal({ status: 403, hint: 'is_admin' }), "Admins can't be suspended.");
+  assert.equal(suspendRefusal({ status: 403, hint: 'own_case' }), "You can't suspend your own account or lift its suspension.");
+  assert.equal(suspendRefusal({ status: 409, hint: 'already_suspended' }), 'This account is suspended already. Refresh.');
+  assert.equal(suspendRefusal({ status: 400, hint: 'reason_long' }), 'The reason can be at most 200 characters.');
+  useStrings('cs', loadStrings('cs'));
+  assert.equal(hiddenText({ jobs: 2, posts: 5, comments: 1 }), '2 nabídky, 5 příspěvků, 1 komentář');
+  const cs = loadStrings('cs');
+  for (const [k, v] of Object.entries(cs)) {
+    if (k.startsWith('mod.users.') || k.startsWith('refusal.suspended') || k.startsWith('auth.err.suspended')
+        || k.startsWith('notif.account_suspended.')) {
+      for (const text of typeof v === 'string' ? [v] : Object.values(v)) {
+        assertFormalCzech(text, k);
+        assert.doesNotMatch(text, /\bti, kdo\b/i, k);
+      }
+    }
+  }
 });

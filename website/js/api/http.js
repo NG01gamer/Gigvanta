@@ -92,7 +92,33 @@ function totalFrom(range) {
  * retried) is not that account's, because another one is signed in by then, it
  * throws 401 "signed out" instead of sending.
  */
-export async function rest(method, path, { query, body, prefer, count = false, auth = true, asUser, signal } = {}) {
+export async function rest(method, path, opts = {}) {
+  try {
+    return await restOnce(method, path, opts);
+  } catch (err) {
+    // A suspended account's refused write says whom to write to (core/refusals.js).
+    if (err instanceof ApiError && err.hint === 'suspended') err.contact = await suspensionContact();
+    throw err;
+  }
+}
+
+let contactAsk = null;
+
+/**
+ * suspensionContact() -> the address a suspended account writes to (rpc/suspension_contact,
+ * also signed out), or null when the owner hasn't set one or it can't be read. Asked once
+ * per page; a failed ask is tried again next time.
+ */
+export function suspensionContact() {
+  if (!contactAsk) {
+    contactAsk = restOnce('POST', 'rpc/suspension_contact', { body: {}, auth: false })
+      .then(({ data }) => (typeof data === 'string' && data.trim() ? data.trim() : null))
+      .catch(() => { contactAsk = null; return null; });
+  }
+  return contactAsk;
+}
+
+async function restOnce(method, path, { query, body, prefer, count = false, auth = true, asUser, signal } = {}) {
   if (!isConfigured()) throw offline();
   const url = `${cfg.url}/rest/v1/${withQuery(String(path).replace(/^\/+/, ''), query)}`;
   const prefs = [prefer, count ? 'count=exact' : null].filter(Boolean).join(', ');

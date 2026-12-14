@@ -1,29 +1,113 @@
 name: Website tests
 
 # Unit and browser tests for website/ against the local Supabase stack.
-# The site is published (pages.yml) only after this passes for a push to main.
+# The site is published (pages.yml) only after this passes for a push to main,
+# and the database migrations only after this and "Build & release" passed
+# (deploy-db.yml).
+#
+# It runs for every pull request and every push to main, so the required
+# check "Website tests" (the last job) always reports. Every push to main
+# (and a run by hand) runs the whole suite: Pages publishes the pushed
+# commit, which holds every earlier push's website/ too, so a push may only
+# skip the suite if nothing it publishes is untested, and a diff against the
+# previous push can't tell that (that push's own run may still be running,
+# or fail later). For a pull request the first job looks at what changed:
+# the suite runs only when website/, tests/web/, supabase/ or any workflow
+# changed (tests/web/unit/workflows.test.mjs is the only test of
+# deploy-db.yml, pages.yml, health.yml and release.yml), a file moved out of
+# website/ counting as a change there, and "Website tests" passes when the
+# suite passed or was not needed. A PR that touches only src/, qml/,
+# launcher/ or marketing/ gets a passing check in a minute.
 
 on:
   push:
     branches: [main, master]
-    paths: ['website/**', 'tests/web/**', 'supabase/**', '.github/workflows/web.yml']
   pull_request:
-    paths: ['website/**', 'tests/web/**', 'supabase/**', '.github/workflows/web.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its older run. Every other run
+# (a push to main, a run by hand) gets a group of its own, so it is never
+# cancelled or replaced while queued: deploy-db and the Pages deploy wait
+# for each one.
 concurrency:
-  group: web-tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: web-tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Whether the browser suite is needed: always for a push or a run by hand
+  # (see the top); for a pull request, when website/, tests/web/, supabase/
+  # or a workflow changed against its base (a commit that is main itself is
+  # compared with its parent).
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      web: ${{ steps.diff.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: What changed
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "$EVENT: the whole suite runs (Pages publishes this commit)"
+            echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null || [[ "$BASE" =~ ^0+$ ]]; then
+            BASE=origin/main
+          fi
+          BASE="$(git merge-base "$BASE" HEAD || echo "$BASE")"
+          # A force push to main: origin/main is HEAD itself, and a commit
+          # compared with itself changes nothing. Compare with its parent
+          # (as check_migrations.py does), or run the suite when there is none.
+          if [ "$(git rev-parse "$BASE" 2>/dev/null)" = "$(git rev-parse HEAD)" ]; then
+            if ! BASE="$(git rev-parse --verify --quiet 'HEAD^')"; then
+              echo "no base to compare with; running the suite"
+              echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          # --no-renames: a file moved out of website/ lists its old path too.
+          changed="$(git diff --name-only --no-renames "$BASE" HEAD)"
+          printf '%s\n' "$changed" | sed 's/^/  /'
+          if printf '%s\n' "$changed" | grep -qE '^(website/|tests/web/|supabase/|\.github/workflows/)'; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "web=false" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # supabase/README.md, "The migration rules". The base commit's copy of
+      # the rules judges the change (main's when the base is unknown), so a
+      # push can't loosen the check that judges it; this commit's copy only
+      # when neither has one.
+      - name: Migration rules
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          CM="$RUNNER_TEMP/check_migrations.py"
+          for ref in "$BASE" origin/main; do
+            if [ -n "$ref" ] && git show "$ref:supabase/tools/check_migrations.py" > "$CM" 2>/dev/null; then
+              echo "the migration rules of $ref"; break
+            fi
+            rm -f "$CM"
+          done
+          [ -f "$CM" ] || cp supabase/tools/check_migrations.py "$CM"
+          python3 "$CM" --base "$BASE" --head HEAD
       - name: Start the local Supabase stack
         run: |
           supabase/dev/stack.sh up
@@ -55,3 +139,24 @@ jobs:
       - name: Stop the local stack
         if: always()
         run: supabase/dev/stack.sh down
+
+  # The required check. Passes when the suite passed, or was skipped because
+  # nothing it covers changed; fails otherwise (also when "changes" failed).
+  website-tests:
+    name: Website tests
+    needs: [changes, test]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          WEB: ${{ needs.changes.outputs.web }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "changes: $CHANGES (web: $WEB), test: $TEST"
+          if [ "$CHANGES" = success ] && { [ "$TEST" = success ] || { [ "$TEST" = skipped ] && [ "$WEB" = false ]; }; }; then
+            exit 0
+          fi
+          echo "::error::the website tests did not pass"
+          exit 1

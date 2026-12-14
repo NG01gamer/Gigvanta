@@ -8,7 +8,7 @@
 // it: English, but correct.
 //
 // Nothing here touches document or window at import time (node --test imports it).
-import { t } from './i18n.js';
+import { t, getLang } from './i18n.js';
 
 // "<title>" at the start of a body, up to the given words. Titles may hold quotes,
 // so the match runs to the last quote before the words.
@@ -74,6 +74,13 @@ const RULES = {
       variant: 'closedAgeRulesPlain', fields: [] },
     { title: 'Age rules not met', body: /^A job you applied to has age rules that you no longer meet after the change to your year of birth\. /,
       variant: 'ageRulesStartedPlain', fields: [] },
+    // The job's employer is suspended (20261227100100_suspension.sql): no title, no link.
+    { title: 'Application accepted', body: /^One of your applications was accepted\.$/, variant: 'plainAccepted', fields: [] },
+    { title: 'Application rejected', body: /^One of your applications wasn't accepted\.$/, variant: 'plainRejected', fields: [] },
+    { title: 'Place cancelled', body: /^One of your places was cancelled\.$/, variant: 'plainCancelled', fields: [] },
+    { title: 'Application closed', body: /^One of your applications was closed\.$/, variant: 'plainClosed', fields: [] },
+    { title: 'Shortlisted', body: /^One of your applications was shortlisted\.$/, variant: 'plainShortlisted', fields: [] },
+    { title: /^[\s\S]*$/, body: /^One of your applications was updated\.$/, variant: 'plainUpdated', fields: [] },
   ],
   job_age_rules: [
     { title: 'Age rules not met', body: /^Someone working on "([\s\S]*)" no longer meets the job's age rules\./,
@@ -86,6 +93,9 @@ const RULES = {
     { title: 'Pay changed', body: /^The pay for a job you applied to has changed\.$/, variant: 'payPlain', fields: [] },
   ],
   job_closed: [
+    // The employer is suspended (20261227100100_suspension.sql): no title, and not "the employer can still accept yours".
+    { title: 'Job closed', body: /^A job you applied to is no longer taking applications\. You can withdraw your application from My applications\.$/,
+      variant: 'plainClosed', fields: [] },
     { title: 'Job closed', body: q(' is no longer taking applications\\. Its last day has passed\\.$'), variant: 'ended', fields: ['job'] },
     { title: 'Job closed', body: q(' is no longer taking applications\\.'), variant: 'closed', fields: ['job'] },
     { title: 'Job closed', body: /^A job you applied to is no longer taking applications\. Its last day has passed\.$/,
@@ -96,6 +106,7 @@ const RULES = {
     { title: 'Job ended', body: q(' has passed its last day and was closed\\.$'), variant: 'ended', fields: ['job'] },
   ],
   job_removed: [
+    { title: 'Job removed', body: /^A job you applied to was removed, so your application was closed\.$/, variant: 'plainRemoved', fields: [] },
     { title: 'Job removed', body: q(' was removed by the employer'), variant: 'removed', fields: ['job'] },
     // An admin deleted it (20261222000000_admins.sql).
     { title: 'Job removed by a moderator', body: q(' was removed by a Gigvanta moderator'), variant: 'moderator', fields: ['job'] },
@@ -108,6 +119,21 @@ const RULES = {
     { title: 'Job on hold', body: q(' was reported'), variant: 'worker', fields: ['job'] },
     // Without the job's title, to someone the employer may not write to now (20261227000000_safety_highs.sql).
     { title: 'Job on hold', body: /^A job you applied to was reported and is hidden\./, variant: 'workerPlain', fields: [] },
+    // Its employer's account was suspended (20261227100100_suspension.sql): nothing about why,
+    // and never the job's title (the employer may not be someone who may contact the reader).
+    { title: 'Job on hold', body: /^A job you applied to is on hold for now\. /, variant: 'onHold', fields: [] },
+  ],
+  // The account's own suspension (20261227100100_suspension.sql), in the app only.
+  account_suspended: [
+    { title: 'Account suspended',
+      body: new RegExp('^A Gigvanta admin suspended your account (?:until a Gigvanta admin lifts it|until (.+?) \\(Prague time\\))\\. '
+        + "You can't post, message, apply or change your profile, and what you posted is hidden\\. "
+        + "You're signed out until then\\. To get your data or delete your account, use the contact below\\. "
+        + "(?:To ask about it, write to (.+?)\\.|To ask about it, use the contact details on Gigvanta's website\\.)"
+        + '(?: Reason: ([\\s\\S]*))?$'),
+      variant: 'suspended', fields: ['until', 'contact', 'reason'], reason: true },
+    { title: 'Suspension lifted', body: /^A Gigvanta admin lifted the suspension of your account\. /, variant: 'lifted', fields: [] },
+    { title: 'Suspension lifted', body: /^The suspension of your Gigvanta account has ended\. /, variant: 'ended', fields: [] },
   ],
   message: [
     { title: /^New message from ([\s\S]*)$/, body: /^([\s\S]*)$/, variant: 'new', titleFields: ['name'], fields: ['text'] },
@@ -209,6 +235,15 @@ function match(rule, n) {
   return out;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "31 Dec 2026, 18:00" (the server's English) -> "31. 12. 2026 18:00" in Czech; English stays as written. */
+export function pragueDateText(text, lang = getLang()) {
+  const m = /^(\d{1,2}) (\w{3}) (\d{4}), (\d{2}:\d{2})$/.exec(String(text || ''));
+  if (lang !== 'cs' || !m || !MONTHS.includes(m[2])) return String(text || '');
+  return `${Number(m[1])}. ${MONTHS.indexOf(m[2]) + 1}. ${m[3]} ${m[4]}`;
+}
+
 /**
  * notificationText(n, facts) -> {title, body, href}
  * n: the server row. facts: {actorName?, jobTitle?}, the current name of the
@@ -244,6 +279,15 @@ export function notificationText(n, facts = {}) {
   // The badge's name in the reader's language; the moderator's reason as written.
   if ('badge' in parsed) params.badge = t(parsed.badge === 'company' ? 'verify.badge.companyNoName' : 'verify.badge.person');
   if ('reason' in parsed) params.reason = parsed.reason;
+  // A suspension: until when (Prague's clock, as the server wrote it) and whom to write to.
+  if ('until' in parsed) {
+    params.until = parsed.until ? t('notif.account_suspended.untilDate', { date: pragueDateText(parsed.until) })
+      : t('notif.account_suspended.untilLifted');
+  }
+  if ('contact' in parsed) {
+    params.contact = parsed.contact ? t('notif.account_suspended.contactWrite', { contact: parsed.contact })
+      : t('notif.account_suspended.contactSite');
+  }
 
   const base = `notif.${n.kind}.${rule.variant}`;
   let text = t(`${base}.body`, params);

@@ -234,6 +234,11 @@ const CS_PLURALS = {
     '1,5 souboru s doklady je'],
   'mod.report.reporters': ['Nahlásilo 0 osob', 'Nahlásila 1 osoba', 'Nahlásily 2 osoby', 'Nahlásilo 5 osob',
     'Nahlásilo 1,5 osoby'],
+  'mod.users.count.jobs': ['0 nabídek', '1 nabídka', '2 nabídky', '5 nabídek', '1,5 nabídky'],
+  'mod.users.count.posts': ['0 příspěvků', '1 příspěvek', '2 příspěvky', '5 příspěvků', '1,5 příspěvku'],
+  'mod.users.count.comments': ['0 komentářů', '1 komentář', '2 komentáře', '5 komentářů', '1,5 komentáře'],
+  'mod.users.keptHidden': ['0 položek zůstává skrytých', '1 položka zůstává skrytá', '2 položky zůstávají skryté',
+    '5 položek zůstává skrytých', '1,5 položky zůstává skryté'],
 };
 
 test('every czech plural reads right for 0, 1, 2, 5 and 1,5', () => {
@@ -276,6 +281,14 @@ test('in czech, the block dialog never guesses whether the person is a man or a 
   for (const k of ['block.body.job', 'block.body.feed', 'block.body.chat']) {
     assert.doesNotMatch(cs[k], /(^|\s)(jeho|ho|jí|ji|její|on|ona)(\s|[.,]|$)/i, k);
     assert.match(cs[k], /Zablokování můžete zrušit v Nastavení\.$/, k);
+  }
+});
+
+test('in czech, a group of people is never "ti, kdo" (gender-neutral: "lidé, kteří")', () => {
+  const cs = flatten(load('cs'));
+  for (const [k, v] of Object.entries(cs)) {
+    const text = typeof v === 'string' ? v : Array.isArray(v) ? v.join('\n') : Object.values(v).join('\n');
+    assert.doesNotMatch(text, /(^|[\s(])(ti|ty|těm|těch|těmi), kdo\b/i, k);
   }
 });
 

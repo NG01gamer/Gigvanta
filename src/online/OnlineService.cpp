@@ -10,6 +10,7 @@
 #include "services/SafetyService.h"
 #include "utils/Formatting.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QClipboard>
@@ -137,6 +138,13 @@ QString OnlineService::friendlyAuthError(int status, const QString& error) const
     return error;
 }
 
+QString OnlineService::suspendedText(const QString& contact)
+{
+    if (contact.trimmed().isEmpty())
+        return tr("Your account is suspended. To ask about it, use the contact details on Gigvanta's website.");
+    return tr("Your account is suspended. To ask about it, write to %1.").arg(contact.trimmed());
+}
+
 // ---- Cloudflare's bot check ---------------------------------------------------
 
 QString OnlineService::humanCheckText(const QString& reason)
@@ -257,6 +265,20 @@ void OnlineService::signIn(const QString& email, const QString& password)
             }
             if (unknownHere && m_localSignIn && m_localSignIn(email, password)) {
                 emit signedInLocally();
+                return;
+            }
+            // Suspended by a Gigvanta admin (20261227100100_suspension.sql):
+            // say so, with the address to write to.
+            if (r.json.object().value(QStringLiteral("error_code")).toString() == QLatin1String("user_banned")
+                || r.error.contains(QLatin1String("User is banned"), Qt::CaseInsensitive)) {
+                m_client->publicRequest("POST", QStringLiteral("rpc/suspension_contact"), QJsonDocument(QJsonObject{}),
+                                        [this](const SupabaseClient::Reply& c) {
+                    // A JSON string (or null), which QJsonDocument doesn't take on its own.
+                    const QString contact = c.ok()
+                        ? QJsonDocument::fromJson("[" + c.body + "]").array().at(0).toString().trimmed()
+                        : QString();
+                    emit signInFailed(suspendedText(contact));
+                });
                 return;
             }
             emit signInFailed(friendlyAuthError(r.status, r.error));

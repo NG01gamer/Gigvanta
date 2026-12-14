@@ -127,6 +127,72 @@ service-key tools stay (`moderation_queue`, `moderation_restrictions`,
 dismissed no longer count; restoring after an earlier uphold (an appeal)
 dismisses the upheld ones too, so one new report doesn't act again at once.
 
+**Suspension** (`20261227100100_suspension.sql`). The strongest lever, for
+fraud, harassment or exploitation: an admin (`private.admin_caller()`; the
+owner can extend it to moderators, never against a moderator) suspends an
+account with a reason and an optional end date
+(`admin_suspend_account`). The account is signed out everywhere
+(`auth.users.banned_until`, its sessions and refresh tokens go; a password
+sign-in answers `user_banned`), its open jobs, visible posts and visible
+comments are hidden and recorded (`private.suspension_items`; applicants of
+a hidden job are told it is on hold, not why), the decision is logged and
+the account gets a notice with the reason and the contact address. While
+suspended, it can put nothing new in front of other people: every message,
+chat, application, job, post, comment, like, review, verification request
+and every change of shown profile text is refused (403 `suspended`, trigger
+`a0_suspension_guard`), whether written directly or through an RPC. The
+guard takes a shared lock on the account that the suspension takes
+exclusively, so a job or post saved while the suspension is being made is
+hidden with the rest, and one sent meanwhile waits and is refused. The
+database still allows reading, reporting, blocking, the data download and
+account deletion, but the ban signs the account out, so once its last
+access token expires (an hour at most) a copy of the data or deleting the
+account goes through the contact address; the notice says so. Notices that
+reach applicants because of a suspended employer (a closed job, a rejected
+application, a cancelled place, a removed job, a shortlist, the nightly
+close) carry no job title, no words of the employer and no link (trigger
+`a0_suspension_plain_notice`), so its title reaches nobody, in the app or
+by email. Nothing is deleted. Lifting (`admin_lift_suspension`), or the end
+date through the pg_cron job `gigvanta-suspensions`, shows again exactly what
+the suspension hid, except what reports hid meanwhile; content moderators
+had hidden before stays hidden. While the suspension lasts, a moderator's
+"restore" of a report about something it hid resolves the report but leaves
+the item hidden (trigger `a1_suspension_keeps_hidden`); lifting shows it. An
+admin can't be suspended; a suspended moderator has no moderator rights
+until the suspension ends (`private.is_moderator` says no, the moderators
+row stays). Admins work it from the website's Moderation → Users (status,
+history, suspend with a reason and an optional end date, at most 10 years
+away, when the suspension ends as that day starts, Prague time; lift), also from a report
+about the
+account; the suspended person reads "Your account is suspended" with the
+contact address at sign-in (website and desktop app) and on any refused
+write on the website (the desktop app's refusal points to the contact
+details on Gigvanta's website). An account deleted while suspended and
+signed up again with the same email is suspended again at once, and while
+a suspension is open nothing of the account comes back into view, not even
+what reports had hidden before and a moderator restores (the lift shows
+it), also a restore or reopen that is still being saved when the suspension
+starts (they take turns on a per-account lock; the end-date job takes the
+same lock first and skips an account an admin is changing). Only an admin lifts a moderator's suspension or one an admin imposed.
+
+**Where to get help.** Every report and block dialog (website and desktop)
+and the website's "Under 18?" box and guide say where to get help at once: 112,
+Linka bezpečí (116 111) and the labour inspectorate (SÚIP) for danger at
+work. Moderators read reports later; they can't send help.
+
+**Live checks.** Every 30 minutes a GitHub workflow reads
+`private.health_report()` from production as the role `gigvanta_health`,
+which is granted nothing else and may log in only while nothing else is in
+its reach through PUBLIC (on Supabase's image pgsodium's security definer
+functions and pg_net's queue are, so until that changes the owner reads the
+report in the SQL editor): counts of possible minors readable signed out,
+employers without a confirmed adult birth year who have an open job, visible
+reviews reported by 3 or more people, open youth jobs outside the youth
+hours, and what the role could reach if it could log in. Any count above 0
+fails the run and emails the owner
+(`20261227100000_health_report.sql`; supabase/README.md, *Production health
+check*).
+
 **Young users.** "Under 18" is counted as everywhere else on the server,
 from the birth year only and conservatively (`year - birth_year - 1 < 18`);
 an account with no birth year (an employer may leave it out) counts as an

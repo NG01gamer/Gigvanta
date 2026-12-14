@@ -12,7 +12,19 @@ name: Website
 # latest release has). Both of those workflows also run for pull requests, and a
 # workflow_run job runs in this repository with Pages rights, so the deploy job checks
 # that the run was a push from this repository: a fork's branch named main (or v1)
-# must never publish the fork's website/.
+# must never publish the fork's website/. Every push to main runs the whole browser
+# suite (web.yml), and only main's newest commit is published: a run for a push that
+# main has moved past prints a notice and publishes nothing (step "Main's newest
+# commit"), so an older run finishing late never rolls the site back. A release
+# tag publishes the default branch's head only when its "Website tests" push run
+# passed (otherwise a notice, and that run publishes the site when it passes).
+#
+# Database migrations go out through deploy-db.yml ("Deploy database"), which
+# waits for both test workflows. While it is in dry-run mode the Supabase
+# GitHub integration still applies them, so this stays chained to "Website
+# tests". Once deploy-db applies migrations (supabase/README.md, "Deploying
+# migrations"), chain the main-branch deploy to 'Deploy database' instead, so
+# the site never runs ahead of the schema it needs.
 
 on:
   workflow_run:
@@ -25,9 +37,11 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: true
+# No workflow-level concurrency group: every completed run of either test
+# workflow starts this one, pull requests' too, and GitHub puts a run in its
+# group before it looks at the job conditions, so a run whose jobs are all
+# skipped would cancel a deploy in progress. Only the deploy job joins the
+# group (below), and a running deploy is never cancelled.
 
 jobs:
   # The bot-check page the app opens (website/check.html), in a real Chromium with
@@ -44,17 +58,66 @@ jobs:
          startsWith(github.event.workflow_run.head_branch, 'v'))))
     runs-on: ubuntu-24.04
     steps:
+      # Only main's newest commit is published after "Website tests": runs on
+      # main are never cancelled, so an older push's run can finish after a
+      # newer one's and would roll the site back. Then the newer commit's run
+      # publishes, and this one prints a notice and succeeds (as deploy-db
+      # does). A release tag publishes the default branch's head, and only
+      # when "Website tests" passed for that commit's push; otherwise it
+      # prints a notice and publishes nothing (that run publishes the site
+      # when it passes). A run by hand publishes the default branch.
+      # Output ref: the commit to check out (empty: the default branch).
+      - name: Main's newest commit
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$EVENT" != workflow_run ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$RUN_NAME" != 'Website tests' ]; then
+            head="$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)" \
+              || { echo "::error::could not read the head of $DEFAULT_BRANCH; nothing is published."; exit 1; }
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/web.yml/runs?head_sha=$head&event=push&per_page=20" \
+              --jq '[.workflow_runs[] | select(.head_branch == "'"$DEFAULT_BRANCH"'")] | sort_by(.run_attempt, .created_at) | last
+                    | if . == null then "missing" else .status + " " + (.conclusion // "") end')" \
+              || { echo "::error::could not read the Website tests of $head; nothing is published."; exit 1; }
+            if [ "$state" = "completed success" ]; then
+              echo "go=true" >> "$GITHUB_OUTPUT"; echo "ref=$head" >> "$GITHUB_OUTPUT"
+            else
+              echo "::notice::Website tests for $DEFAULT_BRANCH's head $head: $state; nothing is published here (that run publishes the site once it passes)."
+              echo "go=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          st="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...$BRANCH" --jq .status)" \
+            || { echo "::error::could not compare $SHA with $BRANCH; nothing is published."; exit 1; }
+          if [ "$st" = identical ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"; echo "ref=$SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$BRANCH has moved past $SHA ($st); the newer commit's run publishes, nothing is published here."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
+        if: steps.newest.outputs.go == 'true'
         with:
-          ref: ${{ github.event.workflow_run.name == 'Website tests' && github.event.workflow_run.head_sha || '' }}
+          ref: ${{ steps.newest.outputs.ref }}
       - uses: actions/setup-node@v4
+        if: steps.newest.outputs.go == 'true'
         with:
           node-version: 22
       - name: Install Playwright and Chromium
+        if: steps.newest.outputs.go == 'true'
         run: |
           npm install --no-save --no-package-lock playwright@1.63.0
           npx playwright install --with-deps chromium
       - name: Bot-check page tests
+        if: steps.newest.outputs.go == 'true'
         run: node --test tests/web/check.spec.js
 
   deploy:
@@ -71,19 +134,73 @@ jobs:
         (github.event.workflow_run.name == 'Build & release' &&
          startsWith(github.event.workflow_run.head_branch, 'v'))))
     runs-on: ubuntu-24.04
+    # One deploy at a time; only runs that pass the condition above join.
+    # A newer deploy waits for the running one, and may replace an older one
+    # still waiting (it publishes a newer commit).
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      # The tested commit after "Website tests"; the default branch otherwise.
+      # Only main's newest commit is published after "Website tests": runs on
+      # main are never cancelled, so an older push's run can finish after a
+      # newer one's and would roll the site back. Then the newer commit's run
+      # publishes, and this one prints a notice and succeeds (as deploy-db
+      # does). A release tag publishes the default branch's head, and only
+      # when "Website tests" passed for that commit's push; otherwise it
+      # prints a notice and publishes nothing (that run publishes the site
+      # when it passes). A run by hand publishes the default branch.
+      # Output ref: the commit to check out (empty: the default branch).
+      - name: Main's newest commit
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$EVENT" != workflow_run ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$RUN_NAME" != 'Website tests' ]; then
+            head="$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)" \
+              || { echo "::error::could not read the head of $DEFAULT_BRANCH; nothing is published."; exit 1; }
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/web.yml/runs?head_sha=$head&event=push&per_page=20" \
+              --jq '[.workflow_runs[] | select(.head_branch == "'"$DEFAULT_BRANCH"'")] | sort_by(.run_attempt, .created_at) | last
+                    | if . == null then "missing" else .status + " " + (.conclusion // "") end')" \
+              || { echo "::error::could not read the Website tests of $head; nothing is published."; exit 1; }
+            if [ "$state" = "completed success" ]; then
+              echo "go=true" >> "$GITHUB_OUTPUT"; echo "ref=$head" >> "$GITHUB_OUTPUT"
+            else
+              echo "::notice::Website tests for $DEFAULT_BRANCH's head $head: $state; nothing is published here (that run publishes the site once it passes)."
+              echo "go=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          st="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...$BRANCH" --jq .status)" \
+            || { echo "::error::could not compare $SHA with $BRANCH; nothing is published."; exit 1; }
+          if [ "$st" = identical ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"; echo "ref=$SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$BRANCH has moved past $SHA ($st); the newer commit's run publishes, nothing is published here."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          fi
+      # The tested commit (the default branch for a run by hand).
       - uses: actions/checkout@v4
+        if: steps.newest.outputs.go == 'true'
         with:
-          ref: ${{ github.event.workflow_run.name == 'Website tests' && github.event.workflow_run.head_sha || '' }}
+          ref: ${{ steps.newest.outputs.ref }}
       - uses: actions/configure-pages@v6
+        if: steps.newest.outputs.go == 'true'
         id: pages
       # Live jobs, posts and shared links: the same repository variables the app
       # builds use (empty = the site works as a plain download page).
       - name: Point the site at the online service and its own address
+        if: steps.newest.outputs.go == 'true'
         env:
           SB_URL: ${{ vars.SUPABASE_URL || 'https://sdgsjpczhbdfxgtkvayw.supabase.co' }}
           SITE_URL: ${{ steps.pages.outputs.base_url }}
@@ -122,6 +239,7 @@ jobs:
       # owner's public key; a non-empty repository variable TURNSTILE_SITE_KEY
       # replaces it (an empty or missing one keeps it).
       - name: Set the bot-check site key
+        if: steps.newest.outputs.go == 'true'
         env:
           TS_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
         run: |
@@ -147,6 +265,7 @@ jobs:
       # page loads again, once (website/js/core/staleReload.js). js/ stays as it is
       # for tabs opened before the first deploy with a build folder.
       - name: Stamp the build on the module URLs
+        if: steps.newest.outputs.go == 'true'
         run: |
           BUILD="$(git rev-parse --short=12 HEAD)" python3 - <<'PY'
           import os, re, shutil
@@ -162,7 +281,9 @@ jobs:
           print('modules published under js-%s/' % build)
           PY
       - uses: actions/upload-pages-artifact@v5
+        if: steps.newest.outputs.go == 'true'
         with:
           path: website
       - id: deploy
+        if: steps.newest.outputs.go == 'true'
         uses: actions/deploy-pages@v5

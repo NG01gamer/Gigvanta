@@ -13,7 +13,7 @@
 // browser started can sign anyone in. Tokens in a URL fragment are never stored.
 //
 // Nothing here touches document or window at import time (node --test imports it).
-import { authRequest, ApiError } from './http.js';
+import { authRequest, ApiError, suspensionContact } from './http.js';
 import { markSignedOut, dropStaleDrafts, SIGN_OUT_MARK_KEY } from '../core/drafts.js';
 
 const KEY = 'gv.session';
@@ -136,6 +136,16 @@ async function withLock(fn) {
 /** Ends a session nobody keeps (its tokens are already out of storage). */
 async function endSession(token) {
   try { await authRequest('POST', 'logout?scope=local', {}, { token }); } catch { /* it expires anyway */ }
+}
+
+/** How long an email link's page waits for the logout of the link's session. */
+export const LINK_LOGOUT_WAIT_MS = 3000;
+
+/** Waits for the promise, but no longer than ms: the page goes on either way. */
+function atMost(ms, promise) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
 async function refresh(held, force) {
@@ -286,10 +296,21 @@ export async function discardSession(session) {
   await endSession(session.accessToken);
 }
 
+/**
+ * signIn(email, password, {captchaToken?}) -> the session. A suspended account is
+ * refused with user_banned; the error then carries `contact`, the address it can
+ * write to (rpc/suspension_contact, or null), for the sentence (core/refusals.js).
+ */
 export async function signIn(email, password, { captchaToken } = {}) {
-  const g = await authRequest('POST', 'token?grant_type=password', {
-    email: String(email).trim(), password, ...security(captchaToken),
-  });
+  let g;
+  try {
+    g = await authRequest('POST', 'token?grant_type=password', {
+      email: String(email).trim(), password, ...security(captchaToken),
+    });
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'user_banned') err.contact = await suspensionContact();
+    throw err;
+  }
   const s = toSession(g);
   saveSession(s);
   return s;
@@ -409,6 +430,10 @@ export async function changeEmail(newEmail, password, { captchaToken, userId } =
  * The fragment GoTrue puts on an email link -> {kind, code?, text?}.
  * kind: 'confirmedSignIn' | 'emailChange' | 'error' | 'message'.
  * It never stores tokens from the URL: a link someone else made must not sign anyone in here.
+ * The session the link made is ended first (logout?scope=local with the link's own
+ * access token; errors are ignored), so its refresh token, left in the browser's
+ * history, is worth nothing. main.js has already taken the fragment out of the
+ * address bar before anything else ran.
  */
 export async function consumeAuthFragment(hash) {
   const p = new URLSearchParams(String(hash || '').replace(/^#/, ''));
@@ -416,6 +441,10 @@ export async function consumeAuthFragment(hash) {
     return { kind: 'error', code: p.get('error_code') || p.get('error') || '', text: p.get('error_description') || '' };
   }
   if (p.has('access_token')) {
+    const linkToken = p.get('access_token');
+    // The tokens are already out of the address bar and never stored, so a
+    // logout that never answers must not leave the page blank.
+    if (linkToken) await atMost(LINK_LOGOUT_WAIT_MS, endSession(linkToken));
     if (p.get('type') !== 'email_change') return { kind: 'confirmedSignIn' };
     const s = readSession();
     if (s) {

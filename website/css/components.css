@@ -406,6 +406,14 @@ a.menu-item { color: var(--fg); text-decoration: none; }
 .adult-confirm-form { display: grid; gap: 10px; max-width: 22rem; }
 .adult-confirm-form .settings-actions { margin: 0; }
 
+/* Where to get help at once (ui/helpLine.js) ---------------------------------------- */
+.help-line { display: grid; gap: 6px; padding: 12px 14px; border-radius: var(--r-control);
+  border: 1px solid var(--line-strong); background: var(--surface-alt); overflow-wrap: anywhere; }
+.help-line .help-line-title { margin: 0; font-size: 1rem; }
+.help-line ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.help-line a { font-weight: 600; }
+.youth-box .help-line { background: var(--surface); }
+
 /* Under 18? --------------------------------------------------------------------- */
 .youth-box { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--r-card);
   background: var(--surface-alt); overflow-wrap: anywhere; }

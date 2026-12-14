@@ -376,6 +376,10 @@ QString SafetyService::refusalText(const QString& hint)
                   "until a moderator has reviewed it.");
     if (hint == QLatin1String("blocked"))
         return tr("One of you has blocked the other, so this application can't go ahead.");
+    // A Gigvanta admin suspended the account (20261227100100_suspension.sql).
+    if (hint == QLatin1String("suspended"))
+        return tr("Your account is suspended, so you can't post, message, apply or change your profile. "
+                  "To ask about it, use the contact details on Gigvanta's website.");
     // When the work is (20261217000000_job_schedules.sql, 20261217000100_ended_jobs.sql).
     if (hint == QLatin1String("youth_hours"))
         return tr("Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for "

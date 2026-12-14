@@ -346,6 +346,9 @@ Item {
         confirmText: "Block"
         danger: true
         onAccepted: App.safety.block(root.pendingBlockId)
+
+        // Where to get help at once: blocking stops the contact, not the danger.
+        HelpLine {}
     }
 
     MwDialog {

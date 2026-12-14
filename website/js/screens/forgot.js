@@ -14,6 +14,16 @@ import { authPage, brandSide, formError, submitButton, check, form } from '../ui
 
 const text = (err, ctx) => { const m = errorMessage(err, ctx); return t(m.key, m.params); };
 
+/** The reset code as typed or pasted, without spaces: "1234 5678" -> "12345678". */
+export const cleanCode = (v) => String(v ?? '').replace(/\s+/g, '');
+
+/** null for a code of 6 to 10 digits, else what is wrong with it ({key}). */
+export function codeProblem(v) {
+  const c = cleanCode(v);
+  if (!c) return { key: 'auth.err.code' };
+  return /^\d{6,10}$/.test(c) ? null : { key: 'auth.err.codeDigits' };
+}
+
 export async function render() {
   const slot = el('div', { class: 'auth-steps' });
   let address = '';
@@ -51,7 +61,10 @@ export async function render() {
   }
 
   function stepTwo() {
-    const code = field({ id: 'fp-code', label: t('auth.forgot.code'), autocomplete: 'one-time-code', required: true });
+    // The code has 8 digits (supabase/config.toml otp_length); the hosted project
+    // may still send 6 until its dashboard value changes, so 6 to 10 are taken.
+    const code = field({ id: 'fp-code', label: t('auth.forgot.code'), hint: t('auth.forgot.codeHint'),
+                         autocomplete: 'one-time-code', required: true, maxLength: 14 });
     code.input.setAttribute('inputmode', 'numeric');
     const pw = field({ id: 'fp-password', label: t('auth.forgot.newPassword'), type: 'password',
                        placeholder: t('auth.newPasswordPlaceholder'), autocomplete: 'new-password', required: true });
@@ -64,7 +77,7 @@ export async function render() {
       if (busy) return;
       error.clear();
       const ok = [
-        check(code, code.input.value.trim() ? null : { key: 'auth.err.code' }),
+        check(code, codeProblem(code.input.value)),
         check(pw, validate.newPassword(pw.input.value)),
         check(pw2, pw2.input.value === pw.input.value ? null : { key: 'auth.err.mismatch' }),
       ];
@@ -73,7 +86,7 @@ export async function render() {
       submit.busy();
       try {
         try {
-          await auth.verifyRecoveryCode(address, code.input.value);
+          await auth.verifyRecoveryCode(address, cleanCode(code.input.value));
         } catch (err) {
           const st = err && err.status;
           error.show(st === 0 || st === 429 ? text(err, 'auth') : t('auth.err.badCode'));

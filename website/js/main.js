@@ -6,7 +6,7 @@ import { readConfig } from './config.js';
 import { renderShell, setMain, setActiveNav, setAccount } from './ui/shell.js';
 import { setDialogTexts, openDialog } from './ui/dialog.js';
 import { toast } from './ui/toast.js';
-import { startRouter, setAvailableRoutes } from './core/router.js';
+import { startRouter, setAvailableRoutes, takeAuthFragment } from './core/router.js';
 import { startPoll } from './core/poll.js';
 import { empty } from './ui/empty.js';
 import { configure, rest } from './api/http.js';
@@ -14,6 +14,10 @@ import * as auth from './api/auth.js';
 import { loadMe, getMe, clearMe, refreshCounts, subscribe } from './core/store.js';
 import { dropStaleDrafts } from './core/drafts.js';
 import { captureUtm, tabStorage } from './core/utm.js';
+
+// First of all: an email link's tokens leave the address bar before anything
+// awaits (api/auth.js consumeAuthFragment then ends that session).
+const AUTH_FRAGMENT = takeAuthFragment(location, history);
 
 // Shown before any text is loaded, so these two live here.
 const OPEN_IN_TAB = { cs: 'Otevřít Gigvantu na vlastní kartě', en: 'Open Gigvanta in its own tab' };
@@ -247,6 +251,7 @@ async function boot() {
     },
     getUser: routeUser,
     handleAuth,
+    authFragment: AUTH_FRAGMENT,
     wrongRole,
     errorNode,
     retryNode,

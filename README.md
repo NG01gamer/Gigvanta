@@ -253,7 +253,8 @@ and setup: [`supabase/README.md`](supabase/README.md).
    backend must set them.
 4. **Pages:** *Settings → Pages → Source: GitHub Actions*, then *Actions →
    Website → Run workflow*. Run it again after changing the variables. It also
-   runs on pushes that change `website/` and after each release build.
+   publishes the site after every push to `main` whose "Website tests" passed,
+   and after each release build.
 5. **Release:** `git tag v1.3.0 && git push origin v1.3.0` (see
    [Releasing and auto-update](#releasing-and-auto-update) for later versions).
 6. **Employer verification on the website** stays closed (the screens say it
@@ -382,7 +383,7 @@ website/              download page (GitHub Pages)
 seed/schema.sql       reference copy of the schema
 docs/                 architecture, brand, online and web design notes
 tests/                Qt Test suites
-.github/workflows/    release.yml, pages.yml
+.github/workflows/    release.yml, web.yml (website tests), pages.yml, deploy-db.yml, health.yml
 ```
 
 **Developer hooks** (environment variables that start the app in a given state, handy for screenshots):

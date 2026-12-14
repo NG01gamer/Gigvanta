@@ -77,6 +77,9 @@ public:
     void request(const QByteArray& method, const QString& table, const QString& query,
                  const QJsonDocument& body, const QString& prefer, Callback done, const Headers& headers = {});
     static QString enc(const QString& value);
+    // A PostgREST call as nobody (the anon key), signed in or not, e.g.
+    // POST rpc/suspension_contact on the sign-in page.
+    void publicRequest(const QByteArray& method, const QString& path, const QJsonDocument& body, Callback done);
 
     // The server wants the bot check passed first (GoTrue's
     // error_code "captcha_failed", its "captcha protection: ..." message, or the

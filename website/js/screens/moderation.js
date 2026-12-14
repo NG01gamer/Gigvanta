@@ -1,9 +1,12 @@
-// Moderation (#/moderation[/verifications|reports|log|admin], Gigvanta's moderators only):
+// Moderation (#/moderation[/verifications|reports|log|admin|users], Gigvanta's moderators only):
 // verification requests with a logged look at the ID files, the open reports
 // with Restore and Uphold, and the log of recent decisions; for admins also
 // Admin: finding an account to limit its messaging to under-18s (or lift that),
-// the moderators, to add and remove, and a link to Marketing (#/marketing). The server checks every call; this page
-// only shows what it allows.
+// the moderators, to add and remove, and a link to Marketing (#/marketing); and
+// Users (#/moderation/users[?user=<id>]): an account's suspension status and
+// history, suspending it with a reason and an optional end date, lifting it, and
+// the accounts suspended now. A report about an account links there. The server
+// checks every call; this page only shows what it allows.
 //
 // No polling here: the lists change when someone acts, so there is a Refresh
 // button. ID files load only when "Show documents" is pressed (that look is what
@@ -17,7 +20,10 @@ import { relativeTime, dateTimeText, memberSince, ageFromBirthYear } from '../co
 import { errorMessage } from '../core/refusals.js';
 import { verificationQueue, openDocuments, decideVerification, reportQueue, resolveReport, recentLog, logNames,
   aresLink, safeWebsite, adminModerators, adminFindUsers, adminSetRestricted, adminAddModerator, adminRemoveModerator,
-  FIND_MIN } from '../api/moderation.js';
+  FIND_MIN, adminSuspend, adminLiftSuspension, adminSuspension, adminSuspensions, suspensionEnd, SUSPEND_MAX_DAYS,
+  SUSPEND_REASON_MAX } from '../api/moderation.js';
+import { pragueToday, addDays } from '../core/schedule.js';
+import { suspensionContact } from '../api/http.js';
 import { getMe } from '../core/store.js';
 import { openDialog } from '../ui/dialog.js';
 import { confirmModeration, modRefusal } from '../ui/modDialog.js';
@@ -27,7 +33,9 @@ import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
 import { reasonParts } from '../api/reports.js';
 
-const SECTIONS = ['verifications', 'reports', 'log', 'admin'];
+const SECTIONS = ['verifications', 'reports', 'log', 'admin', 'users'];
+const ADMIN_SECTIONS = new Set(['admin', 'users']);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCOUNT_KINDS = new Set(['user', 'message']);
 // The columns an admin's edit can change, named in the log by what they are.
 const FIELD_GROUPS = [
@@ -67,8 +75,31 @@ export function logItem(r) {
   return quoted ? t('mod.log.item', { text: quoted }) : text(d.name);
 }
 
+const SUSPENSION_DECISIONS = ['suspend', 'lift_suspension', 'suspension_ended'];
+
+/** "2 jobs, 1 post, 0 comments": what a suspension hid or brought back ({jobs, posts, comments}). */
+export function hiddenText(h) {
+  const n = (k) => Math.max(0, Number(h && h[k]) || 0);
+  return [t('mod.users.count.jobs', { count: n('jobs') }), t('mod.users.count.posts', { count: n('posts') }),
+    t('mod.users.count.comments', { count: n('comments') })].join(', ');
+}
+
+/** Until when a suspension holds, in words: until lifted, or until a time (Prague's clock). */
+export function untilText(until) {
+  return until ? t('mod.users.until', { when: dateTimeText(until) }) : t('mod.users.untilLifted');
+}
+
+/** A refused suspend or lift in words: the suspension's own sentences for an admin or one's own account. */
+export function suspendRefusal(err) {
+  const hint = err && err.hint;
+  if (hint === 'is_admin') return t('mod.users.err.isAdmin');
+  if (hint === 'own_case') return t('mod.users.err.own');
+  return modRefusal(err);
+}
+
 /** What one log row says was done, in words. */
 export function logAction(r) {
+  if (r.action === 'admin' && SUSPENSION_DECISIONS.includes(r.decision)) return t(`mod.log.admin.${r.decision}`);
   if (r.action === 'admin') {
     const key = r.decision === 'delete' ? `mod.log.admin.delete.${r.target_kind}` : `mod.log.admin.${r.decision}`;
     return hasText(key) ? t(key) : String(r.decision || '');
@@ -77,7 +108,7 @@ export function logAction(r) {
   return known ? t(`mod.log.${r.decision}`) : String(r.decision || '');
 }
 
-export async function render({ params, signal }) {
+export async function render({ params, query, signal }) {
   const section = SECTIONS.includes(params && params.section) ? params.section : 'verifications';
   const me = getMe();
   const isAdmin = !!(me && me.isAdmin);
@@ -91,7 +122,7 @@ export async function render({ params, signal }) {
 
   const h1 = el('h1', { attrs: { tabindex: '-1' } }, t('mod.title'));
   const tabs = el('nav', { class: 'pills mod-tabs', attrs: { 'aria-label': t('mod.tabs') } },
-    ...SECTIONS.filter((s) => s !== 'admin' || isAdmin).map((s) => el('a', {
+    ...SECTIONS.filter((s) => !ADMIN_SECTIONS.has(s) || isAdmin).map((s) => el('a', {
       class: 'pill', attrs: { href: sectionHref(s), ...(s === section ? { 'aria-current': 'page' } : {}) },
     }, t(`mod.tab.${s}`))));
   const refresh = el('button', { class: 'btn btn-sm', attrs: { type: 'button' } }, t('mod.refresh'));
@@ -101,7 +132,7 @@ export async function render({ params, signal }) {
     el('div', { class: 'mod-toolbar' }, refresh),
     panel);
 
-  const LOADERS = { verifications: loadVerifications, reports: loadReports, log: loadLog, admin: loadAdmin };
+  const LOADERS = { verifications: loadVerifications, reports: loadReports, log: loadLog, admin: loadAdmin, users: loadUsers };
 
   /**
    * Loads the section into the panel. A failure shows a sentence, the Refresh
@@ -390,7 +421,7 @@ export async function render({ params, signal }) {
       } catch (err) {
         if (!card.isConnected) return;
         for (const b of [restore, uphold]) b.disabled = false;
-        error.show(t(errorMessage(err, 'moderation').key));
+        error.show(modRefusal(err));
         return;
       }
       toast(t(decision === 'restore' ? 'mod.report.restored' : 'mod.report.upheld'), 'success');
@@ -411,6 +442,9 @@ export async function render({ params, signal }) {
       el('h4', {}, t('mod.report.content')),
       content ? el('p', { class: 'prewrap wrap-anywhere mod-content' }, content) : el('p', { class: 'muted' }, t('mod.report.noContent')),
       r.account_id ? el('p', {}, el('a', { attrs: { href: href('profile', { id: r.account_id }) } }, t('mod.report.account'))) : null,
+      // Admins: the account's suspension status, to suspend it from here.
+      r.account_id && isAdmin ? el('p', {}, el('a', {
+        attrs: { href: href('moderation', { section: 'users' }, { user: r.account_id }) } }, t('mod.report.suspension'))) : null,
       // A review: whom it is about (someone under 18, maybe).
       r.about_id ? el('p', {}, el('a', { attrs: { href: href('profile', { id: r.about_id }) } }, t('mod.report.about'))) : null,
       own ? el('p', { class: 'note note-warning' }, t('refusal.own_case')) : null,
@@ -458,7 +492,7 @@ export async function render({ params, signal }) {
     if (!isAdmin) return empty({ title: t('mod.admin.only'), level: 2 });
     const list = await adminModerators({ signal });
     drawModerators(list);
-    return [findBlock(), moderatorsBlock, marketingBlock()];
+    return [findBlock({ lede: t('mod.admin.findLede'), card: personCard }), moderatorsBlock, marketingBlock()];
   }
 
   /** The admins' Marketing page: the advertisements waiting for review and their controls. */
@@ -492,6 +526,7 @@ export async function render({ params, signal }) {
       p.is_admin ? el('span', { class: 'badge badge-new' }, t('mod.admin.badge.admin')) : null,
       !p.is_admin && p.is_moderator ? el('span', { class: 'badge' }, t('mod.admin.badge.moderator')) : null,
       p.restricted ? el('span', { class: 'badge badge-unverified' }, t('mod.report.limited')) : null,
+      p.suspended ? el('span', { class: 'badge badge-unverified' }, t('mod.users.badge')) : null,
     ];
   }
 
@@ -546,7 +581,8 @@ export async function render({ params, signal }) {
       remove ? el('div', { class: 'mod-actions' }, remove) : null);
   }
 
-  function findBlock() {
+  /** Finding an account by name or id; each one found is drawn with `card`. */
+  function findBlock({ lede, card }) {
     const headId = fid('find-h');
     const inputId = fid('find');
     const hintId = fid('find-hint');
@@ -581,7 +617,7 @@ export async function render({ params, signal }) {
         status.textContent = t('mod.admin.searching');
         try {
           const people = await adminFindUsers(q, { signal });
-          mount(results, people.map((p) => el('li', {}, personCard(p))));
+          mount(results, people.map((p) => el('li', {}, card(p))));
           status.textContent = !people.length ? t('mod.admin.none')
             : t(people.length >= 20 ? 'mod.admin.foundMore' : 'mod.admin.found', { count: people.length });
         } catch (ex) {
@@ -599,7 +635,7 @@ export async function render({ params, signal }) {
       err);
     return el('section', { class: 'mod-admin-block', attrs: { 'aria-labelledby': headId } },
       el('h2', { attrs: { id: headId } }, t('mod.admin.findTitle')),
-      el('p', { class: 'muted' }, t('mod.admin.findLede')),
+      el('p', { class: 'muted' }, lede),
       form, status, results);
   }
 
@@ -654,6 +690,207 @@ export async function render({ params, signal }) {
       el('p', { class: 'muted small' }, p.role ? `${t(`feed.role.${p.role}`)} · ` : '', memberSince(p.created_at)),
       self ? el('p', { class: 'muted small' }, t('mod.admin.you'))
         : el('div', { class: 'mod-actions' }, limit, moderator));
+  }
+
+  // ---- admin: suspensions ----------------------------------------------------------
+
+  const statusBox = el('div', { class: 'mod-status' });
+  const suspendedHeading = el('h2', { attrs: { id: fid('sus-h'), tabindex: '-1' } }, t('mod.users.listTitle'));
+  const suspendedList = el('ul', { class: 'mod-list mod-people' });
+  const suspendedBlock = el('section', { class: 'mod-admin-block', attrs: { 'aria-labelledby': fid('sus-h') } },
+    suspendedHeading, el('p', { class: 'muted' }, t('mod.users.listLede')), suspendedList);
+
+  async function loadUsers() {
+    if (!isAdmin) return empty({ title: t('mod.admin.only'), level: 2 });
+    const asked = query && query.get('user');
+    drawSuspended(await adminSuspensions({ signal }));
+    if (asked && UUID_RE.test(asked)) await openStatus(asked.toLowerCase(), { focus: false });
+    return [statusBox, findBlock({ lede: t('mod.users.findLede'), card: userCard }), suspendedBlock];
+  }
+
+  function drawSuspended(list) {
+    mount(suspendedList, list.length ? list.map((x) => el('li', {}, suspendedCard(x)))
+      : el('li', {}, empty({ title: t('mod.users.listEmpty'), level: 3 })));
+  }
+
+  async function reloadSuspended() {
+    try {
+      drawSuspended(await adminSuspensions({ signal }));
+    } catch (err) {
+      if (!isAbort(err)) console.warn('could not load the suspended accounts', err);
+    }
+  }
+
+  /** "Show status" on an account found or listed: its status opens at the top, with focus on its heading. */
+  function openButton(userId, name) {
+    const b = el('button', { class: 'btn btn-sm', attrs: { type: 'button', 'aria-label': t('mod.users.openName', { name }) } },
+      t('mod.users.open'));
+    b.addEventListener('click', () => openStatus(userId));
+    return b;
+  }
+
+  function userCard(p) {
+    const name = p.display_name || t('notif.formerMember');
+    const id = fid(`user-${p.id}`);
+    return el('article', { class: 'card mod-card mod-person', attrs: { 'aria-labelledby': id } },
+      el('div', { class: 'mod-card-head' },
+        el('h3', { attrs: { id } }, nameLink(p.id, name)),
+        el('span', { class: 'mod-badges' }, ...badges(p))),
+      el('p', { class: 'muted small' }, p.role ? `${t(`feed.role.${p.role}`)} · ` : '', memberSince(p.created_at)),
+      p.suspended ? el('p', { class: 'small' }, untilText(p.suspended_until)) : null,
+      el('div', { class: 'mod-actions' }, openButton(p.id, name)));
+  }
+
+  function suspendedCard(x) {
+    const name = x.display_name || t('notif.formerMember');
+    const id = fid(`sus-${x.user_id}`);
+    return el('article', { class: 'card mod-card mod-person', attrs: { 'aria-labelledby': id } },
+      el('div', { class: 'mod-card-head' },
+        el('h3', { attrs: { id } }, nameLink(x.user_id, name)),
+        el('span', { class: 'mod-badges' }, el('span', { class: 'badge badge-unverified' }, t('mod.users.badge')))),
+      el('p', { class: 'muted small' }, x.role ? `${t(`feed.role.${x.role}`)} · ` : '',
+        t('mod.users.sinceShort', { when: dateTimeText(x.created_at) }), ' · ', untilText(x.until)),
+      x.reason ? el('p', { class: 'prewrap wrap-anywhere' }, t('mod.users.reasonIs', { reason: x.reason })) : null,
+      el('div', { class: 'mod-actions' }, openButton(x.user_id, name)));
+  }
+
+  /** Loads an account's status into the box at the top; focus goes to its heading (or the refusal). */
+  async function openStatus(userId, { focus = true } = {}) {
+    let s;
+    try {
+      s = await adminSuspension(userId, { signal });
+    } catch (err) {
+      if (isAbort(err) || (signal && signal.aborted)) throw err;
+      const note = el('p', { class: 'note note-warning', attrs: { role: 'alert', tabindex: '-1' } }, suspendRefusal(err));
+      mount(statusBox, note);
+      if (focus) note.focus();
+      return;
+    }
+    const section = statusSection(s);
+    mount(statusBox, section);
+    if (focus) section.querySelector('h2').focus();
+  }
+
+  function historyRow(h) {
+    const ended = h.ended === 'lifted' ? t('mod.users.history.lifted', { when: dateTimeText(h.lifted_at) })
+      : h.ended === 'ended' ? t('mod.users.history.ended', { when: dateTimeText(h.lifted_at || h.until) })
+        : t('mod.users.history.open');
+    return el('li', { class: 'mod-log-row' },
+      el('p', {}, el('strong', {}, t('mod.users.history.from', { when: dateTimeText(h.created_at) })), ' · ', untilText(h.until)),
+      h.reason ? el('p', { class: 'prewrap wrap-anywhere' }, t('mod.users.reasonIs', { reason: h.reason })) : null,
+      el('p', { class: 'muted small' }, ended),
+      h.lift_reason ? el('p', { class: 'prewrap wrap-anywhere small' }, t('mod.users.liftReasonIs', { reason: h.lift_reason })) : null);
+  }
+
+  function statusSection(s) {
+    const name = s.display_name || t('notif.formerMember');
+    const headId = fid(`status-${s.user_id}`);
+    const self = me && me.id === s.user_id;
+    const cur = s.suspended && s.current ? s.current : null;
+    const head = el('h2', { attrs: { id: headId, tabindex: '-1' } }, t('mod.users.statusTitle', { name }));
+    let action = null;
+    let note = null;
+    if (cur) {
+      action = el('button', { class: 'btn btn-sm', attrs: { type: 'button', 'aria-label': t('mod.users.liftName', { name }) } },
+        t('mod.users.lift'));
+      action.addEventListener('click', () => lift(s, name, action));
+    } else if (self) {
+      note = t('mod.users.selfNote');
+    } else if (s.is_admin) {
+      note = t('mod.users.adminNote');
+    } else {
+      action = el('button', { class: 'btn btn-danger btn-sm', attrs: { type: 'button', 'aria-label': t('mod.users.suspendName', { name }) } },
+        t('mod.users.suspend'));
+      action.addEventListener('click', () => suspend(s, name, action));
+    }
+    const history = s.history.filter((h) => !cur || h.id !== cur.id);
+    return el('section', { class: 'mod-admin-block card mod-card mod-status-card', attrs: { 'aria-labelledby': headId } },
+      head,
+      el('div', { class: 'mod-card-head' },
+        el('p', { class: 'muted small' }, s.role ? t(`feed.role.${s.role}`) : '', ' ',
+          el('a', { attrs: { href: href('profile', { id: s.user_id }) } }, t('mod.users.profile'))),
+        el('span', { class: 'mod-badges' }, ...badges({ ...s, suspended: !!cur }))),
+      cur
+        ? el('div', { class: 'note note-warning' },
+          el('p', {}, el('strong', {}, t('mod.users.suspendedNow')), ' ', untilText(cur.until)),
+          details([
+            [t('mod.users.reason'), cur.reason],
+            [t('mod.users.since'), dateTimeText(cur.created_at)],
+            [t('mod.users.by'), cur.suspended_by_name || t('mod.log.formerModerator')],
+            [t('mod.users.hidden'), hiddenText(cur.hidden)],
+          ]),
+          cur.signed_out === false ? el('p', {}, t('mod.users.notSignedOut')) : null)
+        : el('p', {}, t('mod.users.notSuspended')),
+      note ? el('p', { class: 'muted' }, note) : null,
+      action ? el('div', { class: 'mod-actions' }, action) : null,
+      el('h3', {}, t('mod.users.historyTitle')),
+      history.length ? el('ul', { class: 'mod-log' }, ...history.map(historyRow))
+        : el('p', { class: 'muted' }, t('mod.users.historyEmpty')));
+  }
+
+  /** Suspend: a reason (required) and an optional last day, then the status again. */
+  async function suspend(s, name, button) {
+    const k = ++seq;
+    const reason = field({ id: `sus-${k}-reason`, label: t('mod.users.reasonLabel'), hint: t('mod.users.reasonHint'),
+                           type: 'textarea', maxLength: SUSPEND_REASON_MAX, counter: true, required: true });
+    const end = field({ id: `sus-${k}-end`, label: t('mod.users.endLabel'), hint: t('mod.users.endHint'), type: 'date' });
+    end.input.min = addDays(pragueToday(), 1);
+    end.input.max = addDays(pragueToday(), SUSPEND_MAX_DAYS);
+    let result = null;
+    // Without the owner's contact address the account is sent to the website's contact
+    // details (a public page today): say so before suspending (supabase/README.md, item 44).
+    const contact = await suspensionContact();
+    const done = await openDialog({
+      title: t('mod.users.suspendTitle', { name }),
+      body: el('div', { class: 'stack mod-dialog' }, el('p', {}, t('mod.users.suspendBody')),
+        contact ? null : el('p', { class: 'note note-warning' }, t('mod.users.noContact')), reason.root, end.root),
+      confirmLabel: t('mod.users.suspend'),
+      danger: true,
+      onConfirm: async () => {
+        const why = reason.input.value.trim();
+        if (!why) { reason.input.focus(); return t('refusal.reason_required'); }
+        const day = end.input.value;
+        let until = null;
+        if (day) {
+          until = suspensionEnd(day, pragueToday(), addDays(pragueToday(), SUSPEND_MAX_DAYS));
+          if (!until) { end.input.focus(); return t('refusal.bad_until'); }
+        }
+        try {
+          result = await adminSuspend(s.user_id, why, until);
+          return null;
+        } catch (err) {
+          return suspendRefusal(err);
+        }
+      },
+    });
+    if (!done) { if (button.isConnected) button.focus(); return; }
+    toast(t(result && result.signed_out === false ? 'mod.users.suspendedNotSignedOut' : 'mod.users.suspended',
+      { name, hidden: hiddenText(result && result.hidden) }), 'success');
+    await reloadSuspended();
+    await openStatus(s.user_id);
+  }
+
+  /** Lift: an optional reason for the log, then the status again. */
+  async function lift(s, name, button) {
+    let result = null;
+    const done = await confirmModeration({
+      title: t('mod.users.liftTitle', { name }),
+      body: t('mod.users.liftBody'),
+      confirmLabel: t('mod.users.lift'),
+      hint: t('mod.reason.logOnly'),
+      danger: false,
+      run: async (reason) => { result = await adminLiftSuspension(s.user_id, reason); },
+    });
+    if (!done) { if (button.isConnected) button.focus(); return; }
+    if (result && result.lifted) {
+      const kept = Math.max(0, Number(result.kept_hidden) || 0);
+      toast(`${t('mod.users.lifted', { name, restored: hiddenText(result.restored) })}${kept
+        ? ` ${t('mod.users.keptHidden', { count: kept })}` : ''}`, 'success');
+    } else {
+      toast(t('mod.users.notSuspendedAny', { name }), 'info');
+    }
+    await reloadSuspended();
+    await openStatus(s.user_id);
   }
 
   await load({ first: true });

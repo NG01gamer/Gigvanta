@@ -92,6 +92,17 @@ const CASES = [
   ['job_hidden worker', row({ kind: 'job_hidden', title: 'Job on hold',
     body: `"${T}" was reported and is hidden. Nobody new can be hired for it until a Gigvanta moderator has reviewed it.` }),
    { jobTitle: T }, `#/job/${JOB}`, [T]],
+  // A suspension's notice never names the job, and the page adds no title either.
+  ['job_hidden on hold (a suspension)', row({ kind: 'job_hidden', title: 'Job on hold',
+    body: 'A job you applied to is on hold for now. Nobody new can be hired for it until it is back.' }),
+   { jobTitle: T }, `#/job/${JOB}`, []],
+  ['account suspended', row({ kind: 'account_suspended', title: 'Account suspended', link_id: null,
+    body: "A Gigvanta admin suspended your account until 1 Jan 2027, 00:00 (Prague time). You can't post, message, apply "
+      + 'or change your profile, and what you posted is hidden. You\'re signed out until then. '
+      + 'To get your data or delete your account, use the contact below. To ask about it, write to pomoc@example.org. Reason: Spam v komunitě.' }),
+   {}, null, ['pomoc@example.org', 'Spam v komunitě.']],
+  ['suspension lifted', row({ kind: 'account_suspended', title: 'Suspension lifted', link_id: null,
+    body: 'A Gigvanta admin lifted the suspension of your account. What it hid is visible again.' }), {}, null, []],
   ['message', row({ kind: 'message', title: `New message from ${NAME}`, body: 'Ahoj, máš čas v sobotu?', link_id: CONV, actor_id: ACTOR }),
    { actorName: NAME }, `#/messages/${CONV}`, [NAME, 'Ahoj, máš čas v sobotu?']],
   ['comment', row({ kind: 'comment', title: 'New comment on your post', body: `${NAME}: Super nápad!`, link_id: CONV, actor_id: ACTOR }),
@@ -424,5 +435,77 @@ test('a notice without the job title never shows it, even when the job is known'
       assert.ok(!`${r.title}\n${r.body}`.includes(NAME), `${lang} ${name}: "${r.body}"`);
       assert.ok(r.body !== n.body || lang === 'en', `${lang} ${name}: parsed, not the server's English`);
     }
+  }
+});
+
+test('a suspension says until when and whom to write to, in the reader\'s language', () => {
+  const body = (until, contact, reason = '') => `A Gigvanta admin suspended your account ${until}. You can't post, message, `
+    + 'apply or change your profile, and what you posted is hidden. You\'re signed out until then. To get your '
+    + `data or delete your account, use the contact below. ${contact}${reason}`;
+  const n = (b) => row({ kind: 'account_suspended', title: 'Account suspended', link_id: null, body: b });
+  const write = 'To ask about it, write to pomoc@gigvanta.example.';
+  const site = "To ask about it, use the contact details on Gigvanta's website.";
+  useStrings('cs', strings.cs);
+  assert.equal(notificationText(n(body('until 31 Dec 2026, 18:00 (Prague time)', write, ' Reason: Podvod.'))).body,
+    'Váš účet byl pozastaven do 31. 12. 2026 18:00 (pražského času). Nemůžete nic zveřejňovat, psát zprávy, hlásit se na '
+    + 'nabídky ani měnit profil a to, co jste zveřejnili, je skryté. Do té doby se nepřihlásíte. O svá data nebo '
+    + 'smazání účtu požádejte přes kontakt níže. Pokud se chcete na cokoli zeptat, napište na pomoc@gigvanta.example. Důvod: Podvod.');
+  const open = notificationText(n(body('until a Gigvanta admin lifts it', site))).body;
+  assert.match(open, /pozastaven do doby, než pozastavení zruší admin Gigvanty\./);
+  assert.doesNotMatch(open, / ho /);
+  assert.match(open, /použijte kontakt uvedený na webu Gigvanty\.$/);
+  useStrings('en', strings.en);
+  assert.equal(notificationText(n(body('until a Gigvanta admin lifts it', site))).body,
+    body('until a Gigvanta admin lifts it', site));
+  assert.equal(notificationText(n(body('until 31 Dec 2026, 18:00 (Prague time)', write, ' Reason: Spam.'))).body,
+    body('until 31 Dec 2026, 18:00 (Prague time)', write, ' Reason: Spam.'));
+  // An end date reads "ended", not "lifted by an admin".
+  useStrings('cs', strings.cs);
+  const ended = notificationText(row({ kind: 'account_suspended', title: 'Suspension lifted', link_id: null,
+    body: 'The suspension of your Gigvanta account has ended. What it hid is visible again.' }));
+  assert.equal(ended.title, 'Pozastavení skončilo');
+  useStrings('en', strings.en);
+  const endedEn = notificationText(row({ kind: 'account_suspended', title: 'Suspension lifted', link_id: null,
+    body: 'The suspension of your Gigvanta account has ended. What it hid is visible again.' }));
+  assert.equal(endedEn.title, 'Suspension ended');
+});
+
+test('a suspended employer\'s "on hold" notice never names the job, in either language', () => {
+  const n = row({ kind: 'job_hidden', title: 'Job on hold',
+    body: 'A job you applied to is on hold for now. Nobody new can be hired for it until it is back.' });
+  for (const lang of ['en', 'cs']) {
+    useStrings(lang, strings[lang]);
+    const r = notificationText(n, { jobTitle: 'Brigáda u Nováka' });
+    assert.ok(!`${r.title} ${r.body}`.includes('Brigáda u Nováka'), `${lang}: ${r.body}`);
+    assert.ok(!/\{\w+\}/.test(r.body), r.body);
+  }
+});
+
+test('notices about a suspended employer\'s job read plainly, without a title or a link, in either language', () => {
+  const plain = [
+    ['application_status', 'Application rejected', "One of your applications wasn't accepted.", 'Jedna z vašich přihlášek nebyla přijata.'],
+    ['application_status', 'Place cancelled', 'One of your places was cancelled.', 'Jedno z vašich míst bylo zrušeno.'],
+    ['application_status', 'Application closed', 'One of your applications was closed.', 'Jedna z vašich přihlášek byla uzavřena.'],
+    ['application_status', 'Application accepted', 'One of your applications was accepted.', 'Jedna z vašich přihlášek byla přijata.'],
+    ['application_status', 'Shortlisted', 'One of your applications was shortlisted.', 'Jedna z vašich přihlášek je v užším výběru.'],
+    ['application_status', 'Job started', 'One of your applications was updated.', 'Jedna z vašich přihlášek se změnila.'],
+    ['job', 'Pay changed', 'The pay for a job you applied to has changed.', 'Odměna za nabídku, na kterou jste se přihlásili, se změnila.'],
+    ['job_closed', 'Job closed', 'A job you applied to is no longer taking applications. You can withdraw your application '
+      + 'from My applications.', 'Nabídka, na kterou máte přihlášku, už nepřijímá nové přihlášky. Svou přihlášku můžete '
+      + 'stáhnout v Mých přihláškách.'],
+    ['job_removed', 'Job removed', 'A job you applied to was removed, so your application was closed.',
+      'Nabídka, na kterou máte přihlášku, byla smazána, takže vaše přihláška byla uzavřena.'],
+  ];
+  for (const [kind, title, en, cs] of plain) {
+    const n = row({ kind, title, body: en, link_id: null });
+    useStrings('en', strings.en);
+    const e = notificationText(n, { jobTitle: 'Volejte 777 123 456' });
+    assert.equal(e.body, en);
+    assert.ok(!/employer can still accept/i.test(e.body));
+    useStrings('cs', strings.cs);
+    const c = notificationText(n, { jobTitle: 'Volejte 777 123 456' });
+    assert.equal(c.body, cs, `${kind}/${title}`);
+    assert.ok(!c.title.includes('Volejte') && !c.body.includes('Volejte'));
+    assert.ok(!/ ti, kdo/.test(c.body));
   }
 });

@@ -816,5 +816,8 @@ Item {
             if (root.activeConv && App.safety.block(root.activeConv.otherUserId))
                 root.activeConvId = 0
         }
+
+        // Where to get help at once: blocking stops the contact, not the danger.
+        HelpLine {}
     }
 }

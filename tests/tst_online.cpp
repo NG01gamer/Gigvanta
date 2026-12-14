@@ -242,6 +242,8 @@ public:
     QList<Request> requests;
     const QString userId = QStringLiteral("0b6f7a5e-8a3c-4d0e-9a51-3f2b6c1d9e70");
     QString email = QStringLiteral("bot.check@example.com");
+    // A suspended account: a password sign-in gets GoTrue's 400 user_banned.
+    bool banned = false;
     // Answers the rest of the API (by request path) when it has an answer;
     // otherwise there is nothing there.
     std::function<std::optional<QByteArray>(const QString& path)> rest;
@@ -299,6 +301,8 @@ private:
             return { 500, R"x({"code":500,"error_code":"unexpected_failure","msg":"captcha verification process failed","error_id":"c4dca25d"})x" };
         if (refused)
             return { 400, R"x({"code":400,"error_code":"captcha_failed","msg":"captcha protection: request disallowed (no captcha response)"})x" };
+        if (banned && req.path.startsWith("/auth/v1/token?grant_type=password"))
+            return { 400, R"x({"code":400,"error_code":"user_banned","msg":"User is banned"})x" };
         const QJsonObject user{ { "id", userId }, { "email", email }, { "aud", "authenticated" } };
         const QJsonObject session{ { "access_token", "fake-access" }, { "token_type", "bearer" }, { "expires_in", 3600 },
                                    { "refresh_token", "fake-refresh" }, { "user", user } };
@@ -3822,6 +3826,47 @@ private slots:
         QCOMPARE(fake.authCalls().size(), 1);
         QVERIFY(!fake.authCalls().first().body.contains("gotrue_meta_security"));
         QVERIFY(!svc->humanCheckPending());
+    }
+
+    // A suspended account (20261227100100_suspension.sql) is told so on the
+    // sign-in page, with the address to write to (rpc/suspension_contact,
+    // asked as nobody), and stays signed out.
+    void aSuspendedAccountIsToldSoWithTheContactAddress()
+    {
+        FakeAuth fake;
+        fake.banned = true;
+        QByteArray contact = "\"pomoc@example.org\"";
+        fake.rest = [&contact](const QString& path) -> std::optional<QByteArray> {
+            if (path == QLatin1String("/rest/v1/rpc/suspension_contact")) return contact;
+            return std::nullopt;
+        };
+        auto svc = serviceOn(fake, passingBrowser());
+        QVERIFY(svc);
+        auto cleanup = qScopeGuard([&] { svc->signOut(); forgetBotCheckSetup(); });
+        QSignalSpy signedIn(svc.get(), &OnlineService::signedIn);
+        QSignalSpy failed(svc.get(), &OnlineService::signInFailed);
+        svc->signIn(fake.email, password);
+        QVERIFY(waitUntil([&] { return failed.count() > 0; }));
+        QCOMPARE(failed.first().at(0).toString(),
+                 QStringLiteral("Your account is suspended. To ask about it, write to pomoc@example.org."));
+        QCOMPARE(signedIn.count(), 0);
+        QVERIFY(!svc->client()->signedIn());
+        QVERIFY(!svc->working());
+        bool asked = false;
+        for (const auto& r : fake.requests) asked = asked || (r.path == "/rest/v1/rpc/suspension_contact" && r.method == "POST");
+        QVERIFY(asked);
+
+        // No address set (null), or none to be had: the website's contact details.
+        for (const QByteArray& none : { QByteArray("null"), QByteArray("\"  \"") }) {
+            contact = none;
+            failed.clear();
+            svc->signIn(fake.email, password);
+            QVERIFY(waitUntil([&] { return failed.count() > 0; }));
+            QCOMPARE(failed.first().at(0).toString(),
+                     QStringLiteral("Your account is suspended. To ask about it, use the contact details on Gigvanta's website."));
+        }
+        // A refused write says it too (the outbox's and the dialogs' refusals).
+        QVERIFY(SafetyService::refusalText(QStringLiteral("suspended")).startsWith("Your account is suspended"));
     }
 
     void signInRetriesOnceWithTheBotCheckPass()

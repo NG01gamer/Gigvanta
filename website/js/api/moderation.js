@@ -1,7 +1,7 @@
 // The moderator page's calls: the verification queue, a logged look at someone's
 // ID files, deciding a request, the report queue and the decision log, and the
 // admins' own (editing or deleting other people's jobs, posts, comments and reviews,
-// limiting an account, naming moderators; docs/web/server-reference.md §4). The
+// limiting or suspending an account, naming moderators; docs/web/server-reference.md §4). The
 // server checks every call against its lists of moderators and admins; nothing
 // here decides who may do what.
 //
@@ -205,12 +205,96 @@ export async function adminRemoveModerator(userId) {
 export const FIND_MIN = 2;
 
 /**
- * adminFindUsers(query) -> [{id, display_name, role, created_at, is_moderator, is_admin, restricted}]:
+ * adminFindUsers(query) -> [{id, display_name, role, created_at, is_moderator, is_admin, restricted, suspended,
+ * suspended_until}]:
  * at most 20, by the name everyone sees or by the account id. Never private details.
  */
 export async function adminFindUsers(query, { signal } = {}) {
   const data = await rpc('admin_find_users', { p_query: String(query ?? '').trim() }, { ...asMe(), signal });
   return Array.isArray(data) ? data : [];
+}
+
+// ---------------------------------------------------------------------------
+// Suspensions (admins only; docs/web/server-reference.md §4, 20261227100100_suspension.sql).
+// A suspended account is signed out and can't put anything new in front of others;
+// its open jobs, posts and comments are hidden (nothing is deleted) and come back
+// when the suspension is lifted or its end passes.
+// ---------------------------------------------------------------------------
+
+/** The longest reason the server takes for suspending or lifting. */
+export const SUSPEND_REASON_MAX = 200;
+
+/**
+ * adminSuspend(userId, reason, until) -> {user_id, suspended, reason, until, created_at, signed_out,
+ * hidden: {jobs, posts, comments}}. until: an ISO time in the future, or null (until lifted).
+ * Refusals: reason_required, reason_long, bad_until, own_case, is_admin, is_moderator, not_found,
+ * already_suspended.
+ */
+export async function adminSuspend(userId, reason, until = null) {
+  return rpc('admin_suspend_account', { p_user: userId, p_reason: String(reason ?? '').trim(), p_until: until || null },
+             asMe());
+}
+
+/**
+ * adminLiftSuspension(userId, reason) -> {user_id, lifted, restored?: {jobs, posts, comments}, kept_hidden?,
+ * signed_in?}. lifted false when the account wasn't suspended (any more).
+ * Refusals: reason_long, own_case, not_found; for a moderator (once moderators may suspend) also
+ * is_moderator (a moderator's suspension) and admin_suspension (one an admin imposed).
+ */
+export async function adminLiftSuspension(userId, reason) {
+  return rpc('admin_lift_suspension', { p_user: userId, p_reason: orNull(reason) }, asMe());
+}
+
+/**
+ * adminSuspension(userId) -> {user_id, display_name, role, is_admin, is_moderator, suspended,
+ * current: {reason, until, created_at, suspended_by_name, signed_out, hidden} | null,
+ * history: [{reason, until, created_at, lifted_at, lift_reason, ended}] newest first}.
+ */
+export async function adminSuspension(userId, { signal } = {}) {
+  const data = await rpc('admin_suspension', { p_user: userId }, { ...asMe(), signal });
+  return { ...data, history: data && Array.isArray(data.history) ? data.history : [] };
+}
+
+/** adminSuspensions() -> [{user_id, display_name, role, reason, until, created_at}]: suspended now, newest first. */
+export async function adminSuspensions({ signal } = {}) {
+  const data = await rpc('admin_list_suspensions', {}, { ...asMe(), signal });
+  return Array.isArray(data) ? data : [];
+}
+
+function pragueOffsetMinutes(instant) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Prague', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit',
+  }).formatToParts(new Date(instant));
+  const n = (type) => Number(parts.find((p) => p.type === type).value);
+  return (Date.UTC(n('year'), n('month') - 1, n('day'), n('hour'), n('minute')) - instant) / 60000;
+}
+
+/**
+ * pragueMidnight('2027-01-15') -> '2027-01-14T23:00:00.000Z': the start of that day in
+ * Prague, when a suspension with that end date ends. null for anything but YYYY-MM-DD.
+ */
+export function pragueMidnight(date) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date ?? ''));
+  if (!m) return null;
+  const utc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(utc) || new Date(utc).toISOString().slice(0, 10) !== m[0]) return null;
+  // Prague's clocks change at 2:00 or 3:00, never at midnight: two steps settle the offset.
+  let at = utc - pragueOffsetMinutes(utc) * 60000;
+  at = utc - pragueOffsetMinutes(at) * 60000;
+  return new Date(at).toISOString();
+}
+
+/** The furthest end date a suspension may have, in days from today (the server allows 10 years). */
+export const SUSPEND_MAX_DAYS = 3650;
+
+/**
+ * suspensionEnd(day, today, last) -> the ISO time a suspension with end date `day` (YYYY-MM-DD)
+ * ends, or null when the day isn't after `today` or is after `last` (all Prague dates).
+ */
+export function suspensionEnd(day, today, last) {
+  const d = String(day ?? '');
+  return d > String(today ?? '') && d <= String(last ?? '') ? pragueMidnight(d) : null;
 }
 
 /** The business register's page for an IČO (8 digits), or null. */

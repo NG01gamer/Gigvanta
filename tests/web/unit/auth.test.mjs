@@ -2,6 +2,8 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { configure } from '../../../website/js/api/http.js';
 import * as auth from '../../../website/js/api/auth.js';
+import { takeAuthFragment } from '../../../website/js/core/router.js';
+import { readFileSync } from 'node:fs';
 
 let calls;
 let replies;
@@ -95,25 +97,68 @@ test('an exchange never silently replaces another account', async () => {
   assert.equal(stored().user.id, 'u1');
 });
 
-test('tokens in a link fragment are never stored', async () => {
+test('tokens in a link fragment are never stored, and their session is ended once', async () => {
+  replies.push({ status: 204 });
   const r = await auth.consumeAuthFragment('#access_token=a&refresh_token=b&expires_in=3600&type=signup');
   assert.deepEqual(r, { kind: 'confirmedSignIn' });
   assert.equal(stored(), null);
-  assert.equal(calls.length, 0);
-  assert.equal((await auth.consumeAuthFragment('#access_token=a&refresh_token=b&type=recovery')).kind, 'confirmedSignIn');
+  assert.equal(calls.length, 1, 'exactly one call: the logout');
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].url, 'http://sb.test/auth/v1/logout?scope=local');
+  assert.equal(calls[0].auth, 'Bearer a', "with the link's own access token");
+
+  // A failed logout changes nothing (the server is down, or the token already expired).
+  calls = [];
+  replies.push({ status: 401, body: { error_code: 'bad_jwt' } });
+  assert.equal((await auth.consumeAuthFragment('#access_token=r1&refresh_token=b&type=recovery')).kind, 'confirmedSignIn');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].auth, 'Bearer r1');
+  calls = [];
+  assert.equal((await auth.consumeAuthFragment('#access_token=r2&refresh_token=b&type=magiclink')).kind, 'confirmedSignIn',
+    'offline: still no error');
+  assert.equal(calls.length, 1);
   assert.equal(stored(), null);
+
+  // Errors and messages carry no session: nothing is sent.
+  calls = [];
   const e = await auth.consumeAuthFragment('#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid');
   assert.deepEqual(e, { kind: 'error', code: 'otp_expired', text: 'Email link is invalid' });
   assert.deepEqual(await auth.consumeAuthFragment('#message=Confirmation+link+accepted'),
     { kind: 'message', text: 'Confirmation link accepted' });
+  assert.equal(calls.length, 0);
 });
 
-test('an email-change link re-reads the user with the existing session', async () => {
+test('a link fragment with tokens leaves the address bar at once, before anything awaits', () => {
+  const replaced = [];
+  const hist = { replaceState: (st, title, url) => replaced.push(url) };
+  const loc = { pathname: '/Gigvanta/', search: '', hash: '#access_token=a&refresh_token=b&type=recovery' };
+  // Synchronous: the address is clean when it returns, with nothing awaited.
+  const held = takeAuthFragment(loc, hist);
+  assert.equal(held, '#access_token=a&refresh_token=b&type=recovery');
+  assert.deepEqual(replaced, ['/Gigvanta/#/']);
+  // A screen, an error or a message holds no token: the router handles those as before.
+  for (const hash of ['#/jobs', '#error=access_denied&error_code=otp_expired', '#message=ok', '']) {
+    assert.equal(takeAuthFragment({ ...loc, hash }, hist), null, hash);
+  }
+  assert.equal(replaced.length, 1);
+});
+
+test('main.js takes the fragment out first, before any other statement runs', () => {
+  const src = readFileSync(new URL('../../../website/js/main.js', import.meta.url), 'utf8');
+  const code = src.split('\n').filter((l) => l.trim() && !/^\s*(\/\/|import\s)/.test(l));
+  assert.equal(code[0], 'const AUTH_FRAGMENT = takeAuthFragment(location, history);');
+  assert.match(src, /authFragment: AUTH_FRAGMENT/);
+});
+
+test('an email-change link ends its own session and re-reads the user with the existing one', async () => {
   mem.set('gv.session', JSON.stringify(auth.toSession(gotrue('u1', 'old@b.cz'))));
-  replies.push({ body: { id: 'u1', email: 'new@b.cz' } });
+  replies.push({ status: 204 }, { body: { id: 'u1', email: 'new@b.cz' } });
   const r = await auth.consumeAuthFragment('#access_token=evil&refresh_token=evil&type=email_change');
   assert.deepEqual(r, { kind: 'emailChange' });
-  assert.equal(calls[0].auth, 'Bearer at-u1-1', 'the stored token, not the one in the link');
+  const logouts = calls.filter((c) => /logout\?scope=local$/.test(c.url));
+  assert.deepEqual(logouts.map((c) => c.auth), ['Bearer evil'], 'exactly one logout, with the link\'s token');
+  const read = calls.find((c) => c.method === 'GET');
+  assert.equal(read.auth, 'Bearer at-u1-1', 'the stored token, not the one in the link');
   assert.equal(stored().user.email, 'new@b.cz');
   assert.equal(stored().accessToken, 'at-u1-1');
 });
@@ -330,4 +375,30 @@ test('a token asked for one account is never another account\'s', async () => {
   calls = [];
   assert.equal(await auth.accessToken({ asUser: 'u1', forceRefresh: true }), null);
   assert.equal(calls.length, 0);
+});
+
+test('a suspended account\'s sign-in is refused with the contact address on the error', async () => {
+  replies.push({ status: 400, body: { code: 400, error_code: 'user_banned', msg: 'User is banned' } },
+               { body: 'pomoc@example.org' });
+  await assert.rejects(auth.signIn('a@b.cz', 'pass-1'), (err) => err.code === 'user_banned' && err.contact === 'pomoc@example.org');
+  assert.equal(stored(), null);
+  assert.match(calls[1].url, /\/rest\/v1\/rpc\/suspension_contact$/);
+  assert.equal(calls[1].auth, 'Bearer anon', 'asked signed out');
+  // A wrong password asks nothing more.
+  calls = [];
+  replies.push({ status: 400, body: { error_code: 'invalid_credentials', msg: 'Invalid login credentials' } });
+  await assert.rejects(auth.signIn('a@b.cz', 'nope'), (err) => err.code === 'invalid_credentials' && !('contact' in err));
+  assert.equal(calls.length, 1);
+});
+
+test('an email link\'s page goes on when the logout never answers', async () => {
+  replies.push({ status: 204, wait: new Promise(() => {}) });   // never answers
+  const t0 = Date.now();
+  const r = await auth.consumeAuthFragment('#access_token=a&refresh_token=b&expires_in=3600&type=signup');
+  const took = Date.now() - t0;
+  assert.deepEqual(r, { kind: 'confirmedSignIn' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].auth, 'Bearer a');
+  assert.ok(took >= auth.LINK_LOGOUT_WAIT_MS - 50 && took < auth.LINK_LOGOUT_WAIT_MS + 1500, `took ${took} ms`);
+  assert.equal(stored(), null);
 });

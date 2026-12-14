@@ -568,11 +568,15 @@ Item {
 
     MwDialog {
         id: blockDialog
+        objectName: "profileBlockDialog"
         title: "Block " + (root.profile.name || "") + "?"
         body: "You won't see their posts, jobs or messages, and they can't message you. You can unblock them in Settings."
         confirmText: "Block"
         danger: true
         onAccepted: App.safety.block(root.userId)
+
+        // Where to get help at once: blocking stops the contact, not the danger.
+        HelpLine {}
     }
 
     // A comment is deleted only after this confirmation (like a post).

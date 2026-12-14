@@ -76,6 +76,26 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # First: an edited or out-of-order migration, or one that drops data,
+      # never gets further (supabase/README.md, "The migration rules"). The
+      # base commit's copy of the rules judges the change (main's when the
+      # base is unknown), so a push can't loosen the check that judges it;
+      # this commit's copy only when neither has one.
+      - name: Migration rules
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          CM="$RUNNER_TEMP/check_migrations.py"
+          for ref in "$BASE" origin/main; do
+            if [ -n "$ref" ] && git show "$ref:supabase/tools/check_migrations.py" > "$CM" 2>/dev/null; then
+              echo "the migration rules of $ref"; break
+            fi
+            rm -f "$CM"
+          done
+          [ -f "$CM" ] || cp supabase/tools/check_migrations.py "$CM"
+          python3 "$CM" --base "$BASE" --head HEAD
       - name: Install Qt
         run: |
           sudo apt-get update

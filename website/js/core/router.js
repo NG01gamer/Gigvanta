@@ -38,7 +38,7 @@ const TABLE = [
   ['marketing', 'marketing', 'section?'],
 ];
 // The sections a `section?` route accepts; any other section is notFound.
-const SECTIONS = { moderation: ['verifications', 'reports', 'log', 'admin'], settings: ['emails'],
+const SECTIONS = { moderation: ['verifications', 'reports', 'log', 'admin', 'users'], settings: ['emails'],
   marketing: ['queue', 'calendar', 'campaigns', 'accounts', 'analytics', 'brand', 'log'] };
 const BY_NAME = new Map(TABLE.map((r) => [r[0], r]));
 const BY_PATH = new Map(TABLE.map((r) => [r[1], r]));
@@ -95,6 +95,22 @@ export function isAuthFragment(hash) {
   if (h.startsWith('/')) return false;
   const p = new URLSearchParams(h);
   return ['access_token', 'error_description', 'error_code', 'message'].some((k) => p.has(k));
+}
+
+/**
+ * takeAuthFragment(loc, hist) -> the fragment of an email link that holds tokens
+ * (#access_token=…&refresh_token=…), or null. Such a fragment leaves the address bar
+ * at once, before anything awaits, so a reload, a copied address or the browser's
+ * history never carries a live refresh token; main.js calls it first thing and hands
+ * the fragment to startRouter (ctx.authFragment), whose handleAuth ends that session.
+ */
+export function takeAuthFragment(loc, hist) {
+  const hash = String((loc && loc.hash) || '');
+  if (!isAuthFragment(hash)) return null;
+  const p = new URLSearchParams(hash.replace(/^#/, ''));
+  if (!p.has('access_token') && !p.has('refresh_token')) return null;
+  hist.replaceState(null, '', `${loc.pathname}${loc.search || ''}#/`);
+  return hash;
 }
 
 /** The PKCE `code` of a confirm link (location.search), or null. */
@@ -233,11 +249,14 @@ export function currentRoute() { return state ? state.route : null; }
  *   getUser?()                null when signed out, else {role, isModerator, isAdmin} (role null
  *                             while the profile couldn't be loaded),
  *   handleAuth?({code, fragment}) -> Promise<string|undefined>  the hash to land on,
+ *   authFragment?             an email link's fragment main.js already took out of the
+ *                             address bar (takeAuthFragment), handled like one still in it,
  *   wrongRole?(role) -> Node, errorNode?(err) -> Node,
  *   retryNode?() -> Node      a role's screen while the profile is unknown,
  * }
  */
 export function startRouter(routes, ctx) {
+  let heldFragment = (ctx && ctx.authFragment) || null;
   let gen = 0;
   let controller = null;
   let keySeq = 0;
@@ -332,7 +351,8 @@ export function startRouter(routes, ctx) {
 
   async function handleAuthLinks() {
     const code = authCodeFromSearch(location.search);
-    const fragment = isAuthFragment(location.hash) ? location.hash : null;
+    const fragment = heldFragment || (isAuthFragment(location.hash) ? location.hash : null);
+    heldFragment = null;
     if (!code && !fragment) return false;
     // A confirm link (?code=…) may also name a screen in its fragment: land there.
     const screen = !fragment ? safeNext(location.hash) : null;
@@ -351,7 +371,7 @@ export function startRouter(routes, ctx) {
   }
 
   async function go() {
-    if (isAuthFragment(location.hash) || authCodeFromSearch(location.search)) {
+    if (heldFragment || isAuthFragment(location.hash) || authCodeFromSearch(location.search)) {
       await handleAuthLinks();
     }
     const legacy = legacyRedirect(location.hash);
