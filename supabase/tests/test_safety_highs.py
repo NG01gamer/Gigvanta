@@ -272,13 +272,14 @@ def test_a_limited_account_under_18_is_refused_toward_minors(how):
     # In an existing chat ...
     r = say(teen, conv)
     assert r.status_code == 403 and hint(r) == "restricted", r.text
-    # ... in a new one ...
+    # ... and contact_check says so. Someone under 18 they have nothing to
+    # do with isn't visible to them at all: a new chat or a check gets the
+    # answer a missing account gets (20261228000200_teen_friction.sql).
     r = start_chat(teen, kid2)
-    assert r.status_code == 403 and hint(r) == "restricted", r.text
+    assert r.status_code == 403 and hint(r) == "unavailable", r.text
     assert ok(get("conversations", kid2)) == []
-    # ... and contact_check says so, for both.
     assert check(teen, kid) == "restricted"
-    assert check(teen, kid2) == "restricted"
+    assert check(teen, kid2) == "unavailable"
     # Adults are still fine, and the young people may still write to them.
     assert check(teen, adult) is None
     ok(say(teen, adult_conv), 201)
@@ -291,8 +292,12 @@ def test_an_unlimited_account_under_18_still_writes_to_anyone():
     assert check(teen, kid) is None
     conv = ok(start_chat(teen, kid), 201)[0]
     ok(say(teen, conv), 201)
+    # One message, then a reply first (20261228000200_teen_friction.sql) ...
+    r = say(teen, conv)
+    assert r.status_code == 403 and hint(r) == "teen_reply_needed", r.text
+    ok(say(kid, conv, "Ahoj"), 201)
     for _ in range(4):
-        ok(say(teen, conv), 201)   # no "wait for a reply" rule between young people
+        ok(say(teen, conv), 201)   # ... and then no limit but the rate
 
 
 def test_a_limited_young_accounts_contact_checks_count_as_an_adults_do():
@@ -322,8 +327,10 @@ def test_a_limited_young_accounts_new_chats_count():
     teen, kid, adult = restricted(worker(16)), worker(15), worker(30)
     before = int(_db_scalar(f"select count(*) from private.rate_events where user_id = '{teen.id}' "
                             f"and kind = 'contact_check'"))
+    # Someone under 18 they have nothing to do with: "unavailable", counted
+    # the same (20261228000200_teen_friction.sql).
     r = start_chat(teen, kid)
-    assert r.status_code == 403 and hint(r) == "restricted", r.text
+    assert r.status_code == 403 and hint(r) == "unavailable", r.text
     ok(start_chat(teen, adult), 201)
     after = int(_db_scalar(f"select count(*) from private.rate_events where user_id = '{teen.id}' "
                            f"and kind = 'contact_check'"))
@@ -596,7 +603,11 @@ def test_an_operators_clean_up_of_a_limited_accounts_name_reaches_every_notice()
 
 def test_a_limited_young_accounts_switch_to_a_private_profile_reaches_every_notice():
     teen = worker(16, name="Jana Mladkova")
-    ok(patch("profiles", {"private_profile": False}, teen, params={"id": f"eq.{teen.id}"}))
+    # A public profile from before people under 18 were always private
+    # (20261228000100_profile_visibility.sql refuses it now): written past
+    # the triggers.
+    _db_scalar("set session_replication_role = replica; update public.profiles "
+               f"set private_profile = false, display_name = 'Jana Mladkova' where id = '{teen.id}'")
     kid, adult = worker(16), worker(30)
     for u in (kid, adult):
         ok(say(teen, ok(start_chat(teen, u), 201)[0], "ahoj"), 201)

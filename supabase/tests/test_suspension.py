@@ -621,6 +621,11 @@ def test_migration_is_safe_to_run_twice():
         subprocess.run(["docker", "exec", "-i", "-e", "PGPASSWORD=postgres", DB_CONTAINER, "psql", "-X", "-q",
                         "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"],
                        stdin=f, check=True, capture_output=True)
+    # The files after it again, so the functions they redefine
+    # (20261228000000_staff_checks.sql, 20261228000400_suspension_followups.sql)
+    # keep their newest bodies for the tests that follow.
+    from email_kit import reapply_later
+    reapply_later(MIGRATION)
 
 
 # ----------------------------------------------------------------------------
@@ -1180,6 +1185,83 @@ def test_an_email_sent_after_the_suspension_names_none_of_the_employers_jobs():
     assert "One of your applications was accepted." in json.loads(mail)["text"], mail
     ok(lift(a, e))
     assert _email_items(minor, "Application accepted")[0]["job"] == "Volejte 777 123 456"
+
+
+
+def test_an_email_sent_after_the_suspension_names_no_suspended_sender():
+    """Application and message notices from just before the sender's
+    suspension, emailed after it, use the no-name line
+    (20261228000400_suspension_followups.sql)."""
+    a, e, w = admin(), employer(), worker(age=30, name="Sus Pended Harasser")
+    job = new_job(e, title="Uklid kancelare")
+    ok(apply(w, job), 201)
+    conv = ok(start_chat(w, e), 201)[0]
+    ok(say(w, conv, "Dobry den"), 201)
+    ids = [n["id"] for n in notifications(e) if n["kind"] in ("application", "message")]
+    assert len(ids) == 2, notifications(e)
+    import json
+    arr = ",".join(f"'{i}'" for i in ids)
+
+    def names():
+        items = json.loads(_db_scalar(f"select private.email_items_for('{e.id}', array[{arr}]::uuid[])"))
+        return sorted((i["kind"], i.get("name")) for i in items)
+
+    assert names() == [("application", "Sus Pended Harasser"), ("message", "Sus Pended Harasser")]
+    ok(suspend(a, w))
+    assert names() == [("application", None), ("message", None)]
+    ok(lift(a, w))
+    assert names() == [("application", "Sus Pended Harasser"), ("message", "Sus Pended Harasser")]
+
+
+def test_a_suspended_employer_deleting_a_job_the_suspension_hid_is_told_it_is_suspended():
+    a, e = admin(), employer()
+    job = new_job(e, title="Skryto suspendaci")
+    ok(suspend(a, e))
+    r = S.delete(f"{URL}/rest/v1/jobs", headers=_headers(e), params={"id": f"eq.{job['id']}"})
+    refused(r, "suspended")
+    assert r.json()["message"] == ("Your Gigvanta account is suspended, so you can't post, message, apply or change "
+                                   "your profile for now.")
+    assert _db_scalar(f"select count(*) from public.jobs where id = '{job['id']}'") == "1"
+    # A job reports hid still answers as before, once the suspension is lifted.
+    ok(lift(a, e))
+    reported = new_job(e, title="Nahlaseno")
+    for _ in range(3):
+        report(worker(), "job", reported["id"])
+    r = S.delete(f"{URL}/rest/v1/jobs", headers=_headers(e), params={"id": f"eq.{reported['id']}"})
+    refused(r, "job_hidden_locked")
+
+
+def test_pay_notices_keep_their_daily_cap_while_the_employer_is_suspended():
+    a, e, minor = admin(), employer(), worker(age=15)
+    job = new_job(e, title="Venceni psa", payment=200, min_age=15)
+    ok(apply(minor, job), 201)
+    ok(suspend(a, e))
+    for pay in (201, 202, 203, 150, 140, 130, 120, 110, 100):
+        ok(_admin_update_job(a, job, {"payment": pay}))
+    pay_notes = [n for n in notifications(minor) if n["title"] == "Pay changed"]
+    assert 1 <= len(pay_notes) <= 3, pay_notes
+    # And none names the job while the employer is suspended.
+    assert all("Venceni psa" not in (n["body"] or "") for n in pay_notes), pay_notes
+
+def test_the_held_pay_notice_cap_is_per_job():
+    """Three held notices for one job don't use up another job's
+    (20261228000600_abuse_followups.sql)."""
+    a, e, e2, w = admin(), employer(), employer(), worker(age=30)
+    job = new_job(e, title="Prvni prace", payment=200)
+    job2 = new_job(e, title="Druha prace", payment=200)
+    job3 = new_job(e2, title="Treti prace", payment=200)
+    for j in (job, job2, job3):
+        ok(apply(w, j), 201)
+    ok(suspend(a, e))
+    ok(suspend(a, e2))
+    for pay in (201, 202, 203, 204, 205):
+        ok(_admin_update_job(a, job, {"payment": pay}))
+    pay_notes = lambda: [n for n in notifications(w) if n["title"] == "Pay changed"]
+    assert len(pay_notes()) == 3, pay_notes()
+    ok(_admin_update_job(a, job2, {"payment": 250}))
+    ok(_admin_update_job(a, job3, {"payment": 250}))
+    assert len(pay_notes()) == 5, pay_notes()
+    assert all(n["link_id"] is None for n in pay_notes())
 
 
 def test_a_lift_and_a_moderators_restore_at_the_same_moment_dont_deadlock():

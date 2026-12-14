@@ -230,6 +230,10 @@ def proven(role="worker", age=20, name="Eva Testová"):
     body = r.json()
     user = User(email, data, body["access_token"], body["user"]["id"])
     db_scalar(f"update auth.users set confirmation_sent_at = now() where id = '{user.id}'")
+    # Every new worker starts private (20261228000100_profile_visibility.sql);
+    # an adult one is made public, as the emails here expect full names.
+    if role == "worker" and age is not None and age >= 18:
+        db_scalar(f"update public.profiles set private_profile = false where id = '{user.id}'")
     return user
 
 

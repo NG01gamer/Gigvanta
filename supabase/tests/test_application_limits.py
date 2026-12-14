@@ -83,17 +83,18 @@ def test_only_new_applications_from_the_account_count():
              prefer="return=representation,resolution=merge-duplicates")
     assert r.status_code in (200, 201), r.text
     assert apply(w, open_jobs[0]).status_code == 409
-    # Withdrawing and applying again reopens the same row: not a new application.
+    # Withdrawing and applying again reopens the same row, and counts as an
+    # application (20261228000300_integrity.sql).
     ok(patch("applications", {"status": "withdrawn"}, w, params={"id": f"eq.{first['id']}"}))
     ok(patch("applications", {"status": "pending", "cover_message": "Znovu"}, w, params={"id": f"eq.{first['id']}"}))
-    # Rows written by the server's own roles don't count either.
+    # Rows written by the server's own roles don't count.
     for job in open_jobs[1:6]:
         ok(_svc("POST", "applications", {"job_id": job["id"], "worker_id": w.id}), 201)
     assert int(_db_scalar(f"select count(*) from private.rate_events "
-                          f"where user_id = '{w.id}' and kind = 'application'")) == 1
-    for job in open_jobs[6:35]:
+                          f"where user_id = '{w.id}' and kind = 'application'")) == 2
+    for job in open_jobs[6:34]:
         ok(apply(w, job), 201)
-    assert_limited(apply(w, open_jobs[35]))
+    assert_limited(apply(w, open_jobs[34]))
 
 
 def test_the_limits_are_stored_with_the_others():

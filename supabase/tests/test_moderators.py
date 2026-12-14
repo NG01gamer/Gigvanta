@@ -5,8 +5,11 @@ Start the stack first (`supabase/dev/stack.sh up`), as for test_backend.py.
 """
 import pytest
 
-from test_backend import (worker, employer, new_job, post, get, ok, denied, rpc, notifications, URL, ANON,
-                          SERVICE, S, _svc, _db_scalar)
+import uuid
+
+from test_backend import (worker, employer, new_job, post, get, ok, denied, rpc, notifications, start_chat, say,
+                          complete_application,
+                          URL, ANON, SERVICE, S, YEAR, PASSWORD, _svc, _db_scalar)
 
 
 def make_moderator(user, note="test moderator"):
@@ -127,8 +130,9 @@ def test_moderator_cannot_decide_reports_about_themselves():
     p = ok(post("posts", {"body": "Muj prispevek"}, m), 201)[0]
     for _ in range(3):
         report(worker(), "post", p["id"], "spam")
-    row = queue_row(m, p["id"])
-    assert row["own_case"] is True
+    # A moderator's queue leaves out what is about them
+    # (20261228000000_staff_checks.sql); deciding it is still refused.
+    assert queue_row(m, p["id"]) is None
     for decision in ("restore", "uphold"):
         r = resolve(m, "post", p["id"], decision)
         assert r.status_code == 403, r.text
@@ -137,7 +141,7 @@ def test_moderator_cannot_decide_reports_about_themselves():
     # Nor about their own account; another moderator can decide both.
     for _ in range(3):
         report(worker(), "user", m.id, "rude")
-    assert queue_row(m, m.id)["own_case"] is True
+    assert queue_row(m, m.id) is None
     assert resolve(m, "user", m.id, "restore").json()["hint"] == "own_case"
     other = make_moderator(worker(age=30))
     assert queue_row(other, p["id"])["own_case"] is False
@@ -223,3 +227,144 @@ def test_mod_log_is_newest_first_and_limited():
     # (they are those two when nobody else decided anything meanwhile).
     assert rows[0]["id"] >= mine[0]["id"] and rows[1]["id"] >= mine[1]["id"]
     assert len(ok(rpc("mod_log", {}, m))) <= 50
+
+
+# ----------------------------------------------------------------------------
+# 20261228000000_staff_checks.sql
+# ----------------------------------------------------------------------------
+
+def make_admin(user):
+    ok(_svc("POST", "admins", {"user_id": user.id, "note": "test admin"}), 201)
+    return user
+
+
+def year_says(user, age):
+    """An operator corrects the year of birth."""
+    ok(_svc("PATCH", "private_details", {"birth_year": YEAR - age - 1}, params={"user_id": f"eq.{user.id}"}))
+
+
+def test_a_moderator_corrected_to_under_18_has_no_moderator_rights():
+    m = make_moderator(worker(age=30))
+    assert ok(rpc("am_i_moderator", {}, m)) is True
+    year_says(m, 16)
+    target = worker()
+    for fn, body in (("mod_report_queue", {}), ("mod_log", {"p_limit": 10}),
+                     ("mod_resolve_report", {"p_target_kind": "user", "p_target_id": target.id,
+                                             "p_decision": "restore", "p_note": None}),
+                     ("mod_verification_queue", {}),
+                     ("mod_decide_verification", {"p_user": target.id, "p_decision": "reject",
+                                                  "p_reason": "x"}),
+                     ("mod_open_document", {"p_user": target.id})):
+        r = rpc(fn, body, m)
+        assert r.status_code == 403, (fn, r.text)
+        assert r.json()["hint"] == "not_moderator", (fn, r.text)
+    assert ok(rpc("am_i_moderator", {}, m)) is False
+    # The row stays: a year that says adult again gives the rights back.
+    year_says(m, 30)
+    _db_scalar(f"delete from private.birth_year_floor where user_id = '{m.id}';"
+               f"insert into private.birth_year_floor (user_id, birth_year) values ('{m.id}', {YEAR - 31});")
+    assert ok(rpc("am_i_moderator", {}, m)) is True
+
+
+def test_only_an_adult_with_a_known_year_is_made_a_moderator():
+    a = make_admin(worker(age=30))
+    kid = worker(age=16)
+    r = rpc("admin_add_moderator", {"p_user": kid.id}, a)
+    assert r.status_code == 403 and r.json()["hint"] == "moderator_minor", r.text
+    assert r.json()["message"] == "moderators must be 18 or over by their year of birth"
+    no_year = employer()
+    _db_scalar(f"update public.private_details set birth_year = null where user_id = '{no_year.id}';"
+               f"delete from private.birth_year_floor where user_id = '{no_year.id}';")
+    r = rpc("admin_add_moderator", {"p_user": no_year.id}, a)
+    assert r.status_code == 403 and r.json()["hint"] == "moderator_year_missing", r.text
+    adult = worker(age=18)
+    assert ok(rpc("admin_add_moderator", {"p_user": adult.id}, a)) == "added"
+    assert ok(rpc("am_i_moderator", {}, adult)) is True
+    for u in (kid, no_year):
+        assert ok(rpc("am_i_moderator", {}, u)) is False
+
+
+def test_reports_about_the_moderator_are_left_out_of_their_queue_but_not_an_admins():
+    m = make_moderator(worker(age=30))
+    p = ok(post("posts", {"body": "Prispevek moderatora"}, m), 201)[0]
+    report(worker(), "post", p["id"], "spam")
+    report(worker(), "user", m.id, "rude")
+    assert queue_row(m, p["id"]) is None
+    assert queue_row(m, m.id) is None
+    a = make_admin(worker(age=30))
+    assert queue_row(a, p["id"])["own_case"] is False
+    assert queue_row(a, m.id)["own_case"] is False
+    # An admin's own case stays in their queue, marked.
+    report(worker(), "user", a.id, "rude")
+    assert queue_row(a, a.id)["own_case"] is True
+    other = make_moderator(worker(age=30))
+    assert queue_row(other, p["id"])["own_case"] is False
+
+
+def test_a_reported_message_keeps_its_text_after_the_sender_deletes_the_account():
+    sender, reader = worker(age=30), worker(age=30)
+    conv = ok(start_chat(sender, reader), 201)[0]
+    msg = ok(say(sender, conv, "Posli mi penize predem"), 201)[0]
+    report(reader, "message", msg["id"], "scam")
+    assert ok(rpc("delete_my_account", {"p_password": PASSWORD}, sender)) == "deleted"
+    m = make_moderator(worker(age=30))
+    row = queue_row(m, msg["id"])
+    assert row is not None
+    assert "Posli mi penize predem" in (row["content"] or "") + str(row["reported_versions"]), row
+
+
+# ----------------------------------------------------------------------------
+# 20261228000600_abuse_followups.sql
+# ----------------------------------------------------------------------------
+
+def test_the_log_leaves_out_decisions_about_the_moderator_but_not_an_admins():
+    m1, m2 = make_moderator(employer("Mod Jedna")), make_moderator(worker(age=30, name="Mod Dva"))
+    p = ok(post("posts", {"body": "Prispevek prvniho moderatora"}, m1), 201)[0]
+    report(worker(), "user", m1.id, "rude")
+    report(worker(), "post", p["id"], "spam")
+    note = "Hlasatel Jeden: obtezoval v chatu"
+    assert resolve(m2, "user", m1.id, "uphold", note).status_code in (200, 204)
+    assert resolve(m2, "post", p["id"], "uphold", note).status_code in (200, 204)
+    # A review about the moderator, decided by the other one.
+    w = worker()
+    job, _ = complete_application(m1, w)
+    rv = ok(post("reviews", {"job_id": job["id"], "target_id": m1.id, "rating": 1}, w), 201)[0]
+    report(worker(), "review", rv["id"], "spam")
+    assert resolve(m2, "review", rv["id"], "restore", note).status_code in (200, 204)
+    for target in (m1.id, p["id"], rv["id"]):
+        assert log_rows(m1, target) == [], target
+        assert len(log_rows(m2, target)) == 1, target
+    a = make_admin(worker(age=30))
+    make_moderator(a)
+    assert [r["note"] for r in log_rows(a, m1.id)] == [note]
+    # The limit counts only the rows the moderator may see.
+    assert all(r["target_id"] not in (m1.id, p["id"], rv["id"]) for r in ok(rpc("mod_log", {"p_limit": 200}, m1)))
+
+
+# ----------------------------------------------------------------------------
+# 20261228000700_existence_and_ratings.sql
+# ----------------------------------------------------------------------------
+
+def no_year(user):
+    _db_scalar(f"update public.private_details set birth_year = null where user_id = '{user.id}';"
+               f"delete from private.birth_year_floor where user_id = '{user.id}';")
+    return user
+
+
+def test_a_moderator_with_no_year_of_birth_has_no_moderator_rights():
+    m = make_moderator(worker(age=30))
+    assert ok(rpc("am_i_moderator", {}, m)) is True
+    no_year(m)
+    r = rpc("mod_report_queue", {}, m)
+    assert r.status_code == 403 and r.json()["hint"] == "not_moderator", r.text
+    assert ok(rpc("am_i_moderator", {}, m)) is False
+    # The row stays: giving the year brings the rights back.
+    year_says(m, 30)
+    assert ok(rpc("am_i_moderator", {}, m)) is True
+
+
+def test_a_missing_year_is_refused_with_its_own_hint():
+    a = make_admin(worker(age=30))
+    r = rpc("admin_add_moderator", {"p_user": no_year(employer()).id}, a)
+    assert r.status_code == 403 and r.json()["hint"] == "moderator_year_missing", r.text
+    assert r.json()["message"] == "moderators must have given their year of birth"

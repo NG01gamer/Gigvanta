@@ -13,14 +13,30 @@ from test_backend import (YEAR, S, URL, ANON, signup, signup_raw, worker, employ
                           _svc, _db_scalar, _db_lock)
 
 PRIVATE_TITLE = "Your profile is now private"
+# As 20261228000100_profile_visibility.sql words it.
 PRIVATE_BODY = ("Because your year of birth says you may be under 18, your profile is now private: signed-in "
-                "members see only your first name and the first letter of your surname. People who aren't signed "
-                "in never see the profile of anyone under 18. You can turn Private profile off in Settings; your "
-                "full name and profile are then shown to signed-in members only.")
+                "members you have no contact with don't see it, others see only your first name and the first "
+                "letter of your surname. People under 18 always have a private profile.")
 
 
 def make_public(user):
     return ok(patch("profiles", {"private_profile": False}, user, params={"id": f"eq.{user.id}"}))[0]
+
+
+def legacy_public(user):
+    """A public profile of someone under 18 from before they were always
+    private (20261228000100_profile_visibility.sql): written past the
+    triggers, which refuse it now."""
+    _db_scalar("set session_replication_role = replica; "
+               "update public.profiles p set private_profile = false, "
+               "display_name = private.format_display_name(d.full_name, false) "
+               f"from public.private_details d where d.user_id = p.id and p.id = '{user.id}';")
+    return profile_as(user, user)
+
+
+def refused_public(user):
+    r = patch("profiles", {"private_profile": False}, user, params={"id": f"eq.{user.id}"})
+    assert r.status_code == 403 and hint(r) == "minor_private", r.text
 
 
 def profile_as(user, who):
@@ -54,20 +70,22 @@ def anon_sees(user):
 # 1. nobody under 18 on the public website
 # ----------------------------------------------------------------------------
 
-def test_a_new_worker_under_18_starts_private_and_an_adult_starts_public():
-    kid = signup("Ema Mladikova", "worker", 16)
+def test_a_new_worker_under_18_starts_private_and_an_adult_starts_private_too():
+    # Every new worker starts private (20261228000100_profile_visibility.sql);
+    # a stranger doesn't see someone under 18 at all.
+    kid = signup("Ema Mladikova", "worker", 16, public=False)
     viewer = worker()
-    assert profile_as(viewer, kid) == {"display_name": "Ema M.", "private_profile": True}
-    assert ok(get("profiles", kid, params={"id": f"eq.{kid.id}"}))[0]["private_profile"] is True
-    adult = signup("Petr Dospely", "worker", 18)
-    assert profile_as(viewer, adult) == {"display_name": "Petr Dospely", "private_profile": False}
+    assert profile_as(viewer, kid) is None
+    assert profile_as(kid, kid) == {"display_name": "Ema M.", "private_profile": True}
+    adult = signup("Petr Dospely", "worker", 18, public=False)
+    assert profile_as(viewer, adult) == {"display_name": "Petr D.", "private_profile": True}
     # Starting private tells nobody anything: it was never public.
     assert privacy_notes(kid) == []
 
 
 def test_signed_out_visitors_never_see_someone_under_18_even_with_a_public_profile():
     kid = signup("Ema Verejna", "worker", 16)
-    assert make_public(kid)["display_name"] == "Ema Verejna"
+    assert legacy_public(kid)["display_name"] == "Ema Verejna"
     adult = worker(25, "Adam Verejny")
     emp = employer("Firma Recenze")
 
@@ -99,11 +117,19 @@ def test_signed_out_visitors_never_see_someone_under_18_even_with_a_public_profi
     assert anon_sees(adult) and anon_sees(emp)
     assert len(ok(get("public_feed", params={"id": f"eq.{adult_post['id']}"}))) == 1
 
-    # Signed in, nothing changes: the public profile with the full name.
+    # Signed in: the posts are there with their author line, but the profile
+    # of someone under 18 is only for people with something to do with them
+    # (20261228000100_profile_visibility.sql).
     viewer = worker()
-    assert profile_as(viewer, kid) == {"display_name": "Ema Verejna", "private_profile": False}
+    assert profile_as(viewer, kid) is None
+    assert profile_as(emp, kid) == {"display_name": "Ema Verejna", "private_profile": False}
     assert len(ok(get("public_feed", viewer, params={"author_id": f"eq.{kid.id}"}))) == 1
-    assert len(ok(get("reviews", viewer, params={"target_id": f"eq.{kid.id}"}))) == 1
+    # Reviews about or by them too (20261228000500_visibility_followups.sql);
+    # the employer they worked for still reads both.
+    assert ok(get("reviews", viewer, params={"target_id": f"eq.{kid.id}"})) == []
+    assert ok(get("reviews", viewer, params={"reviewer_id": f"eq.{kid.id}"})) == []
+    assert len(ok(get("reviews", emp, params={"target_id": f"eq.{kid.id}"}))) == 1
+    assert len(ok(get("reviews", emp, params={"reviewer_id": f"eq.{kid.id}"}))) == 1
 
 
 def test_an_employer_whose_year_says_under_18_is_off_the_website_with_their_jobs():
@@ -115,19 +141,27 @@ def test_an_employer_whose_year_says_under_18_is_off_the_website_with_their_jobs
     assert not anon_sees(emp)
     assert ok(get("public_jobs", params={"id": f"eq.{job['id']}"})) == []
     assert ok(get("jobs", params={"id": f"eq.{job['id']}"})) == []
-    # Signed-in workers still find the job.
-    assert len(ok(get("public_jobs", worker(), params={"id": f"eq.{job['id']}"}))) == 1
+    # Signed in, the job is still in the jobs table; public_jobs leaves it out
+    # with the profile of someone who may be under 18, which a stranger can't
+    # see (20261228000100_profile_visibility.sql).
+    assert len(ok(get("jobs", worker(), params={"id": f"eq.{job['id']}"}))) == 1
+    assert ok(get("public_jobs", worker(), params={"id": f"eq.{job['id']}"})) == []
     # Private profile is a worker's switch: an employer's isn't touched and
     # nothing is said about one (they have no way to switch it back).
-    assert profile_as(worker(), emp) == {"display_name": "Mlada Firma", "private_profile": False}
+    assert profile_as(emp, emp) == {"display_name": "Mlada Firma", "private_profile": False}
     assert privacy_notes(emp) == []
 
 
-def test_turning_18_brings_a_public_profile_back():
+def test_turning_18_keeps_the_profile_private():
+    # Private until they make it public themselves
+    # (20261228000100_profile_visibility.sql).
     w = worker(17, "Tereza Skoro")
-    make_public(w)
+    refused_public(w)
     assert not anon_sees(w)
     operator_year(w, 18)
+    assert not anon_sees(w)
+    assert profile_as(w, w)["private_profile"] is True
+    make_public(w)
     assert anon_sees(w)
 
 
@@ -155,10 +189,17 @@ def test_the_check_is_not_reachable_through_the_api():
 def test_signed_out_runs_nothing_else_in_the_private_schema():
     """The anon policy on profiles calls private.shown_to_anon, so anon has
     USAGE on schema private: that one function, and no table, is all it opens."""
-    fns = _db_scalar("select coalesce(string_agg(p.oid::regprocedure::text, ',' order by 1), '') from pg_proc p "
+    fns = _db_scalar("select coalesce(string_agg(p.oid::regprocedure::text, ',' order by p.oid::regprocedure::text), '') from pg_proc p "
                      "join pg_namespace n on n.oid = p.pronamespace "
                      "where n.nspname = 'private' and has_function_privilege('anon', p.oid, 'execute')")
-    assert fns == "private.shown_to_anon(uuid)", fns
+    # And the feed's author line (20261228000100_profile_visibility.sql):
+    # a name and a colour, nothing else; and an employer's rating on
+    # public_jobs (20261228000600_abuse_followups.sql): two numbers.
+    assert fns == "private.feed_author(uuid),private.review_stats(uuid),private.shown_to_anon(uuid)", fns
+    assert _db_scalar("select pg_get_function_result('private.feed_author(uuid)'::regprocedure)") == \
+        "TABLE(name text, avatar_color text)"
+    assert _db_scalar("select pg_get_function_result('private.review_stats(uuid)'::regprocedure)") == \
+        "TABLE(avg_rating numeric, review_count integer)"
     tables = _db_scalar("select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace "
                         "where n.nspname = 'private' and c.relkind in ('r', 'v', 'm', 'S', 'p') "
                         "and (has_table_privilege('anon', c.oid, 'select') or has_table_privilege('anon', c.oid, 'insert') "
@@ -170,13 +211,17 @@ def test_signed_out_runs_nothing_else_in_the_private_schema():
 
 def test_running_the_migration_again_changes_nothing():
     kid = worker(16, "Opakovana Migrace")
-    make_public(kid)                                   # their own choice, after the rule looked at them
     legacy = legacy_employer("Firma Znovu")
     was_open = _db_scalar("select private.verification_open()")
+    # Public young profiles other tests wrote past the triggers (legacy_public)
+    # are made private by the later file the rerun applies again: do that first.
+    from email_kit import _pipe, MIGRATIONS
+    import os
+    assert _pipe(os.path.join(MIGRATIONS, "20261228000100_profile_visibility.sql")).returncode == 0
     before = int(_db_scalar("select count(*) from public.notifications where kind = 'profile_private'"))
     out = _pipe_migration()
     assert out.returncode == 0, out.stderr
-    assert profile_as(worker(), kid) == {"display_name": "Opakovana Migrace", "private_profile": False}
+    assert profile_as(kid, kid) == {"display_name": "Opakovana M.", "private_profile": True}
     assert privacy_notes(kid) == []
     assert int(_db_scalar("select count(*) from public.notifications where kind = 'profile_private'")) == before
     assert _db_scalar("select private.verification_open()") == was_open
@@ -209,15 +254,16 @@ def test_a_correction_to_under_18_makes_the_profile_private_and_says_so():
     viewer = worker()
     assert profile_as(viewer, w)["private_profile"] is False
     operator_year(w, 16)
-    assert profile_as(viewer, w) == {"display_name": "Lucie O.", "private_profile": True}
+    assert profile_as(viewer, w) is None
+    assert profile_as(w, w) == {"display_name": "Lucie O.", "private_profile": True}
     assert privacy_notes(w) == [("profile_private", PRIVATE_TITLE, PRIVATE_BODY, None)]
     # An in-app notice only: never emailed.
     assert _db_scalar(f"select private.email_group('profile_private', '{PRIVATE_TITLE}') is null") == "t"
-    # They may make it public again (to signed-in members); a later
-    # correction doesn't take that choice away again.
-    make_public(w)
+    # It stays private (20261228000100_profile_visibility.sql), and a later
+    # correction says nothing again.
+    refused_public(w)
     operator_year(w, 15)
-    assert profile_as(viewer, w)["private_profile"] is False
+    assert profile_as(w, w)["private_profile"] is True
     assert len(privacy_notes(w)) == 1
     assert not anon_sees(w)
 
@@ -225,7 +271,7 @@ def test_a_correction_to_under_18_makes_the_profile_private_and_says_so():
 def test_the_worker_s_own_later_year_does_the_same():
     w = worker(19, "Karel Vlastni")
     ok(patch("private_details", {"birth_year": YEAR - 18}, w, params={"user_id": f"eq.{w.id}"}))   # 17
-    assert profile_as(worker(), w)["private_profile"] is True
+    assert profile_as(w, w)["private_profile"] is True
     assert [n[1] for n in privacy_notes(w)] == [PRIVATE_TITLE]
 
 
@@ -238,15 +284,14 @@ def test_a_profile_already_private_gets_no_notice():
 
 def test_an_earlier_year_changes_nothing():
     w = worker(16)
-    make_public(w)
     operator_year(w, 20)
-    assert profile_as(worker(), w)["private_profile"] is False
+    assert profile_as(worker(), w)["private_profile"] is True
     assert privacy_notes(w) == []
 
 
 def test_the_catch_up_switches_each_public_profile_under_18_once():
     kid = worker(16, "Jana Zpetne")
-    make_public(kid)
+    legacy_public(kid)
     # As it was before this migration: someone under 18 with a public profile
     # the catch-up hasn't looked at yet.
     _db_scalar(f"delete from private.minor_privacy_applied where user_id = '{kid.id}'")
@@ -255,16 +300,17 @@ def test_the_catch_up_switches_each_public_profile_under_18_once():
     operator_year(young_employer, 16)
     _db_scalar(f"delete from private.minor_privacy_applied where user_id = '{young_employer.id}'")
     assert int(_db_scalar("select private.minor_privacy_catch_up()")) >= 1
-    assert profile_as(worker(), kid)["private_profile"] is True
-    assert profile_as(worker(), young_employer)["private_profile"] is False     # workers only
+    assert profile_as(kid, kid)["private_profile"] is True
+    assert profile_as(young_employer, young_employer)["private_profile"] is False     # workers only
     assert privacy_notes(young_employer) == []
     assert privacy_notes(kid) == [("profile_private", PRIVATE_TITLE, PRIVATE_BODY, None)]
     assert profile_as(worker(), adult)["private_profile"] is False
     assert privacy_notes(adult) == []
-    # Made public again, it stays public when the catch-up runs again.
-    make_public(kid)
+    # It can't be made public again (20261228000100_profile_visibility.sql),
+    # and the catch-up says nothing twice.
+    refused_public(kid)
     _db_scalar("select private.minor_privacy_catch_up()")
-    assert profile_as(worker(), kid)["private_profile"] is False
+    assert profile_as(kid, kid)["private_profile"] is True
     assert len(privacy_notes(kid)) == 1
 
 
@@ -325,9 +371,10 @@ def test_an_employer_without_a_year_starts_no_chat_with_anyone_under_18():
     r = start_chat(e, kid, job)
     assert r.status_code == 403 and hint(r) == "adult_unconfirmed", r.text
     assert ok(rpc("contact_check", {"p_other": kid.id}, e)) == {"refusal": "adult_unconfirmed"}
-    # Someone under 18 who didn't apply gets the usual answer.
+    # Someone under 18 who didn't apply isn't visible to them at all
+    # (20261228000200_teen_friction.sql).
     r = start_chat(e, worker(15))
-    assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+    assert r.status_code == 403 and hint(r) == "unavailable", r.text
     # Adults as before.
     ok(start_chat(e, adult), 201)
     assert ok(rpc("contact_check", {"p_other": adult.id}, e)) == {"refusal": None}
@@ -342,7 +389,7 @@ def test_an_employer_without_a_year_starts_no_chat_with_anyone_under_18():
     assert ok(rpc("contact_check", {"p_other": kid.id}, e)) == {"refusal": None}
     ok(start_chat(e, kid, job), 201)
     r = start_chat(e, worker(15))
-    assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+    assert r.status_code == 403 and hint(r) == "unavailable", r.text
 
 
 def test_confirming_the_year_is_once_and_only_18_or_over():
@@ -448,9 +495,13 @@ def test_every_viewer_gets_the_same_count_of_completed_jobs():
 def test_signed_out_gets_no_count_for_a_private_profile_or_someone_under_18():
     kid, private = worker(16), worker(30)
     ok(patch("profiles", {"private_profile": True}, private, params={"id": f"eq.{private.id}"}))
-    make_public(kid)
+    legacy_public(kid)
     assert completed(kid) is None and completed(private) is None
-    assert completed(kid, worker()) == 0 and completed(private, worker()) == 0
+    # Signed in: nothing either about someone under 18 the caller can't see
+    # (20261228000100_profile_visibility.sql), but their own and a related
+    # caller's number.
+    assert completed(kid, worker()) is None and completed(private, worker()) == 0
+    assert completed(kid, kid) == 0
     assert completed(type("U", (), {"id": str(uuid.uuid4())})(), worker()) is None
     conf = _db_scalar("select prosecdef::text || ' ' || array_to_string(proconfig, ',') "
                       "from pg_proc where oid = 'public.profile_completed_jobs(uuid)'::regprocedure")

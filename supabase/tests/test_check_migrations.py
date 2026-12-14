@@ -409,6 +409,47 @@ def test_legitimate_patterns_pass():
         assert check_migrations.destructive(sql) == [], (sql, check_migrations.destructive(sql))
 
 
+
+@pytest.mark.parametrize("sql", [
+    "alter table public.jobs set schema archive;",
+    "ALTER TABLE IF EXISTS public.jobs SET SCHEMA archive;",
+    "alter type public.job_status set schema archive;",
+    "alter domain public.d set schema archive;",
+    "alter view public.public_jobs set schema archive;",
+    "alter materialized view public.m set schema archive;",
+    "alter sequence public.s set schema archive;",
+    "alter foreign table public.f set schema archive;",
+    "do $$ begin execute 'alter table public.jobs set schema archive'; end $$;",
+])
+def test_set_schema_is_refused_like_a_rename(repo, sql):
+    assert (1, "SET SCHEMA") in check_migrations.destructive(sql), check_migrations.destructive(sql)
+    write(repo, "20261227100000_bad.sql", "-- fine so far\n" + sql + "\n")
+    out = run(repo, "--base", "main")
+    assert out.returncode == 1 and "20261227100000_bad.sql:2: SET SCHEMA" in out.stdout, out.stdout
+
+
+def test_a_function_may_move_to_another_schema():
+    assert check_migrations.destructive("alter function private.f() set schema extensions;") == []
+
+
+def test_a_table_created_in_the_same_file_may_cascade_through_alter_table():
+    for sql in [
+        "create table public.n (id int); alter table public.n add constraint f foreign key (id) "
+        "references public.jobs (id) on delete cascade;",
+        "create table if not exists private.n (id uuid);\nalter table private.n add column j uuid "
+        "references public.jobs on delete cascade;",
+        "create table n (id int); alter table public.n add constraint f foreign key (id) "
+        "references public.jobs (id) on delete cascade;",
+    ]:
+        assert check_migrations.destructive(sql) == [], (sql, check_migrations.destructive(sql))
+    # Another table, created elsewhere, is still refused.
+    assert check_migrations.destructive(
+        "create table public.n (id int);\nalter table public.m add constraint f foreign key (id) "
+        "references public.jobs (id) on delete cascade;") == [(2, "ON DELETE CASCADE on an existing table")]
+    # And so is dropping a column of the new table's neighbour.
+    assert check_migrations.destructive(
+        "create table public.n (id int); alter table public.jobs drop column skills;") == [(1, "DROP COLUMN")]
+
 def test_messages_publications_and_written_out_strings_pass():
     for sql in [
         # A RAISE's text is a message, never run.

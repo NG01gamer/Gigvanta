@@ -194,6 +194,8 @@ def test_export_keeps_every_key():
     expected = EARLIER_EXPORT_KEYS | {"saved_searches"}
     if _db_scalar("select to_regclass('private.emails') is not null") == "t":
         expected |= {"email_settings", "emails"}
+    if _db_scalar("select to_regclass('private.restricted_profile_text') is not null") == "t":
+        expected |= {"profile_text_held"}   # 20261228000100_profile_visibility.sql
     assert set(data) == expected
     assert [(x["id"], x["name"], x["filters"]) for x in data["saved_searches"]] == [(s["id"], "Weekend",
                                                                                       {"when": "weekend"})]

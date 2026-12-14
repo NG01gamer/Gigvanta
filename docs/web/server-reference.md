@@ -83,7 +83,7 @@ Production facts marked **[prod, checked 2026-12-07]** come from read-only calls
 
 | Call | Body / notes |
 |---|---|
-| `POST /auth/v1/signup` | `{email, password, data: {full_name, role, birth_year}}`. `full_name` 1..100 chars after trim (required); `role` `worker`/`employer` (lowercased); `birth_year` 4-digit string/number, 1900..Prague year; **workers must give it and be >= 15** by `prague_year - birth_year - 1`; **employers must give it and be >= 18** (`20261224100000_minor_privacy.sql`; before it they could omit it). A worker under 18 starts with `private_profile = true`. Invalid -> 500 "Database error saving new user" (validate first; app wording: "Enter your full name.", "Use at least 8 characters for your password.", "You need to be at least 15 to join Gigvanta as a worker."). App sends `birth_year` as an int, only when > 0. No birth *date* exists anywhere: ages are year-only, conservative, Prague calendar year. |
+| `POST /auth/v1/signup` | `{email, password, data: {full_name, role, birth_year}}`. `full_name` 1..100 chars after trim (required); `role` `worker`/`employer` (lowercased); `birth_year` 4-digit string/number, 1900..Prague year; **workers must give it and be >= 15** by `prague_year - birth_year - 1`; **employers must give it and be >= 18** (`20261224100000_minor_privacy.sql`; before it they could omit it). Every worker starts with `private_profile = true` ("First L."; `20261228000100_profile_visibility.sql`; before it only one under 18 did); an adult may make it public, an employer starts public. Invalid -> 500 "Database error saving new user" (validate first; app wording: "Enter your full name.", "Use at least 8 characters for your password.", "You need to be at least 15 to join Gigvanta as a worker."). App sends `birth_year` as an int, only when > 0. No birth *date* exists anywhere: ages are year-only, conservative, Prague calendar year. |
 | `POST /auth/v1/token?grant_type=password` | `{email, password}` -> session. |
 | `POST /auth/v1/token?grant_type=refresh_token` | `{refresh_token}`. JWT expiry 3600 s; refresh-token rotation on. App refreshes 60 s before expiry; a 4xx on refresh = signed out. |
 | `POST /auth/v1/logout?scope=local` | ends this session only (without `scope=local` every device is signed out). |
@@ -119,11 +119,28 @@ value ignored), `role` (`worker|employer`, immutable), `avatar_color` (<=32, ran
 public badge: server only (a client's value is replaced by the stored one without an error).
 - Grants: A select (all listed columns); U select/insert/update.
 - RLS: A sees only `not private_profile` and nobody whose birth year says they may be under 18
-  (`private.shown_to_anon`, `20261224100000_minor_privacy.sql`), whatever their setting; U sees all. U
+  (`private.shown_to_anon`, `20261224100000_minor_privacy.sql`), whatever their setting. U
+  (`20261228000100_profile_visibility.sql`) sees: their own row; every adult's row; the row of someone who may be
+  under 18 only when related to them (`private.related_to`: an application between the two either way, any status;
+  a chat in which the person whose row it is has written (a chat only the caller opened or wrote in doesn't count,
+  `20261228000500_visibility_followups.sql`); a review either way; posts and comments are no relationship; a block
+  either way ends it); and admins and moderators see all. When someone who may be under 18 applies, or writes their
+  first message in a chat, their row's `updated_at` moves, so an incremental pull (`updated_at=gt.<cursor>`) brings
+  the row that has just become visible. A row U
+  can't see is simply absent (an embed such as `post_comments?select=*,profiles(display_name)` gives `null`). U
   insert/update own row only (`id = uid`).
-- A birth year set or corrected so that a worker may be under 18 who wasn't switches a public profile to private
-  and tells them (`profile_private`, §6); a minor may switch it off again (signed-in members then see the full
-  name; anon still nothing). Workers only: an employer's profile is never switched.
+- New workers start private (see 2); adults keep the choice they made. Someone who may be under 18 is always
+  private: a birth year set or corrected that way switches a public profile to private and tells them
+  (`profile_private`, §6), and a change to `private_profile = false` is refused for every writer -> 403
+  `hint: minor_private`. Workers only: an employer's profile is never switched.
+- **Restricted accounts' text** (same migration): while the account is limited by a moderator or admin (a limit
+  by reports alone stops messages to anyone under 18 but leaves the text, since
+  `20261228000600_abuse_followups.sql`; a moderator's uphold or an admin's limit turns it into a moderator's),
+  `bio`, `location`, `skills` and `experience` read `''` for everyone, the account
+  included (the text is held server-side and written back when the limit is lifted; `rpc/export_my_data` shows it
+  as `profile_text_held`). The account's own change to any of the four -> 403 `hint: profile_text_locked`; sending
+  the same `''` back is fine. When text is held the account gets one `account_restricted` notice titled "Profile
+  text hidden" (§6).
 - Rules: id/role can't change (403; id -> `hint id_fixed`). Changing display name (via full_name or private
   toggle) rewrites the name in every notification this person caused (section 6).
 
@@ -209,9 +226,11 @@ the start is the next day).
     applicants get `job_closed` with the "Its last day has passed." body (applications stay pending) and the
     employer gets one `job_ended` (see 6). Flexible, weekly without an until date and jobs without a schedule
     never close this way.
-  - draft -> open sets created_at = now.
+  - draft -> open sets created_at = now. open|closed -> draft is refused for clients (403
+    `hint: no_back_to_draft`, `20261228000300_integrity.sql`): close the job instead.
   - hidden job: title/description can't change and job can't be deleted (403 `hint: job_hidden_locked`);
-    closing is fine.
+    closing is fine. A job a suspension hid answers its suspended employer 403 `hint: suspended` instead
+    (`20261228000400_suspension_followups.sql`).
   - repost guard (insert or title/description change): if any non-restored hidden job of this employer has the
     same title key or description key (letters+digits, lowercased; empty never matches) -> 403 `hint: repost`.
   - new id that other people reported -> 409 `23505` "this id is already in use".
@@ -251,7 +270,9 @@ the start is the next day).
 title, description, category, location, payment_type, payment, duration, remote, skills, min_age, created_at,
 updated_at, duration_kind, experience_level, employer_verification, employer_company_name, schedule_kind, start_date,
 end_date, weekdays, start_time, end_time`, where `status='open' and not hidden`. Caller's RLS applies to jobs
-and profiles, so for U it also applies the age filter and blocks. No `status`/`hidden` columns.
+and profiles, so for U it also applies the age filter and blocks. No `status`/`hidden` columns. The rating and
+count cover every review of the employer that is neither hidden nor removed, whoever wrote it and whoever reads
+(`private.review_stats`, `20261228000600_abuse_followups.sql`); the reviews themselves still read only as below.
 
 ### employer_verifications (owner only)
 `user_id` (PK), `kind` (`company|person`), `state` (`unverified|pending|verified|rejected`), `company_name`
@@ -341,7 +362,8 @@ Unique (job_id, worker_id).
 - On completed: `transactions` row (amount = rate x hours for hourly with hours, else payment).
 - Notifications: see 6.
 - Rate limit `application` on new rows (429 `rate_limit`, `details: application`): 30 per 24 h for a new account,
-  100 for an established one. Reopening a withdrawn application (an update) is not counted.
+  100 for an established one. Reopening a withdrawn application (withdrawn -> pending) counts too, and works twice
+  per application; the third -> 403 `hint: reopen_limit` (`20261228000300_integrity.sql`).
 
 ### transactions (U select only, rows from trigger)
 `id, application_id (unique), amount numeric(12,2), completed_at, created_at, updated_at`. Visible to the
@@ -357,18 +379,28 @@ must be a job of user_a or user_b (else 403, no hint).
 - U select/update: participants. U insert: participant and not blocked.
 - Safety on insert (from client, new pair+job only; an existing row just conflicts -> 409):
   - caller counted as minor sender (worker whose oldest birth year says < 18) and not limited: only `conversation`
-    limit counted. A limited one goes the way below (`restricted` toward someone under 18).
-  - else: `contact_check` and `conversation` limits checked first (429 `rate_limit`); then contact refusal
-    (`restricted`, `minor_reply_needed`, `minor_contact`) -> **403, body `[]`, header X-Gigvanta-Refusal**,
-    nothing inserted, counted under `contact_check`; else counted under `conversation`.
+    limit counted, and a chat with someone who may be under 18 they have no chat with yet counts `minor_chat`
+    (3 a day while the account is younger than 14 days, then 10; `private.minor_contact_settings`; over it 429
+    `rate_limit`, `details: minor_chat`; `20261228000200_teen_friction.sql`). A limited one goes the way below
+    (`restricted` toward someone under 18).
+  - else: `contact_check` and `conversation` limits checked first (429 `rate_limit`); then someone the caller can't
+    see (no such account, or someone who may be under 18 with no relationship to them, as for profiles) ->
+    `unavailable`; then contact refusal (`restricted`, `minor_reply_needed`, `minor_contact`) -> **403, body `[]`,
+    header X-Gigvanta-Refusal**, nothing inserted, counted under `contact_check` (a random id is no 409 any more);
+    else counted under `conversation`.
+  - `last_message_at` on a client insert is kept at or below now() (null stays null; a past value is kept);
+    a client's change of it on update is ignored (`20261228000300_integrity.sql`).
 - participants/job immutable (403); id `id_fixed`.
 
 ### messages
 `id`, `conversation_id`, `sender_id` (default uid), `body` (1..4000), `read` bool, timestamps.
-- U select: participants. U insert: `sender_id = uid`, participant, not blocked. U update: participants, but only
+- U select: participants. U insert: `sender_id = uid`, participant, not blocked; a client's new message is
+  always stored with `read = false` (`20261228000300_integrity.sql`). U update: participants, but only
   `read` may change, and only the recipient's change sticks (sender's is silently ignored).
-- Insert safety (new id only): contact refusal for existing chats (`restricted`, `minor_reply_needed`;
-  never `minor_contact`) -> 403 raised error with `hint`; then `message` rate limit (429).
+- Insert safety (new id only): contact refusal for existing chats (`restricted`, `minor_reply_needed`,
+  `teen_reply_needed`; never `minor_contact`) -> 403 raised error with `hint`; then `message` rate limit (429).
+  `teen_reply_needed`: between two people under 18, the one who wrote first sends one message and waits for a
+  reply; once both have written both write freely (`20261228000200_teen_friction.sql`).
 - created_at: now (or X-Written-Ago, not for web), never before the conversation or the sender's last message.
 - Insert bumps `last_message_at` and notifies the other side (`message`).
 
@@ -382,10 +414,14 @@ reports (three reporters, or a moderator's Uphold; a Restore shows it again) / r
 (`rpc/admin_delete_review`; the row and its text stay for the moderators). A client's values are ignored (stored
 false) and there is no update.
 Unique (job_id, reviewer_id, target_id). No update. A select: only when both profiles are public and the review is
-neither hidden nor deleted. U select: every review that is neither, plus the caller's own (as reviewer) whatever
-its flags, so "Reviewed" still shows; **filter `hidden=is.false&deleted=is.false` in every list, average and
+neither hidden nor deleted. U select: every review that is neither and whose reviewer and target are both shown
+to the caller (an adult, someone related to them, themselves; `20261228000500_visibility_followups.sql`: a review
+about or by someone who may be under 18 reads only for the two sides, people related to that person, and admins and
+moderators), every one about the caller that is neither, plus the caller's own (as reviewer) whatever its flags, so
+"Reviewed" still shows (a rating computed from this list counts only the reviews the caller may read;
+`public_jobs` counts them all); **filter `hidden=is.false&deleted=is.false` in every list, average and
 count** (the person a hidden or removed review is about never reads it: not by id, and not in `reviews_received`
-of `rpc/export_my_data`). `public_jobs.employer_rating` / `employer_review_count` leave both out for everyone.
+of `rpc/export_my_data`). `public_jobs.employer_rating` / `employer_review_count` leave hidden and removed ones out for everyone.
 U insert: as self, not self-review, only the two sides of a **completed** application for that job, not
 across a block; **the employer only once the worker confirmed the job** (`applications.worker_confirmed_at`):
 before that 403 `hint: not_confirmed`. The worker's review of the employer needs no confirmation. A `comment` from
@@ -405,6 +441,8 @@ person can't see it). Effects: new block (or re-block) closes not-started applic
 (blocker's own -> withdrawn, the other's -> rejected) **without notifications**; blocks hide jobs/posts/comments
 both ways, stop new messages, conversations, reviews, comment notifications, hiring. Unblock stamps
 `blocks_changed_at` (blocker) / `unblocked_by_others_at` (blocked) in private_details (pull-again signal).
+A client insert naming an id with no account answers 403 hint `unavailable` ("This person isn't available."),
+never the foreign key's 409 (`20261228000700_existence_and_ratings.sql`).
 
 ### reports
 `id`, `reporter_id` (default uid; nullable — set null when reporter deletes account), `target_kind`
@@ -460,7 +498,12 @@ U select/insert/update/delete own; A nothing. At most 10 per person: the 11th in
   A column grants: posts (id, author_id, body, deleted, hidden, created_at, updated_at); comments
   (id, post_id, author_id, body, deleted, hidden, created_at, updated_at); likes (post_id, deleted,
   created_at, updated_at; `user_id` no longer, since `20261224100000_minor_privacy.sql`).
-- U select: own always (incl. deleted/hidden), others' unless hidden or blocked either way; likes all.
+- U select: posts: own always (incl. deleted/hidden), others' unless hidden or blocked either way. Comments: own
+  always; others' unless hidden or blocked either way, and only while the post is visible to the caller (not
+  deleted, not hidden, no block with its author: `private.post_visible`). Likes: own always; others' only while
+  the post is visible to the caller (`20261228000300_integrity.sql`; before it, all). The post's author reads
+  them under their own post also while it is hidden (`private.own_post`, `20261228000600_abuse_followups.sql`).
+- Names of comment authors whose profile the caller can't read: `POST rpc/comment_authors {p_post}` (§4).
 - U insert own; comment/like only on a visible post (not deleted, not hidden, not blocked). Insert with
   `deleted=true` -> 403. Soft delete scrubs body to `[deleted]`, final. author/post_id immutable, hidden kept.
 - Rate limits `post`, `comment`. Comment notifies post author (`comment`), not self, not deleted post, not across a block.
@@ -468,7 +511,10 @@ U select/insert/update/delete own; A nothing. At most 10 per person: the 11th in
 
 ### public_feed (view, security_invoker) — A and U select
 `id, author_id, author_name, author_avatar_color, body, created_at, updated_at, like_count, comment_count`
-(non-deleted, non-hidden posts; counts exclude deleted/hidden comments).
+(non-deleted, non-hidden posts; counts exclude deleted/hidden comments). `author_name` and `author_avatar_color`
+come from `private.feed_author` (`20261228000100_profile_visibility.sql`): the display name ("First L." for a
+private profile) and colour only, also when the author's profile row is hidden from the caller. The posts policies
+still decide which posts are there (anon: none by anyone who may be under 18).
 
 ### Service-only (never from the web)
 Tables `moderators`, `moderation_log` (RLS on, no client grants; moderators read the log through `rpc/mod_log`).
@@ -534,7 +580,8 @@ publisher and metrics workers use the service key, admins the `rpc/marketing_*` 
 
 | RPC | Returns / raises |
 |---|---|
-| `POST rpc/contact_check {p_other uuid}` (volatile) | `{"refusal": null | "minor_contact" | "minor_reply_needed" | "restricted" | "adult_unconfirmed"}`. Not signed in -> 42501. Caller a minor sender who isn't limited -> always null, not counted (a limited one goes the way below and can hear `restricted` toward someone under 18). Existing general chat with them -> refusal for sending a message (not counted). Only a job chat with them -> checks `contact_check` + `conversation` limits without counting (429 `rate_limit` possible) and answers. Otherwise counts one `contact_check` (429 over limit). App: on 429 shows "You're starting a lot of chats in a short time. Wait a little and try again." unless it already has the general chat. |
+| `POST rpc/contact_check {p_other uuid}` (volatile) | `{"refusal": null | "minor_contact" | "minor_reply_needed" | "restricted" | "adult_unconfirmed" | "unavailable"}`. `unavailable` (`20261228000200_teen_friction.sql`): about someone new the caller can't see (no such account, or someone who may be under 18 with no relationship to the caller), counted like any other answer about someone new; a random id and a hidden young person get the same answer. Also `unavailable` in a chat they already have when a
+block either way hides that person (`20261228000500_visibility_followups.sql`). Not signed in -> 42501. Caller a minor sender who isn't limited -> always null, not counted (a limited one goes the way below and can hear `restricted` toward someone under 18). Existing general chat with them -> refusal for sending a message (not counted). Only a job chat with them -> checks `contact_check` + `conversation` limits without counting (429 `rate_limit` possible) and answers. Otherwise counts one `contact_check` (429 over limit). App: on 429 shows "You're starting a lot of chats in a short time. Wait a little and try again." unless it already has the general chat. |
 | `POST rpc/delete_my_account {p_password}` | JSON string: `"deleted"`, `"wrong_password"`, `"too_many_attempts"` (5 wrong in 15 min; slow on purpose), `"password_changed_recently"` (within 1 day of any password change). App wording: "That password isn't right." / "Too many wrong passwords. Wait 15 minutes, then try again." / "Your password was changed less than a day ago. To keep your account safe, it can be deleted a day after that change. Try again tomorrow." / "Your account and everything in it has been deleted." Then sign out locally. Other people's notifications from the person say "Former member". Reported content, reports filed, adult–minor chats kept one year for moderators. |
 | `POST rpc/export_my_data {}` | One JSON object: `format: "gigvanta-export-1"`, `exported_at`, `account` {id, email, new_email, created_at, last_sign_in_at}, `profile`, `private_details`, `jobs`, `applications`, `conversations`, `messages`, `reviews_written`, `reviews_received` (without the ones hidden after reports or removed by a moderator), `transactions`, `saved_jobs`, `blocked_users`, `reports`, `posts`, `post_comments`, `post_likes`, `notifications`, `verification` (the own `employer_verifications` row without `decided_by`, or null), `email_settings` {applications, messages, account, updated_at} (`on, on, on, null` without a row), `emails` (each email sent to the account, oldest first: {group, item_count, state, created_at, sent_at}; never its address, subject or content), `saved_searches` (the own rows, oldest first). |
 | `POST rpc/email_unsubscribe {p_token, p_group}` (**anon and authenticated**) | The stop link in an email (`#/email-off?t=<token>&g=<group>`): turns `p_group` (`applications`, `messages`, `account`, `alerts` = the alert email of every saved search, which become `alert: 'off'`, or `all` = all four) off for the account the token was made for, without signing in. Always `{"group": p_group}`, also for an account that no longer exists (nothing is written then). 400 hint `bad_group` (22023) for another or a missing group; 403 hint `bad_link` (PT403) for a token that isn't valid. The token (44 characters, base64url) is signed by the server and names no account to the page. |
@@ -545,9 +592,13 @@ publisher and metrics workers use the service key, admins the `rpc/marketing_*` 
 | `POST rpc/is_blocked {a, b}` | bool, only answers for pairs including the caller (else false). |
 | `POST rpc/request_verification {p_kind 'company'\|'person', p_company_name, p_ico, p_business_email, p_website, p_legal_name}` | JSON string, the new state (`"pending"`, or the current `"pending"`/`"verified"` when the same details are sent again, not counted). 403 hints `not_employer`, `verification_closed` (the owner hasn't opened verification on the server), `bad_ico`, `under_18`, `documents_missing`; 429 `rate_limit` (kind `verification`, 3 a day); 400 for an unknown kind or a bad website. New details from a verified employer clear the badge. |
 | `POST rpc/am_i_moderator {}` | bool: the caller is in `public.moderators`. Never refused for a signed-in account. |
-| `POST rpc/mod_report_queue {}` | Moderators only (else 403 hint `not_moderator`). JSON array of `moderation_queue` rows (`target_kind, target_id, reporters, first_reported, last_reported, reasons, acted_on, account_id, content, reported_versions, about_id`), most recently reported first, at most 500, each with `own_case` bool (the item or account is the caller's own; a review also when it is about the caller). A reported review: `target_kind` `review`, `content` `"<stars>/5"` and the comment on the next line, `account_id` its reviewer, `about_id` the person it is about (null for every other kind), `acted_on` true while hidden or removed. |
+| `POST rpc/mod_report_queue {}` | Moderators only (else 403 hint `not_moderator`). JSON array of `moderation_queue` rows (`target_kind, target_id, reporters, first_reported, last_reported, reasons, acted_on, account_id, content, reported_versions, about_id`), most recently reported first, at most 500, each with `own_case` bool (the item or account is the caller's own; a review also when it is about the caller). A moderator's queue leaves out such rows; an admin's keeps them, marked (`20261228000000_staff_checks.sql`). A moderator whose year of birth says they may be under 18, or who has no year of birth (`20261228000700_existence_and_ratings.sql`), has no moderator rights (every `mod_*` call 403 `not_moderator`, `am_i_moderator` false), as a suspended one. A reported review: `target_kind` `review`, `content` `"<stars>/5"` and the comment on the next line, `account_id` its reviewer, `about_id` the person it is about (null for every other kind), `acted_on` true while hidden or removed. |
 | `POST rpc/mod_resolve_report {p_target_kind, p_target_id, p_decision 'restore'\|'uphold', p_note}` | Moderators only. Same effect as `moderation_resolve`, plus a `moderation_log` row (`action 'report'`). Returns nothing (204). The caller's own item or account -> 403 hint `own_case`; a bad decision or kind -> 400 (22023). `p_target_kind` `review`: Restore shows it again, Uphold hides it (or keeps it hidden); a review an admin removed stays removed; `own_case` also for a review about the caller. |
-| `POST rpc/mod_log {p_limit}` | Moderators only. JSON array of the newest log rows (1..200, default 50), newest first: `id, moderator_id, moderator_name, action ('report'\|'verification'\|'view'\|'admin'), target_kind, target_id, decision, note, details, created_at`. An admin's row: `target_kind` `job`/`post`/`comment`/`user`, `decision` `edit`, `delete`, `restrict`, `lift`, `add_moderator` or `remove_moderator`; `details` names the item as it was then (`20261223000000_admin_followups.sql`): `{"title"}` for a job (an edit also `"fields"`, and the title as saved), `{"excerpt"}` for a post or comment (its first 80 characters), `{"name"}` for an account (`display_name`, masked for a private profile); never an email, birth year or message. Older admin rows: `{"fields"}` for an edit, else null. Other rows: null. |
+| `POST rpc/comment_authors {p_post}` | Signed in. `[{id, display_name, avatar_color}]`: the authors of the comments the caller reads under that post (the comments policy decides), the display name ("First L." for a private profile) and colour only, also when their profile is hidden from the caller (`20261228000600_abuse_followups.sql`). |
+| `POST rpc/notification_actors {p_ids}` | Signed in. `[{id, display_name, avatar_color}]` for those of `p_ids` who are `actor_id` of one of the caller's own notifications; name and colour only (same migration). |
+| `POST rpc/my_blocked_people {}` | Signed in. `[{id, display_name, avatar_color, updated_at}]`: the people the caller blocked (not unblocked), newest first; name and colour only, given when any signed-in member may see the person or they have something to do with the caller (an application, their message in a chat, a review), also after the block hides their profile; otherwise null name and colour, as for a deleted account (`20261228000700_existence_and_ratings.sql`). |
+| `POST rpc/profile_review_stats {p_user uuid}` (**anon and authenticated**) | `[{avg_rating numeric, review_count int}]`: a profile's rating (2 decimals, null with no reviews) and review count over every shown review (not hidden, not deleted, whoever wrote it), as `public_jobs` counts `employer_rating` / `employer_review_count`. `[]` for a profile the caller may not see (decided as for `profile_completed_jobs`) or an unknown id (same migration). |
+| `POST rpc/mod_log {p_limit}` | Moderators only. JSON array of the newest log rows (1..200, default 50), newest first, without (for a moderator who isn't an admin) the rows about them: their account, a job, post, comment, message or review of theirs, a review about them, their verification (`20261228000600_abuse_followups.sql`): `id, moderator_id, moderator_name, action ('report'\|'verification'\|'view'\|'admin'), target_kind, target_id, decision, note, details, created_at`. An admin's row: `target_kind` `job`/`post`/`comment`/`user`, `decision` `edit`, `delete`, `restrict`, `lift`, `add_moderator` or `remove_moderator`; `details` names the item as it was then (`20261223000000_admin_followups.sql`): `{"title"}` for a job (an edit also `"fields"`, and the title as saved), `{"excerpt"}` for a post or comment (its first 80 characters), `{"name"}` for an account (`display_name`, masked for a private profile); never an email, birth year or message. Older admin rows: `{"fields"}` for an edit, else null. Other rows: null. |
 | `POST rpc/mod_verification_queue {}` | Moderators only. `{"requests": [...], "overdue_documents": n}`. `requests`: pending rows except the caller's own, oldest `requested_at` first (at most 200), each `user_id, kind, company_name, ico, business_email, website, legal_name, name_changed_from, requested_at, display_name, full_name, birth_year, created_at` (the account's), `documents` (full object names, `<uid>/<slot>-<hex>.<ext>`, only those uploaded after the last decision, sorted; empty unless the request is a private person's and both `document` and `selfie` are there) and `waiting_for_documents` (a person without both `document` and `selfie`). `overdue_documents`: ID files more than a day past their deletion date; not 0 means the clean-up isn't running. |
 | `POST rpc/mod_open_document {p_user}` | Moderators only. Call before listing or signing someone's files: writes a `moderation_log` row (`action 'view'`, `target_kind 'verification'`, `decision 'opened'`), which opens that folder to this moderator in Storage for 5 minutes, for this request only. 204. Hints `own_case` (own folder), `not_pending` (no waiting request), `no_documents` (a company's request, or a person's folder without both `document` and `selfie`). |
 | `POST rpc/mod_decide_verification {p_user, p_decision 'verify'\|'reject', p_reason, p_legal_name, p_adult_confirmed}` | Moderators only. JSON string, the new state (`"verified"`/`"rejected"`). Hints: `own_case`; `not_pending`; `reason_needed` (reject without a 1..500 character reason; person approval without `p_adult_confirmed` and `p_legal_name`); `name_mismatch` (legal name, lower-cased with spaces folded, isn't the account's full name); `documents_missing` (person folder lacks `document` or `selfie`). Bad decision -> 400 (22023). On success: row decided (person: `legal_name` as checked, spaces tidied, `adult_confirmed`), badge set on verify, a `verification` notification, a log row (`note` = the reason on reject). Files stay until deleted; the deciding moderator can list and delete them (the ones uploaded before the decision) in Storage for 15 minutes. |
@@ -557,9 +608,9 @@ publisher and metrics workers use the service key, admins the `rpc/marketing_*` 
 | `POST rpc/admin_delete_job {p_job, p_reason}` | Admins only. Deletes another employer's job where the employer's own delete would: 403 `work_under_way` with an `in_progress` or `completed` application or a review; 403 `job_hidden_locked` while hidden after reports; 403 `draft_job` for a draft; `own_case`; 404 `not_found`. Pending/accepted applicants get `job_removed` "Job removed by a moderator" (emailed, §6), the employer `moderation` "Job removed by a moderator" (emailed); log `decision 'delete'`, `details {"title"}`. 204. |
 | `POST rpc/admin_delete_post {p_post, p_reason}` / `rpc/admin_delete_comment {p_comment, p_reason}` | Admins only. A soft delete as the author's (body `[deleted]`, final), also of a hidden post; the author gets `moderation` "Post removed by a moderator" / "Comment removed by a moderator" with the start of the text (comment: `link_id` = the post; emailed without it, §6); log `details {"excerpt"}`, the same start. `own_case`; 404 `not_found` when missing or deleted already. 204. |
 | `POST rpc/admin_delete_review {p_review, p_reason}` | Admins only (`20261224200000_review_safety.sql`). Removes a review for good: `reviews.deleted = true` (the row and its text stay for the moderators; nobody but its reviewer reads it, and no list, average or count has it). The reviewer gets `moderation` "Review removed by a moderator" with the start of the comment, or `<stars>/5` when it has none (`link_id` null); log `target_kind 'review'`, `decision 'delete'`, `details {"excerpt"}`, the same text. 204. `own_case` for a review the caller wrote or one about them; 404 `not_found` (no such review, or removed already); 400 `reason_long`. A moderator's later Restore doesn't bring it back. |
-| `POST rpc/admin_set_restricted {p_user, p_on, p_reason}` | Admins only. bool, whether the account is limited now. `true`: the account can't message anyone under 18 (`private.account_restrictions`, reason `moderator`, the same limit as three reporters or an uphold) and gets `account_restricted` "Messaging limited" with the moderator's wording (§6); `false`: lifted as a moderator's Restore of the account does (`moderation_resolve` 'user' 'restore'): the reports about the account and its messages dismissed (so the next one counts from one), the reporters of the open ones told (`report_reviewed`, "found no rule broken"), the account told nothing; the log gets `action 'report'` `decision 'restore'` (when reports counted) and then the admin's `lift`. Log rows' `details {"name"}` (removed when the account is deleted). Asking for the current state changes nothing (lifting an account that isn't limited closes no reports). 400 without `p_on`; `own_case`; 404 `not_found`. |
+| `POST rpc/admin_set_restricted {p_user, p_on, p_reason}` | Admins only. bool, whether the account is limited now. `true`: the account can't message anyone under 18 (`private.account_restrictions`, reason `moderator`, the same limit as three reporters or an uphold) and gets `account_restricted` "Messaging limited" with the moderator's wording (§6); `false`: lifted as a moderator's Restore of the account does (`moderation_resolve` 'user' 'restore'): the reports about the account and its messages dismissed (so the next one counts from one), the reporters of the open ones told (`report_reviewed`, "found no rule broken"), the account told nothing; the log gets `action 'report'` `decision 'restore'` (when reports counted) and then the admin's `lift`. Log rows' `details {"name"}` (removed when the account is deleted). Asking for the current state changes nothing (lifting an account that isn't limited closes no reports), except that `true` on an account limited by reports alone makes the limit the admin's (its profile text is then held, and the log gets `restrict`; `20261228000600_abuse_followups.sql`). 400 without `p_on`; `own_case`; 404 `not_found`. |
 | `POST rpc/admin_list_moderators {}` | Admins only. `[{user_id, display_name, role, is_admin, note, created_at}]`, admins first, then moderators, longest first. |
-| `POST rpc/admin_add_moderator {p_user}` | Admins only. JSON string `"added"`, `"already"`, or `"admin"` (an admin moderates already; nothing changes). 403 `moderator_minor` when the account's birth year says under 18; 404 `not_found`. |
+| `POST rpc/admin_add_moderator {p_user}` | Admins only. JSON string `"added"`, `"already"`, or `"admin"` (an admin moderates already; nothing changes). 403 `moderator_minor` when the account's birth year says under 18; 403 `moderator_year_missing` when the account has no year of birth (`20261228000700_existence_and_ratings.sql`); 404 `not_found`. |
 | `POST rpc/admin_remove_moderator {p_user}` | Admins only. `"removed"` or `"not_moderator"`. 403 `is_admin` for an admin (the owner removes admins in SQL). |
 | `POST rpc/admin_find_users {p_query}` | Admins only. At most 20 accounts whose `display_name` contains the text (case and accents ignored; `%` and `_` are plain characters), or the one with that id: exact name first, then names starting with it. `[{id, display_name, role, created_at, is_moderator (in moderators), is_admin, restricted, suspended, suspended_until}]` (`suspended_until` null: until lifted, or not suspended); never an email, birth year or other private detail; a private profile is found only by its masked name. 400 `query_short` under 2 characters (after trimming). |
 | `POST rpc/admin_suspend_account {p_user, p_reason, p_until}` | Admins only (`20261227100100_suspension.sql`; the owner can let moderators, never against a moderator). Suspends the account: banned at Auth (`p_until`, or for good) and signed out everywhere, its open jobs, visible posts and comments hidden (recorded; nothing deleted), logged (`admin` `suspend`, `details {name, suspension, until, hidden, signed_out}`), and it gets `account_suspended` "Account suspended" (§6). Returns `{user_id, suspended: true, reason, until, created_at, signed_out, hidden: {jobs, posts, comments}}`. `p_reason` required (400 `reason_required`, `reason_long` over 200); `p_until` an ISO timestamp in the future, at most 10 years away, or null (400 `bad_until`; never `infinity`); 403 `not_admin`, `own_case`, `is_admin` (an admin can't be suspended), `is_moderator`; 404 `not_found`; 409 `already_suspended`. A suspended moderator has no moderator rights until it ends (every `mod_*` call answers 403 `not_moderator`, and suspending answers `not_admin`), and while it lasts a moderator's `restore` of a report about something it hid leaves that item hidden until the lift. |
@@ -593,6 +644,12 @@ publisher and metrics workers use the service key, admins the `rpc/marketing_*` 
 | `rate_limit` | posts, post_comments, reports, messages, conversations, applications inserts; contact_check | 429, `details` = kind | App (sync queue): "You're sending a lot in a short time. The rest waits here and goes out later, as the limit allows." Server message: "You're sending a lot in a short time. Wait a little and it will go through." (Web has no queue: use the server's wording.) |
 | `contact_rate_limit` | app-side label for 429 from contact_check | 429 | "You're starting a lot of chats in a short time. Wait a little and try again." |
 | `job_hidden` | application status -> accepted/in_progress/(pending->completed) on a hidden job; setting or clearing `shortlisted_at` on one | 403 | "This job was hidden after reports. Nobody can be hired for it until a moderator has reviewed it." |
+| `minor_private` | profiles update to `private_profile = false` for a worker who may be under 18 (any writer; `20261228000100_profile_visibility.sql`) | 403 | Server: "People under 18 always have a private profile on Gigvanta." |
+| `profile_text_locked` | profiles update of `bio`, `location`, `skills` or `experience` while a moderator's or admin's limit holds the text (same migration; `20261228000600_abuse_followups.sql`) | 403 | Server: "A Gigvanta moderator limited this account, so its profile text, location, skills and experience are hidden and can't be changed until the limit is lifted." |
+| `teen_reply_needed` | message insert (raised) between two people under 18 before the other one has written (`20261228000200_teen_friction.sql`) | 403 | Server: "You can send one message to someone under 18 you haven't talked to before. Wait for their reply before you write again." |
+| `unavailable` | conversation insert (header only), contact_check (200 JSON): someone new the caller can't see, or no such account (same migration; a young caller's new chat with no such account too, and a blocked_users insert naming no such account, as an error with this hint: `20261228000700_existence_and_ratings.sql`) | 403 (`[]` body) / 200 JSON | Server: "This person isn't available." |
+| `no_back_to_draft` | jobs update of an open or closed job to `draft` (`20261228000300_integrity.sql`) | 403 | Server: "A published job can't go back to being a draft. You can close it instead." |
+| `reopen_limit` | applications update withdrawn -> pending a third time for the same application (same migration) | 403 | Server: "You've applied again to this job twice already, so this application can't be reopened." |
 | `job_hidden_locked` | edit title/description or delete a hidden job | 403 | "This job was hidden after reports. It can't be edited or deleted until a moderator has reviewed it, but you can close it." |
 | `repost` | job insert / title-description change matching a hidden job's text | 403 | "A job with this title or description was hidden after reports, so it can't be posted again until a moderator has reviewed it." |
 | `not_employer` | rpc/request_verification by a worker | 403 | (web) "Only employer accounts can be verified." |
@@ -628,10 +685,11 @@ publisher and metrics workers use the service key, admins the `rpc/marketing_*` 
 | `not_found` | `rpc/admin_*`: the job, post, comment or account is gone (or the post/comment deleted already) | 404 (`PT404`) | (web) "It isn't here any more. Refresh the page." |
 | `bad_patch` | rpc/admin_update_job: not an object of the employer's fields, or a status other than open/closed | 400 | (web) never sent: the form sends only those; generic "couldn't be saved". |
 | `reason_long` | `rpc/admin_*`: a reason over 200 characters | 400 (`22001`) | (web) "The reason can be at most 200 characters." (the fields stop at 200) |
-| `moderator_minor` | rpc/admin_add_moderator: the account's birth year says under 18 | 403 | (web) "Moderators must be 18 or over." |
+| `moderator_minor` | rpc/admin_add_moderator: the account's birth year says under 18 (`20261228000000_staff_checks.sql`; server: "moderators must be 18 or over by their year of birth") | 403 | (web, app) "Moderators must be 18 or over." |
+| `moderator_year_missing` | rpc/admin_add_moderator: the account has no year of birth (`20261228000700_existence_and_ratings.sql`; server: "moderators must have given their year of birth") | 403 | (web, app) "This account has no year of birth, and moderators must have given one. The account holder can add it, then try again." |
 | `is_admin` | rpc/admin_remove_moderator on an admin | 403 | (web) "Admins can't be removed here. The site owner does that." |
 | `query_short` | rpc/admin_find_users under 2 characters | 400 | (web) "Type at least 2 characters of the name, or the account ID." |
-| `suspended` | any write by a suspended account that would put text or content in front of others (new message, conversation, application, job, post, comment, like, review, verification request; editing a message, job other than closing, application other than withdraw/reject, post/comment/review other than deleting, any profile column but making a public profile private, any change to a conversation, `private_details.full_name`), directly or through an RPC | 403 (`42501`) | (web) "Your account is suspended" with the contact address (`rpc/suspension_contact`). |
+| `suspended` | any write by a suspended account that would put text or content in front of others (new message, conversation, application, job, post, comment, like, review, verification request; editing a message, job other than closing, application other than withdraw/reject, post/comment/review other than deleting, any profile column but making a public profile private, any change to a conversation, `private_details.full_name`), directly or through an RPC; also the suspended employer's delete or title/description edit of a job its suspension hid (`20261228000400_suspension_followups.sql`; a job reports hid still answers `job_hidden_locked`) | 403 (`42501`) | (web) "Your account is suspended" with the contact address (`rpc/suspension_contact`). |
 | `user_banned` (Auth, `error_code`) | password sign-in of a suspended account; its refresh fails too | 400 | (web, desktop) "Your account is suspended" with the contact address (`rpc/suspension_contact`, anon). |
 | `reason_required` | rpc/admin_suspend_account without a reason | 400 | (web) "Say why the account is suspended." |
 | `bad_until` | rpc/admin_suspend_account with an end that isn't a finite time in the future, at most 10 years away | 400 | (web) "Pick an end in the future, at most 10 years away, or none." |
@@ -708,12 +766,12 @@ Client-side safety UI (no server data needed beyond `minor_adult` and own birth 
 | `message` | other participant | conversation | sender | `New message from <name>` / preview elided to 120 UTF-16 units with "…" |
 | `comment` | post author | post | commenter | "New comment on your post" / `<name>: <comment elided to 80>` |
 | `review` | target | job | reviewer | "New review" / `<name> rated you N/5 for "<title>"`; where the reviewer is limited toward the target (`private.contact_refusal`): `You were rated N/5 for a job.` (web variant `plain`) |
-| `account_restricted` | restricted account | NULL | — | "Messaging limited" / `Several people reported your account, so you can't message anyone under 18 for now. A Gigvanta moderator will review the reports.`; limited by an admin (`rpc/admin_set_restricted`): `A Gigvanta moderator limited your account, so you can't message anyone under 18 for now.` + ` Reason: <reason>` when given |
+| `account_restricted` | restricted account | NULL | — | "Messaging limited" / `Several people reported your account, so you can't message anyone under 18 for now. A Gigvanta moderator will review the reports.`; limited by an admin (`rpc/admin_set_restricted`): `A Gigvanta moderator limited your account, so you can't message anyone under 18 for now.` + ` Reason: <reason>` when given; when a moderator's or admin's limit holds the profile text (`20261228000600_abuse_followups.sql`): "Profile text hidden" / `While your account is limited, your profile text, location, skills and experience are hidden and can't be changed. They come back when the limit is lifted.` |
 | `account_suspended` | the suspended account | NULL | — | `20261227100100_suspension.sql`, in the app only (not emailed): "Account suspended" / `A Gigvanta admin suspended your account until <d Mon YYYY, HH:MI> (Prague time)` (or `until a Gigvanta admin lifts it`) `. You can't post, message, apply or change your profile, and what you posted is hidden. You're signed out until then. To get your data or delete your account, use the contact below. To ask about it, write to <contact>.` (or `… use the contact details on Gigvanta's website.`) + ` Reason: <reason>`; "Suspension lifted" / `A Gigvanta admin lifted the suspension of your account. What it hid is visible again.` (end date: `The suspension of your Gigvanta account has ended. …`) |
 | `job_hidden` | pending/accepted applicants of a job a suspension hid | job | — | "Job on hold" / `A job you applied to is on hold for now. Nobody new can be hired for it until it is back.` (never says why, never the title; not emailed) |
 | `moderation` | the employer / author concerned | job (edited), post (comment removed), else NULL | — | an admin's action (`20261222000000_admins.sql`), each + ` Reason: <reason>` when one was given: "Job edited by a moderator" / `A Gigvanta moderator edited your job "<title>".`; "Job removed by a moderator" / `A Gigvanta moderator removed your job "<title>".`; "Post removed by a moderator" / `A Gigvanta moderator removed your post "<start, 80 max, …>".`; "Comment removed by a moderator" / `A Gigvanta moderator removed your comment "<start>".`; "Review removed by a moderator" / `A Gigvanta moderator removed your review "<start, or N/5>".` (the reviewer; `20261224200000_review_safety.sql`, not emailed). The first four are emailed (account group, `20261224000000_moderation_emails.sql`): a line of its own, never the text or the reason. Web (by the title when the body doesn't parse, as the email links): My jobs (`#/my-jobs/<id>`, `#/my-jobs`), the post (`#/community/<id>`), or the Community (`#/community`: a removed post, or a comment without its post); a removed review has no link. |
 | `report_reviewed` | each reporter of an open report | NULL | — | "Your report was reviewed" / upheld vs no rule broken |
-| `profile_private` | a worker a birth year (theirs, an operator's correction, or the migration's one-time catch-up) made possibly under 18 while their profile was public | NULL | — | "Your profile is now private" / `Because your year of birth says you may be under 18, your profile is now private: signed-in members see only your first name and the first letter of your surname. People who aren't signed in never see the profile of anyone under 18. You can turn Private profile off in Settings; your full name and profile are then shown to signed-in members only.` (`20261224100000_minor_privacy.sql`; not emailed; web link `#/settings`) |
+| `profile_private` | a worker a birth year (theirs, an operator's correction, or the migration's one-time catch-up) made possibly under 18 while their profile was public | NULL | — | "Your profile is now private" / `Because your year of birth says you may be under 18, your profile is now private: signed-in members you have no contact with don't see it, others see only your first name and the first letter of your surname. People under 18 always have a private profile.` (`20261228000100_profile_visibility.sql`; before it, `20261224100000_minor_privacy.sql` offered turning Private profile off; the website shows its own text for both, `notif.profile_private.switched.body`, which says the profile stays private; not emailed; web link `#/settings`) |
 | `verification` | the employer | NULL | — | "Verification approved" / `Your account now shows the "Verified company" badge.` or `"Verified person"`; "Verification not approved" / the moderator's reason as written; "Verification request expired" / "Nobody reviewed your request within 30 days, so it was closed and your documents will be deleted. You can ask again." (also for a company request; before `20261214000400` it read "Nobody reviewed your documents within 30 days, so we deleted them. You can ask again.") |
 
 Names follow renames/private toggles; a deleted actor shows "Former member" and actor_id NULL. To localise, the
@@ -778,6 +836,16 @@ that check comes in the next day's email.
 | report | 1 h | 15 | 30 |
 | contact_check | 1 h / 1 day | 10 / 20 | 30 / 100 |
 | application | 1 day | 30 | 100 |
+| minor_chat | 1 day | 3 (account younger than 14 days) | 10 |
+
+`minor_chat` (`20261228000200_teen_friction.sql`): new chats a young sender opens with someone who may be under 18
+(no chat between the two yet); its numbers are in the one row `private.minor_contact_settings`
+(`new_account_days` 14, `new_chats_per_day_new` 3, `new_chats_per_day` 10, and `minor_reporters` 2: that many
+reporters who may be under 18 limit a young sender; since `20261228000500_visibility_followups.sql` only reporters
+who had contact with the sender count toward it: a `message` report from the other person in that chat, or a `user`
+report from someone the sender wrote to, applied with or reviewed), which the owner changes with an UPDATE in the
+SQL editor.
+Applying again after withdrawing counts as an `application` (`20261228000300_integrity.sql`).
 
 Only new rows count (re-sending an existing id is free). Not limited: jobs, reviews, likes,
 saved jobs, blocks, profile edits. GoTrue's own auth limits apply separately.

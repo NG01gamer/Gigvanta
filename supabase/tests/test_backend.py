@@ -80,16 +80,25 @@ def signup_raw(full_name, role, birth_year=None, email=None):
     return email, data, r
 
 
-def signup(full_name="Test User", role="worker", age=20):
+def signup(full_name="Test User", role="worker", age=20, public=True):
+    """A new account. Every new worker starts with a private profile
+    (20261228000100_profile_visibility.sql); with public=True an adult
+    worker then makes it public, as most tests here assume. A test of the
+    new default passes public=False."""
     birth_year = None if age is None else YEAR - age - 1  # conservative age == `age`
     email, data, r = signup_raw(full_name, role, birth_year)
     assert r.status_code == 200, r.text
     body = r.json()
-    return User(email, data, body["access_token"], body["user"]["id"])
+    user = User(email, data, body["access_token"], body["user"]["id"])
+    if public and role == "worker" and age is not None and age >= 18:
+        r = S.patch(f"{URL}/rest/v1/profiles", headers=_headers(user), json={"private_profile": False},
+                    params={"id": f"eq.{user.id}"})
+        assert r.status_code == 200 and r.json(), r.text
+    return user
 
 
-def worker(age=20, name="Petr Svoboda"):
-    return signup(name, "worker", age)
+def worker(age=20, name="Petr Svoboda", public=True):
+    return signup(name, "worker", age, public)
 
 
 def employer(name="Firma Novak", age=30):
@@ -2053,11 +2062,13 @@ def hint(r):
 
 def test_adult_cannot_start_a_chat_with_a_minor():
     e, kid = employer("Karel Dospely"), worker(15, "Ema Mala")
+    # Someone under 18 they have nothing to do with isn't visible to them:
+    # the answer a missing account gets (20261228000200_teen_friction.sql).
     r = start_chat(e, kid)
-    assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+    assert r.status_code == 403 and hint(r) == "unavailable", r.text
     adult = worker(20, "Petr Dospely")
     r = start_chat(adult, kid)
-    assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+    assert r.status_code == 403 and hint(r) == "unavailable", r.text
     # A private profile changes nothing about this.
     assert ok(get("conversations", kid)) == []
 
@@ -2291,15 +2302,17 @@ def _my_birth_year(user, year):
 def test_an_adult_cannot_become_under_18_to_contact_one():
     kid = worker(15)
     # An employer who adds (or lowers) a birth year is still an adult here.
+    # (Someone under 18 they have nothing to do with is "unavailable" to them:
+    # 20261228000200_teen_friction.sql.)
     e = employer("Karel Mlady")
     ok(_my_birth_year(e, YEAR - 16))
     r = start_chat(e, kid)
-    assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+    assert r.status_code == 403 and hint(r) == "unavailable", r.text
     # So is a worker whose sign-up said 30: the older of the years counts.
     aw = worker(30)
     ok(_my_birth_year(aw, YEAR - 17))
     r = start_chat(aw, kid)
-    assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+    assert r.status_code == 403 and hint(r) == "unavailable", r.text
     # When the young person writes first, the chat carries the safety note.
     conv = ok(start_chat(kid, aw), 201)[0]
     assert conv["minor_adult"] is True
@@ -2441,7 +2454,7 @@ def test_the_app_can_ask_before_opening_a_chat():
     e, kid, adult = employer(), worker(15), worker(25)
     def check(user, other):
         return ok(post("rpc/contact_check", {"p_other": other.id}, user))["refusal"]
-    assert check(e, kid) == "minor_contact"
+    assert check(e, kid) == "unavailable"
     assert check(e, adult) is None
     assert check(kid, e) is None
     job = new_job(e)
@@ -2860,7 +2873,9 @@ def _contact_events(user):
 def test_contact_check_is_rate_limited():
     # Birth years are private, but contact_check answered "minor_contact"
     # for anyone under 18, without limit: an account could sort every
-    # profile into under and over 18. Every call now counts.
+    # profile into under and over 18. Every call now counts (and someone
+    # under 18 the caller has nothing to do with is "unavailable", as an
+    # account that doesn't exist: 20261228000200_teen_friction.sql).
     e, kid, adult = employer(), worker(15), worker(25)
     answers = [post("rpc/contact_check", {"p_other": (kid, adult)[i % 2].id}, e) for i in range(10)]
     assert [r.status_code for r in answers] == [200] * 10, [r.text for r in answers]
@@ -2872,7 +2887,7 @@ def test_contact_check_is_rate_limited():
         assert r.status_code == 429 and hint(r) == "rate_limit", r.text
     assert _contact_events(e) == 10
     # Others aren't affected.
-    assert ok(post("rpc/contact_check", {"p_other": kid.id}, employer()))["refusal"] == "minor_contact"
+    assert ok(post("rpc/contact_check", {"p_other": kid.id}, employer()))["refusal"] == "unavailable"
 
 
 def test_refused_chat_starts_are_rate_limited():
@@ -2882,7 +2897,7 @@ def test_refused_chat_starts_are_rate_limited():
     e, kids = employer(), [worker(15), worker(16)]
     for i in range(10):
         r = start_chat(e, kids[i % 2])
-        assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+        assert r.status_code == 403 and hint(r) == "unavailable", r.text
     assert _contact_events(e) == 10
     r = start_chat(e, kids[0])
     assert r.status_code == 429 and hint(r) == "rate_limit", r.text
@@ -2894,7 +2909,7 @@ def test_refused_chat_starts_are_rate_limited():
     assert ok(get("conversations", e)) == []
     # An operator can reset it.
     assert _svc("POST", "rpc/moderation_reset_rate_limits", {"p_user": e.id}).status_code in (200, 204)
-    assert ok(post("rpc/contact_check", {"p_other": kids[0].id}, e))["refusal"] == "minor_contact"
+    assert ok(post("rpc/contact_check", {"p_other": kids[0].id}, e))["refusal"] == "unavailable"
 
 
 def test_contact_check_is_counted_in_its_own_transaction():
@@ -3144,7 +3159,7 @@ def test_new_chats_have_a_daily_limit_too():
     e2, kid = employer(), worker(15)
     _backdate_events(e2, "contact_check", 19)
     r = start_chat(e2, kid)
-    assert r.status_code == 403 and hint(r) == "minor_contact", r.text
+    assert r.status_code == 403 and hint(r) == "unavailable", r.text
     r = start_chat(e2, kid)
     assert r.status_code == 429 and hint(r) == "rate_limit", r.text
     assert int(_db_scalar("select count(*) from private.rate_limits where kind = 'conversation' "

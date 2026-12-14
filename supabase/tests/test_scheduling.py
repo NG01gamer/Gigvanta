@@ -462,7 +462,7 @@ def test_only_jobs_past_their_last_day_close():
     backdate(run["id"], start_date=d(-5), end_date=d(-1))
     backdate(until["id"], start_date=d(-30), end_date=d(-1))
     _db_scalar("select private.close_past_jobs()")
-    status = {j["id"]: j["status"] for j in ok(get("jobs", emp))}
+    status = {j["id"]: j["status"] for j in ok(get("jobs", emp, params={"employer_id": f"eq.{emp.id}"}))}
     assert [status[j["id"]] for j in (today_job, run, until, plain, flexible)] == [
         "open", "closed", "closed", "open", "open"]
 

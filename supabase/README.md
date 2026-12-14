@@ -879,9 +879,14 @@ stricter rules:
       (`logout?scope=local` with that link's token), and its tokens leave
       the address bar before anything else runs.
     Redefined from their newest bodies: `public.admin_find_users` and
-    `private.is_moderator` (`20261222000000_admins.sql`) and
+    `private.is_moderator` (`20261222000000_admins.sql`),
     `private.jobs_hidden_changed` (`20261211001000_youth_safety_fixes.sql`,
-    skipping `tell_job_hidden` while a suspension hides a job).
+    skipping `tell_job_hidden` while a suspension hides a job),
+    `private.id_upload_refusal` and `private.id_documents_check_upload`
+    (`20261224100000_minor_privacy.sql`), `private.jobs_hidden_lock`
+    (`20261211001000_youth_safety_fixes.sql`), `private.job_notice` and
+    `private.email_items_for` (`20261227000000_safety_highs.sql`) and
+    `public.moderation_resolve` (`20261224200000_review_safety.sql`).
     `private.tell_job_hidden` itself is left alone (other changes, such as
     `20261227000000`, redefine it). New tables are private; no existing
     table's columns change. New triggers on existing tables (check their
@@ -891,8 +896,11 @@ stricter rules:
     `post_likes`, `reviews`, `profiles`, `private_details` and
     `employer_verifications`; `a1_suspension_keeps_hidden` (BEFORE UPDATE of
     `hidden` / `status`) on `jobs`, `posts` and `post_comments`;
-    `a0_suspension_plain_notice` (BEFORE INSERT) on `notifications`; and
-    `suspension_carry_over` (AFTER INSERT) on `profiles`.
+    `a0_suspension_plain_notice` (BEFORE INSERT) on `notifications`;
+    `suspension_carry_over` (AFTER INSERT) on `profiles`;
+    `a2_suspension_no_badge` (BEFORE UPDATE OF `state`) on
+    `employer_verifications`; and `suspension_remember_email` (AFTER INSERT
+    OR UPDATE OF `email_sha256`) on `private.deleted_accounts`.
 
 45. **Sign-ups from organic posts are counted**
     (`20261227200000_marketing_organic.sql`; it follows item 44 and changes
@@ -916,6 +924,312 @@ stricter rules:
     grants). New: `private.marketing_is_organic`,
     `private.marketing_organic_now`, `private.marketing_campaigns_organic`
     (trigger). No table changes and nothing in the auth schema.
+
+46. **Moderators are adults, profiles of young people are for the people
+    they deal with, slower contact between young people, and what a client
+    writes can't claim more than it did** (six files, in this order; each
+    safe to run again):
+    * `20261228000000_staff_checks.sql`. A moderator whose year of birth
+      says they may be under 18 (`private.possibly_minor`: the oldest or the
+      current year) has no moderator rights, like a suspended one: every
+      `mod_*` call and every moderator-gated path answers 403 hint
+      `not_moderator`, and `am_i_moderator` says false (the `moderators` row
+      stays; a corrected year gives the rights back). Admins are unchanged.
+      `admin_add_moderator` refuses an account whose year is missing or says
+      under 18 (403 hint `moderator_minor`, "moderators must be 18 or over by
+      their year of birth"). `mod_report_queue` leaves out reports about the
+      caller (their own post, job, comment, message, review or account) for
+      a moderator; an admin still sees them, marked `own_case`.
+    * `20261228000100_profile_visibility.sql`. Signed in, the profile of
+      someone who may be under 18 is shown only to themselves, to people
+      related to them (`private.related_to`: an application between them
+      either way in any status, a chat in which they have written (since
+      `20261228000500`), or a review either way, and no block; posts and
+      comments make no relationship) and to admins and moderators
+      (`private.is_staff`). Adults' profiles are shown to every signed-in
+      member as before. The policy `profiles_select_auth` calls only definer
+      helpers (`private.shown_to_member`, `private.related_to`,
+      `private.is_staff`, granted to `authenticated`). `public_feed` takes
+      the author line from `private.feed_author` (the display name, already
+      "First L." for a private profile, and the colour; granted to `anon` and
+      `authenticated`), so a post stays readable with its author line when
+      the profile is hidden; the posts policies still decide which posts are
+      there (signed out: none of anyone who may be under 18).
+      `rpc/profile_completed_jobs` answers null for a profile the caller
+      can't see. **Every new worker starts with a private profile** ("First
+      L."); employers as before; **existing adults keep their choice**.
+      **Nobody who may be under 18 has a public profile**: a year that makes
+      a worker possibly under 18 always makes the profile private (with the
+      `profile_private` notice, which no longer offers switching it off),
+      and making it public is refused for every writer, the service key too
+      (403 hint `minor_private`, "People under 18 always have a private
+      profile on Gigvanta."). Once, every such worker still public was made
+      private and told (the migration prints the count; none expected).
+      **A restricted account's profile text** (bio, location, skills,
+      experience; since item 47 only a moderator's or admin's restriction)
+      is shown to nobody while `private.is_restricted` says so:
+      the text moves to `private.restricted_profile_text` (no client access)
+      and the columns read `''`; lifting the restriction (admin, moderator
+      restore, or anything that sets `lifted_at`) writes it back, so nothing
+      is lost. While restricted the account's own change to those columns is
+      refused (403 hint `profile_text_locked`), whatever the client (old
+      desktop builds too), and reading profiles costs nothing extra.
+      Moderators and admins keep the reported text through the report
+      snapshots; `rpc/export_my_data` gains `profile_text_held` (the held
+      text, or null). Accounts restricted when the migration ran had their
+      text held then.
+    * `20261228000200_teen_friction.sql`. The numbers are in one row,
+      `private.minor_contact_settings` (no client access); the owner changes
+      them in the SQL editor, for example
+      `update private.minor_contact_settings set new_chats_per_day_new = 3,
+      new_chats_per_day = 10, new_account_days = 14, minor_reporters = 2;`
+      (those are the defaults: **3 new chats a day with young people for an
+      account younger than 14 days, then 10 a day, and 2 young reporters**).
+      A young sender (unlimited) who opens a chat with someone who may be
+      under 18 and has no chat with them yet counts a `minor_chat` event;
+      over the cap: 429 hint `rate_limit`, details `minor_chat`. Chats with
+      adults aren't counted. Between two young people, the one who wrote
+      first sends one message and then waits for a reply (403 hint
+      `teen_reply_needed`); once both have written, both write freely. For
+      an adult, or a limited account, someone they can't see (no such
+      account, or someone who may be under 18 with no relationship to them)
+      gets one answer: `rpc/contact_check` returns `{"refusal":
+      "unavailable"}` and a new chat is refused with 403 and
+      `X-Gigvanta-Refusal: unavailable` (no foreign-key 409), both counted
+      as `contact_check`; a young caller who isn't limited still hears null,
+      uncounted. Reporters are counted by a normalised email
+      (`private.email_key`: lower case, trimmed, no `+tag`, and for
+      gmail.com / googlemail.com no dots and the one domain); a deleted
+      account's key is kept in the new column
+      `private.deleted_accounts.reporter_sha256` (trigger
+      `deleted_accounts_reporter_key`, BEFORE INSERT, while `auth.users`
+      still has the address; older rows fall back to `email_sha256`). A
+      young sender reported by `minor_reporters` (2) people who may be under
+      18 (`private.account_minor_reporters`; a deleted reporter by
+      `deleted_accounts.was_minor`) is limited; 3 reporters of any age still
+      limit anyone, new accounts' reports included.
+    * `20261228000300_integrity.sql`. A client's new message is stored
+      unread (trigger `messages_client_insert`, BEFORE INSERT on `messages`).
+      A client's new chat can't be dated in the future: `last_message_at` is
+      kept at or below now() (null stays null; not forced to null, since the
+      desktop's local column is NOT NULL); the trigger `conversations_guard`
+      is now BEFORE INSERT OR UPDATE. Comments and likes are read only where
+      their post can be (`post_comments_select_auth`,
+      `post_likes_select_auth` with `private.post_visible`: not under a
+      hidden or deleted post, nor across a block with its author); everyone
+      still reads their own. An open or closed job can't go back to draft
+      (trigger `jobs_no_back_to_draft`, clients only, 403 hint
+      `no_back_to_draft`). Applying again after withdrawing is allowed twice
+      per application (`private.application_reopens`,
+      `private.application_reopen`); the third time is 403 hint
+      `reopen_limit`, and each reopening counts as an `application` for the
+      rate limit.
+    * `20261228000400_suspension_followups.sql`. An email sent after a
+      suspension leaves out the suspended sender's name (application and
+      message notices; the job title was already left out). A suspended
+      employer deleting or editing a job its suspension hid hears 403 hint
+      `suspended` with the suspension message (a job reports hid still
+      answers `job_hidden_locked`). While the employer is suspended, a job's
+      daily notices (an admin's pay edits) stop at three a day per kind and
+      title. A sign-up with the email of a suspended, deleted account
+      carries the suspension over but still gets one short session from
+      Auth, which every write refuses (hint `suspended`); the website and
+      the desktop app call `rpc/my_suspension` right after sign-up and show
+      the suspended screen.
+    * `20261228000500_visibility_followups.sql`. **A chat relates two people
+      only once the one whose profile is asked for has written in it**
+      (`private.in_contact`): a chat only the viewer opened, or only the
+      viewer wrote in, shows them nothing (an application either way and a
+      review either way still relate them). **A block either way ends the
+      relationship** (`private.blocked_between`): the blocked person no
+      longer sees the profile, and `rpc/contact_check` answers
+      `unavailable` about them, also in a chat they already have. Admins
+      and moderators keep seeing everyone. `private.related_to` is
+      redefined this way, so the profiles policy and
+      `private.contact_visible` follow. **Reviews** (policy
+      `reviews_select_auth`): a signed-in member reads a review only when
+      both its reviewer and the one reviewed are shown to them (an adult,
+      someone related to them, themselves); the reviewer still reads their
+      own (hidden ones too), the one reviewed the shown ones about them,
+      admins and moderators every shown one. A rating on `public_jobs` then
+      counts only the reviews the caller may read, as signed out already.
+      **Young reporters** count toward the limit of 2
+      (`private.account_minor_reporters`) only after contact with the young
+      sender: a `message` report from the other person in that chat, or a
+      `user` report from someone the sender is in contact with (blocks
+      aside, since a reporter often blocks too). Every report still counts
+      toward the 3 reporters of any age. **A profile that becomes visible
+      is pulled again**: when someone who may be under 18 applies, or writes
+      their first message in a chat, their profile's `updated_at` moves
+      (trigger `touch_minor_profile`, AFTER INSERT on `applications` and
+      `messages`), so the desktop app's incremental pull brings it. The
+      desktop app also reconciles profiles: someone else's profile the
+      server no longer returns goes back to the placeholder ("Gigvanta
+      user", no text; the row stays), and a placeholder the server now
+      shows is fetched by id.
+    Redefined from their newest bodies: `private.is_moderator`
+    (`20261227100100_suspension.sql`), `public.admin_add_moderator`
+    (`20261223000000_admin_followups.sql`), `public.mod_report_queue`
+    (`20261224200000_review_safety.sql`); `public.public_feed` and the
+    policies `profiles_select_auth` and `post_comments_select_auth`
+    (`20261203000000_content_moderation.sql`), the policy
+    `post_likes_select_auth` (`20261202000000_microwork.sql`),
+    `public.profile_completed_jobs`, `private.handle_new_user`,
+    `private.private_details_minor_private` and
+    `private.notify_profile_private` (`20261224100000_minor_privacy.sql`),
+    `public.export_my_data` (`20261224200000_review_safety.sql`);
+    `private.contact_refusal`, `private.conversations_safety`,
+    `public.contact_check` and `private.conversations_guard`
+    (`20261227000000_safety_highs.sql`), `private.refuse_contact`
+    (`20261224100000_minor_privacy.sql`), `private.reporter_key`
+    (`20261212000200_report_evidence_and_limits.sql`),
+    `private.reports_auto_hide` and `private.applications_guard`
+    (`20261224200000_review_safety.sql`); `private.email_items_for`,
+    `private.jobs_hidden_lock` and `private.job_notice`
+    (`20261227100100_suspension.sql`); `private.related_to`
+    (`20261228000100_profile_visibility.sql`), `public.contact_check` and
+    `private.account_minor_reporters` (`20261228000200_teen_friction.sql`),
+    the policy `reviews_select_auth`
+    (`20261224200000_review_safety.sql`). New tables, all private:
+    `restricted_profile_text`, `minor_contact_settings`,
+    `application_reopens`; one new column,
+    `private.deleted_accounts.reporter_sha256`. New triggers on existing
+    tables (they run in name order after the earlier ones): on `profiles`,
+    `profiles_minor_stays_private` (BEFORE INSERT OR UPDATE OF
+    `private_profile`) and `profiles_restricted_text_lock` (BEFORE UPDATE
+    OF `bio`, `location`, `skills`, `experience`), both after
+    `a0_suspension_guard`, `profiles_display_name`, `profiles_guard` and
+    `profiles_keep_verification`, before `zz_touch_updated_at`; on
+    `messages`, `messages_client_insert` (BEFORE INSERT; before
+    `messages_safety`); on `conversations`, `conversations_guard` now
+    BEFORE INSERT OR UPDATE (after `a0_suspension_guard`, before
+    `conversations_job_check` and `conversations_safety`); on `jobs`,
+    `jobs_no_back_to_draft` (BEFORE UPDATE OF `status`); on
+    `private.account_restrictions`, `account_restrictions_profile_text`
+    (AFTER INSERT OR UPDATE OF `lifted_at`); on `private.deleted_accounts`,
+    `deleted_accounts_reporter_key` (BEFORE INSERT; the AFTER trigger
+    `suspension_remember_email` stays); on `applications` and `messages`,
+    `touch_minor_profile` (AFTER INSERT). `supabase/tools/check_migrations.py`
+    also refuses `ALTER TABLE / TYPE / DOMAIN / VIEW / MATERIALIZED VIEW /
+    SEQUENCE / FOREIGN TABLE ... SET SCHEMA` (a rename in all but name),
+    and no longer flags an ON DELETE CASCADE that an ALTER TABLE adds to a
+    table the same file creates.
+
+47. **Parallel messages, profile text held only by a moderator, a
+    moderator's log without their own cases, employer ratings for everyone,
+    and names where a profile is hidden**
+    (`20261228000600_abuse_followups.sql`; it follows item 46 and changes
+    some of its functions; safe to run again):
+    * **Messages to someone who may be under 18 are checked one at a time
+      per pair**: `private.messages_safety` takes a transaction advisory
+      lock on the two ids before `private.contact_refusal`, so a second
+      message sent at the same moment waits for the first to commit and
+      then sees it. "One message, then wait for a reply"
+      (`teen_reply_needed`) and `minor_reply_needed` now hold for parallel
+      sends too (before, eight messages sent at once could get several
+      through).
+    * **A restriction by reports alone no longer hides the profile text.**
+      Three reporters of any age (or the young reporters' limit) still stop
+      the account messaging anyone under 18, as before, but any three new
+      accounts could otherwise blank and lock anyone's profile. The text is
+      held (item 46) only while a moderator's or admin's restriction lasts
+      (`private.account_restrictions.reason` other than `reports`): a
+      moderator's uphold (`private.restrict_account`) or an admin's limit
+      (`admin_set_restricted`, logged as `restrict`) turns a `reports`
+      restriction into `moderator`. When text is held the account is told
+      once (`account_restricted`, title "Profile text hidden"). The refusal
+      `profile_text_locked` now answers while text is held, with "A
+      Gigvanta moderator limited this account, so its profile text,
+      location, skills and experience are hidden and can't be changed
+      until the limit is lifted." Once, the text of accounts restricted by
+      reports alone was given back (the migration prints the count).
+    * **`rpc/mod_log` leaves out, for a moderator, the rows about them**
+      (`private.log_row_about`: their account, a job, post, comment,
+      message or review of theirs, a review about them, their
+      verification), before the limit, as `mod_report_queue` does; an
+      admin still sees every row.
+    * **An employer's rating on `public_jobs` counts every shown review**
+      (`private.review_stats`: not hidden, not deleted, whoever wrote it),
+      for every reader, signed in or not; the reviews themselves stay as
+      the reviews policies show them (a young worker's review text stays
+      with the two).
+    * **A post's author reads the comments and likes under their own
+      hidden post** (`private.own_post` in the policies
+      `post_comments_select_auth` and `post_likes_select_auth`); hidden
+      comments and blocks as before.
+    * **Held job notices are capped per job**: while the employer is
+      suspended, a job's daily notices stop at three a day per worker,
+      kind, title and job (`private.held_job_notices`, which remembers the
+      job a held notice came from after `a0_suspension_plain_notice` took
+      its link off), not across all jobs.
+    * **Names where the profile is hidden**: `rpc/comment_authors(p_post)`
+      (the authors of the comments the caller reads under a post),
+      `rpc/notification_actors(p_ids)` (people named in the caller's own
+      notifications) and `rpc/my_blocked_people()` (the people the caller
+      blocked, newest first) return only the display name (already "First
+      L." for a private profile) and colour, through `private.feed_author`;
+      they run as the caller, so the comments, notifications and blocks
+      policies decide which rows count. The website uses them for a name
+      its profiles read didn't return.
+    Redefined from their newest bodies: `private.messages_safety` and
+    `private.restrict_account` (`20261211000000_youth_safety.sql`),
+    `public.admin_set_restricted` (`20261223000000_admin_followups.sql`),
+    `private.hold_profile_text`, `private.account_restrictions_profile_text`
+    and `private.profiles_restricted_text_lock`
+    (`20261228000100_profile_visibility.sql`), `public.mod_log`
+    (`20261214000000_moderators.sql`), `public.public_jobs`
+    (`20261224200000_review_safety.sql`), the policies
+    `post_comments_select_auth` and `post_likes_select_auth`
+    (`20261228000300_integrity.sql`), `private.job_notice`
+    (`20261228000400_suspension_followups.sql`). New: the private table
+    `held_job_notices`; `private.log_row_about`, `private.review_stats`,
+    `private.own_post`, `public.comment_authors`,
+    `public.notification_actors`, `public.my_blocked_people`. The trigger
+    `account_restrictions_profile_text` on `private.account_restrictions`
+    is now AFTER INSERT OR UPDATE OF `lifted_at`, `reason`. Nothing in the
+    auth schema.
+48. **An id with no account answers like a hidden one, moderators need a
+    known year of birth, and a profile's rating is the job card's**
+    (`20261228000700_existence_and_ratings.sql`; it follows item 47 and
+    changes some of its functions; safe to run again):
+    * **No account, no foreign key answer.** A client's block of an id
+      that has no account (`POST blocked_users`) answers 403 hint
+      `unavailable` ("This person isn't available.", trigger
+      `blocked_users_target`, BEFORE INSERT, client writes only), as
+      `rpc/contact_check` does, instead of the foreign key's 409. A young
+      person's new chat with an id that has no account is refused quietly
+      with `unavailable` (403 and `X-Gigvanta-Refusal`) in
+      `private.conversations_safety`, before the foreign key can answer.
+    * **`rpc/my_blocked_people` names only people the caller may know**:
+      the name and colour come only when any signed-in member may see the
+      blocked person (`private.shown_to_member`) or they have something to
+      do with the caller (`private.in_contact`: an application, their
+      message in a chat, a review; the block itself ends
+      `private.related_to`). Otherwise both are null, as for a deleted
+      account. It now runs as security definer (for `private.in_contact`)
+      and reads only the caller's own blocks.
+    * **A moderator with no year of birth has no moderator rights**:
+      `private.is_moderator` also needs `private_details.birth_year`, as
+      `admin_add_moderator` does (403 `not_moderator` everywhere,
+      `am_i_moderator` false). The moderators row stays, so giving the year
+      brings the rights back. `admin_add_moderator` answers a missing year
+      with its own hint, `moderator_year_missing` ("moderators must have
+      given their year of birth"); under 18 stays `moderator_minor`.
+    * **`rpc/profile_review_stats(p_user)`** returns `[{avg_rating,
+      review_count}]` from `private.review_stats` (every shown review,
+      whoever wrote it, as `public_jobs` counts it) for a profile the
+      caller may see (as `profile_completed_jobs` decides: signed out, a
+      profile the website shows; signed in, the profiles policy), else
+      `[]`. The website's profile figures and the desktop app's
+      (`OnlineService::fetchReviewStats`) use it, so the profile and the
+      job card agree when a young worker's review is hidden from the
+      viewer.
+    Redefined from their newest bodies: `private.conversations_safety`
+    (`20261228000200_teen_friction.sql`), `public.my_blocked_people`
+    (`20261228000600_abuse_followups.sql`), `private.is_moderator` and
+    `public.admin_add_moderator` (`20261228000000_staff_checks.sql`). New:
+    `private.blocked_users_target` and its trigger,
+    `public.profile_review_stats`. Nothing in the auth schema.
 
 ## Marketing
 
@@ -1256,11 +1570,22 @@ without a profile counts as new. The same rule holds for every kind.
 | `report` | 1 h | 15 | 30 |
 | `verification` | 24 h | 3 | 3 |
 | `id_upload` | 24 h | 10 | 10 |
+| `minor_chat` | 24 h | 3 (first 14 days) | 10 |
 
 The windows roll: an action stops counting 24 hours (or the window) after it
 was sent. For `application`, applying again to a job after withdrawing
-reopens the same application and isn't counted, nor is an application that
-was refused for another reason.
+reopens the same application and counts as an application too
+(`20261228000300_integrity.sql`); an application can be reopened twice, the
+third time is 403 hint `reopen_limit`. An application that was refused for
+another reason isn't counted.
+
+`minor_chat` counts the new chats a young sender opens with someone who may
+be under 18 (no chat between them yet); chats with adults don't count. Its
+numbers aren't in `private.rate_limits` but in
+`private.minor_contact_settings` (item 46): an account younger than
+`new_account_days` (14) days gets `new_chats_per_day_new` (3) a day, an
+older one `new_chats_per_day` (10). Change them with an UPDATE of that row
+in the SQL editor.
 
 The limits live in `private.rate_limits` (kind, window, `new_account` and
 `established`); change them there in the SQL editor. Counted actions are in

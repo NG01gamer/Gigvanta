@@ -216,8 +216,9 @@ def test_nobody_decides_a_review_they_wrote_or_one_about_them():
     confirm(w, app)
     rv = ok(write_review(e, job, w, 1, "Spatne"), 201)[0]
     report(worker(), "review", rv["id"])
-    assert queue_row(e, rv["id"])["own_case"] is True
-    assert queue_row(w, rv["id"])["own_case"] is True
+    # Left out of their own queues (20261228000000_staff_checks.sql) ...
+    assert queue_row(e, rv["id"]) is None
+    assert queue_row(w, rv["id"]) is None
     for m in (e, w):
         refused(resolve(m, "review", rv["id"], "uphold"), "own_case")
     other = make_moderator(worker(age=30))

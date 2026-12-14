@@ -31,9 +31,12 @@ Refused (exit 1, one line per problem):
     CONSTRAINT / ADD COLUMN ... REFERENCES ... ON DELETE CASCADE: every
     later delete of the row it points to deletes these rows too, as a job's
     deletion once took its chats and reported messages; a new table's own
-    foreign keys may cascade),
+    foreign keys may cascade, also when the same file adds them with ALTER
+    TABLE after its CREATE TABLE),
     RENAME (of anything but a function, procedure, policy, trigger, index,
-    constraint or view), TRUNCATE, DELETE or UPDATE of any table (`table *`
+    constraint or view), ALTER TABLE / TYPE / DOMAIN / VIEW / MATERIALIZED
+    VIEW / SEQUENCE / FOREIGN TABLE ... SET SCHEMA (a rename in all but name:
+    every API read and write of it breaks the same way), TRUNCATE, DELETE or UPDATE of any table (`table *`
     too) without a WHERE of its own (one inside a subquery doesn't count),
     and EXECUTE of a
     string that isn't written out in the statement (a variable, a format()
@@ -100,6 +103,10 @@ DESTRUCTIVE = [
     (re.compile(r"\btruncate\b"), "TRUNCATE"),
     # MERGE ... WHEN MATCHED THEN DELETE / UPDATE changes rows like DELETE or UPDATE.
     (re.compile(r"\bmerge\s+into\b[^;]*?\bthen\s+(?:delete|update)\b"), "MERGE ... DELETE/UPDATE"),
+    # Moving a table, type or view to another schema breaks every API read and
+    # write of it, as a rename does (a function may move: no data hangs on it).
+    (re.compile(r"\balter\s+(?:table|type|domain|view|materialized\s+view|sequence|foreign\s+table)\b"
+                r"[^;]*?\bset\s+schema\b"), "SET SCHEMA"),
 ]
 # Inside ALTER TABLE: DROP [COLUMN] and ALTER [COLUMN] ... [SET DATA] TYPE,
 # the COLUMN keyword being optional in PostgreSQL.
@@ -111,6 +118,8 @@ ALTER_TABLE_TYPE = re.compile(r"\balter\s+(?!table\b)(?:column\s+)?%s\s+(?:set\s
 # Inside ALTER TABLE: a foreign key that deletes this table's rows with the
 # row it points to (a constraint or a new column's REFERENCES).
 ALTER_TABLE_CASCADE = re.compile(r"\breferences\b[^;]*?\bon\s+delete\s+cascade\b")
+# The table an ALTER TABLE changes.
+ALTER_TABLE_NAME = re.compile(r"\balter\s+(?:foreign\s+)?table\s+(?:if\s+exists\s+)?(?:only\s+)?(%s)" % QNAME)
 # RENAME reshapes a table, column, schema or type; functions, procedures,
 # policies, triggers, indexes and constraints may be renamed.
 RENAME = re.compile(r"\brename\b")
@@ -133,6 +142,9 @@ EXECUTE = re.compile(r"(?<![\w$])execute\s+(?!function\b|procedure\b|on\b)")
 EXECUTE_OK = re.compile(r"(?:format\s*\(\s*e?''|e?''(?:\s*\|\|\s*e?'')*\s*(?:;|into\b|using\b|$))")
 TEMP_TABLE = re.compile(r"\bcreate\s+(?:(?:global|local)\s+)?(?:temp|temporary)\s+table\s+(?:if\s+not\s+exists\s+)?(%s)"
                         % QNAME)
+# Any table the file creates (its own foreign keys may cascade).
+CREATE_TABLE = re.compile(r"\bcreate\s+(?:(?:global|local)\s+)?(?:(?:temp|temporary|unlogged)\s+)?table\s+"
+                          r"(?:if\s+not\s+exists\s+)?(%s)" % QNAME)
 DROP_TABLE = re.compile(r"\bdrop\s+table\s+(?:if\s+exists\s+)?((?:%s)(?:\s*,\s*%s)*)" % (QNAME, QNAME))
 # A string is read as SQL when the statement runs it: EXECUTE (also through
 # format()) and pg_cron's schedule.
@@ -537,6 +549,11 @@ def _names(text):
     return [re.sub(r"\s+", "", x).replace('"', "") for x in re.split(r"\s*,\s*", text.strip())]
 
 
+def _bare(name):
+    """A table's name without the default schema: public.x and x are one table."""
+    return name[len("public."):] if name.startswith("public.") else name
+
+
 def destructive(sql):
     """The destructive statements in a migration's text, by name, in order found."""
     found = []
@@ -570,6 +587,9 @@ def destructive(sql):
 
     # Temporary tables this file creates may be dropped again.
     temp = {_names(m.group(1))[0] for m in TEMP_TABLE.finditer(text)}
+    # Tables this file creates: a foreign key added to one later in the file
+    # is still that new table's own.
+    created = {_bare(_names(m.group(1))[0]) for m in CREATE_TABLE.finditer(text)}
     for pattern, label in DESTRUCTIVE:
         for m in pattern.finditer(text):
             if label == "DROP TABLE":
@@ -588,6 +608,9 @@ def destructive(sql):
             add(m.start() + d.start(), "DROP COLUMN")
         for t in ALTER_TABLE_TYPE.finditer(m.group(0)):
             add(m.start() + t.start(), "ALTER COLUMN ... TYPE")
+        n = ALTER_TABLE_NAME.match(m.group(0))
+        if n and _bare(_names(n.group(1))[0]) in created:
+            continue
         for c in ALTER_TABLE_CASCADE.finditer(m.group(0)):
             add(m.start() + c.start(), "ON DELETE CASCADE on an existing table")
     for m in RENAME.finditer(text):

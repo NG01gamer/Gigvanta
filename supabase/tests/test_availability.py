@@ -37,6 +37,12 @@ READERS = {
     "private.suspension_guard",
     "private.worker_max_age",
     "public.confirm_birth_year",
+    # Whether the year of birth is known (20261228000000_staff_checks.sql);
+    # returns nothing from the row.
+    "public.admin_add_moderator",
+    # Likewise whether the year of birth is known
+    # (20261228000700_existence_and_ratings.sql); returns only true or false.
+    "private.is_moderator",
     "public.export_my_data",
     "public.mod_decide_verification",
     "public.mod_verification_queue",
