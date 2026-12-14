@@ -45,7 +45,7 @@ int MessagingService::openConversation(int otherUserId, int jobId)
         auto q = Database::prepared(QStringLiteral(
             "SELECT id FROM conversations "
             "WHERE user_a = :ua AND user_b = :ub "
-            "  AND COALESCE(job_id, 0) = :jid "
+            "  AND COALESCE(job_id, 0) = :jid AND former_job_id IS NULL "
             "LIMIT 1"));
         q.bindValue(QStringLiteral(":ua"),  ua);
         q.bindValue(QStringLiteral(":ub"),  ub);

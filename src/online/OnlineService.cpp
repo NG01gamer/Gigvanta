@@ -786,7 +786,7 @@ bool OnlineService::hasChatWith(int localUserId) const
     const int me = m_session->currentUserId();
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT 1 FROM conversations WHERE ((user_a = :a AND user_b = :b) OR (user_a = :b AND user_b = :a)) "
-        "AND COALESCE(job_id, 0) = 0 LIMIT 1"));
+        "AND COALESCE(job_id, 0) = 0 AND former_job_id IS NULL LIMIT 1"));
     q.bindValue(QStringLiteral(":a"), qMin(me, localUserId));
     q.bindValue(QStringLiteral(":b"), qMax(me, localUserId));
     return q.exec() && q.next();

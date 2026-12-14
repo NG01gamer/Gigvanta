@@ -1661,6 +1661,11 @@ private slots:
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('jobs', '2026-12-01T00:00:00+00:00'), ('profiles', '2026-12-01T00:00:00+00:00'), "
                  "  ('messages', '2026-12-01T00:00:00+00:00')",
+                 // v18's, which an older copy doesn't have either.
+                 "DROP TRIGGER jobs_delete_conversations",
+                 "DROP INDEX idx_conv_pair",
+                 "ALTER TABLE conversations DROP COLUMN former_job_id",
+                 "CREATE UNIQUE INDEX idx_conv_pair ON conversations(user_a, user_b, COALESCE(job_id, 0))",
                  "UPDATE meta SET value = '5' WHERE key = 'schema_version'" }) {
             QSqlQuery q(Database::db());
             QVERIFY2(q.exec(QString::fromLatin1(sql)), sql);
@@ -1686,6 +1691,7 @@ private slots:
                  Migrations::kCurrentVersion);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM pragma_table_info('applications') WHERE name='hours'")), 1);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM pragma_table_info('profiles') WHERE name='hidden_categories'")), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM pragma_table_info('conversations') WHERE name='former_job_id'")), 1);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM sqlite_master WHERE name='sync_base'")), 1);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM pragma_table_info('notifications') WHERE name='actor_id'")), 1);
         QCOMPARE(scalar(QStringLiteral("SELECT value FROM meta WHERE key='sync_seed_base'")), 1);
@@ -1748,6 +1754,11 @@ private slots:
                  "ALTER TABLE reviews DROP COLUMN hidden", "ALTER TABLE reviews DROP COLUMN deleted",
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('profiles', '2026-12-01T00:00:00+00:00'), ('messages', '2026-12-01T00:00:00+00:00')",
+                 // v18's, which an older copy doesn't have either.
+                 "DROP TRIGGER jobs_delete_conversations",
+                 "DROP INDEX idx_conv_pair",
+                 "ALTER TABLE conversations DROP COLUMN former_job_id",
+                 "CREATE UNIQUE INDEX idx_conv_pair ON conversations(user_a, user_b, COALESCE(job_id, 0))",
                  "UPDATE meta SET value = '14' WHERE key = 'schema_version'" }) {
             QSqlQuery q(Database::db());
             QVERIFY2(q.exec(QString::fromLatin1(sql)), sql);
@@ -1800,6 +1811,11 @@ private slots:
                  "INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                  "  ('jobs', '2026-12-01T00:00:00+00:00'), ('applications', '2026-12-01T00:00:00+00:00'), "
                  "  ('reviews', '2026-12-01T00:00:00+00:00'), ('messages', '2026-12-01T00:00:00+00:00')",
+                 // v18's, which an older copy doesn't have either.
+                 "DROP TRIGGER jobs_delete_conversations",
+                 "DROP INDEX idx_conv_pair",
+                 "ALTER TABLE conversations DROP COLUMN former_job_id",
+                 "CREATE UNIQUE INDEX idx_conv_pair ON conversations(user_a, user_b, COALESCE(job_id, 0))",
                  "UPDATE meta SET value = '15' WHERE key = 'schema_version'" }) {
             QSqlQuery q(Database::db());
             QVERIFY2(q.exec(QString::fromLatin1(sql)), sql);
@@ -2072,6 +2088,11 @@ private slots:
                  QStringLiteral("INSERT OR REPLACE INTO sync_state(table_name, cursor) VALUES "
                                 "('applications', '2026-12-01T00:00:00+00:00'), ('reviews', '2026-12-01T00:00:00+00:00'), "
                                 "('messages', '2026-12-01T00:00:00+00:00')"),
+                 // v18's, which an older copy doesn't have either.
+                 QStringLiteral("DROP TRIGGER jobs_delete_conversations"),
+                 QStringLiteral("DROP INDEX idx_conv_pair"),
+                 QStringLiteral("ALTER TABLE conversations DROP COLUMN former_job_id"),
+                 QStringLiteral("CREATE UNIQUE INDEX idx_conv_pair ON conversations(user_a, user_b, COALESCE(job_id, 0))"),
                  QStringLiteral("UPDATE meta SET value = '16' WHERE key = 'schema_version'") }) {
             QSqlQuery q(Database::db());
             QVERIFY2(q.exec(sql), qPrintable(sql + QStringLiteral(": ") + q.lastError().text()));
@@ -4292,10 +4313,14 @@ private slots:
         app->jobs()->updateJob(jobId, { { "payment", 250 }, { "paymentType", "hourly" }, { "title", "Pay locked (edited)" } });
         QCOMPARE(failed.count(), 2);
         QCOMPARE(payNotes(), 1);
-        // A raise goes through, and the worker hears about it.
+        // A raise goes through, and the worker hears about it: the same day,
+        // in the day's "Pay changed", which now says the new pay (one a day,
+        // as on the server: 20261227000000_safety_highs.sql).
         app->jobs()->updateJob(jobId, { { "payment", 320 } });
         QCOMPARE(failed.count(), 2);
-        QCOMPARE(payNotes(), 2);
+        QCOMPARE(payNotes(), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2 "
+                                       "AND title='Pay changed' AND body LIKE '%320%'").arg(worker).arg(jobId)), 1);
         app->applications()->markInProgress(appId);
         app->jobs()->updateJob(jobId, { { "payment", 2 } });
         QCOMPARE(failed.count(), 3);
@@ -4436,16 +4461,30 @@ private slots:
         app->jobs()->deleteJob(jobId);
         QCOMPARE(failed.count(), 0);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(jobId)), 0);
-        // As on the server, the job's conversation goes with it.
-        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(jobConv)), 0);
-        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(generalConv)), 1);
+        // As on the server (20261227000000_safety_highs.sql), the job's
+        // conversation stays, messages and all, as a chat about a deleted
+        // job; the general one is still their general chat.
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1 AND job_id IS NULL "
+                                       "AND former_job_id = 'local:%2'").arg(jobConv).arg(jobId)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM messages WHERE conversation_id=%1").arg(jobConv)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1 AND former_job_id IS NULL")
+                            .arg(generalConv)), 1);
+        loginAs("worker1");
+        QCOMPARE(app->messaging()->openConversation(employer1, 0), generalConv);
+        QVERIFY(app->messaging()->sendMessage(jobConv, "Still here"));
+        // The list says what it was about.
+        ConversationsListModel* convs = app->conversations();
+        convs->refresh();
+        QCOMPARE(convs->getById(jobConv).value(QStringLiteral("jobTitle")).toString(),
+                 QStringLiteral("a job that was deleted"));
+        QCOMPARE(convs->getById(generalConv).value(QStringLiteral("jobTitle")).toString(), QString());
     }
 
     // Deleting a job deleted every conversation about it, with its messages.
-    // The server keeps such a chat (it just no longer refers to the job)
-    // unless the two people already have a general chat, so an online copy
-    // lost history the server still had.
-    void deletedJobKeepsItsChatUnlessThereIsAGeneralOne()
+    // The server keeps such a chat: as the pair's general chat when they have
+    // none, otherwise as a chat about a deleted job (it once deleted that
+    // one, and a reported message with it).
+    void deletedJobKeepsItsChat()
     {
         const int employer1 = userId("employer1@demo.cz");
         loginAs("employer1");
@@ -4468,12 +4507,15 @@ private slots:
         // No general chat between them: the job's chat stays, as a general one.
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1 AND job_id IS NULL").arg(conv1)), 1);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM messages WHERE conversation_id=%1").arg(conv1)), 1);
-        // Now there is one: the second job's chat goes with its job.
+        // Now there is one: the second job's chat stays too, about a deleted job.
         app->jobs()->deleteJob(job2);
         QCOMPARE(failed.count(), 0);
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(job2)), 0);
-        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(conv2)), 0);
-        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(conv1)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1 AND job_id IS NULL "
+                                       "AND former_job_id IS NOT NULL").arg(conv2)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM messages WHERE conversation_id=%1").arg(conv2)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1 AND former_job_id IS NULL")
+                            .arg(conv1)), 1);
     }
 
     // The Home payments chart wrote each bar in full ("999 991 000,01 Kč"),
@@ -4537,10 +4579,14 @@ private slots:
         QVERIFY(!own.reconcileLocal(QStringLiteral("jobs"), { QStringLiteral("test-%1").arg(messaged) }));
         QCOMPARE(scalar(QStringLiteral("SELECT hidden FROM jobs WHERE id=%1").arg(messaged)), 0);
         // ... and once it is gone from the server (deleted on another device),
-        // the chat about it doesn't keep it: both go, as they did there.
+        // the chat about it doesn't keep it: the job goes, and the chat stays
+        // as a chat about a deleted job (the two have a general chat), as on
+        // the server (20261227000000_safety_highs.sql).
         QVERIFY(own.reconcileLocal(QStringLiteral("jobs"), {}));
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1").arg(messaged)), 0);
-        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1").arg(conv)), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id=%1 AND job_id IS NULL "
+                                       "AND former_job_id = 'test-%2'").arg(conv).arg(messaged)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM messages WHERE conversation_id=%1").arg(conv)), 1);
     }
 
     // The text of a message the server refused was kept in memory by
@@ -4858,6 +4904,342 @@ private slots:
         // The young people can still write.
         loginEmail("kid1@test.cz");
         QVERIFY(app->messaging()->sendMessage(convs[1], "No thanks."));
+    }
+
+    // A limited account that counts as under 18 (its own birth year, which
+    // anyone can give at sign-up) kept messaging people under 18: the limit
+    // was looked at only for adults. It holds whatever the sender's age, as
+    // on the server (20261227000000_safety_highs.sql).
+    void aLimitedAccountUnder18CantMessageMinors()
+    {
+        const int year = QDate::currentDate().year();
+        const int kid = newAccount("Ema Mladá", "ema.young@test.cz", "worker", year - 16);
+        const int kid2 = newAccount("Olga Mladá", "olga.young@test.cz", "worker", year - 16);
+        const int adult = newAccount("Dana Dospělá", "dana.adult@test.cz", "worker", year - 31);
+        const int teen = newAccount("Tereza Náctiletá", "teen.sender@test.cz", "worker", year - 17);
+        QVERIFY(kid > 0 && kid2 > 0 && adult > 0 && teen > 0);
+        QVERIFY(SafetyService::isMinorSender(teen));
+        // Young people write to anyone, with no other rule.
+        const int conv = app->messaging()->openConversation(kid, 0);
+        QVERIFY(conv > 0);
+        QVERIFY(app->messaging()->sendMessage(conv, "Ahoj"));
+        QCOMPARE(SafetyService::contactRefusal(teen, kid2, true), QString());
+
+        for (int i = 0; i < 3; ++i) {
+            newAccount(QStringLiteral("Hlásící Osoba%1").arg(i), QStringLiteral("teenrep%1@test.cz").arg(i),
+                       "worker", year - 30);
+            QVERIFY(app->safety()->report("user", teen, "Unsafe or unsuitable for young people", ""));
+        }
+        QCOMPARE(SafetyService::contactRefusal(teen, kid, false), QStringLiteral("restricted"));
+        QCOMPARE(SafetyService::contactRefusal(teen, kid2, true), QStringLiteral("restricted"));
+        QCOMPARE(SafetyService::contactRefusal(teen, adult, true), QString());
+
+        loginEmail("teen.sender@test.cz");
+        QSignalSpy failed(app->messaging(), &MessagingService::messagingFailed);
+        QVERIFY(!app->messaging()->sendMessage(conv, "Ahoj?"));
+        QCOMPARE(app->messaging()->openConversation(kid2, 0), 0);
+        QCOMPARE(failed.count(), 2);
+        QVERIFY(failed.first().at(0).toString().contains("reported"));
+        // Adults are fine, and the young people can still write.
+        const int adultConv = app->messaging()->openConversation(adult, 0);
+        QVERIFY(adultConv > 0);
+        QVERIFY(app->messaging()->sendMessage(adultConv, "Ahoj"));
+        loginEmail("ema.young@test.cz");
+        QVERIFY(app->messaging()->sendMessage(conv, "Ahoj"));
+    }
+
+    // Editing a job told every applicant its title (the employer's own text)
+    // with each pay change and each close, with no limit: a free channel to
+    // people under 18 from an employer limited after reports. Now such an
+    // applicant is told without the title, and "Pay changed" and "Job
+    // closed" come at most once a day per job (the day's notice is brought up
+    // to date), as on the server. (Such an employer can't change the pay of
+    // a job someone under 18 applied to at all now: private.jobs_text_lock.)
+    void jobNoticesCarryNoTitleFromALimitedEmployerAndComeOnceADay()
+    {
+        const int year = QDate::currentDate().year();
+        const int boss = newAccount("Petr Omezený", "limited.boss@test.cz", "employer", year - 41);
+        QVERIFY(boss > 0);
+        const int jobId = postJob("Write me on Snapchat petr_77");
+        QVERIFY(jobId > 0);
+        const int kid = newAccount("Lída Mladá", "lida.young@test.cz", "worker", year - 17);
+        app->applications()->apply(jobId, "Me please");
+        const int adult = newAccount("Adam Dospělý", "adam.adult@test.cz", "worker", year - 41);
+        app->applications()->apply(jobId, "Me too");
+        QVERIFY(kid > 0 && adult > 0);
+        for (int i = 0; i < 3; ++i) {
+            newAccount(QStringLiteral("Hlásící Člověk%1").arg(i), QStringLiteral("bossrep%1@test.cz").arg(i),
+                       "worker", year - 30);
+            QVERIFY(app->safety()->report("user", boss, "Unsafe or unsuitable for young people", ""));
+        }
+        loginEmail("limited.boss@test.cz");
+        // The pay itself is refused now (a pay of 777123 reads as part of a
+        // phone number on the job's page): no "Pay changed" at all.
+        QSignalSpy refused(app->jobs(), &JobsService::jobFailed);
+        app->jobs()->updateJob(jobId, { { "payment", 310 } });
+        app->jobs()->updateJob(jobId, { { "payment", 320 } });
+        QCOMPARE(refused.count(), 2);
+        QCOMPARE(refused.at(0).at(0).toString(), SafetyService::refusalText(QStringLiteral("job_text_locked")));
+        QVERIFY(app->jobs()->setJobStatus(jobId, "closed"));
+        QVERIFY(app->jobs()->setJobStatus(jobId, "open"));
+        QVERIFY(app->jobs()->setJobStatus(jobId, "closed"));
+        auto count = [&](int user, const char* title, const char* like) {
+            return scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2 "
+                                         "AND title='%3' AND body LIKE '%4'")
+                              .arg(user).arg(jobId).arg(QLatin1String(title), QLatin1String(like)));
+        };
+        QCOMPARE(count(kid, "Pay changed", "%"), 0);
+        QCOMPARE(count(kid, "Job closed", "%"), 1);
+        QCOMPARE(count(kid, "Job closed", "A job you applied to is no longer taking applications.%"), 1);
+        QCOMPARE(count(kid, "Pay changed", "%Snapchat%") + count(kid, "Job closed", "%Snapchat%"), 0);
+        // An adult applicant reads the title, also once a day.
+        QCOMPARE(count(adult, "Pay changed", "%"), 0);
+        QCOMPARE(count(adult, "Job closed", "%Snapchat%"), 1);
+        QCOMPARE(count(adult, "Job closed", "%"), 1);
+    }
+
+    // Once the day's "Pay changed" was read, a later change (a cut, say) is
+    // a new notice: brought up to date in place, it was never seen.
+    void aPayChangeAfterTheDaysNoticeWasReadIsToldAgain()
+    {
+        const int year = QDate::currentDate().year();
+        const int boss = newAccount("Jana Platová", "pay.boss@test.cz", "employer", year - 41);
+        const int jobId = postJob("Pay told again");
+        const int worker = newAccount("Igor Dospělý", "pay.worker@test.cz", "worker", year - 30);
+        app->applications()->apply(jobId, "Me");
+        QVERIFY(boss > 0 && jobId > 0 && worker > 0);
+        loginEmail("pay.boss@test.cz");
+        app->jobs()->updateJob(jobId, { { "payment", 400 } });
+        auto pay = [&](const char* like) {
+            return scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2 "
+                                         "AND title='Pay changed' AND body LIKE '%3'")
+                              .arg(worker).arg(jobId).arg(QLatin1String(like)));
+        };
+        QCOMPARE(pay("%"), 1);
+        QSqlQuery read(Database::db());
+        QVERIFY(read.exec(QStringLiteral("UPDATE notifications SET read = 1 WHERE user_id=%1").arg(worker)));
+        app->jobs()->updateJob(jobId, { { "payment", 90 } });
+        QCOMPARE(pay("%"), 2);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2 "
+                                       "AND title='Pay changed' AND read = 0 AND body LIKE '%90%'")
+                            .arg(worker).arg(jobId)), 1);
+    }
+
+    // An employer limited after reports still reached a young applicant with
+    // its own text: the job's title in "Accepted", "Place cancelled" and the
+    // other status notices, its name and a comment in a review, comments on
+    // the young person's posts, and a new name written into every notice it
+    // had sent. None of these get through now, as on the server
+    // (20261227000000_safety_highs.sql).
+    void aLimitedEmployersOtherTextStaysOutOfAMinorsNotices()
+    {
+        const int year = QDate::currentDate().year();
+        const int boss = newAccount("Karel Omezený", "limited.boss2@test.cz", "employer", year - 41);
+        const int jobId = postJob("Write me on WhatsApp 777 123 456");
+        const int job2 = postJob("Call me 777 999 888");
+        const int kid = newAccount("Nela Mladá", "nela.young@test.cz", "worker", year - 16);
+        QVERIFY(boss > 0 && jobId > 0 && job2 > 0 && kid > 0);
+        app->applications()->apply(jobId, "Me");
+        app->applications()->apply(job2, "Me");
+        const int kidPost = app->posts()->createPost("Hledám brigádu na léto");
+        QVERIFY(kidPost > 0);
+        loginEmail("limited.boss2@test.cz");
+        const int conv = app->messaging()->openConversation(kid, jobId);
+        QVERIFY(conv > 0);
+        QVERIFY(app->messaging()->sendMessage(conv, "Dobrý den"));
+        for (int i = 0; i < 3; ++i) {
+            newAccount(QStringLiteral("Hlásící Někdo%1").arg(i), QStringLiteral("boss2rep%1@test.cz").arg(i),
+                       "worker", year -30);
+            QVERIFY(app->safety()->report("user", boss, "Unsafe or unsuitable for young people", ""));
+        }
+        QCOMPARE(SafetyService::contactRefusal(boss, kid, false), QStringLiteral("restricted"));
+
+        loginEmail("limited.boss2@test.cz");
+        const int appId = scalar(QStringLiteral("SELECT id FROM applications WHERE job_id=%1 AND worker_id=%2")
+                                     .arg(jobId).arg(kid));
+        const int app2 = scalar(QStringLiteral("SELECT id FROM applications WHERE job_id=%1 AND worker_id=%2")
+                                    .arg(job2).arg(kid));
+        app->applications()->acceptApplication(appId);
+        app->applications()->markInProgress(appId);
+        app->applications()->markCompleted(appId, 2);
+        app->applications()->acceptApplication(app2);
+        app->applications()->rejectApplication(app2);
+        auto kidNotes = [&](const char* kind, const QString& like) {
+            return scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND kind='%2' "
+                                         "AND (title || ' ' || body) LIKE '%3'")
+                              .arg(kid).arg(QLatin1String(kind), like));
+        };
+        QCOMPARE(kidNotes("application_status", QStringLiteral("%")), 5);
+        QCOMPARE(kidNotes("application_status", QStringLiteral("%777%")), 0);
+        QCOMPARE(kidNotes("application_status", QStringLiteral("%One of your applications was accepted.")), 2);
+        QCOMPARE(kidNotes("application_status",
+                          QStringLiteral("%The employer cancelled your place on a job you applied to.")), 1);
+
+        // A review: the stars alone, and the notice names nobody.
+        loginEmail("nela.young@test.cz");
+        app->applications()->confirmCompleted(appId);
+        loginEmail("limited.boss2@test.cz");
+        QSignalSpy reviewFailed(app->reviews(), &ReviewsService::reviewFailed);
+        app->reviews()->addReview(kid, jobId, 5, "Write me on WhatsApp");
+        QCOMPARE(reviewFailed.count(), 1);
+        QVERIFY(reviewFailed.first().at(0).toString().contains("without a comment"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM reviews WHERE target_id=%1").arg(kid)), 0);
+        app->reviews()->addReview(kid, jobId, 4, QString());
+        QCOMPARE(reviewFailed.count(), 1);
+        QCOMPARE(kidNotes("review", QStringLiteral("New review You received a 4-star review.")), 1);
+        QCOMPARE(kidNotes("review", QStringLiteral("%Karel%")), 0);
+
+        // A comment under the young person's post.
+        QSignalSpy postFailed(app->posts(), &PostsService::failed);
+        QCOMPARE(app->posts()->addComment(kidPost, "WhatsApp 777 123 456"), 0);
+        QCOMPARE(postFailed.count(), 1);
+        QVERIFY(postFailed.first().at(0).toString().contains("comment on posts"));
+        QCOMPARE(kidNotes("comment", QStringLiteral("%")), 0);
+
+        // A new name: refused (it would show in the young person's chats),
+        // and the notices already sent keep the old one.
+        const int named = kidNotes("message", QStringLiteral("%"));
+        QVERIFY(named > 0);
+        QSignalSpy profileFailed(app->auth(), &AuthService::profileFailed);
+        QVERIFY(!app->auth()->updateProfile({ { "fullName", "WhatsApp 777 123 456" } }));
+        QCOMPARE(profileFailed.count(), 1);
+        QVERIFY(profileFailed.first().at(0).toString().contains("name can't be changed"));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM users WHERE id=%1 AND full_name='Karel Omezený'")
+                            .arg(boss)), 1);
+        QCOMPARE(kidNotes("message", QStringLiteral("%WhatsApp%")), 0);
+        QCOMPARE(kidNotes("message", QStringLiteral("%")), named);
+        // The rest of the profile still saves, with the name as it is.
+        QVERIFY(app->auth()->updateProfile({ { "bio", "Firma" } }));
+    }
+
+    // A pay cut while the day's "Pay changed" is still unread is a new
+    // notice at the top: the unread one may have been seen in the list. Up
+    // to three a day per job and applicant; past that it is brought up to
+    // date in place, as a raise is (server: 20261227000000_safety_highs.sql).
+    void aPayCutWhileTheDaysNoticeIsUnreadIsANewNotice()
+    {
+        const int year = QDate::currentDate().year();
+        const int boss = newAccount("Jana Snížená", "cut.boss@test.cz", "employer", year - 41);
+        const int jobId = postJob("Pay cut told");   // 300 Kč/h
+        const int worker = newAccount("Ivo Dospělý", "cut.worker@test.cz", "worker", year - 30);
+        app->applications()->apply(jobId, "Me");
+        QVERIFY(boss > 0 && jobId > 0 && worker > 0);
+        loginEmail("cut.boss@test.cz");
+        auto pay = [&](const char* like) {
+            return scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND link_id=%2 "
+                                         "AND title='Pay changed' AND read = 0 AND body LIKE '%3'")
+                              .arg(worker).arg(jobId).arg(QLatin1String(like)));
+        };
+        app->jobs()->updateJob(jobId, { { "payment", 350 } });
+        QCOMPARE(pay("%"), 1);
+        app->jobs()->updateJob(jobId, { { "payment", 200 } });
+        QCOMPARE(pay("%"), 2);
+        QCOMPARE(pay("%350%"), 1);
+        QCOMPARE(pay("%200%"), 1);
+        // A raise is brought into the newest one.
+        app->jobs()->updateJob(jobId, { { "payment", 360 } });
+        QCOMPARE(pay("%"), 2);
+        QCOMPARE(pay("%200%"), 0);
+        for (int cut : { 199, 198, 197 }) {
+            app->jobs()->updateJob(jobId, { { "payment", cut } });
+            app->jobs()->updateJob(jobId, { { "payment", 360 } });
+        }
+        app->jobs()->updateJob(jobId, { { "payment", 150 } });
+        QCOMPARE(pay("%"), 3);
+        QCOMPARE(pay("%150%"), 1);
+    }
+
+    // An employer limited after reports still reached a young applicant
+    // through the job's own text and numbers, read live in My applications
+    // (a pay of 777123456 shows as "777 123 456 Kč/h"). It can't change the
+    // title, description, skills, duration, pay, schedule or other details of
+    // a job someone under 18 applied to now, nor lower its minimum age;
+    // raising it, closing and deleting still go, and a job with adult
+    // applicants only is edited as before (server: private.jobs_text_lock,
+    // 20261227000000_safety_highs.sql).
+    void aLimitedEmployerCantChangeTheTextOfAJobAMinorAppliedTo()
+    {
+        const int year = QDate::currentDate().year();
+        const int boss = newAccount("Karel Nástěnka", "board.boss@test.cz", "employer", year - 41);
+        const int jobId = postJob("Venčení psa na Žižkově");
+        const int adultJob = postJob("Stěhování nábytku");
+        const int kid = newAccount("Nela Nástěnková", "board.kid@test.cz", "worker", year - 16);
+        app->applications()->apply(jobId, "Me");
+        const int grown = newAccount("Ivo Nástěnka", "board.adult@test.cz", "worker", year - 30);
+        app->applications()->apply(adultJob, "Me");
+        QVERIFY(boss > 0 && jobId > 0 && adultJob > 0 && kid > 0 && grown > 0);
+        for (int i = 0; i < 3; ++i) {
+            newAccount(QStringLiteral("Hlásící Nástěnka%1").arg(i), QStringLiteral("boardrep%1@test.cz").arg(i),
+                       "worker", year - 30);
+            QVERIFY(app->safety()->report("user", boss, "Unsafe or unsuitable for young people", ""));
+        }
+        loginEmail("board.boss@test.cz");
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        const QList<QPair<const char*, QString>> texts = {
+            { "title", QStringLiteral("Nelo napiš mi na IG") }, { "description", QStringLiteral("WhatsApp 777 123 456") },
+            { "skills", QStringLiteral("IG tajny_kamos") }, { "duration", QStringLiteral("napiš 777123456") } };
+        for (const auto& t : texts) {
+            app->jobs()->updateJob(jobId, { { QString::fromLatin1(t.first), t.second } });
+            QCOMPARE(failed.count(), 1);
+            QVERIFY(failed.takeFirst().at(0).toString().contains("its text, pay, dates"));
+        }
+        const QString day = schedule::pragueToday().addDays(9).toString(Qt::ISODate);
+        const QList<QVariantMap> numbers = {
+            { { "payment", 777123 } }, { { "paymentType", "fixed" } }, { { "location", "Brno" } },
+            { { "category", "Programming" } }, { { "experienceLevel", "experienced" } }, { { "remote", true } },
+            { { "minAge", 15 } },
+            { { "scheduleKind", "once" }, { "startDate", day }, { "startTime", "07:12" }, { "endTime", "13:45" } } };
+        Database::exec(QStringLiteral("UPDATE jobs SET min_age = 16 WHERE id = %1").arg(jobId));
+        for (const auto& n : numbers) {
+            app->jobs()->updateJob(jobId, n);
+            QCOMPARE(failed.count(), 1);
+            QVERIFY(failed.takeFirst().at(0).toString().contains("its text, pay, dates"));
+        }
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1 AND title='Venčení psa na Žižkově' "
+                                       "AND description='Test job: Venčení psa na Žižkově' AND skills='testing' "
+                                       "AND duration='2 h' AND payment=300 AND payment_type='hourly' "
+                                       "AND location='Praha 2' AND category='Tutoring' AND remote=0 AND min_age=16 "
+                                       "AND schedule_kind IS NULL").arg(jobId)), 1);
+        // The same text and pay again, raising the minimum age, closing, and
+        // the adults' job (its pay and schedule too).
+        app->jobs()->updateJob(jobId, { { "title", "Venčení psa na Žižkově" }, { "payment", 300 } });
+        app->jobs()->updateJob(jobId, { { "minAge", 16 } });
+        QVERIFY(app->jobs()->setJobStatus(jobId, "closed"));
+        app->jobs()->updateJob(adultJob, { { "title", "Stěhování skříní" }, { "duration", "4 h" },
+                                           { "payment", 777123 }, { "scheduleKind", "once" }, { "startDate", day },
+                                           { "startTime", "07:12" }, { "endTime", "13:45" } });
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1 AND status='closed'").arg(jobId)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id=%1 AND title='Stěhování skříní' "
+                                       "AND payment=777123 AND start_date='%2'").arg(adultJob).arg(day)), 1);
+    }
+
+    // A limited account's shortened name (Private profile on) reaches the
+    // notices of the people under 18 it wrote to as well, as on the server
+    // (a first version kept the old name there: 20261227000000_safety_highs.sql).
+    void aLimitedAccountsPrivateProfileReachesEveryNotice()
+    {
+        const int year = QDate::currentDate().year();
+        const int teen = newAccount("Jana Mládková", "short.teen@test.cz", "worker", year - 16);
+        app->safety()->setPrivateProfile(false);
+        const int kid = newAccount("Eva Druhá", "short.kid@test.cz", "worker", year - 16);
+        QVERIFY(teen > 0 && kid > 0);
+        loginEmail("short.teen@test.cz");
+        const int conv = app->messaging()->openConversation(kid);
+        QVERIFY(conv > 0);
+        QVERIFY(app->messaging()->sendMessage(conv, "Ahoj"));
+        for (int i = 0; i < 3; ++i) {
+            newAccount(QStringLiteral("Hlásící Krátká%1").arg(i), QStringLiteral("shortrep%1@test.cz").arg(i),
+                       "worker", year - 30);
+            QVERIFY(app->safety()->report("user", teen, "Unsafe or unsuitable for young people", ""));
+        }
+        QCOMPARE(SafetyService::contactRefusal(teen, kid, false), QStringLiteral("restricted"));
+        loginEmail("short.teen@test.cz");
+        app->safety()->setPrivateProfile(true);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND kind='message' "
+                                       "AND title='New message from Jana M.'").arg(kid)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM notifications WHERE user_id=%1 AND kind='message' "
+                                       "AND title LIKE '%Mládková%'").arg(kid)), 0);
     }
 
     // A job hidden after reports could still hire a 15-year-old, and its

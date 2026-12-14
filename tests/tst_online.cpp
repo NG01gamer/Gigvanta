@@ -766,6 +766,14 @@ class TestOnline : public QObject
                                  "ALTER TABLE applications DROP COLUMN cancel_reason",
                                  "ALTER TABLE applications DROP COLUMN cancelled_by",
                                  "ALTER TABLE reviews DROP COLUMN hidden", "ALTER TABLE reviews DROP COLUMN deleted",
+                                 // v18's, which an older copy doesn't have either.
+                                 // Nor chats kept from deleted jobs: its pair index refused
+                                 // them (the server's former_job_id was unknown to it).
+                                 "DELETE FROM conversations WHERE former_job_id IS NOT NULL",
+                                 "DROP TRIGGER jobs_delete_conversations",
+                                 "DROP INDEX idx_conv_pair",
+                                 "ALTER TABLE conversations DROP COLUMN former_job_id",
+                                 "CREATE UNIQUE INDEX idx_conv_pair ON conversations(user_a, user_b, COALESCE(job_id, 0))",
                                  "UPDATE meta SET value = '15' WHERE key = 'schema_version'" }) {
             if (!run(QString::fromLatin1(sql))) {
                 qWarning("downgradeToV15: %s failed", sql);
@@ -2134,6 +2142,183 @@ private slots:
         QCOMPARE(here(), 1);
     }
 
+    // With a general chat between the two as well, the server deleted the
+    // job's chat with the job, messages and all (a reported one too). Now it
+    // keeps it as a chat about a deleted job (former_job_id), and so does
+    // this copy (20261227000000_safety_highs.sql, Migrations v18).
+    void deletedJobKeepsItsChatBesideTheGeneralOne()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read the server's copy");
+        QVERIFY(need("employerSignsUpAndPosts"));
+        const QString title = "Two chats " + runTag;
+        const QString w = "twochats." + runTag + "@example.com";
+        signIn(employerEmail);
+        QVERIFY(app->jobs()->createJob({ { "title", title }, { "description", "Short job, two chats" },
+                                         { "category", "Retail assistance" }, { "location", "Praha 2" },
+                                         { "paymentType", "fixed" }, { "payment", 300 }, { "duration", "1 day" } }) > 0);
+        QVERIFY(sync());
+        app->online()->signOut();
+        app->online()->createAccount("Two Chats", w, password, "worker", QDate::currentDate().year() - 18);
+        QVERIFY(waitForAccount());
+        const QString workerRid = myRemoteId();
+        QVERIFY(app->applications()->apply(jobIdByTitle(title), "Hi"));
+        QVERIFY(sync());
+
+        signIn(employerEmail);
+        const int job = jobIdByTitle(title);
+        const QString jobRid = remoteId("jobs", job);
+        const int worker = userIdByRemote(workerRid);
+        const int about = app->messaging()->openConversation(worker, job);
+        const int general = app->messaging()->openConversation(worker, 0);
+        QVERIFY(about > 0 && general > 0 && about != general);
+        QVERIFY(app->messaging()->sendMessage(about, "About the job " + runTag));
+        QVERIFY(app->messaging()->sendMessage(general, "In general " + runTag));
+        QVERIFY(sync());
+        const QString aboutRid = remoteId("conversations", about);
+        QVERIFY(!aboutRid.isEmpty() && !jobRid.isEmpty());
+
+        app->jobs()->deleteJob(job);
+        QCOMPARE(jobIdByTitle(title), 0);
+        QVERIFY(sync());
+        QVERIFY(sync());
+        const QJsonArray onServer = server("GET", "conversations", "id=eq." + aboutRid);
+        QCOMPARE(onServer.size(), 1);
+        QVERIFY(onServer.first().toObject().value("job_id").isNull());
+        QCOMPARE(onServer.first().toObject().value("former_job_id").toString(), jobRid);
+        QCOMPARE(server("GET", "messages", "conversation_id=eq." + aboutRid).size(), 1);
+        QCOMPARE(localIdByRemote("conversations", aboutRid), about);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id = %1 AND job_id IS NULL "
+                                       "AND former_job_id = '%2'").arg(about).arg(jobRid)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM messages WHERE conversation_id = %1").arg(about)), 1);
+        // The general chat is still their general chat.
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id = %1 AND job_id IS NULL "
+                                       "AND former_job_id IS NULL").arg(general)), 1);
+        const int me = app->session()->currentUserId();
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE job_id IS NULL AND former_job_id IS NULL "
+                                       "AND ((user_a = %1 AND user_b = %2) OR (user_a = %2 AND user_b = %1))")
+                            .arg(me).arg(worker)), 1);
+    }
+
+    // A limited account's new name would show in the chats of people under
+    // 18 it wrote to: the server refuses it (hint name_locked), the app says
+    // why, and the server's name comes back (20261227000000_safety_highs.sql).
+    void limitedAccountsNewNameIsRefused()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to limit the account");
+        const QString email = "lockedname." + runTag + "@example.com";
+        app->online()->signOut();
+        app->online()->createAccount("Locked Name", email, password, "worker", QDate::currentDate().year() - 30);
+        QVERIFY(waitForAccount());
+        const QString rid = myRemoteId();
+        QVERIFY(!rid.isEmpty());
+        auto decide = [&](const char* decision) {
+            server("POST", "rpc/moderation_resolve", {},
+                   QJsonObject{ { "p_target_kind", "user" }, { "p_target_id", rid }, { "p_decision", decision } });
+        };
+        decide("uphold");
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(app->auth()->updateProfile({ { "fullName", "Write me on IG locked_77" } }));
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(rejected.first().first().toString(), SafetyService::refusalText(QStringLiteral("name_locked")));
+        const QJsonArray details = server("GET", "private_details", "user_id=eq." + rid);
+        QCOMPARE(details.size(), 1);
+        QCOMPARE(details.first().toObject().value("full_name").toString(), QStringLiteral("Locked Name"));
+        QVERIFY(sync());
+        QCOMPARE(app->auth()->profile().value("fullName").toString(), QStringLiteral("Locked Name"));
+        // Lifted, it can change its name again.
+        decide("restore");
+        QVERIFY(app->auth()->updateProfile({ { "fullName", "Unlocked Name" } }));
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(server("GET", "private_details", "user_id=eq." + rid).first().toObject().value("full_name").toString(),
+                 QStringLiteral("Unlocked Name"));
+    }
+
+    // A limited employer's job text is read live by its applicants under 18:
+    // the server refuses a change to it (hint job_text_locked), the app says
+    // why and takes the server's text back (20261227000000_safety_highs.sql).
+    void limitedEmployersJobTextIsRefused()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to limit the account");
+        const QString boss = "jobtext.boss." + runTag + "@example.com";
+        const QString title = "Dog walk " + runTag;
+        app->online()->signOut();
+        app->online()->createAccount("Job Text Boss", boss, password, "employer", QDate::currentDate().year() - 40);
+        QVERIFY(waitForAccount());
+        const QString bossRid = myRemoteId();
+        QVERIFY(app->jobs()->createJob({ { "title", title }, { "description", "Walk the dog" },
+                                         { "category", "Pet sitting" }, { "location", "Praha 2" },
+                                         { "paymentType", "fixed" }, { "payment", 300 }, { "duration", "1 day" } }) > 0);
+        QVERIFY(sync());
+        app->online()->signOut();
+        app->online()->createAccount("Job Text Teen", "jobtext.teen." + runTag + "@example.com", password, "worker",
+                                     QDate::currentDate().year() - 16);
+        QVERIFY(waitForAccount());
+        QVERIFY(app->applications()->apply(jobIdByTitle(title), "Hi"));
+        QVERIFY(sync());
+
+        signIn(boss);
+        server("POST", "rpc/moderation_resolve", {},
+               QJsonObject{ { "p_target_kind", "user" }, { "p_target_id", bossRid }, { "p_decision", "uphold" } });
+        const int job = jobIdByTitle(title);
+        QVERIFY(job > 0);
+        const QString jobRid = remoteId("jobs", job);
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        app->jobs()->updateJob(job, { { "title", "Write me on IG x_" + runTag } });
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(rejected.first().first().toString(), SafetyService::refusalText(QStringLiteral("job_text_locked")));
+        QCOMPARE(server("GET", "jobs", "id=eq." + jobRid).first().toObject().value("title").toString(), title);
+        QCOMPARE(jobIdByTitle(title), job);
+        // The pay is refused too (777 123 shown on the job's page reads as
+        // part of a phone number), and the server's comes back.
+        app->jobs()->updateJob(job, { { "payment", 777123 } });
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 2);
+        QCOMPARE(rejected.at(1).first().toString(), SafetyService::refusalText(QStringLiteral("job_text_locked")));
+        QCOMPARE(server("GET", "jobs", "id=eq." + jobRid).first().toObject().value("payment").toDouble(), 300.0);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id = %1 AND payment = 300").arg(job)), 1);
+        // Closing still goes.
+        QVERIFY(app->jobs()->setJobStatus(job, "closed"));
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 2);
+        QCOMPARE(server("GET", "jobs", "id=eq." + jobRid).first().toObject().value("status").toString(),
+                 QStringLiteral("closed"));
+    }
+
+    // A limited account's comment on a post by someone under 18 is refused by
+    // the server with hint restricted; the app says it can't comment there,
+    // not that it can't message them (20261227000000_safety_highs.sql).
+    void limitedCommentOnAMinorsPostSaysSo()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to limit the account");
+        app->online()->signOut();
+        app->online()->createAccount("Teen Poster", "teenposter." + runTag + "@example.com", password, "worker",
+                                     QDate::currentDate().year() - 16);
+        QVERIFY(waitForAccount());
+        const int postId = app->posts()->createPost("Teen post " + runTag);
+        QVERIFY(postId > 0);
+        QVERIFY(sync());
+        const QString postRid = remoteId("posts", postId);
+        QVERIFY(!postRid.isEmpty());
+        app->online()->signOut();
+        app->online()->createAccount("Limited Commenter", "limcomm." + runTag + "@example.com", password, "worker",
+                                     QDate::currentDate().year() - 30);
+        QVERIFY(waitForAccount());
+        server("POST", "rpc/moderation_resolve", {},
+               QJsonObject{ { "p_target_kind", "user" }, { "p_target_id", myRemoteId() }, { "p_decision", "uphold" } });
+        QVERIFY(sync());
+        const int theirs = localIdByRemote("posts", postRid);
+        QVERIFY(theirs > 0);
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(app->posts()->addComment(theirs, "Write me on IG x_" + runTag) > 0);   // not known here
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(rejected.first().first().toString(), SafetyService::refusalText(QStringLiteral("restricted_comment")));
+        QCOMPARE(server("GET", "post_comments", "post_id=eq." + postRid).size(), 0);
+    }
+
     // The hidden categories are the worker's own choice, kept with their
     // account: they used to stay on the computer they were chosen on.
     void hiddenCategoriesFollowTheAccount()
@@ -2910,6 +3095,63 @@ private slots:
         QCOMPARE(server("GET", "posts", "select=id&body=eq." + QUrl::toPercentEncoding(body)).size(), 1);
         QCOMPARE(localCount("SELECT COUNT(*) FROM posts WHERE body = '" + body + "'"), 1);
         QVERIFY(!remoteId("posts", post).isEmpty());
+        svc->signOut();
+        relay.stop();
+    }
+
+    // A new job the server stored, but whose answer never came back, deleted
+    // meanwhile (the website, another device, a moderator). Sent again under
+    // the same id, it is refused (a deleted job's id is never a job's again,
+    // 20261227000000_safety_highs.sql): it goes here too, saying it was
+    // deleted, and nothing comes back on the server.
+    void unansweredJobDeletedMeanwhileGoesHereToo()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to read and delete the server's copy");
+        QVERIFY(need("employerSignsUpAndPosts"));
+        app->online()->signOut();
+        Relay relay;
+        relay.target = QUrl(qEnvironmentVariable("MW_SUPABASE_URL"));
+        QVERIFY(relay.listen(QHostAddress::LocalHost));
+        const QByteArray realUrl = qgetenv("MW_SUPABASE_URL");
+        qputenv("MW_SUPABASE_URL", QStringLiteral("http://127.0.0.1:%1").arg(relay.serverPort()).toUtf8());
+        std::unique_ptr<OnlineService> svc(new OnlineService(app->session(), [this](const QString& file, bool online) {
+            app->switchDatabase(file, online);
+        }));
+        qputenv("MW_SUPABASE_URL", realUrl);
+        svc->signIn(employerEmail, password);
+        QVERIFY(waitForAccount(svc.get(), [&] { return !svc->working() && svc->active(); }));
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+
+        const QString title = "Lost answer " + runTag;
+        relay.failure = Relay::Failure::DropReply;
+        relay.failMatching = { "POST /rest/v1/jobs" };
+        const int job = app->jobs()->createJob({ { "title", title }, { "description", "Hand out flyers" },
+                                                 { "category", "Retail assistance" }, { "location", "Praha 2" },
+                                                 { "paymentType", "fixed" }, { "payment", 400 },
+                                                 { "duration", "Sunday morning" } });
+        QVERIFY(job > 0);
+        QSignalSpy failed(svc->engine(), &SyncEngine::failed);
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+        svc->syncNow();
+        QVERIFY(failed.count() > 0 || failed.wait(30000));
+        QVERIFY(relay.failed > 0);
+        const QJsonArray stored = server("GET", "jobs", "select=id&title=eq." + QUrl::toPercentEncoding(title));
+        QCOMPARE(stored.size(), 1);
+        QVERIFY(remoteId("jobs", job).isEmpty());   // it never heard back
+        const QString rid = stored.first().toObject().value("id").toString();
+        server("DELETE", "jobs", "id=eq." + rid);
+
+        relay.failMatching.clear();
+        QVERIFY(waitUntil([&] { return !svc->engine()->busy(); }));
+        QSignalSpy rejected(svc->engine(), &SyncEngine::rejected);
+        QSignalSpy synced(svc->engine(), &SyncEngine::synced);
+        svc->syncNow();
+        QVERIFY(synced.wait(20000));
+        QVERIFY(server("GET", "jobs", "id=eq." + rid).isEmpty());
+        QCOMPARE(jobIdByTitle(title), 0);
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(rejected.first().first().toString(),
+                 QStringLiteral("\"%1\" was deleted on another device, so your changes to it weren't saved.").arg(title));
         svc->signOut();
         relay.stop();
     }

@@ -176,7 +176,10 @@ void ConversationsListModel::refresh()
         "       CASE WHEN c.user_a = :me THEN c.user_b ELSE c.user_a END AS other_id, "
         "       u.full_name, u.avatar_color, "
         "       COALESCE(c.job_id, 0) AS jid, "
-        "       COALESCE(j.title, '') AS job_title, "
+        // A chat kept from a job since deleted (Migrations v18) says so, as
+        // on the website ("About a job that was deleted").
+        "       COALESCE(j.title, CASE WHEN c.former_job_id IS NOT NULL THEN 'a job that was deleted' END, '') "
+        "         AS job_title, "
         "       c.last_message_at, "
         // A message the signed-in person reported is hidden from them here too.
         "       (SELECT CASE WHEN EXISTS(SELECT 1 FROM reports r WHERE r.target_kind = 'message' "

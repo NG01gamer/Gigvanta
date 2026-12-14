@@ -287,8 +287,12 @@ bool SafetyService::isMinorSender(int userId)
 
 QString SafetyService::contactRefusal(int sender, int other, bool newConversation)
 {
-    if (!isMinor(other) || isMinorSender(sender)) return {};
+    if (!isMinor(other)) return {};
+    // The limit after reports holds whatever the sender's own age: an
+    // account that counts as under 18 (a self-declared birth year) is
+    // limited too (server: 20261227000000_safety_highs.sql).
     if (accountReporters(sender) >= kRestrictReports) return QStringLiteral("restricted");
+    if (isMinorSender(sender)) return {};
     if (!newConversation) return {};
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT EXISTS(SELECT 1 FROM applications a JOIN jobs j ON j.id = a.job_id "
@@ -403,6 +407,20 @@ QString SafetyService::refusalText(const QString& hint)
     if (hint == QLatin1String("reason_refused"))
         return tr("You can't write to this person, so the work can only be cancelled without a reason. "
                   "Clear the reason and try again.");
+    // A limited account (20261227000000_safety_highs.sql).
+    if (hint == QLatin1String("comment_refused"))
+        return tr("You can't write to this person, so the review can only be left without a comment. "
+                  "Clear the comment and try again.");
+    if (hint == QLatin1String("restricted_comment"))
+        return tr("Several people reported this account, so it can't comment on posts by anyone under 18 "
+                  "until a Gigvanta moderator has reviewed the reports.");
+    if (hint == QLatin1String("name_locked"))
+        return tr("Several people reported this account, so its name can't be changed until a Gigvanta "
+                  "moderator has reviewed the reports.");
+    if (hint == QLatin1String("job_text_locked"))
+        return tr("Several people reported this account, so a job that someone under 18 applied to or chats "
+                  "about can't be changed (its text, pay, dates or other details) until a Gigvanta moderator has "
+                  "reviewed the reports. You can still close the job, raise its minimum age or delete it.");
     return {};
 }
 

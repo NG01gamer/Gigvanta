@@ -14,7 +14,8 @@ export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_
   'not_pending', 'reason_needed', 'name_mismatch', 'documents_remain', 'no_documents', 'youth_hours', 'youth_hours_started', 'bad_schedule',
   'job_ended', 'too_many_searches', 'not_admin', 'work_under_way', 'not_found', 'is_admin', 'moderator_minor', 'query_short',
   'reason_long', 'draft_job', 'adult_unconfirmed', 'birth_year_set', 'employer_under_18', 'bad_year',
-  'verification_closed', 'before_start', 'not_confirmed', 'reason_refused',
+  'verification_closed', 'before_start', 'not_confirmed', 'reason_refused', 'comment_refused', 'name_locked',
+  'job_text_locked',
   // The admins' Marketing page (rpc/marketing_*).
   'ad_not_pending', 'ad_not_approved', 'ad_not_withdrawable', 'review_first', 'bad_platform', 'bad_time', 'note_long',
   'paid_ads_off', 'emergency_stopped', 'stop_separate', 'bad_concepts', 'bad_variants', 'bad_formats', 'bad_languages',
@@ -48,7 +49,9 @@ export function errorMessage(err, ctx = 'generic') {
     // The server names the limit it hit; applications have a daily one.
     return { key: e.details === 'application' ? 'refusal.application_rate_limit' : 'refusal.rate_limit' };
   }
-  // 4: server hints
+  // 4: server hints. A limited account's comment on the post of someone under 18
+  // (20261227000000_safety_highs.sql) says so, not "can't message".
+  if (e.hint === 'restricted' && c === 'comment') return { key: 'refusal.restricted_comment' };
   if (HINTS.includes(e.hint)) return { key: `refusal.${e.hint}` };
   // A file refused for its type or size, here (bad_file) or by Storage (413, 415).
   if (e.code === 'bad_file' || (c === 'verification' && (status === 413 || status === 415))) return { key: 'verify.err.file' };

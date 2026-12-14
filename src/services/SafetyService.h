@@ -85,7 +85,8 @@ public:
     // private.contact_refusal decides it: "minor_contact" (an adult starting
     // a conversation with someone under 18 who neither applied to one of
     // their jobs nor wrote to them first), "restricted" (an account limited
-    // after reports writing to someone under 18), or empty.
+    // after reports writing to someone under 18, whatever its own age: a
+    // young sender who isn't limited may write to anyone), or empty.
     static QString contactRefusal(int sender, int other, bool newConversation);
     // Different people who reported this account or a message it sent.
     static int accountReporters(int userId);

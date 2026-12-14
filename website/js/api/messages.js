@@ -124,9 +124,12 @@ export async function markRead(convId) {
   ]);
 }
 
+// A chat kept from a deleted job (former_job_id) is never the pair's general
+// chat or a job's chat (20261227000000_safety_highs.sql).
 async function findConversation(a, b, jobId) {
   const { data } = await rest('GET', 'conversations', {
-    query: { select: 'id', user_a: `eq.${a}`, user_b: `eq.${b}`, job_id: jobId ? `eq.${jobId}` : 'is.null' } });
+    query: { select: 'id', user_a: `eq.${a}`, user_b: `eq.${b}`, job_id: jobId ? `eq.${jobId}` : 'is.null',
+             former_job_id: 'is.null' } });
   return Array.isArray(data) && data[0] ? data[0].id : null;
 }
 

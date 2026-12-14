@@ -50,10 +50,10 @@ test('the pair is stored lower id first', () => {
 test('an existing conversation is used without asking contact_check', async () => {
   on('GET', '/rest/v1/conversations', 200, [{ id: CONV }]);
   assert.deepEqual(await openConversation(LOW, JOB), { conversationId: CONV });
-  assert.equal(path(calls[0]), `/rest/v1/conversations?select=id&user_a=eq.${LOW}&user_b=eq.${ME}&job_id=eq.${JOB}`);
+  assert.equal(path(calls[0]), `/rest/v1/conversations?select=id&user_a=eq.${LOW}&user_b=eq.${ME}&job_id=eq.${JOB}&former_job_id=is.null`);
   assert.equal(calls.length, 1);
   await openConversation(HIGH, null);
-  assert.equal(path(calls[1]), `/rest/v1/conversations?select=id&user_a=eq.${ME}&user_b=eq.${HIGH}&job_id=is.null`);
+  assert.equal(path(calls[1]), `/rest/v1/conversations?select=id&user_a=eq.${ME}&user_b=eq.${HIGH}&job_id=is.null&former_job_id=is.null`);
 });
 
 test('contact_check refusals come back as their sentence key, and nothing is made', async () => {

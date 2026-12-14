@@ -481,6 +481,36 @@ ALTER TABLE reviews ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
 DELETE FROM sync_state WHERE table_name IN ('applications', 'reviews')
 )SQL";
 
+// v18: a deleted job's chats are all kept (server:
+// 20261227000000_safety_highs.sql). One between two people who already have
+// a general chat stays as it is, without its job, and remembers it in
+// former_job_id (the job's server id, or "local:<id>" for a job that never
+// reached the server); one between two people with no general chat becomes
+// their general chat, as since v10. So a pair has one general chat and one
+// chat per job among the chats whose former_job_id is NULL. The
+// conversations pull starts over so the server's former_job_id comes in.
+QStringList Migrations::schemaV18()
+{
+    return {
+        QStringLiteral("ALTER TABLE conversations ADD COLUMN former_job_id TEXT"),
+        QStringLiteral("DROP INDEX IF EXISTS idx_conv_pair"),
+        QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS idx_conv_pair ON conversations(user_a, user_b, "
+                       "COALESCE(job_id, 0)) WHERE former_job_id IS NULL"),
+        QStringLiteral("DROP TRIGGER IF EXISTS jobs_delete_conversations"),
+        QStringLiteral(
+            "CREATE TRIGGER IF NOT EXISTS jobs_delete_conversations BEFORE DELETE ON jobs BEGIN "
+            "  UPDATE conversations SET former_job_id = COALESCE(OLD.remote_id, 'local:' || OLD.id), job_id = NULL "
+            "   WHERE job_id = OLD.id "
+            "     AND EXISTS (SELECT 1 FROM conversations g "
+            "                  WHERE g.job_id IS NULL AND g.former_job_id IS NULL "
+            "                    AND ((g.user_a = conversations.user_a AND g.user_b = conversations.user_b) "
+            "                      OR (g.user_a = conversations.user_b AND g.user_b = conversations.user_a))); "
+            "  UPDATE conversations SET job_id = NULL WHERE job_id = OLD.id; "
+            "END"),
+        QStringLiteral("DELETE FROM sync_state WHERE table_name = 'conversations'"),
+    };
+}
+
 bool Migrations::applyV17()
 {
     QSqlDatabase conn = Database::db();
@@ -800,6 +830,13 @@ bool Migrations::migrate()
             return false;
         }
         current = 17;
+    }
+
+    if (current < 18) {
+        if (!applyStatements(18, schemaV18())) {
+            return false;
+        }
+        current = 18;
     }
 
     if (current != kCurrentVersion) {

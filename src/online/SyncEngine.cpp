@@ -169,6 +169,18 @@ QString safetyHint(const SupabaseClient::Reply& r)
     return r.json.object().value(QStringLiteral("hint")).toString();
 }
 
+// The same for a refused write to `table`: a limited account's comment on a
+// post by someone under 18 is refused with `restricted` too
+// (private.post_comments_safety, 20261227000000_safety_highs.sql), and says
+// so, not that it can't message them.
+QString safetyHint(const SupabaseClient::Reply& r, const QString& table)
+{
+    const QString hint = safetyHint(r);
+    if (hint == QLatin1String("restricted") && table == QLatin1String("post_comments"))
+        return QStringLiteral("restricted_comment");
+    return hint;
+}
+
 // What to tell the person when the server refuses something they did.
 QString refusalMessage(const QString& table)
 {
@@ -246,7 +258,10 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
           { ref("user_a", "users"), ref("user_b", "users"), ref("job_id", "jobs"),
             time("last_message_at"),
             // Set by the server: one of the two is under 18, the other not.
-            { "minor_adult", "minor_adult", Type::Bool, {}, false, false } } },
+            { "minor_adult", "minor_adult", Type::Bool, {}, false, false },
+            // Set by the server: the chat was about this job, since deleted
+            // (20261227000000_safety_highs.sql). Not the pair's general chat.
+            pulled("former_job_id", Type::OptText) } },
         { "messages", "messages", "sender_id = :me",
           { ref("conversation_id", "conversations"), ref("sender_id", "users"), text("body"),
             boolean("read", true), writtenAt() } },
@@ -906,6 +921,10 @@ void SyncEngine::pushProfile(Next next)
         if (r.ok()) {
             setBase(QStringLiteral("profiles"), uid, profilePart(mine, false));
             setBase(QStringLiteral("private_details"), uid, profilePart(mine, true));
+        } else if (safetyHint(r) == QLatin1String("name_locked")) {
+            // A limited account's new name (20261227000000_safety_highs.sql):
+            // the server's stays, and comes back with the next pull.
+            emit rejected(SafetyService::refusalText(QStringLiteral("name_locked")));
         } else {
             emit rejected(tr("Your profile couldn't be saved: %1").arg(r.error));
         }
@@ -1137,7 +1156,7 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
             // Refused (permissions, limits): undo it locally. A message's
             // text is handed back first, so it can go back into the message
             // box instead of vanishing.
-            auto refuse = [=, this](const SupabaseClient::Reply& r) {
+            auto refuse = [=, this](const SupabaseClient::Reply& r, const QString& said = {}) {
                 const bool message = spec.local == QLatin1String("messages");
                 int conversationId = 0;
                 QString text;
@@ -1156,9 +1175,9 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                 qInfo("SyncEngine: server refused %s insert: %s", qUtf8Printable(spec.remote), qUtf8Printable(r.error));
                 if (conversationId > 0) emit messageRefused(conversationId, text);
                 // A safety rule says which (and the text still goes back).
-                QString why = SafetyService::refusalText(safetyHint(r));
+                QString why = said.isEmpty() ? SafetyService::refusalText(safetyHint(r, spec.remote)) : said;
                 if (why.isEmpty()) why = refusalMessage(spec.remote);
-                else if (message) why += QLatin1Char(' ') + tr("Your message is back in the message box.");
+                else if (message && said.isEmpty()) why += QLatin1Char(' ') + tr("Your message is back in the message box.");
                 emit rejected(why);
                 // Show it gone now, with the message saying so, rather
                 // than as "sent" until the end of the run.
@@ -1207,6 +1226,14 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                         if (!now.ok()) { m_lastError = now.error; next(false); return; }
                         const QJsonObject row = now.json.array().first().toObject();
                         if (!row.isEmpty()) adopt(row);
+                        // A job sent before, never heard back about, and
+                        // deleted meanwhile (the website, another device, a
+                        // moderator): its id is never a job's again
+                        // (20261227000000_safety_highs.sql), so it goes here too.
+                        else if (spec.local == QLatin1String("jobs")
+                                 && r.json.object().value(QStringLiteral("message")).toString()
+                                        .contains(QLatin1String("deleted job")))
+                            refuse(r, goneMessage(spec, it.row));
                         else refuse(r);
                         continueWith();
                     });
@@ -1250,7 +1277,7 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                 if (!now.ok()) { m_lastError = now.error; next(false); return; }
                 const QJsonObject current = now.json.array().first().toObject();
                 // The message is worded before the row is replaced or removed.
-                const QString safety = SafetyService::refusalText(safetyHint(r));
+                const QString safety = SafetyService::refusalText(safetyHint(r, spec.remote));
                 const QString message = current.isEmpty() ? goneMessage(spec, it.row)
                                         : !safety.isEmpty() ? safety
                                                             : updateRefusalMessage(spec, it.row, current, r.error);
@@ -1442,6 +1469,8 @@ void SyncEngine::adoptExisting(const RowSpec& spec, int localId, const QJsonObje
         const QJsonValue v = body.value(k);
         filters << (v.isNull() ? k + "=is.null" : k + "=eq." + SupabaseClient::enc(v.toVariant().toString()));
     }
+    // A chat kept from a deleted job is never the one a new chat collided with.
+    if (spec.remote == QLatin1String("conversations")) filters << QStringLiteral("former_job_id=is.null");
     m_client->request("GET", spec.remote, filters.join('&'), {}, {}, [=, this](const SupabaseClient::Reply& r) {
         // Not answered: it stays to be sent again (and found) next time.
         if (!r.ok()) { then(); return; }
@@ -2050,7 +2079,8 @@ QString SyncEngine::keepSqlFor(const QString& local)
     // report). The account's own job is not kept for its chats: the owner
     // always sees it, so gone means deleted (on another device or the
     // website). Deleting it here does to its chats what the server did
-    // (Migrations v10): kept as general chats, or gone with the job.
+    // (Migrations v18): each is kept, as the pair's general chat or, when
+    // they have one, as a chat about a deleted job.
     // job_id is never NULL in these tables except conversations, where a
     // NULL in the IN list would keep every job.
     if (local == QLatin1String("jobs"))

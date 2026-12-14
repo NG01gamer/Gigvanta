@@ -355,6 +355,14 @@ bool AuthService::updateProfile(const QVariantMap& fields)
         return false;
     }
 
+    // A limited account's name is shown live in the chats of people under 18
+    // it wrote to: it can't change it until the limit is lifted (server:
+    // private.private_details_name_lock, 20261227000000_safety_highs.sql).
+    if (fullName != current.value(QStringLiteral("fullName")).toString().trimmed()
+        && SafetyService::accountReporters(m_session->currentUserId()) >= SafetyService::kRestrictReports) {
+        emit profileFailed(SafetyService::refusalText(QStringLiteral("name_locked")));
+        return false;
+    }
     const QString oldShownName = SafetyService::displayNameFor(m_session->currentUserId());
     QSqlDatabase db = Database::db();
     db.transaction();

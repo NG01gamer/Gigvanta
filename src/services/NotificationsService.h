@@ -48,7 +48,10 @@ public:
     // is the name they went by until now. Older notifications without
     // actor_id are put down to them first where that can be told. Only the
     // name is replaced, and only where it is known for certain; texts of an
-    // unexpected shape stay.
+    // unexpected shape stay. Everyone's, as on the server
+    // (private.profiles_rename_notifications): a limited account can't
+    // change its own name (AuthService::updateProfile), so a new name here
+    // is a shortened one (Private profile) or "Former member".
     void renameActor(int actorId, const QString& oldName, const QString& name);
     // Whether the text names `name` where a notification of `kind` names
     // the person it is from.

@@ -91,7 +91,8 @@ function inboxPane({ openId = null, signal, headingLevel = 2, poll = true }) {
         avatar(name, r.other ? r.other.avatar_color : null, 40),
         el('span', { class: 'inbox-text' },
           el('span', { class: 'inbox-name' }, name),
-          r.job ? el('span', { class: 'inbox-about muted small' }, t('msg.about', { job: r.job.title })) : null,
+          r.job ? el('span', { class: 'inbox-about muted small' }, t('msg.about', { job: r.job.title }))
+            : c.former_job_id ? el('span', { class: 'inbox-about muted small' }, t('msg.aboutDeleted')) : null,
           el('span', { class: `inbox-preview${r.last ? '' : ' muted'}` }, preview)),
         el('span', { class: 'inbox-side' },
           when ? el('time', { class: 'muted small', attrs: { datetime: when, title: dateTimeText(when) } }, relativeTime(when)) : null,
@@ -270,7 +271,9 @@ async function threadPane(id, { signal, onRead = () => {} }) {
       el('h1', { attrs: { tabindex: '-1' } },
         other ? el('a', { attrs: { href: href('profile', { id: otherId }) } }, name) : name),
       info.job ? el('p', { class: 'muted thread-about' }, t('msg.aboutPrefix'), ' ',
-        el('a', { attrs: { href: href('job', { id: info.job.id }) } }, info.job.title)) : null,
+        el('a', { attrs: { href: href('job', { id: info.job.id }) } }, info.job.title))
+        // A chat kept from a job since deleted (20261227000000_safety_highs.sql).
+        : info.conversation.former_job_id ? el('p', { class: 'muted thread-about' }, t('msg.aboutDeleted')) : null,
       other && other.role === 'employer' ? verificationBadge(other.verification, other.verified_company_name, { explain: 'tooltip' }) : null),
     el('div', { class: 'thread-actions' }, other ? reportUserBtn : null, other ? blockBtn : null));
 

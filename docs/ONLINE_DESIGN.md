@@ -26,7 +26,7 @@ removals set `deleted = true` so the change reaches other devices.
 | `private_details` | `user_id uuid pk → profiles`, `full_name`, `birth_year int`, `phone` | **owner only**. |
 | `jobs` | `employer_id → profiles default auth.uid()`, `title`, `description`, `category`, `location`, `payment_type` (`hourly`/`fixed`), `payment numeric > 0`, `duration`, `remote bool`, `skills`, `status` (`open`/`closed`/`draft`), `min_age int 15..21`, `hidden bool default false` | `hidden` is set by trigger when 3 distinct users report the job. |
 | `applications` | `job_id → jobs`, `worker_id → profiles default auth.uid()`, `cover_message`, `status` (`pending`/`accepted`/`rejected`/`in_progress`/`completed`/`withdrawn`/`cancelled`), `cancel_reason`, `cancelled_by` (`worker`/`employer`, set by the server) | `unique(job_id, worker_id)`; work under way can be cancelled by either side (final: no payment, no reviews) |
-| `conversations` | `user_a`, `user_b` (`user_a < user_b`), `job_id null`, `last_message_at` | unique per pair + job |
+| `conversations` | `user_a`, `user_b` (`user_a < user_b`), `job_id null` (a job of one of the two), `last_message_at`, `former_job_id` (the server's: the job it was about, since deleted) | unique per pair + job among those without `former_job_id`; deleting a job never deletes a chat or a message |
 | `messages` | `conversation_id`, `sender_id default auth.uid()`, `body 1..2000`, `read bool` | inserting bumps `conversations.last_message_at` |
 | `reviews` | `job_id`, `reviewer_id default auth.uid()`, `target_id`, `rating 1..5`, `comment`, `hidden bool`, `deleted bool` (both the server's) | `unique(job_id, reviewer_id, target_id)`; only between the two sides of a completed application, the employer once the worker confirmed the job happened; `hidden` after 3 reporters or a moderator's decision, `deleted` by an admin: such a review is in no list, average or count |
 | `saved_jobs` | pk `(user_id default auth.uid(), job_id)`, `deleted` | owner only |
@@ -110,8 +110,13 @@ reports point (`20261213000300_rows_keep_their_ids.sql`). When these rules
 were deployed they were also applied once to the reports and blocks already
 there (`20261213000400_safety_rules_catch_up.sql`). Reports about a person (`user`) or a message
 count together: 3 distinct reporters stop that account from messaging anyone
-under 18, in new or existing conversations, and the account is notified
-(`account_restricted`). A message is hidden from the person who reported it
+under 18, in new or existing conversations, whatever the account's own age
+(an account that counts as under 18 is limited too), and the account is
+notified (`account_restricted`). Deleting a job keeps every chat about it
+with all its messages, so a reported message is never lost that way and
+keeps counting: a job's chat becomes the pair's general chat when they have
+none, otherwise it stays as a chat about a deleted job (`former_job_id`;
+`20261227000000_safety_highs.sql`). A message is hidden from the person who reported it
 straight away (in the app; the server keeps it as evidence). Moderators
 (accounts in `public.moderators`) review the reports signed in, through
 functions that check they are moderators (`mod_report_queue()`,
@@ -136,7 +141,9 @@ always count as adults there. Rules (`20261211000000_youth_safety.sql` and
 * An adult can't **start** a conversation with someone under 18 unless that
   person has an application (not withdrawn) to one of the adult's jobs, or
   has already written to the adult. Conversations that exist keep working;
-  young people may start conversations with anyone, and with each other.
+  young people may start conversations with anyone, and with each other,
+  unless their own account is limited after reports (then, as for anyone,
+  not with someone under 18: `restricted`).
 * A client can only correct its birth year to a later one, but an
   operator's correction can make an account older. When a change of birth
   year makes an account count as an adult for writing to young people,
@@ -154,7 +161,8 @@ always count as adults there. Rules (`20261211000000_youth_safety.sql` and
   that already exists it answers what a message in it would (`restricted`
   after reports). Since it tells whether someone is under 18, each call
   counts (`contact_check` in the table below), except a young person's
-  (the answer is always null) and one about someone the caller already has
+  whose account isn't limited (the answer is always null; a limited one's
+  counts as an adult's does) and one about someone the caller already has
   a chat with, a job's chat too (its `minor_adult` already shows); over the limit it answers HTTP 429 and
   the app says to wait a little, or opens the chat if it is already there
   (one without a job; `20261212000200_report_evidence_and_limits.sql`). With only a job's
@@ -202,7 +210,41 @@ always count as adults there. Rules (`20261211000000_youth_safety.sql` and
   out a bit at a time instead of being refused.
 * Refusals carry a `hint` the app turns into its own message:
   `minor_contact`, `restricted`, `rate_limit`, `job_hidden`,
-  `job_hidden_locked`, `repost`, `blocked`.
+  `job_hidden_locked`, `repost`, `blocked`, `reason_refused`,
+  `comment_refused`, `name_locked`, `job_text_locked`.
+* **Job edits and other notices are no channel to applicants.** An
+  applicant under 18 whose employer's account is limited (after reports,
+  by an admin or by a moderator's uphold: `private.contact_refusal` says
+  `restricted`; no other refusal does this) is told of a pay change
+  (without the amount either), a close, a raised age limit, the job's
+  removal, the job being on hold after reports, a shortlist, an accept, a
+  decline, a start, a completion, a cancelled place or an application a
+  later birth year closed without the job's title (the employer's own
+  text), and of a review without the reviewer's name or the job; a
+  review's comment is refused there (`comment_refused`, only for a review
+  that would otherwise be saved, so it tells nobody who is under 18).
+  Emails read the job's title when they are sent, and leave it out in the
+  same case. Such an employer can't change the title, description, skills,
+  duration, pay or pay type, dates and times, location, category,
+  experience, duration kind or remote tick of a job someone under 18
+  applied to (any status) or chats about, nor lower its minimum age
+  (`job_text_locked`: they read it live, a closed job's page only its
+  applicants, and a pay of 777123456 shows as "777 123 456 Kč/h", a phone
+  number, with a "Pay changed" ping each time); no account can give a new
+  job the id of a deleted one (409; ids kept in `private.deleted_job_ids`,
+  checked after the insert so a deletion racing an upsert can't slip past),
+  so old notices, kept chats and emails never name another job; closing, opening, raising the minimum age, deleting and a moderator's
+  edit still go (moving the dates is refused too: the job is closed or
+  deleted and posted again). "Pay
+  changed" and the employer's "Job closed" come at most one unread a day
+  per job and applicant: while the day's notice is unread it is brought up
+  to date in place, once read the next change is a new notice; a pay cut
+  is always a new notice, up to three "Pay changed" a day. A limited
+  account can't comment on the post of someone under 18 (`restricted`)
+  and can't change its name (`name_locked`: its name shows live in their
+  chats); a name changed for it (an operator's clean-up, a private
+  profile's shortened name) reaches every notice, theirs too. A reported job its owner deletes keeps its
+  account in the moderators' queue (`20261227000000_safety_highs.sql`).
 * **Blocks** close the applications between the two people that haven't
   started (the blocker's own withdrawn, the other person's declined) on the
   server too, without notifications, and an application can't be accepted

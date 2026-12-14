@@ -146,6 +146,51 @@ const CASES = [
   ['account_restricted by a moderator', row({ kind: 'account_restricted', title: 'Messaging limited', link_id: null,
     body: "A Gigvanta moderator limited your account, so you can't message anyone under 18 for now. Reason: Žádal o fotky" }),
    {}, null, ['18', 'Žádal o fotky']],
+  // Without the job's title, to someone the employer may not write to now (20261227000000_safety_highs.sql).
+  ['job pay, plain', row({ kind: 'job', title: 'Pay changed', body: 'The pay for a job you applied to has changed.' }),
+   { jobTitle: T }, `#/job/${JOB}`, []],
+  ['job_hidden worker, plain', row({ kind: 'job_hidden', title: 'Job on hold',
+    body: 'A job you applied to was reported and is hidden. Nobody new can be hired for it until a Gigvanta moderator has reviewed it.' }),
+   { jobTitle: T }, `#/job/${JOB}`, []],
+  ['job_closed, plain', row({ kind: 'job_closed', title: 'Job closed', body: 'A job you applied to is no longer taking applications. The employer can still accept yours, or you can withdraw it from My applications.' }),
+   { jobTitle: T }, `#/job/${JOB}`, []],
+  ['job_closed ended, plain', row({ kind: 'job_closed', title: 'Job closed',
+    body: 'A job you applied to is no longer taking applications. Its last day has passed.' }), { jobTitle: T }, `#/job/${JOB}`, []],
+  ['application_status cancelled for age, plain', row({ kind: 'application_status', title: 'Place cancelled',
+    body: 'A job you applied to is now only open to people aged 18 or over, so your place was cancelled.' }),
+   { jobTitle: T }, `#/job/${JOB}`, ['18']],
+  ['application_status closed for age, plain', row({ kind: 'application_status', title: 'Application closed',
+    body: 'A job you applied to is now only open to people aged 16 or over, so your application was closed.' }),
+   { jobTitle: T }, `#/job/${JOB}`, ['16']],
+  ['job_removed, plain', row({ kind: 'job_removed', title: 'Job removed', link_id: null,
+    body: 'A job you applied to was removed by the employer, so your application was closed.' }), {}, '#/applications', []],
+  ['job_removed by a moderator, plain', row({ kind: 'job_removed', title: 'Job removed by a moderator', link_id: null,
+    body: 'A job you applied to was removed by a Gigvanta moderator, so your application was closed.' }), {}, '#/applications', []],
+  ['application_status accepted, plain', row({ kind: 'application_status', title: 'Application accepted',
+    body: 'A job you applied to: accepted' }), { jobTitle: T }, `#/job/${JOB}`, []],
+  ['application_status rejected, plain', row({ kind: 'application_status', title: 'Application rejected',
+    body: 'A job you applied to: rejected' }), { jobTitle: T }, `#/job/${JOB}`, []],
+  ['application_status started, plain', row({ kind: 'application_status', title: 'Job started',
+    body: 'A job you applied to: in progress' }), { jobTitle: T }, `#/job/${JOB}`, []],
+  ['application_status completed, plain', row({ kind: 'application_status', title: 'Job completed',
+    body: 'A job you applied to: completed' }), { jobTitle: T }, `#/job/${JOB}`, []],
+  ['application_status shortlisted, plain', row({ kind: 'application_status', title: 'Shortlisted',
+    body: 'A job you applied to: shortlisted' }), { jobTitle: T }, `#/job/${JOB}`, []],
+  ['application_status place cancelled, plain', row({ kind: 'application_status', title: 'Place cancelled',
+    body: 'The employer cancelled your place on a job you applied to.' }), { jobTitle: T }, `#/job/${JOB}`, []],
+  ['application_status work cancelled, plain', row({ kind: 'application_status', title: 'Place cancelled',
+    body: 'The employer cancelled the work on a job you applied to.' }), { jobTitle: T }, `#/job/${JOB}`, []],
+  ['review, plain', row({ kind: 'review', title: 'New review', body: 'You were rated 4/5 for a job.', actor_id: ACTOR }),
+   { actorName: NAME, jobTitle: T }, '#/me', ['4']],
+  ['application_status place cancelled for age rules, plain', row({ kind: 'application_status', title: 'Place cancelled',
+    body: 'A job you applied to has age rules that you no longer meet after the change to your year of birth, so your place was cancelled.' }),
+   { jobTitle: T }, `#/job/${JOB}`, []],
+  ['application_status closed for age rules, plain', row({ kind: 'application_status', title: 'Application closed',
+    body: 'A job you applied to has age rules that you no longer meet after the change to your year of birth, so your application was closed.' }),
+   { jobTitle: T }, `#/job/${JOB}`, []],
+  ['application_status age rules started, plain', row({ kind: 'application_status', title: 'Age rules not met',
+    body: 'A job you applied to has age rules that you no longer meet after the change to your year of birth. You can only do work the rules allow; the employer was asked to confirm completion once that is done, or now to end the work.' }),
+   { jobTitle: T }, `#/job/${JOB}`, []],
 ];
 
 const strings = { en: loadStrings('en'), cs: loadStrings('cs') };
@@ -367,5 +412,17 @@ test('cancelled work: the reason follows as written, and each side reads its own
     assert.ok(byWorker.body.startsWith(NAME), byWorker.body);
     assert.notEqual(byWorker.title, notificationText(CASES[2][1], { actorName: NAME, jobTitle: T }).title,
                     'not "Application withdrawn"');
+  }
+});
+
+test('a notice without the job title never shows it, even when the job is known', () => {
+  for (const lang of ['en', 'cs']) {
+    useStrings(lang, strings[lang]);
+    for (const [name, n, facts] of CASES.filter((c) => c[0].endsWith(', plain'))) {
+      const r = notificationText(n, facts);
+      assert.ok(!`${r.title}\n${r.body}`.includes(T), `${lang} ${name}: "${r.body}"`);
+      assert.ok(!`${r.title}\n${r.body}`.includes(NAME), `${lang} ${name}: "${r.body}"`);
+      assert.ok(r.body !== n.body || lang === 'en', `${lang} ${name}: parsed, not the server's English`);
+    }
   }
 });

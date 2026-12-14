@@ -30,6 +30,17 @@ const RULES = {
       variant: 'cancelled', fields: ['name', 'job', 'reason'], reason: true },
   ],
   application_status: [
+    // Without the job's title, to someone the employer may not write to now
+    // (20261227000000_safety_highs.sql); before the titled ones, whose "place on <job>" would match.
+    { title: 'Application accepted', body: /^A job you applied to: accepted$/, variant: 'acceptedPlain', fields: [] },
+    { title: 'Application rejected', body: /^A job you applied to: rejected$/, variant: 'rejectedPlain', fields: [] },
+    { title: 'Job started', body: /^A job you applied to: in progress$/, variant: 'startedPlain', fields: [] },
+    { title: 'Job completed', body: /^A job you applied to: completed$/, variant: 'completedPlain', fields: [] },
+    { title: 'Shortlisted', body: /^A job you applied to: shortlisted$/, variant: 'shortlistedPlain', fields: [] },
+    { title: 'Place cancelled', body: /^The employer cancelled your place on a job you applied to\.$/,
+      variant: 'cancelledPlain', fields: [] },
+    { title: 'Place cancelled', body: /^The employer cancelled the work on a job you applied to\.(?: Reason: ([\s\S]*))?$/,
+      variant: 'cancelledWorkPlain', fields: ['reason'], reason: true },
     { title: 'Application accepted', body: q(': accepted$'), variant: 'accepted', fields: ['job'] },
     { title: 'Application rejected', body: q(': rejected$'), variant: 'rejected', fields: ['job'] },
     { title: 'Job started', body: q(': in progress$'), variant: 'started', fields: ['job'] },
@@ -43,6 +54,12 @@ const RULES = {
       variant: 'cancelledAge', fields: ['job', 'age'] },
     { title: 'Application closed', body: q(' is now only open to people aged (\\d+) or over, so your application was closed\\.$'),
       variant: 'closedAge', fields: ['job', 'age'] },
+    // The same without the job's title, to someone the employer may not write to now
+    // (20261227000000_safety_highs.sql: e.g. under 18, and the employer limited after reports).
+    { title: 'Place cancelled', body: /^A job you applied to is now only open to people aged (\d+) or over, so your place was cancelled\.$/,
+      variant: 'cancelledAgePlain', fields: ['age'] },
+    { title: 'Application closed', body: /^A job you applied to is now only open to people aged (\d+) or over, so your application was closed\.$/,
+      variant: 'closedAgePlain', fields: ['age'] },
     // The worker's own birth year was made later (20261220000000_age_rechecks.sql).
     { title: 'Place cancelled', body: q(' has age rules that you no longer meet after the change to your year of birth, so your place was cancelled\\.$'),
       variant: 'cancelledAgeRules', fields: ['job'] },
@@ -50,6 +67,13 @@ const RULES = {
       variant: 'closedAgeRules', fields: ['job'] },
     { title: 'Age rules not met', body: q(' has age rules that you no longer meet after the change to your year of birth\\. '),
       variant: 'ageRulesStarted', fields: ['job'] },
+    // The same without the job's title, where its employer is limited toward them (20261227000000_safety_highs.sql).
+    { title: 'Place cancelled', body: /^A job you applied to has age rules that you no longer meet after the change to your year of birth, so your place was cancelled\.$/,
+      variant: 'cancelledAgeRulesPlain', fields: [] },
+    { title: 'Application closed', body: /^A job you applied to has age rules that you no longer meet after the change to your year of birth, so your application was closed\.$/,
+      variant: 'closedAgeRulesPlain', fields: [] },
+    { title: 'Age rules not met', body: /^A job you applied to has age rules that you no longer meet after the change to your year of birth\. /,
+      variant: 'ageRulesStartedPlain', fields: [] },
   ],
   job_age_rules: [
     { title: 'Age rules not met', body: /^Someone working on "([\s\S]*)" no longer meets the job's age rules\./,
@@ -57,10 +81,16 @@ const RULES = {
   ],
   job: [
     { title: 'Pay changed', body: /^The pay for "([\s\S]*)" is now (.+)\.$/, variant: 'pay', fields: ['job', 'pay'] },
+    // Without the title and the amount, to someone the employer may not write to now
+    // (20261227000000_safety_highs.sql): the employer chooses the amount, a phone number say.
+    { title: 'Pay changed', body: /^The pay for a job you applied to has changed\.$/, variant: 'payPlain', fields: [] },
   ],
   job_closed: [
     { title: 'Job closed', body: q(' is no longer taking applications\\. Its last day has passed\\.$'), variant: 'ended', fields: ['job'] },
     { title: 'Job closed', body: q(' is no longer taking applications\\.'), variant: 'closed', fields: ['job'] },
+    { title: 'Job closed', body: /^A job you applied to is no longer taking applications\. Its last day has passed\.$/,
+      variant: 'endedPlain', fields: [] },
+    { title: 'Job closed', body: /^A job you applied to is no longer taking applications\./, variant: 'closedPlain', fields: [] },
   ],
   job_ended: [
     { title: 'Job ended', body: q(' has passed its last day and was closed\\.$'), variant: 'ended', fields: ['job'] },
@@ -69,10 +99,15 @@ const RULES = {
     { title: 'Job removed', body: q(' was removed by the employer'), variant: 'removed', fields: ['job'] },
     // An admin deleted it (20261222000000_admins.sql).
     { title: 'Job removed by a moderator', body: q(' was removed by a Gigvanta moderator'), variant: 'moderator', fields: ['job'] },
+    { title: 'Job removed', body: /^A job you applied to was removed by the employer/, variant: 'removedPlain', fields: [] },
+    { title: 'Job removed by a moderator', body: /^A job you applied to was removed by a Gigvanta moderator/,
+      variant: 'moderatorPlain', fields: [] },
   ],
   job_hidden: [
     { title: 'Job hidden after reports', body: q(' was reported'), variant: 'employer', fields: ['job'] },
     { title: 'Job on hold', body: q(' was reported'), variant: 'worker', fields: ['job'] },
+    // Without the job's title, to someone the employer may not write to now (20261227000000_safety_highs.sql).
+    { title: 'Job on hold', body: /^A job you applied to was reported and is hidden\./, variant: 'workerPlain', fields: [] },
   ],
   message: [
     { title: /^New message from ([\s\S]*)$/, body: /^([\s\S]*)$/, variant: 'new', titleFields: ['name'], fields: ['text'] },
@@ -81,6 +116,8 @@ const RULES = {
     { title: 'New comment on your post', body: /^([\s\S]*?): ([\s\S]*)$/, variant: 'new', fields: ['name', 'text'] },
   ],
   review: [
+    // Without the reviewer's name and the job, where the reviewer may not write to them now (20261227000000_safety_highs.sql).
+    { title: 'New review', body: /^You were rated ([1-5])\/5 for a job\.$/, variant: 'plain', fields: ['rating'] },
     { title: 'New review', body: /^([\s\S]*) rated you ([1-5])\/5 for "([\s\S]*)"$/, variant: 'new', fields: ['name', 'rating', 'job'] },
   ],
   account_restricted: [

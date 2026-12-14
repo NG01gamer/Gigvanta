@@ -46,6 +46,9 @@ test('messages without a hint', () => {
   assert.deepEqual(errorMessage(e({ status: 403, message: 'this job is no longer accepting applications' }), 'application'),
     { key: 'apply.closed' });
   assert.deepEqual(errorMessage(e({ status: 409, message: 'this id is already in use' }), 'post'), { key: 'error.generic' });
+  // A deleted job's id (20261227000000_safety_highs.sql): the website never sends a job's id.
+  assert.deepEqual(errorMessage(e({ status: 409, message: "this id is already in use: it was a deleted job's" }), 'job'),
+    { key: 'error.generic' });
   assert.deepEqual(errorMessage(e({ status: 400, message: 'Invalid login credentials', code: 'invalid_credentials' }), 'auth'),
     { key: 'auth.err.badLogin' });
   assert.deepEqual(errorMessage(e({ status: 422, message: 'User already registered' }), 'auth'), { key: 'auth.err.exists' });
@@ -137,4 +140,37 @@ test('an ended job points at its dates, in the server\'s words', () => {
     "This job's last day has passed. Change the dates before you open it again.");
   assert.equal(loadStrings('cs')['refusal.job_ended'],
     'Poslední den této nabídky už uplynul. Než ji znovu otevřete, změňte termín.');
+});
+
+test("a limited account: a comment says so, and a review comment that can't go", () => {
+  // 20261227000000_safety_highs.sql
+  assert.deepEqual(errorMessage(e({ status: 403, code: '42501', hint: 'restricted' }), 'comment'),
+    { key: 'refusal.restricted_comment' });
+  assert.deepEqual(errorMessage(e({ status: 403, code: '42501', hint: 'restricted' }), 'message'),
+    { key: 'refusal.restricted' });
+  assert.deepEqual(errorMessage(e({ status: 403, code: '42501', hint: 'comment_refused' }), 'review'),
+    { key: 'refusal.comment_refused' });
+  for (const lang of ['en', 'cs']) {
+    const s = loadStrings(lang);
+    for (const k of ['refusal.restricted_comment', 'refusal.comment_refused']) assert.ok(s[k], `${lang} ${k}`);
+  }
+});
+
+test("a limited account's new name is refused in its own words", () => {
+  // 20261227000000_safety_highs.sql: private.private_details_name_lock
+  assert.deepEqual(errorMessage(e({ status: 403, code: '42501', hint: 'name_locked' }), 'profile'),
+    { key: 'refusal.name_locked' });
+  for (const lang of ['en', 'cs']) assert.ok(loadStrings(lang)['refusal.name_locked'], `${lang} refusal.name_locked`);
+});
+
+test("a limited employer's job text is refused in its own words", () => {
+  // 20261227000000_safety_highs.sql: private.jobs_text_lock
+  assert.deepEqual(errorMessage(e({ status: 403, code: '42501', hint: 'job_text_locked' }), 'job'),
+    { key: 'refusal.job_text_locked' });
+  for (const lang of ['en', 'cs']) assert.ok(loadStrings(lang)['refusal.job_text_locked'], `${lang} refusal.job_text_locked`);
+  // The pay and the dates are locked too (a pay of 777123456 reads as a phone
+  // number on the job's page); closing, a higher minimum age and deleting go.
+  const en = loadStrings('en')['refusal.job_text_locked'], cs = loadStrings('cs')['refusal.job_text_locked'];
+  assert.ok(en.includes('its text, pay, dates') && en.includes('raise its minimum age') && !en.includes('change its pay'), en);
+  assert.ok(cs.includes('odměnu, termíny') && cs.includes('minimální věk') && !cs.includes('změnit její odměnu'), cs);
 });

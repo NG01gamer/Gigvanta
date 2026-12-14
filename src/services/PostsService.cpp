@@ -67,6 +67,17 @@ int PostsService::addComment(int postId, const QString& body)
         return 0;
     }
     if (!postVisible(postId)) { emit failed(tr("This post is no longer available.")); return 0; }
+    // A limited account writes nothing to someone under 18 under their post
+    // either (server: private.post_comments_safety, 20261227000000_safety_highs.sql).
+    {
+        QSqlQuery a = Database::prepared(QStringLiteral("SELECT author_id FROM posts WHERE id=:id"));
+        a.bindValue(QStringLiteral(":id"), postId);
+        if (a.exec() && a.next() && a.value(0).toInt() != me()
+            && SafetyService::contactRefusal(me(), a.value(0).toInt(), false) == QLatin1String("restricted")) {
+            emit failed(SafetyService::refusalText(QStringLiteral("restricted_comment")));
+            return 0;
+        }
+    }
 
     QSqlQuery q = Database::prepared(QStringLiteral(
         "INSERT INTO post_comments(post_id, author_id, body, created_at) VALUES(:post, :me, :body, :now)"));

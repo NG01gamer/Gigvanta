@@ -91,6 +91,14 @@ void ReviewsService::addReview(int targetUserId, int jobId, int rating,
         return;
     }
     const int me = m_session->currentUserId();
+    // A comment is text to the person reviewed: none where the reviewer may
+    // not write to them now (an account limited after reports reviewing
+    // someone under 18; server: 20261227000000_safety_highs.sql).
+    const bool mayWrite = SafetyService::contactRefusal(me, targetUserId, false).isEmpty();
+    if (!text.isEmpty() && !mayWrite) {
+        emit reviewFailed(SafetyService::refusalText(QStringLiteral("comment_refused")));
+        return;
+    }
 
     // Marked when the worker confirmed the job, as the server marks it.
     QSqlQuery q = Database::prepared(QStringLiteral(
@@ -119,9 +127,10 @@ void ReviewsService::addReview(int targetUserId, int jobId, int rating,
             notif->push(targetUserId,
                         QStringLiteral("review"),
                         tr("New review"),
-                        tr("You received a %1-star review from %2.")
-                            .arg(rating)
-                            .arg(SafetyService::displayNameFor(me)),
+                        mayWrite ? tr("You received a %1-star review from %2.")
+                                       .arg(rating)
+                                       .arg(SafetyService::displayNameFor(me))
+                                 : tr("You received a %1-star review.").arg(rating),
                         jobId, me);
         }
     }

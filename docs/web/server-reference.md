@@ -137,6 +137,8 @@ public badge: server only (a client's value is replaced by the stored one withou
 - availability is for the owner only: no other function returns it (employers of an application, moderator
   queues), and the website uses it only to filter jobs for its owner. Part of `export_my_data`.
 - U select/insert/update own (`user_id = uid`).
+- full_name: an account limited after reports or by an admin can't change it (403 `hint: name_locked`, until the
+  limit is lifted; the rest of the row still saves; 20261227000000_safety_highs.sql).
 - birth_year: may be filled if empty (not by an employer: their missing year goes through
   `rpc/confirm_birth_year`, a PATCH is 403 `adult_unconfirmed`, `20261224100000_minor_privacy.sql`);
   afterwards only moved **later** (younger), never earlier or to null
@@ -175,8 +177,9 @@ the start is the next day).
   `min_age <= viewer_max_age()`) OR caller has an application to it (any status)).
 - U insert: `employer_id = uid` and caller role = employer. U update: own.
 - U **delete**: own and `job_deletable` (no application in_progress/completed, no reviews). Pending/accepted
-  applicants get `job_removed` (link_id NULL); job conversations detached (job_id -> NULL) unless that would
-  collide with the pair's general chat (then cascaded away).
+  applicants get `job_removed` (link_id NULL); job conversations detached (job_id -> NULL): the pair's general
+  chat when they have none, otherwise kept with `former_job_id` = the deleted job (never deleted, messages and
+  all; 20261227000000_safety_highs.sql).
 - Triggers / rules on update:
   - pay lock: once someone is accepted/in_progress, `payment` can't go down nor `payment_type` change
     (403, message contains "pay can't go down"); an accepted worker whose place the same save cancels by a
@@ -187,6 +190,20 @@ the start is the next day).
     under 18 is working on the job: other fields, times within the limits and Confirm completion still save.
   - pay change notifies pending/accepted/in_progress applicants (`job`, "Pay changed").
   - open -> closed notifies pending applicants (`job_closed`); their applications stay pending.
+  - "Pay changed" and the employer's "Job closed" come at most one unread a day per job and applicant: while the last
+    one (from the last day) is unread its body is updated in place (not created_at); once read, the next change is a
+    new notice. A pay cut (lower pay, or another pay type) is a new notice even while the last one is unread, up to
+    three "Pay changed" a day per job and applicant. An applicant under 18 whose employer is limited
+    (`private.contact_refusal` = `restricted`) gets every job notice without the title (see 6;
+    `20261227000000_safety_highs.sql`).
+  - text lock: an employer limited after reports, by an admin or by a moderator can't change `title`, `description`,
+    `skills`, `duration`, `location`, `category`, `experience_level`, `duration_kind`, `remote`, `payment`,
+    `payment_type` or the schedule (`schedule_kind`, `start_date`, `end_date`, `weekdays`, `start_time`, `end_time`) of
+    a job someone under 18 applied to (any status) or has a chat about, nor lower its `min_age` (403
+    `hint: job_text_locked`; a pay of 777123456 shows as "777 123 456 Kč/h", a phone number, and pings "Pay changed").
+    Moving the dates is refused too, also when the duration only follows the schedule. Status (close, reopen), a higher
+    `min_age`, delete and `rpc/admin_update_job` still go; lifted, edits go again (`private.jobs_text_lock`,
+    20261227000000_safety_highs.sql).
   - nightly close (`private.close_past_jobs()`, pg_cron `gigvanta-past-jobs` at 02:47 UTC,
     `20261217000100_ended_jobs.sql`): open jobs whose last day is before today in Prague become `closed`; pending
     applicants get `job_closed` with the "Its last day has passed." body (applications stay pending) and the
@@ -198,6 +215,10 @@ the start is the next day).
   - repost guard (insert or title/description change): if any non-restored hidden job of this employer has the
     same title key or description key (letters+digits, lowercased; empty never matches) -> 403 `hint: repost`.
   - new id that other people reported -> 409 `23505` "this id is already in use".
+  - new job under the id of a deleted job, whoever inserts it (also an upsert; the service key may) -> 409 `23505`
+    "this id is already in use: it was a deleted job's". Every deleted job's id is kept in `private.deleted_job_ids`
+    (trigger `jobs_deleted_id`) and checked after the insert (`jobs_deleted_id_check`), so an upsert racing the
+    deletion can't slip past; old notices, kept chats and emails link to it (20261227000000_safety_highs.sql).
 - Schedule checks (insert, or an update that changes one of the six schedule columns; every writer) -> 400
   `23514` `hint: bad_schedule`:
   - `once`: `start_date` required; no `end_date`, no `weekdays`.
@@ -328,11 +349,15 @@ worker or employer of the application.
 
 ### conversations
 `id`, `user_a`, `user_b` (**must have user_a < user_b**), `job_id` (nullable), `last_message_at` (server bumps),
-`minor_adult` bool (server-only, recomputed on every change and on any birth-year change), timestamps.
-Unique (user_a, user_b, job_id) NULLS NOT DISTINCT -> one general chat per pair + one per job.
+`minor_adult` bool (server-only, recomputed on every change and on any birth-year change), timestamps,
+`former_job_id` (server-only: the job a kept chat was about, since deleted; a client setting or changing it -> 403).
+Unique (user_a, user_b, job_id) NULLS NOT DISTINCT among rows with `former_job_id` null -> one general chat per
+pair + one per job; look the general chat up with `job_id=is.null&former_job_id=is.null`. A new row's `job_id`
+must be a job of user_a or user_b (else 403, no hint).
 - U select/update: participants. U insert: participant and not blocked.
 - Safety on insert (from client, new pair+job only; an existing row just conflicts -> 409):
-  - caller counted as minor sender (worker whose oldest birth year says < 18): only `conversation` limit counted.
+  - caller counted as minor sender (worker whose oldest birth year says < 18) and not limited: only `conversation`
+    limit counted. A limited one goes the way below (`restricted` toward someone under 18).
   - else: `contact_check` and `conversation` limits checked first (429 `rate_limit`); then contact refusal
     (`restricted`, `minor_reply_needed`, `minor_contact`) -> **403, body `[]`, header X-Gigvanta-Refusal**,
     nothing inserted, counted under `contact_check`; else counted under `conversation`.
@@ -363,7 +388,10 @@ count** (the person a hidden or removed review is about never reads it: not by i
 of `rpc/export_my_data`). `public_jobs.employer_rating` / `employer_review_count` leave both out for everyone.
 U insert: as self, not self-review, only the two sides of a **completed** application for that job, not
 across a block; **the employer only once the worker confirmed the job** (`applications.worker_confirmed_at`):
-before that 403 `hint: not_confirmed`. The worker's review of the employer needs no confirmation.
+before that 403 `hint: not_confirmed`. The worker's review of the employer needs no confirmation. A `comment` from
+an account limited toward the target (`private.contact_refusal` = `restricted`: an account limited after reports
+or by an admin reviewing someone under 18) -> 403 `hint: comment_refused`; the stars alone go (20261227000000_safety_highs.sql).
+Only for a review that would otherwise be saved; any other gets row-level security's 403 (no hint) whoever the target.
 Re-push: `Prefer: resolution=ignore-duplicates` or treat 409 as done. Notifies target (`review`).
 Reviews can be reported (`reports.target_kind = 'review'`, by anyone signed in, the person it is about too).
 
@@ -422,7 +450,10 @@ U select/insert/update/delete own; A nothing. At most 10 per person: the 11th in
 
 ### posts / post_comments / post_likes (community)
 - posts: `id, author_id (default uid), body 1..1000, deleted, hidden (moderation), timestamps`.
-- post_comments: `id, post_id, author_id, body 1..500, deleted, hidden, timestamps`; created_at >= post's.
+- post_comments: `id, post_id, author_id, body 1..500, deleted, hidden, timestamps`; created_at >= post's. An account
+  limited after reports commenting on the post of someone under 18, or changing the body of its comment there ->
+  403 `hint: restricted` (deleting it still works; 20261227000000_safety_highs.sql). A new comment only on a post
+  the caller may comment on; otherwise row-level security's 403, as before.
 - post_likes: PK (post_id, user_id), `deleted` toggle.
 - A select: non-deleted, non-hidden, author public (comments: also post visible); likes non-deleted.
   "Author public" means a profile anon can read: not private and not possibly under 18.
@@ -502,7 +533,7 @@ publisher and metrics workers use the service key, admins the `rpc/marketing_*` 
 
 | RPC | Returns / raises |
 |---|---|
-| `POST rpc/contact_check {p_other uuid}` (volatile) | `{"refusal": null | "minor_contact" | "minor_reply_needed" | "restricted" | "adult_unconfirmed"}`. Not signed in -> 42501. Caller a minor sender -> always null, not counted. Existing general chat with them -> refusal for sending a message (not counted). Only a job chat with them -> checks `contact_check` + `conversation` limits without counting (429 `rate_limit` possible) and answers. Otherwise counts one `contact_check` (429 over limit). App: on 429 shows "You're starting a lot of chats in a short time. Wait a little and try again." unless it already has the general chat. |
+| `POST rpc/contact_check {p_other uuid}` (volatile) | `{"refusal": null | "minor_contact" | "minor_reply_needed" | "restricted" | "adult_unconfirmed"}`. Not signed in -> 42501. Caller a minor sender who isn't limited -> always null, not counted (a limited one goes the way below and can hear `restricted` toward someone under 18). Existing general chat with them -> refusal for sending a message (not counted). Only a job chat with them -> checks `contact_check` + `conversation` limits without counting (429 `rate_limit` possible) and answers. Otherwise counts one `contact_check` (429 over limit). App: on 429 shows "You're starting a lot of chats in a short time. Wait a little and try again." unless it already has the general chat. |
 | `POST rpc/delete_my_account {p_password}` | JSON string: `"deleted"`, `"wrong_password"`, `"too_many_attempts"` (5 wrong in 15 min; slow on purpose), `"password_changed_recently"` (within 1 day of any password change). App wording: "That password isn't right." / "Too many wrong passwords. Wait 15 minutes, then try again." / "Your password was changed less than a day ago. To keep your account safe, it can be deleted a day after that change. Try again tomorrow." / "Your account and everything in it has been deleted." Then sign out locally. Other people's notifications from the person say "Former member". Reported content, reports filed, adult–minor chats kept one year for moderators. |
 | `POST rpc/export_my_data {}` | One JSON object: `format: "gigvanta-export-1"`, `exported_at`, `account` {id, email, new_email, created_at, last_sign_in_at}, `profile`, `private_details`, `jobs`, `applications`, `conversations`, `messages`, `reviews_written`, `reviews_received` (without the ones hidden after reports or removed by a moderator), `transactions`, `saved_jobs`, `blocked_users`, `reports`, `posts`, `post_comments`, `post_likes`, `notifications`, `verification` (the own `employer_verifications` row without `decided_by`, or null), `email_settings` {applications, messages, account, updated_at} (`on, on, on, null` without a row), `emails` (each email sent to the account, oldest first: {group, item_count, state, created_at, sent_at}; never its address, subject or content), `saved_searches` (the own rows, oldest first). |
 | `POST rpc/email_unsubscribe {p_token, p_group}` (**anon and authenticated**) | The stop link in an email (`#/email-off?t=<token>&g=<group>`): turns `p_group` (`applications`, `messages`, `account`, `alerts` = the alert email of every saved search, which become `alert: 'off'`, or `all` = all four) off for the account the token was made for, without signing in. Always `{"group": p_group}`, also for an account that no longer exists (nothing is written then). 400 hint `bad_group` (22023) for another or a missing group; 403 hint `bad_link` (PT403) for a token that isn't valid. The token (44 characters, base64url) is signed by the server and names no account to the page. |
@@ -551,7 +582,7 @@ publisher and metrics workers use the service key, admins the `rpc/marketing_*` 
 |---|---|---|---|
 | `minor_contact` | conversation insert (header only), contact_check | 403 (`[]` body) / 200 JSON | "To keep young people safe, adults can only start a chat with someone under 18 who applied to one of their jobs or wrote to them first." |
 | `minor_reply_needed` | conversation insert (header), message insert (raised), contact_check | 403 / 200 JSON | "Your year of birth was corrected, so you now count as an adult here. To keep young people safe, you can write to this person again once they write to you." |
-| `restricted` | conversation insert (header), message insert to a minor (raised), contact_check | 403 / 200 JSON | "Several people reported this account, so it can't message anyone under 18 until a Gigvanta moderator has reviewed the reports." |
+| `restricted` | conversation insert (header), message insert to a minor (raised), contact_check; post_comments insert or body change on a minor's post (raised) | 403 / 200 JSON | "Several people reported this account, so it can't message anyone under 18 until a Gigvanta moderator has reviewed the reports."; on a comment (web `refusal.restricted_comment`): "Several people reported this account, so it can't comment on posts by anyone under 18 until a Gigvanta moderator has reviewed the reports." |
 | `rate_limit` | posts, post_comments, reports, messages, conversations, applications inserts; contact_check | 429, `details` = kind | App (sync queue): "You're sending a lot in a short time. The rest waits here and goes out later, as the limit allows." Server message: "You're sending a lot in a short time. Wait a little and it will go through." (Web has no queue: use the server's wording.) |
 | `contact_rate_limit` | app-side label for 429 from contact_check | 429 | "You're starting a lot of chats in a short time. Wait a little and try again." |
 | `job_hidden` | application status -> accepted/in_progress/(pending->completed) on a hidden job; setting or clearing `shortlisted_at` on one | 403 | "This job was hidden after reports. Nobody can be hired for it until a moderator has reviewed it." |
@@ -608,6 +639,9 @@ publisher and metrics workers use the service key, admins the `rpc/marketing_*` 
 | `before_start` | application status -> in_progress / completed by a client before the job's `start_date` (`20261224200000_review_safety.sql`) | 403 | "This job hasn't reached its first day yet. The work can be started, and confirmed complete, from that day." (the website shows no Start job until then, and names the day) |
 | `not_confirmed` | review insert by the employer before the worker confirmed the job (`rpc/confirm_completed`) | 403 | "You can review this person once they confirm the job happened." |
 | `reason_refused` | cancelling work under way with a `cancel_reason` across a block, or from an account that may not write to the under-18 on the other side | 403 | "You can't write to this person, so the work can only be cancelled without a reason. Clear the reason and try again." |
+| `comment_refused` | a review with a `comment` from an account limited toward the target (`private.contact_refusal` = `restricted`; 20261227000000_safety_highs.sql) | 403 | "You can't write to this person, so the review can only be left without a comment. Clear the comment and try again." |
+| `name_locked` | a change of `private_details.full_name` by an account limited after reports or by an admin (20261227000000_safety_highs.sql) | 403 | "Several people reported this account, so its name can't be changed until a Gigvanta moderator has reviewed the reports." |
+| `job_text_locked` | a limited employer's change of a job's text (`title`/`description`/`skills`/`duration`), pay (`payment`/`payment_type`), schedule, `location`/`category`/`experience_level`/`duration_kind`/`remote`, or a lower `min_age`, while someone under 18 applied to it or chats about it (20261227000000_safety_highs.sql) | 403 | "Several people reported this account, so a job that someone under 18 applied to or chats about can't be changed (its text, pay, dates or other details) until a Gigvanta moderator has reviewed the reports. You can still close the job, raise its minimum age or delete it." |
 
 Refusals recognised by message (no hint):
 - `this worker is under the job's minimum age of N` -> app: `"<title>" is only open to people aged N or over,
@@ -615,7 +649,9 @@ Refusals recognised by message (no hint):
 - `pay can't go down or change between hourly and fixed once someone is accepted` -> app: `Your changes to
   "<title>" weren't saved: you've accepted someone for this job, so its pay can't go down or change between
   hourly and fixed. You can still raise it.`
-- `this id is already in use` (409 23505).
+- `this id is already in use` (409 23505; also `... : it was a deleted job's`: the desktop app, re-sending a job it
+  never heard back about, finds no job under the id and removes its copy with `"<title>" was deleted on another
+  device, so your changes to it weren't saved.`).
 - state-machine 403s (`employer cannot change status from X to Y`, `workers can only withdraw ...`,
   `this job is no longer accepting applications`, `hours can only be set ...`, `cover_message can only be edited ...`).
 - RLS insert refusals: 403 "new row violates row-level security policy ..." (e.g. applying to a closed/over-age/
@@ -650,10 +686,11 @@ Client-side safety UI (no server data needed beyond `minor_adult` and own birth 
 | `job_closed` | pending applicants | job | — | "Job closed" / `"<title>" is no longer taking applications. The employer can still accept yours, or you can withdraw it from My applications.`; closed by the nightly job: `"<title>" is no longer taking applications. Its last day has passed.` |
 | `job_ended` | employer | job | — | "Job ended" / `"<title>" has passed its last day and was closed.` (the nightly close; once per close) |
 | `job_removed` | pending/accepted applicants | **NULL** | — | "Job removed" / `"<title>" was removed by the employer, so your application was closed.`; deleted by an admin (`rpc/admin_delete_job`): "Job removed by a moderator" / `"<title>" was removed by a Gigvanta moderator, so your application was closed.` (both emailed, each with its own line and no title) |
+| (job notices without the title) | an applicant under 18 whose employer is limited (`private.contact_refusal` = `restricted`; `20261227000000_safety_highs.sql`) | as above | — | same kinds and titles, bodies: `A job you applied to: accepted` / `rejected` / `in progress` / `completed` / `shortlisted`; `The employer cancelled your place on a job you applied to.`; `The employer cancelled the work on a job you applied to.`; `The pay for a job you applied to has changed.` (no amount: the employer chooses it); `A job you applied to is no longer taking applications. The employer can still accept yours, or you can withdraw it from My applications.` / `… Its last day has passed.`; `A job you applied to is now only open to people aged <n> or over, so your place was cancelled.` / `… so your application was closed.`; `A job you applied to was removed by the employer, so your application was closed.` / `… by a Gigvanta moderator, …`; `job_hidden` "Job on hold": `A job you applied to was reported and is hidden. Nobody new can be hired for it until a Gigvanta moderator has reviewed it.`; a later birth year (`private.private_details_age_rules`): `A job you applied to has age rules that you no longer meet after the change to your year of birth, so your place was cancelled.` / `… so your application was closed.` / "Age rules not met" `A job you applied to has age rules that you no longer meet after the change to your year of birth. You can only do work the rules allow; …` (web variants `*Plain`, `workerPlain`) |
 | `job_hidden` | employer; pending/accepted applicants | job | — | "Job hidden after reports" / "Job on hold" |
 | `message` | other participant | conversation | sender | `New message from <name>` / preview elided to 120 UTF-16 units with "…" |
 | `comment` | post author | post | commenter | "New comment on your post" / `<name>: <comment elided to 80>` |
-| `review` | target | job | reviewer | "New review" / `<name> rated you N/5 for "<title>"` |
+| `review` | target | job | reviewer | "New review" / `<name> rated you N/5 for "<title>"`; where the reviewer is limited toward the target (`private.contact_refusal`): `You were rated N/5 for a job.` (web variant `plain`) |
 | `account_restricted` | restricted account | NULL | — | "Messaging limited" / `Several people reported your account, so you can't message anyone under 18 for now. A Gigvanta moderator will review the reports.`; limited by an admin (`rpc/admin_set_restricted`): `A Gigvanta moderator limited your account, so you can't message anyone under 18 for now.` + ` Reason: <reason>` when given |
 | `moderation` | the employer / author concerned | job (edited), post (comment removed), else NULL | — | an admin's action (`20261222000000_admins.sql`), each + ` Reason: <reason>` when one was given: "Job edited by a moderator" / `A Gigvanta moderator edited your job "<title>".`; "Job removed by a moderator" / `A Gigvanta moderator removed your job "<title>".`; "Post removed by a moderator" / `A Gigvanta moderator removed your post "<start, 80 max, …>".`; "Comment removed by a moderator" / `A Gigvanta moderator removed your comment "<start>".`; "Review removed by a moderator" / `A Gigvanta moderator removed your review "<start, or N/5>".` (the reviewer; `20261224200000_review_safety.sql`, not emailed). The first four are emailed (account group, `20261224000000_moderation_emails.sql`): a line of its own, never the text or the reason. Web (by the title when the body doesn't parse, as the email links): My jobs (`#/my-jobs/<id>`, `#/my-jobs`), the post (`#/community/<id>`), or the Community (`#/community`: a removed post, or a comment without its post); a removed review has no link. |
 | `report_reviewed` | each reporter of an open report | NULL | — | "Your report was reviewed" / upheld vs no rule broken |

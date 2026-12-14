@@ -369,6 +369,10 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to, dou
 
     // Same kinds as the online server's notifications, so a status change
     // shows its own icon in the list (it had the new-application one).
+    // Where the employer may not write to the worker now (an account limited
+    // after reports, the worker under 18), the job's title, the employer's
+    // own text, is left out (server: 20261227000000_safety_highs.sql).
+    const bool plain = !SafetyService::contactRefusal(row.employerId, row.workerId, false).isEmpty();
     if (to == QLatin1String("withdrawn")) {
         pushTo(row.employerId, QStringLiteral("application_withdrawn"), QStringLiteral("Application withdrawn"),
                SafetyService::displayNameFor(row.workerId)
@@ -376,23 +380,30 @@ bool ApplicationsService::changeStatus(int applicationId, const QString& to, dou
                row.jobId, row.workerId);
     } else if (to == QLatin1String("accepted")) {
         pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Accepted"),
-               QStringLiteral("Your application to ") + row.jobTitle + QStringLiteral(" was accepted."),
+               plain ? QStringLiteral("One of your applications was accepted.")
+                     : QStringLiteral("Your application to ") + row.jobTitle + QStringLiteral(" was accepted."),
                row.jobId);
     } else if (to == QLatin1String("rejected") && row.status == QLatin1String("accepted")) {
         // They were told "Accepted" before: say what changed, not "not accepted".
         pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Place cancelled"),
-               QStringLiteral("The employer cancelled your place on ") + row.jobTitle + QStringLiteral("."),
+               plain ? QStringLiteral("The employer cancelled your place on a job you applied to.")
+                     : QStringLiteral("The employer cancelled your place on ") + row.jobTitle + QStringLiteral("."),
                row.jobId);
     } else if (to == QLatin1String("rejected")) {
         pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Rejected"),
-               QStringLiteral("Your application to ") + row.jobTitle + QStringLiteral(" was not accepted."),
+               plain ? QStringLiteral("One of your applications was not accepted.")
+                     : QStringLiteral("Your application to ") + row.jobTitle + QStringLiteral(" was not accepted."),
                row.jobId);
     } else if (to == QLatin1String("in_progress")) {
         pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Job in progress"),
-               row.jobTitle + QStringLiteral(" is now in progress."), row.jobId);
+               plain ? QStringLiteral("A job you applied to is now in progress.")
+                     : row.jobTitle + QStringLiteral(" is now in progress."),
+               row.jobId);
     } else if (to == QLatin1String("completed")) {
         pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Job completed"),
-               row.jobTitle + QStringLiteral(" has been marked completed."), row.jobId);
+               plain ? QStringLiteral("A job you applied to has been marked completed.")
+                     : row.jobTitle + QStringLiteral(" has been marked completed."),
+               row.jobId);
     }
 
     emit applicationsChanged();
@@ -457,6 +468,11 @@ void ApplicationsService::cancelWork(int applicationId, const QString& reason)
                SafetyService::displayNameFor(row.workerId) + QStringLiteral(" cancelled the work on \"")
                    + row.jobTitle + QStringLiteral("\".") + because,
                row.jobId, row.workerId);
+    } else if (!SafetyService::contactRefusal(row.employerId, row.workerId, false).isEmpty()) {
+        // Without the title where the employer may not write to the worker
+        // (20261227000000_safety_highs.sql); a reason was refused above.
+        pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Place cancelled"),
+               QStringLiteral("The employer cancelled the work on a job you applied to.") + because, row.jobId);
     } else {
         pushTo(row.workerId, QStringLiteral("application_status"), QStringLiteral("Place cancelled"),
                QStringLiteral("The employer cancelled the work on \"") + row.jobTitle + QStringLiteral("\".") + because,

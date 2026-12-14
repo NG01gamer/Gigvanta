@@ -351,6 +351,103 @@ void notifyWorker(int workerId, const QString& kind, const QString& title, const
         if (auto* notif = ctx->notifications()) notif->push(workerId, kind, title, body, jobId);
 }
 
+// As the server's private.job_notice (20261227000000_safety_highs.sql): an
+// applicant the employer may not write to now (SafetyService::contactRefusal,
+// e.g. someone under 18 and an account limited after reports) gets `plain`,
+// the notice without the job's title. With `daily`, an unread notice of the
+// same kind and title about the job from the last day is brought up to date
+// (its text) instead of a new one, so there is at most one unread a day; once
+// it was read, the next change is a new notice. With `cut` too (a pay cut),
+// the change is a new notice anyway while fewer than three of that kind and
+// title about the job were made for the applicant in the last day: the
+// unread one may have been seen in the list already.
+void notifyApplicant(int workerId, int employerId, const QString& kind, const QString& title, const QString& body,
+                     const QString& plain, int jobId, bool daily, bool cut = false)
+{
+    const QString text = SafetyService::contactRefusal(employerId, workerId, false).isEmpty() ? body : plain;
+    if (daily && cut) {
+        QSqlQuery c = Database::prepared(QStringLiteral(
+            "SELECT COUNT(*) FROM notifications WHERE user_id = :u AND kind = :k AND title = :t AND link_id = :j "
+            "AND created_at > :since"));
+        c.bindValue(QStringLiteral(":u"), workerId);
+        c.bindValue(QStringLiteral(":k"), kind);
+        c.bindValue(QStringLiteral(":t"), title);
+        c.bindValue(QStringLiteral(":j"), jobId);
+        c.bindValue(QStringLiteral(":since"), Database::now() - 24 * 60 * 60);
+        if (c.exec() && c.next() && c.value(0).toInt() < 3) {
+            notifyWorker(workerId, kind, title, text, jobId);
+            return;
+        }
+    }
+    if (daily) {
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "SELECT id FROM notifications WHERE user_id = :u AND kind = :k AND title = :t AND link_id = :j "
+            "AND read = 0 AND created_at > :since ORDER BY created_at DESC, id DESC LIMIT 1"));
+        q.bindValue(QStringLiteral(":u"), workerId);
+        q.bindValue(QStringLiteral(":k"), kind);
+        q.bindValue(QStringLiteral(":t"), title);
+        q.bindValue(QStringLiteral(":j"), jobId);
+        q.bindValue(QStringLiteral(":since"), Database::now() - 24 * 60 * 60);
+        if (q.exec() && q.next()) {
+            QSqlQuery u = Database::prepared(QStringLiteral("UPDATE notifications SET body = :b WHERE id = :id"));
+            u.bindValue(QStringLiteral(":b"), text);
+            u.bindValue(QStringLiteral(":id"), q.value(0).toInt());
+            u.exec();
+            if (auto* ctx = AppContext::instance())
+                if (auto* notif = ctx->notifications()) emit notif->changed();
+            return;
+        }
+    }
+    notifyWorker(workerId, kind, title, text, jobId);
+}
+
+// Whether this edit (the UPDATE's `bindings`) changes a job someone under 18
+// applied to (any status) or chats about, while the account `me` is limited
+// after reports (server: private.jobs_text_lock): its text (title,
+// description, skills, duration), its pay and pay type, its schedule, its
+// location, category, experience, duration kind or remote tick, or lowers its
+// minimum age. Its applicants read all of these live (a pay of 777123456
+// shows as "777 123 456 Kč/h", a phone number). Raising the minimum age,
+// closing and deleting still go.
+bool jobTextLocked(int me, int jobId, const QVariantMap& bindings)
+{
+    if (me <= 0 || SafetyService::accountReporters(me) < SafetyService::kRestrictReports) return false;
+    QSqlQuery cur = Database::prepared(QStringLiteral(
+        "SELECT title, description, skills, duration, location, category, experience_level, duration_kind, "
+        "payment_type, remote, payment, min_age FROM jobs WHERE id = :id"));
+    cur.bindValue(QStringLiteral(":id"), jobId);
+    if (!cur.exec() || !cur.next()) return false;
+    const char* texts[] = { ":title", ":description", ":skills", ":duration", ":location", ":category",
+                            ":experience_level", ":duration_kind", ":payment_type" };
+    bool changes = false;
+    for (int i = 0; i < 9; ++i) {
+        const QString key = QString::fromLatin1(texts[i]);
+        if (bindings.contains(key) && bindings.value(key).toString() != cur.value(i).toString()) changes = true;
+    }
+    if (bindings.contains(QStringLiteral(":remote"))
+        && bindings.value(QStringLiteral(":remote")).toBool() != cur.value(9).toBool())
+        changes = true;
+    if (bindings.contains(QStringLiteral(":payment"))
+        && std::abs(bindings.value(QStringLiteral(":payment")).toDouble() - cur.value(10).toDouble()) >= 0.005)
+        changes = true;
+    if (bindings.contains(QStringLiteral(":min_age"))
+        && bindings.value(QStringLiteral(":min_age")).toInt() < (cur.value(11).isNull() ? 15 : cur.value(11).toInt()))
+        changes = true;
+    // updateJob binds the schedule only when it changed.
+    for (const auto& key : scheduleKeys())
+        if (bindings.contains(QLatin1Char(':') + key.second)) changes = true;
+    if (!changes) return false;
+    QSqlQuery people = Database::prepared(QStringLiteral(
+        "SELECT worker_id FROM applications WHERE job_id = :id "
+        "UNION SELECT user_a FROM conversations WHERE job_id = :id "
+        "UNION SELECT user_b FROM conversations WHERE job_id = :id"));
+    people.bindValue(QStringLiteral(":id"), jobId);
+    if (!people.exec()) return false;
+    while (people.next())
+        if (SafetyService::isMinor(people.value(0).toInt())) return true;
+    return false;
+}
+
 } // namespace
 
 // An online employer who hasn't confirmed being 18 or over (ProfilesService::
@@ -612,6 +709,16 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
         return;
     }
 
+    // An account limited after reports can't change a job someone under 18
+    // applied to or chats about (its text, pay, schedule or other details):
+    // they read it live (server: private.jobs_text_lock,
+    // 20261227000000_safety_highs.sql). Closing it, raising its minimum age
+    // and deleting it still go.
+    if (jobTextLocked(m_session->currentUserId(), jobId, bindings)) {
+        emit jobFailed(SafetyService::refusalText(QStringLiteral("job_text_locked")));
+        return;
+    }
+
     const QString sql = QStringLiteral("UPDATE jobs SET %1 WHERE id=:id")
                             .arg(sets.join(QStringLiteral(", ")));
     QSqlQuery q = Database::prepared(sql);
@@ -650,6 +757,7 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
         return;
     }
 
+    const int employer = m_session->currentUserId();
     JobNow saved = now;
     loadJobNow(jobId, saved);
     QList<int> closed;
@@ -658,22 +766,28 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
         // Someone already told "Accepted" hears their place was cancelled
         // (as when the employer declines them), not that an application closed.
         if (effects.underAgeAccepted.contains(a.first))
-            notifyWorker(a.second, QStringLiteral("application_status"), tr("Place cancelled"),
-                         tr("\"%1\" is now only open to people aged %2 or over, so your place was cancelled.")
-                             .arg(saved.title).arg(saved.minAge),
-                         jobId);
+            notifyApplicant(a.second, employer, QStringLiteral("application_status"), tr("Place cancelled"),
+                            tr("\"%1\" is now only open to people aged %2 or over, so your place was cancelled.")
+                                .arg(saved.title).arg(saved.minAge),
+                            tr("A job you applied to is now only open to people aged %1 or over, so your place "
+                               "was cancelled.").arg(saved.minAge),
+                            jobId, false);
         else
-            notifyWorker(a.second, QStringLiteral("application_status"), tr("Application closed"),
-                         tr("\"%1\" is now only open to people aged %2 or over, so your application was closed.")
-                             .arg(saved.title).arg(saved.minAge),
-                         jobId);
+            notifyApplicant(a.second, employer, QStringLiteral("application_status"), tr("Application closed"),
+                            tr("\"%1\" is now only open to people aged %2 or over, so your application was closed.")
+                                .arg(saved.title).arg(saved.minAge),
+                            tr("A job you applied to is now only open to people aged %1 or over, so your "
+                               "application was closed.").arg(saved.minAge),
+                            jobId, false);
     }
     if (effects.payChanged) {
         const QString pay = fmt::payment(saved.paymentType, saved.payment);
         for (const auto& a : applicantsWith(jobId, QStringLiteral("'pending','accepted','in_progress'"))) {
             if (closed.contains(a.second)) continue;
-            notifyWorker(a.second, QStringLiteral("job"), tr("Pay changed"),
-                         tr("The pay for \"%1\" is now %2.").arg(saved.title, pay), jobId);
+            notifyApplicant(a.second, employer, QStringLiteral("job"), tr("Pay changed"),
+                            tr("The pay for \"%1\" is now %2.").arg(saved.title, pay),
+                            // No amount either: the employer chooses it, a phone number say.
+                            tr("The pay for a job you applied to has changed."), jobId, true, effects.payCut);
         }
     }
     emit jobsChanged();
@@ -754,9 +868,14 @@ void JobsService::deleteJob(int jobId)
     }
     if (auto* ctx = AppContext::instance()) {
         if (auto* notif = ctx->notifications()) {
+            const int employer = m_session->currentUserId();
             for (int workerId : std::as_const(applicants))
                 notif->push(workerId, QStringLiteral("job_removed"), tr("Job removed"),
-                            tr("\"%1\" was removed by the employer, so your application was closed.").arg(title), 0);
+                            SafetyService::contactRefusal(employer, workerId, false).isEmpty()
+                                ? tr("\"%1\" was removed by the employer, so your application was closed.").arg(title)
+                                : tr("A job you applied to was removed by the employer, so your application was "
+                                     "closed."),
+                            0);
         }
     }
     emit jobsChanged();
@@ -844,11 +963,14 @@ bool JobsService::setJobStatus(int jobId, const QString& status)
     if (status == QLatin1String("closed") && owner.value(1).toString() == QLatin1String("open")) {
         JobNow now;
         loadJobNow(jobId, now);
+        const int employer = m_session->currentUserId();
         for (const auto& a : applicantsWith(jobId, QStringLiteral("'pending'")))
-            notifyWorker(a.second, QStringLiteral("job_closed"), tr("Job closed"),
-                         tr("\"%1\" is no longer taking applications. The employer can still accept yours, "
-                            "or you can withdraw it from My applications.").arg(now.title),
-                         jobId);
+            notifyApplicant(a.second, employer, QStringLiteral("job_closed"), tr("Job closed"),
+                            tr("\"%1\" is no longer taking applications. The employer can still accept yours, "
+                               "or you can withdraw it from My applications.").arg(now.title),
+                            tr("A job you applied to is no longer taking applications. The employer can still "
+                               "accept yours, or you can withdraw it from My applications."),
+                            jobId, true);
     }
     emit jobsChanged();
     return true;
