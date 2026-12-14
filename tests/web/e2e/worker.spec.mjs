@@ -61,6 +61,7 @@ test('applications timeline, saved jobs, withdraw and review', async ({ page, ta
   await expect(review).toContainText('Your rating and comment appear on their public profile.');
   await review.getByRole('radio', { name: /^4 stars/ }).check();
   await review.getByLabel('Comment (optional)').fill(`Férové jednání ${tag}`);
+  await review.getByRole('radio', { name: 'Yes, it happened' }).check();
   await review.getByRole('button', { name: 'Submit review' }).click();
   await expect(page.getByText('Review posted. Thank you.')).toBeVisible();
   await expect(doneRow.getByText('Reviewed')).toBeVisible();
@@ -94,6 +95,10 @@ test('a review needs a rating, and an already reviewed job counts as done', asyn
     body: JSON.stringify({ job_id: job.id, target_id: employer.id, rating: 5 }),
   });
   await review.getByRole('radio', { name: /^5 stars/ }).check();
+  // Whether the job happened is asked, with nothing chosen for the worker.
+  await review.getByRole('button', { name: 'Submit review' }).click();
+  await expect(review.getByText('Choose whether this job happened.')).toBeVisible();
+  await review.getByRole('radio', { name: "No, it didn't happen" }).check();
   await review.getByRole('button', { name: 'Submit review' }).click();
   await expect(review).toHaveCount(0);
   await expect(row.getByText('Reviewed')).toBeVisible();

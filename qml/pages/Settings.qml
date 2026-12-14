@@ -448,15 +448,18 @@ Item {
                     label: "Private profile"
                     // What a public profile shows, and that signed-out visitors
                     // never see anyone under 18 (the server's rule, whatever
-                    // the switch says).
+                    // the switch says). Under 18 the profile is always private:
+                    // the switch stays on and can't be changed, and the help says why.
                     help: root._refreshTick >= 0 ? App.safety.privateProfileHelp(App.online.active) : ""
                     MwSwitch {
                         id: privateSwitch
+                        readonly property bool lockedOn: root._refreshTick >= 0 && App.safety.meUnder18()
                         leftPadding: 0
                         spacing: 0   // no gap after the track (there is no label)
                         rightPadding: 0
                         Accessible.name: "Private profile"
-                        checked: App.safety.privateProfile
+                        enabled: !lockedOn
+                        checked: lockedOn || App.safety.privateProfile
                         onToggled: App.safety.privateProfile = checked
                     }
                 }

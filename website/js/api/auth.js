@@ -13,7 +13,7 @@
 // browser started can sign anyone in. Tokens in a URL fragment are never stored.
 //
 // Nothing here touches document or window at import time (node --test imports it).
-import { authRequest, ApiError, suspensionContact } from './http.js';
+import { authRequest, ApiError, suspensionContact, rpcWithToken } from './http.js';
 import { markSignedOut, dropStaleDrafts, SIGN_OUT_MARK_KEY } from '../core/drafts.js';
 
 const KEY = 'gv.session';
@@ -224,6 +224,9 @@ const security = (captchaToken) => (captchaToken ? { gotrue_meta_security: { cap
 
 /**
  * signUp({email, password, fullName, role, birthYear?, captchaToken?, attribution?}) -> {needsConfirmation}
+ * When the answer carries a session, rpc/my_suspension is asked first: a suspended
+ * account's session is ended (logout?scope=local) and never stored, and the
+ * sign-up throws user_banned with `contact`, as signIn does.
  * attribution: the campaign link that brought the person here ({utm_campaign, utm_source?},
  * core/utm.js); only those two keys go, and the server counts it per day, never per account.
  */
@@ -250,6 +253,20 @@ export async function signUp({ email, password, fullName, role, birthYear, captc
   }
   if (g && g.access_token) {
     writeRaw(PKCE_KEY, null);
+    let held = null;
+    try {
+      held = await rpcWithToken('my_suspension', {}, g.access_token);
+    } catch (err) {
+      // Not known: the session is kept, and the server still refuses every write.
+      console.warn('could not check the new account', err);
+    }
+    if (held && typeof held === 'object' && Object.keys(held).length) {
+      await endSession(g.access_token);
+      const err = new ApiError({ status: 400, code: 'user_banned', message: 'User is banned' });
+      const c = typeof held.contact === 'string' && held.contact.trim() ? held.contact.trim() : await suspensionContact();
+      err.contact = c || null;
+      throw err;
+    }
     saveSession(toSession(g));
     return { needsConfirmation: false };
   }

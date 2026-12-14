@@ -2,6 +2,7 @@
 // starting a chat the way the app does (contact_check first, because the
 // server's reason for refusing a new chat is in a header the browser can't read).
 import { rest, rpc, ApiError } from './http.js';
+import { errorMessage } from '../core/refusals.js';
 import { getSession } from './auth.js';
 import { blockedEitherWay, forgetBlocks } from './blocks.js';
 import { myReportedIds } from './reports.js';
@@ -133,13 +134,18 @@ async function findConversation(a, b, jobId) {
   return Array.isArray(data) && data[0] ? data[0].id : null;
 }
 
-/** contact_check -> {refusalKey} or null when it lets the chat start. */
+/**
+ * contact_check -> {refusalKey} or null when it lets the chat start. Its reason is
+ * read like a server hint (core/refusals.js): one the website doesn't know gives
+ * the general sentence, and a limit names which one (minor_chat or contact).
+ */
 async function contactCheck(otherId) {
   try {
     const r = await rpc('contact_check', { p_other: otherId });
-    return r && r.refusal ? { refusalKey: `refusal.${r.refusal}` } : null;
+    if (!(r && r.refusal)) return null;
+    return { refusalKey: errorMessage({ status: 403, hint: r.refusal }, 'conversation').key };
   } catch (err) {
-    if (err && err.status === 429) return { refusalKey: 'refusal.contact_rate_limit' };
+    if (err && err.status === 429) return { refusalKey: errorMessage(err, 'contact').key };
     throw err;
   }
 }
@@ -172,6 +178,8 @@ export async function openConversation(otherId, jobId = null) {
       return { refusalKey: 'error.conversation' };
     }
     if (err && err.status === 403) {
+      // The header's reason, when the browser could read it, else contact_check's.
+      if (err.hint) return { refusalKey: errorMessage(err, 'conversation').key };
       let why = null;
       try { why = await contactCheck(otherId); } catch { why = null; }
       return why || { refusalKey: 'error.conversation' };

@@ -4,7 +4,7 @@
 // soft delete the server makes final; likes are one row per post and person.
 // Every write goes out as the account that was signed in when it started
 // (asUser), never as one another tab signed in meanwhile.
-import { rest, ApiError } from './http.js';
+import { rest, rpc, ApiError } from './http.js';
 import { getSession } from './auth.js';
 
 const PAGE = 20;
@@ -123,6 +123,17 @@ export async function comments(postId, { signal } = {}) {
     signal,
   }));
   const who = await people(list.map((c) => c.author_id), signal);
+  // A profile the caller can't read (someone under 18) still has a name and
+  // colour on their comments (rpc/comment_authors, 20261228000600_abuse_followups.sql).
+  if (list.some((c) => c.author_id && !who.has(c.author_id))) {
+    let named = [];
+    try { named = await rpc('comment_authors', { p_post: postId }, { signal }); } catch (err) {
+      if (err && err.name === 'AbortError') throw err;
+    }
+    for (const n of Array.isArray(named) ? named : []) {
+      if (n && n.id && !who.has(n.id)) who.set(n.id, { display_name: n.display_name, avatar_color: n.avatar_color });
+    }
+  }
   return list.map((c) => {
     const a = who.get(c.author_id) || {};
     return { ...c, author_name: a.display_name || '', author_avatar_color: a.avatar_color || null,

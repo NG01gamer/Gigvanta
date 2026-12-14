@@ -7,19 +7,10 @@ import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi,
 const YEAR = pragueYear();
 const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-async function makePublic(user) {
-  const { SUPABASE_URL, SUPABASE_ANON_KEY } = stackEnv();
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${user.id}`, {
-    method: 'PATCH',
-    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${user.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ private_profile: false }),
-  });
-  expect(r.ok).toBe(true);
-}
-
-test('signed out, someone under 18 is never shown, even with a public profile', async ({ page, tag }) => {
+test('someone under 18 is never shown signed out, nor to members they have nothing to do with', async ({ page, tag }) => {
   const kid = await signUpApi({ role: 'worker', age: 16, name: `Ema ${tag}` });
-  await makePublic(kid);
+  // Under 18 the profile can't be made public, by anyone (20261228000100_profile_visibility.sql).
+  await expect(serviceRest('PATCH', `profiles?id=eq.${kid.id}`, { private_profile: false })).rejects.toThrow(/minor_private/);
   await postApi(kid, `Hledám brigádu ${tag}`);
   const adult = await signUpApi({ role: 'worker', age: 25, name: `Adam ${tag}` });
   await postApi(adult, `Dospělý příspěvek ${tag}`);
@@ -31,32 +22,32 @@ test('signed out, someone under 18 is never shown, even with a public profile', 
   await expect(page.getByText(`Dospělý příspěvek ${tag}`)).toBeVisible();
   await expect(page.getByText(`Hledám brigádu ${tag}`)).toHaveCount(0);
 
-  // Signed in, the public profile shows the full name.
+  // Signed in, a member she has nothing to do with doesn't see it either.
   const viewer = await signUpApi({ role: 'worker', age: 30, name: `Vera ${tag}` });
   await signInPage(page, viewer);
   await page.goto(`/#/profile/${kid.id}`);
-  await expect(page.getByRole('heading', { level: 1, name: `Ema ${tag}` })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: "This profile isn't available" })).toBeVisible();
 });
 
-test('a worker under 18 starts private, and Settings says who sees what', async ({ page, tag }) => {
+test('a worker under 18 is always private, and Settings says why without a switch', async ({ page, tag }) => {
   const kid = await signUpApi({ role: 'worker', age: 16, name: `Ema ${tag} Malá` });
   await signInPage(page, kid);
   await page.goto('/#/settings');
   const sec = page.getByRole('region', { name: 'Private profile' });
-  await expect(sec.getByRole('checkbox', { name: 'Private profile' })).toBeChecked();
-  await expect(sec).toContainText('signed-in members see your full name, profile text, skills, location, experience, reviews and posts');
-  await expect(sec).toContainText("People who aren't signed in never see the profile of anyone under 18, whatever this setting says.");
-  await expect(sec).toContainText("You're under 18, so people who aren't signed in never see your profile");
+  await expect(sec.getByRole('checkbox')).toHaveCount(0);
+  await expect(sec).toContainText('Private profile: on');
+  await expect(sec).toContainText("You're under 18, so your profile is always private: only people you've applied to, chatted with or reviewed see it.");
   await expect(page.locator('.account-btn')).toContainText('Ema M.');
 });
 
-test('an adult worker sees the same explanation without the under-18 note', async ({ page, tag }) => {
+test('an adult worker keeps the switch, with the explanation and no under-18 note', async ({ page, tag }) => {
   const w = await signUpApi({ role: 'worker', age: 30, name: `Olga ${tag}` });
   await signInPage(page, w);
   await page.goto('/#/settings');
   const sec = page.getByRole('region', { name: 'Private profile' });
   await expect(sec.getByRole('checkbox', { name: 'Private profile' })).not.toBeChecked();
   await expect(sec).toContainText("never see the profile of anyone under 18");
+  await expect(sec).toContainText('New profiles start private. Turn it off to show your full name and profile to signed-in members.');
   await expect(sec).not.toContainText("You're under 18");
 });
 

@@ -416,14 +416,15 @@ Item {
                         wrapMode: Text.Wrap
                     }
 
-                    // Online profiles are public by default; say so before the account exists.
+                    // Say who sees an online profile before the account exists:
+                    // a worker's starts private (the server's rule).
                     Text {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         visible: App.online.available
                         objectName: "registerPublicNote"
                         text: root.role === "worker"
-                              ? "Your account is stored online. From 18, your name, profile, reviews and posts are public on the web, also to people who aren't signed in; to show only your first name and initial and stay off the website, turn on Private profile in Settings. Under 18, your profile starts private, and people who aren't signed in never see it."
+                              ? "Your account is stored online. New profiles start private: people see only your first name and initial, for example Eva N. You can make yours public in Settings once you're 18 or over. People who aren't signed in never see the profile of anyone under 18."
                               : "Your account is stored online. Your name, profile, open jobs, reviews and posts are public on the web, also to people who aren't signed in."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontXS

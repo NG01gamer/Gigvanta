@@ -73,13 +73,16 @@ test('the year of birth note and the name label follow the role', async ({ page 
   // The example year is one an employer may give (30), not a 17-year-old's.
   await expect(page.getByText(`Four digits, for example ${YEAR - 30}`)).toBeVisible();
   await expect(page.getByText(/open jobs/)).toBeVisible();
+  await expect(page.getByText('New profiles start private', { exact: false })).toBeHidden();
   await page.getByRole('radio', { name: 'Find work' }).check();
   await expect(page.getByLabel('Full name')).toBeVisible();
   await expect(page.getByLabel('Year of birth')).toBeVisible();
   await expect(page.getByText('Workers must be at least 15.', { exact: false })).toBeVisible();
   await expect(page.getByText(`Four digits, for example ${YEAR - 18}`)).toBeVisible();
-  // Under 18, the profile starts private and stays off the website.
-  await expect(page.getByText('Under 18, your profile starts private', { exact: false })).toBeVisible();
+  // New workers' profiles start private; under 18 it stays private and off the website.
+  await expect(page.getByText('Under 18, your profile stays private', { exact: false })).toBeVisible();
+  await expect(page.getByText('New profiles start private: people see only your first name and initial', { exact: false }))
+    .toBeVisible();
   await expect(page.getByRole('link', { name: 'How we handle your data' })).toHaveAttribute('href', '#/privacy');
   await expect(page.getByText("Gigvanta doesn't handle payments. Each job shows whether its employer is verified.")).toBeVisible();
 });

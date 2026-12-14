@@ -154,7 +154,7 @@ test('the Community house rules say who can really read a post', () => {
 test('the texts about who sees a profile say that signed-out visitors never see anyone under 18', () => {
   const en = load('en');
   const cs = load('cs');
-  for (const k of ['settings.privateBody', 'auth.notice.worker', 'settings.privateMinor', 'notif.profile_private.switched.body']) {
+  for (const k of ['settings.privateBody', 'auth.notice.worker', 'notif.profile_private.switched.body']) {
     assert.match(en[k], /under 18/i, `en ${k}`);
     assert.match(cs[k], /18/, `cs ${k}`);
   }

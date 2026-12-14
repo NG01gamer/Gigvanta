@@ -12,7 +12,8 @@ export const CONTEXTS = ['message', 'conversation', 'contact', 'job', 'post', 'c
 export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_hidden', 'job_hidden_locked',
   'repost', 'blocked', 'not_employer', 'bad_ico', 'under_18', 'documents_missing', 'not_moderator', 'own_case',
   'not_pending', 'reason_needed', 'name_mismatch', 'documents_remain', 'no_documents', 'youth_hours', 'youth_hours_started', 'bad_schedule',
-  'job_ended', 'too_many_searches', 'not_admin', 'work_under_way', 'not_found', 'is_admin', 'moderator_minor', 'query_short',
+  'job_ended', 'too_many_searches', 'not_admin', 'work_under_way', 'not_found', 'is_admin', 'moderator_minor', 'moderator_year_missing',
+  'query_short',
   'reason_long', 'draft_job', 'adult_unconfirmed', 'birth_year_set', 'employer_under_18', 'bad_year',
   'verification_closed', 'before_start', 'not_confirmed', 'reason_refused', 'comment_refused', 'name_locked',
   'job_text_locked',
@@ -23,7 +24,11 @@ export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_
   'ad_not_pending', 'ad_not_approved', 'ad_not_withdrawable', 'review_first', 'bad_platform', 'bad_time', 'note_long',
   'paid_ads_off', 'emergency_stopped', 'stop_separate', 'bad_concepts', 'bad_variants', 'bad_formats', 'bad_languages',
   'bad_ai_budget', 'campaign_name', 'campaign_objective', 'campaign_audience', 'campaign_languages', 'campaign_platforms',
-  'campaign_status', 'campaign_utm', 'campaign_dates', 'campaign_notes', 'utm_taken', 'utm_locked', 'bad_handle'];
+  'campaign_status', 'campaign_utm', 'campaign_dates', 'campaign_notes', 'utm_taken', 'utm_locked', 'bad_handle',
+  // Profiles under 18 stay private, teens' first messages wait for a reply, a chat
+  // can't start with an account that isn't there, a published job stays published,
+  // re-applying has a limit, and a reported profile's text is locked.
+  'minor_private', 'teen_reply_needed', 'unavailable', 'no_back_to_draft', 'reopen_limit', 'profile_text_locked'];
 
 const CONFLICT = { application: 'apply.already', review: 'review.already', report: 'report.already' };
 
@@ -58,6 +63,8 @@ export function errorMessage(err, ctx = 'generic') {
   if (status === 0) return { key: 'error.network' };
   if (status === 401) return { key: e.signedOut ? 'error.signInNeeded' : 'error.session' };
   if (status === 429) {
+    // New chats between young people have a daily limit of their own, wherever it was hit.
+    if (e.details === 'minor_chat') return { key: 'refusal.minor_chat_rate_limit' };
     if (c === 'contact') return { key: 'refusal.contact_rate_limit' };
     // The server names the limit it hit; applications have a daily one.
     return { key: e.details === 'application' ? 'refusal.application_rate_limit' : 'refusal.rate_limit' };

@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QPair>
 #include <QPointer>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
@@ -94,6 +95,14 @@ public:
     // with completedJobsChanged; completedJobs() is the last answer, or -1.
     Q_INVOKABLE void fetchCompletedJobs(int localUserId);
     Q_INVOKABLE int completedJobs(int localUserId) const { return m_completedJobs.value(localUserId, -1); }
+    // The rating and review count on someone's profile as the server counts
+    // them (rpc/profile_review_stats): every shown review, as the job card
+    // counts them, also those this copy holds none of (a young reviewer's,
+    // which only the two people see). Answers with reviewStatsChanged;
+    // reviewCount() is the last count, or -1, and reviewRating() its average.
+    Q_INVOKABLE void fetchReviewStats(int localUserId);
+    Q_INVOKABLE int reviewCount(int localUserId) const { return m_reviewStats.value(localUserId, { 0.0, -1 }).second; }
+    Q_INVOKABLE double reviewRating(int localUserId) const { return m_reviewStats.value(localUserId, { 0.0, -1 }).first; }
 
     // An online employer without a year of birth (an account from before
     // sign-up asked employers for one) confirms it, once, 18 or over
@@ -175,6 +184,7 @@ signals:
     void signedInLocally();
     void contactChecked(int localUserId, QString refusal);
     void completedJobsChanged(int localUserId, int count);
+    void reviewStatsChanged(int localUserId);
     void birthYearConfirmed();
     void birthYearFailed(QString reason);
     void humanCheckChanged();
@@ -211,6 +221,7 @@ private:
     QTimer m_debounce;
     QString m_pendingLink;               // opens after the next sign-in
     QHash<int, int> m_completedJobs;     // local user id -> the server's count (fetchCompletedJobs)
+    QHash<int, QPair<double, int>> m_reviewStats;   // local user id -> the server's rating and count
     QMetaObject::Connection m_linkSynced; // a link waiting for a sync to bring its row
     QMetaObject::Connection m_linkFailed;
     QMetaObject::Connection m_firstSynced;   // a sign-in waiting for its first sync

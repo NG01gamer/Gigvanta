@@ -10,7 +10,7 @@ import { adultState } from '../../../website/js/ui/adultConfirm.js';
 const en = loadStrings('en');
 const cs = loadStrings('cs');
 const KEYS = ['auth.err.employerTooYoung', 'auth.birthYearNoteEmployer', 'auth.notice.worker', 'settings.privateBody',
-  'settings.privateMinor', 'feed.rules.read', 'adult.title', 'adult.body', 'adult.button', 'adult.busy', 'adult.done',
+  'settings.privateMinorLocked', 'feed.rules.read', 'adult.title', 'adult.body', 'adult.button', 'adult.busy', 'adult.done',
   'adult.under18', 'refusal.adult_unconfirmed', 'refusal.birth_year_set', 'refusal.employer_under_18',
   'refusal.bad_year', 'refusal.verification_closed', 'notif.profile_private.switched.title',
   'notif.profile_private.switched.body'];

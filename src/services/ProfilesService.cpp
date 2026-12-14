@@ -82,6 +82,16 @@ QVariantMap ProfilesService::publicProfile(int userId) const
                       "AND r.reviewer_id NOT IN (SELECT blocked_id FROM blocked_users WHERE blocker_id = :me) "
                       "AND r.reviewer_id NOT IN (SELECT blocker_id FROM blocked_users WHERE blocked_id = :me)"
                       + shown).constData()).toInt());
+    // Online, the server's figures (OnlineService::fetchReviewStats), as the
+    // job card counts them: this copy lacks the reviews only their two
+    // people see (a young reviewer's), so its own would differ. Until it
+    // answers (and offline), the copy's own.
+    const int servedReviews = AppContext::instance()->online()
+                                  ? AppContext::instance()->online()->reviewCount(userId) : -1;
+    if (servedReviews >= 0) {
+        out.insert(QStringLiteral("reviewCount"), servedReviews);
+        out.insert(QStringLiteral("rating"), AppContext::instance()->online()->reviewRating(userId));
+    }
     out.insert(QStringLiteral("openJobs"), openJobsBy(userId).size());
     // Online, the server's count (OnlineService::fetchCompletedJobs): this
     // copy holds only the applications the viewer may read, so a stranger's

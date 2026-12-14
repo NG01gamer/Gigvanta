@@ -1,7 +1,7 @@
 // Notifications: the server writes them (in English); the owner reads them and
 // may only change `read`. The facts that make the text in the reader's language
 // (the current name of the person and the job title) are loaded alongside.
-import { rest, ApiError } from './http.js';
+import { rest, rpc, ApiError } from './http.js';
 import { getSession } from './auth.js';
 
 function me() {
@@ -59,6 +59,14 @@ export async function loadFacts(rows, { signal } = {}) {
     jobIds.size ? quiet(rest('GET', 'jobs', { query: { select: 'id,title', id: inList(jobIds) }, signal })) : [],
   ]);
   const names = new Map(people.map((p) => [p.id, p.display_name]));
+  // Someone whose profile the reader can't see (under 18) is still named by
+  // the notices about them (rpc/notification_actors, 20261228000600_abuse_followups.sql).
+  const unnamed = [...actorIds].filter((id) => !names.get(id));
+  if (unnamed.length) {
+    for (const a of await quiet(rpc('notification_actors', { p_ids: unnamed }, { signal }).then((data) => ({ data })))) {
+      if (a && a.id && a.display_name) names.set(a.id, a.display_name);
+    }
+  }
   const titles = new Map(jobs.map((j) => [j.id, j.title]));
   const out = new Map();
   for (const n of rows) {

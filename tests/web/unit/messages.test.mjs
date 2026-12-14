@@ -15,7 +15,7 @@ const CONV = '33333333-3333-4333-8333-333333333333';
 let calls = [];
 let routes = [];
 /** on(method, pathPrefix, status, body | (call) => body): the first matching route answers; once: used once. */
-const on = (method, prefix, status, body, { once = false } = {}) => routes.push({ method, prefix, status, body, once });
+const on = (method, prefix, status, body, { once = false, headers } = {}) => routes.push({ method, prefix, status, body, once, headers });
 const path = (c) => decodeURIComponent(c.url.replace('http://sb.test', ''));
 
 beforeEach(async () => {
@@ -30,7 +30,7 @@ beforeEach(async () => {
     const r = routes[i];
     if (r.once) routes.splice(i, 1);
     const body = typeof r.body === 'function' ? r.body(c) : r.body;
-    return new Response(body === undefined ? '' : JSON.stringify(body), { status: r.status });
+    return new Response(body === undefined ? '' : JSON.stringify(body), { status: r.status, headers: r.headers });
   };
   configure({ url: 'http://sb.test', anonKey: 'anon', getToken: (o) => accessToken(o) });
   await signOut();
@@ -81,6 +81,26 @@ test('a 403 with an empty body asks contact_check again for the reason', async (
   on('POST', '/rest/v1/conversations', 403, []);
   assert.deepEqual(await openConversation(LOW, null), { refusalKey: 'refusal.restricted' });
   assert.equal(posts('/rest/v1/rpc/contact_check').length, 2);
+});
+
+test('an account that is not there, or a reason the website does not know, from contact_check', async () => {
+  on('POST', '/rest/v1/rpc/contact_check', 200, { refusal: 'unavailable' }, { once: true });
+  assert.deepEqual(await openConversation(LOW, null), { refusalKey: 'refusal.unavailable' });
+  on('POST', '/rest/v1/rpc/contact_check', 200, { refusal: 'a_reason_from_later' }, { once: true });
+  assert.deepEqual(await openConversation(LOW, null), { refusalKey: 'error.conversation' });
+  assert.equal(posts('/rest/v1/conversations').length, 0, 'nothing is made');
+});
+
+test('the daily limit on new chats between young people is named', async () => {
+  on('POST', '/rest/v1/rpc/contact_check', 429, { code: 'PT429', hint: 'rate_limit', details: 'minor_chat', message: '…' });
+  assert.deepEqual(await openConversation(LOW, null), { refusalKey: 'refusal.minor_chat_rate_limit' });
+});
+
+test('a 403 whose header the page can read gives its reason without asking again', async () => {
+  on('POST', '/rest/v1/rpc/contact_check', 200, { refusal: null });
+  on('POST', '/rest/v1/conversations', 403, [], { headers: { 'X-Gigvanta-Refusal': 'unavailable' } });
+  assert.deepEqual(await openConversation(LOW, null), { refusalKey: 'refusal.unavailable' });
+  assert.equal(posts('/rest/v1/rpc/contact_check').length, 1);
 });
 
 test('a 403 with no reason to be had is the conversation sentence', async () => {

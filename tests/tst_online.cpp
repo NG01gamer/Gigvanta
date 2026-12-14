@@ -414,6 +414,24 @@ class TestOnline : public QObject
         q.bindValue(":r", rid);
         return (q.exec() && q.next()) ? q.value(0).toInt() : 0;
     }
+    // Someone this copy can't see (a young person's profile is shown only to
+    // people they have something to do with), as an older copy may still
+    // hold them: a local row under the sync guard, so nothing is pushed.
+    int standIn(const QString& rid, const QString& name)
+    {
+        Database::exec(QStringLiteral("UPDATE sync_guard SET active = 1"));
+        QSqlQuery ins = Database::prepared(QStringLiteral(
+            "INSERT INTO users(email, full_name, password_hash, role, avatar_color, created_at, remote_id) "
+            "VALUES(:email, :name, '!', 'worker', '#888888', :now, :r)"));
+        ins.bindValue(":email", rid + "@stand.in");
+        ins.bindValue(":name", name);
+        ins.bindValue(":now", Database::now());
+        ins.bindValue(":r", rid);
+        const int id = ins.exec() ? ins.lastInsertId().toInt() : 0;
+        if (id > 0) Database::exec(QStringLiteral("INSERT OR IGNORE INTO profiles(user_id) VALUES(%1)").arg(id));
+        Database::exec(QStringLiteral("UPDATE sync_guard SET active = 0"));
+        return id;
+    }
     int postIdByBody(const QString& body)
     {
         QSqlQuery q = Database::prepared("SELECT id FROM posts WHERE body = :b");
@@ -1734,9 +1752,10 @@ private slots:
             bodies.sort();
             return bodies;
         };
-        const QStringList toms{ QStringLiteral("Tom Novy applied again to \"%1\"").arg(title),
-                                QStringLiteral("Tom Novy applied to \"%1\"").arg(title),
-                                QStringLiteral("Tom Novy withdrew from \"%1\"").arg(title) };
+        // New workers' profiles start private: "Tom N." (20261228000100_profile_visibility.sql).
+        const QStringList toms{ QStringLiteral("Tom N. applied again to \"%1\"").arg(title),
+                                QStringLiteral("Tom N. applied to \"%1\"").arg(title),
+                                QStringLiteral("Tom N. withdrew from \"%1\"").arg(title) };
         const QStringList wandas{ QStringLiteral("Wanda W. applied to \"%1\"").arg(title) };
         QCOMPARE(shown(), QStringList(toms + wandas));
 
@@ -2237,6 +2256,38 @@ private slots:
         QCOMPARE(rejected.count(), 1);
         QCOMPARE(server("GET", "private_details", "user_id=eq." + rid).first().toObject().value("full_name").toString(),
                  QStringLiteral("Unlocked Name"));
+    }
+
+    // While an account is limited, its profile text is held and can't be
+    // changed (hint profile_text_locked, 20261228000100_profile_visibility.sql):
+    // the app says why and takes the server's profile back at once, instead
+    // of a raw error and the refused text staying on screen.
+    void limitedAccountsProfileTextIsRefused()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to limit the account");
+        const QString email = "lockedtext." + runTag + "@example.com";
+        app->online()->signOut();
+        app->online()->createAccount("Locked Text", email, password, "worker", QDate::currentDate().year() - 30);
+        QVERIFY(waitForAccount());
+        const QString rid = myRemoteId();
+        QVERIFY(!rid.isEmpty());
+        QVERIFY(app->auth()->updateProfile({ { "bio", "Puvodni text" } }));
+        QVERIFY(sync());
+        server("POST", "rpc/moderation_resolve", {},
+               QJsonObject{ { "p_target_kind", "user" }, { "p_target_id", rid }, { "p_decision", "uphold" } });
+        QVERIFY(sync());
+        QCOMPARE(app->auth()->profile().value("bio").toString(), QString());
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(app->auth()->updateProfile({ { "bio", "Napis mi na IG locked_88" } }));
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 1);
+        QCOMPARE(rejected.first().first().toString(), SafetyService::refusalText(QStringLiteral("profile_text_locked")));
+        QCOMPARE(app->auth()->profile().value("bio").toString(), QString());
+        QCOMPARE(app->online()->engine()->pendingChanges(), 0);
+        server("POST", "rpc/moderation_resolve", {},
+               QJsonObject{ { "p_target_kind", "user" }, { "p_target_id", rid }, { "p_decision", "restore" } });
+        QVERIFY(sync());
+        QCOMPARE(app->auth()->profile().value("bio").toString(), QStringLiteral("Puvodni text"));
     }
 
     // A limited employer's job text is read live by its applicants under 18:
@@ -3500,14 +3551,19 @@ private slots:
 
         signIn(employerEmail);
         QVERIFY(sync());
-        const int kid = userIdByRemote(kidRid);
+        // The young person's profile isn't shown to an employer they have
+        // nothing to do with (20261228000100_profile_visibility.sql), so the
+        // copy doesn't have them. One kept from before is refused all the same.
+        QCOMPARE(userIdByRemote(kidRid), 0);
+        const int kid = standIn(kidRid, "Young Tester");
         QVERIFY(kid > 0);
         const int general = app->messaging()->openConversation(kid, 0);
         QVERIFY(general > 0);
         QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
         QVERIFY(sync());
         QCOMPARE(rejected.count(), 1);
-        QVERIFY2(rejected.first().at(0).toString().contains("under 18"), qPrintable(rejected.first().at(0).toString()));
+        QVERIFY2(rejected.first().at(0).toString().contains(SafetyService::refusalText(QStringLiteral("unavailable"))),
+                 qPrintable(rejected.first().at(0).toString()));
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM conversations WHERE id = %1").arg(general)), 0);
 
         signIn(kidEmail);
@@ -3589,13 +3645,16 @@ private slots:
 
         signIn(employerEmail);
         QVERIFY(sync());
-        const int kid = userIdByRemote(kidRid);
+        // Not shown to this employer (see above): a copy that still has them
+        // is told the person isn't available, as for an account that doesn't exist.
+        QCOMPARE(userIdByRemote(kidRid), 0);
+        const int kid = standIn(kidRid, "Other Young");
         QVERIFY(kid > 0);
         QSignalSpy checked(app->online(), &OnlineService::contactChecked);
         app->online()->checkContact(kid);
         QVERIFY(waitUntil([&] { return checked.count() == 1; }));
         QCOMPARE(checked.first().at(0).toInt(), kid);
-        QVERIFY2(checked.first().at(1).toString().contains("under 18"), qPrintable(checked.first().at(1).toString()));
+        QCOMPARE(checked.first().at(1).toString(), SafetyService::refusalText(QStringLiteral("unavailable")));
 
         // Someone who applied to one of the employer's jobs: fine.
         const int applied = scalar(QStringLiteral("SELECT a.worker_id FROM applications a JOIN jobs j ON j.id = a.job_id "
@@ -4261,6 +4320,61 @@ private slots:
         QCOMPARE(app->profiles()->publicProfile(worker).value("completedJobs").toInt(), 2);
         QCOMPARE(app->profiles()->publicProfile(employer).value("completedJobs").toInt(), 2);
         app->online()->signOut();
+    }
+
+    // An employer's rating on their profile is the job card's: a young
+    // worker's review, which this copy never holds, counts too
+    // (rpc/profile_review_stats, 20261228000700_existence_and_ratings.sql).
+    void profileRatingIsTheJobCardsRating()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to make the finished jobs");
+        app->online()->signOut();
+        const int year = QDate::currentDate().year();
+        const QJsonObject e = auth("signup", { { "email", "rated.employer." + runTag + "@example.com" }, { "password", password },
+                                               { "data", QJsonObject{ { "full_name", "Hodnocena Firma" }, { "role", "employer" },
+                                                                      { "birth_year", year - 41 } } } });
+        const QString eid = e.value("user").toObject().value("id").toString();
+        QVERIFY(!eid.isEmpty());
+        const QList<QPair<int, int>> people{ { 17, 1 }, { 26, 5 } };   // age, stars
+        int n = 0;
+        for (const auto& [age, stars] : people) {
+            const QJsonObject w = auth("signup", { { "email", QStringLiteral("rating.worker.%1.").arg(n) + runTag + "@example.com" },
+                                                   { "password", password },
+                                                   { "data", QJsonObject{ { "full_name", "Hodnotici Pracant" },
+                                                                          { "role", "worker" }, { "birth_year", year - age } } } });
+            const QString wid = w.value("user").toObject().value("id").toString();
+            QVERIFY(!wid.isEmpty());
+            const QJsonArray job = server("POST", "jobs", {}, QJsonObject{
+                { "employer_id", eid }, { "title", QStringLiteral("Hodnocena prace %1 %2").arg(n).arg(runTag) },
+                { "payment", 150 }, { "category", "Gardening" }, { "location", "Praha 4" } });
+            QVERIFY(!job.isEmpty());
+            const QString jid = job.first().toObject().value("id").toString();
+            const QJsonArray app_ = server("POST", "applications", {}, QJsonObject{ { "job_id", jid }, { "worker_id", wid } });
+            QVERIFY(!app_.isEmpty());
+            for (const char* st : { "accepted", "in_progress", "completed" })
+                server("PATCH", "applications", "id=eq." + app_.first().toObject().value("id").toString(),
+                       { { "status", st } });
+            QVERIFY(!server("POST", "reviews", {}, QJsonObject{ { "job_id", jid }, { "reviewer_id", wid },
+                                                              { "target_id", eid }, { "rating", stars },
+                                                              { "comment", "x" } }).isEmpty());
+            ++n;
+        }
+
+        app->online()->createAccount("Cizi Hodnotitel", "rating.stranger." + runTag + "@example.com", password, "worker",
+                                     year - 30);
+        QVERIFY(waitForAccount());
+        QVERIFY(sync());
+        const int employer = userIdByRemote(eid);
+        QVERIFY(employer > 0);
+        // The copy holds the adult's review only.
+        QCOMPARE(app->profiles()->publicProfile(employer).value("reviewCount").toInt(), 1);
+        QSignalSpy counted(app->online(), &OnlineService::reviewStatsChanged);
+        app->online()->fetchReviewStats(employer);
+        QTRY_COMPARE(counted.count(), 1);
+        QCOMPARE(app->profiles()->publicProfile(employer).value("reviewCount").toInt(), 2);
+        QCOMPARE(app->profiles()->publicProfile(employer).value("rating").toDouble(), 3.0);
+        app->online()->signOut();
+        QCOMPARE(app->online()->reviewCount(employer), -1);
     }
 
     // An employer from before sign-up asked for a year of birth: the app

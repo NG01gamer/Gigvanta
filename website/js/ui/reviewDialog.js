@@ -1,7 +1,8 @@
 // "Review <name>" (ui-reference §5.18): 1–5 stars with words, an optional comment, then
 // "Submit review". A review already written (409) counts as done. A worker
-// reviewing the employer of a completed application also sees "Yes, this job
-// happened", ticked: with it, the job is confirmed once the review is saved.
+// reviewing the employer of a completed application must also answer "Did this
+// job happen?" (Yes / No, nothing chosen at first): only Yes confirms the job,
+// once the review is saved.
 import { el, svgEl } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { errorMessage } from '../core/refusals.js';
@@ -22,8 +23,8 @@ function starIcon() {
 /**
  * openReviewDialog({jobId, targetId, name, applicationId?, onConfirmed?}) -> Promise<boolean>
  * (true once the review is saved). With applicationId (the worker's own completed
- * application) the "this job happened" box shows; onConfirmed() runs once the job
- * is confirmed with it.
+ * application) the required "Did this job happen?" question shows; onConfirmed()
+ * runs once the job is confirmed with Yes.
  */
 export function openReviewDialog({ jobId, targetId, name, applicationId = null, onConfirmed = null }) {
   const n = ++seq;
@@ -47,13 +48,20 @@ export function openReviewDialog({ jobId, targetId, name, applicationId = null, 
     word);
   const comment = field({ id: `rev-${n}-comment`, label: t('review.comment'), type: 'textarea',
                           placeholder: t('review.commentPlaceholder'), maxLength: MAX_COMMENT, counter: true });
+  // Nothing is chosen for the person: they say themselves whether the job happened.
+  const happenedName = `rev-${n}-happened`;
+  const answer = (value) => el('input', { attrs: { type: 'radio', name: happenedName, value, id: `${happenedName}-${value}`,
+                                                   required: '' } });
+  const happenedYes = applicationId ? answer('yes') : null;
+  const happenedNo = applicationId ? answer('no') : null;
   const happened = applicationId
-    ? el('input', { attrs: { type: 'checkbox', id: `rev-${n}-happened` } })
+    ? el('fieldset', { class: 'choice-group happened-group' },
+      el('legend', { class: 'field-label' }, t('review.happened.legend')),
+      el('div', { class: 'choice-row' },
+        el('label', { class: 'choice', attrs: { for: happenedYes.id } }, happenedYes, el('span', {}, t('review.happened.yes'))),
+        el('label', { class: 'choice', attrs: { for: happenedNo.id } }, happenedNo, el('span', {}, t('review.happened.no')))))
     : null;
-  if (happened) happened.checked = true;
-  const body = el('div', { class: 'stack' }, el('p', {}, t('review.body')), stars, comment.root,
-    happened ? el('label', { class: 'switch', attrs: { for: `rev-${n}-happened` } }, happened,
-      el('span', {}, t('review.happened'))) : null);
+  const body = el('div', { class: 'stack' }, el('p', {}, t('review.body')), stars, comment.root, happened);
 
   return openDialog({
     title: name ? t('review.title', { name }) : t('review.titleNoName'),
@@ -63,6 +71,7 @@ export function openReviewDialog({ jobId, targetId, name, applicationId = null, 
       const chosen = options.find((o) => o.input.checked);
       if (!chosen) { options[0].input.focus(); return t('review.err.rating'); }
       if ([...comment.input.value.trim()].length > MAX_COMMENT) return t('review.err.long');
+      if (happened && !happenedYes.checked && !happenedNo.checked) { happenedYes.focus(); return t('review.err.happened'); }
       try {
         await leaveReview({ jobId, targetId, rating: chosen.v, comment: comment.input.value });
       } catch (err) {
@@ -71,7 +80,7 @@ export function openReviewDialog({ jobId, targetId, name, applicationId = null, 
         return t(m.key, m.params);
       }
       // The review is saved; the confirmation can still be given from My applications.
-      if (happened && happened.checked) {
+      if (happenedYes && happenedYes.checked) {
         try {
           await confirmCompleted(applicationId);
           if (onConfirmed) onConfirmed();

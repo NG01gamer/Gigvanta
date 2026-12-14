@@ -5,7 +5,10 @@
 //
 // Delete: the server deletes only a job with no work under way or finished and no
 // reviews; for any other job it answers 200 with nothing deleted, which is told
-// here as "work under way". A job hidden after reports is refused with its own reason.
+// here as "work under way". A job hidden after reports (job_hidden_locked) and a
+// suspended account are refused with their own reason. Each of these refusals
+// offers "Close job instead" in the dialog, which closes the job and redraws.
+// All conversations about a deleted job are kept.
 import { el, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { href } from '../core/router.js';
@@ -189,18 +192,32 @@ export async function render(ctx) {
   async function askDelete(job) {
     const applicants = total(job);
     let refused = false;
+    let closeWanted = false;
+    // Shown once the server refuses the delete, when closing is what's left to do.
+    const closeInstead = el('button', { class: 'btn', attrs: { type: 'button' }, hidden: true }, t('my_jobs.closeInstead'));
+    closeInstead.addEventListener('click', () => {
+      closeWanted = true;
+      const dlg = closeInstead.closest('dialog');
+      if (dlg) dlg.close();
+    });
+    const offerClose = () => { if (job.status !== 'closed') closeInstead.hidden = false; };
+    const body = el('div', { class: 'stack' },
+      el('p', {}, applicants ? t('my_jobs.deleteBody', { count: applicants }) : t('my_jobs.deleteBodyNone')),
+      el('p', {}, closeInstead));
     const ok = await openDialog({
       title: t('my_jobs.deleteTitle', { title: job.title }),
-      body: applicants ? t('my_jobs.deleteBody', { count: applicants }) : t('my_jobs.deleteBodyNone'),
+      body,
       confirmLabel: t('my_jobs.deleteConfirm'),
       danger: true,
       onConfirm: async () => {
         try {
           if (await deleteJob(job.id) === 'deleted') return null;
           refused = true;
+          offerClose();
           return t('my_jobs.workUnderWay');
         } catch (err) {
           const m = errorMessage(err, 'job');
+          if (err && (err.hint === 'job_hidden_locked' || err.hint === 'suspended')) offerClose();
           return t(m.key === 'error.job' ? 'my_jobs.err.delete' : m.key, m.params);
         }
       },
@@ -210,6 +227,15 @@ export async function render(ctx) {
       toast(t('my_jobs.deleted'), 'success');
       draw();
       h1.focus();
+      return;
+    }
+    if (closeWanted) {
+      await changeStatus(job, 'closed');
+      // Read again what the list didn't know of, so the closed row offers no Delete.
+      if (refused && job.status === 'closed') {
+        await reload();
+        redrawAt(job, `[aria-label="${CSS.escape(t('my_jobs.reopenLabel', { title: job.title }))}"]`);
+      }
       return;
     }
     // The job has work now that the list didn't know of: read it again, so its row

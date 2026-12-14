@@ -54,6 +54,17 @@ export async function blockedPeople({ signal } = {}) {
     query: { select: 'id,display_name,avatar_color', id: `in.(${ids.join(',')})` }, signal,
   });
   const byId = new Map((Array.isArray(people) ? people : []).map((p) => [p.id, p]));
+  // A blocked person under 18 no longer has a readable profile; the blocker
+  // still gets the name and colour (rpc/my_blocked_people, 20261228000600_abuse_followups.sql).
+  if (ids.some((id) => !byId.has(id))) {
+    let named = [];
+    try { named = await rpc('my_blocked_people', {}, { signal }); } catch (err) {
+      if (isAbort(err)) throw err;
+    }
+    for (const n of Array.isArray(named) ? named : []) {
+      if (n && n.id && !byId.has(n.id) && n.display_name) byId.set(n.id, n);
+    }
+  }
   return ids.map((id) => {
     const p = byId.get(id);
     return { id, name: p ? p.display_name || '' : '', color: p ? p.avatar_color || null : null };

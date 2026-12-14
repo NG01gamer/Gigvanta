@@ -26,11 +26,14 @@ Item {
     }
     // The completed jobs as the server counts them (this copy holds only
     // what the viewer may read); the figure follows when it answers.
-    onUserIdChanged: { reload(); App.online.fetchCompletedJobs(userId); }
-    Component.onCompleted: { reload(); App.online.fetchCompletedJobs(userId); }
+    // So are the rating and review count (also from reviews only their two
+    // people see).
+    onUserIdChanged: { reload(); App.online.fetchCompletedJobs(userId); App.online.fetchReviewStats(userId); }
+    Component.onCompleted: { reload(); App.online.fetchCompletedJobs(userId); App.online.fetchReviewStats(userId); }
     Connections {
         target: App.online
         function onCompletedJobsChanged(changedUserId, count) { if (changedUserId === root.userId) root.reload(); }
+        function onReviewStatsChanged(changedUserId) { if (changedUserId === root.userId) root.reload(); }
     }
 
     Connections { target: App.safety;  function onChanged() { root.reload(); } }

@@ -126,12 +126,12 @@ test('delete account needs DELETE typed', async ({ page, tag }) => {
 });
 
 test('private profile, language and theme', async ({ page, tag }) => {
-  const worker = await signUpApi({ role: 'worker', age: 17, name: `Eva ${tag} Nováková` });
+  const worker = await signUpApi({ role: 'worker', age: 19, name: `Eva ${tag} Nováková`, private: true });
   await signInPage(page, worker);
   await page.goto('/#/settings');
   await expect(page.getByRole('region', { name: 'Online account' })).toContainText(`Signed in as ${worker.email}.`);
 
-  // Under 18, the profile starts private; she may make it public (to signed-in members) and private again.
+  // A new profile starts private; an adult may make it public (to signed-in members) and private again.
   const priv = page.getByRole('checkbox', { name: 'Private profile' });
   await expect(priv).toBeChecked();
   await expect(page.locator('.account-btn')).toContainText('Eva N.');

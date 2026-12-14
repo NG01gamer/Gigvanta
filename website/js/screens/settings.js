@@ -281,33 +281,40 @@ export async function render({ signal }) {
   const notifySection = section('notifyEmails', t('settings.notifyEmails.title'), notifyBody);
   notifySection.id = 'settings-emails';
 
-  // Private profile (workers)
+  // Private profile (workers). Under 18 it is always on (the server refuses
+  // turning it off, hint minor_private), so there is no switch, only why.
+  // New profiles start private; an adult can turn it off here.
   let privateSection = null;
   if (worker) {
-    const id = `st-${n}-private-box`;
-    const box = el('input', { attrs: { type: 'checkbox', id, 'aria-describedby': `${id}-body` } });
-    box.checked = !!me.privateProfile;
-    box.addEventListener('change', async () => {
-      const want = box.checked;
-      box.disabled = true;
-      try {
-        await updateProfile({ private_profile: want });
-        toast(t(want ? 'settings.privateOn' : 'settings.privateOff'), 'success');
-        try { me = (await loadMe()) || me; } catch { /* the name in the header follows on the next load */ }
-      } catch (err) {
-        box.checked = !want;
-        const m = errorMessage(err, 'profile');
-        toast(t(m.key, m.params), 'danger');
-      }
-      box.disabled = false;
-      box.focus();
-    });
-    // Under 18, signed-out visitors never see the profile, whatever the switch says.
     const minor = typeof me.age === 'number' && me.age < 18;
-    privateSection = section('private', t('settings.private'),
-      el('label', { class: 'switch', attrs: { for: id } }, box, el('span', {}, t('settings.private'))),
-      el('p', { class: 'muted', attrs: { id: `${id}-body` } }, t('settings.privateBody')),
-      minor ? el('p', { class: 'note' }, t('settings.privateMinor')) : null);
+    const id = `st-${n}-private-box`;
+    if (minor) {
+      privateSection = section('private', t('settings.private'),
+        el('p', { class: 'private-status', attrs: { id: `${id}-status` } }, t('settings.privateStatusOn')),
+        el('p', { class: 'note' }, t('settings.privateMinorLocked')));
+    } else {
+      const box = el('input', { attrs: { type: 'checkbox', id, 'aria-describedby': `${id}-body ${id}-new` } });
+      box.checked = !!me.privateProfile;
+      box.addEventListener('change', async () => {
+        const want = box.checked;
+        box.disabled = true;
+        try {
+          await updateProfile({ private_profile: want });
+          toast(t(want ? 'settings.privateOn' : 'settings.privateOff'), 'success');
+          try { me = (await loadMe()) || me; } catch { /* the name in the header follows on the next load */ }
+        } catch (err) {
+          box.checked = !want;
+          const m = errorMessage(err, 'profile');
+          toast(t(m.key, m.params), 'danger');
+        }
+        box.disabled = false;
+        box.focus();
+      });
+      privateSection = section('private', t('settings.private'),
+        el('label', { class: 'switch', attrs: { for: id } }, box, el('span', {}, t('settings.private'))),
+        el('p', { class: 'muted', attrs: { id: `${id}-body` } }, t('settings.privateBody')),
+        el('p', { class: 'muted', attrs: { id: `${id}-new` } }, t('settings.privateNewDefault')));
+    }
   }
 
   // Hidden categories (workers)

@@ -2,7 +2,6 @@
 import { test, expect, signUpApi, signInPage, newJobApi, applyApi, serviceRest, conversationApi, messageApi,
          stubThirdParties } from './fixtures.mjs';
 
-const MINOR_CONTACT = 'To keep young people safe, adults can only start a chat with someone under 18 who applied to one of their jobs or wrote to them first.';
 const RESTRICTED = "Several people reported this account, so it can't message anyone under 18 until a Gigvanta moderator has reviewed the reports.";
 const RATE_LIMIT = "You're sending a lot in a short time. Wait a little and try again.";
 const NOTE_MINOR = "You're chatting with an adult. Keep it about the job and on Gigvanta: don't share your address, photos or other apps, never pay anything, meet only in public, and tell a parent or another adult you trust. If anything feels wrong, use Report or Block above.";
@@ -17,12 +16,13 @@ test("adult can't start a chat with a minor who didn't apply", async ({ page, ta
   const minor = await signUpApi({ role: 'worker', age: 16, name: `Eva ${tag}` });
   await signInPage(page, employer);
   await page.goto(`/#/profile/${minor.id}`);
-  // Under 18, so private from the start: "Eva T.".
-  await expect(page.getByRole('heading', { level: 1, name: 'Eva T.' })).toBeVisible();
-  await page.getByRole('button', { name: 'Message', exact: true }).click();
-  await expect(page.locator('.toast-danger')).toHaveText(MINOR_CONTACT);
-  await expect(page).toHaveURL(new RegExp(`#/profile/${minor.id}$`));
+  // Under 18 and nothing to do with this employer: the profile isn't shown at all
+  // (20261228000100_profile_visibility.sql), so there is no Message button.
+  await expect(page.getByRole('heading', { level: 1, name: "This profile isn't available" })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Message', exact: true })).toHaveCount(0);
   const [a, b] = [employer.id, minor.id].sort();
+  // Sent anyway, the new chat is refused.
+  await expect(conversationApi(employer, minor)).rejects.toMatchObject({ status: 403 });
   expect(await serviceRest('GET', `conversations?select=id&user_a=eq.${a}&user_b=eq.${b}`)).toEqual([]);
 });
 

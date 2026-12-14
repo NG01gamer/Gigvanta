@@ -325,7 +325,21 @@ void OnlineService::createAccount(const QString& fullName, const QString& email,
             emit confirmEmail(email);
             return;
         }
-        enterAccount(true);
+        // A sign-up can hand back the session of an account a Gigvanta admin
+        // suspended (20261227100100_suspension.sql): ask before opening it.
+        // Suspended, the session is ended here (logout?scope=local) and the
+        // sign-in page's sentence is shown, with the address to write to.
+        m_client->request("POST", QStringLiteral("rpc/my_suspension"), {}, QJsonDocument(QJsonObject{}), {},
+                          [this](const SupabaseClient::Reply& s) {
+            if (s.ok() && s.json.isObject() && !s.json.object().isEmpty()) {
+                const QString contact = s.json.object().value(QStringLiteral("contact")).toString();
+                signOut();
+                emit accountCreationFailed(suspendedText(contact));
+                return;
+            }
+            // Not suspended, or not known: the server still refuses every write.
+            enterAccount(true);
+        });
     });
 }
 
@@ -392,6 +406,7 @@ void OnlineService::stopWaitingForFirstSync()
 void OnlineService::enterAccount(bool firstTime, bool announce)
 {
     m_completedJobs.clear();   // local ids are another copy's
+    m_reviewStats.clear();
     stopWaitingForLink();   // never resolve a link against another account's copy
     stopWaitingForFirstSync();
     const QString uid = m_client->userId();
@@ -522,6 +537,7 @@ void OnlineService::retryResume()
 void OnlineService::signOut()
 {
     m_completedJobs.clear();
+    m_reviewStats.clear();
     // A request waiting for the bot check ends with it (as cancelled).
     cancelHumanCheck();
     stopWaitingForLink();
@@ -827,7 +843,11 @@ void OnlineService::checkContact(int localUserId)
         // the chat is already here (the limit is about starting new ones).
         // Any other failure (offline, say) leaves the server to decide when
         // the chat syncs.
-        const QString hint = r.status == 429 ? (hasChatWith(localUserId) ? QString() : QStringLiteral("contact_rate_limit"))
+        // The daily limit on new chats between young people (details minor_chat) is named.
+        const bool minorChat = r.json.object().value(QStringLiteral("details")).toString() == QLatin1String("minor_chat");
+        const QString hint = r.status == 429 ? (hasChatWith(localUserId) ? QString()
+                                                : minorChat ? QStringLiteral("minor_chat")
+                                                            : QStringLiteral("contact_rate_limit"))
                              : r.ok()        ? r.json.object().value(QStringLiteral("refusal")).toString()
                                              : QString();
         emit contactChecked(localUserId, SafetyService::refusalText(hint));
@@ -849,6 +869,26 @@ void OnlineService::fetchCompletedJobs(int localUserId)
         if (m_completedJobs.value(localUserId, -1) == n) return;
         m_completedJobs.insert(localUserId, n);
         emit completedJobsChanged(localUserId, n);
+    });
+}
+
+void OnlineService::fetchReviewStats(int localUserId)
+{
+    const QString rid = m_active && m_client->signedIn() ? remoteIdFor(QStringLiteral("users"), localUserId) : QString();
+    if (rid.isEmpty()) return;
+    m_client->request("POST", "rpc/profile_review_stats", {}, QJsonDocument(QJsonObject{ { "p_user", rid } }), {},
+                      [this, localUserId](const SupabaseClient::Reply& r) {
+        // A server without the function (404), offline, or a profile the
+        // server shows no figures for: the profile keeps the copy's own.
+        if (!r.ok() || !r.json.isArray() || r.json.array().isEmpty()) return;
+        const QJsonObject row = r.json.array().first().toObject();
+        const int n = row.value(QStringLiteral("review_count")).toInt(-1);
+        if (n < 0) return;
+        const double avg = n > 0 ? row.value(QStringLiteral("avg_rating")).toDouble() : 0.0;
+        const QPair<double, int> now{ avg, n };
+        if (m_reviewStats.value(localUserId, { 0.0, -1 }) == now) return;
+        m_reviewStats.insert(localUserId, now);
+        emit reviewStatsChanged(localUserId);
     });
 }
 

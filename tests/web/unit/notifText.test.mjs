@@ -157,6 +157,10 @@ const CASES = [
   ['account_restricted by a moderator', row({ kind: 'account_restricted', title: 'Messaging limited', link_id: null,
     body: "A Gigvanta moderator limited your account, so you can't message anyone under 18 for now. Reason: Žádal o fotky" }),
    {}, null, ['18', 'Žádal o fotky']],
+  // The profile text a moderator's limit holds (20261228000600_abuse_followups.sql).
+  ['account_restricted profile text held', row({ kind: 'account_restricted', title: 'Profile text hidden', link_id: null,
+    body: "While your account is limited, your profile text, location, skills and experience are hidden and can't be changed. They come back when the limit is lifted." }),
+   {}, null, []],
   // Without the job's title, to someone the employer may not write to now (20261227000000_safety_highs.sql).
   ['job pay, plain', row({ kind: 'job', title: 'Pay changed', body: 'The pay for a job you applied to has changed.' }),
    { jobTitle: T }, `#/job/${JOB}`, []],
@@ -399,6 +403,24 @@ test('a moderator\'s notice links by its title too, as its email does, when the 
   assert.equal(odd('Comment removed by a moderator', null).href, '#/community');
   assert.equal(odd('Profile edited by a moderator', JOB).href, null);
   assert.equal(odd('Job edited by a moderator', JOB).body, 'Something else.');
+});
+
+test('the newer profile_private notice says the profile stays private, in both languages', () => {
+  // The server's text since 20261228000100_profile_visibility.sql: no switch
+  // to offer, strangers see nothing (20261228000700 round of fixes).
+  const sql = readFileSync(new URL('../../../supabase/migrations/20261228000100_profile_visibility.sql', import.meta.url), 'utf8');
+  const m = /private\.notify\(p_user, 'profile_private', 'Your profile is now private',\s*((?:'(?:[^']|'')*'\s*)+),\s*null\)/.exec(sql);
+  assert.ok(m, 'the migration writes the notice');
+  const body = [...m[1].matchAll(/'((?:[^']|'')*)'/g)].map((x) => x[1].replace(/''/g, "'")).join('');
+  const n = row({ kind: 'profile_private', title: 'Your profile is now private', link_id: null, body });
+  for (const lang of ['en', 'cs']) {
+    useStrings(lang, strings[lang]);
+    const r = notificationText(n, {});
+    assert.equal(r.body, strings[lang]['notif.profile_private.switched.body']);
+    assert.doesNotMatch(r.body, lang === 'en' ? /turn Private profile off/ : /vypnout/, lang);
+    assert.match(r.body, lang === 'en' ? /no contact with don't see it/ : /nejste v kontaktu, ho neuvidí/, lang);
+    assert.match(r.body, lang === 'en' ? /always have a private profile/ : /vždy soukromý/, lang);
+  }
 });
 
 test('the profile_private fixture is the server\'s own text', () => {

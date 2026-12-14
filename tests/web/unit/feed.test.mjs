@@ -123,6 +123,24 @@ test('comments: oldest first with names, my hidden ones flagged', async () => {
   assert.equal(list[1].author_name, '');
 });
 
+test('a comment author whose profile is hidden keeps a name through rpc/comment_authors', async () => {
+  signIn();
+  on('GET', '/rest/v1/post_comments', 200, [
+    { id: C1, post_id: P1, author_id: OTHER, body: 'Hi', created_at: '2026-12-07T10:00:00Z', hidden: false },
+    { id: P2, post_id: P1, author_id: P3, body: 'Ja', created_at: '2026-12-07T11:00:00Z', hidden: false },
+  ]);
+  on('GET', '/rest/v1/profiles', 200, [{ id: OTHER, display_name: 'Ota', avatar_color: '#111111', role: 'worker' }]);
+  on('POST', '/rest/v1/rpc/comment_authors', 200, [{ id: P3, display_name: 'Cyril K.', avatar_color: '#222222' },
+                                                   { id: OTHER, display_name: 'Jiny', avatar_color: '#333333' }]);
+  const list = await comments(P1);
+  assert.deepEqual(sent('POST', '/rest/v1/rpc/comment_authors')[0].body, { p_post: P1 });
+  assert.equal(list[0].author_name, 'Ota');
+  assert.equal(list[0].author_role, 'worker');
+  assert.equal(list[1].author_name, 'Cyril K.');
+  assert.equal(list[1].author_avatar_color, '#222222');
+  assert.equal(list[1].author_role, null);
+});
+
 test('createPost, comment, delete and like send the right rows', async () => {
   signIn();
   on('POST', '/rest/v1/posts', 201, [{ id: P1, body: 'Ahoj', author_id: ME, created_at: 'x' }]);

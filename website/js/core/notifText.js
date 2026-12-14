@@ -150,6 +150,8 @@ const RULES = {
     { title: 'Messaging limited', body: /^Several people reported your account/, variant: 'limited', fields: [] },
     { title: 'Messaging limited', body: /^A Gigvanta moderator limited your account, so you can't message anyone under 18 for now\.(?: Reason: ([\s\S]*))?$/,
       variant: 'moderator', fields: ['reason'], reason: true },
+    // The profile text a moderator's or admin's limit holds (20261228000600_abuse_followups.sql).
+    { title: 'Profile text hidden', body: /^While your account is limited, your profile text/, variant: 'profileHeld', fields: [] },
   ],
   // What an admin did to the person's own job, post, comment or review (20261222000000_admins.sql);
   // the reason, when one was given, follows "Reason: " as the admin wrote it.

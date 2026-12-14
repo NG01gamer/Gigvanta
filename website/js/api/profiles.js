@@ -89,22 +89,46 @@ export async function profileReviews(id, { signal } = {}) {
 
 /**
  * profileStats({id, role}, {reviews}) -> {rating, reviewCount, completed, openJobs}
- * rating and reviewCount come from the reviews shown (so they agree with the list);
- * rating is null with no reviews. openJobs is for employers only (else null).
+ * rating and reviewCount are the server's (rpc/profile_review_stats: every shown
+ * review, as the job card counts them, also those the viewer can't read); from
+ * the reviews listed only when the server gives none (an older server). rating
+ * is null with no reviews. openJobs is for employers only (else null).
  * completed is the server's count (rpc/profile_completed_jobs: a worker's completed
  * applications, or those on an employer's jobs), the same for every viewer; null
  * when the server gives none (signed out, a profile the website doesn't show).
  */
 export async function profileStats(profile, { reviews = [], signal } = {}) {
   const ratings = reviews.map((r) => Number(r.rating)).filter((n) => n >= 1 && n <= 5);
-  const rating = ratings.length ? Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 100) / 100 : null;
+  const listed = ratings.length ? Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 100) / 100 : null;
   const employer = profile.role === 'employer';
   const count = async (path, query) => (await rest('GET', path, { query: { ...query, limit: '0' }, count: true, signal })).count || 0;
-  const [openJobs, completed] = await Promise.all([
+  const [openJobs, completed, served] = await Promise.all([
     employer ? count('public_jobs', { select: 'id', employer_id: `eq.${profile.id}` }) : null,
     completedJobs(profile.id, { signal }),
+    reviewStats(profile.id, { signal }),
   ]);
-  return { rating, reviewCount: ratings.length, completed, openJobs };
+  if (served) return { rating: served.rating, reviewCount: served.reviewCount, completed, openJobs };
+  return { rating: listed, reviewCount: ratings.length, completed, openJobs };
+}
+
+/**
+ * reviewStats(id) -> {rating, reviewCount} as the server counts them
+ * (rpc/profile_review_stats, 20261228000700_existence_and_ratings.sql), or null
+ * when it gives none (a profile the caller can't see, an older server).
+ */
+export async function reviewStats(id, { signal } = {}) {
+  let data;
+  try {
+    ({ data } = await rest('POST', 'rpc/profile_review_stats', { body: { p_user: id }, signal }));
+  } catch (err) {
+    if (isAbort(err)) throw err;
+    return null;
+  }
+  const row = Array.isArray(data) ? data[0] : null;
+  const n = row ? Number(row.review_count) : NaN;
+  if (!Number.isInteger(n) || n < 0) return null;
+  const avg = row.avg_rating == null ? null : Number(row.avg_rating);
+  return { rating: n > 0 && Number.isFinite(avg) ? Math.round(avg * 100) / 100 : null, reviewCount: n };
 }
 
 /** completedJobs(id) -> the completed jobs on that profile, as the server counts them, or null. */

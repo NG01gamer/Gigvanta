@@ -222,3 +222,38 @@ test('an unknown hint still gives the fallback sentence for where it happened', 
   assert.deepEqual(errorMessage(e({ status: 403, hint: 'something_new' }), 'message'), { key: 'error.message' });
   assert.deepEqual(errorMessage(e({ status: 403, hint: 'something_new' }), 'moderation'), { key: 'error.moderation' });
 });
+
+test('the hints of profile privacy, teen chats, unavailable accounts, drafts, re-applying and locked profiles', () => {
+  const en = loadStrings('en');
+  const cs = loadStrings('cs');
+  for (const h of ['minor_private', 'teen_reply_needed', 'unavailable', 'no_back_to_draft', 'reopen_limit', 'profile_text_locked']) {
+    assert.ok(HINTS.includes(h), h);
+    for (const c of CONTEXTS) assert.deepEqual(errorMessage(e({ status: 403, hint: h }), c), { key: `refusal.${h}` }, `${h} in ${c}`);
+    assert.ok(en[`refusal.${h}`] && cs[`refusal.${h}`], h);
+  }
+  // A new chat refused for an account that isn't there, when starting it or from a profile.
+  assert.deepEqual(errorMessage(e({ status: 403, hint: 'unavailable' }), 'conversation'), { key: 'refusal.unavailable' });
+  assert.deepEqual(errorMessage(e({ status: 403, hint: 'unavailable' }), 'contact'), { key: 'refusal.unavailable' });
+  assert.deepEqual(errorMessage(e({ status: 403, hint: 'profile_text_locked' }), 'profile'), { key: 'refusal.profile_text_locked' });
+  assert.equal(en['refusal.reopen_limit'], "You've applied again to this job twice already, so you can't apply again.");
+});
+
+test('the daily limit on chats between young people has its own sentence, wherever it is hit', () => {
+  for (const c of CONTEXTS) {
+    assert.deepEqual(errorMessage(e({ status: 429, hint: 'rate_limit', details: 'minor_chat' }), c),
+      { key: 'refusal.minor_chat_rate_limit' }, c);
+  }
+  // Other limits keep their sentences.
+  assert.deepEqual(errorMessage(e({ status: 429, hint: 'rate_limit', details: 'conversation' }), 'contact'),
+    { key: 'refusal.contact_rate_limit' });
+  assert.deepEqual(errorMessage(e({ status: 429, hint: 'rate_limit', details: 'application' }), 'application'),
+    { key: 'refusal.application_rate_limit' });
+  assert.equal(loadStrings('en')['refusal.minor_chat_rate_limit'],
+    "You've started as many new chats with other young people as you can today. Try again tomorrow.");
+});
+
+test('an unknown hint gives the fallback of where it happened', () => {
+  for (const c of CONTEXTS) {
+    assert.deepEqual(errorMessage(e({ status: 403, hint: 'something_new_from_the_server' }), c), { key: `error.${c}` }, c);
+  }
+});

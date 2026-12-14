@@ -29,7 +29,9 @@ async function started(tag) {
 }
 
 test('anyone signed in reports a review, the person it is about too; three reports hide it', async ({ page, tag }) => {
-  const { worker, review } = await reviewed(tag, `Líná ${tag}`);
+  // An adult: a member with nothing to do with someone under 18 doesn't see their profile
+  // (20261228000100_profile_visibility.sql).
+  const { worker, review } = await reviewed(tag, `Líná ${tag}`, 19);
   const viewer = await signUpApi({ role: 'worker', age: 20, name: `Petr ${tag}` });
 
   await signInPage(page, viewer);

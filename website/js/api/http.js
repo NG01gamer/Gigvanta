@@ -66,7 +66,15 @@ async function send(url, { method = 'GET', headers, body, signal }) {
     throw new ApiError({ status: 0, message: (e && e.message) || 'network' });
   }
   const data = await parse(r);
-  if (!r.ok) throw errorFrom(r.status, data);
+  if (!r.ok) {
+    const err = errorFrom(r.status, data);
+    // A refused new chat comes without an error body, its reason in a header
+    // (minor_contact, restricted, unavailable ...). It is read like a hint when
+    // the browser lets the page see it; otherwise messages.js asks contact_check.
+    const refusal = r.headers && typeof r.headers.get === 'function' ? r.headers.get('X-Gigvanta-Refusal') : null;
+    if (refusal && !err.hint) err.hint = refusal.trim();
+    throw err;
+  }
   return { data, headers: r.headers };
 }
 
@@ -154,6 +162,18 @@ async function restOnce(method, path, { query, body, prefer, count = false, auth
 /** rpc(name, args, opts) -> the function's result */
 export async function rpc(name, args = {}, opts = {}) {
   const { data } = await rest('POST', `rpc/${name}`, { ...opts, body: args || {} });
+  return data;
+}
+
+/**
+ * rpcWithToken(name, args, token) -> the function's result, asked with that access
+ * token only (no refresh, no retry): for a session not stored yet, such as the
+ * one a sign-up just made.
+ */
+export async function rpcWithToken(name, args, token) {
+  if (!isConfigured()) throw offline();
+  const headers = { apikey: cfg.anonKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const { data } = await send(`${cfg.url}/rest/v1/rpc/${name}`, { method: 'POST', headers, body: args || {} });
   return data;
 }
 

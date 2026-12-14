@@ -33,6 +33,9 @@ constexpr int kSettleSecs = 120;
 // How long to wait before asking a server without verification again.
 constexpr qint64 kVerificationRetryMs = 60 * 60 * 1000;
 const QString kEpoch = QStringLiteral("1970-01-01T00:00:00+00:00");
+// The name of someone whose profile this copy doesn't have (or may no
+// longer show).
+constexpr const char* kPlaceholderName = "Gigvanta user";
 // At most this often (seconds), being unblocked by someone makes this copy
 // pull everything again (see pullMyDetails).
 constexpr qint64 kOthersUnblockedPullEvery = 10 * 60;
@@ -368,7 +371,9 @@ void SyncEngine::sync()
     // their jobs otherwise.
     // Reviews go when hidden after reports or removed by a moderator (only
     // their reviewer still reads them), before the jobs they would keep.
-    for (const char* table : { "applications", "reviews", "jobs", "posts", "post_comments" })
+    // Profiles the server no longer shows go back to the placeholder, and
+    // placeholders it now shows are fetched.
+    for (const char* table : { "applications", "reviews", "jobs", "posts", "post_comments", "profiles" })
         steps << [this, table](Next n) { reconcile(QString::fromLatin1(table), n); };
     run(steps, 0);
 }
@@ -398,7 +403,7 @@ void SyncEngine::finish(bool ok, const QString& error)
         }
     }
     m_busy = false;
-    if (ok && !m_rateLimitedThisRun) m_toldRateLimit = false;
+    if (ok && !m_rateLimitedThisRun) { m_toldRateLimit = false; m_toldMinorChat = false; }
     if (ok) {
         m_lastSynced = QDateTime::currentDateTime();
         emit synced();
@@ -446,7 +451,8 @@ int SyncEngine::ensureUser(const QString& remoteId)
     // A placeholder until the profile arrives; it can't sign in locally.
     const auto q = statement(QStringLiteral(
         "INSERT INTO users(email, full_name, password_hash, role, avatar_color, created_at, remote_id) "
-        "VALUES(:email, 'Gigvanta user', '!', 'worker', :color, :now, :r)"));
+        "VALUES(:email, :placeholder, '!', 'worker', :color, :now, :r)"));
+    q->bindValue(QStringLiteral(":placeholder"), QString::fromLatin1(kPlaceholderName));
     q->bindValue(QStringLiteral(":color"), fmt::stableColor(remoteId));
     q->bindValue(QStringLiteral(":email"), remoteId + QStringLiteral("@users.gigvanta.invalid"));
     q->bindValue(QStringLiteral(":now"), Database::now());
@@ -921,14 +927,26 @@ void SyncEngine::pushProfile(Next next)
         if (r.ok()) {
             setBase(QStringLiteral("profiles"), uid, profilePart(mine, false));
             setBase(QStringLiteral("private_details"), uid, profilePart(mine, true));
-        } else if (safetyHint(r) == QLatin1String("name_locked")) {
-            // A limited account's new name (20261227000000_safety_highs.sql):
-            // the server's stays, and comes back with the next pull.
-            emit rejected(SafetyService::refusalText(QStringLiteral("name_locked")));
-        } else {
-            emit rejected(tr("Your profile couldn't be saved: %1").arg(r.error));
+            next(true);
+            return;
         }
-        next(true);
+        // A safety rule's refusal says why: a limited account's new name
+        // (name_locked) or profile text (profile_text_locked), or a profile
+        // that must stay private (minor_private).
+        const QString why = SafetyService::refusalText(safetyHint(r));
+        emit rejected(why.isEmpty() ? tr("Your profile couldn't be saved: %1").arg(r.error) : why);
+        // The server's profile replaces the refused edit here (its updated_at
+        // didn't move, so an incremental pull wouldn't bring it); the name
+        // comes back with the details pull.
+        m_client->request("GET", "profiles", "select=*&id=eq." + SupabaseClient::enc(uid), {}, {},
+                          [this, next](const SupabaseClient::Reply& p) {
+            if (p.ok() && p.json.isArray() && !p.json.array().isEmpty()) {
+                setGuard(true);
+                if (applyProfile(p.json.array().first().toObject())) m_pulledSomething = true;
+                setGuard(false);
+            }
+            next(true);
+        });
     };
     auto sendDetails = [this, uid, details, done] {
         if (details.isEmpty()) { done(SupabaseClient::Reply{ 200, {}, {} }); return; }
@@ -1208,7 +1226,14 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                     // what the limit allows by then. Said once.
                     qInfo("SyncEngine: rate limited on %s: %s", qUtf8Printable(spec.remote), qUtf8Printable(r.error));
                     m_rateLimitedThisRun = true;
-                    if (!m_toldRateLimit) {
+                    // New chats between young people have a daily limit of
+                    // their own (details "minor_chat"): that one is named.
+                    const bool minorChat = r.json.isObject()
+                        && r.json.object().value(QStringLiteral("details")).toString() == QLatin1String("minor_chat");
+                    if (minorChat && !m_toldMinorChat) {
+                        m_toldMinorChat = true;
+                        emit rejected(SafetyService::refusalText(QStringLiteral("minor_chat")));
+                    } else if (!minorChat && !m_toldRateLimit) {
                         m_toldRateLimit = true;
                         emit rejected(SafetyService::refusalText(QStringLiteral("rate_limit")));
                     }
@@ -2112,14 +2137,86 @@ void SyncEngine::reconcile(const QString& table, Next next)
             for (const QJsonValue& v : rows) ids->insert(v.toObject().value("id").toString());
             if (rows.size() == 1000) { (*page)(rows.last().toObject().value("id").toString()); return; }
             if (reconcileLocal(table, *ids)) m_pulledSomething = true;
+            if (table == QLatin1String("profiles")) { fetchProfiles(placeholdersShown(*ids), next); return; }
             next(true);
         });
     };
     (*page)(QString());
 }
 
+// Someone else's profile kept here that the server no longer shows this
+// account (20261228000100_profile_visibility.sql: someone who may be under
+// 18 and has nothing to do with it, or has blocked it) goes back to the
+// placeholder ensureUser() writes: the row stays, since chats, applications
+// and reviews refer to it. Accounts signed in on this computer keep theirs.
+bool SyncEngine::reconcileProfiles(const QSet<QString>& serverIds)
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT u.id, u.remote_id FROM users u LEFT JOIN profiles p ON p.user_id = u.id "
+        "WHERE u.remote_id IS NOT NULL AND u.id <> :me AND u.password_hash = '!' "
+        "AND (u.full_name <> :placeholder OR COALESCE(p.bio, '') <> '' OR COALESCE(p.location, '') <> '' "
+        "OR COALESCE(p.skills, '') <> '' OR COALESCE(p.experience, '') <> '')"));
+    q.bindValue(QStringLiteral(":me"), m_me);
+    q.bindValue(QStringLiteral(":placeholder"), QString::fromLatin1(kPlaceholderName));
+    QList<int> gone;
+    if (q.exec()) {
+        while (q.next())
+            if (!serverIds.contains(q.value(1).toString())) gone << q.value(0).toInt();
+    }
+    if (gone.isEmpty()) return false;
+    setGuard(true);
+    for (int id : gone) {
+        QSqlQuery u = Database::prepared(QStringLiteral("UPDATE users SET full_name = :placeholder WHERE id = :id"));
+        u.bindValue(QStringLiteral(":placeholder"), QString::fromLatin1(kPlaceholderName));
+        u.bindValue(QStringLiteral(":id"), id);
+        u.exec();
+        QSqlQuery p = Database::prepared(QStringLiteral(
+            "UPDATE profiles SET bio = '', location = '', skills = '', experience = '' WHERE user_id = :id"));
+        p.bindValue(QStringLiteral(":id"), id);
+        p.exec();
+    }
+    setGuard(false);
+    return true;
+}
+
+QStringList SyncEngine::placeholdersShown(const QSet<QString>& serverIds) const
+{
+    QSqlQuery q = Database::prepared(QStringLiteral(
+        "SELECT remote_id FROM users WHERE remote_id IS NOT NULL AND id <> :me AND password_hash = '!' "
+        "AND full_name = :placeholder ORDER BY remote_id"));
+    q.bindValue(QStringLiteral(":me"), m_me);
+    q.bindValue(QStringLiteral(":placeholder"), QString::fromLatin1(kPlaceholderName));
+    QStringList out;
+    if (q.exec()) {
+        while (q.next())
+            if (serverIds.contains(q.value(0).toString())) out << q.value(0).toString();
+    }
+    return out;
+}
+
+// The profiles of these ids, 100 a request: someone shown as the placeholder
+// whose profile the server now shows (it became visible without its
+// updated_at moving past this copy's cursor).
+void SyncEngine::fetchProfiles(QStringList ids, Next next)
+{
+    if (ids.isEmpty()) { next(true); return; }
+    const QStringList batch = ids.mid(0, 100);
+    ids = ids.mid(batch.size());
+    m_client->request("GET", "profiles",
+                      "select=*&id=in." + SupabaseClient::enc(QLatin1Char('(') + batch.join(',') + QLatin1Char(')')),
+                      {}, {}, [this, ids, next](const SupabaseClient::Reply& r) {
+        if (!r.ok()) { m_lastError = r.error; next(false); return; }
+        setGuard(true);
+        for (const QJsonValue& v : r.json.array())
+            if (applyProfile(v.toObject())) m_pulledSomething = true;
+        setGuard(false);
+        fetchProfiles(ids, next);
+    });
+}
+
 bool SyncEngine::reconcileLocal(const QString& local, const QSet<QString>& serverIds)
 {
+    if (local == QLatin1String("profiles")) return reconcileProfiles(serverIds);
     const QString keepSql = keepSqlFor(local);
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT id, remote_id FROM %1 WHERE remote_id IS NOT NULL AND dirty = 0 AND NOT (%2)")

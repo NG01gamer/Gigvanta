@@ -62,7 +62,12 @@ public:
     // longer returns (not in serverIds), keeping what this account owns or
     // still references, and hides someone else's job kept that way.
     // Returns whether anything changed. Public for tests.
+    // For "profiles": someone else's profile the server no longer returns
+    // goes back to the placeholder (the row stays, others refer to it).
     bool reconcileLocal(const QString& local, const QSet<QString>& serverIds);
+    // The remote ids shown here as the placeholder whose profile the server
+    // returns (in serverIds), to fetch. Public for tests.
+    QStringList placeholdersShown(const QSet<QString>& serverIds) const;
 
     // Local changes that a sync would send: new rows, edits, deletions and
     // profile changes of the signed-in account (its local users.id is set).
@@ -156,6 +161,8 @@ private:
     void pullTable(const QString& remote, const QStringList& keys,
                    std::function<bool(const QJsonObject&)> apply, Next next);
     bool applyProfile(const QJsonObject& r);
+    bool reconcileProfiles(const QSet<QString>& serverIds);
+    void fetchProfiles(QStringList ids, Next next);
     bool applyRow(const RowSpec& spec, const QJsonObject& r);
     bool applyPair(const PairSpec& spec, const QJsonObject& r);
     void pullMyDetails(Next next);
@@ -206,6 +213,7 @@ private:
     // the person has been told, once until a run gets everything through.
     bool m_rateLimitedThisRun = false;
     bool m_toldRateLimit = false;
+    bool m_toldMinorChat = false;   // the same, for the daily limit on chats between young people
     quint64 m_run = 0;   // bumped to abandon the run under way (setLocalUserId)
     // The statements of the page being applied (statement()); null between pages.
     QHash<QString, std::shared_ptr<QSqlQuery>>* m_pageStatements = nullptr;

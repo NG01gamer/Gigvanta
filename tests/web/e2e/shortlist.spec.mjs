@@ -101,7 +101,7 @@ test('the employer shortlists; the worker sees it and confirms the job; reviews 
   await expect(page.locator('.review-item').filter({ hasText: `Spolehlivá ${tag}` })).toContainText('Confirmed by both sides');
 });
 
-test('the review form confirms the job with its ticked box; unticked, it doesn\'t', async ({ page, tag }) => {
+test('the review form confirms the job when Yes is chosen; with No, it doesn\'t', async ({ page, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
   const worker = await signUpApi({ role: 'worker', age: 19, name: `Petr ${tag}` });
   const yes = await newJobApi(employer, { title: `Stěhování ${tag}`, payment_type: 'fixed', payment: 900 });
@@ -118,10 +118,11 @@ test('the review form confirms the job with its ticked box; unticked, it doesn\'
   const first = page.getByRole('article', { name: `Stěhování ${tag}` });
   await first.getByRole('button', { name: 'Leave review' }).click();
   const rev = page.getByRole('dialog', { name: `Review Firma ${tag}` });
-  const box = rev.getByRole('checkbox', { name: 'Yes, this job happened' });
-  await expect(box).toBeChecked();
+  const happened = rev.getByRole('group', { name: 'Did this job happen?' });
+  await expect(happened.getByRole('radio', { name: 'Yes, it happened' })).not.toBeChecked();
   expect(await axeCheck(page)).toEqual([]);
   await rev.getByRole('radio', { name: /^4 stars/ }).check();
+  await happened.getByRole('radio', { name: 'Yes, it happened' }).check();
   await rev.getByRole('button', { name: 'Submit review' }).click();
   await expect(rev).toHaveCount(0);
   await expect(first.locator('.timeline-confirmed')).toHaveClass(/timeline-done/);
@@ -130,7 +131,7 @@ test('the review form confirms the job with its ticked box; unticked, it doesn\'
   const second = page.getByRole('article', { name: `Úklid ${tag}` });
   await second.getByRole('button', { name: 'Leave review' }).click();
   const rev2 = page.getByRole('dialog', { name: `Review Firma ${tag}` });
-  await rev2.getByRole('checkbox', { name: 'Yes, this job happened' }).uncheck();
+  await rev2.getByRole('radio', { name: "No, it didn't happen" }).check();
   await rev2.getByRole('radio', { name: /^3 stars/ }).check();
   await rev2.getByRole('button', { name: 'Submit review' }).click();
   await expect(rev2).toHaveCount(0);

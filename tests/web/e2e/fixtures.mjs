@@ -91,7 +91,12 @@ let madeInThisTest = [];
  *  Employers give a birth year too (30 when age is null): sign-up asks them
  *  for 18 or over since 20261224100000_minor_privacy.sql. forgetBirthYear()
  *  makes an employer like those from before, who gave none. */
-export async function signUpApi({ role = 'worker', age = 20, name } = {}) {
+/**
+ * signUpApi({role, age, name, private}) -> a new signed-up user. New workers' profiles
+ * start private on the server; an adult worker's is made public again here unless
+ * `private: true`, so the specs written before that keep what they test.
+ */
+export async function signUpApi({ role = 'worker', age = 20, name, private: keepPrivate = false } = {}) {
   const email = uniqueEmail();
   const data = { full_name: name || (role === 'employer' ? 'Test Employer' : 'Test Worker'), role };
   if ((age === null || age === undefined) && role === 'employer') age = 30;
@@ -101,6 +106,10 @@ export async function signUpApi({ role = 'worker', age = 20, name } = {}) {
   });
   if (!s || !s.access_token) throw new Error('sign-up gave no session (is Confirm email off on the local stack?)');
   madeInThisTest.push(s.user.id);
+  if (role === 'worker' && typeof age === 'number' && age >= 18 && !keepPrivate) {
+    await call('PATCH', restUrl(`profiles?id=eq.${s.user.id}`), {
+      token: s.access_token, body: { private_profile: false }, prefer: 'return=minimal' });
+  }
   return { id: s.user.id, email, password: PASSWORD, token: s.access_token, role, name: data.full_name,
            session: s };
 }

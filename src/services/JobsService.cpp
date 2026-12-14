@@ -588,6 +588,12 @@ void JobsService::updateJob(int jobId, const QVariantMap& fields)
         emit jobFailed(tr("A job can only be open, closed or a draft."));
         return;
     }
+    // A published job never goes back to a draft (no_back_to_draft on the server).
+    if (fields.contains(QStringLiteral("status")) && text("status") == QLatin1String("draft")
+        && currentStatus(jobId) != QLatin1String("draft")) {
+        emit jobFailed(SafetyService::refusalText(QStringLiteral("no_back_to_draft")));
+        return;
+    }
     if (fields.contains(QStringLiteral("status")) && text("status") == QLatin1String("open")
         && currentStatus(jobId) != QLatin1String("open") && mayNotPublish()) {
         emit jobFailed(SafetyService::refusalText(QStringLiteral("adult_unconfirmed")));
@@ -942,6 +948,12 @@ bool JobsService::setJobStatus(int jobId, const QString& status)
         return false;
     }
     if (owner.value(1).toString() == status) return true;   // already there
+    // A published job (open or closed) stays published: the server refuses
+    // going back to a draft too (hint no_back_to_draft).
+    if (status == QLatin1String("draft")) {
+        emit jobFailed(SafetyService::refusalText(QStringLiteral("no_back_to_draft")));
+        return false;
+    }
     if (status == QLatin1String("open") && mayNotPublish()) {
         emit jobFailed(SafetyService::refusalText(QStringLiteral("adult_unconfirmed")));
         return false;

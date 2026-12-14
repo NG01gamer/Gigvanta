@@ -1,5 +1,7 @@
 // Create account (#/sign-up). Behind SIGNUP_OPEN: until the owner opens it, the
-// screen only says that it opens soon and links to sign in.
+// screen only says that it opens soon and links to sign in. A worker is told that
+// new profiles start private. A suspended account's sign-up (api/auth.js) is
+// signed out and told whom to contact.
 import { el } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { navigate, href, safeNext } from '../core/router.js';
@@ -58,6 +60,8 @@ export async function render({ query } = {}) {
   const yearNote = el('p', { class: 'field-hint' }, t('auth.birthYearNote'));
   const yearSlot = el('div', { class: 'field-slot' }, year.root, yearNote);
   const notice = el('p', { class: 'muted small' }, t('auth.notice.worker'));
+  // Workers' profiles start private (Settings has the switch).
+  const privateNote = el('p', { class: 'field-hint signup-private' }, t('signup.privateNote'));
   const bot = botCheck();
   const error = formError();
   const submit = submitButton(t('auth.signUp.button'), t('auth.signUp.busy'));
@@ -74,6 +78,7 @@ export async function render({ query } = {}) {
     yearHintEl.textContent = yearHint(r);
     yearNote.textContent = t(worker ? 'auth.birthYearNote' : 'auth.birthYearNoteEmployer');
     notice.textContent = t(`auth.notice.${r}`);
+    privateNote.hidden = !worker;
     if (pageApi) pageApi.setSide(side(r));
   }
 
@@ -121,6 +126,7 @@ export async function render({ query } = {}) {
   const content = form(onSubmit,
     roleChoice(setRole, start),
     name.root, email.root, password.root, yearSlot,
+    privateNote,
     notice,
     el('p', { class: 'small' }, el('a', { attrs: { href: '#/privacy' } }, t('auth.privacyLink'))),
     el('p', { class: 'muted small' }, t('auth.payments')),

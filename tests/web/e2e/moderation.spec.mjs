@@ -193,17 +193,23 @@ test('a renamed person waiting for new documents can\'t be approved yet', async 
   await expect(card.getByRole('button', { name: `Approve Jana Nová ${tag}` })).toBeEnabled();
 });
 
-test('moderator can\'t decide own case', async ({ page, tag }) => {
+test('a moderator\'s own case is left out of their queue; another moderator decides it', async ({ page, tag }) => {
   const mod = await moderator(tag);
   const text = `Prodám kolo ${tag}`;
   const post = await postApi(mod, text);
   await reportThriceApi('post', post.id);
   await signInPage(page, mod);
   await page.goto('/#/moderation/reports');
+  // Reports about a moderator are left out of their own queue
+  // (20261228000000_staff_checks.sql); another moderator decides them.
+  await expect(page.getByRole('heading', { level: 2, name: 'Open reports' })).toBeVisible();
+  await expect(page.getByRole('article').filter({ hasText: text })).toHaveCount(0);
+  const other = await moderator(`${tag}b`);
+  await signInPage(page, other);
+  await page.goto('/#/moderation/reports');
   const card = page.getByRole('article').filter({ hasText: text });
-  await expect(card.getByText(OWN_CASE)).toBeVisible();
-  await expect(card.getByRole('button', { name: 'Restore' })).toBeDisabled();
-  await expect(card.getByRole('button', { name: 'Uphold' })).toBeDisabled();
+  await expect(card.getByRole('button', { name: 'Restore' })).toBeEnabled();
+  await expect(card.getByText(OWN_CASE)).toHaveCount(0);
 
   // Someone who isn't a moderator finds no such page.
   await signInPage(page, await signUpApi({ role: 'worker', age: 20 }));

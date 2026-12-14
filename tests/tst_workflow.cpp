@@ -292,27 +292,37 @@ private slots:
 
     // Settings says what a public profile shows, and that signed-out visitors
     // never see anyone under 18 whatever the switch says (the server's
-    // 20261224100000_minor_privacy.sql).
+    // 20261224100000_minor_privacy.sql). Under 18 the profile is always private:
+    // the help says so, and the switch can't turn it off.
     void privateProfileHelpSaysWhoSeesWhat()
     {
         const int year = QDate::currentDate().year();
         QVERIFY(newAccount("Ema Mala", "ema.help@test.cz", "worker", year - 17) > 0);
         QVERIFY(app->safety()->meUnder18());
-        const QString online = app->safety()->privateProfileHelp(true);
-        QVERIFY2(online.contains("signed-in members see your full name, profile text, skills, location, experience, "
-                                 "reviews and posts"), qPrintable(online));
-        QVERIFY(online.contains("People who aren't signed in never see the profile of anyone under 18, whatever this "
-                                "setting says."));
-        QVERIFY(online.contains("You're under 18, so people who aren't signed in never see your profile"));
-        // An account kept on this computer only: nothing about the website.
-        QCOMPARE(app->safety()->privateProfileHelp(false),
-                 QStringLiteral("Other people see only your first name and initial, for example Eva N."));
+        const QString always = QStringLiteral("You're under 18, so your profile is always private: only people "
+                                              "you've applied to, chatted with or reviewed see it.");
+        QCOMPARE(app->safety()->privateProfileHelp(true), always);
+        QCOMPARE(app->safety()->privateProfileHelp(false), always);
+        app->safety()->setPrivateProfile(true);
+        QVERIFY(app->safety()->privateProfile());
+        QSignalSpy failed(app->safety(), &SafetyService::failed);
+        app->safety()->setPrivateProfile(false);
+        QVERIFY(app->safety()->privateProfile());
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.at(0).at(0).toString(), SafetyService::refusalText(QStringLiteral("minor_private")));
 
         QVERIFY(newAccount("Olga Velka", "olga.help@test.cz", "worker", year - 30) > 0);
         QVERIFY(!app->safety()->meUnder18());
         const QString adult = app->safety()->privateProfileHelp(true);
-        QVERIFY(adult.contains("never see the profile of anyone under 18"));
+        QVERIFY2(adult.contains("signed-in members see your full name, profile text, skills, location, experience, "
+                                "reviews and posts"), qPrintable(adult));
+        QVERIFY(adult.contains("People who aren't signed in never see the profile of anyone under 18, whatever this "
+                               "setting says."));
+        QVERIFY(adult.contains("New profiles start private."));
         QVERIFY(!adult.contains("You're under 18"));
+        // An account kept on this computer only: nothing about the website.
+        QCOMPARE(app->safety()->privateProfileHelp(false),
+                 QStringLiteral("Other people see only your first name and initial, for example Eva N."));
         app->auth()->logout();
     }
 
@@ -3789,6 +3799,65 @@ private slots:
         QVERIFY(scalar(QStringLiteral("SELECT created_at FROM jobs WHERE id = %1").arg(draft)) > 1000);
     }
 
+    // A published job (open or closed) never goes back to a draft, here as on
+    // the server (hint no_back_to_draft), by its status or through Edit job.
+    void aPublishedJobNeverGoesBackToDraft()
+    {
+        loginAs("employer1");
+        const int job = app->jobs()->createJob({
+            { "title", "No way back test" }, { "description", "Test job" }, { "category", "Tutoring" },
+            { "location", "Praha 2" }, { "paymentType", "hourly" }, { "payment", 300 },
+            { "duration", "2 h" }, { "remote", false }, { "skills", "" }, { "minAge", 15 } });
+        QVERIFY(job > 0);
+        const QString status = QStringLiteral("SELECT status FROM jobs WHERE id = %1").arg(job);
+        auto statusNow = [&] { QSqlQuery q(Database::db()); q.exec(status); q.next(); return q.value(0).toString(); };
+        QSignalSpy failed(app->jobs(), &JobsService::jobFailed);
+        QVERIFY(!app->jobs()->setJobStatus(job, QStringLiteral("draft")));
+        QCOMPARE(statusNow(), QStringLiteral("open"));
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.at(0).at(0).toString(), SafetyService::refusalText(QStringLiteral("no_back_to_draft")));
+        QVERIFY(app->jobs()->setJobStatus(job, QStringLiteral("closed")));
+        QVERIFY(!app->jobs()->setJobStatus(job, QStringLiteral("draft")));
+        QCOMPARE(statusNow(), QStringLiteral("closed"));
+        app->jobs()->updateJob(job, { { "status", "draft" } });
+        QCOMPARE(statusNow(), QStringLiteral("closed"));
+        QCOMPARE(failed.count(), 3);
+        // Closed and open again is fine.
+        QVERIFY(app->jobs()->setJobStatus(job, QStringLiteral("open")));
+    }
+
+    // Every hint of the stage 1 safety contract has its own sentence, never the
+    // general one; a hint the app doesn't know gives nothing (the caller then
+    // shows its general sentence).
+    void everyStage1HintHasItsOwnSentence()
+    {
+        const QStringList hints{ "restricted", "minor_reply_needed", "teen_reply_needed", "rate_limit", "minor_chat",
+                                 "minor_private", "suspended", "unavailable", "no_back_to_draft", "reopen_limit",
+                                 "profile_text_locked", "moderator_minor", "not_moderator",
+                                 "moderator_year_missing" };
+        QSet<QString> seen;
+        for (const QString& h : hints) {
+            const QString text = SafetyService::refusalText(h);
+            QVERIFY2(!text.isEmpty(), qPrintable(h));
+            QVERIFY2(!seen.contains(text), qPrintable(h));
+            seen.insert(text);
+        }
+        QVERIFY(SafetyService::refusalText(QStringLiteral("something_from_later")).isEmpty());
+        QVERIFY(SafetyService::refusalText(QString()).isEmpty());
+        QCOMPARE(SafetyService::refusalText(QStringLiteral("minor_chat")),
+                 QStringLiteral("You've started as many new chats with other young people as you can today. "
+                                "Try again tomorrow."));
+        QCOMPARE(SafetyService::refusalText(QStringLiteral("teen_reply_needed")),
+                 QStringLiteral("You can send one message to someone under 18 you haven't talked to before. "
+                                "Wait for their reply before you write again."));
+        QCOMPARE(SafetyService::refusalText(QStringLiteral("unavailable")),
+                 QStringLiteral("This person isn't available, so you can't start a chat with them."));
+        QCOMPARE(SafetyService::refusalText(QStringLiteral("reopen_limit")),
+                 QStringLiteral("You've applied again to this job twice already, so you can't apply again."));
+        // The adults' sentence after a birth-year correction stays as it was.
+        QVERIFY(SafetyService::refusalText(QStringLiteral("minor_reply_needed")).contains("write to you"));
+    }
+
     // Post a job said only "Please fill in every required field." without
     // naming the field, and reported over-long fields one per click with
     // "under 120" although 120 was accepted.
@@ -4604,6 +4673,52 @@ private slots:
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM messages WHERE conversation_id=%1").arg(conv)), 1);
     }
 
+    // Someone else's profile synced before the server hid it (someone who may
+    // be under 18 and has nothing to do with this account, or has blocked
+    // it: 20261228000100_profile_visibility.sql) stayed here in full. The
+    // profiles reconcile puts it back to the placeholder, keeping the row;
+    // an account signed in on this computer keeps its own.
+    void reconcilingProfilesBlanksOnesTheServerNoLongerShows()
+    {
+        loginAs("worker1");
+        const int me = app->session()->currentUserId();
+        QVERIFY(!Database::exec(QStringLiteral(
+            "INSERT INTO users(email, full_name, password_hash, role, avatar_color, created_at, remote_id) "
+            "VALUES('test-kid@users.gigvanta.invalid', 'Ema S.', '!', 'worker', '#4F7CAC', 0, 'test-kid')"))
+                     .lastError().isValid());
+        const int kid = scalar(QStringLiteral("SELECT id FROM users WHERE remote_id = 'test-kid'"));
+        QVERIFY(!Database::exec(QStringLiteral(
+            "INSERT OR REPLACE INTO profiles(user_id, bio, location, skills, experience) "
+            "VALUES(%1, 'moje skola', 'Brno', 'doucovani', '1 rok')").arg(kid)).lastError().isValid());
+        const int other = userId("worker2@demo.cz");   // an account of this computer
+        QVERIFY(!Database::exec(QStringLiteral("UPDATE users SET remote_id = 'test-local' WHERE id = %1").arg(other))
+                     .lastError().isValid());
+        QVERIFY(!Database::exec(QStringLiteral("UPDATE users SET remote_id = 'test-me' WHERE id = %1").arg(me))
+                     .lastError().isValid());
+        const int localNames = scalar(QStringLiteral(
+            "SELECT COUNT(*) FROM users WHERE id IN (%1, %2) AND full_name <> 'Gigvanta user'").arg(me).arg(other));
+
+        SupabaseClient client(QUrl(QStringLiteral("http://127.0.0.1:9")), QStringLiteral("anon"));
+        SyncEngine engine(&client);
+        engine.setLocalUserId(me);
+        // Still shown: nothing changes, and nothing is fetched.
+        QVERIFY(!engine.reconcileLocal(QStringLiteral("profiles"), { QStringLiteral("test-kid") }));
+        QVERIFY(engine.placeholdersShown({ QStringLiteral("test-kid") }).isEmpty());
+        // Gone from the server's answer: the placeholder, the row kept.
+        QVERIFY(engine.reconcileLocal(QStringLiteral("profiles"), {}));
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM users WHERE id = %1 AND full_name = 'Gigvanta user'")
+                            .arg(kid)), 1);
+        QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM profiles WHERE user_id = %1 AND bio = '' AND location = '' "
+                                       "AND skills = '' AND experience = ''").arg(kid)), 1);
+        QCOMPARE(scalar(QStringLiteral(
+            "SELECT COUNT(*) FROM users WHERE id IN (%1, %2) AND full_name <> 'Gigvanta user'").arg(me).arg(other)),
+                 localNames);
+        QVERIFY(!engine.reconcileLocal(QStringLiteral("profiles"), {}));
+        // Shown again: it is fetched by id.
+        QCOMPARE(engine.placeholdersShown({ QStringLiteral("test-kid") }), QStringList{ QStringLiteral("test-kid") });
+        QVERIFY(engine.placeholdersShown({}).isEmpty());
+    }
+
     // The text of a message the server refused was kept in memory by
     // "<local user id>:<conversation id>". Local ids repeat in every copy
     // (each online account is user 1 in its own copy, as demo Eva is in
@@ -5411,8 +5526,9 @@ private slots:
         app->auth()->logout();
 
         QSignalSpy registered(app->auth(), &AuthService::registerSucceeded);
+        // An adult: under 18 the profile can't be made public again (minor_private).
         app->auth()->registerUser("Petra Mladikova", "petra.rename@test.cz", "correct horse", "worker",
-                                  QDate::currentDate().year() - 16);
+                                  QDate::currentDate().year() - 20);
         QCOMPARE(registered.count(), 1);
         const int petra = app->session()->currentUserId();
         QVERIFY(app->applications()->apply(jobId, "I can help"));

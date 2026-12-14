@@ -273,7 +273,7 @@ test('my jobs groups, close, reopen and delete', async ({ page, tag }) => {
   // A job nobody applied to is deleted.
   await row(`Navíc ${tag}`).getByRole('button', { name: `Delete Navíc ${tag}` }).click();
   let dlg = page.getByRole('dialog', { name: `Delete “Navíc ${tag}”?` });
-  await expect(dlg).toContainText('Conversations about it are kept, except with anyone you already have a conversation with that isn\'t about a job. This can\'t be undone.');
+  await expect(dlg).toContainText('All conversations about it are kept. This can\'t be undone.');
   await dlg.getByRole('button', { name: 'Delete job' }).click();
   await expect(page.getByText('Job deleted')).toBeVisible();
   await expect(row(`Navíc ${tag}`)).toHaveCount(0);

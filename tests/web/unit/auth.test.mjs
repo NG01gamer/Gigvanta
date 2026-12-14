@@ -62,10 +62,12 @@ test('sign-up sends a PKCE challenge and keeps the verifier here', async () => {
 });
 
 test('an employer sign-up leaves out the birth year; a session signs in at once', async () => {
-  replies.push({ body: gotrue('e1', 'e@b.cz') });
+  replies.push({ body: gotrue('e1', 'e@b.cz') }, { body: {} }); // my_suspension: not suspended
   const r = await auth.signUp({ email: 'e@b.cz', password: 'x'.repeat(8), fullName: 'Firma', role: 'employer' });
   assert.deepEqual(r, { needsConfirmation: false });
   assert.deepEqual(calls[0].body.data, { full_name: 'Firma', role: 'employer' });
+  assert.match(calls[1].url, /\/rest\/v1\/rpc\/my_suspension$/);
+  assert.equal(calls[1].auth, 'Bearer at-e1-1', 'asked as the new session');
   assert.equal(stored().user.id, 'e1');
   assert.equal(mem.has('gv.pkce'), false);
 });
@@ -400,5 +402,28 @@ test('an email link\'s page goes on when the logout never answers', async () => 
   assert.equal(calls.length, 1);
   assert.equal(calls[0].auth, 'Bearer a');
   assert.ok(took >= auth.LINK_LOGOUT_WAIT_MS - 50 && took < auth.LINK_LOGOUT_WAIT_MS + 1500, `took ${took} ms`);
+  assert.equal(stored(), null);
+});
+
+// Last: it asks rpc/suspension_contact, whose answer the page then keeps.
+test('a sign-up whose session belongs to a suspended account is signed out and refused with the contact', async () => {
+  replies.push({ body: gotrue('s1', 's@b.cz') },
+               { body: { until: null, reason: 'spam', contact: 'pomoc@example.org' } }, // my_suspension
+               { status: 204, body: {} }); // logout?scope=local
+  await assert.rejects(
+    auth.signUp({ email: 's@b.cz', password: 'x'.repeat(8), fullName: 'Eva', role: 'worker', birthYear: '1990' }),
+    (err) => err.code === 'user_banned' && err.contact === 'pomoc@example.org');
+  assert.equal(stored(), null, 'nothing is stored');
+  assert.match(calls[1].url, /\/rest\/v1\/rpc\/my_suspension$/);
+  assert.match(calls[2].url, /\/auth\/v1\/logout\?scope=local$/);
+  assert.equal(calls[2].auth, 'Bearer at-s1-1');
+  assert.equal(mem.has('gv.pkce'), false);
+
+  // Without a contact in the answer, the website's contact is asked for (signed out).
+  calls = [];
+  replies.push({ body: gotrue('s2', 't@b.cz') }, { body: { until: null, reason: null, contact: null } },
+               { status: 204, body: {} }, { body: 'pomoc@example.org' });
+  await assert.rejects(auth.signUp({ email: 't@b.cz', password: 'x'.repeat(8), fullName: 'Eva', role: 'worker' }),
+    (err) => err.code === 'user_banned' && err.contact === 'pomoc@example.org');
   assert.equal(stored(), null);
 });

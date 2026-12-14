@@ -125,13 +125,18 @@ test('the admin route: an id is needed, and only admins get in', () => {
 });
 
 test('admin refusals have their own words', () => {
-  for (const h of ['not_admin', 'work_under_way', 'not_found', 'is_admin', 'moderator_minor', 'query_short',
+  for (const h of ['not_admin', 'work_under_way', 'not_found', 'is_admin', 'moderator_minor', 'moderator_year_missing',
+    'query_short',
     'reason_long', 'draft_job']) {
     assert.deepEqual(errorMessage({ status: 403, hint: h }, 'moderation'), { key: `refusal.${h}` });
   }
   const en = loadStrings('en');
   assert.equal(en['refusal.work_under_way'], "Work on this job is under way or done, so it can't be deleted. You can close it instead.");
   assert.equal(en['refusal.moderator_minor'], 'Moderators must be 18 or over.');
+  // A missing year of birth is said as such (20261228000700_existence_and_ratings.sql).
+  assert.match(en['refusal.moderator_year_missing'], /no year of birth/);
+  assert.notEqual(errorMessage({ status: 403, hint: 'moderator_year_missing' }, 'moderation').key,
+                  errorMessage({ status: 403, hint: 'moderator_minor' }, 'moderation').key);
 });
 
 test('the log says what an admin did, and which parts of a job changed', () => {
@@ -199,7 +204,7 @@ test('the lift dialog says the reports are closed, as with Restore', () => {
 
 test('the admin wording in czech is formal and names nobody after a preposition', () => {
   const cs = loadStrings('cs');
-  const keys = Object.keys(cs).filter((k) => /^(mod\.admin|mod\.log\.item|mod\.job|mod\.reason|job\.mod|feed\.mod|notif\.moderation|refusal\.(not_admin|work_under_way|not_found|is_admin|moderator_minor|query_short|reason_long|draft_job))/.test(k));
+  const keys = Object.keys(cs).filter((k) => /^(mod\.admin|mod\.log\.item|mod\.job|mod\.reason|job\.mod|feed\.mod|notif\.moderation|refusal\.(not_admin|work_under_way|not_found|is_admin|moderator_minor|moderator_year_missing|query_short|reason_long|draft_job))/.test(k));
   assert.ok(keys.length > 50, `${keys.length} keys`);
   for (const k of keys) assertFormalCzech(cs[k], k);
   // Nothing in it says whether the admin, the employer or the author is a man or a woman.

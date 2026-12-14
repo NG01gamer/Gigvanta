@@ -168,6 +168,13 @@ bool SafetyService::privateProfile() const
 void SafetyService::setPrivateProfile(bool on)
 {
     if (me() <= 0 || on == privateProfile()) return;
+    // Under 18 the profile is always private (the server refuses it too, hint
+    // minor_private), so it is never turned off here.
+    if (!on && meUnder18()) {
+        emit failed(refusalText(QStringLiteral("minor_private")));
+        emit changed();   // the switch goes back to on
+        return;
+    }
     const QString oldName = displayNameFor(me());
     QSqlQuery q = Database::prepared(QStringLiteral(
         "UPDATE profiles SET private_profile=:on WHERE user_id=:me"));
@@ -260,16 +267,18 @@ bool SafetyService::meUnder18() const
 
 QString SafetyService::privateProfileHelp(bool online) const
 {
-    if (!online) return tr("Other people see only your first name and initial, for example Eva N.");
-    QString text = tr("Off (public profile): signed-in members see your full name, profile text, skills, location, "
-                      "experience, reviews and posts, and if you're 18 or over, so can anyone on the web without "
-                      "signing in. On (private profile): everyone sees only your first name and initial, for example "
-                      "Eva N., and people who aren't signed in don't see your profile at all. People who aren't "
-                      "signed in never see the profile of anyone under 18, whatever this setting says.");
+    // Under 18 there is nothing to choose: the profile is always private.
     if (meUnder18())
-        text += QLatin1Char(' ') + tr("You're under 18, so people who aren't signed in never see your profile or "
-                                      "what you post, even with Private profile off.");
-    return text;
+        return tr("You're under 18, so your profile is always private: only people you've applied to, "
+                  "chatted with or reviewed see it.");
+    if (!online) return tr("Other people see only your first name and initial, for example Eva N.");
+    return tr("Off (public profile): signed-in members see your full name, profile text, skills, location, "
+              "experience, reviews and posts, and if you're 18 or over, so can anyone on the web without "
+              "signing in. On (private profile): everyone sees only your first name and initial, for example "
+              "Eva N., and people who aren't signed in don't see your profile at all. People who aren't "
+              "signed in never see the profile of anyone under 18, whatever this setting says.")
+           + QLatin1Char(' ')
+           + tr("New profiles start private. Turn it off to show your full name and profile to signed-in members.");
 }
 
 bool SafetyService::isMinor(int userId)
@@ -425,6 +434,34 @@ QString SafetyService::refusalText(const QString& hint)
         return tr("Several people reported this account, so a job that someone under 18 applied to or chats "
                   "about can't be changed (its text, pay, dates or other details) until a Gigvanta moderator has "
                   "reviewed the reports. You can still close the job, raise its minimum age or delete it.");
+    // Profiles under 18, teens' chats, unavailable accounts, published jobs,
+    // re-applying and a reported profile's text (stage 1 of the safety plan).
+    if (hint == QLatin1String("minor_private"))
+        return tr("People under 18 always have a private profile on Gigvanta.");
+    if (hint == QLatin1String("teen_reply_needed"))
+        return tr("You can send one message to someone under 18 you haven't talked to before. "
+                  "Wait for their reply before you write again.");
+    // A 429 with details "minor_chat": new chats between young people, per day.
+    if (hint == QLatin1String("minor_chat"))
+        return tr("You've started as many new chats with other young people as you can today. Try again tomorrow.");
+    if (hint == QLatin1String("unavailable"))
+        return tr("This person isn't available, so you can't start a chat with them.");
+    if (hint == QLatin1String("no_back_to_draft"))
+        return tr("A published job can't go back to being a draft. You can close it instead.");
+    if (hint == QLatin1String("reopen_limit"))
+        return tr("You've applied again to this job twice already, so you can't apply again.");
+    if (hint == QLatin1String("profile_text_locked"))
+        return tr("A Gigvanta moderator limited this account, so your profile text, location, skills and experience "
+                  "are hidden and can't be changed until the limit is lifted.");
+    // Moderators (20261223000000_admin_followups.sql, 20261227100100_suspension.sql).
+    if (hint == QLatin1String("not_moderator"))
+        return tr("Only Gigvanta moderators can do this.");
+    if (hint == QLatin1String("moderator_minor"))
+        return tr("Moderators must be 18 or over.");
+    // 20261228000700_existence_and_ratings.sql
+    if (hint == QLatin1String("moderator_year_missing"))
+        return tr("This account has no year of birth, and moderators must have given one. The account holder can "
+                  "add it, then try again.");
     return {};
 }
 

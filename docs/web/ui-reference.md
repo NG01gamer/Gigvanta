@@ -372,14 +372,16 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   who apply."
   - Line: "Gigvanta doesn't handle payments or check employers. You agree on pay directly
     with each other." **This must change once verification ships.**
-- Public notice. Worker: "Your account is stored online. From 18, your name, profile,
-  reviews and posts are public on the web, also to people who aren't signed in; to show
-  only your first name and initial and stay off the website, turn on Private profile in
-  Settings. Under 18, your profile starts private, and people who aren't signed in never
-  see it." The employer version: "Your account is stored online. Your name, profile,
+- Public notice. Worker: "Your account is stored online. Your profile starts private.
+  From 18 you can make it public in Settings: then your name, profile, reviews and posts
+  are public on the web, also to people who aren't signed in. Under 18, your profile stays
+  private, and people who aren't signed in never see it." The employer version: "Your account is stored online. Your name, profile,
   reviews, posts and open jobs are public on the web, also to people who aren't signed in."
 - Button "Create account" ("Creating your account…"). "Already have an account?" with
   "Sign in".
+- Worker only, under the year of birth: "New profiles start private: people see only
+  your first name and initial, for example Eva N. You can make yours public in Settings
+  once you're 18 or over." (`signup.privateNote`)
 - On submit, focus goes to the first invalid field.
 - Signup: `POST /auth/v1/signup` with data `{full_name, role, birth_year}`. A trigger
   creates the profile and private_details.
@@ -389,6 +391,10 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   - "There's already an account with that email. Sign in instead."
   - "Choose a longer password (at least 8 characters)."
   - "Gigvanta couldn't create the account. Check your details and try again." (5xx)
+  - When the answer carries a session (email confirmation off), `rpc/my_suspension` is
+    asked with it first. A suspended account's session is ended (`logout?scope=local`)
+    and never stored, and the form shows the sign-in screen's "Your account is
+    suspended …" sentence with the contact address.
 
 ### 5.4 Forgot password (dialog, two steps)
 - Step 1: "Reset your password". Body "Enter the email you signed up with. We'll email
@@ -620,11 +626,15 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 - Row actions: "Publish" (draft), "Edit", "Close" (open; toast "Job closed. It no longer
   takes applications."), "Reopen" (closed; "Job reopened"), "Delete".
 - Delete dialog: "Delete “<title>”?" Body: "This also removes its N applications.
-  Conversations about it are kept, except with anyone you already have a conversation
-  with that isn't about a job. This can't be undone. If you only want to stop new
-  applications, close the job instead." Button "Delete job". Refused with work under
+  All conversations about it are kept. This can't be undone. If you only want to stop
+  new applications, close the job instead." (no applications: "All conversations about
+  it are kept. This can't be undone.") Button "Delete job". Refused with work under
   way: "This job has work under way or finished, so it can't be deleted. Close it
-  instead."
+  instead." A refusal for work under way, a hidden job (`job_hidden_locked`) or a
+  suspended account (`suspended`) also shows the button "Close job instead" in the
+  dialog (not for a job that is already closed): it closes the dialog, closes the job
+  ("Job closed. It no longer takes applications.") and redraws the list, with focus on
+  the job's "Reopen".
 - Applicant row (ApplicantActions): avatar, name link, status, "Updated <ago>".
   Buttons by status:
   - pending: "Accept" (toast "Accepted <name>. They'll be told.") and "Reject";
@@ -747,7 +757,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 | message | New message from <name> | the conversation, or Messages |
 | comment | New comment on your post | feed post |
 | review | New review | own profile |
-| account_restricted | Messaging limited | |
+| account_restricted | Messaging limited / Profile text hidden | |
 | moderation | Job edited by a moderator / Job removed by a moderator / Post removed by a moderator / Comment removed by a moderator | the job in My jobs (or My jobs) / My jobs / Community / the post the comment was on (or Community) |
 | report_reviewed | Your report was reviewed | |
 
@@ -767,7 +777,8 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 ### 5.16 Profile (own)
 - Header: avatar, name, role, location, "Member since …", "Sign out", "Edit profile".
 - Stats: average rating (or "no ratings yet"), N review(s), N completed job(s), N open
-  job(s) (employer).
+  job(s) (employer). Rating and reviews as the server counts them
+  (`rpc/profile_review_stats`).
 - Sections:
   - "About" (empty: "Add a short bio so employers know what you're good at." / employer:
     "Add a short description so workers know who you are.");
@@ -803,7 +814,10 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   contact_check), "Report" / "Reported", "Block".
 - Stats: average rating, reviews, completed jobs (the server's count,
   `rpc/profile_completed_jobs`, the same for every viewer and also signed out for a
-  profile the website shows), open jobs.
+  profile the website shows), open jobs. The average rating and review count are the
+  server's too (`rpc/profile_review_stats`), the same as on the job card, also when a
+  review in it (a young worker's) isn't listed for the viewer; only an older server
+  without it leaves them to the listed reviews.
 - Signed out, nobody whose birth year says they may be under 18 is ever shown, whatever
   their Private profile setting: the profile is "This profile isn't available", and
   their posts, comments and reviews aren't on the website.
@@ -826,6 +840,11 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   their public profile." Prompt "How did it go?". 5 stars, with words poor, fair, good,
   very good, excellent.
 - Field "Comment (optional)" ("What went well? Anything others should know?").
+- A worker reviewing the employer of a completed application not confirmed yet also
+  answers "Did this job happen?" ("Yes, it happened" / "No, it didn't happen"), a required
+  pair of radio buttons with nothing chosen at first. Sending without an answer says
+  "Choose whether this job happened." Only "Yes" confirms the job, once the review is
+  saved; "No" saves the review alone.
 - Button "Submit review". Toast "Review posted. Thank you."
 - Rules: only the two sides of a completed application, once per job and target, no
   self-review, not across a block; an employer reviews a worker only once the worker
@@ -887,7 +906,9 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   haven't blocked anyone. You can block someone from a job page, a profile or a
   conversation." Otherwise: "Blocked users can't message you, and their jobs are hidden
   from you." with an "Unblock" button. Toast "Unblocked <name>. You'll see their jobs and
-  messages again."
+  messages again." A blocked person whose profile is no longer readable (someone under 18
+  after the block) keeps their name and colour in the list (`rpc/my_blocked_people`) when
+  they had something to do with the blocker; otherwise the row shows as "Former member".
 - Block from the Community feed: "You won't see their posts, jobs or messages, and they
   can't message you. You can unblock them in Settings."
 
@@ -901,6 +922,9 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   toggle ("Show comments" / "Hide comments"), a "More actions" menu (Delete own, Report,
   Block author).
 - Comments: "No comments yet.", "Write a comment", "Reply" (toast "Comment added"),
+  each with its author's name and colour, also when the author's profile isn't readable
+  (`rpc/comment_authors`; notifications name their person the same way through
+  `rpc/notification_actors`),
   Delete own or Report others.
 - "House rules":
   - "Everyone signed in to Gigvanta can read what you post here."
@@ -955,10 +979,13 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
     or over, so can anyone on the web without signing in. On (private profile): everyone
     sees only your first name and initial, for example Eva N., and people who aren't
     signed in don't see your profile at all. People who aren't signed in never see the
-    profile of anyone under 18, whatever this setting says." Under 18 also: "You're under
-    18, so people who aren't signed in never see your profile or what you post, even with
-    Private profile off." Stored in `profiles.private_profile`; a worker under 18 starts
-    with it on.
+    profile of anyone under 18, whatever this setting says." with "New profiles start
+    private. Turn it off to show your full name and profile to signed-in members." Under
+    18 (by the year of birth) there is no switch: the section reads "Private profile: on"
+    and "You're under 18, so your profile is always private: only people you've applied
+    to, chatted with or reviewed see it." (the server refuses turning it off with
+    `minor_private`). Stored in `profiles.private_profile`; every new worker starts with
+    it on.
   - **Confirm your year of birth** (an employer without a year of birth, an account from
     before sign-up asked employers for one; web: at the top of Settings, My jobs and Post
     a job; app 1.4: the same three places): "Employers on Gigvanta must be 18 or over
@@ -1219,11 +1246,20 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 | adult_unconfirmed | opening a job (posting, publishing a draft, reopening) or starting a chat with someone under 18, by an employer without a year of birth or one under 18 | "Employers on Gigvanta must be 18 or over. Confirm your year of birth in Settings first." The app checks first and keeps the job, so a draft is never lost. |
 | employer_under_18 / birth_year_set / bad_year | `rpc/confirm_birth_year` | "Employers on Gigvanta must be 18 or over." / "Your year of birth is already saved." / "Enter the year you were born, e.g. 1990." |
 | verification_closed | `rpc/request_verification` while verification is closed on the server | "Verification opens soon. Until then your jobs and messages work as usual." |
+| minor_private | turning Private profile off under 18 | "People under 18 always have a private profile on Gigvanta." |
+| teen_reply_needed | a second message to someone under 18 before they replied | "You can send one message to someone under 18 you haven't talked to before. Wait for their reply before you write again." |
+| minor_chat_rate_limit (web label for 429 with `details: minor_chat`, in every context, before the contact and application cases) | new chats between young people | "You've started as many new chats with other young people as you can today. Try again tomorrow." |
+| unavailable | a new chat with an account that isn't there or can't be reached (contact_check or the header) | "This person isn't available, so you can't start a chat with them." |
+| no_back_to_draft | setting an open or closed job back to draft | "A published job can't go back to being a draft. You can close it instead." |
+| reopen_limit | applying again to a job after withdrawing twice | "You've applied again to this job twice already, so you can't apply again." |
+| profile_text_locked | an account a moderator or admin limited changing its profile text, location, skills or experience | "A Gigvanta moderator limited this account, so your profile text, location, skills and experience are hidden and can't be changed until the limit is lifted." |
+| (any other hint) | anywhere | the context's general sentence (`error.<context>`), never the hint itself |
 
 Errors are PostgREST JSON `{code, message, hint, details}`. The code is 42501 for
 refusals and PT429, which returns HTTP 429. A new-chat refusal can also come as HTTP 403
 with the `X-Gigvanta-Refusal` header, which may not be readable cross-origin. Ask
-`contact_check` first.
+`contact_check` first. When the page can read the header, api/http.js puts it on the
+error as its hint; contact_check's `refusal` is read through the same table.
 
 Generic network error: "Can't reach Gigvanta. Check your internet connection." Session
 expired: "Your online session has ended. Sign in again…" Share link not visible: "That
