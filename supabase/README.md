@@ -696,6 +696,203 @@ stricter rules:
     desktop app (schema v18) and the website follow: the same lookups, the
     same notices and refusals offline, and a chat kept from a deleted job
     is labelled as such.
+44. **Production is checked every 30 minutes; admins can suspend an
+    account** (`20261227100000_health_report.sql`,
+    `20261227100100_suspension.sql`; item 43 is the change before them):
+    * `private.health_report()` (security definer, counts only: never a
+      name, an id or any text) returns `{version: 1, checked_at, safety:
+      {minors_public, employers_unconfirmed_open_jobs,
+      reported_reviews_visible, youth_jobs_outside_hours,
+      health_role_exposed}, watch:
+      {youth_jobs_without_times}, net_queue_readable, notes: {net_queue,
+      health_role}}`. `minors_public` counts possible minors whose profile
+      signed-out visitors can read, from the anon grant, row level security
+      and the profiles policies for anon as they are in the database (read
+      from `pg_policies`, so a policy changed later is checked too);
+      `employers_unconfirmed_open_jobs` employers without a confirmed adult
+      birth year (`private.employer_unconfirmed`) who own a visible open
+      job; `reported_reviews_visible` visible reviews reported by 3 or more
+      different people whose reports aren't dismissed;
+      `youth_jobs_outside_hours` visible open jobs open to under-18s whose
+      times break the youth limits (`private.outside_youth_hours`);
+      `health_role_exposed` while `gigvanta_health` can log in, how many
+      things beyond the report are in its reach (below);
+      `youth_jobs_without_times` (reported only, until stage 5) visible open
+      youth jobs that give no start or end time. `.github/workflows/health.yml`
+      reads it every 30 minutes and fails on any safety count above 0
+      (`supabase/tools/health_check.py`); see *Production health check*.
+    * The role `gigvanta_health`: granted USAGE on schema `private` and
+      EXECUTE on `private.health_report()` only, **never a password** in the
+      repository; `statement_timeout` 30 s, at most 3 connections. A role
+      that can log in also gets everything PUBLIC has, and on Supabase's
+      image that includes `pgsodium.mask_role` (security definer, owned by
+      the superuser, runs a GRANT built from its arguments: any role can make
+      itself a member of `postgres`) and pg_net's queue (keys in its
+      headers). So it is created **NOLOGIN**, and
+      `private.health_role_refresh()` lets it log in only while
+      `private.health_role_blockers()` is empty: no security definer
+      function but the report, no right on any table, view or sequence
+      (pg_cron's own tables and pg_stat_statements aside) and no role
+      membership in its reach, in any schema it can use. Otherwise it takes
+      the login away (also one switched on by hand) and the note says why.
+      Created in a DO block that records the outcome in
+      `private.health_notes` (`health_role`: `ready`, or `no login: …` with
+      the blockers), so the migration can't fail on a platform that refuses
+      it.
+    * pg_net's tables (`net.http_request_queue`, `net._http_response`) grant
+      everything to PUBLIC, and the queue holds request headers (keys).
+      `private.health_close_net_queue()` gives `postgres` its own grant (the
+      email job and the ID-document clean-up use the tables as `postgres`)
+      and only then revokes PUBLIC, anon and authenticated; it works only
+      for the tables' owner. On the hosted project `supabase_admin` owns
+      them, so the migration (run as `postgres`) only notes `net_queue`:
+      `kept: …`, the report says `net_queue_readable: true` and the
+      workflow warns (not fails). Until that changes, keep the Resend key
+      out of Vault until stage 4's email sender exists.
+    * **Suspension.** `rpc/admin_suspend_account {p_user, p_reason,
+      p_until}` (admins; `private.suspension_settings.moderators_may_suspend`
+      can let moderators too, never against a moderator; a suspended
+      moderator has no moderator rights at all until the suspension ends:
+      `private.is_moderator` answers no while `private.is_suspended`, the
+      `moderators` row stays) records it in
+      `private.suspensions`, sets `auth.users.banned_until` (`p_until`, or
+      100 years as GoTrue's own "ban forever") and deletes the account's
+      `auth.sessions` and `auth.refresh_tokens` (a password sign-in then
+      answers 400 `user_banned`, a refresh fails), hides its open jobs,
+      visible posts and visible comments (`hidden = true`, each recorded in
+      `private.suspension_items`; applicants of a hidden job get
+      `job_hidden` "Job on hold" without a reason and without the job's
+      title, never "hidden after reports": `private.jobs_hidden_changed`
+      skips `private.tell_job_hidden` for a suspension, and leaves that
+      function to its newest body), logs it (`moderation_log` `admin` / `suspend`, the reason
+      as `note`, `details {name, suspension, until, hidden, signed_out}`)
+      and tells the account (`account_suspended` "Account suspended", with
+      the end, that it is signed out until then, that a copy of its data or
+      deleting it goes through the contact address, the address and the
+      reason; in the app only, not emailed). Nothing is deleted. If the platform ever refuses the auth
+      writes, the result says `signed_out: false` and the database guard
+      below still holds.
+    * While suspended, the trigger `a0_suspension_guard` (named to run first)
+      refuses with 403 hint `suspended` anything the account writes from the
+      API, also through an RPC, that would put new text or content in front
+      of others: new messages, conversations, applications, jobs, posts,
+      comments, likes, reviews and verification requests; changing a
+      message's text, a job (except closing it), an application (except
+      withdrawing or rejecting), a post, comment or review (except deleting
+      it), any profile column except making a public profile private (an
+      allowlist: a column added later is refused too), any change to a
+      conversation (`last_message_at` would lift old chats up others'
+      lists), and `private_details.full_name` (it becomes the shown name).
+      Reports, blocking, reading, notifications,
+      saved jobs and searches, email settings, `export_my_data` and
+      `delete_my_account` stay allowed by the guard; what the server,
+      admins, moderators and the operator do is never refused. (In practice
+      the ban signs the account out, so they work only until its last access
+      token expires, an hour at most; after that a copy of the data or
+      deleting the account goes through the contact address, and the
+      `account_suspended` notice says so.) The guard first takes a shared
+      advisory lock on the account (`pg_advisory_xact_lock_shared`), the key
+      `admin_suspend_account` and `admin_lift_suspension` take exclusively:
+      a job, post or comment saved while a suspension is being made commits
+      first and is hidden and recorded with the rest, and a write sent while
+      it is being saved waits for it and is refused. `a1_suspension_keeps_hidden`
+      takes the same shared lock on the owner before it lets a job, post or
+      comment back into view (a moderator's restore, an admin reopening a
+      job): one still open when a suspension starts makes the suspension
+      wait and is then hidden and recorded, and one sent while a suspension
+      is being saved waits for it and stays hidden, recorded.
+    * While the job's employer is suspended (or the caller who caused it
+      is), a notice to anyone else of kind `application_status`, `job`,
+      `job_closed` or `job_removed` is rewritten by the BEFORE INSERT
+      trigger `a0_suspension_plain_notice` on `notifications`: no job title,
+      none of the employer's words (a cancel reason) and `link_id` null, so
+      an email of it uses the title-less `.nojob` line. The bodies: "One of
+      your applications wasn't accepted." (`Application rejected`), "One of
+      your places was cancelled.", "One of your applications was
+      accepted. / closed. / shortlisted. / updated.", "The pay for a job you
+      applied to has changed.", "A job you applied to is no longer taking
+      applications. You can withdraw your application from My
+      applications." (not "the employer can still accept yours"), "A job
+      you applied to was removed, so your application was closed." The
+      website shows them in either language.
+    * `private.job_notice` (every applicant notice about a job: closing,
+      pay, removal, "Job on hold" after reports) also uses its title-less
+      line while the job's employer is suspended, and then never brings an
+      unread notice up to date in place (it would take the job's current
+      title); `private.email_items_for` leaves the job's title out of an
+      email made while its employer is suspended, also for a notice from
+      before the suspension. While suspended, the account uploads no ID
+      files (`private.id_upload_refusal` and the upload trigger:
+      `suspended`, also through an upload link made earlier) and its
+      verification can't be approved (403 `account_suspended`, trigger
+      `a2_suspension_no_badge`). An admin may edit or delete a job that only
+      the suspension hides (`private.jobs_hidden_lock`; a job reports hid
+      stays `job_hidden_locked`), so its text can stop reaching its
+      applicants without lifting the suspension. `moderation_resolve` takes
+      the owner's suspension key before the item's row, so a restore and a
+      lift at the same moment never deadlock.
+    * `rpc/admin_lift_suspension {p_user, p_reason}` clears the ban and
+      shows again exactly what the suspension hid, except what reports hid
+      meanwhile (an upheld report, or 3 reporters whose reports aren't
+      dismissed: those stay hidden, `kept_hidden`); a job hidden before the
+      suspension isn't recorded and stays hidden (unless a moderator
+      restored it meanwhile, see below). A moderator (when moderators may
+      suspend) can't lift a moderator's suspension (403 `is_moderator`) or
+      one an admin imposed (403 `admin_suspension`). The log gets
+      `lift_suspension`, the account "Suspension lifted". A suspension whose
+      `p_until` passes ends the same way through the pg_cron job
+      `gigvanta-suspensions` (every 10 minutes; log `suspension_ended`);
+      the guard and GoTrue stop at the end date by themselves. While the
+      suspension is open, the trigger `a1_suspension_keeps_hidden` (jobs,
+      posts, comments) keeps everything of the account hidden whatever would
+      show it: a moderator's `restore` of a report resolves the report and
+      leaves the item hidden until the lift shows it, also an item reports
+      had hidden before the suspension (it is recorded then, so the lift
+      shows it), and a job an admin reopens is hidden and recorded too.
+    * An account deleted while suspended and signed up again with the same
+      email (`private.deleted_accounts` keeps the email's hash for a year,
+      and the open suspension keeps a copy, `private.suspensions.email_sha256`,
+      until it ends) is suspended again at once (trigger `suspension_carry_over` on
+      `profiles`): the same reason and end, in the name of the admin who
+      suspended the first, signed out, logged (`details.carried_over_from`)
+      and told. (A messaging restriction can't follow the same way: its row
+      goes with the deleted account.)
+    * Also `rpc/admin_suspension {p_user}`, `rpc/admin_list_suspensions`,
+      `rpc/my_suspension` and `rpc/suspension_contact` (also signed out);
+      `admin_find_users` gains `suspended` and `suspended_until`. See
+      *Suspending an account*. On the website, admins suspend and lift from
+      Moderation → Users (`#/moderation/users`, also linked from a report
+      about an account); a refused sign-in says "Your account is suspended"
+      with the contact address on the website and in the desktop app; a
+      refused write says it with the address on the website, and in the
+      desktop app points to the contact details on Gigvanta's website.
+    * Not in a migration, but shipped with it: password-reset codes have
+      **8 digits and work for 15 minutes** (`config.toml` `otp_length = 8`,
+      `otp_expiry = 900`; the local stack's Auth the same through
+      `GOTRUE_MAILER_OTP_LENGTH` / `GOTRUE_MAILER_OTP_EXP`;
+      `tests/test_reset_code.py`). The hosted project changes in the
+      dashboard together with the email templates
+      (`templates/README.md`); until then it sends 6 digits for an hour,
+      which still works: the website takes a code of 6 to 10 digits and the
+      desktop app sends whatever code is typed (the server checks it). A session that an email
+      link carries in its fragment is ended at once by the website
+      (`logout?scope=local` with that link's token), and its tokens leave
+      the address bar before anything else runs.
+    Redefined from their newest bodies: `public.admin_find_users` and
+    `private.is_moderator` (`20261222000000_admins.sql`) and
+    `private.jobs_hidden_changed` (`20261211001000_youth_safety_fixes.sql`,
+    skipping `tell_job_hidden` while a suspension hides a job).
+    `private.tell_job_hidden` itself is left alone (other changes, such as
+    `20261227000000`, redefine it). New tables are private; no existing
+    table's columns change. New triggers on existing tables (check their
+    order against any other change that adds triggers there):
+    `a0_suspension_guard` (BEFORE INSERT OR UPDATE) on `messages`,
+    `conversations`, `applications`, `jobs`, `posts`, `post_comments`,
+    `post_likes`, `reviews`, `profiles`, `private_details` and
+    `employer_verifications`; `a1_suspension_keeps_hidden` (BEFORE UPDATE of
+    `hidden` / `status`) on `jobs`, `posts` and `post_comments`;
+    `a0_suspension_plain_notice` (BEFORE INSERT) on `notifications`; and
+    `suspension_carry_over` (AFTER INSERT) on `profiles`.
 
 ## Marketing
 
@@ -900,6 +1097,58 @@ removed; the rows stay.
   that start with it: `[{id, display_name, role, created_at, is_moderator,
   is_admin, restricted}]`. Never an email, a year of birth or another
   private detail. 400 `query_short` under 2 characters.
+
+### Suspending an account
+
+The strongest lever, for fraud, harassment or exploitation
+(`20261227100100_suspension.sql`, item 44). Admins only; the owner can let
+moderators suspend too (never another moderator or an admin) with
+`update private.suspension_settings set moderators_may_suspend = true;`.
+An admin is never suspended (403 `is_admin`), nobody suspends themselves
+(`own_case`), and nothing is ever deleted: lifting puts back exactly what
+the suspension hid.
+
+**Before the first suspension, set the contact address** a suspended person
+writes to (shown in their notice and on the sign-in screen after
+`user_banned`; at most 100 characters; never commit it):
+```sql
+update private.suspension_settings set contact = '<address>';
+```
+Without it the notice says to use the contact details on the website, and
+`rpc/suspension_contact` returns null (the website's suspend dialog warns then).
+
+* `rpc/admin_suspend_account {p_user, p_reason, p_until}` — `p_reason` is
+  required (400 `reason_required`; at most 200 characters, 400
+  `reason_long`), `p_until` optional (null: until lifted; in the past, more
+  than 10 years away or not a finite time such as `infinity`: 400
+  `bad_until`, since GoTrue can't answer for an account banned until
+  `infinity` or past the year 9999). Returns `{user_id, suspended: true, reason, until,
+  created_at, signed_out, hidden: {jobs, posts, comments}}`. 404
+  `not_found`, 409 `already_suspended` (lift first to change it), 403
+  `not_admin`, `own_case`, `is_admin`, `is_moderator`.
+* `rpc/admin_lift_suspension {p_user, p_reason}` — `{user_id, lifted: true,
+  restored: {jobs, posts, comments}, kept_hidden, signed_in}`, or `{user_id,
+  lifted: false}` when the account isn't suspended. An item that reports
+  hid meanwhile stays hidden for the moderators (`kept_hidden`).
+* `rpc/admin_suspension {p_user}` — `{user_id, display_name, role,
+  is_admin, is_moderator, suspended, current: {id, reason, until,
+  created_at, suspended_by, suspended_by_name, signed_out, hidden} | null,
+  history: [{id, reason, until, created_at, lifted_at, lift_reason, ended:
+  "open" | "lifted" | "ended"}]}`, newest first.
+* `rpc/admin_list_suspensions` — `[{user_id, display_name, role, reason,
+  until, created_at}]`, the accounts suspended now.
+* `rpc/admin_find_users` — each account also has `suspended` and
+  `suspended_until`.
+* `rpc/my_suspension` (any signed-in account) — `{until, reason, contact}`
+  or null; `rpc/suspension_contact` (also signed out) — the address or null.
+
+A suspended account's write is refused with 403, `42501`, hint `suspended`
+(the list is in item 44); its sign-in with GoTrue's 400 `user_banned`.
+Check a suspension in the SQL editor (read-only):
+```sql
+select user_id, reason, until, created_at, lifted_at from private.suspensions order by id desc limit 20;
+select jobname, schedule from cron.job where jobname = 'gigvanta-suspensions';   -- */10 * * * *
+```
 
 ### The operator's tools (service key)
 
@@ -1433,9 +1682,12 @@ answered and the row is deleted after 24 hours.
    `templates/` (Confirm sign up, Reset password, Change email address), each
    with its subject; the table and steps are in `templates/README.md`. "Forgot
    your password?" in the app and on the website asks for the **code** from
-   the reset email, so that template must keep `{{ .Token }}`, and *Email OTP
-   Expiration* must stay at 3600 seconds and *Email OTP Length* at 6 (the
-   emails say one hour; the code box fits six digits).
+   the reset email, so that template must keep `{{ .Token }}`. Set *Email OTP
+   Expiration* to **900** seconds and *Email OTP Length* to **8** on the day
+   you paste the templates (the emails say 15 minutes; the code box fits
+   eight digits; `config.toml` and the local stack use the same values). The
+   website takes a code of 6 to 10 digits and the desktop app sends whatever
+   code is typed (the server checks it), so nothing breaks in between.
    Sending email needs SMTP (Supabase's built-in sender is rate-limited; use a
    custom SMTP in production).
 5. *Authentication → Sign In / Providers → Email → **Secure email change***:
@@ -1490,9 +1742,11 @@ answered and the row is deleted after 24 hours.
 
 ## 2. Apply the migrations
 
-**On the live project nothing needs doing:** a push to `main` applies new
-files in `migrations/` in file-name order through Supabase's GitHub
-integration. The SQL editor and the CLI below are only for a new project that
+**On the live project nothing needs doing:** today a push to `main` applies
+new files in `migrations/` in file-name order through Supabase's GitHub
+integration. Once the switch below is made, `.github/workflows/deploy-db.yml`
+applies them instead, only after the tests passed (*Deploying migrations*
+below). The SQL editor and the CLI below are only for a new project that
 isn't connected to the repository.
 
 **SQL editor:** open *SQL Editor → New query*, paste the whole
@@ -1599,6 +1853,173 @@ Run the CLI from the repository root (it finds `supabase/config.toml`).
 Note: the migration revokes Supabase's default "grant everything to anon/
 authenticated" for future tables created by `postgres` in `public`; new tables
 need explicit GRANTs and RLS policies.
+
+### The migration rules
+
+`supabase/tools/check_migrations.py` runs first in the required "Online
+accounts" job of `release.yml` and in the test job of `web.yml`, against the
+pull request's base (on a push: the previous commit; on a new branch or after
+a force push: `origin/main`, or the commit's parent when that is the commit
+itself). CI runs the base commit's copy of the script (`origin/main`'s when
+the base is unknown, the pushed copy only when neither has one), so a change
+to the rules takes effect from the push after the one that makes it, and a
+push can't switch off the check that judges it. Run it before opening a pull
+request:
+`python3 supabase/tools/check_migrations.py` (it reads the working tree,
+untracked files too). It refuses:
+* **editing, deleting or renaming a migration that is on `main`:**
+  production has run it, so the change would never reach production. Add a
+  new migration that redefines what needs to change (`create or replace`,
+  `drop … if exists` + `create`), as every file since the first does;
+* **a version not above the newest on `main`**, or two files with one
+  version. The versions run ahead of the calendar (the newest is
+  `20261226000000` while it is still December 2026), so `supabase migration
+  new` would name a file below them and production would refuse it. Name a
+  new file by hand: the newest version plus a step (`20261227100000_…`,
+  then `20261227100100_…`), lower case with underscores;
+* **destructive statements** in a new migration: `DROP TABLE`, `DROP
+  SCHEMA`, `DROP [COLUMN]` and `ALTER [COLUMN] … [SET DATA] TYPE` in an
+  `ALTER TABLE` (the keyword `COLUMN` is optional in PostgreSQL), `DROP
+  TYPE`, `DOMAIN`, `EXTENSION` or `OWNED`, any other `DROP … CASCADE` but a
+  constraint's (a view's `CASCADE` would take the policies that use it
+  along, and a function's the triggers and policies that call it, such as
+  the suspension guard or a minors' message rule: change a body with `create
+  or replace`; a signature change without `CASCADE` fails and names what to
+  re-create), a `DROP` whose kind is a placeholder or a concatenation (`drop
+  %s`), `ON DELETE CASCADE` given to an existing table in an `ALTER TABLE`
+  (`ADD CONSTRAINT` or a new column's `REFERENCES`: every later delete of
+  the row it points to deletes these rows too, as a job's deletion once took
+  its chats and reported messages; a new table's own keys may cascade),
+  `RENAME` (of anything but a function, procedure, policy, trigger,
+  index, constraint or view), `TRUNCATE`, `DELETE` or `UPDATE` of any table
+  (with or without a schema, quoted or not, `table *` too) without a `WHERE` of its own (a
+  `WHERE` inside a subquery doesn't count), and `EXECUTE` of anything but a
+  string written out in the statement (`EXECUTE '…'`, `EXECUTE format('…',
+  …)`; not a variable, not a literal joined to a variable), `INSERT … SELECT
+  … ON CONFLICT … DO UPDATE` whose `SELECT` has no `WHERE` of its own (it can
+  rewrite every row of a table, itself included; `INSERT … VALUES … ON
+  CONFLICT … DO UPDATE` stays allowed), and any `INSERT`, `UPDATE`, `DELETE`
+  or `TRUNCATE` of `cron.job` or `cron.job_run_details` (jobs change only
+  through `cron.schedule`, `cron.schedule_in_database` and `cron.unschedule`;
+  clearing old run logs with `DELETE FROM cron.job_run_details … WHERE …`
+  is allowed); also, with no marker that allows it, a carriage return not
+  followed by a line feed (PostgreSQL ends a line and a `--` comment there,
+  so save migrations with LF line endings) and any mention of
+  `standard_conforming_strings` outside comments (`SET`, `set_config`,
+  `ALTER … SET`: with it off a backslash escapes a quote, and the rules would
+  read the strings differently from PostgreSQL). Comments and top-level
+  quoted strings aren't read; function and `DO` bodies are, and so is every
+  string in them that starts like a statement (`alter …`, `drop …`, `delete
+  …`, …; not a `RAISE` message) and the text of a string that a statement
+  runs (`EXECUTE`, `cron.schedule`, `cron.alter_job`). Strings are read as
+  PostgreSQL reads them: two literals separated by a line break are one,
+  `E'\164runcate'` and `U&'\0074runcate'` (with or without `UESCAPE`) are
+  `truncate`, and `U&"messag\0065s"` is `"messages"`. A quoted identifier
+  is read as its name when that is a plain lower-case name and not a
+  keyword (`"cron"."job"` is `cron.job`); anything else in quotes (a `;`, a
+  parenthesis, `"where"`) is never read as SQL. Function bodies copied
+  forward from their newest version pass as they stand (the rules above
+  allow what the existing bodies do). File names are read as
+  they are (also one with a non-ASCII letter, which is refused by the name
+  rule). Data is never thrown away or reshaped by a migration.
+  Dropping and adding constraints, policies, triggers, functions and views
+  (without `CASCADE`) stays allowed, and so does dropping or emptying a
+  temporary table the same file created. A line ending in `--
+  check_migrations: allow (why)` is not checked, for a statement the owner
+  reviewed (reloading a lookup table, as
+  `20261210000000_notification_previews.sql` does with `delete from
+  private.grapheme_breaks;`, needs it now). A change that really needs one
+  of them is done by the owner, by hand, after a backup.
+
+Every migration must also be safe to run twice (`if not exists`, `create or
+replace`, guarded DDL), and anything the hosted platform may refuse (a
+`CREATE ROLE`, grants on Supabase's own schemas) goes in a `DO` block with an
+exception handler that records what happened: a failed migration blocks
+every later one.
+
+### Deploying migrations
+
+`deploy-db.yml` ("Deploy database") runs when "Build & release" succeeded for
+a push to `main`, then waits for "Website tests" on the same commit (every
+30 s, up to 60 minutes; a failed, cancelled or missing run fails it and GitHub
+emails the owner), then runs a pinned Supabase CLI in the GitHub environment
+`production`: `supabase db push --db-url "$PROD_DB_URL"`. Only main's newest
+commit deploys: a run for a commit that `main` has moved past (checked while
+it waits and again right before the push) prints a notice and succeeds, since
+production may already hold the newer commit's migrations and the newer
+commit's run applies everything. Runs for pull requests never start it, and
+"Website tests" runs on `main` are never cancelled or replaced while queued
+(every push to `main` runs its whole browser suite; Pages, too, publishes
+only main's newest commit). The CLI records each
+version in `supabase_migrations.schema_migrations`, the table the
+integration uses too, so a version is applied once.
+
+**It is in dry-run mode now:** it lists the pending versions and applies
+nothing. The owner's one-time set-up:
+1. *Settings → Environments → New environment* `production`; *Deployment
+   branches*: `main` only (the health check below has an environment of its
+   own, `production-health`).
+2. Secret `PROD_DB_URL` in that environment: the **session pooler**
+   connection string (*Connect → Session pooler*, port 5432; GitHub's
+   runners have no IPv6 for the direct host), with the `postgres` password,
+   percent-encoded. Without it the workflow prints a notice and succeeds.
+3. Watch a few dry runs list the right versions.
+4. **The switch:** turn off the Supabase GitHub integration's automatic
+   apply on push (*Project Settings → Integrations → GitHub*), then change
+   one line in `.github/workflows/deploy-db.yml`: `APPLY: 'false'` →
+   `APPLY: 'true'`. The next merged migration is applied by the workflow,
+   exactly once.
+5. After the switch, chain the website to it: in `pages.yml` the main-branch
+   deploy follows `'Deploy database'` instead of `'Website tests'`, so the
+   site never runs ahead of the schema it needs (until then the Pages
+   deploy stays chained to "Website tests", as now).
+
+Repository rules (owner, *Settings → Rules → Rulesets*): `main` needs a pull
+request, an up-to-date branch and the checks "Online accounts (local
+Supabase stack)", "Linux build + tests" and "Website tests" (it reports on
+every pull request, see `web.yml`), with the owner as the audited bypass;
+`v*` tags may be created by maintainers only. Secret scanning and push
+protection on (*Settings → Code security*).
+
+**Backups.** Before the first stage 1 migration (`20261227100000`) the owner
+takes an encrypted manual dump on their own computer (`supabase db dump
+--db-url … --role-only`, then the schema, then `--data-only`; encrypt the
+files, never commit them) and records the date here:
+* Manual dump before stage 1: **not recorded yet** (owner: replace with the
+  date, e.g. 2026-12-20).
+
+### Production health check
+
+`.github/workflows/health.yml` runs at :07 and :37 every hour in the GitHub
+environment `production-health` (its own, so 48 runs a day don't fill
+`production`'s deployment history): `psql "$HEALTH_DB_URL" -c 'select
+private.health_report()'`, read by `supabase/tools/health_check.py`. It fails
+(GitHub emails the owner) when a safety count isn't 0 and warns about youth
+jobs without times and an open pg_net queue (item 44). Without the secret it
+prints a notice and succeeds.
+
+`gigvanta_health` may log in only while nothing but the report is in its
+reach (item 44). On Supabase's image today PUBLIC can run pgsodium's
+security definer functions and use pg_net's queue, so it **can't log in**,
+and the owner reads the report by hand instead, in the SQL editor:
+```sql
+select private.health_report();                 -- every safety count 0
+select value from private.health_notes;         -- health_role: ready, or no login: <what blocks it>
+select private.health_role_refresh();           -- looks again (after the platform's grants changed)
+```
+Once `health_role_refresh()` answers `ready` (and never by switching LOGIN on
+by hand: the refresh takes such a login away again):
+1. In the SQL editor, give the role a long random password (never commit
+   it): `alter role gigvanta_health with password '<random>';`
+2. *Settings → Environments → New environment* `production-health`
+   (*Deployment branches*: `main`; no required reviewers), secret
+   `HEALTH_DB_URL`: the session pooler string with the user
+   `gigvanta_health.<project-ref>` and that password.
+3. Run it by hand once (*Actions → Production health → Run workflow*): every
+   safety count must be 0. If the platform later opens something to PUBLIC,
+   `health_role_exposed` goes above 0 and the run fails: run
+   `select private.health_role_refresh();` (it takes the login away) and
+   delete the secret.
 
 ## 3. URL and anon key
 

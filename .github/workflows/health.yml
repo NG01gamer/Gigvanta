@@ -1,0 +1,55 @@
+name: Production health
+
+# Every 30 minutes: reads private.health_report() from the production
+# database as the role gigvanta_health, which may run only that function
+# (20261227100000_health_report.sql). The report holds counts only.
+#
+# The run fails (and GitHub emails the owner) when a safety count is not 0:
+# possible minors readable signed out, employers without a confirmed adult
+# birth year with an open job, visible reviews reported by 3 or more people,
+# open youth jobs outside the youth hours. It only warns about youth jobs
+# that give no times (until stage 5) and about pg_net's request queue still
+# being readable by PUBLIC (supabase/tools/health_check.py decides).
+#
+# Secret HEALTH_DB_URL in the "production-health" environment (deployment
+# branch: main): the session pooler URL for gigvanta_health, which may log
+# in only once nothing but the report is in its reach (supabase/README.md,
+# "Production health check"). Without it the run prints a notice and
+# succeeds. An environment of its own, so these runs (48 a day) don't fill
+# the "production" environment's deployment history, where deploy-db's
+# deploys are recorded, and need no approval.
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-health
+  cancel-in-progress: true
+
+jobs:
+  health:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: production-health
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Read the health report
+        env:
+          HEALTH_DB_URL: ${{ secrets.HEALTH_DB_URL }}
+        run: |
+          if [ -z "$HEALTH_DB_URL" ]; then
+            echo "::notice::HEALTH_DB_URL is not set in the production-health environment, so there is nothing to check."
+            exit 0
+          fi
+          psql --version
+          psql "$HEALTH_DB_URL" -X -q -t -A -v ON_ERROR_STOP=1 -c 'select private.health_report()' > report.json
+          python3 supabase/tools/health_check.py report.json

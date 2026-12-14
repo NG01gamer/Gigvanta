@@ -1,0 +1,172 @@
+name: Deploy database
+
+# Applies new migrations (supabase/migrations) to the production database,
+# only after the tests passed for that exact commit:
+#   1. "Build & release" (release.yml) succeeded for a push to main: its
+#      "Online accounts" job ran the migration rules and every server test
+#      (a run started by hand on main checks that run first, and stops when
+#      it didn't pass);
+#   2. then this waits for "Website tests" (web.yml) on the same commit
+#      (polling every 30 s, up to 60 minutes) and goes on only if it
+#      succeeded. A failed, cancelled or missing run fails this workflow, and
+#      GitHub emails the owner; nothing is applied;
+#   3. in the "production" environment (deployment branch: main), a pinned
+#      Supabase CLI runs `supabase db push --db-url "$PROD_DB_URL"`.
+# Only main's newest commit deploys (it carries every earlier migration): a
+# run for a commit that main has moved past prints a notice and succeeds,
+# also when that commit's Website tests were cancelled.
+#
+# DRY RUN until the owner switches it (supabase/README.md, "Deploying
+# migrations"): it lists the pending versions and applies nothing, while the
+# Supabase GitHub integration still applies migrations on push. Once the
+# integration's automatic apply is off, change APPLY below to 'true'.
+#
+# Without the secret PROD_DB_URL (the production environment's session
+# pooler URL) the run prints a notice and succeeds: nothing to deploy to.
+
+on:
+  workflow_run:
+    workflows: ['Build & release']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # The one-line switch: 'false' lists the pending migrations, 'true' applies them.
+  APPLY: 'false'
+  SUPABASE_CLI_VERSION: '2.122.1'
+
+jobs:
+  deploy:
+    # A push to this repository's main that passed "Build & release", or a run
+    # started by hand on main. Never a pull request or a fork's branch.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # One deploy at a time; a running deploy is never cancelled. Only runs
+    # that pass the condition above join the group, so a pull request's run
+    # can never replace a waiting deploy. A newer deploy may replace a
+    # waiting older one: it applies the older commit's migrations too.
+    concurrency:
+      group: deploy-db
+      cancel-in-progress: false
+    environment:
+      name: production
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Is there a database to deploy to?
+        id: secret
+        env:
+          PROD_DB_URL: ${{ secrets.PROD_DB_URL }}
+        run: |
+          if [ -z "$PROD_DB_URL" ]; then
+            echo "::notice::PROD_DB_URL is not set in the production environment, so there is nothing to deploy to."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Only main's newest commit deploys: production may already hold a
+      # newer commit's migrations (the Supabase integration applies them on
+      # push, or a newer deploy finished first), and `supabase db push` from
+      # an older checkout would stop on versions it doesn't know. The newer
+      # commit's own run deploys everything, this commit's migrations too.
+      - name: Wait for "Website tests" on the same commit
+        id: wait
+        if: steps.secret.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          # Run by hand: "Build & release" (the migration rules and every
+          # server test) must have passed for this commit as well. After a
+          # workflow_run, the job's condition already says it did.
+          if [ "$EVENT" = workflow_dispatch ]; then
+            rel="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?head_sha=$SHA&event=push&per_page=20" \
+              --jq '[.workflow_runs[] | select(.head_branch == "main")] | sort_by(.run_attempt, .created_at) | last
+                    | if . == null then "missing" else .status + " " + (.conclusion // "") end')" \
+              || { echo "::error::could not read Build & release for $SHA; nothing is applied."; exit 1; }
+            echo "Build & release for $SHA: $rel"
+            if [ "$rel" != "completed success" ]; then
+              echo "::error::Build & release has not passed for $SHA ($rel); nothing is applied."; exit 1
+            fi
+          fi
+          # "identical": SHA is main's newest commit. Anything else: a newer
+          # commit is on main (or SHA left it), and that one deploys.
+          newest() {
+            local st
+            st="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq .status)" \
+              || { echo "::error::could not compare $SHA with main; nothing is applied."; exit 1; }
+            [ "$st" = identical ] && return 0
+            echo "::notice::main has moved past $SHA ($st); the newer commit's run deploys, nothing is applied here."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            return 1
+          }
+          deadline=$((SECONDS + 3600))
+          missing_until=$((SECONDS + 900))
+          while :; do
+            newest || exit 0
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/web.yml/runs?head_sha=$SHA&event=push&per_page=20" \
+              --jq '[.workflow_runs[] | select(.head_branch == "main")] | sort_by(.run_attempt, .created_at) | last
+                    | if . == null then "missing" else .status + " " + (.conclusion // "") end')"
+            echo "Website tests for $SHA: $state"
+            case "$state" in
+              "completed success") echo "go=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+              completed*)
+                newest || exit 0
+                echo "::error::Website tests did not pass for $SHA ($state); nothing is applied."; exit 1 ;;
+              missing)
+                if [ "$SECONDS" -ge "$missing_until" ]; then
+                  echo "::error::No Website tests run for $SHA after 15 minutes; nothing is applied."; exit 1
+                fi ;;
+            esac
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::Website tests did not finish within 60 minutes; nothing is applied."; exit 1
+            fi
+            sleep 30
+          done
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: steps.secret.outputs.configured == 'true' && steps.wait.outputs.go == 'true'
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
+        if: steps.secret.outputs.configured == 'true' && steps.wait.outputs.go == 'true'
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      - name: Push the migrations
+        if: steps.secret.outputs.configured == 'true' && steps.wait.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROD_DB_URL: ${{ secrets.PROD_DB_URL }}
+          # config.toml names it for Auth's bot check; db push doesn't use it.
+          TURNSTILE_SECRET: unused-by-db-push
+        run: |
+          # main may have moved while this waited: then the newer run deploys.
+          st="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq .status)" \
+            || { echo "::error::could not compare $SHA with main; nothing is applied."; exit 1; }
+          if [ "$st" != identical ]; then
+            echo "::notice::main has moved past $SHA ($st); the newer commit's run deploys, nothing is applied here."
+            exit 0
+          fi
+          supabase --version
+          if [ "$APPLY" = true ]; then
+            supabase --yes db push --db-url "$PROD_DB_URL"
+          else
+            echo "::notice::Dry run (APPLY is 'false' in deploy-db.yml): the migrations below are pending, nothing is applied."
+            supabase db push --dry-run --db-url "$PROD_DB_URL"
+          fi

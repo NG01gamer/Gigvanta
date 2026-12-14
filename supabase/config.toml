@@ -39,10 +39,13 @@ secure_password_change = true
 # MVP: no email confirmation, so sign-up returns a session immediately.
 # Production should consider enabling this (see README).
 enable_confirmations = false
-# All three account emails say their code or link works for one hour, and
-# the reset email's code box fits six digits (supabase/templates/README.md).
-otp_length = 6
-otp_expiry = 3600
+# The reset code has 8 digits and, like the sign-up and change-email links,
+# works for 15 minutes: all three account emails say so, and the reset email's
+# code box fits eight digits (supabase/templates/README.md). The local stack
+# (supabase/dev/stack.sh) uses the same two values; the hosted project gets
+# them in the dashboard, on the same day as the templates.
+otp_length = 8
+otp_expiry = 900
 
 # The account emails, Czech first, then English (supabase/templates/README.md;
 # the hosted project gets the same subjects and files through the dashboard).

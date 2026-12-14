@@ -29,12 +29,25 @@ Keep the `{{ .Name }}` parts exactly as they are: Supabase fills them in.
 These settings must stay as the emails describe them:
 
 * *Authentication → Sign In / Providers → Email → Email OTP Expiration*:
-  **3600** seconds. This one setting is how long the reset code and the
-  sign-up and change-email links work, and all three emails say "one hour";
-  change the text in both languages if you change this.
+  **900** seconds (15 minutes). This one setting is how long the reset code
+  and the sign-up and change-email links work, and all three emails say
+  "15 minutes"; change the text in both languages if you change this.
 * *Authentication → Sign In / Providers → Email → Email OTP Length*:
-  **6**. The code box in the reset email fits six digits on a narrow phone;
-  a longer code would push it wider than the screen.
+  **8**. Eight digits can't be guessed in the 15 minutes a code works. The
+  code box in the reset email fits eight digits on a narrow phone (the
+  digits never wrap); a much longer code would push it wider than the screen.
+
+**The templates and these two values change together, on the same day.**
+`supabase/config.toml` (`otp_length = 8`, `otp_expiry = 900`) and the local
+stack (`supabase/dev/stack.sh`, `GOTRUE_MAILER_OTP_LENGTH` and
+`GOTRUE_MAILER_OTP_EXP`) already use them. Until the hosted project's
+dashboard is changed it still sends 6-digit codes that work for an hour while
+these files say 15 minutes, so paste the three templates and set both values
+in one sitting. The website takes a code of 6 to 10 digits and the desktop
+app sends whatever code is typed (the server checks it), so neither breaks
+while the two differ. Afterwards, send yourself a reset code from the website
+and check it has 8 digits and says 15 minutes.
+
 * *Authentication → URL Configuration → Site URL*: `https://gigvanta.eu/`
   (and `https://gigvanta.eu/**` under *Redirect URLs*). The desktop app signs
   up without a return address, so its confirmation link lands on the Site URL;

@@ -792,7 +792,8 @@ def test_someone_under_18_is_not_made_a_moderator():
 # finding people
 # ----------------------------------------------------------------------------
 
-FIND_KEYS = {"id", "display_name", "role", "created_at", "is_moderator", "is_admin", "restricted"}
+FIND_KEYS = {"id", "display_name", "role", "created_at", "is_moderator", "is_admin", "restricted",
+             "suspended", "suspended_until"}   # the last two: 20261227100100_suspension.sql
 
 
 def find(user, q):

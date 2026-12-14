@@ -32,6 +32,9 @@ READERS = {
     "private.profiles_display_name",
     "private.profiles_guard",
     "private.saved_search_digest",
+    # Compares the owner's own row before and after their write while they are
+    # suspended (20261227100100_suspension.sql); returns nothing from it.
+    "private.suspension_guard",
     "private.worker_max_age",
     "public.confirm_birth_year",
     "public.export_my_data",
