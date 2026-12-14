@@ -509,6 +509,193 @@ stricter rules:
     of the account's sign-up details; the trigger of the same name on
     `auth.identities` takes it out of the copy Auth keeps there (see
     *Marketing* below). No existing function is redefined.
+43. **A deleted job keeps its chats, a limited account under 18 is limited
+    too, job edits are no channel to applicants**
+    (`20261227000000_safety_highs.sql`):
+    * **No chat or message is lost to a job deletion** (the employer's
+      DELETE on `jobs`, `rpc/admin_delete_job`, or the service key). A job's
+      chat between two people with no general chat becomes their general
+      chat, as before; one between two people who already have a general
+      chat (it used to be deleted, messages, reported ones too, and all)
+      stays, with `job_id` null and the new `conversations.former_job_id`
+      set to the deleted job's id (no foreign key). Reports about its
+      messages keep their text and account and keep counting toward the
+      three reporters. A pair has one general chat (`job_id` and
+      `former_job_id` null) and one chat per job, as before:
+      `conversations_pair_job_key` is now a unique index over the chats
+      whose `former_job_id` is null (a second general chat is still 409).
+      Kept chats have no unique index (a first version of the file had
+      one, `conversations_pair_former_job_key`, that made a job under a
+      deleted job's id undeletable; it is dropped). A deleted job's id
+      can't come back from a client any more (below), but the server
+      could re-insert one. `conversations.job_id` is `ON DELETE SET NULL`.
+      Clients look a general chat up with `job_id=is.null` **and**
+      `former_job_id=is.null`.
+    * **A chat is about a job of one of the two**: a new chat whose
+      `job_id` isn't a job of `user_a` or `user_b` is 403 (`42501`, no
+      hint; trigger `conversations_job_check`). `former_job_id` is the
+      server's: a client setting it on an insert or changing it is 403.
+    * **The limit after reports holds whatever the account's age.**
+      `private.contact_refusal` looks at `private.is_restricted` before the
+      sender's own age, so an account that counts as under 18 (a worker's
+      self-declared birth year) and is limited, after reports or by an
+      admin, gets `restricted` toward anyone under 18: on a message, on a
+      new chat (403, `X-Gigvanta-Refusal: restricted`, counted under
+      `contact_check`) and from `rpc/contact_check`. Such an account goes
+      the way an adult does there: both limits are checked before the
+      answer, and each `contact_check` about someone new counts (429 over
+      the limit), so the answer can't sort profiles into under and over 18
+      without limit. A young person who isn't limited still writes to
+      anyone, with no other rule, and their `contact_check` is always null
+      and uncounted.
+    * **Job notices**: an applicant under 18 whose employer's account is
+      limited (after reports, by an admin or by a moderator's uphold:
+      `private.contact_refusal` says `restricted`) is told without the
+      job's title:
+      `The pay for a job you applied to has changed.` (no amount either: the
+      employer chooses it, and `jobs.payment` takes any 10-digit number, a
+      phone number say; the limited employer itself can't change the pay of
+      such a job, see the job's own text below, so this is a moderator's
+      change), `A job you applied
+      to is no longer taking applications. The employer can still accept
+      yours, or you can withdraw it from My applications.` (or `... Its last
+      day has passed.`), `A job you applied to is now only open to people
+      aged <n> or over, so your place was cancelled.` (`... your application
+      was closed.`), `A job you applied to was removed by the employer, so
+      your application was closed.` (`... by a Gigvanta moderator, ...`),
+      `A job you applied to was reported and is hidden. Nobody new can be
+      hired for it until a Gigvanta moderator has reviewed it.`
+      (`private.tell_job_hidden`, after reports or a moderator's uphold; the
+      employer's own notice names the job as before). Same kinds, titles
+      and links as before. "Pay changed" and the employer's "Job closed"
+      come at most one unread a day per job and applicant: while the last
+      one, from the last day, is unread, its text is brought up to date
+      instead of a new one; once it was read, the next change is a new
+      notice. A pay cut (or a change of pay type) is a new notice at the top
+      even while the last one is unread, since it may have been seen in the
+      list, up to three "Pay changed" a day per job and applicant; past
+      that it is brought up to date in place too. The nightly close is told
+      as before.
+    * **The employer's other notices** go the same way where
+      `private.contact_refusal` says `restricted`: `A job you applied to: accepted`
+      (`rejected`, `in progress`, `completed`, `shortlisted`), `The employer
+      cancelled your place on a job you applied to.`, `The employer
+      cancelled the work on a job you applied to.` (same kinds and titles).
+      A review's notice there names neither the reviewer nor the job: `You
+      were rated <n>/5 for a job.` (the reviewer stays its `actor_id`), and
+      a review with a comment is refused (403 hint `comment_refused`, as a
+      cancel reason is `reason_refused`); the stars alone still go. The
+      refusal comes only for a review that would otherwise be saved (the
+      caller's own, about a completed job of the two, neither blocking the
+      other); any other review gets row-level security's 403, as before,
+      whoever it is about, so it can't be used to find out who is under 18.
+    * **Comments**: a limited account's comment on a post by someone under
+      18, or a change to the text of one it wrote there, is 403 hint
+      `restricted` (`private.post_comments_safety`, before the rate limit);
+      deleting its comment still works. A new comment is refused so only on
+      a post the account may comment on (`private.post_visible`); on any
+      other, row-level security answers as before. Signed-out visitors
+      don't see such posts anyway, so the refusal tells nothing new.
+    * **Emails**: an email reads the job's title when it is sent, not the
+      notice's text, so `private.email_items_for` now leaves the job out
+      (the line's `.nojob` twin: `Jedna z vašich přihlášek byla uzavřena.`)
+      when the job's employer is limited toward the recipient at send time.
+    * **Only `restricted`** leaves a title or a review's comment out: a
+      first version of the file did so for any refusal, so an employer
+      from before birth years were asked (`adult_unconfirmed`) or one whose
+      year was corrected (`minor_reply_needed`) lost their titles and
+      review comments too, though nothing limits their job's text (which
+      the applicant reads live anyway). A cancel reason (`reason_refused`,
+      `20261224200000_review_safety.sql`) is refused for any refusal, as
+      before.
+    * **The job's own text and numbers**: a limited employer can't change
+      the title, description, skills or duration of a job someone under 18
+      applied to (any status) or chats about, nor its pay or pay type, its
+      dates, weekdays and times, its location, category, experience,
+      duration kind or remote tick, nor lower its minimum age: 403 hint
+      `job_text_locked` (trigger `jobs_text_lock`). They read all of it
+      live in My applications, on the job's page (a closed job only its
+      applicants can read: a private board) and beside the chat about it,
+      with the title-less notices as pings; a pay of 777123456 shows as
+      "777 123 456 Kč/h", the way a phone number is written, and each
+      change pings them "Pay changed", so a cap on the amount wouldn't do.
+      Moving the dates is refused too (also when Schedule details only
+      follows the schedule): the employer closes or deletes the job and
+      posts a new one. Closing, opening, raising the minimum age (it only
+      closes the applications of those too young), deleting and a
+      moderator's `rpc/admin_update_job` still go; once the limit is
+      lifted, edits do too. Jobs with adult applicants only are edited as
+      before. (A remote tick `jobs_online_remote` sets on an online job,
+      and a legacy category's new name, count as no change.)
+    * **A deleted job's id is never a job's again**: no client, limited or
+      not, the job's own employer included, can insert a job under it
+      (409, code 23505, "this id is already in use: it was a deleted
+      job's"; also an upsert). Old notices and kept chats link to it, the
+      website shows the notices with the job's title as it is now, and an
+      email names the job its notice links to when it is sent, so a second
+      account's closed job under that id (one nobody can read) put its
+      title, a phone number say, into a minor's email about the job a
+      limited employer deleted. Every deleted id is kept in
+      `private.deleted_job_ids` (the id and when, nothing else; no client
+      access), filled by the trigger `jobs_deleted_id` (after delete) and
+      checked by `jobs_deleted_id_check` **after** the insert: an insert or
+      upsert sent while the job is being deleted waits for the deletion at
+      the unique index and only then inserts, so a check before it saw the
+      job still there and let it through (a first version of the file
+      refused it only to the limited employer itself, before the insert,
+      and lost that race). Jobs deleted before the file are found by the
+      ids notices of a job's kinds and kept chats still point at. The
+      server's own writes (service key) aren't refused. The website never
+      sends a job's id; the desktop app re-sends an insert it never heard
+      back about under the same id, and when that job was deleted
+      meanwhile it removes its copy and says it was deleted.
+    * **A later birth year** that closes an application
+      (`private.private_details_age_rules`) tells the worker without the
+      job's title where its employer is limited toward them: `A job you
+      applied to has age rules that you no longer meet after the change to
+      your year of birth, so your place was cancelled.` (`... so your
+      application was closed.`, and "Age rules not met" for work under
+      way).
+    * **Names**: a limited account can't change its name: a change of
+      `private_details.full_name` is 403 hint `name_locked` (trigger
+      `private_details_name_lock`) until the limit is lifted. Its name is
+      shown live in the chat list and chats of the people under 18 it wrote
+      to, so a new one would be a message to them. The rest of its details
+      still save, and `private_profile` (the shortened name) still changes.
+      A name changed for it (an operator's clean-up with the service key,
+      or the shortened name of a private profile) reaches every notice it
+      caused, those of people under 18 too
+      (`private.profiles_rename_notifications`, as before: a first version
+      of the file kept the old name in theirs, so a clean-up never reached
+      them). The website looks up today's names and job titles for every
+      reader, people under 18 too (a first version showed them the texts as
+      stored, so a moderator's edit of an offending title never reached
+      them); a title-less notice stays title-less.
+    * **Reported jobs deleted by their owner** (a job below the hiding
+      threshold can be deleted) keep their account in the moderators' queue:
+      `private.report_target_owner` falls back, last, to the account the
+      report's copy recorded (`private.report_snapshots.owner_id`; the
+      newest one), so `account_id` in `moderation_queue` and
+      `rpc/mod_report_queue` is no longer null for them.
+
+    Redefined from their newest bodies: `private.contact_refusal`,
+    `private.conversations_safety`, `public.contact_check`,
+    `private.conversations_guard`, `private.jobs_before_delete`,
+    `private.jobs_after_update`, `private.applications_after`,
+    `private.applications_shortlist_notice`, `private.reviews_after_insert`,
+    `private.profiles_rename_notifications`, `private.email_items_for`,
+    `private.tell_job_hidden`, `private.report_target_owner` and
+    `private.private_details_age_rules`. New: `private.job_notice`,
+    `private.job_read_by_minors`, `private.conversations_job_check`,
+    `private.post_comments_safety`, `private.reviews_comment_check`,
+    `private.private_details_name_lock`, `private.jobs_text_lock`,
+    `private.jobs_deleted_id` and `private.jobs_deleted_id_check`
+    (triggers), and the table `private.deleted_job_ids`. The column is
+    added at the end of `conversations`. A client's change to a chat's
+    `last_message_at` is ignored: only a new message moves a chat up. The
+    desktop app (schema v18) and the website follow: the same lookups, the
+    same notices and refusals offline, and a chat kept from a deleted job
+    is labelled as such.
 
 ## Marketing
 

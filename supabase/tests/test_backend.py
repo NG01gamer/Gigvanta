@@ -1447,8 +1447,10 @@ def test_pay_is_locked_once_someone_is_accepted_and_applicants_are_told():
     ok(patch("jobs", {"payment": 1500}, e, params=jid))
     assert _job_notes(wp, job["id"])[-1] == ("job", "Pay changed", f'The pay for "Doucovani" is now 1{NNBSP}500 Kč/h.')
     ok(patch("jobs", {"payment": 1500.5}, e, params=jid))
-    assert _job_notes(wa, job["id"])[-1] == ("job", "Pay changed",
-                                             f'The pay for "Doucovani" is now 1{NNBSP}500,50 Kč/h.')
+    # One "Pay changed" a day per job and applicant, brought up to date in place
+    # (20261227000000_safety_highs.sql), so it stays before "Application accepted".
+    assert [n for n in _job_notes(wa, job["id"]) if n[1] == "Pay changed"] == [
+        ("job", "Pay changed", f'The pay for "Doucovani" is now 1{NNBSP}500,50 Kč/h.')]
     count = len(notifications(wa))
     ok(patch("jobs", {"payment": 1500.5, "description": "Matika"}, e, params=jid))
     assert len(notifications(wa)) == count
@@ -1556,12 +1558,14 @@ def test_closing_a_job_tells_pending_applicants():
     assert all(n[0] != "job_closed" for n in _job_notes(wa, job["id"]))
     # Closing isn't a rejection: the application stays, and can still be accepted.
     assert ok(get("applications", wp, params={"id": f"eq.{ap['id']}"}))[0]["status"] == "pending"
-    # Saving it closed again says nothing more; reopening and closing again does.
+    # Saving it closed again says nothing more, and neither does reopening and
+    # closing again the same day: "Job closed" comes at most once a day per job
+    # and applicant (20261227000000_safety_highs.sql; test_safety_highs.py).
     ok(patch("jobs", {"status": "closed", "description": "x"}, e, params=jid))
     assert len(_job_notes(wp, job["id"])) == 1
     ok(patch("jobs", {"status": "open"}, e, params=jid))
     ok(patch("jobs", {"status": "closed"}, e, params=jid))
-    assert _job_notes(wp, job["id"]) == [closed, closed]
+    assert _job_notes(wp, job["id"]) == [closed]
     assert ok(set_status(e, ap["id"], "accepted"))[0]["status"] == "accepted"
 
 
@@ -3451,14 +3455,16 @@ def test_an_id_reported_before_it_exists_cannot_be_taken():
         _report(a, kind, target)
         r = post(table, {**body, "id": target}, b)
         assert r.status_code == 409, r.text
-    # Neither their own report nor others' stop the owner putting their
-    # own job back.
+    # The owner once put their own reported job back under its id; a
+    # deleted job's id is now never a job's again, its owner's either
+    # (20261227000000_safety_highs.sql: old notices and kept chats link to it).
     e = employer()
     j = new_job(e)
     _report(e, "job", j["id"])
     _report(a, "job", j["id"])
     ok(S.delete(f"{URL}/rest/v1/jobs", headers=_headers(e), params={"id": f"eq.{j['id']}"}))
-    assert new_job(e, id=j["id"])["id"] == j["id"]
+    r = post("jobs", {**new_job_body(), "id": j["id"]}, e)
+    assert r.status_code == 409 and "deleted job" in r.text, r.text
 
 
 def test_a_report_is_dated_when_the_server_gets_it():

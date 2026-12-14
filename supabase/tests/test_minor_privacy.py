@@ -188,9 +188,16 @@ def test_running_the_migration_again_changes_nothing():
 
 
 def _pipe_migration():
-    from email_kit import _pipe, MIGRATIONS
+    """The file once more, then the files after it, so the functions a later
+    file redefines (private.contact_refusal: 20261227000000_safety_highs.sql)
+    keep their newest bodies for the tests that follow."""
+    from email_kit import _pipe, reapply_later, MIGRATIONS
     import os
-    return _pipe(os.path.join(MIGRATIONS, "20261224100000_minor_privacy.sql"))
+    path = os.path.join(MIGRATIONS, "20261224100000_minor_privacy.sql")
+    out = _pipe(path)
+    if out.returncode == 0:
+        reapply_later(path)
+    return out
 
 
 # ----------------------------------------------------------------------------
