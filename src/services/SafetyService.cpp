@@ -388,7 +388,7 @@ QString SafetyService::refusalText(const QString& hint)
     // A Gigvanta admin suspended the account (20261227100100_suspension.sql).
     if (hint == QLatin1String("suspended"))
         return tr("Your account is suspended, so you can't post, message, apply or change your profile. "
-                  "To ask about it, use the contact details on Gigvanta's website.");
+                  "To ask about it, write to Gigvanta support on gigvanta.eu/#/support.");
     // When the work is (20261217000000_job_schedules.sql, 20261217000100_ended_jobs.sql).
     if (hint == QLatin1String("youth_hours"))
         return tr("Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for "
@@ -402,6 +402,23 @@ QString SafetyService::refusalText(const QString& hint)
         return tr("This job's last day has passed. Change the dates before you open it again.");
     if (hint == QLatin1String("bad_schedule"))
         return tr("The dates or times of this job can't be saved. Check them and try again.");
+    // Listing quality (20261229000000_listing_quality.sql).
+    if (hint == QLatin1String("job_title_short"))
+        return tr("The title is too short. Use at least 8 characters and 2 words that say what the work is.");
+    if (hint == QLatin1String("job_description_short"))
+        return tr("The description is too short. Write at least 120 characters and 20 words: the tasks, the place, "
+                  "who the job suits and what to bring.");
+    if (hint == QLatin1String("job_description_repetitive"))
+        return tr("The description repeats itself or the title. Describe the tasks, the place, who the job suits "
+                  "and what to bring.");
+    if (hint == QLatin1String("job_schedule_incomplete"))
+        return tr("Say when the work is: the date or the days with start and end times, or for a flexible job how "
+                  "much time it takes.");
+    if (hint == QLatin1String("job_schedule_unrealistic"))
+        return tr("A job can ask for at most 48 hours of work in any 7 days.");
+    if (hint == QLatin1String("job_pay_unrealistic"))
+        return tr("Check the pay: hourly pay must be at least the Czech minimum wage and at most 2000 Kč; "
+                  "a fixed pay at most 200000 Kč.");
     // Employers are 18 or over (20261224100000_minor_privacy.sql).
     if (hint == QLatin1String("adult_unconfirmed"))
         return tr("Employers on Gigvanta must be 18 or over. Confirm your year of birth in Settings first.");
@@ -420,6 +437,10 @@ QString SafetyService::refusalText(const QString& hint)
     if (hint == QLatin1String("reason_refused"))
         return tr("You can't write to this person, so the work can only be cancelled without a reason. "
                   "Clear the reason and try again.");
+    // A job waiting for a moderator's review (20261229000500_review_hold_fixes.sql).
+    if (hint == QLatin1String("job_under_review"))
+        return tr("This job is waiting for a moderator's review. You can accept applications and start work once "
+                  "it is approved.");
     // A limited account (20261227000000_safety_highs.sql).
     if (hint == QLatin1String("comment_refused"))
         return tr("You can't write to this person, so the review can only be left without a comment. "

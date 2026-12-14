@@ -1,5 +1,8 @@
-// Moderation (#/moderation[/verifications|reports|log|admin|users], Gigvanta's moderators only):
-// verification requests with a logged look at the ID files, the open reports
+// Moderation (#/moderation[/verifications|listings|support|reports|log|admin|users], Gigvanta's moderators only):
+// verification requests with a logged look at the ID files, new employers' first
+// listings waiting for review (approve, or decline with a reason), the private
+// support requests (admins all of them, moderators the safety ones: reply to a
+// signed-in sender, a mailto link for a signed-out one, mark resolved), the open reports
 // with Restore and Uphold, and the log of recent decisions; for admins also
 // Admin: finding an account to limit its messaging to under-18s (or lift that),
 // the moderators, to add and remove, and a link to Marketing (#/marketing); and
@@ -14,14 +17,17 @@
 // their URLs are revoked when the documents are hidden, the list is refreshed,
 // the card goes or the page is left.
 import { el, mount } from '../core/dom.js';
-import { t, hasText } from '../core/i18n.js';
+import { t, hasText, getLang } from '../core/i18n.js';
 import { href } from '../core/router.js';
-import { relativeTime, dateTimeText, memberSince, ageFromBirthYear } from '../core/format.js';
+import { relativeTime, dateTimeText, memberSince, ageFromBirthYear, longDate } from '../core/format.js';
+import { aresLookup, legalFormName, namesMatch } from '../api/ares.js';
 import { errorMessage } from '../core/refusals.js';
 import { verificationQueue, openDocuments, decideVerification, reportQueue, resolveReport, recentLog, logNames,
   aresLink, safeWebsite, adminModerators, adminFindUsers, adminSetRestricted, adminAddModerator, adminRemoveModerator,
   FIND_MIN, adminSuspend, adminLiftSuspension, adminSuspension, adminSuspensions, suspensionEnd, SUSPEND_MAX_DAYS,
-  SUSPEND_REASON_MAX } from '../api/moderation.js';
+  SUSPEND_REASON_MAX, listingQueue, decideListing, LISTING_REASON_MAX } from '../api/moderation.js';
+import { payText, placeText, categoryLabel } from '../core/format.js';
+import { scheduleText } from '../core/scheduleText.js';
 import { pragueToday, addDays } from '../core/schedule.js';
 import { suspensionContact } from '../api/http.js';
 import { getMe } from '../core/store.js';
@@ -32,8 +38,9 @@ import { formError } from '../ui/authForm.js';
 import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
 import { reasonParts } from '../api/reports.js';
+import { supportQueue, replySupport, markSupportDone, mailtoFor, SUPPORT_MAX } from '../api/support.js';
 
-const SECTIONS = ['verifications', 'reports', 'log', 'admin', 'users'];
+const SECTIONS = ['verifications', 'listings', 'support', 'reports', 'log', 'admin', 'users'];
 const ADMIN_SECTIONS = new Set(['admin', 'users']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACCOUNT_KINDS = new Set(['user', 'message']);
@@ -69,7 +76,7 @@ export function changedFields(details) {
  * before the server kept it).
  */
 export function logItem(r) {
-  const d = r && r.action === 'admin' && r.details && typeof r.details === 'object' ? r.details : {};
+  const d = r && (r.action === 'admin' || r.action === 'listing') && r.details && typeof r.details === 'object' ? r.details : {};
   const text = (v) => (typeof v === 'string' ? v.trim() : '');
   const quoted = text(d.title) || text(d.excerpt);
   return quoted ? t('mod.log.item', { text: quoted }) : text(d.name);
@@ -104,6 +111,12 @@ export function logAction(r) {
     const key = r.decision === 'delete' ? `mod.log.admin.delete.${r.target_kind}` : `mod.log.admin.${r.decision}`;
     return hasText(key) ? t(key) : String(r.decision || '');
   }
+  if (r.action === 'listing') {
+    return ['approve', 'decline'].includes(r.decision) ? t(`mod.log.listing.${r.decision}`) : String(r.decision || '');
+  }
+  if (r.action === 'support') {
+    return ['reply', 'done', 'reopen'].includes(r.decision) ? t(`mod.log.support.${r.decision}`) : String(r.decision || '');
+  }
   const known = ['verify', 'reject', 'opened', 'restore', 'uphold'].includes(r.decision);
   return known ? t(`mod.log.${r.decision}`) : String(r.decision || '');
 }
@@ -132,7 +145,8 @@ export async function render({ params, query, signal }) {
     el('div', { class: 'mod-toolbar' }, refresh),
     panel);
 
-  const LOADERS = { verifications: loadVerifications, reports: loadReports, log: loadLog, admin: loadAdmin, users: loadUsers };
+  const LOADERS = { verifications: loadVerifications, listings: loadListings, support: loadSupport, reports: loadReports,
+    log: loadLog, admin: loadAdmin, users: loadUsers };
 
   /**
    * Loads the section into the panel. A failure shows a sentence, the Refresh
@@ -177,7 +191,9 @@ export async function render({ params, query, signal }) {
       return;
     }
     if (list && !list.children.length) {
-      list.replaceWith(empty({ title: t(section === 'reports' ? 'mod.report.empty' : 'mod.verify.empty'), level: 3 }));
+      const emptyKey = { reports: 'mod.report.empty', listings: 'mod.listings.empty', support: 'mod.support.empty' }[section]
+        || 'mod.verify.empty';
+      list.replaceWith(empty({ title: t(emptyKey), level: 3 }));
     }
     h1.focus();
   }
@@ -201,6 +217,69 @@ export async function render({ params, query, signal }) {
     const items = rows.filter(([, v]) => v !== null && v !== undefined && v !== '');
     return el('dl', { class: 'verify-details mod-details' },
       ...items.flatMap(([label, value]) => [el('dt', {}, label), el('dd', { class: 'wrap-anywhere' }, value)]));
+  }
+
+  /**
+   * The business register's record for a company's IČO, looked up in this browser when the
+   * moderator asks (api/ares.js): registered name, seat, legal form, founding and whether it
+   * is active, beside the name the employer gave. If the register can't be read, the plain
+   * link to its page stays.
+   */
+  function aresPanel(ico, givenName, idBase, onFound = null) {
+    const link = aresLink(ico);
+    if (!link) return null;
+    const out = el('div', { class: 'mod-ares-result', attrs: { 'aria-live': 'polite' } });
+    const ask = el('button', { class: 'btn btn-sm', attrs: { type: 'button', 'aria-controls': `${idBase}-ares` } },
+      t('mod.ares.check'));
+    out.id = `${idBase}-ares`;
+    const linkNode = () => el('a', { attrs: { href: link, target: '_blank', rel: 'noopener noreferrer' } }, t('mod.verify.ares'));
+    ask.addEventListener('click', async () => {
+      ask.disabled = true;
+      ask.setAttribute('aria-busy', 'true');
+      mount(out, el('p', { class: 'muted small' }, t('mod.ares.checking')));
+      let answer;
+      try {
+        answer = await aresLookup(ico, { signal });
+      } catch (err) {
+        if (isAbort(err) || (signal && signal.aborted)) return;
+        console.warn('could not read ARES', err);
+        mount(out, el('p', { class: 'note note-warning' }, t('mod.ares.failed'), ' ', linkNode()));
+        ask.disabled = false;
+        ask.removeAttribute('aria-busy');
+        return;
+      }
+      ask.removeAttribute('aria-busy');
+      ask.remove();
+      if (!answer.found) {
+        mount(out, el('p', { class: 'note note-warning' }, t('mod.ares.notFound'), ' ', linkNode()));
+        return;
+      }
+      const e = answer.entity;
+      if (onFound) onFound(e);
+      const lang = getLang();
+      const form = e.legalForm ? (legalFormName(e.legalForm, lang) || t('mod.ares.formCode', { code: e.legalForm })) : null;
+      const match = givenName ? namesMatch(givenName, e.name) : null;
+      mount(out, [
+        details([
+          [t('mod.ares.name'), e.name],
+          [t('mod.ares.address'), e.address],
+          [t('mod.ares.form'), form],
+          [t('mod.ares.founded'), e.founded ? longDate(e.founded, lang) : null],
+          [t('mod.ares.status'), e.active
+            ? el('span', { class: 'badge badge-verified' }, t('mod.ares.active'))
+            : el('span', { class: 'badge badge-unverified' },
+              e.ended ? t('mod.ares.ended', { date: longDate(e.ended, lang) }) : t('mod.ares.endedNoDate'))],
+        ]),
+        match === null ? null : el('p', { class: match ? 'note mod-ares-match' : 'note note-warning mod-ares-match' },
+          match ? t('mod.ares.match') : t('mod.ares.mismatch', { name: givenName })),
+        e.legalForm === '101' ? el('p', { class: 'muted small' }, t('mod.ares.homeAddress')) : null,
+        el('p', { class: 'muted small' }, t('mod.ares.note'), ' ', linkNode()),
+      ]);
+    });
+    return el('section', { class: 'mod-ares', attrs: { 'aria-label': t('mod.ares.title') } },
+      el('h4', {}, t('mod.ares.title')),
+      el('p', { class: 'muted small' }, t('mod.ares.lede')),
+      ask, out);
   }
 
   function requestCard(r) {
@@ -262,6 +341,14 @@ export async function render({ params, query, signal }) {
     const legal = person ? field({ id: `${id}-legal`, label: t('mod.verify.legalName'), hint: t('mod.verify.legalNameHint'),
                                    maxLength: 100, autocomplete: 'off', value: r.full_name || '' }) : null;
     const adult = person ? el('input', { attrs: { type: 'checkbox', id: `${id}-adult` } }) : null;
+    // A company: how the moderator confirmed that this person acts for it, and its name in the
+    // register, which the badge shows (20261229000400_listing_support_checks.sql). The business email
+    // code is the only way (20261229000600_review_followups.sql).
+    const link = person ? null : field({ id: `${id}-link`, label: t('mod.verify.link'), hint: t('mod.verify.linkHint'),
+      type: 'select', placeholder: t('mod.verify.linkChoose'),
+      options: [['business_email', t('mod.verify.link.business_email')]] });
+    const registered = person ? null : field({ id: `${id}-registered`, label: t('mod.verify.registeredName'),
+      hint: t('mod.verify.registeredNameHint'), maxLength: 200, autocomplete: 'off' });
     const reason = field({ id: `${id}-reason`, label: t('mod.verify.reason'), type: 'textarea', maxLength: 500 });
     const approve = el('button', { class: 'btn btn-primary btn-sm', attrs: { type: 'button', 'aria-label': t('mod.verify.approveLabel', { name }) } },
       t('mod.verify.approve'));
@@ -286,6 +373,22 @@ export async function render({ params, query, signal }) {
         if (!opts.legalName.trim() || !opts.adultConfirmed) {
           error.show(t('refusal.reason_needed_person'));
           (opts.legalName.trim() ? adult : legal.input).focus();
+          return;
+        }
+      }
+      if (decision === 'verify' && !person) {
+        link.setError(null);
+        registered.setError(null);
+        opts.link = link.input.value;
+        opts.registeredName = registered.input.value;
+        if (!opts.link) {
+          link.setError(t('refusal.company_link_needed'));
+          link.input.focus();
+          return;
+        }
+        if (!opts.registeredName.trim()) {
+          registered.setError(t('refusal.registered_name_needed'));
+          registered.input.focus();
           return;
         }
       }
@@ -326,6 +429,8 @@ export async function render({ params, query, signal }) {
     const actions = el('div', { class: 'stack mod-decide' },
       legal ? legal.root : null,
       adult ? el('label', { class: 'switch', attrs: { for: adult.id } }, adult, el('span', {}, t('mod.verify.adult'))) : null,
+      link ? link.root : null,
+      registered ? registered.root : null,
       el('div', { class: 'mod-actions' }, approve),
       reason.root,
       el('div', { class: 'mod-actions' }, reject),
@@ -342,6 +447,10 @@ export async function render({ params, query, signal }) {
         [t('mod.verify.birthYear'), birth],
         ...companyRows,
       ]),
+      person ? null : aresPanel(r.ico, r.company_name, id, (e) => {
+        // The register's name, for the badge, unless the moderator wrote one already.
+        if (registered && !registered.input.value.trim()) registered.input.value = e.name;
+      }),
       person && r.name_changed_from ? el('p', { class: 'wrap-anywhere' }, t('mod.verify.nameBefore', { name: r.name_changed_from })) : null,
       waiting ? el('div', { class: 'note note-warning' },
         el('p', { class: 'mod-waiting' }, el('strong', {}, t('mod.verify.waitingDocs'))),
@@ -363,6 +472,256 @@ export async function render({ params, query, signal }) {
       body = a;
     } else body = el('p', { class: 'note note-warning' }, t('mod.verify.refusedFile'));
     return el('figure', { class: 'mod-doc' }, el('figcaption', { class: 'field-label' }, label), body);
+  }
+
+  // ---- new listings ------------------------------------------------------------------
+
+  async function loadListings() {
+    const rows = await listingQueue({ signal });
+    return [
+      el('h2', {}, t('mod.listings.title')),
+      el('p', { class: 'muted' }, t('mod.listings.lede')),
+      rows.length
+        ? el('ul', { class: 'mod-list' }, ...rows.map((r) => el('li', {}, listingCard(r))))
+        : empty({ title: t('mod.listings.empty'), level: 3 }),
+    ];
+  }
+
+  /** The employer's verification in words: a badge they have, or where their request stands. */
+  function verificationWords(r) {
+    if (r.employer_verification === 'company' || r.employer_verification === 'person') {
+      return t(`mod.listings.verified.${r.employer_verification}`);
+    }
+    if (r.verification_state === 'pending') return t('mod.listings.verifyPending');
+    if (r.verification_state === 'rejected') return t('mod.listings.verifyRejected');
+    return t('mod.listings.unverified');
+  }
+
+  /**
+   * A listing's card. `changed`: the employer changed the job while the moderator had it open
+   * (hint listing_changed); the card is drawn again from the queue and says so.
+   */
+  function listingCard(r, changed = false) {
+    const title = String(r.title || '');
+    const id = fid(`job-${r.id}`);
+    const error = formError();
+    const name = r.employer_name || t('notif.formerMember');
+    const ares = r.verification_kind === 'company' ? aresLink(r.ico) : null;
+    const when = r.schedule_kind ? scheduleText(r, getLang()) : '';
+    const reason = field({ id: `${id}-reason`, label: t('mod.listings.reason'), hint: t('mod.listings.reasonHint'),
+                           type: 'textarea', maxLength: LISTING_REASON_MAX });
+    const approve = el('button', { class: 'btn btn-primary btn-sm',
+      attrs: { type: 'button', 'aria-label': t('mod.listings.approveLabel', { title }) } }, t('mod.listings.approve'));
+    const decline = el('button', { class: 'btn btn-danger btn-sm',
+      attrs: { type: 'button', 'aria-label': t('mod.listings.declineLabel', { title }) } }, t('mod.listings.decline'));
+
+    async function decide(decision) {
+      error.clear();
+      reason.setError(null);
+      const text = reason.input.value;
+      if (decision === 'decline' && !text.trim()) {
+        reason.setError(t('refusal.reason_needed'));
+        reason.input.focus();
+        return;
+      }
+      approve.disabled = true;
+      decline.disabled = true;
+      card.setAttribute('aria-busy', 'true');
+      try {
+        await decideListing(r.id, decision, decision === 'decline' ? text : null, r.version);
+      } catch (err) {
+        if (!card.isConnected) return;
+        if (err && err.hint === 'listing_changed') {
+          await reloadListing(card, r.id);
+          return;
+        }
+        approve.disabled = false;
+        decline.disabled = false;
+        card.removeAttribute('aria-busy');
+        error.show(modRefusal(err));
+        return;
+      }
+      toast(t(decision === 'approve' ? 'mod.listings.approved' : 'mod.listings.declined', { title }), 'success');
+      if (card.isConnected) cardGone(card);
+    }
+    approve.addEventListener('click', () => decide('approve'));
+    decline.addEventListener('click', () => decide('decline'));
+
+    const flags = [
+      r.resubmitted ? el('span', { class: 'badge' }, t('mod.listings.resubmitted')) : null,
+      r.suspended ? el('span', { class: 'badge badge-unverified' }, t('mod.listings.suspended')) : null,
+      r.restricted ? el('span', { class: 'badge badge-unverified' }, t('mod.listings.restricted')) : null,
+    ].filter(Boolean);
+    const card = el('article', { class: 'card mod-card', attrs: { 'aria-labelledby': id } },
+      el('div', { class: 'mod-card-head' },
+        el('h3', { class: 'wrap-anywhere', attrs: { id, tabindex: '-1' } }, title),
+        ...flags),
+      el('p', { class: 'muted small' }, t('mod.listings.posted', { ago: relativeTime(r.created_at) })),
+      details([
+        [t('mod.listings.employer'), el('a', { attrs: { href: href('profile', { id: r.employer_id }) } }, name)],
+        [t('mod.listings.account'), memberSince(r.employer_created_at)],
+        [t('mod.listings.verification'), verificationWords(r)],
+        [t('mod.verify.companyName'), r.verification_kind === 'company' ? r.company_name : null],
+        [t('mod.verify.ico'), r.verification_kind === 'company' && r.ico ? [r.ico, ares ? [' ', el('a', {
+          attrs: { href: ares, target: '_blank', rel: 'noopener noreferrer' } }, t('mod.verify.ares'))] : null] : null],
+        [t('mod.verify.fullName'), r.full_name],
+        [t('mod.listings.otherJobs'), String(Math.max(0, Number(r.other_jobs) || 0))],
+      ]),
+      r.verification_kind === 'company' ? aresPanel(r.ico, r.company_name, id) : null,
+      el('h4', {}, t('mod.listings.job')),
+      details([
+        [t('mod.listings.category'), r.category ? categoryLabel(r.category) : null],
+        [t('mod.listings.place'), placeText(r, { long: true })],
+        [t('mod.listings.pay'), payText(r.payment, r.payment_type)],
+        [t('mod.listings.when'), when || null],
+        [t('mod.listings.details'), r.duration],
+        [t('mod.listings.minAge'), r.min_age != null ? String(r.min_age) : null],
+        [t('mod.listings.skills'), r.skills],
+      ]),
+      el('p', { class: 'prewrap wrap-anywhere mod-content' }, String(r.description || '')),
+      el('div', { class: 'stack mod-decide' },
+        el('div', { class: 'mod-actions' }, approve),
+        reason.root,
+        el('div', { class: 'mod-actions' }, decline),
+        error.node));
+    if (changed) error.show(t('refusal.listing_changed'));
+    return card;
+  }
+
+  /** Draws a listing's card again as the queue has it now, or takes it away once it left the queue. */
+  async function reloadListing(card, jobId) {
+    let fresh = null;
+    try {
+      fresh = (await listingQueue({ signal })).find((x) => x.id === jobId) || null;
+    } catch (err) {
+      if (isAbort(err) || (signal && signal.aborted)) return;
+    }
+    if (!card.isConnected) return;
+    if (!fresh) {
+      toast(t('mod.listings.gone'), 'info');
+      cardGone(card);
+      return;
+    }
+    const next = listingCard(fresh, true);
+    card.replaceWith(next);
+    const h = next.querySelector('h3');
+    if (h) h.focus();
+  }
+
+  // ---- support requests --------------------------------------------------------------
+
+  async function loadSupport() {
+    const done = query && typeof query.get === 'function' && query.get('state') === 'done';
+    const rows = await supportQueue(done ? 'done' : 'new', { signal });
+    const filter = el('nav', { class: 'pills', attrs: { 'aria-label': t('mod.support.filter') } },
+      ...[['new', 'mod.support.showNew'], ['done', 'mod.support.showDone']].map(([v, k]) => el('a', {
+        class: 'pill', attrs: { href: v === 'done' ? `${sectionHref('support')}?state=done` : sectionHref('support'),
+                                ...((v === 'done') === done ? { 'aria-current': 'page' } : {}) },
+      }, t(k))));
+    return [
+      el('h2', {}, t('mod.support.title')),
+      el('p', { class: 'muted' }, t(isAdmin ? 'mod.support.lede' : 'mod.support.ledeModerator')),
+      filter,
+      rows.length
+        ? el('ul', { class: 'mod-list' }, ...rows.map((r) => el('li', {}, supportCard(r))))
+        : empty({ title: t(done ? 'mod.support.emptyDone' : 'mod.support.empty'), level: 3 }),
+    ];
+  }
+
+  function supportCard(r) {
+    const id = fid(`support-${r.id}`);
+    const error = formError();
+    const topic = t(`support.topic.${r.topic}`);
+    const replies = Array.isArray(r.replies) ? r.replies : [];
+    const repliesList = el('ul', { class: 'support-replies' }, ...replies.map(replyItem));
+    repliesList.hidden = !replies.length;
+    const actions = el('div', { class: 'stack mod-decide' });
+    const doneBtn = el('button', { class: 'btn btn-sm', attrs: { type: 'button' } },
+      t(r.state === 'done' ? 'mod.support.reopen' : 'mod.support.done'));
+
+    function replyItem(x) {
+      return el('li', {},
+        el('p', { class: 'small muted' }, t('mod.support.repliedBy', {
+          name: x.staff_name || t('mod.support.formerStaff'), when: dateTimeText(x.created_at) })),
+        el('p', { class: 'prewrap wrap-anywhere' }, String(x.body || '')));
+    }
+
+    let from;
+    if (r.user_id) {
+      from = el('a', { attrs: { href: href('profile', { id: r.user_id }) } }, r.display_name || t('notif.formerMember'));
+    } else if (r.email) {
+      from = [t('mod.support.signedOut'), ' · ', el('span', { class: 'wrap-anywhere' }, r.email)];
+    } else {
+      from = t('mod.support.accountGone');
+    }
+
+    if (r.state !== 'done' && r.user_id) {
+      const text = field({ id: `${id}-reply`, label: t('mod.support.reply'), hint: t('mod.support.replyHint'),
+                           type: 'textarea', maxLength: SUPPORT_MAX, counter: true });
+      const send = el('button', { class: 'btn btn-primary btn-sm', attrs: { type: 'button' } }, t('mod.support.send'));
+      send.addEventListener('click', async () => {
+        error.clear();
+        text.setError(null);
+        const body = text.input.value.trim();
+        if (!body) {
+          text.setError(t('refusal.support_reply_empty'));
+          text.input.focus();
+          return;
+        }
+        send.disabled = true;
+        try {
+          await replySupport(r.id, body);
+        } catch (err) {
+          send.disabled = false;
+          error.show(modRefusal(err));
+          return;
+        }
+        send.disabled = false;
+        repliesList.append(replyItem({ body, created_at: new Date().toISOString(), staff_name: getMe() && getMe().displayName }));
+        repliesList.hidden = false;
+        text.input.value = '';
+        text.input.dispatchEvent(new Event('input'));
+        toast(t('mod.support.sentToast'), 'success');
+      });
+      actions.append(text.root, el('div', { class: 'mod-actions' }, send));
+    } else if (r.state !== 'done' && r.email) {
+      actions.append(el('p', { class: 'muted small' }, t('mod.support.mailtoHint')),
+        el('div', { class: 'mod-actions' }, el('a', { class: 'btn btn-primary btn-sm',
+          attrs: { href: mailtoFor(r.email, t('mod.support.mailSubject')) } }, t('mod.support.mailto'))));
+    } else if (r.state !== 'done') {
+      actions.append(el('p', { class: 'muted small' }, t('mod.support.noWay')));
+    }
+
+    doneBtn.addEventListener('click', async () => {
+      error.clear();
+      doneBtn.disabled = true;
+      const toDone = r.state !== 'done';
+      try {
+        await markSupportDone(r.id, toDone);
+      } catch (err) {
+        doneBtn.disabled = false;
+        error.show(modRefusal(err));
+        return;
+      }
+      toast(t(toDone ? 'mod.support.doneToast' : 'mod.support.reopenToast'), 'success');
+      if (card.isConnected) cardGone(card);
+    });
+    actions.append(el('div', { class: 'mod-actions' }, doneBtn), error.node);
+
+    const card = el('article', { class: 'card mod-card', attrs: { 'aria-labelledby': id } },
+      el('div', { class: 'mod-card-head' },
+        el('h3', { attrs: { id, tabindex: '-1' } }, topic),
+        r.bot_state === 'unchecked' ? el('span', { class: 'badge badge-warning' }, t('mod.support.unchecked')) : null),
+      el('p', { class: 'muted small' }, t('mod.support.sent', { ago: relativeTime(r.created_at) })),
+      details([
+        [t('mod.support.from'), from],
+        [t('mod.support.account'), r.user_id && r.account_created_at ? memberSince(r.account_created_at) : null],
+        [t('mod.support.lang'), r.lang ? r.lang.toUpperCase() : null],
+      ]),
+      el('p', { class: 'prewrap wrap-anywhere mod-content' }, String(r.message || '')),
+      repliesList,
+      actions);
+    return card;
   }
 
   // ---- reports ---------------------------------------------------------------------

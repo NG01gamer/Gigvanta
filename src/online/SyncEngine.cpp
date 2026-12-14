@@ -244,7 +244,11 @@ SyncEngine::SyncEngine(SupabaseClient* client, QObject* parent)
             // empty value here goes as null).
             edited("schedule_kind", Type::OptText), edited("start_date", Type::OptText),
             edited("end_date", Type::OptText), edited("weekdays", Type::IntList),
-            edited("start_time", Type::OptText), edited("end_time", Type::OptText) } },
+            edited("start_time", Type::OptText), edited("end_time", Type::OptText),
+            // Set by the server: a new employer's first listing waits for a
+            // moderator ('pending'), or was declined with a reason
+            // (20261229000100_listing_review.sql). Never sent.
+            pulled("review_state", Type::OptText), pulled("review_reason", Type::OptText) } },
         { "applications", "applications", "worker_id = :me",
           { ref("job_id", "jobs"), ref("worker_id", "users"), text("cover_message", true),
             text("status", true), real("hours", true), time("created_at"), time("updated_at"),

@@ -32,7 +32,7 @@ function utc(date) {
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
 const isDate = (date) => !Number.isNaN(utc(date));
 /** Whole days from a to b ('YYYY-MM-DD'). */
-const daysBetween = (a, b) => Math.round((utc(b) - utc(a)) / DAY_MS);
+export const daysBetween = (a, b) => Math.round((utc(b) - utc(a)) / DAY_MS);
 
 /** Today's date on Prague's calendar, 'YYYY-MM-DD'. */
 export function pragueToday(now = new Date()) {

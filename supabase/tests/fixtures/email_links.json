@@ -18,5 +18,10 @@
   {"kind": "moderation", "title": "Job removed by a moderator", "link_id": null, "link": "#/my-jobs"},
   {"kind": "moderation", "title": "Post removed by a moderator", "link_id": null, "link": "#/community"},
   {"kind": "moderation", "title": "Comment removed by a moderator", "link_id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301", "link": "#/community/3f2504e0-4f89-11d3-9a0c-0305e82c3301"},
-  {"kind": "moderation", "title": "Comment removed by a moderator", "link_id": null, "link": "#/community"}
+  {"kind": "moderation", "title": "Comment removed by a moderator", "link_id": null, "link": "#/community"},
+  {"kind": "listing_review", "title": "Listing approved", "link_id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301", "link": "#/my-jobs/3f2504e0-4f89-11d3-9a0c-0305e82c3301"},
+  {"kind": "listing_review", "title": "Listing not approved", "link_id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301", "link": "#/my-jobs/3f2504e0-4f89-11d3-9a0c-0305e82c3301"},
+  {"kind": "listing_review", "title": "Listing not approved", "link_id": null, "link": "#/my-jobs"},
+  {"kind": "support", "title": "Reply from Gigvanta support", "link_id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301", "link": "#/support"},
+  {"kind": "support", "title": "Reply from Gigvanta support", "link_id": null, "link": "#/support"}
 ]

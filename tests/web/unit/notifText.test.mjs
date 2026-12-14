@@ -475,10 +475,11 @@ test('a suspension says until when and whom to write to, in the reader\'s langua
   const open = notificationText(n(body('until a Gigvanta admin lifts it', site))).body;
   assert.match(open, /pozastaven do doby, než pozastavení zruší admin Gigvanty\./);
   assert.doesNotMatch(open, / ho /);
-  assert.match(open, /použijte kontakt uvedený na webu Gigvanty\.$/);
+  // Without an address set, the private support page (20261229000200_support.sql), never a public one.
+  assert.match(open, /napište podpoře Gigvanty na gigvanta\.eu\/#\/support\.$/);
   useStrings('en', strings.en);
   assert.equal(notificationText(n(body('until a Gigvanta admin lifts it', site))).body,
-    body('until a Gigvanta admin lifts it', site));
+    body('until a Gigvanta admin lifts it', 'To ask about it, write to Gigvanta support on gigvanta.eu/#/support.'));
   assert.equal(notificationText(n(body('until 31 Dec 2026, 18:00 (Prague time)', write, ' Reason: Spam.'))).body,
     body('until 31 Dec 2026, 18:00 (Prague time)', write, ' Reason: Spam.'));
   // An end date reads "ended", not "lifted by an admin".

@@ -3,10 +3,12 @@
 // wording is the app's (docs/web/server-reference.md §5, docs/web/ui-reference.md §7).
 //
 // Nothing here touches document or window at import time (node --test imports it).
+import { ADULT_WEEK_HOURS, FIXED_MAX, HOURLY_MAX, minWageOn } from './listingQuality.js';
+import { pragueToday } from './schedule.js';
 
 /** Where the request came from; each has its own fallback sentence error.<ctx>. */
 export const CONTEXTS = ['message', 'conversation', 'contact', 'job', 'post', 'comment', 'review', 'application',
-  'save', 'search', 'report', 'profile', 'account', 'auth', 'verification', 'moderation', 'marketing', 'generic'];
+  'save', 'search', 'report', 'profile', 'account', 'auth', 'verification', 'moderation', 'marketing', 'support', 'generic'];
 
 /** Server hints with their own sentence refusal.<hint>, also those of verification, moderation and admins. */
 export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_hidden', 'job_hidden_locked',
@@ -17,6 +19,17 @@ export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_
   'reason_long', 'draft_job', 'adult_unconfirmed', 'birth_year_set', 'employer_under_18', 'bad_year',
   'verification_closed', 'before_start', 'not_confirmed', 'reason_refused', 'comment_refused', 'name_locked',
   'job_text_locked',
+  // The listing rules (20261229000000_listing_quality.sql).
+  'job_title_short', 'job_description_short', 'job_description_repetitive', 'job_schedule_incomplete',
+  'job_schedule_unrealistic', 'job_pay_unrealistic',
+  // Help and support (20261229000200_support.sql).
+  'support_topic', 'support_message_short', 'support_message_long', 'support_email', 'support_bot_check',
+  'support_reply_empty', 'support_no_account',
+  // A listing changed while the moderator read it; a company's link and registered name
+  // (20261229000400_listing_support_checks.sql).
+  'listing_changed', 'company_link_needed', 'company_email_not_business', 'registered_name_needed',
+  // Hiring on a job waiting for review (20261229000500_review_hold_fixes.sql).
+  'job_under_review',
   // Suspended accounts and the admins' Users tab (rpc/admin_suspend_account).
   'suspended', 'reason_required', 'bad_until', 'already_suspended', 'is_moderator', 'admin_suspension',
   'account_suspended',
@@ -66,13 +79,22 @@ export function errorMessage(err, ctx = 'generic') {
     // New chats between young people have a daily limit of their own, wherever it was hit.
     if (e.details === 'minor_chat') return { key: 'refusal.minor_chat_rate_limit' };
     if (c === 'contact') return { key: 'refusal.contact_rate_limit' };
+    // Many signed-out requests at once (20261229000400_listing_support_checks.sql): write by email instead.
+    if (e.hint === 'support_busy') return suspended('refusal.support_busy', e.contact);
     // The server names the limit it hit; applications have a daily one.
+    if (e.details === 'support') return { key: 'refusal.support_rate_limit' };
     return { key: e.details === 'application' ? 'refusal.application_rate_limit' : 'refusal.rate_limit' };
   }
   // 4: server hints. A limited account's comment on the post of someone under 18
   // (20261227000000_safety_highs.sql) says so, not "can't message".
   if (e.hint === 'restricted' && c === 'comment') return { key: 'refusal.restricted_comment' };
   if (e.hint === 'suspended') return suspended('refusal.suspended', e.contact);
+  if (e.hint === 'job_schedule_unrealistic') return { key: 'refusal.job_schedule_unrealistic', params: { hours: ADULT_WEEK_HOURS } };
+  if (e.hint === 'job_pay_unrealistic') {
+    const wage = minWageOn(pragueToday());
+    return { key: 'refusal.job_pay_unrealistic',
+             params: { min: wage ? Math.ceil(wage.czk) : 0, hourlyMax: HOURLY_MAX, fixedMax: FIXED_MAX } };
+  }
   if (HINTS.includes(e.hint)) return { key: `refusal.${e.hint}` };
   // A file refused for its type or size, here (bad_file) or by Storage (413, 415).
   if (e.code === 'bad_file' || (c === 'verification' && (status === 413 || status === 415))) return { key: 'verify.err.file' };

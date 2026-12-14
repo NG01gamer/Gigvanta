@@ -1675,6 +1675,8 @@ private slots:
                  "DROP TRIGGER jobs_delete_conversations",
                  "DROP INDEX idx_conv_pair",
                  "ALTER TABLE conversations DROP COLUMN former_job_id",
+                 // v19's (a new employer's first listing under review).
+                 "ALTER TABLE jobs DROP COLUMN review_state", "ALTER TABLE jobs DROP COLUMN review_reason",
                  "CREATE UNIQUE INDEX idx_conv_pair ON conversations(user_a, user_b, COALESCE(job_id, 0))",
                  "UPDATE meta SET value = '5' WHERE key = 'schema_version'" }) {
             QSqlQuery q(Database::db());
@@ -1768,6 +1770,8 @@ private slots:
                  "DROP TRIGGER jobs_delete_conversations",
                  "DROP INDEX idx_conv_pair",
                  "ALTER TABLE conversations DROP COLUMN former_job_id",
+                 // v19's (a new employer's first listing under review).
+                 "ALTER TABLE jobs DROP COLUMN review_state", "ALTER TABLE jobs DROP COLUMN review_reason",
                  "CREATE UNIQUE INDEX idx_conv_pair ON conversations(user_a, user_b, COALESCE(job_id, 0))",
                  "UPDATE meta SET value = '14' WHERE key = 'schema_version'" }) {
             QSqlQuery q(Database::db());
@@ -1825,6 +1829,8 @@ private slots:
                  "DROP TRIGGER jobs_delete_conversations",
                  "DROP INDEX idx_conv_pair",
                  "ALTER TABLE conversations DROP COLUMN former_job_id",
+                 // v19's (a new employer's first listing under review).
+                 "ALTER TABLE jobs DROP COLUMN review_state", "ALTER TABLE jobs DROP COLUMN review_reason",
                  "CREATE UNIQUE INDEX idx_conv_pair ON conversations(user_a, user_b, COALESCE(job_id, 0))",
                  "UPDATE meta SET value = '15' WHERE key = 'schema_version'" }) {
             QSqlQuery q(Database::db());
@@ -2102,6 +2108,8 @@ private slots:
                  QStringLiteral("DROP TRIGGER jobs_delete_conversations"),
                  QStringLiteral("DROP INDEX idx_conv_pair"),
                  QStringLiteral("ALTER TABLE conversations DROP COLUMN former_job_id"),
+                 QStringLiteral("ALTER TABLE jobs DROP COLUMN review_state"),
+                 QStringLiteral("ALTER TABLE jobs DROP COLUMN review_reason"),
                  QStringLiteral("CREATE UNIQUE INDEX idx_conv_pair ON conversations(user_a, user_b, COALESCE(job_id, 0))"),
                  QStringLiteral("UPDATE meta SET value = '16' WHERE key = 'schema_version'") }) {
             QSqlQuery q(Database::db());
@@ -2266,6 +2274,9 @@ private slots:
                  QStringLiteral("https://example.invalid/site/#/verification"));
         QCOMPARE(app->online()->websitePage(QStringLiteral("settings/emails")),
                  QStringLiteral("https://example.invalid/site/#/settings/emails"));
+        // Help and support (Settings): the private support page, never a public issue tracker.
+        QCOMPARE(app->online()->websitePage(QStringLiteral("support")),
+                 QStringLiteral("https://example.invalid/site/#/support"));
         qputenv("MW_WEBSITE_URL", "https://example.invalid/site/#job-1");
         QCOMPARE(app->online()->websitePage(QStringLiteral("privacy")),
                  QStringLiteral("https://example.invalid/site/#/privacy"));
@@ -3893,6 +3904,66 @@ private slots:
         QVERIFY(app->jobs()->fieldErrors(fields).isEmpty());
     }
 
+    // Publishing (status open) or editing a job that isn't a draft meets the
+    // listing rules (utils/ListingQuality, the server's listing_check): a real
+    // title and description, a complete schedule, plausible pay. A draft saves
+    // without them, and an edit is checked only for what it changes.
+    void jobFieldErrorsFollowTheListingRules()
+    {
+        loginAs("employer1");
+        const QString good = QStringLiteral(
+            "Raking leaves and sweeping paths in a family garden in Letná on Saturday morning. We lend gloves "
+            "and rakes; bring sturdy shoes and clothes that can get dirty. Suits anyone who likes being outside.");
+        const QDate day = schedule::pragueToday().addDays(5);
+        QVariantMap fields{ { "title", "Garden help in Letná" }, { "description", good }, { "category", "Gardening" },
+                            { "location", "Praha 7" }, { "paymentType", "hourly" }, { "payment", 200 },
+                            { "duration", "" }, { "scheduleKind", "once" },
+                            { "startDate", day.toString(Qt::ISODate) }, { "startTime", "09:00" },
+                            { "endTime", "12:00" }, { "status", "open" } };
+        QVERIFY2(app->jobs()->fieldErrors(fields).isEmpty(), qPrintable(app->jobs()->fieldErrors(fields).keys().join(',')));
+
+        QVariantMap bad = fields;
+        bad.insert("title", "Pes");
+        bad.insert("description", "Short.");
+        bad.insert("payment", 100);
+        bad.remove("startTime");
+        bad.remove("endTime");
+        QVariantMap errors = app->jobs()->fieldErrors(bad);
+        QCOMPARE(QSet<QString>(errors.keyBegin(), errors.keyEnd()),
+                 QSet<QString>({ "title", "description", "payment", "startTime" }));
+        QVERIFY(errors.value("description").toString().contains("120 characters"));
+        QVERIFY(errors.value("payment").toString().contains("minimum wage"));
+        QCOMPARE(errors.value("startTime").toString(), QStringLiteral("Add the start and end times."));
+        // A draft saves without them.
+        bad.insert("status", "draft");
+        QVERIFY(!app->jobs()->fieldErrors(bad).contains("description"));
+        // Over 48 hours a week for adults.
+        QVariantMap weekly = fields;
+        weekly.insert("scheduleKind", "weekly");
+        weekly.insert("weekdays", QVariantList{ 1, 2, 3, 4, 5, 6 });
+        weekly.insert("startTime", "08:00");
+        weekly.insert("endTime", "17:00");
+        weekly.insert("minAge", 18);
+        QVERIFY(app->jobs()->fieldErrors(weekly).value("endTime").toString().contains("48 hours"));
+        weekly.insert("endTime", "16:00");
+        QVERIFY(app->jobs()->fieldErrors(weekly).isEmpty());
+
+        // An open job with a short description saves other changes as it is.
+        fields.insert("status", "draft");
+        fields.insert("title", "Pes a kocka");
+        fields.insert("description", "Kratce.");
+        const int id = app->jobs()->createJob(fields);
+        QVERIFY(id > 0);
+        Database::exec(QStringLiteral("UPDATE jobs SET status = 'open' WHERE id = %1").arg(id));
+        QVariantMap edit = fields;
+        edit.remove("status");
+        edit.insert("editJobId", id);
+        edit.insert("minAge", 16);
+        QVERIFY2(app->jobs()->fieldErrors(edit).isEmpty(), qPrintable(app->jobs()->fieldErrors(edit).keys().join(',')));
+        edit.insert("description", "Jiny kratky popis.");
+        QVERIFY(app->jobs()->fieldErrors(edit).contains("description"));
+    }
+
     // A Schedule details text over 100 characters (or skills over 1000) was
     // accepted here, then refused by the server, which deleted the whole job.
     // The form now keeps to the server's limits.
@@ -5479,6 +5550,14 @@ private slots:
         QVERIFY(SafetyService::isMinorSender(kaja));
         QVERIFY2(SafetyService::refusalText(QStringLiteral("minor_reply_needed")).contains("write to you"),
                  qPrintable(SafetyService::refusalText(QStringLiteral("minor_reply_needed"))));
+    }
+
+    // Hiring on a job waiting for a moderator's review is refused with hint
+    // job_under_review (20261229000500_review_hold_fixes.sql); the app says why.
+    void hiringOnAJobUnderReviewHasItsOwnSentence()
+    {
+        const QString text = SafetyService::refusalText(QStringLiteral("job_under_review"));
+        QVERIFY2(text.contains(QStringLiteral("moderator's review")), qPrintable(text));
     }
 
     // An employer could rewrite or delete a job hidden after reports and

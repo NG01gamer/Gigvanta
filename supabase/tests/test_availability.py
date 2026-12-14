@@ -45,6 +45,9 @@ READERS = {
     "private.is_moderator",
     "public.export_my_data",
     "public.mod_decide_verification",
+    # The full name a new employer gave for verification, beside their first listing
+    # (20261229000100_listing_review.sql); never availability (checked below).
+    "public.mod_listing_queue",
     "public.mod_verification_queue",
     "public.request_verification",
     "public.viewer_max_age",

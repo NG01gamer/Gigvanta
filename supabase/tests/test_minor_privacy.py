@@ -10,7 +10,7 @@ import pytest
 
 from test_backend import (YEAR, S, URL, ANON, signup, signup_raw, worker, employer, get, post, patch, ok, rpc,
                           new_job, apply, set_status, notifications, complete_application, start_chat, say, hint,
-                          _svc, _db_scalar, _db_lock)
+                          _svc, _db_scalar, _db_lock, open_verification_on_the_test_stack)
 
 PRIVATE_TITLE = "Your profile is now private"
 # As 20261228000100_profile_visibility.sql words it.
@@ -524,7 +524,7 @@ def verification_closed():
         try:
             yield
         finally:
-            _db_scalar("select public.set_verification_open(true)")
+            open_verification_on_the_test_stack()
 
 
 def test_closed_verification_refuses_requests_and_uploads(verification_closed):
@@ -544,8 +544,11 @@ def test_the_switch_is_for_the_service_key_only():
     for user in (None, worker(), employer()):
         assert rpc("set_verification_open", {"p_open": True}, user).status_code in (401, 403, 404)
     h = {"apikey": _service_key(), "Authorization": f"Bearer {_service_key()}", "Content-Type": "application/json"}
+    # Opening is refused while the test stack lacks the Vault secrets
+    # (20261229000300_verification_ready.sql; test_verification_ready.py);
+    # the service key reaches the switch either way.
     r = S.post(f"{URL}/rest/v1/rpc/set_verification_open", headers=h, json={"p_open": True})
-    assert r.status_code == 200 and r.json() is True, r.text
+    assert (r.status_code == 200 and r.json() is True) or hint(r) == "verification_not_ready", r.text
     assert _db_scalar("select private.verification_open()") == "t"
 
 

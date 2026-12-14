@@ -450,6 +450,9 @@ Item {
                             readonly property string status: job.status || ""
                             readonly property bool remote: !!job.remote
                             readonly property bool isDemo: !!job.isDemo
+                            // A new employer's first listing (server: 20261229000100_listing_review.sql).
+                            readonly property string reviewState: job.reviewState || "approved"
+                            readonly property string reviewReason: job.reviewReason || ""
 
                             readonly property var stats: root.appsByJob[jobId] || root._noApps
                             readonly property int applicants: stats.apps.length
@@ -521,12 +524,38 @@ Item {
                                             RowArrow { shown: titleMouse.containsMouse }
                                             DemoRibbon { visible: jobRow.isDemo }
                                             Badge {
+                                                objectName: "reviewBadge"
+                                                visible: (jobRow.reviewState === "pending" && jobRow.status !== "draft")
+                                                         || jobRow.reviewState === "declined"
+                                                Layout.leftMargin: Theme.spacingXS
+                                                text: jobRow.reviewState === "declined" ? "Not approved" : "Waiting for review"
+                                                color: jobRow.reviewState === "declined" ? Theme.danger : Theme.textMuted
+                                            }
+                                            Badge {
                                                 visible: jobRow.pending > 0
                                                 Layout.leftMargin: Theme.spacingXS
                                                 text: jobRow.pending + " new"
                                                 color: Theme.indicator
                                             }
                                             Item { Layout.fillWidth: true }
+                                        }
+
+                                        // Why a first listing isn't shown to anyone yet.
+                                        Text {
+                                            textFormat: Text.PlainText
+                                            Layout.fillWidth: true
+                                            visible: text !== ""
+                                            wrapMode: Text.Wrap
+                                            text: jobRow.reviewState === "declined"
+                                                  ? "A Gigvanta moderator didn't approve this job, so nobody else sees it. "
+                                                    + (jobRow.reviewReason !== "" ? "Reason: " + jobRow.reviewReason + " " : "")
+                                                    + "Edit it and save: it goes back for review."
+                                                  : jobRow.reviewState === "pending" && jobRow.status !== "draft"
+                                                    ? "A Gigvanta moderator checks a new employer's first job before it is shown to anyone. You'll get a notice when it's done."
+                                                    : ""
+                                            color: Theme.textMuted
+                                            font.pixelSize: Theme.fontSM
+                                            font.family: Theme.fontFamily
                                         }
 
                                         MetaLine {

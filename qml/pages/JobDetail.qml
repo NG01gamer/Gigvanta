@@ -370,6 +370,34 @@ Item {
                                 text: root.job.status === "draft" ? "Draft" : "Closed"
                                 color: root.job.status === "draft" ? Theme.textMuted : Theme.danger
                             }
+                            // The employer's own first listing, waiting for a moderator or
+                            // declined (server: 20261229000100_listing_review.sql).
+                            Badge {
+                                objectName: "reviewBadge"
+                                visible: root.loaded && root.isOwnJob
+                                         && ((root.job.reviewState === "pending" && root.job.status !== "draft")
+                                             || root.job.reviewState === "declined")
+                                text: root.job.reviewState === "declined" ? "Not approved" : "Waiting for review"
+                                color: root.job.reviewState === "declined" ? Theme.danger : Theme.textMuted
+                            }
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: root._mainWidth
+                            visible: root.loaded && root.isOwnJob && text !== ""
+                            wrapMode: Text.Wrap
+                            text: root.job.reviewState === "declined"
+                                  ? "A Gigvanta moderator didn't approve this job, so nobody else sees it. "
+                                    + (root.job.reviewReason ? "Reason: " + root.job.reviewReason + " " : "")
+                                    + "Edit it and save: it goes back for review."
+                                  : root.job.reviewState === "pending" && root.job.status !== "draft"
+                                    ? "Only you see this job for now. A Gigvanta moderator checks a new employer's first job before it is shown to anyone; you'll get a notice when it's done."
+                                    : ""
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                            font.family: Theme.fontFamily
                         }
 
                         // The Item follows the wrapped text's real height; a

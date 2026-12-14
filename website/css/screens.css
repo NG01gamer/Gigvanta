@@ -390,6 +390,12 @@ a.post-author { min-height: 44px; display: inline-flex; align-items: center; mar
 .form-pair > * { min-width: 0; }
 .post-job-form textarea { min-height: 140px; resize: vertical; }
 .pay-note, .age-note { margin: 0; }
+.desc-count, .pay-hint { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+.desc-count.is-enough { color: var(--success); }
+.desc-tips { margin-top: -6px; padding: 10px 14px; border-radius: var(--r-control); background: var(--surface-alt);
+  overflow-wrap: anywhere; }
+.desc-tips-title { margin: 0 0 4px; font-weight: 600; font-size: .9375rem; }
+.desc-tips-list { margin: 0; padding-left: 20px; display: grid; gap: 2px; font-size: .9375rem; color: var(--muted); }
 .when-block, .when-times, .field-stack { display: grid; gap: 16px; min-width: 0; }
 .when-times { gap: 8px; }
 .when-times .field-hint, .own-note { margin: 0; }
@@ -507,6 +513,10 @@ a.pill { text-decoration: none; }
 .mod-details dd a { overflow-wrap: anywhere; }
 .mod-content { padding-left: 12px; border-left: 2px solid var(--line); }
 .mod-docs-box { display: grid; gap: 8px; justify-items: start; }
+.mod-ares { display: grid; gap: 8px; justify-items: start; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-card); }
+.mod-ares h4 { margin: 0; }
+.mod-ares-result { display: grid; gap: 8px; width: 100%; }
+.mod-ares-result:empty { display: none; }
 .mod-docs { display: grid; gap: 12px; width: 100%; }
 .mod-docs:empty { display: none; }
 .mod-doc { margin: 0; display: grid; gap: 6px; min-width: 0; }
@@ -620,3 +630,21 @@ td .mkt-bar { margin-left: auto; min-width: 48px; }
 .mkt-font-display { margin: 0; font: 700 clamp(1.75rem, 5vw, 2.5rem)/1.1 var(--font-display); letter-spacing: -0.03em; }
 .mkt-font-body { margin: 0; font: 400 1.125rem/1.5 var(--font-body); }
 .mkt-logo img { display: block; width: 96px; height: 96px; border-radius: 22px; }
+
+/* Help and support (#/support) ------------------------------------------------------- */
+.support-form { margin: 16px 0 24px; max-width: 640px; }
+.support-sent { display: grid; gap: 8px; justify-items: start; }
+.support-sent h2 { margin: 0; }
+.support-hp { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+.support-list { list-style: none; padding: 0; }
+.support-item { display: grid; gap: 6px; }
+.support-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.support-item-head h3 { margin: 0; }
+.support-replies { list-style: none; margin: 4px 0 0; padding: 0 0 0 12px; border-left: 3px solid var(--line-strong); display: grid; gap: 8px; }
+.support-replies p { margin: 0; }
+.support-code { margin-top: 32px; }
+
+/* For employers (#/employers) */
+.cta-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.employers-steps { display: grid; gap: 10px; padding-left: 1.4em; }
+.employers-cta { margin: 16px 0; }

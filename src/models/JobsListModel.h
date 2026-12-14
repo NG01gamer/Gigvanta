@@ -95,6 +95,8 @@ public:
         StartTimeRole,
         EndTimeRole,
         ScheduleTextRole,
+        ReviewStateRole,    // "pending" | "declined" | "approved"
+        ReviewReasonRole,
     };
 
     explicit JobsListModel(Mode mode, Session* session, JobsService* svc,

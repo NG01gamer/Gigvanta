@@ -74,7 +74,10 @@ function pick(fields) {
 export async function createJob(fields, { publish }) {
   const asUser = me();
   const { data } = await rest('POST', 'jobs', {
-    body: { ...pick(fields), status: publish ? 'open' : 'draft' }, prefer: 'return=representation', asUser,
+    // listing=strict: a job that breaks the listing rules is refused with its hint, not kept as a
+    // draft as for the released apps (20261229000400_listing_support_checks.sql).
+    body: { ...pick(fields), status: publish ? 'open' : 'draft' }, prefer: 'return=representation, listing=strict',
+    asUser,
   });
   invalidateJobs();
   return Array.isArray(data) ? data[0] : data;

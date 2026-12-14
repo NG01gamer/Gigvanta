@@ -1,8 +1,9 @@
-// While VERIFICATION_OPEN is false (website/js/config.js), the website offers no way
+// While verification is closed (the server's rpc/verification_is_open, else
+// VERIFICATION_OPEN in website/js/config.js), the website offers no way
 // to send a verification request or upload ID files: My jobs, Settings and
 // #/verification say that verification opens soon. Badges and the moderator page
 // keep working. The test server's gigvanta:verification-open tag turns it on for
-// every other test; these set it to 0, which closes it whatever VERIFICATION_OPEN says.
+// every other test; these set it to 0, which closes it whatever the server or VERIFICATION_OPEN says.
 import { test, expect, signUpApi, signInPage, newJobApi, serviceRest, restAs, makeModerator, uploadIdApi, removeIdApi }
   from './fixtures.mjs';
 import { readFileSync } from 'node:fs';
@@ -71,9 +72,10 @@ test('closed verification keeps badges and the moderator page', async ({ page, t
   // A company verified while requests were open keeps its badge and its status.
   const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
   await restAs(employer, 'POST', 'rpc/request_verification', { p_kind: 'company', p_company_name: 'Firma Test s.r.o.',
-                                                               p_ico: '25596641' });
+                                                               p_ico: '25596641', p_business_email: 'jana@firmatest.cz' });
   const mod = await makeModerator(await signUpApi({ role: 'worker', age: 30, name: `Moderator ${tag}` }));
-  await restAs(mod, 'POST', 'rpc/mod_decide_verification', { p_user: employer.id, p_decision: 'verify' });
+  await restAs(mod, 'POST', 'rpc/mod_decide_verification', { p_user: employer.id, p_decision: 'verify',
+                                                             p_link: 'business_email', p_registered_name: 'Firma Test s.r.o.' });
   const job = await newJobApi(employer, { title: `Úklid ${tag}` });
   expect((await serviceRest('GET', `profiles?select=verification&id=eq.${employer.id}`))[0].verification).toBe('company');
 
@@ -163,4 +165,41 @@ test('closed verification still shows why a request was not approved', async ({ 
   await expect(line).toContainText(`Not approved: Wrong IČO ${tag}`);
   await expect(line).toContainText('Opens soon');
   await expect(line.getByRole('link')).toHaveCount(0);
+});
+
+/** Serves index.html without the test server's gigvanta:verification-open tag, so the page
+ *  follows the server's rpc/verification_is_open, answered here with `open`. */
+async function followServer(page, open) {
+  await page.context().grantPermissions(['local-network-access']);
+  await page.route(/\/(index\.html)?(\?.*)?$/, async (route) => {
+    const res = await route.fetch();
+    const tag = '<meta name="gigvanta:verification-open" content="1">';
+    const html = await res.text();
+    if (!html.includes(tag)) throw new Error('the test server sent no gigvanta:verification-open tag');
+    await route.fulfill({ response: res, body: html.replace(tag, '') });
+  });
+  const asked = [];
+  await page.route(/\/rest\/v1\/rpc\/verification_is_open$/, async (route) => {
+    asked.push(route.request().method());
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(open) });
+  });
+  return asked;
+}
+
+test('without the test switch the website follows the server', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: 30, name: `Jana ${tag}` });
+  const asked = await followServer(page, false);
+  await signInPage(page, employer);
+  await page.goto('/#/verification');
+  await expect(page.locator('main')).toContainText(SOON);
+  await expect(page.getByLabel('A company')).toHaveCount(0);
+  expect(asked.length).toBeGreaterThan(0);
+
+  await page.unroute(/\/rest\/v1\/rpc\/verification_is_open$/);
+  await page.route(/\/rest\/v1\/rpc\/verification_is_open$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: 'true' }));
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Verification' })).toBeVisible();
+  await expect(page.getByLabel('A company')).toBeChecked();
+  await expect(page.locator('main')).not.toContainText(SOON);
 });

@@ -28,8 +28,10 @@ async function approve(employer, extra = {}) {
 async function verifiedCompany(tag) {
   const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
   await restAs(employer, 'POST', 'rpc/request_verification', { p_kind: 'company', p_company_name: 'Firma Test s.r.o.',
-                                                               p_ico: '25596641' });
-  await approve(employer);
+                                                               p_ico: '25596641', p_business_email: 'jana@firmatest.cz' });
+  // A company's approval names how the link to it was confirmed and its registered name
+  // (20261229000400_listing_support_checks.sql).
+  await approve(employer, { p_link: 'business_email', p_registered_name: 'Firma Test s.r.o.' });
   return employer;
 }
 
@@ -73,6 +75,35 @@ test('company request shows waiting', async ({ page, tag }) => {
   await expect(page).toHaveURL(/#\/verification$/);
   await page.goto('/#/settings');
   await expect(page.locator('.settings-verification')).toContainText('Waiting for a moderator');
+});
+
+test('a company is the first choice, needs no ID photos, and its IČO is checked as it is typed', async ({ page, tag }) => {
+  const employer = await signUpApi({ role: 'employer', age: null, name: `Firma ${tag}` });
+  await signInPage(page, employer);
+  await page.goto('/#/verification');
+  await expect(page.getByLabel('A company')).toBeChecked();
+  // ARES, then the link to the company (20261229000400_listing_support_checks.sql §6).
+  await expect(page.locator('main')).toContainText('No ID photos needed: a moderator looks the IČO up in the public '
+    + "business register (ARES), then confirms that you act for the company by a code sent to an email on the company's "
+    + 'own domain.');
+  await expect(page.locator('input[type=file]').filter({ visible: true })).toHaveCount(0);
+  // The business email says what it is for, and a free mailbox is pointed out as it is typed.
+  const email = page.getByLabel("Business email on the company's own domain");
+  await expect(email).toHaveAccessibleDescription(/A moderator sends a code to this address/);
+  const free = page.getByText('This is a free mailbox, not the company\'s own domain, so', { exact: false });
+  await expect(free).toBeHidden();
+  await email.fill('firma.test@seznam.cz');
+  await expect(free).toBeVisible();
+  await email.fill('jana@firmatest.cz');
+  await expect(free).toBeHidden();
+  const bad = "That IČO isn't valid. It has 8 digits; check it in the business register.";
+  const ico = page.getByLabel('IČO', { exact: true });
+  await ico.fill('2559664');
+  await expect(page.getByText(bad)).toHaveCount(0);
+  await ico.pressSequentially('2');
+  await expect(page.getByText(bad)).toBeVisible();
+  await ico.fill('25596641');
+  await expect(page.getByText(bad)).toHaveCount(0);
 });
 
 test('the server\'s refusal is told in words', async ({ page, tag }) => {

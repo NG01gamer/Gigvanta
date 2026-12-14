@@ -32,6 +32,11 @@ struct Job
     QString     weekdays;       // "1,3,5" (ISO: 1 = Monday)
     QString     startTime;      // "HH:MM:SS"
     QString     endTime;
+    // A new employer's first listing: "pending" (waiting for a moderator),
+    // "declined" (with the moderator's reason) or "approved"; empty for a
+    // job not pulled since (read as approved). Pulled only.
+    QString     reviewState;
+    QString     reviewReason;
 
     // Joined / computed:
     QString     employerName;

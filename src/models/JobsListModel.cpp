@@ -108,6 +108,8 @@ QHash<int, QByteArray> JobsListModel::roleNames() const
         { StartTimeRole,         "startTime" },
         { EndTimeRole,           "endTime" },
         { ScheduleTextRole,      "scheduleText" },
+        { ReviewStateRole,       "reviewState" },
+        { ReviewReasonRole,      "reviewReason" },
     };
 }
 
@@ -161,6 +163,8 @@ QVariant JobsListModel::roleValue(const Job& r, int role) const
     case StartTimeRole:         return r.startTime.left(5);
     case EndTimeRole:           return r.endTime.left(5);
     case ScheduleTextRole:      return schedule::text(scheduleOf(r));
+    case ReviewStateRole:       return r.reviewState.isEmpty() ? QStringLiteral("approved") : r.reviewState;
+    case ReviewReasonRole:      return r.reviewReason;
     default:                    return {};
     }
 }
@@ -357,6 +361,7 @@ void JobsListModel::refresh()
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
             "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
             "       j.schedule_kind, j.start_date, j.end_date, j.weekdays, j.start_time, j.end_time, "
+            "       j.review_state, j.review_reason, "
             "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
             "       u.verification AS employer_verification, u.verified_company_name AS employer_company_name, "
             "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating, "
@@ -371,6 +376,7 @@ void JobsListModel::refresh()
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
             "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
             "       j.schedule_kind, j.start_date, j.end_date, j.weekdays, j.start_time, j.end_time, "
+            "       j.review_state, j.review_reason, "
             "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
             "       u.verification AS employer_verification, u.verified_company_name AS employer_company_name, "
             "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating, "
@@ -400,6 +406,7 @@ void JobsListModel::refresh()
             "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
             "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
             "       j.schedule_kind, j.start_date, j.end_date, j.weekdays, j.start_time, j.end_time, "
+            "       j.review_state, j.review_reason, "
             "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
             "       u.verification AS employer_verification, u.verified_company_name AS employer_company_name, "
             "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating, "
@@ -465,6 +472,8 @@ void JobsListModel::refresh()
         r.weekdays       = q.value(QStringLiteral("weekdays")).toString();
         r.startTime      = q.value(QStringLiteral("start_time")).toString();
         r.endTime        = q.value(QStringLiteral("end_time")).toString();
+        r.reviewState    = q.value(QStringLiteral("review_state")).toString();
+        r.reviewReason   = q.value(QStringLiteral("review_reason")).toString();
         if (m_mode != MyPosted) {
             // A job whose last day has passed takes no more applications
             // (the server closes it at night): it leaves the lists now.

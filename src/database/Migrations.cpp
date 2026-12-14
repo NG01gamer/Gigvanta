@@ -511,6 +511,17 @@ QStringList Migrations::schemaV18()
     };
 }
 
+// v19: a new employer's first listing waits for a moderator (server:
+// 20261229000100_listing_review.sql). jobs.review_state is 'pending',
+// 'approved' or 'declined' (NULL for a job not pulled since: read as
+// approved), review_reason the moderator's reason for a decline. Both are
+// pulled only, never sent. The jobs pull starts over so they come in.
+static const char* kSchemaV19 = R"SQL(
+ALTER TABLE jobs ADD COLUMN review_state TEXT;
+ALTER TABLE jobs ADD COLUMN review_reason TEXT;
+DELETE FROM sync_state WHERE table_name = 'jobs'
+)SQL";
+
 bool Migrations::applyV17()
 {
     QSqlDatabase conn = Database::db();
@@ -837,6 +848,13 @@ bool Migrations::migrate()
             return false;
         }
         current = 18;
+    }
+
+    if (current < 19) {
+        if (!applyStatements(19, kSchemaV19)) {
+            return false;
+        }
+        current = 19;
     }
 
     if (current != kCurrentVersion) {

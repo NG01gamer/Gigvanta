@@ -1170,6 +1170,14 @@ def _db_scalar(sql):
     return out.strip()
 
 
+def open_verification_on_the_test_stack():
+    """Opens employer verification on the test stack, past the owner's readiness
+    check (20261229000300_verification_ready.sql: the stack has no Vault secrets)."""
+    _db_scalar("do $$ begin if to_regclass('private.verification_settings') is not null then "
+               "insert into private.verification_settings as s (id, open, changed_at) values (true, true, now()) "
+               "on conflict (id) do update set open = true; end if; end $$;")
+
+
 @contextlib.contextmanager
 def _db_lock(name, shared):
     """Holds a Postgres advisory lock (shared or exclusive) until the block ends.

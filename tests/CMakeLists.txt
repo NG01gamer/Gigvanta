@@ -41,6 +41,11 @@ foreach(tst_file IN LISTS MW_TEST_SOURCES)
         target_sources(${tst_name} PRIVATE ${CMAKE_SOURCE_DIR}/src/utils/Schedule.cpp)
         # It reads the website's filter cases (supabase/tests/fixtures).
         target_compile_definitions(${tst_name} PRIVATE MW_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    elseif(tst_name STREQUAL "tst_listing_quality")
+        target_sources(${tst_name} PRIVATE ${CMAKE_SOURCE_DIR}/src/utils/ListingQuality.cpp
+                                           ${CMAKE_SOURCE_DIR}/src/utils/Schedule.cpp)
+        # It reads the listing cases the server and the website share (supabase/tests/fixtures).
+        target_compile_definitions(${tst_name} PRIVATE MW_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     elseif(tst_name STREQUAL "tst_legacy_data")
         target_sources(${tst_name} PRIVATE ${CMAKE_SOURCE_DIR}/src/core/LegacyData.cpp)
     elseif(tst_name STREQUAL "tst_workflow" OR tst_name STREQUAL "tst_online" OR tst_name STREQUAL "tst_links")

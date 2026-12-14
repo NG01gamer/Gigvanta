@@ -487,8 +487,44 @@ Item {
                         Layout.columnSpan: root.wide ? 2 : 1
                         labelText: "Description"
                         placeholder: "What needs doing, when, and anything a worker should bring"
+                        // Read after the name: how long it is against the minimum.
+                        hint: descCount.text
                         onTextChanged: errorText = text.length > 5000 ? "Keep the description to 5000 characters or fewer ("
                                                                         + text.length + " now)." : ""
+                    }
+
+                    // The description's count against the listing rules (at
+                    // least 120 characters and 20 words), and what to write about.
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.columnSpan: root.wide ? 2 : 1
+                        spacing: Theme.spacingXS
+                        readonly property var count: App.jobs.descriptionCount(descField.text)
+
+                        Text {
+                            id: descCount
+                            objectName: "descCount"
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            text: parent.count.chars + " characters, " + parent.count.words + " words (at least "
+                                  + parent.count.minChars + " characters and " + parent.count.minWords + " words)"
+                            color: parent.count.enough ? Theme.success : Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                            font.family: Theme.fontFamily
+                            wrapMode: Text.Wrap
+                        }
+                        Text {
+                            objectName: "descTips"
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            text: "What makes a good description: the tasks (what exactly needs doing), the place "
+                                  + "(where the work is and how to get there), who it suits (experience, languages, "
+                                  + "physical work), what to bring and what you provide, and how pay works."
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.fontSM
+                            font.family: Theme.fontFamily
+                            wrapMode: Text.Wrap
+                        }
                     }
 
                     MwComboBox {
@@ -580,7 +616,25 @@ Item {
                         labelText: root.paymentType === "Hourly" ? "Pay per hour (Kč)" : "Pay for the whole job (Kč)"
                         placeholder: "e.g. 350"
                         validator: IntValidator { bottom: 1; top: 999999 }
+                        hint: payHint.visible ? payHint.text : ""
                         onTextChanged: errorText = ""
+                    }
+
+                    // The Czech minimum wage beside hourly pay, and the next one once it is known.
+                    Text {
+                        id: payHint
+                        objectName: "payHint"
+                        readonly property var wage: App.jobs.minimumWage()
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        Layout.columnSpan: root.wide ? 2 : 1
+                        visible: root.paymentType === "Hourly" && wage.now > 0
+                        text: "The Czech minimum wage is " + wage.now + " Kč an hour"
+                              + (wage.next > 0 ? ", and " + wage.next + " Kč from " + wage.nextFromText : "") + "."
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSM
+                        font.family: Theme.fontFamily
+                        wrapMode: Text.Wrap
                     }
 
                     Text {

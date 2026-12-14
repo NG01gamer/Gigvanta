@@ -5,12 +5,21 @@
  *  (the form then points people to signing in). */
 export const SIGNUP_OPEN = true;
 
-/** Asking to be verified and uploading ID files on the website. Stays false
- *  until the Vault secrets for the automatic deletion of ID files exist and a
- *  moderator is chosen (supabase/README.md); then one commit flips it. While it
- *  is false, the verification screens say it opens soon; badges and the
- *  moderator page work either way. */
+/** Asking to be verified and uploading ID files on the website: the fallback
+ *  for a page that couldn't ask the server. The website follows the server's
+ *  switch (rpc/verification_is_open), which the owner can only open once the
+ *  Vault secrets for the automatic deletion of ID files exist and a moderator
+ *  is chosen (supabase/README.md). While it is closed, the verification
+ *  screens say it opens soon; badges and the moderator page work either way. */
 export const VERIFICATION_OPEN = false;
+
+// What the server said (true or false), or null while unknown.
+let serverVerificationOpen = null;
+
+/** Remembers the server's answer (main.js asks it); anything but a boolean forgets it. */
+export function setServerVerificationOpen(open) {
+  serverVerificationOpen = typeof open === 'boolean' ? open : null;
+}
 
 /** Where the app's releases and issues live when the page can't tell. */
 export const DEFAULT_REPO = 'NG01gamer/Gigvanta';
@@ -59,11 +68,13 @@ export function signupOpen() {
   return SIGNUP_OPEN;
 }
 
-/** VERIFICATION_OPEN, unless the test server's switch (honoured only on
- *  127.0.0.1) says 0 or 1: the browser tests see both states either way. */
+/** The server's switch, else VERIFICATION_OPEN, unless the test server's switch
+ *  (honoured only on 127.0.0.1) says 0 or 1: the browser tests see both states
+ *  either way. */
 export function verificationOpen() {
   const test = location.hostname === '127.0.0.1' ? meta('gigvanta:verification-open') : null;
   if (test === '0') return false;
   if (test === '1') return true;
+  if (serverVerificationOpen !== null) return serverVerificationOpen;
   return VERIFICATION_OPEN;
 }

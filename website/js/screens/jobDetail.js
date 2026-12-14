@@ -239,6 +239,20 @@ export async function render({ params, signal }) {
   try { all = await listOpenJobs({ signal }); } catch (err) { if (signal && signal.aborted) throw err; }
   drawSimilar();
 
+  // --- A first listing held for review: only its employer reaches it here ---------
+  // (the jobs row; supabase/migrations/20261229000100_listing_review.sql).
+  function reviewNotice(j) {
+    if (j.review_state === 'pending' && j.status !== 'draft') {
+      return el('div', { class: 'note note-warning', attrs: { role: 'status' } },
+        el('p', {}, el('strong', {}, t('job.review.pending'))), el('p', {}, t('job.review.pendingBody')));
+    }
+    if (j.review_state !== 'declined') return null;
+    return el('div', { class: 'note note-warning', attrs: { role: 'status' } },
+      el('p', {}, el('strong', {}, t('job.review.declined'))),
+      j.review_reason ? el('p', { class: 'prewrap wrap-anywhere' }, t('my_jobs.review.reason', { reason: j.review_reason })) : null,
+      el('p', {}, el('a', { attrs: { href: href('postJob', { id: j.id }) } }, t('job.review.edit'))));
+  }
+
   // --- The page --------------------------------------------------------------------
   const reviews = Number(job.employer_review_count) || 0;
   const page = el('section', { class: 'wrap screen job-page' },
@@ -246,6 +260,7 @@ export async function render({ params, signal }) {
       el('p', { class: 'eyebrow' }, categoryLabel(job.category)),
       el('h1', { attrs: { tabindex: '-1' } }, job.title),
       !isOpen ? statusBadge(job.status) : null,
+      own ? reviewNotice(job) : null,
       payFigure(job, { label: true }),
       slots[0]),
     el('div', { class: 'job-layout' },

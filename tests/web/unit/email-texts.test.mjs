@@ -83,8 +83,9 @@ test('every group has a header label and every line a status tag, naming nobody'
     assert.ok(texts[k].cs.length <= 20 && texts[k].en.length <= 20, `${k} is short`);
   }
   // Every line has its tag (a removed job's lines, by the employer or by a moderator, use tag.closed;
-  // a moderator's notices to the employer or author tag.moderation).
-  const TAG_OF = { removed: 'closed', removedByModerator: 'closed', ...Object.fromEntries(MODERATION.map((m) => [m, 'moderation'])) };
+  // a moderator's notices to the employer or author tag.moderation, a decision on a first listing tag.listing).
+  const TAG_OF = { removed: 'closed', removedByModerator: 'closed', listingApproved: 'listing', listingDeclined: 'listing', supportReply: 'support',
+    ...Object.fromEntries(MODERATION.map((m) => [m, 'moderation'])) };
   for (const k of Object.keys(texts).filter((k) => k.startsWith('line.'))) {
     const base = k.split('.')[1];
     assert.ok(texts[`tag.${TAG_OF[base] ?? base}`], `${k} has a tag`);
@@ -112,4 +113,20 @@ test('the wrapper keeps the template\'s look and leaves room for the email', () 
   assert.match(footOpen, /^<\/table>\n<\/td><\/tr>\n<tr><td class="gv-foot gv-pad"[^\n]*\n$/);
   assert.match(footClose, /^<p [^\n]*Začněte v malém\. Dojděte dál\.[^\n]*Start small\. Go further\.[^\n]*\n<\/td><\/tr>\n[\s\S]*<\/html>\n$/);
   for (const part of [head, footOpen, footClose]) assert.doesNotMatch(part, /\{\{ \./, 'no template variable is left');
+});
+
+test('a decision on a first listing names neither the job nor the reason (20261229000100_listing_review.sql)', () => {
+  for (const k of ['subject.listingApproved', 'subject.listingDeclined', 'line.listingApproved', 'line.listingDeclined']) {
+    assert.ok(texts[k], k);
+    assert.doesNotMatch(texts[k].cs + texts[k].en, /\{/, `${k} names nothing`);
+  }
+  assert.ok(texts['tag.listing']);
+});
+
+test('a reply from support says only that a reply came (20261229000200_support.sql)', () => {
+  for (const k of ['subject.supportReply', 'line.supportReply']) {
+    assert.ok(texts[k], k);
+    assert.doesNotMatch(texts[k].cs + texts[k].en, /\{/, `${k} names nothing`);
+  }
+  assert.ok(texts['tag.support']);
 });

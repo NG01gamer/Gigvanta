@@ -26,7 +26,9 @@ for (const [locale, lang] of [['en-US', 'en'], ['cs-CZ', 'cs']]) {
       expect(text).toContain(s['privacy.emails.body'][0]);
       expect(text).not.toContain('[[');
       expect(text).toContain(s['privacy.ids.body'][2]);
-      await expect(page.locator('main a[href="https://github.com/NG01gamer/Gigvanta/issues"]')).toHaveCount(1);
+      // Questions go to the private support page, never to public GitHub issues.
+      await expect(page.locator('main a[href="#/support?topic=privacy"]')).toHaveCount(1);
+      await expect(page.locator('main a[href*="github.com"]')).toHaveCount(0);
       expect(text).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i); // no personal email address
 
       await page.goto('/#/sign-up');

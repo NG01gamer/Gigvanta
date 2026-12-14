@@ -92,6 +92,18 @@ export async function render(ctx) {
     return el('button', { class: cls, attrs: { type: 'button', 'aria-label': aria }, on: { click: onClick } }, label);
   }
 
+  // A first listing waiting for a moderator, or declined with their reason
+  // (supabase/migrations/20261229000100_listing_review.sql).
+  function reviewNote(job) {
+    if (job.review_state === 'pending' && job.status !== 'draft') {
+      return el('p', { class: 'muted small' }, t('my_jobs.review.pendingBody'));
+    }
+    if (job.review_state !== 'declined') return null;
+    return el('div', { class: 'note note-warning' },
+      el('p', {}, t('my_jobs.review.declinedBody')),
+      job.review_reason ? el('p', { class: 'prewrap wrap-anywhere' }, t('my_jobs.review.reason', { reason: job.review_reason })) : null);
+  }
+
   function row(job) {
     const titleId = `mj-${n}-${job.id}`;
     const ago = relativeTime(job.created_at);
@@ -126,7 +138,11 @@ export async function render(ctx) {
             t('my_jobs.applicants', { count: applicants }))
           : el('span', { class: 'muted' }, t(job.status === 'draft' ? 'my_jobs.publishToReceive' : 'my_jobs.noApplicants')),
         fresh ? el('span', { class: 'badge badge-new' }, t('my_jobs.new', { count: fresh })) : null,
-        job.hidden ? el('span', { class: 'badge badge-warning' }, t('my_jobs.hidden')) : null),
+        job.hidden ? el('span', { class: 'badge badge-warning' }, t('my_jobs.hidden')) : null,
+        job.review_state === 'pending' && job.status !== 'draft'
+          ? el('span', { class: 'badge badge-warning' }, t('my_jobs.review.pending')) : null,
+        job.review_state === 'declined' ? el('span', { class: 'badge badge-warning' }, t('my_jobs.review.declined')) : null),
+      reviewNote(job),
       actions);
   }
 
@@ -170,8 +186,9 @@ export async function render(ctx) {
       const saved = await setJobStatus(job.id, status);
       const before = job.status;
       Object.assign(job, saved);
-      toast(t(status === 'closed' ? 'my_jobs.closed' : before === 'draft' ? 'post_job.published' : 'my_jobs.reopened'),
-            'success');
+      toast(t(status === 'closed' ? 'my_jobs.closed'
+        : before === 'draft' ? (saved.review_state === 'pending' ? 'post_job.publishedForReview' : 'post_job.published')
+          : 'my_jobs.reopened'), 'success');
       // Focus follows the job into its new group: a closed one to its Reopen,
       // so a second press doesn't act on whatever moved into its place.
       redrawAt(job, status === 'closed' ? `[aria-label="${CSS.escape(t('my_jobs.reopenLabel', { title: job.title }))}"]` : null);

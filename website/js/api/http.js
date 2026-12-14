@@ -105,7 +105,10 @@ export async function rest(method, path, opts = {}) {
     return await restOnce(method, path, opts);
   } catch (err) {
     // A suspended account's refused write says whom to write to (core/refusals.js).
-    if (err instanceof ApiError && err.hint === 'suspended') err.contact = await suspensionContact();
+    // So does a signed-out support request while too many arrive at once.
+    if (err instanceof ApiError && (err.hint === 'suspended' || err.hint === 'support_busy')) {
+      err.contact = await suspensionContact();
+    }
     throw err;
   }
 }

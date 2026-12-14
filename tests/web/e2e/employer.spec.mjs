@@ -1,6 +1,6 @@
 // Screens for employers: Post a job (new and edit) and My jobs.
 import { test, expect, signUpApi, signInPage, newJobApi, applyApi, setStatusApi, serviceRest, stubThirdParties,
-  stackEnv, restAs, confirmApi } from './fixtures.mjs';
+  stackEnv, restAs, confirmApi, GOOD_DESCRIPTION } from './fixtures.mjs';
 
 const nav = (page) => page.getByRole('navigation', { name: 'Main' }).filter({ visible: true });
 
@@ -35,7 +35,7 @@ test('post a draft, publish, edit and close a job', async ({ page, browser, tag 
   const title = `Hlídání psa ${tag}`;
   await page.getByLabel('Title', { exact: true }).fill(title);
   await expect(page.getByText('Enter a title.', { exact: true })).toHaveCount(0);
-  await page.getByLabel('Description').fill('Dvakrát týdně procházka se psem v Letenských sadech.');
+  await page.getByLabel('Description').fill(GOOD_DESCRIPTION);
   await page.getByLabel('Category').selectOption({ label: 'Pet sitting' });
   await page.getByLabel('Location').selectOption({ label: 'Praha 7' });
   await page.getByLabel('Skills (optional, comma-separated)').fill('psi, trpělivost');
@@ -118,10 +118,10 @@ test('Enter in a one-line field saves like the main button; in the description i
   const title = `Venčení psa ${tag}`;
   await page.getByLabel('Title', { exact: true }).fill(title);
   const desc = page.getByLabel('Description');
-  await desc.fill('První řádek');
+  await desc.fill(GOOD_DESCRIPTION);
   await desc.press('Enter');
   await desc.pressSequentially('druhý řádek');
-  await expect(desc).toHaveValue('První řádek\ndruhý řádek');
+  await expect(desc).toHaveValue(`${GOOD_DESCRIPTION}\ndruhý řádek`);
   await expect(page).toHaveURL(/#\/post-job$/);
   expect(await serviceRest('GET', `jobs?select=id&employer_id=eq.${employer.id}`)).toHaveLength(0);
 
@@ -136,7 +136,7 @@ test('Enter in a one-line field saves like the main button; in the description i
   await expect(page).not.toHaveURL(/#\/post-job$/);
   const jobs = await serviceRest('GET', `jobs?select=*&employer_id=eq.${employer.id}`);
   expect(jobs).toHaveLength(1);
-  expect(jobs[0]).toMatchObject({ title, status: 'open', description: 'První řádek\ndruhý řádek' });
+  expect(jobs[0]).toMatchObject({ title, status: 'open', description: `${GOOD_DESCRIPTION}\ndruhý řádek` });
 
   // Edit job: Enter saves the changes.
   await page.goto(`/#/post-job/${jobs[0].id}`);
@@ -181,7 +181,7 @@ test('a job like one hidden after reports is refused with the reason, and the te
   await signInPage(page, employer);
   await page.goto('/#/post-job');
   await page.getByLabel('Title', { exact: true }).fill(`Barman ${tag}`);
-  await page.getByLabel('Description').fill('Večerní směna');
+  await page.getByLabel('Description').fill(`Večerní směna. ${GOOD_DESCRIPTION}`);
   await page.getByLabel('Category').selectOption({ label: 'Event assistance' });
   await page.getByLabel('Location').selectOption({ label: 'Praha 1' });
   await page.getByRole('radio', { name: 'Fixed' }).check();

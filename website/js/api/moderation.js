@@ -88,13 +88,15 @@ export async function openDocuments(userId, { signal } = {}) {
 }
 
 /**
- * decideVerification(userId, 'verify'|'reject', {reason, legalName, adultConfirmed})
+ * decideVerification(userId, 'verify'|'reject', {reason, legalName, adultConfirmed, registeredName, link})
+ * (a company's approval: link 'business_email', a code sent to the company's own-domain email came
+ * back, which confirms that the person acts for the company, and registeredName, its name in the register, which the badge shows)
  *   -> {state, documentsDeleted}.
  * A refused decision throws and deletes nothing. Once it is recorded, the files
  * are deleted and the server is told; if either fails, documentsDeleted is false
  * and the decision still stands.
  */
-export async function decideVerification(userId, decision, { reason, legalName, adultConfirmed } = {}) {
+export async function decideVerification(userId, decision, { reason, legalName, adultConfirmed, registeredName, link } = {}) {
   const opts = asMe();
   const verify = decision === 'verify';
   const state = await rpc('mod_decide_verification', {
@@ -103,6 +105,8 @@ export async function decideVerification(userId, decision, { reason, legalName, 
     p_reason: verify ? null : orNull(reason),
     p_legal_name: verify ? orNull(legalName) : null,
     p_adult_confirmed: verify && adultConfirmed === true,
+    p_registered_name: verify ? orNull(registeredName) : null,
+    p_link: verify ? orNull(link) : null,
   }, opts);
   let documentsDeleted = true;
   try {
@@ -126,6 +130,34 @@ export async function reportQueue({ signal } = {}) {
 export async function resolveReport(kind, id, decision, note) {
   await rpc('mod_resolve_report', { p_target_kind: kind, p_target_id: id, p_decision: decision, p_note: orNull(note) },
             asMe());
+}
+
+// ---------------------------------------------------------------------------
+// New listings: a new employer's first jobs wait for a moderator
+// (supabase/migrations/20261229000100_listing_review.sql).
+// ---------------------------------------------------------------------------
+
+/** The longest reason a declined listing can carry. */
+export const LISTING_REASON_MAX = 500;
+
+/**
+ * listingQueue() -> the open jobs waiting for review, oldest first: the job's
+ * text and details, and who posted it (employer_name, employer_created_at,
+ * employer_verification, verification_state/kind, company_name, ico,
+ * full_name, other_jobs, suspended, restricted, resubmitted).
+ */
+export async function listingQueue({ signal } = {}) {
+  const data = await rpc('mod_listing_queue', {}, { ...asMe(), signal });
+  return Array.isArray(data) ? data : [];
+}
+
+/**
+ * decideListing(jobId, 'approve'|'decline', reason, version): a decline needs a reason, which the
+ * employer reads. `version` is the queue row's: a job changed since is refused with hint listing_changed.
+ */
+export async function decideListing(jobId, decision, reason, version) {
+  return rpc('mod_decide_listing', { p_job: jobId, p_decision: decision, p_reason: orNull(reason),
+                                     p_seen: orNull(version) }, asMe());
 }
 
 /** recentLog() -> the newest 50 decisions and looks, newest first. */

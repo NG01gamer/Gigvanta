@@ -121,9 +121,15 @@ export async function signInPage(page, user) {
   await page.reload();
 }
 
-/** The defaults are new_job_body() in supabase/tests/test_backend.py. */
+// A description that meets the listing rules (20261229000000_listing_quality.sql),
+// so a job made here can be edited on the website.
+// Words that tests search for (a day, a time of day) stay out of it.
+export const GOOD_DESCRIPTION = 'Prochazka se psem ve Strasnicich. Dvakrat denne asi hodinu v parku u Gutovky. '
+  + 'Pes je klidny labrador, voditko a sacky dostanete od nas. Hodi se pro kazdeho, kdo ma rad psy a pohyb.';
+
+/** Like new_job_body() in supabase/tests/test_backend.py, with a description long enough to edit on the website. */
 export function newJobBody(fields = {}) {
-  return { title: 'Venceni psa', description: 'Prochazka se psem ve Strasnicich', category: 'Pet sitting',
+  return { title: 'Venceni psa', description: GOOD_DESCRIPTION, category: 'Pet sitting',
            location: 'Praha 10', payment_type: 'hourly', payment: 150, duration: '2 h', remote: false,
            skills: 'dogs', min_age: 15, ...fields };
 }
@@ -408,10 +414,10 @@ const TURNSTILE_STUB = `(() => {
 })();`;
 
 // GitHub's releases list, so the download section never reaches GitHub from a
-// test. A test that routes api.github.com on its page itself wins over this.
+// test. A test that routes api.github.com (or ARES) on its page itself wins over this.
 const RELEASES_FIXTURE = readFileSync(new URL('./data/releases-gigvanta.json', import.meta.url), 'utf8');
 
-/** Routes Cloudflare Turnstile and GitHub to the stand-ins above. The `page`
+/** Routes Cloudflare Turnstile and GitHub to the stand-ins above, and blocks ARES. The `page`
  *  fixture does this for its own context; call it for a context a test makes. */
 export async function stubThirdParties(context) {
   await context.route('https://challenges.cloudflare.com/**', (route) =>
@@ -419,6 +425,9 @@ export async function stubThirdParties(context) {
   await context.route('https://api.github.com/**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: RELEASES_FIXTURE,
                     headers: { 'access-control-allow-origin': '*' } }));
+  // ARES, the business register the moderator page reads: never the real one
+  // from a test (ares.spec.mjs routes it on its page with the answers it needs).
+  await context.route('https://ares.gov.cz/**', (route) => route.abort('blockedbyclient'));
 }
 
 export const test = base.extend({
@@ -428,9 +437,22 @@ export const test = base.extend({
   tag: async ({}, use) => { await use('t' + rand6()); },
 
   // Employer verification is closed on the server until the owner opens it
-  // (20261224100000_minor_privacy.sql); the tests open it on their stack.
+  // (20261224100000_minor_privacy.sql); the tests open it on their stack. The
+  // owner's switch refuses without the Vault secrets and a moderator
+  // (20261229000300_verification_ready.sql), so this writes the setting.
   verificationOpenOnServer: [async ({}, use) => {
-    await serviceRest('POST', 'rpc/set_verification_open', { p_open: true });
+    dbScalar('insert into private.verification_settings as s (id, open, changed_at) values (true, true, now()) '
+             + 'on conflict (id) do update set open = true');
+    await use();
+  }, { auto: true, scope: 'worker' }],
+
+  // The listing rules (20261229000000_listing_quality.sql) are off on the
+  // server for the tests, which post short jobs through the API to test other
+  // things. The form keeps its own checks, so jobs posted through the website
+  // meet them; listing-quality.spec.mjs covers the form, and the server suite
+  // the rules.
+  listingRulesOffOnServer: [async ({}, use) => {
+    await serviceRest('POST', 'rpc/set_listing_rules', { p_checks_on: false, p_trusted_after: 0 });
     await use();
   }, { auto: true, scope: 'worker' }],
 

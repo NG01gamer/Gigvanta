@@ -235,13 +235,26 @@ export async function render({ signal }) {
       ico: field({ id: fid('ico'), label: t('verify.field.ico'), inputmode: 'numeric', autocomplete: 'off', maxLength: 12,
                    value: form.ico }),
       businessEmail: field({ id: fid('email'), label: t('verify.field.businessEmail'), type: 'email', autocomplete: 'email',
-                             maxLength: 254, value: form.businessEmail }),
+                             maxLength: 254, value: form.businessEmail, hint: t('verify.field.businessEmailHint') }),
       website: field({ id: fid('web'), label: t('verify.field.website'), type: 'url', autocomplete: 'url',
                        placeholder: 'https://', maxLength: 200, value: form.website }),
     };
     const order = ['companyName', 'ico', 'businessEmail', 'website'];
     const remember = () => { for (const k of order) form[k] = f[k].input.value; };
     for (const k of order) f[k].input.addEventListener('input', remember);
+    // A free mailbox can't confirm the link to the company: say so under the field.
+    const freeMail = el('p', { class: 'note', attrs: { id: fid('email-free'), 'aria-live': 'polite' }, hidden: true },
+      t('verify.field.businessEmailFree'));
+    f.businessEmail.root.append(freeMail);
+    const showFreeMail = () => { freeMail.hidden = !v.freeMailDomain(f.businessEmail.input.value); };
+    f.businessEmail.input.addEventListener('input', showFreeMail);
+    showFreeMail();
+    // The IČO's check digit, as soon as 8 digits are typed (before the first send, too).
+    f.ico.input.addEventListener('input', () => {
+      if (String(f.ico.input.value).replace(/\s+/g, '').length < 8) { if (!tried) f.ico.setError(null); return; }
+      const e = v.ico(f.ico.input.value);
+      f.ico.setError(e ? t(e.key, e.params) : null);
+    });
 
     // The name is changed under Me, Edit profile.
     const legal = field({ id: fid('legal'), label: t('verify.field.legalName'), value: me.fullName || '',

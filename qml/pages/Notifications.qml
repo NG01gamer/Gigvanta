@@ -51,6 +51,10 @@ Item {
             // A moderator's decision on the employer's own request, or a
             // request that expired: their status is in Settings.
             return "settings:verification";
+        case "listing_review":
+            // A moderator's decision on the employer's own first listing
+            // (20261229000100_listing_review.sql): the job, in its own page.
+            return linkId > 0 ? "jobDetail:" + linkId : "myJobs";
         case "profile_private":
             // A year of birth made the profile private: the switch is in Settings.
             return "settings";
@@ -103,6 +107,11 @@ Item {
         case "moderation": return "circle-alert";
         case "report_reviewed": return "flag";
         case "profile_private": return "user";
+        case "listing_review":
+            return /not approved/i.test(title || "") ? "x" : "circle-check";
+        // A reply from Gigvanta support (20261229000200_support.sql): the
+        // reply is the notice's text; the whole thread is on the website.
+        case "support": return "message-circle";
         case "verification":
             return /not approved/i.test(title || "") ? "x"
                  : /expired/i.test(title || "") ? "clock" : "circle-check";

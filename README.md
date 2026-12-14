@@ -257,12 +257,13 @@ and setup: [`supabase/README.md`](supabase/README.md).
    and after each release build.
 5. **Release:** `git tag v1.3.0 && git push origin v1.3.0` (see
    [Releasing and auto-update](#releasing-and-auto-update) for later versions).
-6. **Employer verification on the website** stays closed (the screens say it
-   opens soon) until `VERIFICATION_OPEN` in `website/js/config.js` is `true`.
-   Before flipping it, add the two Vault secrets for the automatic deletion of
-   ID files and make at least one moderator
-   ([supabase/README.md](supabase/README.md), *Opening verification on the
-   website*); then change the constant in one commit and push `main`.
+6. **Employer verification** stays closed (the screens say it opens soon)
+   until the owner opens it on the server. Add the two Vault secrets for the
+   automatic deletion of ID files, make sure at least one moderator exists,
+   then run `select public.set_verification_open(true);` in the SQL editor
+   ([supabase/README.md](supabase/README.md), *Opening verification*); it
+   refuses until both are in place. The website follows the server, so no
+   commit is needed.
 
 ## Releasing and auto-update
 

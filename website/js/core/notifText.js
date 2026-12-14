@@ -169,6 +169,22 @@ const RULES = {
     { title: 'Verification not approved', body: /^([\s\S]*)$/, variant: 'notApproved', fields: ['reason'] },
     { title: 'Verification request expired', body: /^Nobody reviewed your (documents|request) within 30 days/, variant: 'expired', fields: [] },
   ],
+  // A moderator's decision on a new employer's first listing (20261229000100_listing_review.sql):
+  // never the job's title; a decline's body is the moderator's reason.
+  listing_review: [
+    { title: 'Listing approved', body: /^A Gigvanta moderator approved your job\./, variant: 'approved', fields: [] },
+    { title: 'Listing not approved', body: /^([\s\S]+)$/, variant: 'declined', fields: ['reason'] },
+  ],
+  // A new job from an app that doesn't know the listing rules, kept as a draft
+  // (20261229000400_listing_support_checks.sql). The body's English sentence says what to fix;
+  // the website's form says it again in the reader's language.
+  listing_quality: [
+    { title: 'Job saved as a draft', body: /^Your new job was saved as a draft/, variant: 'draft', fields: [] },
+  ],
+  // A reply from Gigvanta support (20261229000200_support.sql): the reply is the body.
+  support: [
+    { title: 'Reply from Gigvanta support', body: /^([\s\S]+)$/, variant: 'reply', fields: ['text'] },
+  ],
   // A birth year made the profile private (20261224100000_minor_privacy.sql).
   profile_private: [
     { title: 'Your profile is now private', body: /^Because your year of birth says you may be under 18, your profile is now private/,
@@ -215,7 +231,10 @@ export function hrefFor(n, variant) {
     case 'comment': return id ? `#/community/${id}` : '#/community';
     case 'review': return '#/me';
     case 'verification': return '#/verification';
+    case 'listing_review':
+    case 'listing_quality': return id ? `#/my-jobs/${id}` : '#/my-jobs';
     case 'profile_private': return '#/settings';
+    case 'support': return '#/support';
     default: return null;
   }
 }

@@ -5,6 +5,8 @@
 // Nothing here touches document or window at import time (node --test imports it).
 import { CATEGORIES, LOCATIONS, DURATION_KINDS, EXPERIENCE_LEVELS, pragueYear } from './format.js';
 import { normalizeSchedule, scheduleProblems, pragueToday } from './schedule.js';
+import { ADULT_WEEK_HOURS, FIXED_MAX, HOURLY_MAX, descriptionProblem, payProblem, scheduleProblem, titleProblem }
+  from './listingQuality.js';
 
 const len = (s) => [...String(s ?? '')].length;
 const str = (s) => String(s ?? '');
@@ -54,13 +56,66 @@ export function wholeCrowns(s) {
   return /^\d{1,9}$/.test(v) ? Number(v) : undefined;
 }
 
+const TEXT_KEYS = {
+  job_title_short: ['title', 'post_job.err.titleShort'],
+  job_description_short: ['description', 'post_job.err.descriptionShort'],
+  job_description_repetitive: ['description', 'post_job.err.descriptionRepetitive'],
+};
+
+/**
+ * The listing rules (core/listingQuality.js, the server's listing_check) for a
+ * job that opens or an edit of an open or closed one: only what changed is
+ * checked, as on the server, so an older job saves as it is.
+ */
+function listingFields(f, today, stored, set) {
+  const all = !stored || stored.status === 'draft';
+  const when = normalizeSchedule(f);
+  const was = stored ? normalizeSchedule(stored) : null;
+  const textChanged = all || str(f.title) !== str(stored.title) || str(f.description) !== str(stored.description);
+  const whenChanged = all || JSON.stringify(when) !== JSON.stringify(was)
+    || (when.schedule_kind === 'flexible' && str(f.duration) !== str(stored.duration));
+  const pay = wholeCrowns(f.payment);
+  const payChanged = all || whenChanged || f.payment_type !== stored.payment_type
+    || (pay !== Number(stored.payment) && pay !== Math.round(Number(stored.payment)));
+  if (textChanged) {
+    // Both fields are marked at once; the server names the first.
+    for (const hint of [titleProblem(f.title), descriptionProblem(f.title, f.description)]) {
+      if (hint) set(TEXT_KEYS[hint][0], err(TEXT_KEYS[hint][1]));
+    }
+  }
+  if (whenChanged) {
+    const problem = scheduleProblem({ ...when, duration: f.duration, min_age: f.min_age });
+    if (problem === 'job_schedule_unrealistic') set('end_time', err('post_job.err.weekHours', { hours: ADULT_WEEK_HOURS }));
+    else if (problem && !when.schedule_kind) set('schedule_kind', err('post_job.err.when'));
+    else if (problem && when.schedule_kind === 'flexible') set('duration', err('post_job.err.flexibleDetails'));
+    else if (problem && (!when.start_time || !when.end_time)) set(when.start_time ? 'end_time' : 'start_time', err('post_job.err.whenTimes'));
+    else if (problem) set('schedule_kind', err('post_job.err.when'));
+  }
+  if (payChanged && pay !== undefined && pay > 0) {
+    const p = payProblem({ ...when, duration: f.duration, payment_type: f.payment_type, payment: pay }, today);
+    if (p && p.reason === 'min') {
+      set('payment', err('post_job.err.payMin', { min: Math.ceil(p.wage.czk) }));
+    } else if (p && p.reason === 'hourlyMax') set('payment', err('post_job.err.payHighHourly', { max: HOURLY_MAX }));
+    else if (p && p.reason === 'fixedMin') {
+      set('payment', err('post_job.err.payFixedMin', { min: p.min, hours: Math.round(p.hours * 100) / 100 }));
+    } else if (p && p.reason === 'fixedMinRun') {
+      set('payment', err('post_job.err.payFixedMinRun', { min: p.min, hours: Math.round(p.hours * 100) / 100,
+                                                          shifts: p.shifts }));
+    } else if (p && p.reason === 'fixedMinHours') {
+      set('payment', err('post_job.err.payFixedMinHours', { min: p.min, hours: Math.round(p.hours * 100) / 100 }));
+    } else if (p) set('payment', err('post_job.err.payHighFixed', { max: FIXED_MAX }));
+  }
+}
+
 /**
  * The post-a-job form (ui-reference §4) -> {field: {key, params?}}; empty when all is fine.
  * The schedule is checked as it is sent (normalised) against Prague's `today`. A
  * new job needs a kind; an older job without one can be saved as it is.
  * `stored` is the job as saved: its dates may have passed while they stay the same.
+ * `listing`: the job opens or stays open or closed, so the listing rules
+ * (listingFields) apply too; a draft saves without them.
  */
-export function jobFields(f, today = pragueToday(), { isNew = false, stored = null } = {}) {
+export function jobFields(f, today = pragueToday(), { isNew = false, stored = null, listing = false } = {}) {
   const out = {};
   const set = (field, e) => { if (e) out[field] = e; };
   const title = str(f.title).trim();
@@ -88,6 +143,8 @@ export function jobFields(f, today = pragueToday(), { isNew = false, stored = nu
   if (isNew && !when.schedule_kind) set('schedule_kind', err('post_job.err.when'));
   const problems = scheduleProblems(when, today, stored ? normalizeSchedule(stored) : null);
   for (const [field, key] of Object.entries(problems)) set(field, err(key));
+  // A field already marked keeps its first problem.
+  if (listing) listingFields(f, today, stored, (field, e) => { if (!out[field]) set(field, e); });
   return out;
 }
 
@@ -146,6 +203,22 @@ export function businessEmail(s) {
   if (!v) return null;
   if (len(v) > 254) return err('form.err.email');
   return email(v);
+}
+
+/** Free mailboxes, as the server's private.free_mail_domain (20261229000400_listing_support_checks.sql):
+ *  an address there says nothing about a company. */
+export const FREE_MAIL_DOMAINS = [
+  'gmail.com', 'googlemail.com', 'seznam.cz', 'email.cz', 'post.cz', 'spoluzaci.cz', 'centrum.cz', 'atlas.cz',
+  'volny.cz', 'tiscali.cz', 'quick.cz', 'outlook.com', 'outlook.cz', 'hotmail.com', 'live.com', 'msn.com',
+  'yahoo.com', 'icloud.com', 'me.com', 'proton.me', 'protonmail.com', 'gmx.com', 'gmx.net', 'aol.com',
+  'zoho.com', 'mail.com', 'yandex.com',
+];
+
+/** Whether the address is on a free mailbox (a moderator then asks for a data-box message instead). */
+export function freeMailDomain(s) {
+  const v = str(s).trim().toLowerCase();
+  const at = v.indexOf('@');
+  return at >= 0 && FREE_MAIL_DOMAINS.includes(v.slice(at + 1).split('@')[0]);
 }
 
 /** The optional company website: the full address, http:// or https://, as the server checks it. */

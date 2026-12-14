@@ -58,7 +58,18 @@ public:
     // Each problem with a new job's fields by key ("title", "duration", ...),
     // so the form can mark every field that needs fixing; empty when valid.
     // With editJobId (an edit), a date the job already had may have passed.
+    // With status "open" or "closed" (a publish, or an edit of a job that
+    // isn't a draft) the listing rules apply too (utils/ListingQuality): a
+    // real title and description, a complete schedule, plausible pay. An edit
+    // is checked only for what it changes.
     Q_INVOKABLE QVariantMap fieldErrors(const QVariantMap& fields) const;
+    // The description's length for Post a job's count: { chars, words,
+    // minChars, minWords, enough }.
+    Q_INVOKABLE QVariantMap descriptionCount(const QString& text) const;
+    // The Czech minimum hourly wage: { now, next, nextFrom ("YYYY-MM-DD"),
+    // nextFromText ("1 January 2027") },
+    // in Kč rounded up to whole crowns; next is 0 when no later rate is known.
+    Q_INVOKABLE QVariantMap minimumWage() const;
 
     // When the work is. createJob and updateJob take it as scheduleKind
     // ("once" | "dates" | "weekly" | "flexible"), startDate and endDate

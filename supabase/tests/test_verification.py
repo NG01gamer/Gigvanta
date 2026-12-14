@@ -110,6 +110,9 @@ def request(user, kind="company", **fields):
 
 
 def company_request(user, name="Firma Test s.r.o.", ico=GOOD_ICO, **fields):
+    """A company's request, with an address on its own domain unless `business_email` says otherwise
+    (the code sent there is the only way to confirm the link: 20261229000600_review_followups.sql)."""
+    fields.setdefault("business_email", "jana@firmatest.cz")
     return request(user, "company", company_name=name, ico=ico, **fields)
 
 
@@ -651,9 +654,13 @@ def moderator():
     return make_moderator(worker(age=30, name="Mira Moderatorova"))
 
 
-def decide(m, user, decision, reason=None, legal_name=None, adult=False):
+def decide(m, user, decision, reason=None, legal_name=None, adult=False, registered="Firma Test s.r.o.",
+           link="business_email"):
+    """A company's approval names how the link to it was confirmed and the registered name
+    (20261229000400_listing_support_checks.sql); a person's ignores both."""
     return rpc("mod_decide_verification", {"p_user": user.id, "p_decision": decision, "p_reason": reason,
-                                           "p_legal_name": legal_name, "p_adult_confirmed": adult}, m)
+                                           "p_legal_name": legal_name, "p_adult_confirmed": adult,
+                                           "p_registered_name": registered, "p_link": link}, m)
 
 
 def open_documents(m, user):
@@ -792,6 +799,51 @@ def test_company_verification_shows_the_company_name():
     row = ok(get("public_jobs", worker(), params={"id": f"eq.{job['id']}"}))[0]
     assert row["employer_verification"] == "company"
     assert row["employer_company_name"] == "Firma Test s.r.o."
+
+
+def test_a_company_needs_a_confirmed_link_and_the_badge_shows_the_registered_name():
+    """ARES shows that a company exists, not that the person asking acts for it."""
+    m = moderator()
+    # No business email on the request: the code can't have gone there, and nothing else confirms the
+    # link (Gigvanta has no data box to receive a message: 20261229000600_review_followups.sql).
+    without = employer()
+    assert ok(company_request(without, business_email=None)) == "pending"
+    assert hint(decide(m, without, "verify", link="business_email")) == "company_email_not_business"
+    assert hint(decide(m, without, "verify", link="databox")) == "company_link_needed"
+    assert my_row(without)["state"] == "pending"
+    e = employer()
+    assert ok(company_request(e, name="Velka Znama Firma")) == "pending"
+    assert hint(decide(m, e, "verify", link=None)) == "company_link_needed"
+    assert hint(decide(m, e, "verify", link="ares_match")) == "company_link_needed"
+    assert hint(decide(m, e, "verify", link="databox")) == "company_link_needed"
+    assert hint(decide(m, e, "verify", registered=None)) == "registered_name_needed"
+    assert hint(decide(m, e, "verify", registered=" x ")) == "registered_name_needed"
+    assert my_row(e)["state"] == "pending" and badge(e)["verification"] is None
+    assert ok(decide(m, e, "verify", registered="  Velká  Známá firma a.s. ")) == "verified"
+    assert badge(e) == {"verification": "company", "verified_company_name": "Velká Známá firma a.s."}
+    log = [r for r in ok(rpc("mod_log", {"p_limit": 200}, m)) if r["target_id"] == e.id]
+    assert log[0]["details"] == {"link": "business_email", "registered_name": "Velká Známá firma a.s."}
+
+
+def test_a_business_email_must_be_on_the_company_s_own_domain():
+    m = moderator()
+    free = employer()
+    assert ok(company_request(free, business_email="firma.test@gmail.com")) == "pending"
+    assert hint(decide(m, free, "verify", link="business_email")) == "company_email_not_business"
+    own = employer()
+    assert ok(company_request(own, business_email="jana@firmatest.cz")) == "pending"
+    assert ok(decide(m, own, "verify", link="business_email")) == "verified"
+
+
+def test_the_website_knows_the_same_free_mailboxes():
+    """The company form warns about a free mailbox (website/js/core/validate.js, FREE_MAIL_DOMAINS)
+    with the list the server refuses (private.free_mail_domain)."""
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "website", "js", "core",
+                            "validate.js"), encoding="utf-8").read()
+    web = re.search(r"FREE_MAIL_DOMAINS = \[(.*?)\]", src, re.S).group(1)
+    sql = _db_scalar("select pg_get_functiondef('private.free_mail_domain(text)'::regprocedure)")
+    sql = re.search(r"any \(array\[(.*?)\]\)", sql, re.S).group(1)
+    assert sorted(re.findall(r"'([^']+)'", web)) == sorted(re.findall(r"'([^']+)'", sql))
 
 
 def test_reject_needs_a_reason_and_is_seen_by_the_employer():
@@ -1193,7 +1245,7 @@ def test_new_functions_are_locked_down():
 
     assert can("authenticated", "private.can_upload_id(uuid)") == "t"
     for f in ("public.mod_verification_queue()", "public.mod_open_document(uuid)",
-              "public.mod_decide_verification(uuid, text, text, text, boolean)",
+              "public.mod_decide_verification(uuid, text, text, text, boolean, text, text)",
               "public.mod_documents_deleted(uuid)"):
         assert (can("anon", f), can("authenticated", f)) == ("f", "t"), f
     for f in ("public.verification_expire_stale()", "public.verification_documents_to_purge()"):
@@ -1202,7 +1254,7 @@ def test_new_functions_are_locked_down():
               "private.purge_id_documents_http()"):
         assert (can("anon", f), can("authenticated", f)) == ("f", "f"), f
     for f in ("public.mod_verification_queue()", "public.mod_open_document(uuid)",
-              "public.mod_decide_verification(uuid, text, text, text, boolean)",
+              "public.mod_decide_verification(uuid, text, text, text, boolean, text, text)",
               "public.mod_documents_deleted(uuid)", "public.verification_expire_stale()",
               "public.verification_documents_to_purge()"):
         conf = _db_scalar(f"select prosecdef::text || ' ' || array_to_string(proconfig, ',') "

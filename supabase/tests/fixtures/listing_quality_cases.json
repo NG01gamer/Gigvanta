@@ -1,0 +1,938 @@
+{
+  "_comment": [
+    "Listing quality (supabase/migrations/20261229000000_listing_quality.sql): the same rules and cases",
+    "for the server (supabase/tests/test_listing_quality.py), the website (tests/web/unit/listingQuality.test.mjs)",
+    "and the desktop app (tests/tst_listing_quality.cpp). expect is the hint, or null when the job is fine.",
+    "20261229000400_listing_support_checks.sql: invisible characters and runs of white space, words of 2+ letters, the newest rate for jobs without an end, a fixed pay's minimum for one shift.",
+    "20261229000500_review_hold_fixes.sql: every Default_Ignorable code point, the Hangul fillers and U+2800 are invisible; flexible_pay_cases (the server and the website; the desktop app leaves them to the server): a fixed pay for a flexible job is at least the newest minimum wage for the hours its schedule details start with (at most adult_week_hours), else for one hour.",
+    "20261229000600_review_followups.sql: a description's 120 characters are letters, digits and single spaces (NFC): punctuation, emoji and combining marks don't count; a fixed pay for a run of dates covers every shift of the run (its days, only the chosen weekdays when there are any)."
+  ],
+  "rules": {
+    "min_hourly_wage": [
+      {
+        "from": "2026-01-01",
+        "czk": 134.4
+      },
+      {
+        "from": "2027-01-01",
+        "czk": 148.3
+      }
+    ],
+    "hourly_max": 2000,
+    "fixed_max": 200000,
+    "adult_week_hours": 48,
+    "title_min_chars": 8,
+    "title_min_words": 2,
+    "description_min_chars": 120,
+    "description_min_words": 20
+  },
+  "text_cases": [
+    {
+      "name": "a good English job",
+      "title": "Garden help in Letná",
+      "description": "Raking leaves and sweeping paths in a family garden in Letná on Saturday morning. We lend gloves and rakes; bring sturdy shoes and clothes that can get dirty. Suits anyone who likes being outside.",
+      "expect": null
+    },
+    {
+      "name": "a good Czech job",
+      "title": "Hrabání listí na zahradě",
+      "description": "Hledáme někoho na hrabání listí na zahradě rodinného domu v Letňanech. Práce trvá asi tři hodiny, rukavice a hrábě půjčíme. Vezměte si pevné boty a oblečení, které se může ušpinit. Hodí se, pokud vás baví práce venku a nevadí vám zima.",
+      "expect": null
+    },
+    {
+      "name": "title of 7 characters",
+      "title": "Help me",
+      "description": "Raking leaves and sweeping paths in a family garden in Letná on Saturday morning. We lend gloves and rakes; bring sturdy shoes and clothes that can get dirty. Suits anyone who likes being outside.",
+      "expect": "job_title_short"
+    },
+    {
+      "name": "title of one word",
+      "title": "Babysitting",
+      "description": "Raking leaves and sweeping paths in a family garden in Letná on Saturday morning. We lend gloves and rakes; bring sturdy shoes and clothes that can get dirty. Suits anyone who likes being outside.",
+      "expect": "job_title_short"
+    },
+    {
+      "name": "title without letters",
+      "title": "12345 6789",
+      "description": "Raking leaves and sweeping paths in a family garden in Letná on Saturday morning. We lend gloves and rakes; bring sturdy shoes and clothes that can get dirty. Suits anyone who likes being outside.",
+      "expect": "job_title_short"
+    },
+    {
+      "name": "title of 8 characters after trimming",
+      "title": "   Dog walk  ",
+      "description": "Raking leaves and sweeping paths in a family garden in Letná on Saturday morning. We lend gloves and rakes; bring sturdy shoes and clothes that can get dirty. Suits anyone who likes being outside.",
+      "expect": null
+    },
+    {
+      "name": "title of 7 characters with spaces around",
+      "title": "  Dog wk   ",
+      "description": "Raking leaves and sweeping paths in a family garden in Letná on Saturday morning. We lend gloves and rakes; bring sturdy shoes and clothes that can get dirty. Suits anyone who likes being outside.",
+      "expect": "job_title_short"
+    },
+    {
+      "name": "a short title wins over a short description",
+      "title": "Help",
+      "description": "Short.",
+      "expect": "job_title_short"
+    },
+    {
+      "name": "empty description",
+      "title": "Moving help on Sunday",
+      "description": "",
+      "expect": "job_description_short"
+    },
+    {
+      "name": "description of 119 letters, digits and spaces",
+      "title": "Moving help on Sunday",
+      "description": "We need help with a small move on Sunday: carry boxes, pack books and clean up after. Bring gloves and good shoes, please, k!",
+      "expect": "job_description_short"
+    },
+    {
+      "name": "description of 120 letters, digits and spaces",
+      "title": "Moving help on Sunday",
+      "description": "We need help with a small move on Sunday: carry boxes, pack books and clean up after. Bring gloves and good shoes, please, ok!",
+      "expect": null
+    },
+    {
+      "name": "white space around doesn't count",
+      "title": "Moving help on Sunday",
+      "description": "   We need help with a small move on Sunday: carry boxes, pack books and clean up after. Bring gloves and good shoes, please, k!\n\n  ",
+      "expect": "job_description_short"
+    },
+    {
+      "name": "no-break spaces around are trimmed",
+      "title": "Garden help in Letná",
+      "description": "   Raking leaves and sweeping paths in a family garden in Letná on Saturday morning. We lend gloves and rakes; bring sturdy shoes and clothes that can get dirty. Suits anyone who likes being outside.   \n",
+      "expect": null
+    },
+    {
+      "name": "19 long words",
+      "title": "Weekend gardening help",
+      "description": "Gardening assistance required throughout weekends including planting watering weeding harvesting vegetables flowers shrubs herbs compost maintenance equipment provided generously",
+      "expect": "job_description_short"
+    },
+    {
+      "name": "20 long words",
+      "title": "Weekend gardening help",
+      "description": "Gardening assistance required throughout weekends including planting watering weeding harvesting vegetables flowers shrubs herbs compost maintenance equipment provided generously included",
+      "expect": null
+    },
+    {
+      "name": "numbers are not words",
+      "title": "Office move helper",
+      "description": "Sorting 120 boxes 300 books 40 shelves 15 cabinets 22 crates 80 bags 75 files 60 folders 10 lamps 9 chairs on 2 floors in 1 day",
+      "expect": "job_description_short"
+    },
+    {
+      "name": "nine words over and over",
+      "title": "Garden work in Prague",
+      "description": "garden work help leaves rake saturday morning prague gloves garden work help leaves rake saturday morning prague gloves garden work help leaves rake saturday morning prague gloves garden work help leaves rake saturday morning prague gloves",
+      "expect": "job_description_repetitive"
+    },
+    {
+      "name": "ten words five times each",
+      "title": "Garden work in Prague",
+      "description": "garden work help leaves rake saturday morning prague gloves shoes garden work help leaves rake saturday morning prague gloves shoes garden work help leaves rake saturday morning prague gloves shoes garden work help leaves rake saturday morning prague gloves shoes garden work help leaves rake saturday morning prague gloves shoes",
+      "expect": "job_description_repetitive"
+    },
+    {
+      "name": "a letter six times in a row",
+      "title": "Garden help in Letná",
+      "description": "Raking leaves and sweeping paths in a family garden in Letná on Saturday morning. We lend gloves and rakes; bring sturdy shoes and clothes that can get dirty. Suits anyone, reallyyyyyy anyone, who likes being outside.",
+      "expect": "job_description_repetitive"
+    },
+    {
+      "name": "one letter for most of the text",
+      "title": "Alphabet practice",
+      "description": "aba aca ada aea afa aga aha aia aja aka ala ama ana aoa apa ara asa ata aua ava awa aza aba aca ada aea afa aga aha aia aja aka",
+      "expect": "job_description_repetitive"
+    },
+    {
+      "name": "the title four times",
+      "title": "Help in the garden",
+      "description": "Help in the garden Help in the garden Help in the garden Help in the garden on Saturday, bring gloves, boots and a water bottle.",
+      "expect": "job_description_repetitive"
+    },
+    {
+      "name": "the title once, then a real description",
+      "title": "Help in the garden",
+      "description": "Help in the garden. Raking leaves and sweeping paths in a family garden in Letná on Saturday morning. We lend gloves and rakes; bring sturdy shoes and clothes that can get dirty. Suits anyone who likes being outside.",
+      "expect": null
+    },
+    {
+      "name": "accents and case don't make words different",
+      "title": "Úklid zahrady",
+      "description": "Úklid ÚKLID úklid uklid zahrady Zahrady ZAHRADY Úklid ÚKLID úklid uklid zahrady Zahrady ZAHRADY Úklid ÚKLID úklid uklid zahrady Zahrady ZAHRADY Úklid ÚKLID úklid uklid zahrady Zahrady ZAHRADY",
+      "expect": "job_description_repetitive"
+    },
+    {
+      "name": "spaces inside count once",
+      "title": "Weekend gardening help",
+      "description": "a      b      c      d      e      f      g      h      i      j      k      l      m      n      o      p      q      r      s      t",
+      "expect": "job_description_short"
+    },
+    {
+      "name": "invisible characters don't count",
+      "title": "Weekend gardening help",
+      "description": "ab​​​​​cd​​​​​ef​​​​​gh​​​​​ij​​​​​kl​​​​​mn​​​​​op​​​​​qr​​​​​st​​​​​uv​​​​​wx​​​​​yz​​​​​ba​​​​​dc​​​​​fe​​​​​hg​​​​​ji​​​​​lk​​​​​nm​​​​​",
+      "expect": "job_description_short"
+    },
+    {
+      "name": "a title padded with invisible characters",
+      "title": "a​​​​​​ b",
+      "description": "Raking leaves and sweeping paths in a family garden in Letná on Saturday morning. We lend gloves and rakes; bring sturdy shoes and clothes that can get dirty. Suits anyone who likes being outside.",
+      "expect": "job_title_short"
+    },
+    {
+      "name": "one-letter words don't count",
+      "title": "Weekend gardening help",
+      "description": "Gardening assistance required throughout weekends including planting watering weeding harvesting vegetables flowers shrubs herbs compost maintenance equipment provided generously a b c d e",
+      "expect": "job_description_short"
+    },
+    {
+      "name": "Hangul fillers padding a short description",
+      "title": "Úklid zahrady v Letňanech",
+      "description": "Hledáme pomoc s úklidem zahrady u rodinného domu, hrabání listí a zametání cest u domu. ᅟᅠ ᅠᅟᅠ ㅤㅤ ﾠᅟ ᅟᅟᅠ ㅤﾠㅤ ᅟᅠ ᅠᅟᅠ ㅤㅤ ﾠᅟ ᅟᅟᅠ ㅤﾠㅤ",
+      "expect": "job_description_short"
+    },
+    {
+      "name": "other invisible characters padding a short description",
+      "title": "Úklid zahrady v Letňanech",
+      "description": "Hledáme pomoc s úklidem zahrady u rodinného domu, hrabání listí a zametání cest u domu. ⠀⠀ a͏b ឴឵ ⁡⁢ ᠎⁣⁤ ⠀⠀ a͏b ឴឵ ⁡⁢ ᠎⁣⁤ ⠀⠀ a͏b ឴឵ ⁡⁢ ᠎⁣⁤ ⠀⠀ a͏b ឴឵ ⁡⁢ ᠎⁣⁤",
+      "expect": "job_description_short"
+    },
+    {
+      "name": "dots don't make up the 120 characters",
+      "title": "Úklid zahrady v Letňanech",
+      "description": "ab cd ef gh ij kl mn op qr st uv wx yz ba dc fe hg ji lk nm ......................................................................",
+      "expect": "job_description_short"
+    },
+    {
+      "name": "exclamation marks don't make up the 120 characters",
+      "title": "Úklid zahrady v Letňanech",
+      "description": "ab cd ef gh ij kl mn op qr st uv wx yz ba dc fe hg ji lk nm !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!",
+      "expect": "job_description_short"
+    },
+    {
+      "name": "emoji don't make up the 120 characters",
+      "title": "Úklid zahrady v Letňanech",
+      "description": "ab cd ef gh ij kl mn op qr st uv wx yz ba dc fe hg ji lk nm 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "expect": "job_description_short"
+    },
+    {
+      "name": "combining marks don't make up the 120 characters",
+      "title": "Úklid zahrady v Letňanech",
+      "description": "ab cd ef gh ij kl mn op qr st uv wx yz ba dc fe hg ji lk nm á́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́",
+      "expect": "job_description_short"
+    }
+  ],
+  "schedule_cases": [
+    {
+      "name": "no kind (the 1.0-1.2 apps)",
+      "job": {},
+      "expect": "job_schedule_incomplete"
+    },
+    {
+      "name": "flexible without details",
+      "job": {
+        "schedule_kind": "flexible",
+        "duration": ""
+      },
+      "expect": "job_schedule_incomplete"
+    },
+    {
+      "name": "flexible with only spaces",
+      "job": {
+        "schedule_kind": "flexible",
+        "duration": "   "
+      },
+      "expect": "job_schedule_incomplete"
+    },
+    {
+      "name": "flexible with details",
+      "job": {
+        "schedule_kind": "flexible",
+        "duration": "About 3 hours in all"
+      },
+      "expect": null
+    },
+    {
+      "name": "one day without times",
+      "job": {
+        "schedule_kind": "once",
+        "start_date": "2026-12-20"
+      },
+      "expect": "job_schedule_incomplete"
+    },
+    {
+      "name": "one day with times",
+      "job": {
+        "schedule_kind": "once",
+        "start_date": "2026-12-20",
+        "start_time": "09:00",
+        "end_time": "12:00"
+      },
+      "expect": null
+    },
+    {
+      "name": "dates without an end",
+      "job": {
+        "schedule_kind": "dates",
+        "start_date": "2026-12-20",
+        "start_time": "09:00",
+        "end_time": "12:00"
+      },
+      "expect": "job_schedule_incomplete"
+    },
+    {
+      "name": "dates with times",
+      "job": {
+        "schedule_kind": "dates",
+        "start_date": "2026-12-20",
+        "end_date": "2026-12-23",
+        "start_time": "09:00",
+        "end_time": "12:00"
+      },
+      "expect": null
+    },
+    {
+      "name": "weekly without a from date starts now",
+      "job": {
+        "schedule_kind": "weekly",
+        "weekdays": [
+          6
+        ],
+        "start_time": "09:00",
+        "end_time": "12:00"
+      },
+      "expect": null
+    },
+    {
+      "name": "one day without its date",
+      "job": {
+        "schedule_kind": "once",
+        "start_time": "09:00",
+        "end_time": "12:00"
+      },
+      "expect": "job_schedule_incomplete"
+    },
+    {
+      "name": "weekly without days",
+      "job": {
+        "schedule_kind": "weekly",
+        "start_date": "2026-12-20",
+        "start_time": "09:00",
+        "end_time": "12:00"
+      },
+      "expect": "job_schedule_incomplete"
+    },
+    {
+      "name": "weekly without times",
+      "job": {
+        "schedule_kind": "weekly",
+        "start_date": "2026-12-20",
+        "weekdays": [
+          6
+        ]
+      },
+      "expect": "job_schedule_incomplete"
+    },
+    {
+      "name": "weekly, 40 hours for adults",
+      "job": {
+        "schedule_kind": "weekly",
+        "start_date": "2026-12-21",
+        "weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "start_time": "09:00",
+        "end_time": "17:00",
+        "min_age": 18
+      },
+      "expect": null
+    },
+    {
+      "name": "weekly, 48 hours for adults",
+      "job": {
+        "schedule_kind": "weekly",
+        "start_date": "2026-12-21",
+        "weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "start_time": "09:00",
+        "end_time": "17:00",
+        "min_age": 18
+      },
+      "expect": null
+    },
+    {
+      "name": "weekly, 54 hours for adults",
+      "job": {
+        "schedule_kind": "weekly",
+        "start_date": "2026-12-21",
+        "weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "start_time": "09:00",
+        "end_time": "18:00",
+        "min_age": 18
+      },
+      "expect": "job_schedule_unrealistic"
+    },
+    {
+      "name": "dates, 7 long days in a row for adults",
+      "job": {
+        "schedule_kind": "dates",
+        "start_date": "2026-12-20",
+        "end_date": "2026-12-27",
+        "start_time": "08:00",
+        "end_time": "16:00",
+        "min_age": 21
+      },
+      "expect": "job_schedule_unrealistic"
+    },
+    {
+      "name": "the youth limits are another rule",
+      "job": {
+        "schedule_kind": "weekly",
+        "start_date": "2026-12-21",
+        "weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "start_time": "09:00",
+        "end_time": "18:00",
+        "min_age": 15
+      },
+      "expect": null
+    }
+  ],
+  "pay_cases": [
+    {
+      "name": "2026 minimum on a December day",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 134.4,
+        "schedule_kind": "once",
+        "start_date": "2026-12-20"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "under the 2026 minimum",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 134,
+        "schedule_kind": "once",
+        "start_date": "2026-12-20"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "2026 rate on a January day",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 140,
+        "schedule_kind": "once",
+        "start_date": "2027-01-05"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "2027 minimum on a January day",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 148.3,
+        "schedule_kind": "once",
+        "start_date": "2027-01-05"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "every week with no until date takes the newest rate",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 140,
+        "schedule_kind": "weekly",
+        "start_date": "2026-12-20"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "every week until February",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 140,
+        "schedule_kind": "weekly",
+        "start_date": "2026-12-20",
+        "end_date": "2027-02-01"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "dates over New Year",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 140,
+        "schedule_kind": "dates",
+        "start_date": "2026-12-28",
+        "end_date": "2027-01-03"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "flexible takes the newest rate",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 140,
+        "schedule_kind": "flexible"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "flexible, today in January",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 140,
+        "schedule_kind": "flexible"
+      },
+      "today": "2027-01-02",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "no kind, today in January",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 148.3
+      },
+      "today": "2027-01-02",
+      "expect": null
+    },
+    {
+      "name": "a date that has passed counts as today",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 140,
+        "schedule_kind": "once",
+        "start_date": "2026-12-20"
+      },
+      "today": "2027-01-02",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "before the first rate",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 100,
+        "schedule_kind": "once",
+        "start_date": "2025-06-02"
+      },
+      "today": "2025-06-01",
+      "expect": null
+    },
+    {
+      "name": "hourly at the cap",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 2000,
+        "schedule_kind": "flexible"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "hourly over the cap",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 2001,
+        "schedule_kind": "flexible"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "small fixed pay (a flexible job without hours: one hour at the newest rate)",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 149,
+        "schedule_kind": "flexible"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "fixed at the cap",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 200000,
+        "schedule_kind": "flexible"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "fixed over the cap",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 200001,
+        "schedule_kind": "flexible"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "every week with no until date at the 2027 minimum",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 148.3,
+        "schedule_kind": "weekly",
+        "start_date": "2026-12-20"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "flexible at the 2027 minimum",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 148.3,
+        "schedule_kind": "flexible"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "fixed 1 Kč for a 12-hour day",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 1,
+        "schedule_kind": "once",
+        "start_date": "2026-12-20",
+        "start_time": "08:00",
+        "end_time": "20:00"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "fixed at the minimum for one 12-hour shift",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 1613,
+        "schedule_kind": "once",
+        "start_date": "2026-12-20",
+        "start_time": "08:00",
+        "end_time": "20:00"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "fixed 1 Kč under the minimum for one shift",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 1612,
+        "schedule_kind": "once",
+        "start_date": "2026-12-20",
+        "start_time": "08:00",
+        "end_time": "20:00"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "fixed for an overnight shift",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 537,
+        "schedule_kind": "once",
+        "start_date": "2026-12-20",
+        "start_time": "22:00",
+        "end_time": "02:00"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "fixed every week, no until date, newest rate for one shift",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 445,
+        "schedule_kind": "weekly",
+        "start_date": "2026-12-20",
+        "weekdays": [
+          6
+        ],
+        "start_time": "09:00",
+        "end_time": "12:00"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "fixed every week, under the newest rate for one shift",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 444,
+        "schedule_kind": "weekly",
+        "start_date": "2026-12-20",
+        "weekdays": [
+          6
+        ],
+        "start_time": "09:00",
+        "end_time": "12:00"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "fixed for dates with times, one shift is not enough",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 404,
+        "schedule_kind": "dates",
+        "start_date": "2026-12-20",
+        "end_date": "2026-12-22",
+        "start_time": "09:00",
+        "end_time": "12:00"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "fixed for dates with times, every shift of the run",
+      "job": {
+        "payment_type": "fixed",
+        "schedule_kind": "dates",
+        "start_date": "2026-12-20",
+        "end_date": "2026-12-22",
+        "start_time": "09:00",
+        "end_time": "12:00",
+        "payment": 1210
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "fixed for dates with times, just under the run",
+      "job": {
+        "payment_type": "fixed",
+        "schedule_kind": "dates",
+        "start_date": "2026-12-20",
+        "end_date": "2026-12-22",
+        "start_time": "09:00",
+        "end_time": "12:00",
+        "payment": 1209
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "fixed for dates on chosen weekdays counts those days",
+      "job": {
+        "payment_type": "fixed",
+        "schedule_kind": "dates",
+        "start_date": "2026-12-21",
+        "end_date": "2026-12-27",
+        "weekdays": [
+          1,
+          2
+        ],
+        "start_time": "08:00",
+        "end_time": "20:00",
+        "payment": 3226
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "fixed for dates on chosen weekdays, under them",
+      "job": {
+        "payment_type": "fixed",
+        "schedule_kind": "dates",
+        "start_date": "2026-12-21",
+        "end_date": "2026-12-27",
+        "weekdays": [
+          1,
+          2
+        ],
+        "start_time": "08:00",
+        "end_time": "20:00",
+        "payment": 3225
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    }
+  ],
+  "flexible_pay_cases": [
+    {
+      "name": "40 hours for 1 Kč",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 1,
+        "schedule_kind": "flexible",
+        "duration": "40 h"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "40 hours at the minimum",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 5932,
+        "schedule_kind": "flexible",
+        "duration": "40 h"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "40 hours just under",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 5931,
+        "schedule_kind": "flexible",
+        "duration": "40 h"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "2,5 hod at the minimum",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 371,
+        "schedule_kind": "flexible",
+        "duration": "2,5 hod"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "2,5 hod just under",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 370,
+        "schedule_kind": "flexible",
+        "duration": "2,5 hod"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "3 hodiny at the minimum",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 445,
+        "schedule_kind": "flexible",
+        "duration": "3 hodiny"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "6 hours (English) just under",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 889,
+        "schedule_kind": "flexible",
+        "duration": "6 hours a week"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "no hours named: one hour",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 149,
+        "schedule_kind": "flexible",
+        "duration": "podle domluvy"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "no hours named: under one hour",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 148,
+        "schedule_kind": "flexible",
+        "duration": "podle domluvy"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "days are not hours: one hour",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 149,
+        "schedule_kind": "flexible",
+        "duration": "2 dny"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "at most 48 hours",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 7119,
+        "schedule_kind": "flexible",
+        "duration": "100 h"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    },
+    {
+      "name": "at most 48 hours, just under",
+      "job": {
+        "payment_type": "fixed",
+        "payment": 7118,
+        "schedule_kind": "flexible",
+        "duration": "100 h"
+      },
+      "today": "2026-12-14",
+      "expect": "job_pay_unrealistic"
+    },
+    {
+      "name": "hourly pay on a flexible job is as before",
+      "job": {
+        "payment_type": "hourly",
+        "payment": 148.3,
+        "schedule_kind": "flexible",
+        "duration": "40 h"
+      },
+      "today": "2026-12-14",
+      "expect": null
+    }
+  ]
+}

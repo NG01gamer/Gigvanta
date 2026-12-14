@@ -141,7 +141,7 @@ QString OnlineService::friendlyAuthError(int status, const QString& error) const
 QString OnlineService::suspendedText(const QString& contact)
 {
     if (contact.trimmed().isEmpty())
-        return tr("Your account is suspended. To ask about it, use the contact details on Gigvanta's website.");
+        return tr("Your account is suspended. To ask about it, write to Gigvanta support on gigvanta.eu/#/support.");
     return tr("Your account is suspended. To ask about it, write to %1.").arg(contact.trimmed());
 }
 

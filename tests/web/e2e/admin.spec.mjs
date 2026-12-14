@@ -517,8 +517,8 @@ test('Users: the suspend dialog warns while no contact address is set', async ({
   await page.getByRole('button', { name: `Suspend account: ${name}` }).click();
   const dialog = page.getByRole('dialog', { name: `Suspend account: ${name}?` });
   await expect(dialog.locator('.note-warning')).toHaveText(
-    "No contact address is set for suspended accounts yet, so they are told to use the contact details on Gigvanta's "
-    + 'website, which today is a public page. Set the address first (supabase/README.md, item 44).');
+    'No contact address is set for suspended accounts, so they are told to write through the private Help and support '
+    + 'page (gigvanta.eu/#/support), which admins read under Support. You can still set an address (supabase/README.md, item 44).');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   expect(dbScalar(`select private.is_suspended('${user.id}')`)).toBe('f');

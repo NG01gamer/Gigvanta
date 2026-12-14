@@ -9,11 +9,12 @@ import { toast } from './ui/toast.js';
 import { startRouter, setAvailableRoutes, takeAuthFragment } from './core/router.js';
 import { startPoll } from './core/poll.js';
 import { empty } from './ui/empty.js';
-import { configure, rest } from './api/http.js';
+import { configure, rest, isConfigured } from './api/http.js';
 import * as auth from './api/auth.js';
 import { loadMe, getMe, clearMe, refreshCounts, subscribe } from './core/store.js';
 import { dropStaleDrafts } from './core/drafts.js';
 import { captureUtm, tabStorage } from './core/utm.js';
+import { loadVerificationOpen } from './api/verification.js';
 
 // First of all: an email link's tokens leave the address bar before anything
 // awaits (api/auth.js consumeAuthFragment then ends that session).
@@ -50,6 +51,8 @@ const ROUTES = {
   guide: { load: () => import('./screens/guide.js'), title: 'guide.title' },
   download: { load: () => import('./screens/download.js'), title: 'download.title' },
   privacy: { load: () => import('./screens/privacy.js'), title: 'privacy.title' },
+  support: { load: () => import('./screens/support.js'), title: 'support.title' },
+  employers: { load: () => import('./screens/employers.js'), title: 'employers.title' },
   jobs: { load: () => import('./screens/findWork.js'), title: 'jobs.title' },
   job: { load: () => import('./screens/jobDetail.js'), title: 'jobs.title' },
   profile: { load: () => import('./screens/userProfile.js'), title: 'profile.about' },
@@ -221,7 +224,11 @@ async function boot() {
   renderFrame();
   testHooks();
   if (auth.getSession()) {
+    // Whether verification is open matters only to signed-in employers' screens;
+    // asked beside the profile, so the first screen already knows.
+    const asked = isConfigured() ? loadVerificationOpen() : null;
     try { await loadMe(); } catch (err) { console.warn('could not load the signed-in profile', err); }
+    await asked;
     setAccount(accountOf());
   }
   followCounts();
@@ -236,7 +243,9 @@ async function boot() {
     // wording, a role check) uses it while the new one loads or fails to.
     clearMe();
     if (s) {
+      const asked = isConfigured() ? loadVerificationOpen() : null;
       try { await loadMe(); } catch (err) { console.warn('could not load the signed-in profile', err); }
+      await asked;
     }
     setAccount(accountOf());
     followCounts();

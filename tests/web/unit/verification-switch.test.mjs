@@ -53,3 +53,20 @@ test('the test switch is ignored away from 127.0.0.1', async () => {
     }
   }
 });
+
+test("the server's answer decides over the constant; the test switch still wins on 127.0.0.1", async () => {
+  for (const open of [false, true]) {
+    const config = await configWith(open);
+    for (const server of [false, true]) {
+      config.setServerVerificationOpen(server);
+      page('gigvanta.eu');
+      assert.equal(config.verificationOpen(), server);
+      page('127.0.0.1', server ? '0' : '1');
+      assert.equal(config.verificationOpen(), !server);
+    }
+    // An answer that isn't true or false (an older server, an error) is forgotten.
+    config.setServerVerificationOpen(undefined);
+    page('gigvanta.eu');
+    assert.equal(config.verificationOpen(), open);
+  }
+});

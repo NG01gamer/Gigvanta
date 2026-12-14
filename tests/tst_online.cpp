@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QProcess>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
@@ -487,6 +488,21 @@ class TestOnline : public QObject
         return QJsonDocument::fromJson(data).array();
     }
     bool haveServiceKey() { return !qEnvironmentVariableIsEmpty("MW_SUPABASE_SERVICE_KEY"); }
+    // Opens employer verification in the dev stack's database (docker, as the
+    // server tests do), past the owner's readiness check; on a stack where
+    // the switch can open it, the switch does.
+    void openVerificationOnTheTestStack()
+    {
+        const QString container = qEnvironmentVariableIsEmpty("MICROWORK_DB_CONTAINER")
+            ? QStringLiteral("microwork-db") : qEnvironmentVariable("MICROWORK_DB_CONTAINER");
+        QProcess psql;
+        psql.start("docker", { "exec", "-i", "-e", "PGPASSWORD=postgres", container, "psql", "-X", "-qtA",
+                               "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres", "-c",
+                               "insert into private.verification_settings as s (id, open, changed_at) "
+                               "values (true, true, now()) on conflict (id) do update set open = true" });
+        if (!psql.waitForFinished(30000) || psql.exitStatus() != QProcess::NormalExit || psql.exitCode() != 0)
+            server("POST", "rpc/set_verification_open", {}, QJsonObject{ { "p_open", true } });
+    }
     // Every synced table's row count and latest updated_at, as the person
     // whose access token this is sees them: the same twice means nothing
     // they can see was written in between.
@@ -796,6 +812,8 @@ class TestOnline : public QObject
                                  "DROP INDEX idx_conv_pair",
                                  "ALTER TABLE conversations DROP COLUMN former_job_id",
                                  "CREATE UNIQUE INDEX idx_conv_pair ON conversations(user_a, user_b, COALESCE(job_id, 0))",
+                                 // v19's: the review of a new employer's first listing.
+                                 "ALTER TABLE jobs DROP COLUMN review_state", "ALTER TABLE jobs DROP COLUMN review_reason",
                                  "UPDATE meta SET value = '15' WHERE key = 'schema_version'" }) {
             if (!run(QString::fromLatin1(sql))) {
                 qWarning("downgradeToV15: %s failed", sql);
@@ -892,8 +910,16 @@ private slots:
         adultJobTitle = "Evening bar help " + run;
         // Employer verification is closed on the server until the owner opens
         // it (20261224100000_minor_privacy.sql); open it on the test stack.
+        // The owner's switch refuses on a stack without the Vault secrets and
+        // a moderator (20261229000300_verification_ready.sql), so the setting
+        // is written in the stack's database (supabase/dev/stack.sh's container).
         if (haveServiceKey())
-            server("POST", "rpc/set_verification_open", {}, QJsonObject{ { "p_open", true } });
+            openVerificationOnTheTestStack();
+        // The listing rules (20261229000000_listing_quality.sql) are off on the
+        // test stack: these tests post short jobs to test the sync, and the
+        // server's, the website's and tst_listing_quality's tests cover the rules.
+        if (haveServiceKey())
+            server("POST", "rpc/set_listing_rules", {}, QJsonObject{ { "p_checks_on", false }, { "p_trusted_after", 0 } });
     }
 
     void cleanupTestCase()
@@ -1462,6 +1488,53 @@ private slots:
         QCOMPARE(profile.value("bio").toString(), QStringLiteral("Family café since 1998"));
         QCOMPARE(profile.value("skills").toString(), QStringLiteral("baking, coffee (A)"));
         QCOMPARE(app->auth()->profile().value("skills").toString(), QStringLiteral("baking, coffee (A)"));
+    }
+
+    // A new employer's first listing waits for a moderator
+    // (20261229000100_listing_review.sql): the employer's app pulls the
+    // review state and the reason of a decline, never sends them, and a
+    // changed declined job goes back for review. The stack keeps the review
+    // off (trusted_after 0), so the state is set as a moderator's decision
+    // would set it, with the service key.
+    void heldFirstListingShowsItsReviewState()
+    {
+        if (!haveServiceKey()) QSKIP("Set MW_SUPABASE_SERVICE_KEY to play the moderator");
+        QVERIFY(need("employerSignsUpAndPosts"));
+        signIn(employerEmail);
+        const QString title = "Garden helper " + runTag;
+        const int id = app->jobs()->createJob({ { "title", title }, { "description", "Raking leaves in the garden" },
+                                                { "category", "Gardening" }, { "location", "Praha 6" },
+                                                { "paymentType", "hourly" }, { "payment", 200 },
+                                                { "duration", "Saturday 9-12" } });
+        QVERIFY(id > 0);
+        QVERIFY(sync());
+        const QString rid = remoteId("jobs", id);
+        QVERIFY(!rid.isEmpty());
+        QCOMPARE(app->jobs()->jobById(id).value("reviewState").toString(), QStringLiteral("approved"));
+
+        QCOMPARE(server("PATCH", "jobs", "id=eq." + rid, { { "review_state", "pending" } }).size(), 1);
+        QVERIFY(sync());
+        QCOMPARE(app->jobs()->jobById(id).value("reviewState").toString(), QStringLiteral("pending"));
+
+        QCOMPARE(server("PATCH", "jobs", "id=eq." + rid,
+                        { { "review_state", "declined" }, { "review_reason", "Say what the work is." } }).size(), 1);
+        QVERIFY(sync());
+        QVariantMap job = app->jobs()->jobById(id);
+        QCOMPARE(job.value("reviewState").toString(), QStringLiteral("declined"));
+        QCOMPARE(job.value("reviewReason").toString(), QStringLiteral("Say what the work is."));
+
+        // The employer changes the text: back to the queue, without the reason.
+        app->jobs()->updateJob(id, { { "description", "Raking leaves and sweeping the path, tools are there" } });
+        QSignalSpy rejected(app->online()->engine(), &SyncEngine::rejected);
+        QVERIFY(sync());
+        QCOMPARE(rejected.count(), 0);
+        const QJsonObject row = server("GET", "jobs", "id=eq." + rid).first().toObject();
+        QCOMPARE(row.value("review_state").toString(), QStringLiteral("pending"));
+        QVERIFY(row.value("review_reason").isNull());
+        QVERIFY(sync());
+        job = app->jobs()->jobById(id);
+        QCOMPARE(job.value("reviewState").toString(), QStringLiteral("pending"));
+        QCOMPARE(job.value("reviewReason").toString(), QString());
     }
 
     // A job deleted on the employer's other device (or the website) stayed
@@ -3915,14 +3988,14 @@ private slots:
         for (const auto& r : fake.requests) asked = asked || (r.path == "/rest/v1/rpc/suspension_contact" && r.method == "POST");
         QVERIFY(asked);
 
-        // No address set (null), or none to be had: the website's contact details.
+        // No address set (null), or none to be had: the private support page (20261229000200_support.sql).
         for (const QByteArray& none : { QByteArray("null"), QByteArray("\"  \"") }) {
             contact = none;
             failed.clear();
             svc->signIn(fake.email, password);
             QVERIFY(waitUntil([&] { return failed.count() > 0; }));
             QCOMPARE(failed.first().at(0).toString(),
-                     QStringLiteral("Your account is suspended. To ask about it, use the contact details on Gigvanta's website."));
+                     QStringLiteral("Your account is suspended. To ask about it, write to Gigvanta support on gigvanta.eu/#/support."));
         }
         // A refused write says it too (the outbox's and the dialogs' refusals).
         QVERIFY(SafetyService::refusalText(QStringLiteral("suspended")).startsWith("Your account is suspended"));
@@ -4459,11 +4532,17 @@ private slots:
         const QString company = QString::fromUtf8("Pekárna Ověřená s.r.o.");
         int status = 0;
         rpcAs(passwordSignIn(email).value("access_token").toString().toUtf8(), "request_verification",
-              { { "p_kind", "company" }, { "p_company_name", company }, { "p_ico", "25596641" } }, &status);
+              { { "p_kind", "company" }, { "p_company_name", company }, { "p_ico", "25596641" },
+                { "p_business_email", "info@pekarnaoverena.cz" } }, &status);
         QCOMPARE(status, 200);
         const QByteArray moderator = moderatorToken();
         QVERIFY(!moderator.isEmpty());
-        rpcAs(moderator, "mod_decide_verification", { { "p_user", me }, { "p_decision", "verify" } }, &status);
+        // A company's approval says how the link was confirmed and gives the registered name
+        // (20261229000400_listing_support_checks.sql).
+        rpcAs(moderator, "mod_decide_verification",
+              { { "p_user", me }, { "p_decision", "verify" }, { "p_link", "business_email" },
+                { "p_registered_name", company } },
+              &status);
         QCOMPARE(status, 200);
 
         QVERIFY(sync());

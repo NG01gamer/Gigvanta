@@ -1,6 +1,7 @@
 // When the work is: posting and editing a job's schedule, the under-18 rules in
 // the form, the When line, the "Under 18?" box and Find work's When filters.
-import { test, expect, signUpApi, signInPage, newJobApi, applyApi, serviceRest, dbScalar, axeCheck } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi, applyApi, serviceRest, dbScalar, axeCheck, GOOD_DESCRIPTION }
+  from './fixtures.mjs';
 
 const TEXT = {
   en: {
@@ -31,7 +32,7 @@ async function employerOn(page, lang, tag) {
 
 async function fillBasics(page, w, title) {
   await page.getByLabel(w.title, { exact: true }).fill(title);
-  await page.getByLabel(w.description).fill('Venčení psa v Letenských sadech, vždy dopoledne.');
+  await page.getByLabel(w.description).fill(`Venčení psa v Letenských sadech, vždy dopoledne. ${GOOD_DESCRIPTION}`);
   await page.getByLabel(w.category).selectOption({ label: w.pet });
   await page.getByLabel(w.location).selectOption({ label: 'Praha 7' });
   await page.getByLabel(w.pay).fill('180');
@@ -147,7 +148,7 @@ test('title-only edit of an old job saves', async ({ page, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null, name: `Zahrada ${tag}` });
   // As the 1.0-1.2 apps post it: no schedule columns at all.
   const [job] = await serviceRest('POST', 'jobs', { employer_id: employer.id, title: `Staré ${tag}`,
-    description: 'Úklid zahrady', category: 'Gardening', location: 'Praha 6', payment_type: 'fixed', payment: 900,
+    description: GOOD_DESCRIPTION, category: 'Gardening', location: 'Praha 6', payment_type: 'fixed', payment: 900,
     duration: 'Sobota', duration_kind: 'day', remote: false, skills: '', status: 'open', min_age: 15 });
   expect(job.schedule_kind).toBeNull();
   await signInPage(page, employer);
@@ -397,7 +398,9 @@ test('a job whose last day has passed is not on the home page, the profile or si
 
 // A job whose last day has passed (the night has not closed it yet, or it is closed).
 async function endedJob(employer, title, status = 'open') {
-  const job = await newJobApi(employer, { title, schedule_kind: 'once', start_date: inDays(3) });
+  // With times, so the schedule is complete (the listing rules) and only its date is out.
+  const job = await newJobApi(employer, { title, schedule_kind: 'once', start_date: inDays(3), start_time: '09:00',
+                                          end_time: '12:00' });
   dbScalar(`set session_replication_role = replica; update public.jobs set start_date = '${inDays(-2)}', `
            + `status = '${status}' where id = '${job.id}'`);
   return job;

@@ -8,6 +8,7 @@
 #include "services/ProfilesService.h"
 #include "services/SafetyService.h"
 #include "utils/Formatting.h"
+#include "utils/ListingQuality.h"
 #include "utils/Schedule.h"
 
 #include <QSqlDatabase>
@@ -16,6 +17,7 @@
 #include <QVariant>
 #include <QStringList>
 #include <QDateTime>
+#include <QLocale>
 
 #include <cmath>
 
@@ -251,6 +253,120 @@ QList<QPair<QString, QString>> jobFieldErrors(const QVariantMap& f, bool partial
             // age or the times change, as on the server.
             add("endTime", SafetyService::refusalText(QStringLiteral("youth_hours_started")));
         }
+    }
+    return out;
+}
+
+// The listing rules (utils/ListingQuality, the server's listing_check) for a
+// job that opens or an edit of one that is open or closed: a real title and
+// description, a complete schedule, plausible pay. Only what changed from the
+// stored job (jobId > 0) is checked, as on the server, so an older job saves
+// as it is; a draft saves without them. Post a job marks the fields with
+// these on top of jobFieldErrors.
+QList<QPair<QString, QString>> listingFieldErrors(const QVariantMap& f, int jobId)
+{
+    QList<QPair<QString, QString>> out;
+    struct Stored {
+        QString title, description, paymentType, status, duration;
+        double payment = 0.0;
+        schedule::Schedule when;
+    } was;
+    bool editing = false;
+    if (jobId > 0) {
+        QSqlQuery q = Database::prepared(QStringLiteral(
+            "SELECT title, description, payment_type, payment, status, duration, schedule_kind, start_date, "
+            "end_date, weekdays, start_time, end_time FROM jobs WHERE id = :id"));
+        q.bindValue(QStringLiteral(":id"), jobId);
+        if (q.exec() && q.next()) {
+            editing = true;
+            was.title = q.value(0).toString();
+            was.description = q.value(1).toString();
+            was.paymentType = q.value(2).toString();
+            was.payment = q.value(3).toDouble();
+            was.status = q.value(4).toString();
+            was.duration = q.value(5).toString();
+            QVariantMap row;
+            for (int i = 0; i < scheduleKeys().size(); ++i) row.insert(scheduleKeys().at(i).second, q.value(6 + i));
+            was.when = schedule::fromRow(row);
+        }
+    }
+    const QString status = f.contains(QStringLiteral("status")) ? f.value(QStringLiteral("status")).toString()
+                                                                : was.status;
+    if (status != QLatin1String("open") && status != QLatin1String("closed")) return out;
+    const bool all = !editing || was.status == QLatin1String("draft");
+    auto value = [&](const char* key, const QString& fallback) {
+        return f.contains(QString::fromLatin1(key)) ? f.value(QString::fromLatin1(key)).toString() : fallback;
+    };
+    const QString title = value("title", was.title).trimmed();
+    const QString description = value("description", was.description).trimmed();
+    const QString duration = value("duration", was.duration);
+    const QString paymentType = value("paymentType", was.paymentType);
+    const double payment = f.contains(QStringLiteral("payment")) ? f.value(QStringLiteral("payment")).toDouble()
+                                                                 : was.payment;
+    const schedule::Schedule when = f.contains(QStringLiteral("scheduleKind")) ? schedule::fromRow(f) : was.when;
+    const int minAge = f.value(QStringLiteral("minAge"), 15).toInt();
+
+    const bool textChanged = all || title != was.title.trimmed() || description != was.description.trimmed();
+    const bool whenChanged = all || schedule::toColumns(when) != schedule::toColumns(was.when)
+                             || (when.kind == QLatin1String("flexible") && duration.trimmed() != was.duration.trimmed());
+    const bool payChanged = all || whenChanged || paymentType != was.paymentType
+                            || (payment != was.payment && payment != std::round(was.payment));
+    if (textChanged) {
+        if (!listing::titleProblem(title).isEmpty())
+            out.append({ QStringLiteral("title"),
+                         JobsService::tr("Use at least 8 characters and 2 words that say what the work is.") });
+        const QString d = listing::descriptionProblem(title, description);
+        if (d == QLatin1String("job_description_short"))
+            out.append({ QStringLiteral("description"),
+                         JobsService::tr("Write at least 120 characters and 20 words: the tasks, the place, who the "
+                                         "job suits and what to bring.") });
+        else if (!d.isEmpty())
+            out.append({ QStringLiteral("description"),
+                         JobsService::tr("The description repeats itself or the title. Describe the tasks, the place, "
+                                         "who the job suits and what to bring.") });
+    }
+    if (whenChanged) {
+        const QString problem = listing::scheduleProblem(when, duration, minAge);
+        if (problem == QLatin1String("job_schedule_unrealistic"))
+            out.append({ QStringLiteral("endTime"), JobsService::tr("A job can ask for at most %1 hours of work in any "
+                                                                    "7 days.").arg(listing::kAdultWeekHours) });
+        else if (!problem.isEmpty() && when.kind.isEmpty())
+            out.append({ QStringLiteral("scheduleKind"), JobsService::tr("Choose the dates and times, or choose Flexible.") });
+        else if (!problem.isEmpty() && when.kind == QLatin1String("flexible"))
+            out.append({ QStringLiteral("duration"), JobsService::tr("Say how much time the job takes.") });
+        else if (!problem.isEmpty() && !when.hasTimes())
+            out.append({ when.startTime.isValid() ? QStringLiteral("endTime") : QStringLiteral("startTime"),
+                         JobsService::tr("Add the start and end times.") });
+        else if (!problem.isEmpty())
+            out.append({ QStringLiteral("scheduleKind"), JobsService::tr("Choose the dates and times, or choose Flexible.") });
+    }
+    if (payChanged && payment > 0) {
+        QString reason;
+        listing::Wage wage;
+        listing::payProblem(paymentType, payment, when, schedule::pragueToday(), &reason, &wage);
+        if (reason == QLatin1String("min"))
+            out.append({ QStringLiteral("payment"),
+                         JobsService::tr("Hourly pay must be at least %1 Kč, the Czech minimum wage for this job's "
+                                         "dates.").arg(int(std::ceil(wage.czk))) });
+        else if (reason == QLatin1String("hourlyMax"))
+            out.append({ QStringLiteral("payment"), JobsService::tr("Hourly pay can be at most %1 Kč.")
+                                                        .arg(listing::kHourlyMax) });
+        else if (reason == QLatin1String("fixedMax"))
+            out.append({ QStringLiteral("payment"), JobsService::tr("A fixed pay can be at most %1 Kč.")
+                                                        .arg(listing::kFixedMax) });
+        else if (reason == QLatin1String("fixedMinRun"))
+            out.append({ QStringLiteral("payment"),
+                         JobsService::tr("A fixed pay must be at least %1 Kč: the Czech minimum wage for all %2 "
+                                         "shifts of %3 hours.")
+                             .arg(listing::fixedMinimum(when, schedule::pragueToday()))
+                             .arg(listing::runDays(when))
+                             .arg(QLocale(QLocale::English).toString(schedule::shiftMinutes(when) / 60.0, 'g', 4)) });
+        else if (reason == QLatin1String("fixedMin"))
+            out.append({ QStringLiteral("payment"),
+                         JobsService::tr("A fixed pay must be at least %1 Kč: the Czech minimum wage for one shift "
+                                         "of %2 hours.")
+                             .arg(listing::fixedMinimum(when, schedule::pragueToday()))
+                             .arg(QLocale(QLocale::English).toString(schedule::shiftMinutes(when) / 60.0, 'g', 4)) });
     }
     return out;
 }
@@ -903,9 +1019,36 @@ QVariantMap JobsService::fieldErrors(const QVariantMap& fields) const
     const bool editing = fields.value(QStringLiteral("editJobId")).toInt() > 0
                          && loadStoredSchedule(fields.value(QStringLiteral("editJobId")).toInt(), stored);
     QVariantMap out;
-    for (const auto& e : jobFieldErrors(withScheduleText(fields), false, editing ? &stored : nullptr))
+    const QVariantMap f = withScheduleText(fields);
+    for (const auto& e : jobFieldErrors(f, false, editing ? &stored : nullptr))
         out.insert(e.first, e.second);
+    // A field already marked keeps its first problem.
+    for (const auto& e : listingFieldErrors(f, editing ? fields.value(QStringLiteral("editJobId")).toInt() : 0))
+        if (!out.contains(e.first)) out.insert(e.first, e.second);
     return out;
+}
+
+QVariantMap JobsService::descriptionCount(const QString& text) const
+{
+    const int chars = listing::chars(text);
+    const int words = int(listing::countedWords(text).size());
+    return { { QStringLiteral("chars"), chars }, { QStringLiteral("words"), words },
+             { QStringLiteral("minChars"), listing::kDescriptionMinChars },
+             { QStringLiteral("minWords"), listing::kDescriptionMinWords },
+             { QStringLiteral("enough"), chars >= listing::kDescriptionMinChars
+                                          && words >= listing::kDescriptionMinWords } };
+}
+
+QVariantMap JobsService::minimumWage() const
+{
+    const QDate today = schedule::pragueToday();
+    const listing::Wage now = listing::minWageOn(today);
+    const listing::Wage next = listing::nextWageAfter(today);
+    return { { QStringLiteral("now"), now.from.isValid() ? int(std::ceil(now.czk)) : 0 },
+             { QStringLiteral("next"), next.from.isValid() ? int(std::ceil(next.czk)) : 0 },
+             { QStringLiteral("nextFrom"), next.from.isValid() ? next.from.toString(Qt::ISODate) : QString() },
+             { QStringLiteral("nextFromText"), next.from.isValid()
+                   ? QLocale(QLocale::English).toString(next.from, QStringLiteral("d MMMM yyyy")) : QString() } };
 }
 
 QString JobsService::scheduleText(const QVariantMap& fields, const QString& lang) const
@@ -1032,6 +1175,7 @@ QVariantMap JobsService::jobById(int id) const
         "       j.payment_type, j.payment, j.duration, j.remote, j.skills, j.status, "
         "       j.created_at, j.min_age, j.duration_kind, j.experience_level, "
         "       j.schedule_kind, j.start_date, j.end_date, j.weekdays, j.start_time, j.end_time, "
+        "       j.review_state, j.review_reason, "
         "       u.full_name AS employer_name, u.avatar_color AS employer_avatar_color, "
             "       u.verification AS employer_verification, u.verified_company_name AS employer_company_name, COALESCE(p.private_profile, 0) AS private_profile, "
         "       ") + SafetyService::visibleRatingExpr(QStringLiteral("j.employer_id")) + QStringLiteral(" AS rating "
@@ -1090,6 +1234,13 @@ QVariantMap JobsService::jobById(int id) const
     out.insert(QStringLiteral("createdAt"),         createdAt);
     out.insert(QStringLiteral("createdAtDisplay"),  fmt::relativeTime(createdAt));
     out.insert(QStringLiteral("status"),            q.value(QStringLiteral("status")).toString());
+    // A new employer's first listing waiting for a moderator, or declined
+    // with a reason (server: 20261229000100_listing_review.sql); only the
+    // employer ever has such a job here. NULL (not pulled yet) reads as approved.
+    out.insert(QStringLiteral("reviewState"),       q.value(QStringLiteral("review_state")).isNull()
+                                                        ? QStringLiteral("approved")
+                                                        : q.value(QStringLiteral("review_state")).toString());
+    out.insert(QStringLiteral("reviewReason"),      q.value(QStringLiteral("review_reason")).toString());
     // When the work is, under the list's names (JobsListModel), and the
     // line the job page shows. "Schedule details" shows under it only when
     // it says something else than the line does in either language.

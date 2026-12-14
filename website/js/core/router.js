@@ -16,6 +16,8 @@ const TABLE = [
   ['guide', 'guide'],
   ['download', 'download'],
   ['privacy', 'privacy'],
+  ['support', 'support'],
+  ['employers', 'employers'],
   ['jobs', 'jobs'],
   ['job', 'job', 'id'],
   ['profile', 'profile', 'id'],
@@ -38,7 +40,7 @@ const TABLE = [
   ['marketing', 'marketing', 'section?'],
 ];
 // The sections a `section?` route accepts; any other section is notFound.
-const SECTIONS = { moderation: ['verifications', 'reports', 'log', 'admin', 'users'], settings: ['emails'],
+const SECTIONS = { moderation: ['verifications', 'listings', 'support', 'reports', 'log', 'admin', 'users'], settings: ['emails'],
   marketing: ['queue', 'calendar', 'campaigns', 'accounts', 'analytics', 'brand', 'log'] };
 const BY_NAME = new Map(TABLE.map((r) => [r[0], r]));
 const BY_PATH = new Map(TABLE.map((r) => [r[1], r]));

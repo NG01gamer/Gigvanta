@@ -10,6 +10,7 @@
 import { rest, rpc, storageUpload, storageList, storageRemove, ApiError } from './http.js';
 import { getSession } from './auth.js';
 import { sniffType, extensionFor, MAX_BYTES, SNIFF_BYTES } from '../core/fileCheck.js';
+import { setServerVerificationOpen } from '../config.js';
 
 export const BUCKET = 'id-documents';
 export const SLOTS = ['document', 'document-back', 'selfie'];
@@ -44,6 +45,22 @@ const orNull = (s) => {
   const v = String(s ?? '').trim();
   return v || null;
 };
+
+/**
+ * loadVerificationOpen() -> whether the server has verification open (rpc/verification_is_open,
+ * also signed out), remembered for config.js verificationOpen(); null when it couldn't be read
+ * (an older server, offline), and verificationOpen() then keeps VERIFICATION_OPEN.
+ */
+export async function loadVerificationOpen({ signal } = {}) {
+  try {
+    const { data } = await rest('POST', 'rpc/verification_is_open', { body: {}, signal });
+    setServerVerificationOpen(typeof data === 'boolean' ? data : null);
+    return typeof data === 'boolean' ? data : null;
+  } catch (err) {
+    if (signal && signal.aborted) throw err;
+    return null;
+  }
+}
 
 /** myVerification() -> the own employer_verifications row, or null when there is none. */
 export async function myVerification({ signal } = {}) {

@@ -1,0 +1,24 @@
+{
+  "ico": "27074358",
+  "obchodniJmeno": "Asseco Central Europe, a.s.",
+  "pravniForma": "121",
+  "datumVzniku": "2003-08-06",
+  "datumAktualizace": "2026-10-09",
+  "primarniZdroj": "ros",
+  "sidlo": {
+    "kodStatu": "CZ",
+    "nazevObce": "Praha",
+    "nazevUlice": "Budějovická",
+    "cisloDomovni": 778,
+    "cisloOrientacni": 3,
+    "cisloOrientacniPismeno": "a",
+    "psc": 14000,
+    "textovaAdresa": "Budějovická 778/3a, Michle, 14000 Praha 4"
+  },
+  "seznamRegistraci": {
+    "stavZdrojeRos": "AKTIVNI",
+    "stavZdrojeVr": "AKTIVNI",
+    "stavZdrojeRes": "AKTIVNI",
+    "stavZdrojeRzp": "AKTIVNI"
+  }
+}

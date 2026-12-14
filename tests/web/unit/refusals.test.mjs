@@ -16,6 +16,15 @@ test('network, session and rate limits', () => {
   assert.deepEqual(errorMessage(e({ status: 429, hint: 'rate_limit' }), 'message'), { key: 'refusal.rate_limit' });
 });
 
+test('many signed-out support requests at once: write by email instead (20261229000400)', () => {
+  const busy = { status: 429, code: 'PT429', hint: 'support_busy', details: 'support' };
+  assert.deepEqual(errorMessage(e(busy), 'support'), { key: 'refusal.support_busy' });
+  assert.deepEqual(errorMessage(e({ ...busy, contact: ' pomoc@example.org ' }), 'support'),
+    { key: 'refusal.support_busyContact', params: { contact: 'pomoc@example.org' } });
+  // One sender's own limit keeps its sentence.
+  assert.deepEqual(errorMessage(e({ ...busy, hint: 'rate_limit' }), 'support'), { key: 'refusal.support_rate_limit' });
+});
+
 test('the daily limit on applications has its own sentence', () => {
   const limited = e({ status: 429, code: 'PT429', hint: 'rate_limit', details: 'application',
                       message: "You're sending a lot in a short time. Wait a little and it will go through." });
@@ -34,7 +43,18 @@ test('the daily limit on applications has its own sentence', () => {
 
 test('hints', () => {
   assert.deepEqual(errorMessage(e({ status: 403, hint: 'minor_contact' }), 'conversation'), { key: 'refusal.minor_contact' });
-  for (const h of HINTS) assert.deepEqual(errorMessage(e({ status: 403, hint: h }), 'generic'), { key: `refusal.${h}` });
+  const withParams = ['job_schedule_unrealistic', 'job_pay_unrealistic'];
+  for (const h of HINTS.filter((x) => !withParams.includes(x))) {
+    assert.deepEqual(errorMessage(e({ status: 403, hint: h }), 'generic'), { key: `refusal.${h}` });
+  }
+  // The listing rules name their numbers (20261229000000_listing_quality.sql).
+  assert.deepEqual(errorMessage(e({ status: 400, hint: 'job_schedule_unrealistic' }), 'job'),
+    { key: 'refusal.job_schedule_unrealistic', params: { hours: 48 } });
+  const pay = errorMessage(e({ status: 400, hint: 'job_pay_unrealistic' }), 'job');
+  assert.equal(pay.key, 'refusal.job_pay_unrealistic');
+  assert.ok(pay.params.min >= 135);
+  assert.equal(pay.params.hourlyMax, 2000);
+  assert.equal(pay.params.fixedMax, 200000);
   assert.deepEqual(errorMessage(e({ status: 403, hint: 'id_fixed' }), 'job'), { key: 'error.generic' });
 });
 
@@ -185,7 +205,7 @@ test("a limited employer's job text is refused in its own words", () => {
 test('a suspended account: the sentence names the contact address when the request found one', () => {
   assert.deepEqual(errorMessage(e({ status: 403, code: '42501', hint: 'suspended', contact: 'pomoc@example.org' }), 'message'),
     { key: 'refusal.suspendedContact', params: { contact: 'pomoc@example.org' } });
-  // Without one (the owner hasn't set it, or it couldn't be read): the website's contact details.
+  // Without one (the owner hasn't set it, or it couldn't be read): the private support page.
   for (const contact of [null, undefined, '', '  ']) {
     assert.deepEqual(errorMessage(e({ status: 403, hint: 'suspended', contact }), 'post'), { key: 'refusal.suspended' });
   }

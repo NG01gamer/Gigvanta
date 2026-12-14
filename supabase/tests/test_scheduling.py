@@ -185,14 +185,19 @@ PUBLIC_JOBS_OLD = ("id:uuid employer_id:uuid employer_name:text employer_avatar_
                    "created_at:timestamptz updated_at:timestamptz duration_kind:text experience_level:text "
                    "employer_verification:text employer_company_name:text")
 SCHEDULE_COLS = "schedule_kind:text start_date:date end_date:date weekdays:_int2 start_time:time end_time:time"
+# 20261229000100_listing_review.sql. The released apps (1.2, 1.3) read a pulled
+# row by their own column list (SyncEngine's RowSpec, row.value(c.remote)), so
+# unknown keys in select=* are ignored, as the schedule columns were. public_jobs
+# keeps its columns.
+REVIEW_COLS = "review_state:text review_reason:text listed_at:timestamptz"
 
 
 def test_old_client_shape_and_anon_columns():
-    assert columns("jobs") == JOBS_OLD + " " + SCHEDULE_COLS
+    assert columns("jobs") == JOBS_OLD + " " + SCHEDULE_COLS + " " + REVIEW_COLS
     assert columns("public_jobs") == PUBLIC_JOBS_OLD + " " + SCHEDULE_COLS
     job = new_job(employer(), schedule_kind="weekly", weekdays=[6], start_time="09:00", end_time="13:00")
     row = ok(get("jobs", params={"select": "*", "id": f"eq.{job['id']}"}))[0]   # anon, select=*
-    assert list(row) == [c.split(":")[0] for c in (JOBS_OLD + " " + SCHEDULE_COLS).split()]
+    assert list(row) == [c.split(":")[0] for c in (JOBS_OLD + " " + SCHEDULE_COLS + " " + REVIEW_COLS).split()]
     view = ok(get("public_jobs", params={"select": "*", "id": f"eq.{job['id']}"}))[0]
     assert view["weekdays"] == [6] and view["start_time"] == "09:00:00"
 

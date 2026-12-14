@@ -19,11 +19,13 @@ test('index.html keeps the strings the publish workflow rewrites', () => {
 
 // Cloudflare Turnstile (the bot check on sign-in, sign-up, password reset and the Settings
 // password and email dialogs) is the only
-// third-party origin, and only in script-src, frame-src and connect-src.
+// third-party origin in script-src and frame-src. connect-src also has ARES, the public
+// Czech business register the moderator page reads (website/js/api/ares.js).
 const TURNSTILE = 'https://challenges.cloudflare.com';
+const ARES = 'https://ares.gov.cz';
 const CSP = `default-src 'self'; script-src 'self' ${TURNSTILE}; style-src 'self'; img-src 'self' data: blob:; ` +
   // The admins' Marketing page plays its video previews from blob: URLs.
-  `media-src 'self' blob:; font-src 'self'; connect-src 'self' https://api.github.com https://*.supabase.co ${TURNSTILE}; ` +
+  `media-src 'self' blob:; font-src 'self'; connect-src 'self' https://api.github.com https://*.supabase.co ${TURNSTILE} ${ARES}; ` +
   `frame-src ${TURNSTILE}; object-src 'none'; base-uri 'self'; form-action 'self'; require-trusted-types-for 'script'; ` +
   // The one Trusted Types policy the site makes (ui/botCheck.js); no other name, and no 'default'.
   `trusted-types gv-turnstile`;

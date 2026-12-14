@@ -2,14 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' https://api.github.com https://*.supabase.co https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; require-trusted-types-for 'script'; trusted-types gv-turnstile">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' https://api.github.com https://*.supabase.co https://challenges.cloudflare.com https://ares.gov.cz; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; require-trusted-types-for 'script'; trusted-types gv-turnstile">
 <!-- Strict policy: no inline script or style, and Trusted Types for DOM sinks.
      The Pages workflow (and tests/web/serve.py) swap the Supabase wildcard in connect-src
      for the exact origin of the configured Supabase project. A meta CSP can't set
      frame-ancestors; js/main.js refuses to run inside a frame instead. Cloudflare
      Turnstile (the bot check on sign-in, sign-up and password reset) is the only
-     other origin, in script-src, frame-src and connect-src. media-src allows blob:
-     for the video previews on the admins' Marketing page. -->
+     other origin, in script-src, frame-src and connect-src. connect-src also allows
+     ARES, the public Czech business register, which the moderator page reads for a
+     company's IČO (js/api/ares.js). media-src allows blob: for the video previews on
+     the admins' Marketing page. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Gigvanta</title>

@@ -14,6 +14,12 @@
 // text; text the employer wrote is kept. A job open to under-18s that asks for
 // night work, long shifts or long weeks can't be saved (the server agrees).
 //
+// A job that opens, and an edit of an open or closed one, keeps to the listing
+// rules (core/listingQuality.js, as the server): a description of at least 120
+// characters and 20 words with a live count under it and what to write about,
+// a complete schedule, and hourly pay of at least the minimum wage, shown
+// beside the pay. A draft saves without them.
+//
 // The same form edits someone else's job for an admin (#/moderate-job/<id>,
 // screens/modJob.js): prefilled from the job as it is shown, with Open or
 // Closed and an optional reason for the employer, and saved with
@@ -25,8 +31,9 @@ import { t, getLang } from '../core/i18n.js';
 import { href, navigate, routeAvailable } from '../core/router.js';
 import {
   CATEGORIES, DURATION_KINDS, EXPERIENCE_LEVELS, LOCATION_GROUPS, ONLINE, categoryLabel, locationGroupLabel,
-  locationLabel,
+  locationLabel, longDate,
 } from '../core/format.js';
+import * as lq from '../core/listingQuality.js';
 import { errorMessage } from '../core/refusals.js';
 import * as v from '../core/validate.js';
 import { createJob, updateJob, myJob, getJob, applicantSummary, closedSince, jobPatch, AGES, minAgeChoices }
@@ -50,6 +57,18 @@ const isAbort = (err) => err && err.name === 'AbortError';
 
 // Refusals worded for the employer, as an admin reads them.
 const ADMIN_KEYS = { 'refusal.pay_locked': 'mod.job.payLocked', 'refusal.own_case': 'mod.job.own' };
+
+// The listing refusals the server names a field for: the message goes there.
+const REFUSAL_FIELDS = {
+  'refusal.job_title_short': 'title',
+  'refusal.job_description_short': 'description',
+  'refusal.job_description_repetitive': 'description',
+  'refusal.job_schedule_unrealistic': 'end_time',
+  'refusal.job_pay_unrealistic': 'payment',
+};
+
+/** What to write about, under the description. */
+const TIPS = ['tasks', 'place', 'who', 'bring', 'pay'];
 
 /** Where a saved job takes the person: My jobs, or the job itself in a build without it. */
 const afterSave = (id) => (routeAvailable('myJobs') ? '#/my-jobs' : href('job', { id }));
@@ -143,7 +162,7 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
     title: field({ id: fid('title'), label: t('post_job.field.title'), placeholder: t('post_job.ph.title'),
                    value: j.title }),
     description: field({ id: fid('desc'), label: t('post_job.field.description'), type: 'textarea',
-                         placeholder: t('post_job.ph.description'), value: j.description }),
+                         placeholder: t('post_job.ph.description'), value: j.description, hint: ' ' }),
     category: field({ id: fid('cat'), label: t('post_job.field.category'), type: 'select', placeholder: choose,
                       options: CATEGORIES.map((c) => [c, categoryLabel(c)]), value: j.category }),
     location: field({ id: fid('loc'), label: t('post_job.field.location'), type: 'select', placeholder: choose,
@@ -153,7 +172,7 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
     skills: field({ id: fid('skills'), label: t('post_job.field.skills'), placeholder: t('post_job.ph.skills'),
                     value: j.skills }),
     payment: field({ id: fid('pay'), label: t(`post_job.field.${payType === 'fixed' ? 'payFixed' : 'payHourly'}`),
-                     placeholder: t('post_job.ph.pay'), inputmode: 'numeric', autocomplete: 'off',
+                     placeholder: t('post_job.ph.pay'), inputmode: 'numeric', autocomplete: 'off', hint: ' ',
                      value: j.payment !== undefined && j.payment !== null ? Math.round(Number(j.payment)) : '' }),
     duration_kind: field({ id: fid('dk'), label: t('post_job.field.durationKind'), type: 'select', placeholder: choose,
                            options: DURATION_KINDS.map((k) => [k, t(`duration.${k}`)]), value: j.duration_kind }),
@@ -167,6 +186,34 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
                        ? t(`post_job.age.${a}`) : t('post_job.age.other', { age: a })]),
                      value: minAgeChoices(j.min_age).includes(Number(j.min_age)) ? Number(j.min_age) : 15 }),
   };
+
+  // The description's count, under it: characters and words against the
+  // minimum. The count is the field's hint (read with the field); a screen
+  // reader hears only when it becomes long enough or short again.
+  const descCount = f.description.root.querySelector('.field-hint');
+  descCount.classList.add('desc-count');
+  f.description.input.after(descCount);
+  const descNews = el('p', { class: 'visually-hidden', attrs: { 'aria-live': 'polite' } });
+  let longEnough = null;
+  function drawCount() {
+    const text = f.description.input.value;
+    const chars = lq.chars(text);
+    const words = lq.countedWords(text).length;
+    const enough = chars >= lq.DESCRIPTION_MIN_CHARS && words >= lq.DESCRIPTION_MIN_WORDS;
+    descCount.textContent = t('post_job.count', { chars, words, minChars: lq.DESCRIPTION_MIN_CHARS,
+                                                  minWords: lq.DESCRIPTION_MIN_WORDS });
+    descCount.classList.toggle('is-enough', enough);
+    if (longEnough !== null && enough !== longEnough) {
+      descNews.textContent = t(enough ? 'post_job.countEnough' : 'post_job.countShort');
+    }
+    longEnough = enough;
+  }
+  f.description.input.addEventListener('input', drawCount);
+  drawCount();
+  const tips = el('div', { class: 'desc-tips' },
+    el('p', { class: 'desc-tips-title' }, t('post_job.tips.title')),
+    el('ul', { class: 'desc-tips-list' }, ...TIPS.map((k) => el('li', {}, t(`post_job.tips.${k}`)))),
+    descNews);
 
   // When is the work?
   const today = pragueToday();
@@ -261,12 +308,27 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
       if (!input.checked) return;
       payType = value;
       payLabel.textContent = t(`post_job.field.${value === 'fixed' ? 'payFixed' : 'payHourly'}`);
+      drawPayHint();
     });
     return el('label', { class: 'choice', attrs: { for: rid } }, input, el('span', {}, t(`post_job.type.${value}`)));
   };
+  // Beside hourly pay: the minimum wage, and the next one once it is known.
+  // The field's own hint, so it is read with the field.
+  const payHint = f.payment.root.querySelector('.field-hint');
+  payHint.classList.add('pay-hint');
+  f.payment.input.after(payHint);
+  function drawPayHint() {
+    const { now, next } = lq.wageNow(today);
+    payHint.hidden = payType !== 'hourly' || !now;
+    if (payHint.hidden) { payHint.textContent = ''; return; }
+    payHint.textContent = next
+      ? t('post_job.payHintNext', { min: Math.ceil(now.czk), next: Math.ceil(next.czk), date: longDate(next.from) })
+      : t('post_job.payHint', { min: Math.ceil(now.czk) });
+  }
   const payTypes = el('fieldset', { class: 'choice-group pay-types' },
     el('legend', { class: 'field-label' }, t('post_job.field.paymentType')),
     el('div', { class: 'choice-row' }, typeRadio('hourly'), typeRadio('fixed')));
+  drawPayHint();
 
   const remoteBox = el('input', { attrs: { type: 'checkbox', id: fid('remote') } });
   remoteBox.checked = !!j.remote;
@@ -389,6 +451,9 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
 
   const error = formError();
   let tried = false;
+  // A publish (or an edit of a job that isn't a draft) meets the listing rules;
+  // saving a draft doesn't.
+  let publishing = false;
 
   function values() {
     const when = schedule();
@@ -411,7 +476,8 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
 
   /** Marks every field that needs fixing; true when there is nothing to fix. */
   function check() {
-    const errs = v.jobFields(values(), today, { isNew: !job, stored: job ? j : null });
+    const listing = !admin && (publishing || (!!job && j.status !== 'draft'));
+    const errs = v.jobFields(values(), today, { isNew: !job, stored: job ? j : null, listing });
     for (const k of order) f[k].setError(errs[k] ? t(errs[k].key, errs[k].params) : null);
     return !order.some((k) => errs[k]);
   }
@@ -435,6 +501,7 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
 
   async function submit(b, label, { publish = false } = {}) {
     tried = true;
+    publishing = publish;
     error.clear();
     if (!check()) {
       focusFirstError(order.map((k) => f[k]));
@@ -467,21 +534,25 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
       if (!job) {
         const saved = await createJob(fields, { publish });
         if (signal && signal.aborted) return;
-        toast(t(publish ? 'post_job.published' : 'post_job.draftSaved'), 'success');
+        const held = saved && saved.review_state === 'pending';
+        toast(t(publish ? (held ? 'post_job.publishedForReview' : 'post_job.published') : 'post_job.draftSaved'), 'success');
         navigate(afterSave(saved && saved.id));
         return;
       }
       const patch = jobPatch(j, fields);
       if (publish) patch.status = 'open';
       const raised = 'min_age' in patch && patch.min_age > Number(j.min_age || 15);
-      if (Object.keys(patch).length) await updateJob(j.id, patch);
+      const updated = Object.keys(patch).length ? await updateJob(j.id, patch) : null;
+      // A declined first listing, changed, goes back to the moderators.
+      const held = updated && updated.review_state === 'pending' && updated.status === 'open';
       let closed = 0;
       if (raised) {
         closed = await closedSince(summary.waiting).catch((err) => { console.warn('could not count the closed applications', err); return 0; });
       }
       if (signal && signal.aborted) return;
-      toast(publish ? t('post_job.published') : closed ? t('post_job.closedByAge', { count: closed }) : t('post_job.saved'),
-            'success');
+      toast(held ? t(publish ? 'post_job.publishedForReview' : 'post_job.savedForReview')
+        : publish ? t('post_job.published') : closed ? t('post_job.closedByAge', { count: closed }) : t('post_job.saved'),
+      'success');
       navigate(afterSave(j.id));
     } catch (err) {
       busy(b, false, label);
@@ -491,6 +562,12 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
         // The dates are what to change: say so at the date and go there.
         f.start_date.setError(t(endedKey));
         f.start_date.input.focus();
+        return;
+      }
+      const at = REFUSAL_FIELDS[m.key];
+      if (at && f[at]) {
+        f[at].setError(t(m.key, m.params));
+        f[at].input.focus();
         return;
       }
       const key = m.key === 'error.job' && job ? 'post_job.err.save'
@@ -513,7 +590,7 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
       job ? el('a', { class: 'btn', attrs: { href: afterSave(j.id) } }, t('form.cancel')) : null);
 
   const form = el('form', { class: 'card post-job-form', attrs: { novalidate: true } },
-    group(fid('g1'), t('post_job.group.job'), f.title.root, f.description.root,
+    group(fid('g1'), t('post_job.group.job'), f.title.root, f.description.root, tips,
       el('div', { class: 'form-pair' }, f.category.root, f.location.root), f.skills.root),
     group(fid('g2'), t('post_job.group.pay'),
       el('div', { class: 'form-pair' }, payTypes, f.payment.root), payNote,

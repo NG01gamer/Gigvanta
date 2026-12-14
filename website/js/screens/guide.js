@@ -38,5 +38,6 @@ export async function render() {
         ...SOURCES.map(([k, url]) => el('li', {},
           el('a', { attrs: { href: url, rel: 'noopener', hreflang: k === 'eures' ? 'en' : 'cs' } }, t(`guide.sources.${k}`)))))),
     el('p', { class: 'muted doc-date' }, t('guide.lastChecked', { date: longDate(LAST_CHECKED) })),
+    el('p', { class: 'muted' }, t('guide.support'), ' ', el('a', { attrs: { href: href('support') } }, t('guide.supportLink'))),
     el('p', {}, el('a', { class: 'btn btn-primary', attrs: { href: href('jobs') } }, t('home.findWork'))));
 }

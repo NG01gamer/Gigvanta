@@ -326,8 +326,10 @@ export function renderShell({ account: a = null, onSignOut: so = null, extraTool
       brand(22),
       el('p', { class: 'muted' }, t('app.slogan')),
       el('nav', { class: 'footer-nav', attrs: { 'aria-label': t('app.footerNav') } },
+        el('a', { attrs: { href: '#/employers' } }, t('nav.employers')),
         el('a', { attrs: { href: '#/guide' } }, t('nav.guide')),
         el('a', { attrs: { href: '#/privacy' } }, t('nav.privacy')),
+        el('a', { attrs: { href: '#/support' } }, t('nav.support')),
         el('a', { attrs: { href: '#/download' } }, t('nav.download')))));
 
   bottomEl = bottomBar();

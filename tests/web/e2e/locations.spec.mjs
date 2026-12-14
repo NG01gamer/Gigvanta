@@ -1,6 +1,6 @@
 // Locations: Prague, outside Prague and Online, in Find work, on the job page
 // and in the Post a job form.
-import { test, expect, signUpApi, signInPage, newJobApi, serviceRest, axeCheck } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi, serviceRest, axeCheck, GOOD_DESCRIPTION } from './fixtures.mjs';
 
 const cards = (page, tag) => page.getByRole('article').filter({ hasText: tag });
 const titles = (page, tag) => cards(page, tag).getByRole('heading').allInnerTexts();
@@ -184,7 +184,7 @@ test('post a job: Online ticks and locks remote; another place gives the choice 
   await loc.selectOption({ label: 'Online' });
   const title = `Doučování angličtiny ${tag}`;
   await page.getByLabel('Title', { exact: true }).fill(title);
-  await page.getByLabel('Description').fill('Hodina konverzace týdně přes video.');
+  await page.getByLabel('Description').fill(`Hodina konverzace týdně přes video. ${GOOD_DESCRIPTION}`);
   await page.getByLabel('Category').selectOption({ label: 'Tutoring' });
   await page.getByLabel('Pay per hour (Kč)').fill('250');
   await page.getByRole('radio', { name: 'Flexible, no set times' }).check();

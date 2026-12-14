@@ -126,10 +126,19 @@ test('deciding: the decision first, then the files, then the record that they ar
   assert.deepEqual(said(), ['POST /rest/v1/rpc/mod_decide_verification', 'POST /storage/v1/object/list/id-documents',
     'DELETE /storage/v1/object/id-documents', 'POST /rest/v1/rpc/mod_documents_deleted']);
   assert.deepEqual(calls[0].body, { p_user: JANA, p_decision: 'verify', p_reason: null, p_legal_name: 'Jana Testová',
-                                    p_adult_confirmed: true });
+                                    p_adult_confirmed: true, p_registered_name: null, p_link: null });
   assert.equal(calls[1].body.prefix, JANA);
   assert.deepEqual(calls[2].body, { prefixes: [`${JANA}/document.jpg`, `${JANA}/selfie.png`] });
   assert.deepEqual(calls[3].body, { p_user: JANA });
+});
+
+test("a company's approval sends how the link was confirmed and the registered name", async () => {
+  on('POST', '/rest/v1/rpc/mod_decide_verification', 200, 'verified');
+  on('POST', '/storage/v1/object/list/id-documents', 200, []);
+  on('POST', '/rest/v1/rpc/mod_documents_deleted', 204);
+  await decideVerification(JANA, 'verify', { registeredName: ' Firma Test s.r.o. ', link: 'business_email' });
+  assert.deepEqual(calls[0].body, { p_user: JANA, p_decision: 'verify', p_reason: null, p_legal_name: null,
+                                    p_adult_confirmed: false, p_registered_name: 'Firma Test s.r.o.', p_link: 'business_email' });
 });
 
 test('a reject sends only the reason', async () => {
@@ -139,7 +148,7 @@ test('a reject sends only the reason', async () => {
   assert.deepEqual(await decideVerification(JANA, 'reject', { reason: ' Fotka je rozmazaná ', legalName: 'x', adultConfirmed: true }),
     { state: 'rejected', documentsDeleted: true });
   assert.deepEqual(calls[0].body, { p_user: JANA, p_decision: 'reject', p_reason: 'Fotka je rozmazaná', p_legal_name: null,
-                                    p_adult_confirmed: false });
+                                    p_adult_confirmed: false, p_registered_name: null, p_link: null });
   // Nothing to delete: no delete request, but the record is still asked for.
   assert.deepEqual(said(), ['POST /rest/v1/rpc/mod_decide_verification', 'POST /storage/v1/object/list/id-documents',
     'POST /rest/v1/rpc/mod_documents_deleted']);

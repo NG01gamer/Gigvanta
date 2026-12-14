@@ -1231,6 +1231,448 @@ stricter rules:
     `private.blocked_users_target` and its trigger,
     `public.profile_review_stats`. Nothing in the auth schema.
 
+49. **A job says what the work is, when it is and what it pays**
+    (`20261229000000_listing_quality.sql`; it follows item 45. Stage 1's
+    items, if merged first, come before it: renumber then). A job that
+    opens (posted open, a draft published) and an edit of an open or closed
+    job's title, description, schedule or pay meet the listing rules, 400
+    `23514` with an English message that names the numbers (the released
+    apps show a generic sentence instead; a new job from them is kept as a
+    draft since item 50):
+    * `job_title_short`: at least 8 characters and 2 words (runs of letters
+      and digits with a letter in them, folded by `private.fold`);
+    * `job_description_short`: at least 120 characters (white space around
+      left out) and 20 words; `job_description_repetitive`: fewer than 10
+      different words or under a quarter of them different, one letter or
+      digit over 30 % of them, a letter six times in a row, or fewer than 12
+      words left once each copy of the title is taken out;
+    * `job_schedule_incomplete`: no kind (what the 1.0-1.2 apps send: the
+      message says to update the app or post on gigvanta.eu); one day or a
+      run of dates without its days, or any of them or every week without
+      start and end times; every week without weekdays; Flexible with empty
+      "Schedule details". A weekly job's from date stays optional.
+      `job_schedule_unrealistic`: over `adult_week_hours` (48) hours in any
+      7 days for a job for people 18 or over (under 18 `youth_hours` keeps
+      its 40 h, 8 h shifts and 06:00-22:00). Past or far dates, the end
+      after the start and 15 minutes to 12 hours a shift stay with
+      `jobs_schedule_check` (`bad_schedule`), which runs first;
+    * `job_pay_unrealistic`: hourly pay under the Czech minimum hourly wage
+      in force on the job's last known day (one day: its day; a run: the
+      last; every week: until, else from; never before today) or over
+      `hourly_max` (2,000 Kč); fixed pay over `fixed_max` (200,000 Kč).
+      `private.min_hourly_wage` holds the rate by the day it came into force:
+      134.40 Kč from 1 January 2026 (sdělení MPSV 356/2025 Sb.) and 148.30 Kč
+      from 1 January 2027 (171/2026 Sb.). A new year's rate is a new row:
+      `insert into private.min_hourly_wage values ('2028-01-01', …) on
+      conflict do nothing;` in a migration, and the same in
+      `website/js/core/listingQuality.js`, `src/utils/ListingQuality.cpp`
+      and `supabase/tests/fixtures/listing_quality_cases.json`.
+
+    Only what changes is checked (values compared, as the desktop sync sends
+    whole rows): another field's edit, closing, and opening a closed job
+    again as it was never are, so existing jobs keep working until their
+    text, schedule or pay changes (the title and the description go
+    together; "Schedule details" counts as the schedule of a Flexible job
+    only). A draft saves freely and is checked when it is published. The
+    rules are for the apps and the website (`anon`, `authenticated`, as
+    `jobs_guard`): the trigger `jobs_text_quality` (not security definer,
+    named to run after `jobs_schedule_check` and `jobs_text_lock` and before
+    `jobs_youth_hours`) calls `private.listing_check(new, old)` (security
+    definer); admins' edits (`rpc/admin_update_job`), the service role and
+    SQL are not checked. `private.listing_rules` (one row, no client
+    access) holds the caps, `trusted_after` (for the review of new
+    employers' first listings) and `checks_on`;
+    `rpc/set_listing_rules(p_checks_on, p_trusted_after)` changes them for
+    the service role only. Production keeps `checks_on`; the test suites
+    turn it off on their own stack (`supabase/tests/conftest.py`,
+    `tests/web/e2e/fixtures.mjs`, `tests/tst_online.cpp`) because many tests
+    post short jobs to test other things, and `test_listing_quality.py`
+    turns it on for its own. New, all pure and shared with the website and
+    the app through `fixtures/listing_quality_cases.json`:
+    `private.listing_tokens`, `listing_chars`, `listing_text_problem`,
+    `listing_schedule_problem`, `listing_wage_day`, `listing_pay_problem`,
+    `min_hourly_wage_on`, `listing_day_text`. No existing function is
+    redefined; no column changes. `supabase/tools/seed_demo.py` and
+    `marketing/capture/seed.mjs` post jobs that meet the rules.
+
+50. **A new employer's first listing waits for a moderator**
+    (`20261229000100_listing_review.sql`; it follows item 46). A job posted
+    by an employer with fewer than `private.listing_rules.trusted_after`
+    (default 1; 0 turns the review off) approved listings that aren't hidden
+    is held: `jobs.review_state` is `pending` and only the employer sees it
+    (My jobs and the job page say "Waiting for review"; the desktop app
+    from schema v19 too). Admins are trusted; so is every employer who had a
+    job before this migration (the column's default, `approved`, is every
+    existing row's and what the service role writes). New columns, appended:
+    `jobs.review_state` (`pending` | `approved` | `declined`; `status` keeps
+    its values, so the 1.2 and 1.3 apps keep working: their employer sees a
+    held job as open, nobody else sees it at all), `jobs.review_reason` (a
+    decline's reason, at most 500 characters; only the owner ever reads a
+    declined job) and `jobs.listed_at` (when an approved job went live, if
+    later than `created_at`: a moderator's approval, an approved draft
+    published; null otherwise). `anon` gets the column grant on all three,
+    so `select=*` keeps working. `public_jobs` keeps its columns (only its
+    filter changes): a new column would stop the older files that define it
+    from running again.
+    The trigger `jobs_review_hold` (not security definer, as `jobs_guard`)
+    sets the three columns on a client's insert and keeps them on a client's
+    update, except that a declined job whose title, description, "Schedule
+    details", pay or schedule changes goes back to `pending`. (Item 50 sends
+    a reviewed, approved job back too while the employer isn't trusted
+    without it.)
+    * Nobody else sees a held or declined job: both SELECT policies on
+      `jobs` (`jobs_select_anon`, `jobs_select_auth`), `public_jobs`,
+      `private.job_open_for_viewer` (applying, and a withdrawn application
+      taken back) and `private.jobs_visible_to` (saved-search alerts and the
+      digest, which now count a job as new from `coalesce(listed_at,
+      created_at)`, so a job approved after an alert's cutoff is still
+      alerted once). Moderators read held jobs only through the queue, never
+      through the table, so their own lists and desktop app stay as
+      everyone's.
+    * `rpc/mod_listing_queue()` (moderators; 403 `not_moderator`): held
+      open jobs, oldest first, 200 at most, without the moderator's own, with
+      the job's text and details and who posted it (name, account age,
+      verification badge, request state and kind, company name and IČO, the
+      name given for verification, their other jobs, suspended, restricted,
+      and `resubmitted` after a decline).
+    * `rpc/mod_decide_listing(p_job, p_decision, p_reason)`: `approve`
+      (`listed_at` now) or `decline` with a reason the employer reads (400
+      `reason_needed` without one or over 500 characters; 400 `bad_decision`,
+      400 `not_pending`, 403 `own_case`). Each decision is in the
+      moderators' log (`rpc/mod_log`: action `listing`, target kind `job`, decision
+      `approve` | `decline`, the reason as the note, `{"title": ...}` in
+      details), through `private.job_reviews` (who decided, the reason, the
+      title then): `moderation_log`'s action check stays as it is, because a
+      new value there would stop `20261222000000_admins.sql` from running
+      again on a stack with such rows; `job_reviews` takes its ids from
+      `moderation_log_id_seq` so `rpc/mod_log` lists both in one order. The
+      employer gets a notice of kind `listing_review`: "Listing
+      approved" or "Listing not approved" with the reason as its body, never
+      the job's title, linked to the job. Emailed in the account group (the
+      line names neither the job nor the reason; link `#/my-jobs/<id>`).
+    Redefined from their newest bodies: the policies `jobs_select_anon`
+    (20261203000000_content_moderation.sql) and `jobs_select_auth`,
+    `private.job_open_for_viewer` (20261202000000_microwork.sql),
+    `public_jobs` (20261224200000_review_safety.sql),
+    `private.jobs_visible_to` (20261217000500_search_alerts.sql),
+    `private.email_group`, `email_link`, `email_texts` and `email_compose`
+    (20261224000000_moderation_emails.sql), `public.mod_log`
+    (20261214000000_moderators.sql). New: `private.job_reviews`,
+    `private.employer_trusted`, `private.jobs_review_hold` (trigger), the two
+    RPCs, and `anon`'s column grant on `review_state` and `listed_at`. The
+    test suites keep `trusted_after` at 0 on their stack (`conftest.py`,
+    `fixtures.mjs`, `tst_online.cpp`); `test_listing_review.py` sets it to 1
+    for its own. `seed_demo.py` approves its demo jobs when
+    `SUPABASE_SERVICE_KEY` is set (otherwise approve them in Moderation, New
+    listings); `marketing/capture/seed.mjs` approves its sample jobs with the
+    local stack's service key.
+51. **Private customer support** (`20261229000200_support.sql`; it follows
+    item 47). Questions about an account, personal data, safety or employer
+    verification go to Gigvanta privately on the website (`#/support`,
+    linked from the footer, Privacy, the guide, the suspension texts and the
+    desktop app's Settings), never to public GitHub issues (kept only for
+    bugs in the open-source code). Requests live in
+    `private.support_requests` and the replies in `private.support_replies`
+    (RLS on, no policies, no grants: only the definer functions below and
+    the service role read them).
+    * `rpc/submit_support_request(p_topic, p_message, p_email, p_captcha,
+      p_lang, p_website)` (anon and authenticated): topic `account` |
+      `privacy` | `safety` | `verification` | `other` (400
+      `support_topic`), a message of 20 to 4000 characters (400
+      `support_message_short` / `support_message_long`). Signed in: tied to
+      the account, rate kind `support` (3 an hour and 5 a day in the first
+      day, then 5 and 10; 429 `rate_limit`, detail `support`). Signed out:
+      an email address to answer to (400 `support_email`); at most 3 an hour
+      from one network address, 3 a day for one email address and 30 an hour
+      from everyone signed out together (`private.support_settings`; the
+      addresses are kept two days only as an HMAC with a random key in that
+      row, in `private.support_anon_events`); `p_website` is a field people
+      never see: a request that fills it is answered `{ok: true}` and not
+      kept. Returns `{ok: true}` and, signed in, the request's id.
+    * The bot check for signed-out requests: with the Vault secret
+      `gigvanta_turnstile_secret` and pg_net, a request needs a Turnstile
+      token (400 `support_bot_check`) and waits (`bot_state` `pending`, out
+      of the staff's sight) until the minute job `gigvanta-support`
+      (`private.support_bot_run`) has sent the token to Cloudflare's
+      siteverify and read the answer: `passed` shows it, `failed` keeps it
+      hidden and deletes it a day later, no answer within 10 minutes or an
+      error makes it `unchecked`. Without the secret (or pg_net) every
+      signed-out request is `unchecked`: shown to staff, marked "Bot check
+      not done". The token is cleared once sent.
+    * `rpc/my_support_requests()` (signed in): the person's own requests,
+      newest first, 50 at most, with the replies (never who wrote them).
+    * `rpc/mod_support_queue(p_state)` (`new` oldest first, or `done`;
+      200 at most): admins see every topic, moderators the `safety` ones;
+      nobody their own (403 `not_moderator` for anyone else). A signed-out
+      sender's email address is in the row, for a reply from staff's own
+      mail (the website gives a `mailto:` link).
+    * `rpc/mod_support_reply(p_request, p_body)`: a reply of 1 to 4000
+      characters (400 `support_reply_empty` / `support_message_long`) to a
+      signed-in sender (400 `support_no_account` for a signed-out sender or
+      a deleted account; 400 `not_found` for a request the caller can't
+      see; 403 `own_case`). The sender gets a notice of kind `support`,
+      title "Reply from Gigvanta support", the reply as its body, linked to
+      the request. It is emailed in the account group with a fixed line that
+      says only that a reply arrived (link `#/support`), never the reply, so
+      the minors' email rules hold; quiet hours apply as to every email.
+    * `rpc/mod_support_done(p_request, p_done)`: resolved, or open again.
+    * Replies, resolved and opened again are in the moderators' log
+      (`rpc/mod_log`: action `support`, target kind `support`, decision
+      `reply` | `done` | `reopen`, `{"topic": ...}` in details, never the
+      text; a moderator sees only the safety ones) through
+      `private.support_actions`, which takes its ids from
+      `moderation_log_id_seq` as `private.job_reviews` does (item 47 says
+      why `moderation_log`'s action check stays as it is).
+    * `rpc/export_my_data()` gains `support_requests`: the person's own, with
+      the replies (no staff, network or bot-check fields).
+    A request whose account is deleted stays, without the user id (`on
+    delete set null`), so staff can finish it; it can't be answered then.
+    Nothing is deleted but requests that failed the bot check.
+    Redefined from their newest bodies: `public.mod_log`,
+    `private.email_group`, `email_link`, `email_texts` and `email_compose`
+    (20261229000100_listing_review.sql) and `public.export_my_data`
+    (20261224200000_review_safety.sql). New: the five tables,
+    `private.support_turnstile_secret`, `private.support_client_ip`,
+    `private.support_visible`, `private.support_bot_run`, the five RPCs, the
+    `support` rate limits and the cron job `gigvanta-support`.
+    **Owner's step (optional, for the bot check):** in the SQL editor, `select
+    vault.create_secret('<Turnstile secret key>', 'gigvanta_turnstile_secret');`
+    with the secret key of the widget whose site key is in
+    `website/check.html` (the same secret as Auth's captcha, item 7 of "Create
+    the Supabase project"). Never commit it. Until then, signed-out requests
+    are shown as not checked, and the limits above still hold.
+52. **Verification opens only when it is ready; companies verify from the
+    business register** (`20261229000300_verification_ready.sql`; it follows
+    item 48).
+    * `public.set_verification_open(true)` (service key or SQL editor)
+      refuses with 403 / 42501, hint `verification_not_ready`, until the Vault
+      secrets `gigvanta_service_key` and `gigvanta_storage_url` exist and
+      aren't empty (the automatic deletion of ID files needs them,
+      [Automatic deletion of ID documents](#automatic-deletion-of-id-documents))
+      and at least one moderator or admin can decide requests (an admin
+      counts, as `private.is_moderator` treats admins as moderators; a
+      suspended moderator doesn't). The message names what is missing
+      (`private.verification_missing()`, owner only). Opening without pg_net
+      works but says, as a notice, that the files are then deleted only by
+      `supabase/tools/purge_id_documents.py`. Closing (`false`) is always
+      allowed. Redefined from its only body (20261224100000_minor_privacy.sql §6).
+    * `rpc/verification_is_open()` (anon and authenticated): whether it is
+      open. The website follows it (`website/js/config.js`
+      `verificationOpen()`), so opening no longer needs a website commit;
+      `VERIFICATION_OPEN` stays as the answer for a page that can't ask.
+    * Companies are verified without ID files, as before (kind `company`:
+      a name and an IČO whose check digit is right, 400 `bad_ico`). New is
+      the moderator page's "Business register (ARES)" panel: on the
+      moderator's click, the browser reads the IČO's record from ARES
+      (`https://ares.gov.cz/ekonomicke-subjekty-v-be/rest/ekonomicke-subjekty/<IČO>`,
+      CORS allowed; `website/index.html`'s CSP lists `https://ares.gov.cz`
+      in connect-src) and shows the registered name, seat, legal form,
+      founding date and whether the business is active, and whether the
+      name matches the one the employer gave. Nothing from ARES is stored or
+      sent to the server. If ARES can't be read, the link to its page stays.
+    * The tests open verification by writing `private.verification_settings`
+      directly (the test stacks have no Vault secrets): `supabase/tests`
+      (`open_verification_on_the_test_stack` in test_backend.py),
+      `tests/web/e2e/fixtures.mjs` and `tests/tst_online.cpp`.
+    The owner's steps are in [Opening verification](#opening-verification).
+    Item 50 adds the link to the company that ARES can't show.
+
+53. **Gaps in the listing rules, the review, signed-out support and company
+    verification** (`20261229000400_listing_support_checks.sql`; it follows
+    item 49).
+    * **Text** (`private.listing_chars`, `listing_text_problem`): characters
+      count as a reader sees them: invisible ones (U+200B-U+200D, U+2060,
+      U+FEFF, U+00AD) left out and each run of white space one space, so the
+      120 and 8 character minimums can't be padded; only words of 2 letters
+      or more count toward the 20-word and 2-word minimums.
+    * **Pay** (`listing_wage_day`, new `listing_fixed_min`,
+      `listing_pay_problem` with the start and end times; the 8-argument
+      form stays and calls it without times): an hourly job without an end
+      (every week without an until date, Flexible) pays the newest known
+      rate, as it may run into a year whose rate is higher. A fixed pay for
+      a job with times (one day, a run of dates, every week) is at least the
+      minimum wage of its wage day for one shift, rounded up to whole Kč
+      (`job_pay_unrealistic`, the message names the amount and the hours).
+      The website (`core/listingQuality.js` `fixedMinimum`, `NO_END`), the
+      app (`ListingQuality.cpp` `fixedMinimum`, `noEnd`) and
+      `fixtures/listing_quality_cases.json` keep the same rules.
+    * **A new job from an older app is kept as a draft.** The released 1.2
+      and 1.3 apps delete their own copy of a job whose insert is refused and
+      show a generic sentence, so the text was lost. An insert (open or
+      closed) that breaks the listing rules is now saved with status `draft`
+      and the employer gets a notice (kind `listing_quality`, title "Job
+      saved as a draft", the job's id as the link, never its title) whose
+      body says what to fix; no email. The app pulls the draft back. A
+      request with `Prefer: listing=strict` (the website's `createJob`) is
+      refused with the hint, as before. Edits still raise: the released apps
+      then only revert the change. (`private.listing_problem` returns the
+      first problem as {hint, message}; `listing_check` raises it;
+      `private.listing_strict()` reads the Prefer header;
+      `private.listing_draft_notice` writes the notice for the caller's own
+      job only.)
+    * **The review** (`private.jobs_review_hold`, `mod_listing_queue`,
+      `mod_decide_listing`): each queue row has `version`, an md5 of what the
+      moderator reads (`private.listing_version`); `rpc/mod_decide_listing`
+      takes it back as `p_seen` (new fourth argument; the three-argument
+      form is dropped) and refuses 400 `listing_changed` when the job has
+      changed since, or without it. A listing a moderator approved goes back
+      to `pending` when its title, description, schedule or pay changes
+      while the employer has fewer than `trusted_after` other approved
+      listings (`private.listing_reheld`), so the first listing can't be
+      rewritten after its approval; jobs that never went through the review
+      (every job from before item 47, a trusted employer's) never go back. A
+      draft held while the employer was new goes live (`approved`,
+      `listed_at` now) when it is published after the employer became
+      trusted.
+    * **Signed-out support** (`private.support_client_ip`,
+      `submit_support_request`): the shared hourly cap (`anon_per_hour`)
+      counts only the requests staff can see (bot check passed or not
+      checked), so made-up tokens can't use it up; requests still waiting
+      for the check have their own cap, `anon_pending_per_hour` (new column,
+      300). Both refuse 429 `PT429` with hint `support_busy` (`details`
+      `support`), and the website then shows the contact address
+      (`rpc/suspension_contact`) to write to. Each counted event keeps its
+      request's id (`support_anon_events.request_id`, new). The network
+      address is `cf-connecting-ip`, else the last address of
+      `x-forwarded-for` (the hop the gateway added), never the first, which
+      the sender writes; production must pass `cf-connecting-ip` (Supabase
+      behind Cloudflare does), or every request may share the gateway's
+      address and its 3-an-hour limit. Without the Turnstile secret every
+      request is `unchecked`, so the shared cap still counts them all.
+    * **Company verification** (`mod_decide_verification`, now seven
+      arguments; the five-argument form is dropped, and a call by name with
+      the old ones reaches the new one): ARES shows that a company exists,
+      not that the person asking acts for it. A company's approval needs
+      `p_link`, how the moderator confirmed that link: `business_email` (a
+      code sent to the request's business email came back; a free mailbox
+      such as gmail.com or seznam.cz, `private.free_mail_domain`, or none is
+      refused 403 `company_email_not_business`) or `databox` (a message from
+      the company's datová schránka); otherwise 403 `company_link_needed`.
+      And `p_registered_name`, the name in the register (2 to 200
+      characters, 403 `registered_name_needed`), which
+      `profiles.verified_company_name` (the "Verified company" badge) now
+      holds instead of the name the employer typed. The moderators' log
+      keeps both in `details` ({link, registered_name}). The website's
+      request card asks for both and fills the registered name from ARES.
+
+54. **A reviewed listing stays as the moderator read it; invisible letters;
+    a flexible job's fixed pay; safety requests first**
+    (`20261229000500_review_hold_fixes.sql`; it follows item 50).
+    * **Any change to what the moderator read** (`private.jobs_review_hold`):
+      "changed" is now a change of `private.listing_version` (title,
+      description, category, location, payment type and amount, duration and
+      its kind, remote, skills, minimum age, experience level and the
+      schedule), so an approved first listing can't be opened to 15-year-olds,
+      moved, recategorised or given new skills text without another review
+      (back to `pending` while `private.listing_reheld`); a declined job goes
+      back to the queue on any such change. Status changes (closing,
+      reopening) don't count. `listing_version` is now executable by
+      `authenticated`: the trigger runs as the client's role.
+    * **Applicants see approved jobs only** (policy `jobs_select_auth`):
+      someone who applied reads the job only while `review_state` is
+      `approved`, so a rewrite waiting for review and a moderator's
+      `review_reason` reach nobody but the owner (the website's applications
+      list shows "job no longer available"; the row returns when approved).
+    * **No hiring on a job under review** (`private.applications_guard_review`,
+      trigger `applications_guard_review`, BEFORE UPDATE, from clients): while
+      the job isn't approved, an application can't be accepted, work can't be
+      started, and a pending or accepted one can't be marked completed
+      (403 `job_under_review`). Rejecting, withdrawing, cancelling and
+      completing work already in progress stay possible.
+    * **Invisible letters** (new `private.listing_visible`;
+      `private.listing_chars`, `private.listing_tokens`): every
+      Default_Ignorable code point (U+00AD, U+034F, U+061C, U+115F, U+1160,
+      U+17B4, U+17B5, U+180B-U+180F, U+200B-U+200F, U+202A-U+202E,
+      U+2060-U+206F, U+3164, U+FE00-U+FE0F, U+FEFF, U+FFA0, U+FFF0-U+FFF8 and
+      the supplementary ones) and the blank Braille pattern U+2800 are left
+      out before characters and words are counted, and again after
+      `private.fold` (which turns U+3164 and U+FFA0 into U+1160). The website
+      (`core/listingQuality.js` `visible`) and the app (`ListingQuality.cpp`
+      `invisible`) leave out the same.
+    * **A flexible job's fixed pay** (new `private.listing_flexible_minutes`;
+      `private.listing_fixed_min` and `private.listing_pay_problem` gain a
+      last `duration` argument, the older forms stay and pass none;
+      `private.listing_problem` passes the job's): a fixed pay for a flexible
+      job is at least the newest minimum wage for the hours its schedule
+      details start with ("40 h", "3 hodiny", "2,5 hod", "6 hours"; at most
+      `adult_week_hours`), else for one hour, rounded up to whole Kč
+      (`job_pay_unrealistic`, "... for 40 hours of work"). New jobs and
+      edits of pay or schedule only; an older app's insert is kept as a
+      draft as in item 50. The website mirrors it (`flexibleMinutes`,
+      reason `fixedMinHours`, `fixtures/listing_quality_cases.json`
+      `flexible_pay_cases`); the desktop app leaves it to the server.
+    * **Safety first in the support list** (`public.mod_support_queue`): new
+      requests are listed safety first, then privacy, then the rest, oldest
+      first within each, so a pile of other requests can't push a safety or
+      privacy one past the list's 200.
+
+55. **A held job's text stays with its employer; padded descriptions; a run
+    of dates' fixed pay; the support list by account age; trust; the
+    company's link** (`20261229000600_review_followups.sql`; it follows item
+    51).
+    * **Notices and emails** (`private.applications_after`,
+      `applications_shortlist_notice`, `jobs_after_update`,
+      `jobs_before_delete`, `tell_job_hidden`, `email_items_for`): while a
+      job's `review_state` isn't `approved`, what its applicants are told
+      (minors included) leaves out its title, as for an employer who is
+      suspended or limited toward them: the application's status, the
+      shortlist, a pay change, a raised age limit, closing, deleting, hiding.
+      Closing a held job says "You can withdraw your application from My
+      applications." and not that the employer can still accept them. The
+      emails read the title when they are sent and leave it out while the job
+      isn't approved (`job` null, their `.nojob` lines). The employer's own
+      notices still name the job.
+    * **Text** (new `private.listing_text_chars`, `listing_text_problem`):
+      a description's 120 characters are letters, digits and single spaces
+      after NFC, so dots, exclamation marks, emoji or a letter with 70
+      combining accents no longer make up the minimum. The title's 8
+      characters stay as before. The website (`textChars`) and the app
+      (`listing::textChars`) count the same; the shared cases have new
+      ones.
+    * **A run of dates' fixed pay** (new `private.listing_run_days`;
+      `listing_fixed_min` and `listing_pay_problem` gain a last `weekdays`
+      argument, the older forms stay and count every day of the run;
+      `listing_problem` passes the job's): a fixed pay for `dates` is at
+      least the minimum wage for every shift of the run (its days, only the
+      chosen weekdays when there are any), "... for all 18 shifts of 12
+      hours". `once` and `weekly` keep one shift. The website (`runDays`,
+      reason `fixedMinRun`, `post_job.err.payFixedMinRun`) and the app
+      (`listing::runDays`, `fixedMinRun`) check the same.
+    * **Support** (`public.mod_support_queue`, `submit_support_request`, new
+      `private.support_from_new_account`): within each topic of the new
+      requests, those from accounts less than a day old when they sent them
+      come after the others, newest first, so throwaway accounts can't bury a
+      safety request from anyone else, nor a fresh one of their own kind.
+      Brand-new accounts together send at most
+      `support_settings.new_safety_per_hour` (new column, 20) safety requests
+      an hour; past it, 429 `support_busy`, as for signed-out senders.
+    * **Trust** (new `private.listing_counts_for_trust`,
+      `private.employer_trusted`, `private.listing_reheld`,
+      `public.mod_decide_listing`): only listings that were public count (not
+      a draft, or published since, or approved by a moderator), so an
+      employer whose only job from before item 47 was a draft (approved by
+      the column's default) is reviewed like a new one. When an approval
+      makes the employer trusted, their other open listings waiting for
+      review that were never declined go live too (`listed_at` now), each
+      with a log row and a "Listing approved" notice.
+    * **Main's bodies kept** (`public.public_jobs`, `public.mod_log`,
+      `public.export_my_data`; `private.review_stats` and
+      `private.log_row_about` with main's bodies): `20261228000600_abuse_followups.sql`
+      and `20261228000100_profile_visibility.sql` on main redefine these
+      three; this file runs after them and keeps what they add (the rating
+      from `review_stats`, a moderator's log without the rows about them,
+      `profile_text_held` in the download, read only when its table exists)
+      along with this branch's (approved jobs only; listing and support rows,
+      also left out when about the moderator; `support_requests`).
+    * **A company's link** (`public.mod_decide_verification`): `p_link` is
+      `business_email` only. Gigvanta has no data box (datová schránka) to
+      receive a message, so `databox` is refused (403
+      `company_link_needed`) and no text offers it. A company without an
+      address on its own domain can't be verified as a company; its owner can
+      verify as a private person. Moderators send the code from the shared
+      support mailbox, never their own ([Opening
+      verification](#opening-verification), step 3).
+
 ## Marketing
 
 The admins' Marketing page on the website (`#/marketing`) is the approval
@@ -1778,27 +2220,43 @@ python3 supabase/tools/purge_id_documents.py
 **What the employer can take with them.** `rpc/export_my_data` includes
 `verification`: their own row without the deciding moderator.
 
-### Opening verification on the website
+### Opening verification
 
-The website shows no way to send a request or upload ID files while
-`VERIFICATION_OPEN` in `website/js/config.js` is `false` (My jobs, Settings
-and `#/verification` say that verification opens soon); badges, the
-moderator page and the application limit work either way. The server refuses
-requests and ID uploads too until it is opened there
-(`20261224100000_minor_privacy.sql`; hints `verification_closed` and
-`uploads_closed`). To open it:
-1. add the two Vault secrets above and check that
-   `select private.purge_id_documents_http();` prints no notice about them;
-2. make at least one moderator ([Adding or removing a
-   moderator](#adding-or-removing-a-moderator));
-3. open it on the server, in the SQL editor:
+Verification (the request and the ID uploads) is closed on the server until
+the owner opens it (`20261224100000_minor_privacy.sql`; hints
+`verification_closed` and `uploads_closed`). The website asks the server
+(`rpc/verification_is_open`) and says that verification opens soon while it
+is closed (My jobs, Settings, `#/verification`, `#/employers`); badges, the
+moderator page and the application limit work either way. The switch refuses
+to open until it is ready (item 49, hint `verification_not_ready`), so ID
+files can always be deleted as the privacy page promises. The owner's three
+steps:
+1. add the two Vault secrets, in the SQL editor (never commit them):
+   ```sql
+   select vault.create_secret('<service_role key>', 'gigvanta_service_key');
+   select vault.create_secret('https://<project-ref>.supabase.co/storage/v1', 'gigvanta_storage_url');
+   ```
+   and check that `select private.purge_id_documents_http();` prints no
+   notice about them;
+2. make sure at least one moderator (or admin) exists ([Adding or removing a
+   moderator](#adding-or-removing-a-moderator)), then open it:
    ```sql
    select public.set_verification_open(true);
    ```
-   (`false` closes it again; `select private.verification_open();` says
-   which it is). The tests open it on their own stack;
-4. set `export const VERIFICATION_OPEN = true;` in one commit and push `main`
-   (the Website workflow publishes it).
+   If something is missing, the error says what. `false` closes it again;
+   `select private.verification_open();` says which it is.
+3. set up a shared support mailbox on Gigvanta's own domain and give the
+   moderators access to it. A company is verified by a code a moderator
+   sends to the business email in its request and gets back; moderators send
+   it from that mailbox only, never from their own address, which would then
+   be known to everyone who asks. The website's moderator card says so. (A
+   message from the company's data box is not offered: Gigvanta has no data
+   box of its own yet. Once it has one, a migration can accept `databox` in
+   `mod_decide_verification` again and the copy can name its ID.)
+
+No website commit is needed: the website follows the server.
+`VERIFICATION_OPEN` in `website/js/config.js` is only what a page shows when
+it can't ask the server.
 
 The desktop app shows badges and the employer's own status from 1.2.0 on and
 sends employers to `#/verification` on the website to ask; it works the same
@@ -2446,6 +2904,11 @@ host, the part with a token is skipped and says why. GoTrue 2.164 answers a
 call without a token with `500 {"msg": "captcha verification process
 failed"}` and a refused token with `400 {"error_code": "captcha_failed"}`; the
 app takes both as "do the check". `stack.sh status` shows whether it is on.
+
+The listing rules (item 46) are off for the test run: `conftest.py`,
+`tests/web/e2e/fixtures.mjs` and `tst_online` call `rpc/set_listing_rules`
+with `p_checks_on: false` on their stack. `stack.sh reset` turns them on
+again.
 
 ## 5. Demo data
 

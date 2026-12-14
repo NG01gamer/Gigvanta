@@ -325,6 +325,21 @@ Item {
                     }
                 }
                 SettingRow {
+                    id: supportRow
+                    objectName: "supportRow"
+                    readonly property string page: App.online.websitePage("support")
+                    visible: page.length > 0
+                    label: "Help and support"
+                    help: "Questions about your account, your data, safety or employer verification. Your message "
+                          + "goes privately to Gigvanta's team, never to a public page."
+                    SecondaryButton {
+                        objectName: "supportButton"
+                        text: "Write to support"
+                        icon: "link"
+                        onClicked: Qt.openUrlExternally(supportRow.page)
+                    }
+                }
+                SettingRow {
                     id: emailsRow
                     objectName: "emailsRow"
                     readonly property string page: App.online.websitePage("settings/emails")
@@ -666,6 +681,14 @@ Item {
                         readonly property string page: App.online.websitePage("")
                         visible: page.length > 0
                         text: "Visit the website"
+                        link: true
+                        onClicked: Qt.openUrlExternally(page)
+                    }
+                    TextButton {
+                        objectName: "aboutSupportLink"
+                        readonly property string page: App.online.websitePage("support")
+                        visible: page.length > 0
+                        text: "Help and support"
                         link: true
                         onClicked: Qt.openUrlExternally(page)
                     }

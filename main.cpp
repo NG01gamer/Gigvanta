@@ -3269,7 +3269,10 @@ void runSmokeTest(QObject* root)
             smokeFail("Post a job: every week isn't an ongoing job, set by the schedule");
         if (!saturday->property("selected").toBool()) smokeFail("Post a job: Saturday isn't shown as chosen");
         smokeFind(root, "titleField")->setProperty("text", QStringLiteral("Smoke Saturday stocktaking"));
-        smokeFind(root, "descField")->setProperty("text", QStringLiteral("Counting the shelves."));
+        // A description that meets the listing rules (20261229000000_listing_quality.sql).
+        smokeFind(root, "descField")->setProperty("text", QStringLiteral(
+            "Counting the shelves in our corner shop on Saturday morning and writing the numbers into a "
+            "notebook. We show you how on the day. Suits anyone careful with numbers; bring a pen."));
         smokeFind(root, "paymentField")->setProperty("text", QStringLiteral("200"));
         smokeFind(root, "categoryBox")->setProperty("currentIndex", 0);
         QMetaObject::invokeMethod(page, "_doSubmit", Q_ARG(QVariant, QStringLiteral("open")));

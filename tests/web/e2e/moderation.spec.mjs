@@ -5,7 +5,7 @@ import { test, expect, signUpApi, signInPage, newJobApi, postApi, makeModerator,
 
 const JPEG = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01]);
 const PNG = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D]);
-const OWN_CASE = "You can't decide on your own verification or on reports about you. Another moderator has to.";
+const OWN_CASE = "You can't decide on your own verification, your own listing or reports about you. Another moderator has to.";
 
 async function moderator(tag) {
   return makeModerator(await signUpApi({ role: 'worker', age: 30, name: `Moderator ${tag}` }));
@@ -62,7 +62,7 @@ test('a refused decision deletes nothing', async ({ page, tag }) => {
   const card = page.getByRole('article', { name: jana.name });
   await card.getByLabel('18 or over confirmed').check();
   await card.getByRole('button', { name: `Approve ${jana.name}` }).click();
-  await expect(card.getByText('Someone already decided on this request. Refresh the list.')).toBeVisible();
+  await expect(card.getByText('Someone already decided on this. Refresh the list.')).toBeVisible();
   await expect(card).toBeVisible();
   expect(deletes).toEqual([]);
   expect(await idFolderApi(jana)).toEqual(['document.jpg', 'selfie.png']);
@@ -141,6 +141,12 @@ test('a company request shows its details and the register link', async ({ page,
   await expect(ares).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(card.getByRole('link', { name: 'https://firma.cz' })).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(card.getByRole('button', { name: 'Show documents' })).toHaveCount(0);
+  // How the link to the company was confirmed, and its name in the register, which the badge shows
+  // (20261229000400_listing_support_checks.sql): firma.cz is the company's own domain.
+  await card.getByLabel('How you confirmed that this person acts for the company').selectOption('business_email');
+  await card.getByRole('button', { name: `Approve ${firm.name}` }).click();
+  await expect(card.getByText("Enter the company's name as the business register (ARES) shows it.")).toBeVisible();
+  await card.getByLabel('Name in the business register').fill(`Firma Test ${tag} s.r.o.`);
   await card.getByRole('button', { name: `Approve ${firm.name}` }).click();
   await expect(card).toHaveCount(0);
   const p = await serviceRest('GET', `profiles?select=verification,verified_company_name&id=eq.${firm.id}`);
