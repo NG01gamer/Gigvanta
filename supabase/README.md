@@ -894,6 +894,29 @@ stricter rules:
     `a0_suspension_plain_notice` (BEFORE INSERT) on `notifications`; and
     `suspension_carry_over` (AFTER INSERT) on `profiles`.
 
+45. **Sign-ups from organic posts are counted**
+    (`20261227200000_marketing_organic.sql`; it follows item 44 and changes
+    item 42's functions): the generator links an ad without a campaign with
+    `utm_campaign=organic-YYYY-MM` (the month it was made), and the trigger
+    `marketing_attribution` counted only a campaign's link name, so those
+    sign-ups were dropped. `private.marketing_attribution()` now also counts
+    `organic-YYYY-MM` when the month is this one or the last one in Prague
+    (`private.marketing_organic_now`; two names at any moment, so sign-up
+    details can't fill `marketing_signups` with made-up names); the rest is
+    as before (the source and role, both keys out of the details on every
+    write, never stopping a sign-up; still a count, never a person). A
+    campaign can't take a link name starting with `organic-` (trigger
+    `marketing_campaigns_organic` on `marketing_campaigns`, 400
+    `campaign_utm`, for the service key too; a campaign that already had one
+    keeps it). `rpc/marketing_analytics` marks each sign-up row `organic`
+    (true for `organic-YYYY-MM`, with `month` and no campaign) and
+    `rpc/marketing_list_campaigns` never counts an organic row as a
+    campaign's. Redefined: `private.marketing_attribution`,
+    `marketing_list_campaigns`, `marketing_analytics` (same signatures and
+    grants). New: `private.marketing_is_organic`,
+    `private.marketing_organic_now`, `private.marketing_campaigns_organic`
+    (trigger). No table changes and nothing in the auth schema.
+
 ## Marketing
 
 The admins' Marketing page on the website (`#/marketing`) is the approval
@@ -925,11 +948,17 @@ secret, never in the repository or the database); the website only calls
 - **The optional Claude API** is off by default; `ai_monthly_budget_usd`
   (0 to 50) caps it, and the generator writes a `marketing_spend` row for
   each call. The overview shows the sum for the current Prague month.
-- **Sign-ups from a campaign's link** (`https://gigvanta.eu/?utm_campaign=<campaign's link name>&utm_source=<platform>`):
+- **Sign-ups from an ad's link** (`https://gigvanta.eu/?utm_campaign=<link name>&utm_source=<platform>`):
   the website adds both to the sign-up details; the trigger counts one in
-  `marketing_signups` (day in Prague, campaign, source, role) when the link
-  name is a campaign's, then removes both keys before the account is
-  stored, and again on any later change of the details. Auth copies the
+  `marketing_signups` (day in Prague, link name, source, role) when the link
+  name is a campaign's, or an organic post's `organic-YYYY-MM` (an ad
+  without a campaign, named after the month it was made) of this month or
+  the last one in Prague, then removes both keys before the account is
+  stored, and again on any later change of the details. Any other name
+  counts nothing, so the table can't be filled with made-up names. Link
+  names starting with `organic-` are kept for organic posts (a campaign
+  can't take one), and the dashboard shows their sign-ups as their own row
+  per month, never in a campaign's numbers. Auth copies the
   sign-up details into the account's email identity too
   (`auth.identities.identity_data`, written again when it confirms the
   account); a second trigger removes both keys there, before every write.

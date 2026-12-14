@@ -5,6 +5,17 @@ import { redact } from '../rest.mjs';
 
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * An error the publisher can name (worker/publish.mjs PUBLISH_CODES): `code` goes into the log's
+ * details.code and in front of the ad's stored error, `fields` (short plain values) into the details.
+ */
+export function codedError(code, message, fields = {}) {
+  const e = new Error(message);
+  e.code = code;
+  e.fields = fields;
+  return e;
+}
+
 /** The platform's own error text from a JSON or text body. */
 function messageOf(body, text) {
   if (body && typeof body === 'object') {

@@ -9,8 +9,8 @@ import { readUtm, captureUtm, signupUtm, forgetUtm, UTM_KEY } from '../../../web
 import * as mk from '../../../website/js/api/marketing.js';
 import { parseRoute, href, guardDecision } from '../../../website/js/core/router.js';
 import { errorMessage } from '../../../website/js/core/refusals.js';
-import { useStrings } from '../../../website/js/core/i18n.js';
-import { adTitle, adProblem, eventText, eventDetail, SECRETS, SHARED_SECRETS } from '../../../website/js/screens/marketing.js';
+import { useStrings, t, hasText } from '../../../website/js/core/i18n.js';
+import { adTitle, adProblem, codedText, eventText, eventDetail, whyText, WHY_CODES, SECRETS, SHARED_SECRETS } from '../../../website/js/screens/marketing.js';
 import { loadStrings } from './helpers.mjs';
 import { assertFormalCzech } from './czech.mjs';
 
@@ -321,8 +321,8 @@ test('sign-ups add up per campaign and source, and per day, and bars never overf
     { day: '2026-12-12', utm_campaign: 'jaro', campaign_name: 'Jaro', utm_source: 'unknown', role: 'unknown', count: 4 },
   ];
   assert.deepEqual(mk.signupsBySource(rows), [
-    { utm_campaign: 'jaro', campaign_name: 'Jaro', utm_source: 'unknown', worker: 0, employer: 0, unknown: 4, total: 4 },
-    { utm_campaign: 'jaro', campaign_name: 'Jaro', utm_source: 'tiktok', worker: 2, employer: 1, unknown: 0, total: 3 },
+    { utm_campaign: 'jaro', campaign_name: 'Jaro', utm_source: 'unknown', organic: false, month: null, worker: 0, employer: 0, unknown: 4, total: 4 },
+    { utm_campaign: 'jaro', campaign_name: 'Jaro', utm_source: 'tiktok', organic: false, month: null, worker: 2, employer: 1, unknown: 0, total: 3 },
   ]);
   assert.deepEqual(mk.signupsByDay(rows), [{ day: '2026-12-12', total: 5 }, { day: '2026-12-11', total: 2 }]);
   assert.equal(mk.barShare(5, 10), 50);
@@ -330,6 +330,33 @@ test('sign-ups add up per campaign and source, and per day, and bars never overf
   assert.equal(mk.barShare(20, 10), 100);
   assert.equal(mk.barShare(0, 10), 0);
   assert.equal(mk.barShare(5, 0), 0);
+});
+
+test('sign-ups from posts without a campaign are their month\'s, never a campaign\'s', () => {
+  // As rpc/marketing_analytics sends them (20261227200000_marketing_organic.sql).
+  const rows = [
+    { day: '2026-12-11', utm_campaign: 'organic-2026-12', campaign_id: null, campaign_name: null, utm_source: 'tiktok', role: 'worker', count: 2, organic: true, month: '2026-12' },
+    { day: '2026-12-01', utm_campaign: 'organic-2026-11', campaign_id: null, campaign_name: null, utm_source: 'tiktok', role: 'employer', count: 1, organic: true, month: '2026-11' },
+    { day: '2026-12-11', utm_campaign: 'jaro', campaign_id: 'c1', campaign_name: 'Jaro', utm_source: 'tiktok', role: 'worker', count: 1, organic: false, month: null },
+    // An older server's row: known by its name, and a campaign's name on it is not taken.
+    { day: '2026-12-10', utm_campaign: 'organic-2026-12', campaign_name: 'Stará', utm_source: 'youtube', role: 'unknown', count: 5 },
+  ];
+  assert.deepEqual(mk.signupsBySource(rows).map((x) => [x.utm_campaign, x.utm_source, x.organic, x.month, x.campaign_name, x.total]), [
+    ['organic-2026-12', 'youtube', true, '2026-12', null, 5],
+    ['organic-2026-12', 'tiktok', true, '2026-12', null, 2],
+    ['jaro', 'tiktok', false, null, 'Jaro', 1],
+    ['organic-2026-11', 'tiktok', true, '2026-11', null, 1],
+  ]);
+  assert.deepEqual(mk.signupsByDay(rows).map((x) => x.total), [3, 5, 1]);
+  assert.ok(mk.isOrganic('organic-2026-12') && !mk.isOrganic('organic-2026-13') && !mk.isOrganic('jaro') && !mk.isOrganic(null));
+  assert.equal(mk.monthLabel('2026-12', 'en'), 'December 2026');
+  assert.equal(mk.monthLabel('2026-12', 'cs'), 'prosinec 2026');
+  assert.equal(mk.monthLabel('2026-1', 'en'), '');
+  for (const lang of ['en', 'cs']) {
+    useStrings(lang, loadStrings(lang));
+    assert.equal(t('mkt.analytics.organicRow', { month: mk.monthLabel('2026-12', lang) }),
+      lang === 'en' ? 'Posts without a campaign, December 2026' : 'Příspěvky bez kampaně, prosinec 2026');
+  }
 });
 
 test('the forms check what the server checks', () => {
@@ -359,6 +386,14 @@ test('the forms check what the server checks', () => {
   assert.deepEqual(cerr({ name: 'x'.repeat(81) }), ['name']);
   assert.deepEqual(cerr({ utm_campaign: 'Jaro' }), ['utm_campaign']);
   assert.deepEqual(cerr({ utm_campaign: 'ab' }), ['utm_campaign']);
+  // organic- names are the posts' without a campaign; one a campaign already had stays its own.
+  assert.equal(mk.checkCampaign({ ...camp, utm_campaign: 'organic-2027-01' }).errors.utm_campaign, 'mkt.err.campaignUtmOrganic');
+  assert.equal(mk.checkCampaign({ ...camp, utm_campaign: 'organic-x' }).errors.utm_campaign, 'mkt.err.campaignUtmOrganic');
+  assert.equal(mk.checkCampaign({ ...camp, id: 'c1', current_utm: 'jaro', utm_campaign: 'organic-x' }).errors.utm_campaign,
+    'mkt.err.campaignUtmOrganic');
+  assert.equal(mk.checkCampaign({ ...camp, id: 'c1', current_utm: 'organic-2001-01', utm_campaign: 'organic-2001-01' }).fields.utm_campaign,
+    'organic-2001-01');
+  assert.ok(!('current_utm' in mk.checkCampaign({ ...camp, id: 'c1', current_utm: 'jaro' }).fields));
   assert.deepEqual(cerr({ ends_on: '2027-02-01' }), ['ends_on']);
   assert.deepEqual(cerr({ notes: 'x'.repeat(2001) }), ['notes']);
   assert.deepEqual(cerr({ objective: 'sales', audience: 'kids', status: 'live', languages: [] }),
@@ -427,7 +462,36 @@ test('the page names ads, the log and the secrets in both languages, in formal C
     assert.equal(eventDetail({ kind: 'generate_done', details: { date: '2026-12-12', made: 4, failed: 1 } }),
       lang === 'en' ? 'Made: 4 · Left out: 1' : 'Připraveno: 4 · Vynecháno: 1');
     assert.equal(eventDetail({ kind: 'files_removed', details: { ads: 3, files: 9 } }), lang === 'en' ? 'Files: 9' : 'Soubory: 9');
-    assert.equal(eventDetail({ kind: 'publish_skipped', details: { platform: 'tiktok', reason: 'not_connected' } }), 'TikTok');
+    const notConnected = lang === 'en' ? 'Add the platform\'s secrets (listed under Accounts); until then the ad stays scheduled.'
+      : 'Přidejte tajné položky sítě (najdete je v části Účty); do té doby reklama zůstane naplánovaná.';
+    // An older skip (its reason was its code) and a new one read the same.
+    assert.equal(eventDetail({ kind: 'publish_skipped', source: 'publisher', details: { platform: 'tiktok', reason: 'not_connected' } }),
+      `TikTok · ${notConnected}`);
+    assert.equal(eventDetail({ kind: 'publish_skipped', source: 'publisher', details: { code: 'not_connected', platform: 'tiktok', reason: 'not_connected' } }),
+      `TikTok · ${notConnected}`);
+    // Refusals: a sentence per code; an older refusal shows the reason it stored, as does a code this page doesn't know.
+    assert.equal(eventDetail({ kind: 'publish_refused', source: 'publisher', details: { code: 'not_scheduled', reason: 'not approved and scheduled by a person' } }),
+      lang === 'en' ? 'It isn\'t an ad a person approved and scheduled, so it wasn\'t posted.'
+        : 'Tuto reklamu nikdo neschválil a nenaplánoval, proto se nezveřejnila.');
+    assert.equal(eventDetail({ kind: 'publish_refused', source: 'publisher', details: { code: 'unknown_platform', platform: 'myspace', reason: 'unknown platform myspace' } }),
+      lang === 'en' ? 'myspace · The publisher has no connection for this platform.' : 'myspace · Pro tuto síť zveřejňování nemá připojení.');
+    assert.equal(eventDetail({ kind: 'publish_refused', source: 'publisher', details: { reason: 'not approved and scheduled by a person' } }),
+      'not approved and scheduled by a person');
+    assert.equal(eventDetail({ kind: 'publish_refused', source: 'publisher', details: { code: 'something_new', reason: 'a new reason' } }), 'a new reason');
+    // Failures: a known code's sentence instead of the stored English, a platform's own message as it is.
+    assert.equal(eventDetail({ kind: 'publish_failed', source: 'publisher', details: { code: 'video_only', platform: 'youtube', error: 'YouTube takes videos only' } }),
+      lang === 'en' ? 'YouTube · YouTube takes videos only. Schedule a picture ad on Instagram or Facebook.'
+        : 'YouTube · YouTube přijímá jen videa. Obrázkovou reklamu naplánujte na Instagram nebo Facebook.');
+    assert.equal(eventDetail({ kind: 'publish_failed', source: 'publisher', details: { code: 'platform_error', platform: 'youtube', error: 'YouTube upload -> 403 quotaExceeded' } }),
+      'YouTube · YouTube upload -> 403 quotaExceeded');
+    assert.equal(eventDetail({ kind: 'publish_failed', source: 'publisher', details: { platform: 'youtube', error: 'youtube returned no post id' } }),
+      'YouTube · youtube returned no post id');
+    // An admin's reason is in the event's own words already.
+    assert.equal(eventDetail({ kind: 'unscheduled', source: 'admin', details: { platform: 'tiktok', reason: 'emergency_stop' } }), 'TikTok');
+    // Every code the publisher names has words, except a platform's own error (marketing/worker/publish.mjs PUBLISH_CODES).
+    for (const code of WHY_CODES) assert.ok(hasText(`mkt.why.${code}`), `${lang} ${code}`);
+    assert.equal(whyText('platform_error', 'youtube'), '');
+    assert.equal(whyText(undefined), '');
     assert.equal(eventDetail({ kind: 'approved', details: { note: 'x' } }), '');
     assert.equal(eventDetail({ kind: 'ad_created', details: null }), '');
     // The publisher's note on a scheduled ad it couldn't post yet (marketing/worker/publish.mjs).
@@ -436,6 +500,18 @@ test('the page names ads, the log and the secrets in both languages, in formal C
     lang === 'en' ? 'Waiting: Instagram isn\'t connected yet. Its secrets are listed under Accounts.'
       : 'Čeká: Instagram zatím není připojený. Jeho tajné položky najdete v části Účty.');
     assert.equal(adProblem({ status: 'failed', platform: 'youtube', error: 'youtube said 403' }), 'youtube said 403');
+    // The publisher's other notes start with their code.
+    assert.equal(adProblem({ status: 'failed', platform: 'youtube', error: 'no_post_id: youtube returned no post id' }),
+      lang === 'en' ? 'YouTube gave no post id, so it isn\'t clear whether the ad went out. Check the account before you schedule it again.'
+        : 'YouTube nevrátil číslo příspěvku, takže není jasné, jestli reklama vyšla. Než ji naplánujete znovu, podívejte se na účet.');
+    assert.equal(adProblem({ status: 'failed', platform: 'tiktok', error: 'too_long: the video is longer than this account may post (60 s)' }),
+      lang === 'en' ? 'The video is longer than this TikTok account may post.' : 'Video je delší, než smí tento účet na síti TikTok zveřejnit.');
+    assert.equal(adProblem({ status: 'failed', platform: 'tiktok', error: 'spam_risk: TikTok said so' }), 'spam_risk: TikTok said so');
+    // The account's last error too (the Accounts tab).
+    assert.match(codedText('tiktok_unaudited: TikTok does not let this app post as PUBLIC_TO_EVERYONE yet', 'tiktok'),
+      lang === 'en' ? /^TikTok hasn't approved the app/ : /^TikTok zatím aplikaci neschválil/);
+    assert.equal(codedText('TikTok sign-in -> 401 invalid refresh token', 'tiktok'), 'TikTok sign-in -> 401 invalid refresh token');
+    assert.equal(codedText(null), '');
     assert.equal(adProblem({ status: 'scheduled', platform: 'youtube', error: null }), '');
     assert.equal(adProblem({ status: 'published', platform: 'youtube', error: 'old' }), '');
   }

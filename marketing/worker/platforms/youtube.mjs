@@ -8,7 +8,7 @@
 // YOUTUBE_PRIVACY (optional): public (default), unlisted or private.
 // Note: Google keeps uploads from an unverified API project private until the
 // project passes YouTube's audit.
-import { call, form } from './http.mjs';
+import { call, codedError, form } from './http.mjs';
 
 export const name = 'youtube';
 export const SECRETS = ['YOUTUBE_CLIENT_ID', 'YOUTUBE_CLIENT_SECRET', 'YOUTUBE_REFRESH_TOKEN'];
@@ -31,7 +31,7 @@ export async function accessToken(env, fetchImpl) {
  */
 export async function publish({ ad, media, text, env = process.env, fetchImpl = fetch }) {
   if (!configured(env)) return { skipped: 'not_connected' };
-  if (media.kind !== 'video') throw new Error('YouTube takes videos only; schedule posters on Instagram or Facebook');
+  if (media.kind !== 'video') throw codedError('video_only', 'YouTube takes videos only; schedule posters on Instagram or Facebook');
   const token = await accessToken(env, fetchImpl);
   const lang = ad.lang === 'cs' ? 'cs' : 'en';
   const meta = {

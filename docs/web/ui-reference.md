@@ -1103,7 +1103,9 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   "Checks" ("All checks passed (n)" / "Failed checks: n of m", every check under "Every check",
   from the report's `ok` and `fails`), a note, and for a scheduled ad the publisher's note
   ("Waiting: Instagram isn't connected yet. Its secrets are listed under Accounts.") or a failed
-  ad's error. Waiting
+  ad's error; a note that starts with one of the publisher's codes (`no_post_id: …`, `video_only:
+  …`, `too_long: …`, `tiktok_unaudited: …`) is shown as that code's sentence (`mkt.why.<code>`), a
+  platform's own message as it is. Waiting
   ads: "Note (optional)" (500), "Approve", "Reject"; an approved ad turns into its scheduled form
   in place, with focus on its heading. Approved, scheduled or failed ads: "Platform", "Date",
   "Time" ("Your computer's time."), "Schedule", and "Withdraw" (dialog "Withdraw this ad?", "This
@@ -1117,10 +1119,12 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   (`https://gigvanta.eu/?utm_campaign=<link name>&utm_source=<platform>`, without a source when
   it has none), dates,
   "Ads: n · Sign-ups: n", notes, "Edit". The form: name, what it is for, who it is for,
-  languages, platforms, "Link name" (3-40 small letters, digits or dashes; read-only once the
-  campaign has left draft), start and end dates, state, notes.
+  languages, platforms, "Link name" (3-40 small letters, digits or dashes, not starting with
+  `organic-`, which is kept for posts without a campaign, unless the campaign already has it;
+  read-only once the campaign has left draft), start and end dates, state, notes.
 - Accounts: TikTok, Instagram, YouTube, Facebook with "Not connected" / "Connected" /
-  "Connection problem" (the publisher's), when last checked, the account's handle (saved for
+  "Connection problem" (the publisher's; its last error, a coded one as its sentence), when last
+  checked, the account's handle (saved for
   reference) and the GitHub Actions secrets that connect it, as the publisher and the statistics
   read them (`.github/workflows/marketing.yml`, `marketing/README.md`): `TIKTOK_CLIENT_KEY`,
   `TIKTOK_CLIENT_SECRET`, `TIKTOK_REFRESH_TOKEN`; `META_ACCESS_TOKEN`, `INSTAGRAM_USER_ID`;
@@ -1129,10 +1133,11 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` (the voice-over). "Secrets are never stored in
   the database or shown on this page."
 - Analytics: a period (7, 30, 90 days); plain tables with captions and CSS bars (no chart
-  library): each ad's latest numbers (views, likes, comments, shares, clicks), sign-ups from
-  campaign links by campaign and source (looking for work, employers, other) and by day ("Nobody's
-  account is linked to a campaign."), and versions compared by template and version (views per
-  ad). A wide table scrolls inside its own focusable box.
+  library): each ad's latest numbers (views, likes, comments, shares, clicks), sign-ups from the
+  ads' links by campaign and source (looking for work, employers, other), where posts without a
+  campaign are a row per month and source ("Posts without a campaign, December 2026", never in a
+  campaign's row), and by day ("Nobody's account is linked to an ad."), and versions compared by
+  template and version (views per ad). A wide table scrolls inside its own focusable box.
 - Brand: the colours (ink, lime, surface, text, muted, olive, paper), Space Grotesk and Inter
   with samples, the logo, the music (our own, `marketing/audio/make_music.py`, no licence), and
   the rules every ad keeps (real screens with made-up sample data, only the site's own claims, no
@@ -1145,7 +1150,10 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   the platform isn't connected", "Ad published", "Ad couldn't be published"; an unknown kind as it
   is), then the ad it was about ("30-second ad · Czech · 9:16 vertical · Version A"), the
   platform, the generator's counts ("Made: n · Left out: n", "Failed checks: n", "Files: n",
-  "Posts measured: n") or the error, the campaign, who (the admin, or "Generator", "Publisher",
+  "Posts measured: n"), the reason as a sentence for each of the publisher's codes
+  (`details.code`: `not_scheduled`, `unknown_platform`, `not_connected`, `video_only`, `too_long`,
+  `tiktok_unaudited`, `no_post_id`; an older event's or an unknown code's stored reason as it is,
+  an admin's never) or else the error, the campaign, who (the admin, or "Generator", "Publisher",
   "Statistics") and when, the note. A picture ad names only its shape ("Picture ad · Czech · 1:1
   square").
 - Sign-up keeps a campaign link: on boot the page reads `utm_campaign` (`^[a-z0-9-]{3,40}$`) and

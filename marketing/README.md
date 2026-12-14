@@ -54,6 +54,38 @@ dashboard, and nothing here can spend money on advertising.
     per-day number per `utm_campaign` and `utm_source`, never linked to a
     person. Tomorrow's concepts use both.
 
+**Attribution.** Every ad's link carries `utm_campaign` and `utm_source` (the
+platform it is posted on). An ad of a campaign uses the campaign's link name;
+an ad without one (an organic post) uses `organic-YYYY-MM`, the month the
+generator made it (`src/concepts.mjs` `organicCampaign`). The database counts a
+sign-up under a campaign's link name, or under `organic-YYYY-MM` of this month
+or the last one in Prague (`20261227200000_marketing_organic.sql`); any other
+name counts nothing, so an organic ad's sign-ups count until the end of the
+month after the one it was made in. Link names starting with `organic-` are kept for
+organic posts: a campaign can't take one. Learning (`learn`) gives each
+per-day count to the live ads whose link has that name and whose platform is
+that source, published up to 14 days before, shared by their views: an organic
+month's sign-ups go to that month's organic ads only, a campaign's to its own
+ads only. The dashboard's Results show organic posts as their own row per
+month ("Posts without a campaign, December 2026").
+
+**The activity log** (`marketing_events`, the dashboard's Log). Each worker
+event has a `kind` and plain `details`. Every refusal, skip and failure of the
+publisher has a stable `details.code` (`worker/publish.mjs` `PUBLISH_CODES`),
+with fields such as `platform`, which the dashboard puts into words in Czech
+and English: `not_scheduled` and `unknown_platform` (refused, the ad left as it
+is), `not_connected` (skipped, the ad stays scheduled), `video_only`,
+`too_long`, `tiktok_unaudited` (with `privacy` and `allowed`) and `no_post_id`
+(failed), and `platform_error` (failed with the platform's own message in
+`details.error`, redacted). `details.reason` and `details.error` keep the
+English text for older readers, and the dashboard shows that text for older
+events and codes it doesn't know. A note the publisher stores on an ad, or an
+account's last error, starts with its code where it has one (`video_only: …`);
+a platform's own message is stored as it is. A problem with the ad itself
+(`video_only`, `too_long`) leaves the account's state alone. The generator's
+and the metrics worker's events carry counts (`made`, `failed`, `files`,
+`rows`) and, for a render that failed, the renderer's error text.
+
 ## Honesty rules
 
 - **Only what the site says.** `src/facts.json` lists every claim an ad may

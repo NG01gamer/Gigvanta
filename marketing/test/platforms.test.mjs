@@ -59,7 +59,8 @@ test('youtube: a refused upload fails with YouTube\'s reason and no secret; post
     for (const v of [...Object.values(YT), 'yt-access-xyz']) assert.ok(!e.message.includes(v));
     return true;
   });
-  await assert.rejects(youtube.publish({ ad: AD, media: { ...video(), kind: 'image' }, text: TEXT, env: YT, fetchImpl: f }), /videos only/);
+  await assert.rejects(youtube.publish({ ad: AD, media: { ...video(), kind: 'image' }, text: TEXT, env: YT, fetchImpl: f }),
+    (e) => /videos only/.test(e.message) && e.code === 'video_only');
 });
 
 test('youtube: statistics and the channel', async () => {
@@ -174,8 +175,18 @@ test('tiktok: direct post with FILE_UPLOAD in chunks, polled until it is public'
 
 test('tiktok: until TikTok approves the app for public posts, the post fails with that reason', async () => {
   const f = tiktokApi({ privacy: ['SELF_ONLY'] });
-  await assert.rejects(tiktok.publish({ ad: AD, media: video(), text: TEXT, env: TT, fetchImpl: f, sleep: nosleep }), /must approve the app for public posts/);
+  await assert.rejects(tiktok.publish({ ad: AD, media: video(), text: TEXT, env: TT, fetchImpl: f, sleep: nosleep }), (e) => {
+    assert.match(e.message, /must approve the app for public posts/);
+    // A code and plain fields the publisher logs, so the Marketing page can say it in words.
+    assert.equal(e.code, 'tiktok_unaudited');
+    assert.deepEqual(e.fields, { privacy: 'PUBLIC_TO_EVERYONE', allowed: ['SELF_ONLY'] });
+    return true;
+  });
   assert.ok(!f.requests.some((r) => r.url.includes('video/init')), 'nothing is uploaded');
+  await assert.rejects(tiktok.publish({ ad: AD, media: { ...video(), kind: 'image' }, text: TEXT, env: TT, fetchImpl: f, sleep: nosleep }),
+    (e) => e.code === 'video_only' && /videos only/.test(e.message));
+  await assert.rejects(tiktok.publish({ ad: { ...AD, duration_sec: 900 }, media: video(), text: TEXT, env: TT, fetchImpl: tiktokApi(), sleep: nosleep }),
+    (e) => e.code === 'too_long' && e.fields.max_sec === 600);
 });
 
 test('tiktok: a failed post reports TikTok\'s reason, never a secret', async () => {

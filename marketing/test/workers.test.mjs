@@ -6,10 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cleanup, generate, DRY_RUN_SETTINGS } from '../worker/generate.mjs';
-import { publishDue, textFor } from '../worker/publish.mjs';
+import { PUBLISH_CODES, publishDue, textFor } from '../worker/publish.mjs';
 import { collectMetrics } from '../worker/metrics.mjs';
 import { redact, restClient } from '../worker/rest.mjs';
-import { seededRandom } from '../src/concepts.mjs';
+import { armKey, armsFor, planObjectives, seededRandom, utmLink } from '../src/concepts.mjs';
+import { loadFacts } from '../check/lib.mjs';
+import { codedError } from '../worker/platforms/http.mjs';
 import { fakeFetch, fakeRest } from './helpers.mjs';
 
 const SETTINGS = { id: 1, ...DRY_RUN_SETTINGS, automation_enabled: true };
@@ -114,6 +116,30 @@ test('generate uploads each checked ad and queues it as pending_review with its 
   assert.ok(rest.db.marketing_events.every((e) => e.source === 'generator'));
 });
 
+test('generate learns from an organic month\'s sign-ups, which go to that month\'s organic ads and never to a campaign\'s', async () => {
+  const facts = loadFacts();
+  const [plan] = planObjectives({ campaigns: [], date: '2026-12-12', n: 1 });
+  const arms = armsFor(facts, plan);
+  assert.ok(arms.length >= 3);
+  // The last arms of the list: neither is the best by default, so only the sign-ups can make one win.
+  const [organicArm, campaignArm] = arms.slice(-2);
+  const published = (id, arm, campaign) => ({ id, status: 'published', template: arm.template, concept: { hook: { id: arm.hook.id } }, variant: 'A',
+    platform: 'tiktok', published_at: '2026-12-08T10:00:00Z', link: utmLink(campaign, 'tiktok') });
+  const rest = fakeRest({ marketing_settings: [{ ...SETTINGS }], marketing_campaigns: [],
+    marketing_ads: [published('org', organicArm, 'organic-2026-12'), published('camp', campaignArm, 'jaro-2027')],
+    marketing_metrics: [{ ad_id: 'org', captured_at: '2026-12-11T06:41:00Z', views: 10 }, { ad_id: 'camp', captured_at: '2026-12-11T06:41:00Z', views: 10 }],
+    marketing_signups: [{ day: '2026-12-10', utm_campaign: 'organic-2026-12', utm_source: 'tiktok', role: 'worker', count: 3 }] });
+  await generate(base({ rest, renderer: fakeRenderer(), outDir: tmp() }));
+  // The generator reads every sign-up row of the period, organic ones too (no filter on the link name).
+  const read = rest.calls.find((c) => c[0] === 'select' && c[1] === 'marketing_signups');
+  assert.deepEqual(Object.keys(read[2]).sort(), ['day', 'select']);
+  const first = rest.db.marketing_ads.find((a) => a.concept && a.concept.learning && a.concept.learning.weights);
+  const w = first.concept.learning.weights;
+  const best = Math.max(...Object.values(w));
+  assert.equal(w[armKey(organicArm.template, organicArm.hook.id)], best, 'the organic ad\'s hook leads');
+  assert.ok(w[armKey(campaignArm.template, campaignArm.hook.id)] < best, 'the campaign\'s ad got none of them');
+});
+
 test('an ad that fails a check never reaches the queue', async () => {
   const rest = fakeRest({ marketing_settings: [{ ...SETTINGS }], marketing_campaigns: [] });
   const failing = () => ({ ok: [], fails: ['home: "Over 500 jobs" is a phrasing of small-jobs'] });
@@ -192,6 +218,9 @@ test('the publisher never touches an ad no person approved, nor one not yet due'
   assert.equal(called, 0);
   assert.equal(r.refused, 1);
   assert.ok(!rest.calls.some((c) => c[0] === 'update' && c[1] === 'marketing_ads'));
+  // The refusal has a code for the Marketing page, and keeps its words for older readers.
+  assert.deepEqual(rest.db.marketing_events.map((e) => [e.kind, e.ad_id, e.details]),
+    [['publish_refused', 'unreviewed', { code: 'not_scheduled', reason: 'not approved and scheduled by a person' }]]);
   assert.deepEqual(rest.db.marketing_ads.map((a) => a.status), ['scheduled', 'pending_review', 'approved', 'scheduled']);
 });
 
@@ -228,6 +257,47 @@ test('a platform without its secrets is skipped: the ad stays scheduled, with a 
   assert.match(ad.error, /^not_connected/);
   assert.equal(rest.db.marketing_accounts[0].status, 'not_connected');
   assert.equal(rest.db.marketing_events.filter((e) => e.kind === 'publish_skipped').length, 1);
+  assert.deepEqual(rest.db.marketing_events.find((e) => e.kind === 'publish_skipped').details,
+    { code: 'not_connected', platform: 'youtube', reason: 'not_connected' });
+});
+
+test('an ad for a platform the publisher has no connector for is refused with a code, and left as it is', async () => {
+  const rest = fakeRest({ marketing_settings: [SETTINGS], marketing_ads: [due({ platform: 'myspace' })] });
+  const r = await publishDue({ rest, now: NOW, log: () => {}, connectors: { youtube: { publish: async () => ({ post_id: 'x' }) } } });
+  assert.equal(r.refused, 1);
+  assert.deepEqual(rest.db.marketing_events.map((e) => e.details),
+    [{ code: 'unknown_platform', platform: 'myspace', reason: 'unknown platform myspace' }]);
+  assert.ok(!rest.calls.some((c) => c[0] === 'update'));
+});
+
+test('each failure is logged with its code; the ad\'s note starts with it; an ad-only problem leaves the account alone', async () => {
+  const run = async (fail, over = {}) => {
+    const rest = fakeRest({ marketing_settings: [SETTINGS], marketing_ads: [due(over)], marketing_accounts: [{ platform: over.platform || 'youtube', status: 'connected', last_error: null }] });
+    await publishDue({ rest, now: NOW, log: () => {}, connectors: connector(fail) });
+    return { ad: rest.db.marketing_ads[0], account: rest.db.marketing_accounts[0], details: rest.db.marketing_events.find((e) => e.kind === 'publish_failed').details };
+  };
+  // A poster scheduled on YouTube: the ad's problem, not the account's.
+  let x = await run(async () => { throw codedError('video_only', 'YouTube takes videos only; schedule posters on Instagram or Facebook'); });
+  assert.equal(x.ad.status, 'failed');
+  assert.equal(x.ad.error, 'video_only: YouTube takes videos only; schedule posters on Instagram or Facebook');
+  assert.deepEqual([x.account.status, x.account.last_error], ['connected', null]);
+  assert.deepEqual(x.details, { code: 'video_only', platform: 'youtube', error: 'YouTube takes videos only; schedule posters on Instagram or Facebook' });
+  // TikTok's audit: the account's problem, with plain fields only.
+  x = await run(async () => { throw codedError('tiktok_unaudited', 'TikTok does not let this app post as PUBLIC_TO_EVERYONE yet', { privacy: 'PUBLIC_TO_EVERYONE', allowed: ['SELF_ONLY'], code: 'x', nested: { a: 1 } }); }, { platform: 'tiktok' });
+  assert.deepEqual(x.details, { privacy: 'PUBLIC_TO_EVERYONE', allowed: ['SELF_ONLY'], code: 'tiktok_unaudited', platform: 'tiktok', error: 'TikTok does not let this app post as PUBLIC_TO_EVERYONE yet' });
+  assert.equal(x.account.status, 'error');
+  assert.match(x.account.last_error, /^tiktok_unaudited: /);
+  // A platform's own error: stored as it is, code platform_error; a code the publisher doesn't know counts as one too.
+  x = await run(async () => { throw Object.assign(new Error('YouTube upload -> 403 quotaExceeded'), { code: 'ECONNRESET' }); });
+  assert.equal(x.ad.error, 'YouTube upload -> 403 quotaExceeded');
+  assert.deepEqual(x.details, { code: 'platform_error', platform: 'youtube', error: 'YouTube upload -> 403 quotaExceeded' });
+  assert.equal(x.account.status, 'error');
+  // No post id.
+  x = await run(async () => ({ post_id: null }));
+  assert.equal(x.ad.error, 'no_post_id: youtube returned no post id');
+  assert.deepEqual(x.details, { code: 'no_post_id', platform: 'youtube', error: 'youtube returned no post id' });
+  // Every code is one the publisher names.
+  assert.deepEqual(PUBLISH_CODES, ['not_scheduled', 'unknown_platform', 'not_connected', 'video_only', 'too_long', 'tiktok_unaudited', 'no_post_id', 'platform_error']);
 });
 
 test('a failed post is marked failed with the reason and no secret', async () => {

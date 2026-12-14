@@ -9,7 +9,11 @@
 // Learning: each published ad earns a reward from its latest views per day and
 // the sign-ups attributed to it through its utm link (marketing_signups is a
 // per-day count per utm_campaign and utm_source; a day's count is shared among
-// the ads with that link live then, by their views). A sign-up weighs as much
+// the ads with that link live then, by their views). An ad without a campaign
+// links with organic-YYYY-MM (the month it was made), and the database counts
+// sign-ups under that name for this month's and last month's (20261227200000_
+// marketing_organic.sql): they go to the organic ads of that month only, never
+// to a campaign's ads, and a campaign's never to an organic ad. A sign-up weighs as much
 // as 10,000 views a day. 80 % of the time the best (template, hook) wins, 20 %
 // of the time a random one is tried (exploration); a hook never tried counts
 // as average, so new hooks get their turn.
@@ -36,6 +40,13 @@ export function seededRandom(seed) {
 // --- links and captions ------------------------------------------------------------
 
 export const organicCampaign = (date) => `organic-${String(date).slice(0, 7)}`;
+/** True for an organic post's link name (organic-YYYY-MM), as the database tells them (private.marketing_is_organic). */
+export const isOrganicCampaign = (name) => /^organic-\d{4}-(0[1-9]|1[0-2])$/.test(String(name ?? ''));
+
+/** The utm_campaign of an ad's tracked link, or null. */
+export function linkCampaign(link) {
+  try { return new URL(link).searchParams.get('utm_campaign'); } catch { return null; }
+}
 
 /** https://gigvanta.eu/?utm_campaign=<campaign>&utm_source=<platform> */
 export function utmLink(campaign, platform) {
@@ -113,8 +124,10 @@ export function planObjectives({ campaigns, date, n, languages = ['cs', 'en'] })
 export const armKey = (template, hookId) => `${template}:${hookId}`;
 
 /**
- * learn({ads, metrics, signups, now}) -> {arms: {key: {n, reward, mean}}, ads: {id: {views, viewsPerDay, signups, reward}}}
- * ads: marketing_ads rows (published ones count); metrics: marketing_metrics rows; signups: marketing_signups rows.
+ * learn({ads, metrics, signups, now}) -> {arms: {key: {n, reward, mean}}, ads: {id: {utm_campaign, views, viewsPerDay, signups, reward}}}
+ * ads: marketing_ads rows (published ones count); metrics: marketing_metrics rows; signups: marketing_signups rows,
+ * a campaign's and an organic month's alike: a row goes to the live ads whose link has its utm_campaign and
+ * whose platform is its utm_source, so organic-2026-12 goes to December's organic ads only.
  */
 export function learn({ ads = [], metrics = [], signups = [], now = Date.now() }) {
   const live = ads.filter((a) => a.published_at && a.platform && a.concept && a.concept.hook);
@@ -127,15 +140,13 @@ export function learn({ ads = [], metrics = [], signups = [], now = Date.now() }
   for (const a of live) {
     const views = Number((latest.get(a.id) || {}).views || 0);
     const days = Math.max(1, (now - Date.parse(a.published_at)) / DAY);
-    per[a.id] = { views, viewsPerDay: views / days, signups: 0 };
+    per[a.id] = { utm_campaign: linkCampaign(a.link), views, viewsPerDay: views / days, signups: 0 };
   }
   for (const s of signups) {
     const end = Date.parse(`${s.day}T23:59:59Z`);
     const cands = live.filter((a) => {
-      let camp = null;
-      try { camp = new URL(a.link).searchParams.get('utm_campaign'); } catch { /* no link */ }
       const at = Date.parse(a.published_at);
-      return camp === s.utm_campaign && a.platform === s.utm_source && at <= end && end - at <= ATTRIBUTION_DAYS * DAY;
+      return per[a.id].utm_campaign === s.utm_campaign && a.platform === s.utm_source && at <= end && end - at <= ATTRIBUTION_DAYS * DAY;
     });
     if (!cands.length) continue;
     const total = cands.reduce((t, a) => t + per[a.id].views, 0);

@@ -21,6 +21,7 @@ from test_moderators import make_moderator
 from test_scheduling import apply_twice
 
 MIGRATION = "supabase/migrations/20261226000000_marketing.sql"
+ORGANIC_MIGRATION = "supabase/migrations/20261227200000_marketing_organic.sql"
 PRAGUE = zoneinfo.ZoneInfo("Europe/Prague")
 # Each table with a column to write and a filter that names no row.
 TABLE_PROBES = {
@@ -509,6 +510,8 @@ def test_an_admin_creates_lists_and_edits_campaigns():
     ({"status": "live"}, "campaign_status"),
     ({"utm_campaign": "AB"}, "campaign_utm"), ({"utm_campaign": "Jaro 2027"}, "campaign_utm"),
     ({"utm_campaign": "a" * 41}, "campaign_utm"),
+    # organic- names are the organic posts' (20261227200000_marketing_organic.sql).
+    ({"utm_campaign": "organic-2027-01"}, "campaign_utm"), ({"utm_campaign": "organic-jaro"}, "campaign_utm"),
     ({"starts_on": "2027-03-01", "ends_on": "2027-02-01"}, "campaign_dates"),
     ({"starts_on": "brzy"}, "campaign_dates"),
     ({"notes": "x" * 2001}, "campaign_notes"),
@@ -705,6 +708,111 @@ def test_auth_writing_an_identity_again_never_brings_the_link_back():
 
 
 # ----------------------------------------------------------------------------
+# sign-ups from an organic post (an ad without a campaign: organic-YYYY-MM)
+# ----------------------------------------------------------------------------
+
+def prague_month(shift=0):
+    """'organic-YYYY-MM' of this Prague month moved by `shift` months."""
+    today = datetime.datetime.now(PRAGUE).date()
+    n = today.year * 12 + today.month - 1 + shift
+    return f"organic-{n // 12:04d}-{n % 12 + 1:02d}"
+
+
+def counted(slug):
+    return sum(r["count"] for r in signups(slug))
+
+
+def test_sign_ups_from_an_organic_post_of_this_or_last_month_are_counted():
+    this, last = prague_month(0), prague_month(-1)
+    before = {s: {(r["utm_source"], r["role"]): r["count"] for r in signups(s) if r["day"] == today_prague()}
+              for s in (this, last)}
+    ids = [signup_with({"utm_campaign": this, "utm_source": "tiktok"}),
+           signup_with({"utm_campaign": this, "utm_source": "tiktok"}, role="employer"),
+           signup_with({"utm_campaign": this}),
+           signup_with({"utm_campaign": last, "utm_source": "youtube"})]
+    after = {s: {(r["utm_source"], r["role"]): r["count"] for r in signups(s) if r["day"] == today_prague()}
+             for s in (this, last)}
+    grew = {s: {k: v - before[s].get(k, 0) for k, v in after[s].items() if v != before[s].get(k, 0)}
+            for s in (this, last)}
+    assert grew == {this: {("tiktok", "worker"): 1, ("tiktok", "employer"): 1, ("unknown", "worker"): 1},
+                    last: {("youtube", "worker"): 1}}
+    # As with a campaign's link: a count, never a person, and no account keeps the link.
+    for uid in ids:
+        assert "utm" not in kept_by_account(uid), kept_by_account(uid)
+        assert _db_scalar(f"select count(*) from public.marketing_events where details::text like '%{uid}%'") == "0"
+    assert identities_with_a_link() == "0"
+
+
+
+def test_an_organic_sign_up_s_source_is_one_of_the_platforms_or_unknown():
+    """An organic name is public, so a made-up source can't add rows of its own."""
+    this = prague_month(0)
+    before = {(r["utm_source"], r["role"]): r["count"] for r in signups(this) if r["day"] == today_prague()}
+    signup_with({"utm_campaign": this, "utm_source": f"x{tag()}"[:20]})
+    signup_with({"utm_campaign": this, "utm_source": "instagram"})
+    after = {(r["utm_source"], r["role"]): r["count"] for r in signups(this) if r["day"] == today_prague()}
+    grew = {k: v - before.get(k, 0) for k, v in after.items() if v != before.get(k, 0)}
+    assert grew == {("unknown", "worker"): 1, ("instagram", "worker"): 1}
+
+def test_only_this_and_last_month_s_organic_names_count_so_nobody_fills_the_table():
+    total = _db_scalar("select coalesce(sum(count), 0) from public.marketing_signups")
+    rows = _db_scalar("select count(*) from public.marketing_signups")
+    for name in (prague_month(-2), prague_month(1), prague_month(-13), "organic-2026-13", "organic-2026-00",
+                 "organic-26-12", "organic-2026-12-01", "organic-", f"organic-{tag()}", "ORGANIC-2026-12"):
+        uid = signup_with({"utm_campaign": name, "utm_source": "tiktok"})
+        assert "utm" not in kept_by_account(uid), kept_by_account(uid)
+    assert _db_scalar("select coalesce(sum(count), 0) from public.marketing_signups") == total
+    assert _db_scalar("select count(*) from public.marketing_signups") == rows
+    # The checks run in the database, not in the address: the two names of any moment.
+    assert _db_scalar(f"select private.marketing_organic_now('{prague_month(0)}')::text || ',' || "
+                      f"private.marketing_organic_now('{prague_month(-1)}')::text || ',' || "
+                      f"private.marketing_organic_now('{prague_month(-2)}')::text || ',' || "
+                      f"private.marketing_organic_now('{prague_month(1)}')::text") == "true,true,false,false"
+
+
+def test_organic_sign_ups_show_as_organic_and_never_in_a_campaign_s_numbers():
+    a = admin()
+    this = prague_month(0)
+    signup_with({"utm_campaign": this, "utm_source": "instagram"})
+    cid, body = save_campaign(a)
+    signup_with({"utm_campaign": body["utm_campaign"], "utm_source": "instagram"})
+    out = ok(rpc("marketing_analytics", {"p_days": 7}, a))
+    organic = [s for s in out["signups"] if s["utm_campaign"] == this]
+    assert organic and sum(s["count"] for s in organic) == counted(this) - sum(
+        r["count"] for r in signups(this) if r["day"] < out["since"])
+    assert all(s["organic"] is True and s["month"] == this[8:] and s["campaign_id"] is None
+               and s["campaign_name"] is None for s in organic)
+    camp = [s for s in out["signups"] if s["utm_campaign"] == body["utm_campaign"]]
+    assert camp and all(s["organic"] is False and s["month"] is None and s["campaign_id"] == cid for s in camp)
+    listed = {c["utm_campaign"]: c for c in ok(rpc("marketing_list_campaigns", {}, a))}
+    assert listed[body["utm_campaign"]]["signups"] == 1
+    assert not any(k.startswith("organic-") for k in listed if listed[k]["signups"])
+
+
+def test_a_campaign_can_t_take_an_organic_name_and_an_old_one_keeps_its_own():
+    a = admin()
+    cid, body = save_campaign(a, status="draft")
+    refused(rpc("marketing_save_campaign", {"p": {"id": cid, "utm_campaign": prague_month(0)}}, a), "campaign_utm", 400)
+    assert ok(rpc("marketing_save_campaign", {"p": {"id": cid, "utm_campaign": f"jaro-{tag()}"}}, a)) == cid
+    # The service key is held to it too.
+    r = _svc("POST", "marketing_campaigns", {"name": "x", "objective": "awareness", "audience": "all",
+                                             "utm_campaign": "organic-1999-01"})
+    assert r.status_code == 400 and hint_of(r) == "campaign_utm", r.text
+    # A campaign made with such a name before this rule keeps it, still saves its other fields, and an
+    # organic post's sign-ups under the same name are not counted as its own.
+    old = "organic-2001-01"
+    _db_scalar("set session_replication_role = replica; "
+               "insert into public.marketing_campaigns (name, objective, audience, utm_campaign) "
+               f"values ('Stará', 'awareness', 'all', '{old}') on conflict (utm_campaign) do nothing")
+    _db_scalar("insert into public.marketing_signups (day, utm_campaign, utm_source, role, count) "
+               f"values ('2001-01-15', '{old}', 'tiktok', 'worker', 3) on conflict do nothing")
+    oid = _db_scalar(f"select id from public.marketing_campaigns where utm_campaign = '{old}'")
+    ok(rpc("marketing_save_campaign", {"p": {"id": oid, "notes": f"jen poznámka {tag()}", "utm_campaign": old}}, a))
+    c = next(x for x in ok(rpc("marketing_list_campaigns", {}, a)) if x["id"] == oid)
+    assert c["signups"] == 0 and c["utm_campaign"] == old
+
+
+# ----------------------------------------------------------------------------
 # the private bucket
 # ----------------------------------------------------------------------------
 
@@ -764,3 +872,15 @@ def test_the_migration_applies_again():
     assert ok(rpc("marketing_overview", {}, a))["settings"]["paid_ads_budget_czk"] == 0
     assert _db_scalar("select string_agg(tgrelid::regclass::text, ',' order by tgrelid::regclass::text) "
                       "from pg_trigger where tgname like 'marketing_attribution%'") == "auth.identities,auth.users"
+
+
+def test_the_organic_migration_applies_again():
+    a = admin()
+    apply_twice(ORGANIC_MIGRATION)
+    assert _db_scalar("select count(*) from pg_trigger where tgname = 'marketing_campaigns_organic'") == "1"
+    assert _db_scalar("select count(*) from pg_trigger where tgname = 'marketing_attribution' "
+                      "and tgrelid = 'auth.users'::regclass") == "1"
+    assert ok(rpc("marketing_analytics", {"p_days": 1}, a))["days"] == 1
+    for fn in ("private.marketing_is_organic(text)", "private.marketing_organic_now(text)",
+               "private.marketing_campaigns_organic()"):
+        assert _db_scalar(f"select has_function_privilege('authenticated', '{fn}', 'execute')::text") == "false"

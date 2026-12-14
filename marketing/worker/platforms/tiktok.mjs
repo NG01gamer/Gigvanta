@@ -11,7 +11,7 @@
 // Until TikTok has audited and approved the app, it only lets the app post
 // privately (SELF_ONLY); the publisher then fails with that reason rather
 // than posting something nobody sees.
-import { call, form, wait } from './http.mjs';
+import { call, codedError, form, wait } from './http.mjs';
 
 export const name = 'tiktok';
 export const SECRETS = ['TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET', 'TIKTOK_REFRESH_TOKEN'];
@@ -49,16 +49,18 @@ export function chunking(size) {
 
 export async function publish({ ad, media, text, env = process.env, fetchImpl = fetch, sleep = wait, log = () => {} }) {
   if (!configured(env)) return { skipped: 'not_connected' };
-  if (media.kind !== 'video') throw new Error('TikTok posts from here are videos only; schedule posters on Instagram or Facebook');
+  if (media.kind !== 'video') throw codedError('video_only', 'TikTok posts from here are videos only; schedule posters on Instagram or Facebook');
   const token = await accessToken(env, fetchImpl, log);
   const creator = await api(fetchImpl, `${API}/post/publish/creator_info/query/`, token, {}, 'TikTok creator info', env);
   const privacy = env.TIKTOK_PRIVACY || 'PUBLIC_TO_EVERYONE';
   const options = creator.privacy_level_options || [];
   if (!options.includes(privacy)) {
-    throw new Error(`TikTok does not let this app post as ${privacy} yet (allowed: ${options.join(', ') || 'none'}); TikTok must approve the app for public posts`);
+    throw codedError('tiktok_unaudited', `TikTok does not let this app post as ${privacy} yet (allowed: ${options.join(', ') || 'none'}); TikTok must approve the app for public posts`,
+      { privacy: String(privacy).slice(0, 40), allowed: options.map((o) => String(o).slice(0, 40)).slice(0, 5) });
   }
   if (creator.max_video_post_duration_sec && ad.duration_sec && ad.duration_sec > creator.max_video_post_duration_sec) {
-    throw new Error(`the video is longer than this account may post (${creator.max_video_post_duration_sec} s)`);
+    throw codedError('too_long', `the video is longer than this account may post (${creator.max_video_post_duration_sec} s)`,
+      { max_sec: Number(creator.max_video_post_duration_sec) || null });
   }
   const bytes = await media.bytes();
   const { chunk_size, total_chunk_count } = chunking(bytes.length);

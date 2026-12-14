@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkConcept, loadFacts, loadSite, neverHits } from '../check/lib.mjs';
 import {
-  armWeights, armsFor, captionsFor, chooseArms, chooseLines, generateConcepts, learn, linkFor, organicCampaign, planObjectives, seededRandom, utmLink,
+  armWeights, armsFor, captionsFor, chooseArms, chooseLines, generateConcepts, isOrganicCampaign, learn, linkCampaign, linkFor, organicCampaign,
+  planObjectives, seededRandom, utmLink,
 } from '../src/concepts.mjs';
 import { buildConcept, libraryHook } from '../src/story.mjs';
 import { ROTATION } from '../src/templates/specs.mjs';
@@ -90,6 +91,33 @@ test('learning: a sign-up weighs far more than views, shared by views among the 
   assert.ok(s.arms['ad30:first-job-15'].mean > s.arms['ad30:job-kinds'].mean);
   assert.ok(s.arms['ad30:few-hours'].mean > s.arms['ad30:job-kinds'].mean);
   assert.equal(s.arms['ad30:first-job-15'].n, 1);
+});
+
+test('organic sign-ups go to the organic ads of their month only, a campaign\'s to its own ads only', () => {
+  // On the same platform and days: December's and November's organic ads, and a campaign's.
+  const ads = [
+    ad('dec', 'first-job-15'),
+    ad('nov', 'few-hours', { campaign: 'organic-2026-11', published: '2026-11-30T10:00:00Z' }),
+    ad('jaro', 'job-kinds', { campaign: 'jaro-2027' }),
+  ];
+  const metrics = ads.map((a) => ({ ad_id: a.id, captured_at: '2026-12-12T00:00:00Z', views: 100 }));
+  const signups = [
+    { day: '2026-12-11', utm_campaign: 'organic-2026-12', utm_source: 'tiktok', role: 'worker', count: 6 },
+    { day: '2026-12-11', utm_campaign: 'organic-2026-11', utm_source: 'tiktok', role: 'employer', count: 2 },
+    { day: '2026-12-11', utm_campaign: 'jaro-2027', utm_source: 'tiktok', role: 'worker', count: 1 },
+    { day: '2026-12-11', utm_campaign: 'organic-2026-12', utm_source: 'youtube', role: 'worker', count: 40 }, // no December ad on YouTube
+  ];
+  const s = learn({ ads, metrics, signups, now: NOW });
+  assert.deepEqual(Object.fromEntries(Object.entries(s.ads).map(([id, x]) => [id, [x.utm_campaign, x.signups]])),
+    { dec: ['organic-2026-12', 6], nov: ['organic-2026-11', 2], jaro: ['jaro-2027', 1] });
+  assert.ok(s.arms['ad30:first-job-15'].mean > s.arms['ad30:few-hours'].mean);
+  assert.ok(s.arms['ad30:few-hours'].mean > s.arms['ad30:job-kinds'].mean);
+  // The names the database counts organic sign-ups under, and what an ad's link says.
+  assert.equal(organicCampaign('2026-12-12'), 'organic-2026-12');
+  for (const name of ['organic-2026-12', 'organic-2027-01']) assert.ok(isOrganicCampaign(name), name);
+  for (const name of ['organic-2026-13', 'organic-26-12', 'jaro-2027', 'organic-', null]) assert.ok(!isOrganicCampaign(name), name);
+  assert.equal(linkCampaign(utmLink('organic-2026-12', 'youtube')), 'organic-2026-12');
+  assert.equal(linkCampaign(null), null);
 });
 
 test('unpublished ads and ads without a platform do not count', () => {

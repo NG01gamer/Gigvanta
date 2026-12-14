@@ -1,7 +1,8 @@
 // Marketing (#/marketing): admins only. An ad the generator stored (service key)
 // is previewed from the private bucket, approved, scheduled, and shows in the
 // calendar and the log; the emergency stop asks first; a sign-up from a
-// campaign link is counted per day and nothing else of it is kept.
+// campaign link, or from a post without a campaign, is counted per day and
+// nothing else of it is kept; the publisher's codes read as sentences.
 import { readFileSync } from 'node:fs';
 import { test, expect, signUpApi, signInPage, makeModerator, makeAdmin, serviceRest, stackEnv, uniqueEmail, pragueYear,
   PASSWORD, dbScalar, stubThirdParties, axeCheck } from './fixtures.mjs';
@@ -317,6 +318,33 @@ test('a sign-up from a campaign link is counted for the day, and nothing else of
   expect(dbScalar("select count(*) from auth.identities where identity_data ? 'utm_campaign' or identity_data ? 'utm_source'"))
     .toBe('0');
 });
+
+test('a sign-up from a post without a campaign counts for its month, and the publisher\'s codes read as sentences',
+  async ({ page, tag }) => {
+    // An ad without a campaign links with organic-YYYY-MM (marketing/src/concepts.mjs); this month's counts.
+    const month = pragueDay().slice(0, 7);
+    const { SUPABASE_URL, SUPABASE_ANON_KEY } = stackEnv();
+    const r = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+      method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: uniqueEmail(), password: PASSWORD, data: { full_name: `Ola ${tag}`, role: 'employer',
+        birth_year: pragueYear() - 35, utm_campaign: `organic-${month}`, utm_source: 'facebook' } }) });
+    expect(r.ok).toBe(true);
+    // A failure as the publisher logs it (marketing/worker/publish.mjs): its code, and its English for older readers.
+    const ad = await adApi(tag, null);
+    await serviceRest('POST', 'marketing_events', { source: 'publisher', kind: 'publish_failed', ad_id: ad.id,
+      details: { code: 'video_only', platform: 'youtube', error: `YouTube takes videos only ${tag}` } });
+    await signInPage(page, await admin(tag));
+    await page.goto('/#/marketing/analytics');
+    const monthName = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+      .format(new Date(`${month}-01T12:00:00Z`));
+    const row = page.locator('tr').filter({ hasText: `Posts without a campaign, ${monthName}` }).filter({ hasText: 'facebook' });
+    await expect(row).toHaveCount(1);
+    await expect(row.locator('td').nth(2)).not.toHaveText('0');   // source, looking for work, employers
+    await page.goto('/#/marketing/log');
+    const item = page.locator('.mod-log-row').filter({ hasText: `Ad ${ad.id.slice(0, 8)}` }).filter({ hasText: 'couldn\'t be published' });
+    await expect(item).toContainText('YouTube takes videos only. Schedule a picture ad on Instagram or Facebook.');
+    await expect(item).not.toContainText(tag);
+  });
 
 test('an admin adds and edits a campaign, saves the limits and names an account', async ({ page, tag }) => {
   const before = await settingsApi();

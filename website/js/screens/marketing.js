@@ -76,10 +76,32 @@ export function eventText(e) {
   return hasText(key) ? t(key) : String((e && e.kind) || '');
 }
 
+// The publisher's codes that have a sentence of their own, mkt.why.<code>
+// (marketing/worker/publish.mjs PUBLISH_CODES; platform_error has none: the
+// platform's own message is shown).
+export const WHY_CODES = ['not_scheduled', 'unknown_platform', 'not_connected', 'video_only', 'too_long', 'tiktok_unaudited',
+  'no_post_id'];
+
+/** A worker's code in words, or '' for a code without its own sentence. */
+export function whyText(code, platform) {
+  if (typeof code !== 'string' || !WHY_CODES.includes(code)) return '';
+  return t(`mkt.why.${code}`, { platform: word('mkt.platform', typeof platform === 'string' ? platform : '') });
+}
+
+/** A note the publisher stored that starts with its code ("video_only: …") in words; any other text as it is. */
+export function codedText(text, platform) {
+  if (typeof text !== 'string') return '';
+  const m = /^([a-z_]{1,40}):\s/.exec(text);
+  return (m && whyText(m[1], platform)) || text;
+}
+
 /**
  * What an event's details add, in words ('' for nothing): the ad it was about
- * (template, language, format, version), the platform, the generator's counts
- * and the error the worker stored (marketing/worker: ad_created, render_failed,
+ * (template, language, format, version), the platform, the generator's counts,
+ * the reason as a sentence for each known code (details.code; marketing/worker
+ * publish_refused, publish_skipped, publish_failed), else the reason a worker
+ * stored (older events, unknown codes), and the error the worker stored when no
+ * sentence says it already (marketing/worker: ad_created, render_failed,
  * check_failed, generate_done, files_removed, metrics_collected, publish_*).
  */
 export function eventDetail(e) {
@@ -93,7 +115,12 @@ export function eventDetail(e) {
   if (e.kind === 'check_failed' && Array.isArray(d.fails)) parts.push(t('mkt.log.fails', { count: count(d.fails.length) }));
   if (e.kind === 'files_removed') parts.push(t('mkt.log.files', { count: count(d.files) }));
   if (e.kind === 'metrics_collected') parts.push(t('mkt.log.rows', { count: count(d.rows) }));
-  if (typeof d.error === 'string' && d.error) parts.push(d.error);
+  // Older publisher events have no code; a skip's reason was its code (not_connected).
+  const why = d.code !== undefined ? whyText(d.code, d.platform) : whyText(d.reason, d.platform);
+  if (why) parts.push(why);
+  // An admin's reason (unscheduled: emergency_stop) is in the event's own words already.
+  else if (typeof d.reason === 'string' && d.reason && e.source !== 'admin') parts.push(d.reason);
+  if (typeof d.error === 'string' && d.error && !why) parts.push(d.error);
   return parts.join(' · ');
 }
 
@@ -102,7 +129,8 @@ export function adProblem(ad) {
   if (!ad || !['scheduled', 'failed'].includes(ad.status) || typeof ad.error !== 'string' || !ad.error) return '';
   // The publisher leaves an ad scheduled, with this note, while its platform has no secrets.
   if (/^not_connected\b/.test(ad.error)) return t('mkt.ad.notConnected', { platform: word('mkt.platform', ad.platform) });
-  return ad.error;
+  // Its other notes start with their code; a platform's own message is shown as it is.
+  return codedText(ad.error, ad.platform);
 }
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -755,9 +783,10 @@ export async function render({ params, signal }) {
         e.preventDefault();
         if (busy) return;
         error.clear();
-        const res = mk.checkCampaign({ id: c ? c.id : undefined, name: name.input.value, objective: objective.input.value,
-          audience: audience.input.value, languages: langs.values, platforms: platforms.values, status: status.input.value,
-          utm_campaign: utm.input.value, starts_on: starts.input.value, ends_on: ends.input.value, notes: notes.input.value });
+        const res = mk.checkCampaign({ id: c ? c.id : undefined, current_utm: c ? c.utm_campaign : undefined,
+          name: name.input.value, objective: objective.input.value, audience: audience.input.value, languages: langs.values,
+          platforms: platforms.values, status: status.input.value, utm_campaign: utm.input.value, starts_on: starts.input.value,
+          ends_on: ends.input.value, notes: notes.input.value });
         for (const [key, f] of Object.entries(fields)) f.setError(res.errors[key] ? t(res.errors[key]) : null);
         if (!res.ok) {
           const first = Object.keys(fields).find((key) => res.errors[key]);
@@ -837,7 +866,7 @@ export async function render({ params, signal }) {
         el('h3', { attrs: { id } }, name),
         el('span', { class: `badge mkt-acc-${a.status}` }, word('mkt.accStatus', a.status))),
       a.last_checked_at ? el('p', { class: 'muted small' }, t('mkt.accounts.checked', { when: dateTimeText(a.last_checked_at) })) : null,
-      a.status === 'error' && a.last_error ? el('p', { class: 'note note-warning wrap-anywhere' }, a.last_error) : null,
+      a.status === 'error' && a.last_error ? el('p', { class: 'note note-warning wrap-anywhere' }, codedText(a.last_error, a.platform)) : null,
       form,
       el('p', { class: 'small' }, t('mkt.accounts.secretsFor', { name })),
       el('ul', { class: 'mkt-secrets' }, ...SECRETS[a.platform].map((s) => el('li', {}, el('code', {}, s)))));
@@ -889,7 +918,9 @@ export async function render({ params, signal }) {
       head: [t('mkt.analytics.campaign'), t('mkt.analytics.source'), t('mkt.analytics.workers'), t('mkt.analytics.employers'),
         t('mkt.analytics.unknown'), t('mkt.analytics.total')],
       numeric: [2, 3, 4, 5],
-      rows: bySource.map((x) => [x.campaign_name || x.utm_campaign, x.utm_source === 'unknown' ? t('mkt.analytics.noSource') : x.utm_source,
+      // Sign-ups from posts without a campaign are a row of their own per month, never a campaign's.
+      rows: bySource.map((x) => [x.organic ? t('mkt.analytics.organicRow', { month: mk.monthLabel(x.month, getLang()) })
+        : x.campaign_name || x.utm_campaign, x.utm_source === 'unknown' ? t('mkt.analytics.noSource') : x.utm_source,
         num(x.worker), num(x.employer), num(x.unknown), [num(x.total), bar(mk.barShare(x.total, maxSource))]]),
     }) : empty({ title: t('mkt.analytics.signupsEmpty'), level: 3 });
 

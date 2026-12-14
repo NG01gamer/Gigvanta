@@ -23,6 +23,9 @@ export const OBJECTIVES = ['awareness', 'worker_signups', 'employer_signups', 'f
 export const AUDIENCES = ['workers', 'employers', 'parents', 'all'];
 export const CAMPAIGN_STATUSES = ['draft', 'active', 'paused', 'ended'];
 export const UTM_NAME = /^[a-z0-9-]{3,40}$/;
+// Link names of posts without a campaign (marketing/src/concepts.mjs organicCampaign); campaigns can't take
+// one starting with organic- (20261227200000_marketing_organic.sql).
+const ORGANIC = /^organic-\d{4}-(0[1-9]|1[0-2])$/;
 export const LIMITS = { concepts: [0, 10], variants: [1, 4], aiBudget: [0, 50], note: 500, name: 80, notes: 2000,
                         handle: 100 };
 /** The site the ads send people to. */
@@ -310,16 +313,32 @@ export function barShare(value, max) {
   return Math.max(1, Math.min(100, Math.round((v / m) * 100)));
 }
 
+/** True for an organic post's link name (organic-YYYY-MM: an ad without a campaign, by the month it was made). */
+export function isOrganic(utm) {
+  return typeof utm === 'string' && ORGANIC.test(utm);
+}
+
+/** 'December 2026' / 'prosinec 2026' for '2026-12' ('' for anything else). */
+export function monthLabel(month, lang = 'en') {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month || ''))) return '';
+  return new Intl.DateTimeFormat(lang === 'cs' ? 'cs-CZ' : 'en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(`${month}-01T12:00:00Z`));
+}
+
 /**
  * Sign-ups per campaign and source, from the per-day rows:
- * [{utm_campaign, campaign_name, utm_source, worker, employer, unknown, total}], most first.
+ * [{utm_campaign, campaign_name, utm_source, organic, month, worker, employer, unknown, total}], most first.
+ * An organic post's rows (organic true from the server, or an organic-YYYY-MM
+ * name) are their month's (month 'YYYY-MM') and never carry a campaign's name.
  */
 export function signupsBySource(rows) {
   const map = new Map();
   for (const r of list(rows)) {
     const key = `${r.utm_campaign}\u0000${r.utm_source}`;
     if (!map.has(key)) {
-      map.set(key, { utm_campaign: r.utm_campaign, campaign_name: r.campaign_name || null, utm_source: r.utm_source,
+      const organic = r.organic === true || isOrganic(r.utm_campaign);
+      map.set(key, { utm_campaign: r.utm_campaign, campaign_name: organic ? null : r.campaign_name || null,
+                     utm_source: r.utm_source, organic, month: organic ? String(r.utm_campaign).slice(8) : null,
                      worker: 0, employer: 0, unknown: 0, total: 0 });
     }
     const m = map.get(key);
@@ -375,7 +394,10 @@ export function checkSettings(v) {
   };
 }
 
-/** The campaign form's values checked as the server checks them: {ok, fields, errors: {field: key}}. */
+/**
+ * The campaign form's values checked as the server checks them: {ok, fields, errors: {field: key}}.
+ * current_utm: the saved campaign's link name, which it keeps even if it starts with organic-.
+ */
 export function checkCampaign(v) {
   const errors = {};
   const name = String(v.name ?? '').replace(/\s+/g, ' ').trim();
@@ -386,6 +408,7 @@ export function checkCampaign(v) {
   if (!CAMPAIGN_STATUSES.includes(v.status)) errors.status = 'mkt.err.campaignStatus';
   const utm = String(v.utm_campaign ?? '').trim();
   if (!UTM_NAME.test(utm)) errors.utm_campaign = 'mkt.err.campaignUtm';
+  else if (utm.startsWith('organic-') && !(v.id && utm === v.current_utm)) errors.utm_campaign = 'mkt.err.campaignUtmOrganic';
   const date = (x) => (x ? (/^\d{4}-\d{2}-\d{2}$/.test(x) ? x : false) : null);
   const starts = date(v.starts_on);
   const ends = date(v.ends_on);
