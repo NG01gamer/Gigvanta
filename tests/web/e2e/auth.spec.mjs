@@ -357,3 +357,16 @@ test('the bot check token goes with sign-in, sign-up and reset', async ({ page }
   await expect(page).toHaveURL(/#\/jobs$/);
   expect(sent.signup).toEqual({ captcha_token: expect.stringMatching(/^stub-token-\d+$/) });
 });
+
+test('signed out, Post a job on the home page opens the employer sign-up, and its Sign in link keeps the way back', async ({ page }) => {
+  await page.goto('/#/');
+  await page.getByRole('main').getByRole('link', { name: 'Post a job' }).first().click();
+  await expect(page).toHaveURL(/#\/sign-up\?role=employer&next=%23%2Fpost-job$/);
+  await expect(page.getByRole('radio', { name: 'Hire people' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Find work' })).not.toBeChecked();
+  await page.locator('.auth-switch').getByRole('link', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/#\/sign-in\?next=%23%2Fpost-job$/);
+  await page.getByRole('link', { name: 'Create one' }).click();
+  await expect(page).toHaveURL(/#\/sign-up\?role=employer/);
+  await expect(page.getByRole('radio', { name: 'Hire people' })).toBeChecked();
+});

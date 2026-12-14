@@ -3960,6 +3960,21 @@ private slots:
         jobs->setSearchTerm(QString());
         QVERIFY(visibleTitles(jobs).size() > cafe.size());
     }
+    // Searching a category's name ("Programming") found nothing unless the
+    // word was also in the job's title, description or skills.
+    void jobSearchFindsTheCategory()
+    {
+        loginAs("employer1");
+        const int jobId = postJob(QStringLiteral("Web pro kavarnu"), 15, QStringLiteral("Programming"));
+        QVERIFY(jobId > 0);
+        loginAs("worker2");
+        JobsListModel* jobs = app->allJobs();
+        jobs->setSearchTerm(QStringLiteral("programming"));
+        QVERIFY(visibleTitles(jobs).contains(QStringLiteral("Web pro kavarnu")));
+        jobs->setSearchTerm(QStringLiteral("Gardening"));
+        QVERIFY(!visibleTitles(jobs).contains(QStringLiteral("Web pro kavarnu")));
+        jobs->setSearchTerm(QString());
+    }
     // Employer ratings on job cards and Job details averaged every review,
     // also those from people the viewer blocked (or who blocked them), so a
     // job said "1.0 average from 0 reviews" while the profile said none.

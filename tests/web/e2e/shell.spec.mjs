@@ -136,9 +136,9 @@ test('the header fits from 760 px up, in Czech and English with a long name @des
   const worker = await signUpApi({ role: 'worker', age: 19, name: `Bartoloměj Svatopluk Novotný-Křižanovský ${tag}` });
   const words = {
     cs: { main: 'Hlavní', download: 'Stáhnout aplikaci', signIn: 'Přihlásit se',
-          own: ['Najít práci', 'Moje přihlášky', 'Zprávy', 'Komunita'], public: ['Najít práci', 'Průvodce', 'Stáhnout'] },
+          own: ['Najít práci', 'Moje přihlášky', 'Zprávy', 'Komunita'], public: ['Najít práci', 'Zadat nabídku', 'Stáhnout'], roomy: 'Průvodce' },
     en: { main: 'Main', download: 'Download app', signIn: 'Sign in',
-          own: ['Find work', 'My applications', 'Messages', 'Community'], public: ['Find work', 'Guide', 'Download'] },
+          own: ['Find work', 'My applications', 'Messages', 'Community'], public: ['Find work', 'Post a job', 'Download'], roomy: 'Guide' },
   };
   await page.goto('/');
   for (const lang of ['cs', 'en']) {
@@ -155,6 +155,8 @@ test('the header fits from 760 px up, in Czech and English with a long name @des
         for (const name of signedIn ? words[lang].own : words[lang].public) {
           await expect(nav.getByRole('link', { name })).toBeInViewport({ ratio: 1 });
         }
+        // Signed out, the Guide gives Post a job room below 1100 px.
+        if (!signedIn && width >= 1100) await expect(nav.getByRole('link', { name: words[lang].roomy })).toBeInViewport({ ratio: 1 });
         if (signedIn) await expect(page.getByRole('button', { name: /Bartoloměj/ })).toBeInViewport({ ratio: 1 });
         if (signedIn) await expect(page.locator('header').getByRole('link', { name: words[lang].download })).toBeInViewport({ ratio: 1 });
         else await expect(page.getByRole('link', { name: words[lang].signIn })).toBeInViewport({ ratio: 1 });

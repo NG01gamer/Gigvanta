@@ -177,6 +177,9 @@ export function guardDecision(guard, user, hash, query) {
   }
   if (guard === 'moderator') return user && user.isModerator ? null : { notFound: true };
   if (guard === 'admin') return user && user.isAdmin ? null : { notFound: true };
+  // Signed out, an employer's screen (Post a job, My jobs) opens the employer sign-up;
+  // its "Sign in" link keeps `next` for someone who already has an account.
+  if (!user && guard === 'employer') return { redirect: href('signUp', {}, { role: 'employer', next: hash || '#/' }) };
   if (!user) return { redirect: href('signIn', {}, { next: hash || '#/' }) };
   if ((guard === 'worker' || guard === 'employer') && !user.role) return { retry: true };
   if ((guard === 'worker' || guard === 'employer') && user.role !== guard) return { wrongRole: guard };

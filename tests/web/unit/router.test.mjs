@@ -81,6 +81,9 @@ test('guards send people to the right place', () => {
   assert.equal(guardDecision('signedIn', worker, '#/me', new URLSearchParams()), null);
   assert.deepEqual(guardDecision('worker', employer, '#/saved', new URLSearchParams()), { wrongRole: 'worker' });
   assert.deepEqual(guardDecision('employer', worker, '#/my-jobs', new URLSearchParams()), { wrongRole: 'employer' });
+  // Signed out, Post a job opens the employer sign-up, not the worker one.
+  assert.deepEqual(guardDecision('employer', null, '#/post-job', new URLSearchParams()),
+    { redirect: '#/sign-up?role=employer&next=%23%2Fpost-job' });
   assert.equal(guardDecision('employer', employer, '#/my-jobs', new URLSearchParams()), null);
   assert.deepEqual(guardDecision('moderator', worker, '#/moderation', new URLSearchParams()), { notFound: true });
   assert.deepEqual(guardDecision('moderator', null, '#/moderation', new URLSearchParams()), { notFound: true });

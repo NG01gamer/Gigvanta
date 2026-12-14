@@ -80,9 +80,8 @@ function hero() {
         form,
         el('p', { class: 'cta' },
           el('a', { class: 'btn btn-primary btn-lg', attrs: { href: href('jobs') } }, t('home.findWork')),
-          inPageLink('what', t('home.howItWorks'), 'btn btn-lg')),
-        el('p', { class: 'hero-hire' }, t('home.hiring'), ' ',
-          el('a', { attrs: { href: href('postJob') } }, t('home.postJob')))),
+          el('a', { class: 'btn btn-primary btn-lg', attrs: { href: href('postJob') } }, t('home.postJob'))),
+        el('p', { class: 'hero-hire' }, inPageLink('what', t('home.howItWorks')))),
       shot('find.webp', 'lightfind.webp', t('home.heroShotAlt'), 'hero-shot')));
 }
 

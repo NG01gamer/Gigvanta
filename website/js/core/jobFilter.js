@@ -93,7 +93,10 @@ export function filterJobs(jobs, f = {}, ctx = {}) {
     if (f.minPay && !(Number(j.payment) >= f.minPay)) return false;
     if (f.maxAge && (Number(j.min_age) || 15) > f.maxAge) return false;
     if (words.length) {
-      const hay = fold([j.title, j.description, j.skills, j.employer_name].filter(Boolean).join('\n'));
+      // The category counts as well, as stored (English) and as shown: a job filed
+      // under Programming is found by "programming" or "programování".
+      const hay = fold([j.title, j.description, j.skills, j.employer_name, j.category,
+                        j.category ? categoryLabel(j.category) : ''].filter(Boolean).join('\n'));
       if (!words.every((w) => hay.includes(w))) return false;
     }
     return true;

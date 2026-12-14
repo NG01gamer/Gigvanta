@@ -481,7 +481,9 @@ void JobsListModel::refresh()
             && !fmt::foldForSearch(r.title).contains(searchTerm)
             && !fmt::foldForSearch(r.description).contains(searchTerm)
             && !fmt::foldForSearch(q.value(QStringLiteral("skills")).toString()).contains(searchTerm)
-            && !fmt::foldForSearch(r.employerName).contains(searchTerm))
+            && !fmt::foldForSearch(r.employerName).contains(searchTerm)
+            // The category too: "Programming" finds a job filed under it.
+            && !fmt::foldForSearch(r.category).contains(searchTerm))
             continue;
         rows.push_back(r);
         if (m_mode == Recommended && rows.size() >= 6) break;

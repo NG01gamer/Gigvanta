@@ -261,11 +261,16 @@ function ownLinks(place) {
   ];
 }
 
+// Signed out, Post a job sits beside Find work; from 760 to 1099 px the Guide
+// makes room for it (the footer and the home page still link the guide).
+const roomy = (a) => { a.classList.add('nav-link-roomy'); return a; };
+
 /** The header's nav (wide screens): the public pages, or signed in the person's own screens. */
 function siteNav() {
   const links = account ? ownLinks('header') : [
     navLink('#/jobs', t('nav.findWork'), 'jobs'),
-    navLink('#/guide', t('nav.guide'), 'guide'),
+    navLink('#/post-job', t('nav.postJob'), 'postJob'),
+    roomy(navLink('#/guide', t('nav.guide'), 'guide')),
     navLink('#/download', t('nav.download'), 'download'),
   ];
   return el('nav', { class: 'site-nav', attrs: { 'aria-label': t('nav.main') } }, ...links);

@@ -2,7 +2,7 @@
 // screen only says that it opens soon and links to sign in.
 import { el } from '../core/dom.js';
 import { t } from '../core/i18n.js';
-import { navigate } from '../core/router.js';
+import { navigate, href, safeNext } from '../core/router.js';
 import * as validate from '../core/validate.js';
 import { pragueYear } from '../core/format.js';
 import { errorMessage } from '../core/refusals.js';
@@ -24,7 +24,7 @@ function closed() {
       el('p', {}, el('a', { class: 'btn btn-primary', attrs: { href: '#/sign-in' } }, t('auth.signInLink')))));
 }
 
-function roleChoice(onChange) {
+function roleChoice(onChange, start) {
   const option = (value, checked) => {
     const input = el('input', { attrs: { type: 'radio', name: 'su-role', value, id: `su-role-${value}`, checked } });
     input.addEventListener('change', () => { if (input.checked) onChange(value); });
@@ -32,11 +32,15 @@ function roleChoice(onChange) {
   };
   return el('fieldset', { class: 'choice-group' },
     el('legend', { class: 'field-label' }, t('auth.role')),
-    el('div', { class: 'choice-row' }, option('worker', true), option('employer', false)));
+    el('div', { class: 'choice-row' }, option('worker', start === 'worker'), option('employer', start === 'employer')));
 }
 
-export async function render() {
+// #/sign-up?role=employer (Post a job while signed out) starts on the employer
+// form; `next` is kept for the "Sign in" link.
+export async function render({ query } = {}) {
   if (!signupOpen()) return closed();
+  const start = query && query.get('role') === 'employer' ? 'employer' : 'worker';
+  const next = query ? safeNext(query.get('next')) : null;
   let role = 'worker';
   const name = field({ id: 'su-name', label: t('auth.fullName'), placeholder: t('auth.fullNamePlaceholder'),
                        autocomplete: 'name', maxLength: 100, required: true });
@@ -115,7 +119,7 @@ export async function render() {
   }
 
   const content = form(onSubmit,
-    roleChoice(setRole),
+    roleChoice(setRole, start),
     name.root, email.root, password.root, yearSlot,
     notice,
     el('p', { class: 'small' }, el('a', { attrs: { href: '#/privacy' } }, t('auth.privacyLink'))),
@@ -123,7 +127,8 @@ export async function render() {
     bot.root,
     error.node,
     submit.node,
-    el('p', { class: 'auth-switch' }, `${t('auth.haveAccount')} `, el('a', { attrs: { href: '#/sign-in' } }, t('auth.signInLink'))));
+    el('p', { class: 'auth-switch' }, `${t('auth.haveAccount')} `, el('a', { attrs: { href: next ? href('signIn', {}, { next }) : '#/sign-in' } }, t('auth.signInLink'))));
   pageApi = authPage({ title: t('auth.signUp.title'), side: side('worker'), content });
+  if (start === 'employer') setRole('employer');
   return pageApi.page;
 }

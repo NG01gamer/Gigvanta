@@ -1,7 +1,7 @@
 // Sign in (#/sign-in?next=<hash>). After signing in it goes to `next`, or to Find work.
 import { el } from '../core/dom.js';
 import { t } from '../core/i18n.js';
-import { navigate, safeNext } from '../core/router.js';
+import { navigate, safeNext, href, parseRoute } from '../core/router.js';
 import * as validate from '../core/validate.js';
 import { errorMessage } from '../core/refusals.js';
 import { loadMe } from '../core/store.js';
@@ -10,6 +10,14 @@ import * as auth from '../api/auth.js';
 import { field, focusFirstError } from '../ui/field.js';
 import { botCheck } from '../ui/botCheck.js';
 import { authPage, brandSide, formError, submitButton, check, form } from '../ui/authForm.js';
+
+// Coming from an employer's screen (Post a job, My jobs, Verification), "Create one"
+// opens the employer sign-up.
+const EMPLOYER_ROUTES = new Set(['postJob', 'myJobs', 'verification']);
+function signUpHref(next) {
+  if (!EMPLOYER_ROUTES.has(parseRoute(next).name)) return '#/sign-up';
+  return href('signUp', {}, { role: 'employer', next });
+}
 
 export async function render({ query }) {
   const next = safeNext(query.get('next')) || '#/jobs';
@@ -57,7 +65,7 @@ export async function render({ query }) {
     error.node,
     submit.node,
     signupOpen()
-      ? el('p', { class: 'auth-switch' }, `${t('auth.noAccount')} `, el('a', { attrs: { href: '#/sign-up' } }, t('auth.createOne')))
+      ? el('p', { class: 'auth-switch' }, `${t('auth.noAccount')} `, el('a', { attrs: { href: signUpHref(next) } }, t('auth.createOne')))
       : null);
   return authPage({ title: t('auth.signIn.title'), side: brandSide(), content }).page;
 }

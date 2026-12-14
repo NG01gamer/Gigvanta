@@ -350,7 +350,13 @@ a.menu-item { color: var(--fg); text-decoration: none; }
   .site-nav { gap: 4px 12px; margin-left: 0; }
   .site-nav .nav-link-roomy { display: none; }
   .header-tools .header-signup { display: none; }
-  .site-header.signed-in .brand .wordmark { display: none; }
+  /* Signed out too: Post a job sits beside Find work. */
+  .site-header .brand .wordmark { display: none; }
+}
+/* Signed out, the Guide waits up to 1099 px, so Find work, Post a job, Download,
+   Sign in and Create account keep room in Czech too. */
+@media (min-width: 1024px) and (max-width: 1099px) {
+  .site-header:not(.signed-in) .site-nav .nav-link-roomy { display: none; }
 }
 /* Signed in, the same widths also bring the tools closer and show the
    language button's code (EN) for its name (still its accessible name), so the

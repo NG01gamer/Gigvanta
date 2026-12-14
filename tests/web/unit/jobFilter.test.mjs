@@ -28,6 +28,20 @@ test('fold and search', () => {
   assert.equal(filterJobs([other], { q: '   ' }, ctx).length, 1);
 });
 
+test('the search finds a job by its category, as stored and as shown in either language', async () => {
+  const code = job({ title: 'Web pro kavárnu', description: 'HTML a CSS', category: 'Programming' });
+  const garden = job({ title: 'Sekání trávy', category: 'Gardening' });
+  for (const lang of ['en', 'cs']) {
+    useStrings(lang, await loadStrings(lang));
+    assert.deepEqual(ids(filterJobs([code, garden], { q: 'Programming' }, ctx)), [code.id], lang);
+    assert.deepEqual(ids(filterJobs([code, garden], { q: 'program' }, ctx)), [code.id], lang);
+  }
+  useStrings('cs', await loadStrings('cs'));
+  assert.deepEqual(ids(filterJobs([code, garden], { q: 'programování' }, ctx)), [code.id]);
+  assert.deepEqual(ids(filterJobs([code, garden], { q: 'programovani web' }, ctx)), [code.id]);
+  assert.deepEqual(filterJobs([code, garden], { q: 'programming zahrada' }, ctx), []);
+});
+
 test('filters', () => {
   const hours = job({ duration_kind: 'hours' });
   const day = job({ duration_kind: 'day' });
