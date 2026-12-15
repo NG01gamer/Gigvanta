@@ -8,7 +8,9 @@ passes the website's checks, and a moderator can approve it without questions.
 - [ ] At least 8 characters and 2 words, and it says what the work is
       (e.g. "Weekend help behind the bar", not "Job").
 
-## Description (at least 120 characters and 20 words)
+## Description (at least 120 letters and digits and 20 words)
+
+Spaces count toward the 120, punctuation and emoji don't.
 
 - [ ] **Tasks:** what exactly the person will do.
 - [ ] **Place:** where the work is (district, address or online), how to get there.
@@ -29,20 +31,29 @@ passes the website's checks, and a moderator can approve it without questions.
 
 - [ ] Hourly pay is at least the minimum wage: **134.40 Kč** an hour in 2026,
       **148.30 Kč** from 1 January 2027.
-- [ ] A fixed amount is above zero and fits the work.
+- [ ] A fixed amount covers at least the minimum wage for all the hours of work
+      (every shift, for a run of dates).
 
 ## Minimum age
 
 - [ ] The minimum age chosen (15, 16 or 18) fits the work.
 - [ ] If the job is open to under-18s: work only between 06:00 and 22:00, at most
-      8 hours a shift and at most 40 hours in any 7 days. The work young people
+      8 hours a shift and at most 40 hours in any 7 days, also in a flexible
+      job's description of when to work. The work young people
       may not do is summed up at https://gigvanta.eu/#/guide.
 
 ## After posting
 
 - [ ] The employer sees "Waiting for review" on the job until a moderator
       approves it; then everyone sees it.
+- [ ] A typo in an approved listing can be fixed at any time. A bigger change
+      to the first listing (the schedule, the age, the place, a lower pay or
+      new text) sends it back to the moderator, and further listings wait
+      until it is approved again. A job for people under 18 whose schedule is
+      described in the employer's own words is always checked by a moderator.
 - [ ] A company can ask to be verified by its IČO (no ID photos) once
-      verification is open. It gives an email on the company's own domain,
-      where a moderator sends a code. Without one (a free mailbox doesn't
-      count), the owner can verify as a private person instead.
+      verification is open. A moderator looks the IČO up in ARES and writes to
+      the business email the request gives, on the company's own domain; the
+      company is verified once someone answers from that address. Without one
+      (a free mailbox doesn't count), the owner can verify as a private person
+      instead.

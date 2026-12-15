@@ -110,6 +110,7 @@ QHash<int, QByteArray> JobsListModel::roleNames() const
         { ScheduleTextRole,      "scheduleText" },
         { ReviewStateRole,       "reviewState" },
         { ReviewReasonRole,      "reviewReason" },
+        { YouthReviewRole,       "youthReview" },
     };
 }
 
@@ -165,6 +166,7 @@ QVariant JobsListModel::roleValue(const Job& r, int role) const
     case ScheduleTextRole:      return schedule::text(scheduleOf(r));
     case ReviewStateRole:       return r.reviewState.isEmpty() ? QStringLiteral("approved") : r.reviewState;
     case ReviewReasonRole:      return r.reviewReason;
+    case YouthReviewRole:       return schedule::youthReviewed(scheduleOf(r), r.minAge, r.duration);
     default:                    return {};
     }
 }

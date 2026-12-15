@@ -25,7 +25,8 @@ test('the rules are the server\'s', () => {
 });
 
 test('the cases have unique names and both answers', () => {
-  for (const list of [CASES.text_cases, CASES.schedule_cases, CASES.pay_cases, CASES.flexible_pay_cases]) {
+  for (const list of [CASES.text_cases, CASES.schedule_cases, CASES.pay_cases, CASES.flexible_pay_cases,
+    CASES.flexible_schedule_cases]) {
     assert.equal(new Set(list.map((c) => c.name)).size, list.length);
     assert.ok(list.some((c) => c.expect) && list.some((c) => !c.expect));
   }
@@ -34,7 +35,7 @@ test('the cases have unique names and both answers', () => {
 for (const c of CASES.text_cases) {
   test(`text: ${c.name}`, () => assert.equal(lq.textProblem(c.title, c.description), c.expect));
 }
-for (const c of CASES.schedule_cases) {
+for (const c of [...CASES.schedule_cases, ...CASES.flexible_schedule_cases]) {
   test(`schedule: ${c.name}`, () => assert.equal(lq.scheduleProblem({ duration: '', ...c.job }), c.expect));
 }
 for (const c of [...CASES.pay_cases, ...CASES.flexible_pay_cases]) {

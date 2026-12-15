@@ -494,7 +494,7 @@ Item {
                     }
 
                     // The description's count against the listing rules (at
-                    // least 120 characters and 20 words), and what to write about.
+                    // least 120 letters and digits and 20 words), and what to write about.
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.columnSpan: root.wide ? 2 : 1
@@ -506,8 +506,9 @@ Item {
                             objectName: "descCount"
                             textFormat: Text.PlainText
                             Layout.fillWidth: true
-                            text: parent.count.chars + " characters, " + parent.count.words + " words (at least "
-                                  + parent.count.minChars + " characters and " + parent.count.minWords + " words)"
+                            text: parent.count.chars + " letters and digits, " + parent.count.words + " words (at least "
+                                  + parent.count.minChars + " letters and digits and " + parent.count.minWords
+                                  + " words; spaces count, punctuation doesn't)"
                             color: parent.count.enough ? Theme.success : Theme.textMuted
                             font.pixelSize: Theme.fontSM
                             font.family: Theme.fontFamily

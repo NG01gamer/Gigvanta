@@ -89,8 +89,8 @@ export async function openDocuments(userId, { signal } = {}) {
 
 /**
  * decideVerification(userId, 'verify'|'reject', {reason, legalName, adultConfirmed, registeredName, link})
- * (a company's approval: link 'business_email', a code sent to the company's own-domain email came
- * back, which confirms that the person acts for the company, and registeredName, its name in the register, which the badge shows)
+ * (a company's approval: link 'business_email', the moderator wrote to the company's own-domain email
+ * and got an answer from it, which confirms that the person acts for the company, and registeredName, its name in the register, which the badge shows)
  *   -> {state, documentsDeleted}.
  * A refused decision throws and deletes nothing. Once it is recorded, the files
  * are deleted and the server is told; if either fails, documentsDeleted is false
@@ -141,10 +141,11 @@ export async function resolveReport(kind, id, decision, note) {
 export const LISTING_REASON_MAX = 500;
 
 /**
- * listingQueue() -> the open jobs waiting for review, oldest first: the job's
- * text and details, and who posted it (employer_name, employer_created_at,
- * employer_verification, verification_state/kind, company_name, ico,
- * full_name, other_jobs, suspended, restricted, resubmitted).
+ * listingQueue() -> the open jobs waiting for review, at most 200, each employer's oldest first and
+ * then in turn (hidden jobs and suspended employers left out): the job's text and details, and who
+ * posted it (employer_name, employer_created_at, employer_verification, verification_state/kind,
+ * company_name, ico, full_name, other_jobs, suspended, restricted, resubmitted), and queue_total,
+ * how many wait in all.
  */
 export async function listingQueue({ signal } = {}) {
   const data = await rpc('mod_listing_queue', {}, { ...asMe(), signal });

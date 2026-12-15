@@ -111,12 +111,13 @@ def test_youth_hours_close_an_application_even_when_the_min_age_is_met():
     before the rule): someone who becomes under 18 can't stay on it."""
     emp = employer()
     w = worker(18)
-    job = new_job(emp, title="Noc", min_age=15, **DAY)
+    # Not "Noc": a job for under-18s can't name the night in its title (20261229000600_review_followups.sql).
+    job = new_job(emp, title="Pozdni prace", min_age=15, **DAY)
     a = hire(emp, w, job, "accepted")
     backdate(job["id"], start_time="22:00", end_time="02:00")
     ok(my_year(w, 17))
     assert status(a) == "rejected"
-    assert _job_notes(w, job["id"])[-1] == ("application_status", "Place cancelled", cancelled_body("Noc"))
+    assert _job_notes(w, job["id"])[-1] == ("application_status", "Place cancelled", cancelled_body("Pozdni prace"))
 
 
 # ----------------------------------------------------------------------------

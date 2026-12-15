@@ -262,6 +262,95 @@ def test_youth_message_says_what_to_do():
     assert r.status_code == 403 and "Set the minimum age to 18, or change the times." in r.json()["message"]
 
 
+FLEX = {"schedule_kind": "flexible"}
+
+
+@pytest.mark.parametrize("details", ["60 h tydne, nocni smeny 22-06", "41 h", "12 hodin denne", "10 hours a day",
+                                     "9 h/den", "smeny po 10 h", "Nocni smeny o vikendu", "Night shifts",
+                                     "patek 20:00-23:00", "Sobota 18-24", "45 hodin tydne",
+                                     # Dotted clock times, midnight, spans with a unit, per shift, the keyword
+                                     # first, in a row, N x M, hours added up, am/pm (20261229000600).
+                                     "Večer od 18.00 do 23.30", "od 22.30 do 2.00", "každý den do půlnoci",
+                                     "směny 23–4 h", "12 h/směna", "12h směny", "směny po 12h", "denně 12 hodin",
+                                     "10 hodin v kuse", "5 × 10 h týdně", "35 h + 15 h přesčasy",
+                                     "from 10pm to 2am", "11 PM - 3 AM", "until midnight", "nonstop provoz",
+                                     "24/7", "od 22 h", "do 23 h",
+                                     # Spans of clock times with minutes, the night or over 8 hours
+                                     # (20261229000600, later).
+                                     "22:00-06:00", "22:00–6:00", "od 22:00 do 6:00",
+                                     "každý den 22:00-6:00, 12 hodin", "Sobota 8:00-20:00", "od 22:00",
+                                     "do 5:30", "from 21:00 to 23", "Směna 14:00 - 22:30"])
+def test_a_flexible_job_s_details_keep_the_youth_hours(details):
+    """20261229000600_review_followups.sql: a flexible job's details are held to the youth limits too
+    (40 hours, 8 a day or shift, no night), whatever the listing checks' switch (off here)."""
+    bad(post("jobs", youth(**FLEX, duration=details), employer()), "youth_hours", 403)
+    assert post("jobs", youth(18, **FLEX, duration=details), employer()).status_code == 201
+
+
+@pytest.mark.parametrize("details", ["40 h", "8 h denne", "Asi 3 hodiny v sobotu dopoledne", "2-3 hodiny",
+                                     "15-20 hodin tydne", "Sobota 9:00-12:00", "Po domluve, smeny po 4 h",
+                                     "Pomoc s nakupem a uklidem", "pondělí 15.30–18.00", "od 14 h do 18 h",
+                                     "od 1.12. do 23.12., odpoledne", "Každý den 2,5 h", "10 am - 2 pm",
+                                     "Hodnocení po práci, 3 hodiny", "2.50 h", "Sobota 18-21 h, 3 hodiny",
+                                     "pondělí 14:00–22:00", "od 6:00 do 10:00", "Sobota 8:00-16:00",
+                                     "Pro studenty 15-18 let", "do 22:00"])
+def test_a_flexible_job_within_the_youth_hours_is_fine(details):
+    assert post("jobs", youth(**FLEX, duration=details), employer()).status_code == 201
+
+
+NIGHT_TEXT = ("Hledáme brigádníky na noční směny ve skladu, každý den od 22:00 do 6:00, směny 12 hodin, i o víkendu. "
+              "Vhodné pro studenty od 15 let.")
+
+
+@pytest.mark.parametrize("fields", [{"title": "Noční směny ve skladu"}, {"description": NIGHT_TEXT},
+                                    {"description": "Pomoc ve skladu, 22:00-06:00."},
+                                    {"title": "Sklad 8:00-20:00"}], ids=["title", "description", "span", "long"])
+def test_a_job_s_title_and_description_keep_the_youth_hours(fields):
+    """20261229000600_review_followups.sql: the title and the description of a job for people under 18 are
+    read as its schedule details are, on insert and whenever they or the age change."""
+    bad(post("jobs", youth(**FLEX, duration="", **fields), employer()), "youth_hours", 403)
+    assert post("jobs", youth(18, **FLEX, duration="", **fields), employer()).status_code == 201
+    emp = employer()
+    job = new_job(emp, **FLEX, duration="", title="Pomoc ve skladu", description="Rovnání zboží odpoledne.")
+    q = {"id": f"eq.{job['id']}"}
+    bad(patch("jobs", fields, emp, params=q), "youth_hours", 403)
+    adult = new_job(emp, min_age=18, **FLEX, duration="", **fields)
+    bad(patch("jobs", {"min_age": 15}, emp, params={"id": f"eq.{adult['id']}"}), "youth_hours", 403)
+
+
+def test_ordinary_titles_and_descriptions_stay_fine_for_under_18s():
+    for fields in [{"title": "Venčení psa v sobotu"},
+                   {"description": "Pomoc s úklidem zahrady, sobota 9:00-12:00, pro studenty 15-18 let."},
+                   {"description": "Doučování matematiky, dvakrát týdně 2 hodiny."}]:
+        assert post("jobs", youth(**FLEX, duration="", **fields), employer()).status_code == 201, fields
+
+
+@pytest.mark.parametrize("kind", ["weekly", "once", "dates"])
+def test_every_kind_of_schedule_keeps_its_details_to_the_youth_hours(kind):
+    """The website and the desktop app show the details of every kind of schedule, so they are held to
+    the youth limits whatever the kind (20261229000600_review_followups.sql)."""
+    when = {"weekly": {"schedule_kind": "weekly", "weekdays": [2, 4], "start_time": "16:00", "end_time": "20:00"},
+            "once": {**ONCE, "start_time": "16:00", "end_time": "20:00"},
+            "dates": {"schedule_kind": "dates", "start_date": d(3), "end_date": d(5), "start_time": "16:00",
+                      "end_time": "20:00"}}[kind]
+    bad(post("jobs", youth(**when, duration="noční směny 22:00-04:00, 12 hodin denně"), employer()),
+        "youth_hours", 403)
+    emp = employer()
+    job = new_job(emp, **when, duration="Odpoledne, pomoc s úklidem")
+    bad(patch("jobs", {"duration": "Večer od 18.00 do 23.30"}, emp, params={"id": f"eq.{job['id']}"}),
+        "youth_hours", 403)
+    assert post("jobs", youth(18, **when, duration="noční směny 22:00-04:00"), employer()).status_code == 201
+
+
+def test_a_flexible_job_s_details_can_t_be_changed_past_the_youth_hours():
+    emp = employer()
+    job = new_job(emp, **FLEX, duration="Asi 3 hodiny")
+    q = {"id": f"eq.{job['id']}"}
+    bad(patch("jobs", {"duration": "12 hodin denne"}, emp, params=q), "youth_hours", 403)
+    adult = new_job(emp, min_age=18, **FLEX, duration="12 hodin denne")
+    bad(patch("jobs", {"min_age": 16}, emp, params={"id": f"eq.{adult['id']}"}), "youth_hours", 403)
+
+
 def test_lowering_min_age_on_a_night_job_is_refused():
     emp = employer()
     job = new_job(emp, min_age=18, **ONCE, start_time="18:00", end_time="23:00")

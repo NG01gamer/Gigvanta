@@ -8,7 +8,9 @@ kontrolou webu a moderátor ji může schválit bez doptávání.
 - [ ] Alespoň 8 znaků a 2 slova, a říká, o jakou práci jde
       (např. „Výpomoc za barem o víkendu“, ne „Brigáda“).
 
-## Popis (alespoň 120 znaků a 20 slov)
+## Popis (alespoň 120 písmen a číslic a 20 slov)
+
+Mezery se do 120 počítají, interpunkce a emoji ne.
 
 - [ ] **Úkoly:** co přesně bude člověk dělat.
 - [ ] **Místo:** kde se pracuje (čtvrť, adresa nebo online), jak se tam dostat.
@@ -30,20 +32,28 @@ kontrolou webu a moderátor ji může schválit bez doptávání.
 
 - [ ] Hodinová odměna je alespoň minimální mzda: **134,40 Kč** za hodinu
       v roce 2026, **148,30 Kč** od 1. ledna 2027.
-- [ ] Pevná částka je větší než nula a odpovídá práci.
+- [ ] Pevná částka pokryje aspoň minimální mzdu za všechny hodiny práce
+      (u více dnů za každou směnu).
 
 ## Minimální věk
 
 - [ ] Zvolený minimální věk (15, 16 nebo 18 let) odpovídá práci.
 - [ ] Pokud je nabídka otevřená lidem do 18 let: práce jen mezi 6:00 a 22:00,
-      nejvýše 8 hodin na směnu a nejvýše 40 hodin během libovolných 7 dnů.
+      nejvýše 8 hodin na směnu a nejvýše 40 hodin během libovolných 7 dnů,
+      i v popisu, kdy se dá pracovat, u flexibilní nabídky.
       Práce, které mladiství dělat nesmějí, shrnuje https://gigvanta.eu/#/guide.
 
 ## Po zveřejnění
 
 - [ ] Zaměstnavatel vidí u nabídky „Čeká na kontrolu“, dokud ji moderátor
       neschválí; potom ji uvidí všichni.
+- [ ] Opravit překlep ve schválené nabídce lze kdykoli. Větší změna první
+      nabídky (termín, věk, místo, nižší odměna nebo nový text) ji vrátí
+      moderátorovi a další nabídky počkají, než ji znovu schválí. Nabídku pro
+      lidi do 18 let s časem práce popsaným vlastními slovy kontroluje
+      moderátor vždy.
 - [ ] Firma může požádat o ověření podle IČO (bez fotek dokladů), jakmile je
-      ověření otevřené. Do žádosti uvede e-mail na vlastní doméně firmy, kam
-      moderátor pošle kód. Bez něj (bezplatná schránka se nepočítá) se může
-      majitel ověřit jako soukromá osoba.
+      ověření otevřené. Moderátor IČO dohledá v ARES a napíše na firemní
+      e-mail na vlastní doméně firmy, který je v žádosti; firma je ověřená,
+      jakmile z této adresy přijde odpověď. Bez něj (bezplatná schránka se
+      nepočítá) se lze ověřit jako soukromá osoba.

@@ -111,7 +111,7 @@ def request(user, kind="company", **fields):
 
 def company_request(user, name="Firma Test s.r.o.", ico=GOOD_ICO, **fields):
     """A company's request, with an address on its own domain unless `business_email` says otherwise
-    (the code sent there is the only way to confirm the link: 20261229000600_review_followups.sql)."""
+    (writing there is the only way to confirm the link: 20261229000400_listing_support_checks.sql)."""
     fields.setdefault("business_email", "jana@firmatest.cz")
     return request(user, "company", company_name=name, ico=ico, **fields)
 
@@ -804,8 +804,8 @@ def test_company_verification_shows_the_company_name():
 def test_a_company_needs_a_confirmed_link_and_the_badge_shows_the_registered_name():
     """ARES shows that a company exists, not that the person asking acts for it."""
     m = moderator()
-    # No business email on the request: the code can't have gone there, and nothing else confirms the
-    # link (Gigvanta has no data box to receive a message: 20261229000600_review_followups.sql).
+    # No business email on the request: the moderator has nowhere to write, and nothing else confirms
+    # the link (Gigvanta has no data box: 20261229000400_listing_support_checks.sql).
     without = employer()
     assert ok(company_request(without, business_email=None)) == "pending"
     assert hint(decide(m, without, "verify", link="business_email")) == "company_email_not_business"

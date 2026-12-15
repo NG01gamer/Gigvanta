@@ -248,6 +248,19 @@ test('review gives the rating', () => {
   assert.ok(r.body.includes('4'), r.body);
 });
 
+test('a review on a job that isn\'t approved: the name and rating in czech, no title, the current name', () => {
+  // 20261229000600_review_followups.sql: "<name> rated you 4/5 for a job." while the job is held.
+  const n = row({ kind: 'review', title: 'New review', body: `${NAME} rated you 4/5 for a job.`, actor_id: ACTOR });
+  useStrings('cs', strings.cs);
+  const cs = notificationText(n, {});
+  assert.equal(cs.title, 'Nové hodnocení');
+  assert.equal(cs.body, `${NAME} vás ohodnotil(a) 4/5 za práci.`);
+  const renamed = notificationText(n, { actorName: 'Nove Jmeno' });
+  assert.ok(renamed.body.startsWith('Nove Jmeno vás'), renamed.body);
+  useStrings('en', strings.en);
+  assert.equal(notificationText(n, {}).body, `${NAME} rated you 4/5 for a job.`);
+});
+
 test('verification: the badge is named in the reader\'s language, the reason as written', () => {
   const approved = (b) => CASES.find((c) => c[0] === `verification approved ${b}`)[1];
   useStrings('en', strings.en);

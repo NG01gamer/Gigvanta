@@ -285,7 +285,7 @@ January". Workers see and apply only to jobs with `min_age` ≤ their age (serve
 | skills (profile) | ≤ 15 items, each ≤ 40, deduplicated | 1000 | "List at most 15 skills." / "Keep each skill to 40 characters or fewer." |
 | phone | `^[+0-9 ()-]{0,20}$` | 32 | "Use digits, spaces, +, - and brackets (up to 20)." |
 | job title | 1–120; to publish ≥ 8 and 2 words | 1–200; to open ≥ 8 and 2 words (`job_title_short`) | "Enter a title." / "Keep the title to 120 characters or fewer." / "Use at least 8 characters and 2 words that say what the work is, for example “Raking leaves in a garden”." |
-| description | required, ≤ 5000; to publish ≥ 120 characters and 20 words, not repetitive | 10000; to open the same (`job_description_short`, `job_description_repetitive`) | "Describe the job." / "Write at least 120 characters and 20 words: the tasks, the place, who the job suits and what to bring." / "The description repeats itself or the title. …" |
+| description | required, ≤ 5000; to publish ≥ 120 characters and 20 words, not repetitive | 10000; to open the same (`job_description_short`, `job_description_repetitive`) | "Describe the job." / "Write at least 120 letters and digits (spaces count, punctuation doesn't) and 20 words: the tasks, the place, who the job suits and what to bring." / "The description repeats itself or the title. …" |
 | pay (to publish) | hourly ≥ the minimum wage of the job's dates (135 Kč in 2026, 149 Kč from 1 January 2027 in whole crowns) and ≤ 2,000 Kč; fixed ≤ 200,000 Kč | `job_pay_unrealistic` (134.40 / 148.30 Kč exactly) | "Hourly pay must be at least {min} Kč, the Czech minimum wage for this job's dates." / "Hourly pay can be at most 2000 Kč." / "A fixed pay can be at most 200000 Kč." |
 | when (to publish) | times for one day, a run of dates and every week; ≤ 48 h in 7 days for 18+ | `job_schedule_incomplete`, `job_schedule_unrealistic` | "Add the start and end times." / "A job can ask for at most 48 hours of work in any 7 days." |
 | category, location | required | canonical | "Choose a category." / "Choose a location." |
@@ -615,8 +615,9 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 - On errors, mark every field and move focus to the first.
 - Listing rules (publishing, or editing a job that isn't a draft; only what the edit
   changes; a draft saves without them; not for an admin's edit): see §4. Under
-  Description a live count, "{chars} characters, {words} words (at least 120 characters
-  and 20 words)", read with the field and green once long enough (a screen reader hears
+  Description a live count, "{chars} letters and digits, {words} words (at least 120
+  letters and digits and 20 words; spaces count, punctuation doesn't)", counted as the
+  server counts them (private.listing_text_chars), read with the field and green once long enough (a screen reader hears
   "The description is long enough." / "The description is too short again." only when
   that changes), then "What makes a good description": the tasks, the place, who it
   suits, what to bring, how pay works. Under hourly pay: "The Czech minimum wage is
@@ -630,7 +631,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   done." Button "Post a job".
 - Summary: N "open", N "draft(s)", N "waiting on you", N "accepted or under way".
 - Groups:
-  - "Open": "Visible to workers and taking applications.";
+  - "Open": "Visible to workers and taking applications." When none of the open jobs is approved yet: "Waiting for a moderator; nobody else sees them yet." (all waiting for review) or "Nobody else sees these yet; each job below says why.";
   - "Drafts": "Only you can see these until you publish them.";
   - "Closed": "Hidden from Find work. Reopen a job to take new applications."
 - Job row: title link, "Posted <ago>" (or "Draft created"), applicants list or "No
@@ -689,10 +690,11 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   to `#/verification` ("Get verified" or "See verification").
 - Web only, `#/verification` (employers): "A company" (the first choice and the default:
   "A business with an IČO. No ID photos needed: a moderator looks the IČO up in the public
-  business register (ARES), then confirms that you act for the company by a code sent to an
-  email on the company's own domain."; company name, IČO, checked as soon as 8 digits are typed, "Business email on
-  the company's own domain" with the hint "A moderator sends a code to this address to confirm
-  that you act for the company. A company can be verified only with an address on its own
+  business register (ARES) and reviews your request. To check that you act for the company,
+  the moderator may write to you at the business email you give, on the company's own
+  domain."; company name, IČO, checked as soon as 8 digits are typed, "Business email on
+  the company's own domain" with the hint "A moderator may write to you at this address to
+  check that you act for the company. A company can be verified only with an address on its own
   domain, not a free mailbox such as gmail.com or seznam.cz. Without one, you can verify as a
   private person instead." and, while
   the address is on a free mailbox (`core/validate.js` `FREE_MAIL_DOMAINS`, the server's
@@ -1089,11 +1091,11 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   confirmed"; "Approve", "Reason for rejecting (the employer sees it)" and "Reject". A
   renamed person shows "Name before the change: <name>" and "Waiting for new documents", and
   can't be approved yet. A company has "How you confirmed that this person acts for the
-  company" ("Choose"; "A code sent to the business email (on the company's own domain) came
-  back", the only choice: Gigvanta has no data box to receive a message
-  (`20261229000600_review_followups.sql`); hint "A matching name in ARES only shows that the
-  company exists. Send a code to the business email from Gigvanta's shared support mailbox,
-  never from your own, and approve only once the person sends it back.") and "Name in the business register" (filled from ARES when
+  company" ("Choose"; "An answer to my message came from the business email (on the
+  company's own domain)", the only choice: Gigvanta has no data box and sends no code
+  (`20261229000400_listing_support_checks.sql`); hint "A matching name in ARES only shows that the
+  company exists. Write to the business email from Gigvanta's shared support mailbox, never
+  from your own, and approve only once the person has answered from that address.") and "Name in the business register" (filled from ARES when
   looked up; "The “Verified company” badge shows this name."); Approve without them says
   "Choose how you confirmed that this person acts for the company." or "Enter the company's
   name as the business register (ARES) shows it." The decision is saved first and the files deleted after; if that
@@ -1320,7 +1322,8 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   payments), "Rules for jobs open to under-18s" (minimum age 15/16/18; 06:00–22:00, at most
   8 hours a shift and 40 hours in any 7 days; adults may only start a chat with someone
   under 18 who applied or wrote first), "A listing people want to answer" (tasks, place, who
-  it suits, what to bring, at least 120 characters; real dates and times; the minimum wage
+  it suits, what to bring, at least 120 letters and digits (spaces count, punctuation
+  doesn't); real dates and times; the minimum wage
   134.40 Kč an hour in 2026, 148.30 Kč from 1 January 2027), "Verification" (company by IČO
   in ARES with no ID photos; a private person by ID photo and selfie, deleted after the
   decision; "Verification opens soon. You can post jobs before then." while it is closed)
@@ -1380,7 +1383,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 | restricted (comment) | a limited account's comment on a post by someone under 18, or an edit of its text. The server's hint is `restricted`; the web shows `refusal.restricted_comment` for it in the comment context, the app maps it to `restricted_comment` for `post_comments` | "Several people reported this account, so it can't comment on posts by anyone under 18 until a Gigvanta moderator has reviewed the reports." |
 | name_locked | a limited account changing its name | "Several people reported this account, so its name can't be changed until a Gigvanta moderator has reviewed the reports." |
 | support_topic, support_message_short, support_message_long, support_email, support_bot_check | Help and support form (web) | "Choose what your question is about." / "Write at least 20 characters, so we know how to help." / "The message can be at most 4000 characters." / "Enter an email address we can reply to." / "Finish the check that you're not a bot, then send again." |
-| support_reply_empty, support_no_account | Moderation, Support (web) | "Write the reply first." / "This request was sent without an account, so it can't get a notice. Reply from your own email." |
+| support_reply_empty, support_no_account, support_conflict, support_reply_limit, support_done, support_reply_once | Moderation, Support (web) | "Write the reply first." / "This request was sent without an account, so it can't get a notice. Reply from your own email." / "The rules for contact with people under 18 don't let you write to this person, so an admin has to answer this request." / "This request has had as many replies as it may for now (3 an hour, 5 a day). Please wait before you write again." / "This request is marked done. Mark it as new again before you reply." / "You have already answered this request. The person may be under 18 and can't reply here: another moderator or an admin can write, or they can send a new request." |
 | suspended (no contact address set) | any write; sign-in | "…To ask about it, write to Gigvanta support on gigvanta.eu/#/support." (it was "use the contact details on Gigvanta's website") |
 | job_text_locked | a limited employer changing the text, pay, schedule or other details (or lowering the minimum age) of a job someone under 18 applied to or chats about | "Several people reported this account, so a job that someone under 18 applied to or chats about can't be changed (its text, pay, dates or other details) until a Gigvanta moderator has reviewed the reports. You can still close the job, raise its minimum age or delete it." |
 | id_fixed | changing a row's id | internal, never shown. Give a generic "Couldn't save. Please try again." |
@@ -1395,7 +1398,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 | reopen_limit | applying again to a job after withdrawing twice | "You've applied again to this job twice already, so you can't apply again." |
 | profile_text_locked | an account a moderator or admin limited changing its profile text, location, skills or experience | "A Gigvanta moderator limited this account, so your profile text, location, skills and experience are hidden and can't be changed until the limit is lifted." |
 | job_title_short | opening a job or editing its title or description (20261229000000_listing_quality.sql) | "The title is too short. Use at least 8 characters and 2 words that say what the work is." |
-| job_description_short | the same | "The description is too short. Write at least 120 characters and 20 words: the tasks, the place, who the job suits and what to bring." |
+| job_description_short | the same | "The description is too short. Write at least 120 letters and digits (spaces count, punctuation doesn't) and 20 words: the tasks, the place, who the job suits and what to bring." |
 | job_description_repetitive | the same | "The description repeats itself or the title. Describe the tasks, the place, who the job suits and what to bring." |
 | job_schedule_incomplete | opening a job or editing its schedule without a kind, times or (Flexible) details | "Say when the work is: the date or the days with start and end times, or for a flexible job how much time it takes." |
 | job_schedule_unrealistic | over 48 h in 7 days for an 18+ job | "A job can ask for at most {hours} hours of work in any 7 days." (48; the app says 48) |

@@ -24,6 +24,7 @@ import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
 import { render as renderApplicants } from './applicants.js';
 import { adultConfirm } from '../ui/adultConfirm.js';
+import { reviewKey } from '../core/scheduleText.js';
 
 const GROUPS = ['open', 'draft', 'closed'];
 let seq = 0;
@@ -96,7 +97,7 @@ export async function render(ctx) {
   // (supabase/migrations/20261229000100_listing_review.sql).
   function reviewNote(job) {
     if (job.review_state === 'pending' && job.status !== 'draft') {
-      return el('p', { class: 'muted small' }, t('my_jobs.review.pendingBody'));
+      return el('p', { class: 'muted small' }, t(reviewKey('my_jobs.review.pendingBody', job)));
     }
     if (job.review_state !== 'declined') return null;
     return el('div', { class: 'note note-warning' },
@@ -146,13 +147,22 @@ export async function render(ctx) {
       actions);
   }
 
+  /**
+   * The group's line under its heading. Open jobs are "visible to workers" only when one of
+   * them is approved; held or declined ones are seen by nobody else yet.
+   */
+  function groupBody(status, rows) {
+    if (status !== 'open' || rows.some((j) => (j.review_state ?? 'approved') === 'approved')) return `${status}Body`;
+    return rows.every((j) => j.review_state === 'pending') ? 'openHeldBody' : 'openHiddenBody';
+  }
+
   function group(status) {
     const rows = jobs.filter((j) => j.status === status);
     if (!rows.length) return null;
     const id = `mj-${n}-g-${status}`;
     return el('section', { class: 'job-group', attrs: { 'aria-labelledby': id } },
       el('h2', { attrs: { id } }, t(`my_jobs.group.${status}`), ' ', el('span', { class: 'muted group-count' }, String(rows.length))),
-      el('p', { class: 'muted' }, t(`my_jobs.group.${status}Body`)),
+      el('p', { class: 'muted' }, t(`my_jobs.group.${groupBody(status, rows)}`)),
       pagedList(rows, row, { className: 'job-rows' }));
   }
 
@@ -187,7 +197,7 @@ export async function render(ctx) {
       const before = job.status;
       Object.assign(job, saved);
       toast(t(status === 'closed' ? 'my_jobs.closed'
-        : before === 'draft' ? (saved.review_state === 'pending' ? 'post_job.publishedForReview' : 'post_job.published')
+        : before === 'draft' ? (saved.review_state === 'pending' ? reviewKey('post_job.publishedForReview', job) : 'post_job.published')
           : 'my_jobs.reopened'), 'success');
       // Focus follows the job into its new group: a closed one to its Reopen,
       // so a second press doesn't act on whatever moved into its place.

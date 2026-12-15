@@ -149,3 +149,27 @@ export function derivedDurationKind(job, chosen) {
   if (kind === 'weekly') return 'ongoing';
   return chosen;
 }
+
+/**
+ * Whether a job waits for a Gigvanta moderator whoever posts it (the server's
+ * private.listing_youth_free_text, 20261229000600_review_followups.sql): it is
+ * open to people under 18 and its schedule details are the employer's own words:
+ * any details of a flexible job or of one without a schedule, else details other
+ * than the generated text in either language.
+ */
+export function youthReviewed(job) {
+  if (!job || (Number(job.min_age) || 15) >= 18) return false;
+  const details = String(job.duration ?? '').trim();
+  if (!details) return false;
+  const kind = job.schedule_kind;
+  if (!kind || kind === 'flexible') return true;
+  return ![scheduleText(job, 'cs').trim(), scheduleText(job, 'en').trim()].includes(details);
+}
+
+/**
+ * The i18n key that says why a held job waits: `${base}Youth` for a job youthReviewed() holds
+ * (whoever posts it), else `base` (a new employer's first job).
+ */
+export function reviewKey(base, job) {
+  return youthReviewed(job) ? `${base}Youth` : base;
+}

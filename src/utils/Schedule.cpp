@@ -250,6 +250,14 @@ bool youthClash(const Schedule& s, int minAge)
     return minAge < 18 && youthHoursExceeded(s);
 }
 
+bool youthReviewed(const Schedule& s, int minAge, const QString& details)
+{
+    const QString d = details.trimmed();
+    if (minAge >= 18 || d.isEmpty()) return false;
+    if (s.isEmpty() || s.kind == QLatin1String("flexible")) return true;
+    return d != text(s, QStringLiteral("en")).trimmed() && d != text(s, QStringLiteral("cs")).trimmed();
+}
+
 bool youthHoursExceeded(const Schedule& s)
 {
     if (!s.hasTimes()) return false;

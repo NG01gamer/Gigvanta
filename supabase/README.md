@@ -1334,7 +1334,15 @@ stricter rules:
       the job's text and details and who posted it (name, account age,
       verification badge, request state and kind, company name and IČO, the
       name given for verification, their other jobs, suspended, restricted,
-      and `resubmitted` after a decline).
+      and `resubmitted` after a decline). Since
+      `20261229000600_review_followups.sql`: without hidden jobs or those of
+      a suspended employer, taken in turn from each employer (each one's
+      oldest, then each one's next), with `queue_total` (all that wait). An
+      employer who isn't trusted has at most 3 open jobs waiting at once
+      (403 `listing_pending_limit`), and every employer posts at most 10
+      jobs an hour and 20 a day while the account is under a day old, 20 and
+      50 after (rate limit `job`: 429 `rate_limit`, details `job`), so one
+      account can't fill the queue.
     * `rpc/mod_decide_listing(p_job, p_decision, p_reason)`: `approve`
       (`listed_at` now) or `decline` with a reason the employer reads (400
       `reason_needed` without one or over 500 characters; 400 `bad_decision`,
@@ -1353,11 +1361,12 @@ stricter rules:
     Redefined from their newest bodies: the policies `jobs_select_anon`
     (20261203000000_content_moderation.sql) and `jobs_select_auth`,
     `private.job_open_for_viewer` (20261202000000_microwork.sql),
-    `public_jobs` (20261224200000_review_safety.sql),
+    `public_jobs` (20261228000600_abuse_followups.sql),
     `private.jobs_visible_to` (20261217000500_search_alerts.sql),
     `private.email_group`, `email_link`, `email_texts` and `email_compose`
     (20261224000000_moderation_emails.sql), `public.mod_log`
-    (20261214000000_moderators.sql). New: `private.job_reviews`,
+    (20261228000600_abuse_followups.sql; `20261229000200_support.sql`
+    redefines it again). New: `private.job_reviews`,
     `private.employer_trusted`, `private.jobs_review_hold` (trigger), the two
     RPCs, and `anon`'s column grant on `review_state` and `listed_at`. The
     test suites keep `trusted_after` at 0 on their stack (`conftest.py`,
@@ -1403,14 +1412,27 @@ stricter rules:
       newest first, 50 at most, with the replies (never who wrote them).
     * `rpc/mod_support_queue(p_state)` (`new` oldest first, or `done`;
       200 at most): admins see every topic, moderators the `safety` ones;
-      nobody their own (403 `not_moderator` for anyone else). A signed-out
+      nobody their own (403 `not_moderator` for anyone else). A moderator
+      never sees a request whose sender has blocked them or was blocked by
+      them, or has reported them (their account or an item of theirs), nor
+      any while their own account is restricted (`private.support_visible`):
+      a safety request is often about the person who would read it. Reply
+      and done check the same (400 `not_found`). A signed-out
       sender's email address is in the row, for a reply from staff's own
       mail (the website gives a `mailto:` link).
     * `rpc/mod_support_reply(p_request, p_body)`: a reply of 1 to 4000
       characters (400 `support_reply_empty` / `support_message_long`) to a
       signed-in sender (400 `support_no_account` for a signed-out sender or
       a deleted account; 400 `not_found` for a request the caller can't
-      see; 403 `own_case`). The sender gets a notice of kind `support`,
+      see; 403 `own_case`; 403 `support_conflict` for a moderator, not an
+      admin, whom the contact rules for someone under 18 would stop in a
+      chat; 429 `support_reply_limit` after 3 replies to the request within
+      an hour or 5 within a day, from all staff together; 400 `support_done`
+      for a request marked done, which `mod_support_done(p_request, false)`
+      reopens first, logged; 403 `support_reply_once` for a moderator, not
+      an admin, who already answered this request from someone who may be
+      under 18: they can't answer in the thread, so each moderator writes
+      once per request and a new request from them opens a new one). The sender gets a notice of kind `support`,
       title "Reply from Gigvanta support", the reply as its body, linked to
       the request. It is emailed in the account group with a fixed line that
       says only that a reply arrived (link `#/support`), never the reply, so
@@ -1543,11 +1565,11 @@ stricter rules:
       arguments; the five-argument form is dropped, and a call by name with
       the old ones reaches the new one): ARES shows that a company exists,
       not that the person asking acts for it. A company's approval needs
-      `p_link`, how the moderator confirmed that link: `business_email` (a
-      code sent to the request's business email came back; a free mailbox
-      such as gmail.com or seznam.cz, `private.free_mail_domain`, or none is
-      refused 403 `company_email_not_business`) or `databox` (a message from
-      the company's datová schránka); otherwise 403 `company_link_needed`.
+      `p_link`, how the moderator confirmed that link: `business_email` (the
+      moderator wrote to the request's business email and the person answered
+      from it; a free mailbox such as gmail.com or seznam.cz, `private.free_mail_domain`, or none is
+      refused 403 `company_email_not_business`), the only one; otherwise 403
+      `company_link_needed`.
       And `p_registered_name`, the name in the register (2 to 200
       characters, 403 `registered_name_needed`), which
       `profiles.verified_company_name` (the "Verified company" badge) now
@@ -1608,15 +1630,18 @@ stricter rules:
 
 55. **A held job's text stays with its employer; padded descriptions; a run
     of dates' fixed pay; the support list by account age; trust; the
-    company's link** (`20261229000600_review_followups.sql`; it follows item
+    company's link** (`20261229000600_review_followups.sql`; the company's
+    link in `20261229000400_listing_support_checks.sql`; it follows item
     51).
     * **Notices and emails** (`private.applications_after`,
       `applications_shortlist_notice`, `jobs_after_update`,
-      `jobs_before_delete`, `tell_job_hidden`, `email_items_for`): while a
-      job's `review_state` isn't `approved`, what its applicants are told
-      (minors included) leaves out its title, as for an employer who is
-      suspended or limited toward them: the application's status, the
-      shortlist, a pay change, a raised age limit, closing, deleting, hiding.
+      `jobs_before_delete`, `tell_job_hidden`, `private_details_age_rules`,
+      `reviews_after_insert`, `email_items_for`): while a job's
+      `review_state` isn't `approved`, what its applicants are told (minors
+      included) leaves out its title, as for an employer who is suspended or
+      limited toward them: the application's status, the shortlist, a pay
+      change, a raised age limit, closing, deleting, hiding, a later year of
+      birth that closes the application, and a review of the worker.
       Closing a held job says "You can withdraw your application from My
       applications." and not that the employer can still accept them. The
       emails read the title when they are sent and leave it out while the job
@@ -1643,9 +1668,14 @@ stricter rules:
       requests, those from accounts less than a day old when they sent them
       come after the others, newest first, so throwaway accounts can't bury a
       safety request from anyone else, nor a fresh one of their own kind.
-      Brand-new accounts together send at most
+      Brand-new accounts send at most
       `support_settings.new_safety_per_hour` (new column, 20) safety requests
-      an hour; past it, 429 `support_busy`, as for signed-out senders.
+      an hour from one network address (hashed with the signed-out path's
+      key, kept in `support_requests.ip_hash` and cleared after 2 days as
+      theirs); past it, 429 `support_busy`. It is never one count shared by
+      every new account, and an account that may be under 18
+      (`private.possibly_minor`) or has an application, a chat or a report is
+      never refused: the queue's order keeps staff from being flooded.
     * **Trust** (new `private.listing_counts_for_trust`,
       `private.employer_trusted`, `private.listing_reheld`,
       `public.mod_decide_listing`): only listings that were public count (not
@@ -1654,24 +1684,84 @@ stricter rules:
       the column's default) is reviewed like a new one. When an approval
       makes the employer trusted, their other open listings waiting for
       review that were never declined go live too (`listed_at` now), each
-      with a log row and a "Listing approved" notice.
-    * **Main's bodies kept** (`public.public_jobs`, `public.mod_log`,
-      `public.export_my_data`; `private.review_stats` and
-      `private.log_row_about` with main's bodies): `20261228000600_abuse_followups.sql`
-      and `20261228000100_profile_visibility.sql` on main redefine these
-      three; this file runs after them and keeps what they add (the rating
-      from `review_stats`, a moderator's log without the rows about them,
-      `profile_text_held` in the download, read only when its table exists)
-      along with this branch's (approved jobs only; listing and support rows,
-      also left out when about the moderator; `support_requests`).
-    * **A company's link** (`public.mod_decide_verification`): `p_link` is
-      `business_email` only. Gigvanta has no data box (datová schránka) to
-      receive a message, so `databox` is refused (403
-      `company_link_needed`) and no text offers it. A company without an
-      address on its own domain can't be verified as a company; its owner can
-      verify as a private person. Moderators send the code from the shared
-      support mailbox, never their own ([Opening
-      verification](#opening-verification), step 3).
+      with a log row and a "Listing approved" notice. Trust lasts while
+      those listings are there: deleting them, or a report hiding them,
+      takes it away (the outreach texts say "while one of your approved
+      listings is on Gigvanta").
+    * **Small fixes stay live** (new `private.job_approved`,
+      `private.listing_words`, `private.listing_material_change`;
+      `private.jobs_review_hold`, `public.mod_decide_listing`): a moderator's
+      approval keeps the listing as approved (`to_jsonb` of the row, deleted
+      with the job). An approved listing changed before its employer is
+      trusted without it goes back to the queue only when, against that
+      copy, anything but the title, the description and a raised pay changed
+      (the schedule, its details, the age, the place, a lower pay, ...), or
+      the title and description together gained or lost more than 3 words
+      (folded, so fixing diacritics or case changes none), or gained a word
+      that isn't plain letters (a number, an address, a link) or names a way
+      to get in touch (telegram, whatsapp, email, ...). Fixing a typo keeps
+      it live and the employer trusted. The employers page and the outreach
+      texts say so.
+    * **Under 18 in the employer's own words** (new
+      `private.listing_schedule_text`, `listing_date_text`,
+      `listing_range_text`, `listing_youth_free_text`,
+      `listing_youth_review`; `jobs_review_hold`, `mod_decide_listing`,
+      `public.mod_listing_queue`, from 20261229000400): while the review is
+      on, a job with `min_age` under 18 whose "Schedule details" are the
+      employer's own words (any for a flexible job or one without a
+      schedule; otherwise text other than the generated one in either
+      language, as `website/js/core/scheduleText.js` and
+      `src/utils/Schedule.cpp` write it) waits for a moderator whoever posts
+      it (not an admin), again when its details, schedule or age change, and
+      isn't put live by the approval that makes its employer trusted. The
+      queue gives `youth_details` and the website marks the card.
+    * **Old drafts** (`private.jobs_review_hold`, new
+      `private.listing_ever_approved`): publishing a draft that was never
+      public and no moderator approved is decided as a new job (live if the
+      employer is trusted, else held); the migration also sets such drafts of
+      untrusted employers to `pending` once.
+    * **A job's schedule details and the youth hours** (`private.jobs_youth_hours`,
+      `private.listing_schedule_problem`, new
+      `private.listing_flexible_raw_minutes` and
+      `private.listing_flexible_youth_problem`): for under-18s, schedule
+      details (of every kind of schedule: the website and the app show them
+      next to the times) naming over 40 hours in all ("35 h + 15 h",
+      "5 × 10 h"), over 8 a day or a shift ("12 hodin denně", "denně 12
+      hodin", "12 h/směna", "12h směny", "10 hodin v kuse"), the night
+      ("noční", "půlnoci", "night", "midnight", "nonstop", "24/7") or a time
+      outside 06:00-22:00 ("23:30", "23.30", "11 PM", "23–4 h", "do 23 h";
+      not a date such as "23.12." or an amount of hours a week such as
+      "15-20 h týdně") are refused with `youth_hours`, whatever the
+      listing checks' switch; for adults, details starting with more than
+      48 hours are `job_schedule_unrealistic` (the website checks the same;
+      the app leaves it to the server).
+    * **Alerts** (`private.saved_search_digest`,
+      `20261229000100_listing_review.sql`): a job is new from `listed_at`
+      there too, so one approved after a search's last alert is in the next
+      one.
+    * **Counting spaces** (`private.listing_text_chars`): every Unicode space
+      (a no-break space after a one-letter word, U+202F, ...) is a space and
+      numbers such as ½ are digits, circled letters are not letters, as the
+      website and the app count them. The post-job counters show this count
+      ("letters and digits; spaces count, punctuation doesn't").
+    * **Main's bodies kept**: `20261229000100_listing_review.sql`
+      (`public.public_jobs`, `public.mod_log`) and `20261229000200_support.sql`
+      (`public.mod_log`, `public.export_my_data`) start from the bodies
+      `20261228000600_abuse_followups.sql` and
+      `20261228000100_profile_visibility.sql` give them (the employer's rating
+      from `private.review_stats`, a moderator's log without the rows about
+      them, `profile_text_held` in the download) and add this branch's
+      (approved jobs only; listing and support rows, also left out when about
+      the moderator; `support_requests`).
+    * **A company's link** (`public.mod_decide_verification`,
+      `20261229000400_listing_support_checks.sql`): `p_link` is
+      `business_email` only. Gigvanta has no data box (datová schránka), so
+      `databox` is refused (403 `company_link_needed`) and no text offers it;
+      nor does any text promise a code: the website sends none. A company
+      without an address on its own domain can't be verified as a company;
+      its owner can verify as a private person. Moderators write to the
+      business email from the shared support mailbox, never their own
+      ([Opening verification](#opening-verification), step 3).
 
 ## Marketing
 
@@ -2246,13 +2336,15 @@ steps:
    If something is missing, the error says what. `false` closes it again;
    `select private.verification_open();` says which it is.
 3. set up a shared support mailbox on Gigvanta's own domain and give the
-   moderators access to it. A company is verified by a code a moderator
-   sends to the business email in its request and gets back; moderators send
-   it from that mailbox only, never from their own address, which would then
-   be known to everyone who asks. The website's moderator card says so. (A
-   message from the company's data box is not offered: Gigvanta has no data
-   box of its own yet. Once it has one, a migration can accept `databox` in
-   `mod_decide_verification` again and the copy can name its ID.)
+   moderators access to it. A company is verified by its IČO in ARES and a
+   moderator's review; to check that the person acts for the company, the
+   moderator writes to the business email in its request and waits for an
+   answer from it. Moderators write from that mailbox only, never from their
+   own address, which would then be known to everyone who asks. The website's
+   moderator card says so. (Nothing else is offered: Gigvanta has no data box
+   of its own, and the website sends no code. Once it has a data box, a
+   migration can accept `databox` in `mod_decide_verification` again and the
+   copy can name its ID.)
 
 No website commit is needed: the website follows the server.
 `VERIFICATION_OPEN` in `website/js/config.js` is only what a page shows when

@@ -1,5 +1,5 @@
 // Signed out: Find work, the job page and a public profile.
-import { test, expect, signUpApi, signInPage, newJobApi } from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, newJobApi, dbScalar } from './fixtures.mjs';
 
 const NNBSP = ' ';
 const cards = (page, tag) => page.getByRole('article').filter({ hasText: tag });
@@ -150,7 +150,12 @@ test('signed out, my age is remembered and hides older jobs', async ({ page, tag
 
 test('find work shows 20 at a time', async ({ page, tag }) => {
   const employer = await signUpApi({ role: 'employer', age: null });
-  for (let i = 0; i < 23; i += 1) await newJobApi(employer, { title: `Leták ${i} ${tag}` });
+  // A new employer may post 10 jobs an hour (20261229000600_review_followups.sql,
+  // rate limit `job`): the limit is cleared before each of these 23.
+  for (let i = 0; i < 23; i += 1) {
+    dbScalar(`delete from private.rate_events where user_id = '${employer.id}' and kind = 'job'`);
+    await newJobApi(employer, { title: `Leták ${i} ${tag}` });
+  }
   await page.goto(`/#/jobs?q=${tag}`);
   await expect(cards(page, tag)).toHaveCount(20);
   await expect(page.getByText('Showing 20 of 23 jobs')).toBeVisible();

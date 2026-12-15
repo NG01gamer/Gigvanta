@@ -17,9 +17,10 @@ výpomoc za barem / doplňování zboží / doučování]. Na Gigvantě:
 - odměnu si domluvíte a zaplatíte přímo, Gigvanta platby neřeší.
 
 První nabídku nového zaměstnavatele před zveřejněním zkontroluje moderátor;
-další se zveřejní hned. Firma se může ověřit podle IČO, bez fotek dokladů:
-moderátor ho dohledá v ARES a potom potvrdí, že za firmu jednáte, a to kódem
-zaslaným na e-mail na vlastní doméně firmy.
+dokud je na Gigvantě některá vaše schválená nabídka, nové se zveřejní hned.
+Firma se může ověřit podle IČO, bez fotek dokladů: moderátor ho dohledá v ARES
+a napíše vám na firemní e-mail na vlastní doméně firmy, který uvedete; firma je
+ověřená, jakmile z této adresy odpovíte.
 
 Víc je na https://gigvanta.eu/#/employers. Když budete chtít, rád/ráda vám
 s první nabídkou pomůžu, zabere to asi deset minut.

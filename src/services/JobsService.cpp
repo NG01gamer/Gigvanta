@@ -318,7 +318,7 @@ QList<QPair<QString, QString>> listingFieldErrors(const QVariantMap& f, int jobI
         const QString d = listing::descriptionProblem(title, description);
         if (d == QLatin1String("job_description_short"))
             out.append({ QStringLiteral("description"),
-                         JobsService::tr("Write at least 120 characters and 20 words: the tasks, the place, who the "
+                         JobsService::tr("Write at least 120 letters and digits (spaces count, punctuation doesn't) and 20 words: the tasks, the place, who the "
                                          "job suits and what to bring.") });
         else if (!d.isEmpty())
             out.append({ QStringLiteral("description"),
@@ -1030,7 +1030,8 @@ QVariantMap JobsService::fieldErrors(const QVariantMap& fields) const
 
 QVariantMap JobsService::descriptionCount(const QString& text) const
 {
-    const int chars = listing::chars(text);
+    // Counted as the server counts the 120 (private.listing_text_chars): letters, digits and single spaces.
+    const int chars = listing::textChars(text);
     const int words = int(listing::countedWords(text).size());
     return { { QStringLiteral("chars"), chars }, { QStringLiteral("words"), words },
              { QStringLiteral("minChars"), listing::kDescriptionMinChars },
@@ -1261,6 +1262,9 @@ QVariantMap JobsService::jobById(int id) const
     out.insert(QStringLiteral("durationDiffers"), !details.isEmpty() && details != line.trimmed()
                                                       && details != schedule::text(when, QStringLiteral("cs")).trimmed());
     out.insert(QStringLiteral("ended"), schedule::hasEnded(when, schedule::pragueToday()));
+    // Held whoever posts it: for people under 18, with schedule details in the employer's own words.
+    out.insert(QStringLiteral("youthReview"), schedule::youthReviewed(when, out.value(QStringLiteral("minAge")).toInt(),
+                                                                      details));
     return out;
 }
 

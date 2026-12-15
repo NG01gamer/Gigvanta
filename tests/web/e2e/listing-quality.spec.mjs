@@ -22,22 +22,28 @@ async function fillRest(page) {
   await page.getByLabel('Schedule details').fill('Sobota dopoledne, asi 3 hodiny');
 }
 
-test('the description counts characters and words, and says what to write about', async ({ page, tag }) => {
+test('the description counts letters, digits and words as the server does, and says what to write about', async ({ page, tag }) => {
   await postJobAs(page, tag);
   const desc = page.getByLabel('Description');
   const count = page.locator('.desc-count');
-  await expect(count).toHaveText('0 characters, 0 words (at least 120 characters and 20 words)');
+  await expect(count).toHaveText('0 letters and digits, 0 words (at least 120 letters and digits and 20 words; spaces count, punctuation doesn\'t)');
   // The count is read with the field.
   const described = await desc.getAttribute('aria-describedby');
   expect(described.split(' ')).toContain(await count.getAttribute('id'));
   await desc.fill('Hrabání listí na zahradě.');
-  await expect(count).toHaveText('25 characters, 4 words (at least 120 characters and 20 words)');
+  await expect(count).toHaveText('24 letters and digits, 4 words (at least 120 letters and digits and 20 words; spaces count, punctuation doesn\'t)');
   await expect(count).not.toHaveClass(/is-enough/);
   await desc.fill(GOOD_DESCRIPTION);
   // Words of 2 letters or more (20261229000400_listing_support_checks.sql): "a" and the like don't count.
-  await expect(count).toHaveText(/^180 characters, 29 words/);
+  await expect(count).toHaveText(/^174 letters and digits, 29 words/);
   await expect(count).toHaveClass(/is-enough/);
   await expect(page.getByText('The description is long enough.')).toBeAttached();
+  // The count is the server's (private.listing_text_chars): 131 characters, but punctuation doesn't count.
+  await desc.fill('Help us rake leaves, trim hedges, and sweep paths -- at our garden in Letna; no experience needed, '
+    + 'tools provided... bring gloves!!');
+  await expect(count).toHaveText(/^119 letters and digits, 21 words/);
+  await expect(count).not.toHaveClass(/is-enough/);
+  await desc.fill(GOOD_DESCRIPTION);
   await expect(page.getByText('What makes a good description')).toBeVisible();
   for (const tip of ['The tasks: what exactly needs doing.', 'The place: where the work is and how to get there.',
     'What to bring, and what you provide.']) {
@@ -64,7 +70,7 @@ test('a short job is marked on publish, and saves as a draft', async ({ page, ta
   await fillRest(page);
   await page.getByRole('button', { name: 'Publish job' }).click();
   await expect(page.getByText('Use at least 8 characters and 2 words that say what the work is', { exact: false })).toBeVisible();
-  await expect(page.getByText('Write at least 120 characters and 20 words', { exact: false })).toBeVisible();
+  await expect(page.getByText("Write at least 120 letters and digits (spaces count, punctuation doesn't) and 20 words", { exact: false })).toBeVisible();
   await expect(page.getByText(/Hourly pay must be at least \d+ Kč/)).toBeVisible();
   await expect(page.getByLabel('Title', { exact: true })).toBeFocused();
   expect(await serviceRest('GET', `jobs?select=id&employer_id=eq.${employer.id}`)).toHaveLength(0);

@@ -49,11 +49,13 @@
 --    (private.support_client_ip, public.submit_support_request)
 -- 6. Company verification: ARES shows that a company exists, not that the
 --    person asking acts for it. Approving a company now needs p_link, how
---    the moderator confirmed that link: `business_email` (a code sent to the
---    request's business email, on the company's own domain, came back; a
---    free mailbox such as gmail.com or seznam.cz is refused with hint
---    company_email_not_business) or `databox` (a message from the company's
---    datová schránka); without it, hint company_link_needed. And
+--    the moderator confirmed that link: `business_email`, the only one (the
+--    moderator wrote to the request's business email, on the company's own
+--    domain, and the person answered from it; none, or a free mailbox such
+--    as gmail.com or seznam.cz, is refused with hint
+--    company_email_not_business); without it, hint company_link_needed.
+--    Gigvanta has no data box (datová schránka) of its own and the website
+--    sends no code, so neither is offered. And
 --    p_registered_name, the name in the register (2 to 200 characters, hint
 --    registered_name_needed), which the "Verified company" badge shows
 --    instead of the name the employer typed. The log keeps both in details.
@@ -77,8 +79,9 @@
 -- 1. Listing text
 -- -----------------------------------------------------------------------------
 
--- Characters as a reader sees them: invisible ones left out, each run of
--- white space one space, none at the ends.
+-- As in 20261229000000_listing_quality.sql; characters as a reader sees
+-- them: invisible ones left out (private.listing_visible), each run of white
+-- space one space, none at the ends.
 create or replace function private.listing_chars(p_text text)
 returns int
 language sql immutable security definer
@@ -338,7 +341,9 @@ begin
 end;
 $$;
 
--- Raises the first problem (400, 23514, its hint); returns nothing.
+-- As in 20261229000000_listing_quality.sql; the checks moved to
+-- private.listing_problem, which this raises: the first problem (400, 23514,
+-- its hint); returns nothing.
 create or replace function private.listing_check(p_new public.jobs, p_old public.jobs)
 returns void
 language plpgsql stable security definer
@@ -781,8 +786,9 @@ $$;
 drop function if exists public.mod_decide_verification(uuid, text, text, text, boolean);
 
 -- As in 20261214000200_verification_decisions.sql. A company is approved
--- only with p_link ('business_email' | 'databox': how the moderator
--- confirmed the person acts for it) and p_registered_name (the name in the
+-- only with p_link ('business_email': the moderator wrote to the business
+-- email on the company's own domain and the person answered from it) and
+-- p_registered_name (the name in the
 -- business register, which the badge shows).
 create or replace function public.mod_decide_verification(p_user uuid, p_decision text, p_reason text default null,
                                                           p_legal_name text default null,
@@ -842,15 +848,15 @@ begin
         raise exception 'the photo of the ID or the selfie is missing' using errcode = '42501', hint = 'documents_missing';
       end if;
     else
-      if p_link is null or p_link not in ('business_email', 'databox') then
-        raise exception 'say how you confirmed that this person acts for the company: a code sent to the '
-                        'company''s business email, or a message from its data box'
+      if p_link is null or p_link <> 'business_email' then
+        raise exception 'say how you confirmed that this person acts for the company: you wrote to the '
+                        'company''s business email and they answered from it'
           using errcode = '42501', hint = 'company_link_needed';
       end if;
-      if p_link = 'business_email'
-         and (v_row.business_email is null or private.free_mail_domain(v_row.business_email)) then
-        raise exception 'the request has no business email on the company''s own domain: confirm it through '
-                        'the company''s data box instead'
+      if v_row.business_email is null or private.free_mail_domain(v_row.business_email) then
+        raise exception 'the request has no business email on the company''s own domain, so the company can''t '
+                        'be verified: ask the person for an address on the company''s domain, or to verify as a '
+                        'private person instead'
           using errcode = '42501', hint = 'company_email_not_business';
       end if;
       if v_reg is null or char_length(v_reg) not between 2 and 200 then

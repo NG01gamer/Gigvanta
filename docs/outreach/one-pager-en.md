@@ -10,7 +10,13 @@ Czech cities or online.
 2. **Post a job.** What needs doing, where, on which days and at what times, the
    pay and the minimum age (15, 16 or 18).
 3. **A moderator checks your first listing.** Until it is approved, only you see
-   it. Once one of your listings is approved, the next ones go live at once.
+   it. While one of your approved listings is on Gigvanta, new ones go live
+   at once. Fixing a typo keeps an approved listing live; a bigger change to
+   your first one (the schedule, the age, the place, a lower pay or new text)
+   sends it back to the moderator, and new listings wait until it is approved
+   again. A job for people under 18 whose schedule you describe in your own
+   words (every flexible job, with no set times, is one) is always checked
+   first.
 4. **Choose someone.** Read the applications, message the people who applied,
    accept one, and mark the work as done when it's finished. You can then
    review each other.
@@ -36,10 +42,10 @@ directly.
 
 A verified employer gets a badge on every job. A company is verified by its
 IČO, with no ID photos: a moderator looks it up in the public business register
-(ARES), then confirms that the person asking acts for the company, by a code
-sent to an email on the company's own domain (not gmail.com, seznam.cz and the
-like). A private person aged 18 or over sends a photo of an ID and a
-selfie, which are deleted once a moderator decides. (If verification isn't open
+(ARES) and writes to the business email the request gives, on the company's own
+domain (not gmail.com, seznam.cz and the like); the company is verified once
+the person answers from that address. A private person aged 18 or over sends a
+photo of an ID and a selfie, which are deleted once a moderator decides. (If verification isn't open
 yet, the website says so; jobs can be posted either way.)
 
 ## Links

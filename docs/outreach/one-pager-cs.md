@@ -11,7 +11,12 @@ na částečný úvazek pro studenty a mladé lidi od 15 let, v Praze, v další
 2. **Zadáte nabídku.** Co je potřeba udělat, kde, ve které dny a v kolik hodin,
    odměna a minimální věk (15, 16 nebo 18 let).
 3. **První nabídku zkontroluje moderátor.** Dokud ji neschválí, vidíte ji jen
-   vy. Jakmile je schválená jedna vaše nabídka, další se zveřejní hned.
+   vy. Dokud je na Gigvantě některá vaše schválená nabídka, nové se zveřejní
+   hned. Oprava překlepu nechá schválenou nabídku zveřejněnou; větší změna té
+   první (termín, věk, místo, nižší odměna nebo nový text) ji vrátí
+   moderátorovi a nové nabídky počkají, než ji znovu schválí. Nabídku pro lidi
+   do 18 let, u které popíšete čas práce vlastními slovy (to platí pro každou
+   flexibilní nabídku bez pevných časů), moderátor zkontroluje vždy předem.
 4. **Vyberete, kdo práci udělá.** Přečtete si přihlášky, napíšete si s lidmi,
    kteří se přihlásili, jednoho přijmete a po skončení práci označíte jako
    hotovou. Pak si můžete navzájem napsat hodnocení.
@@ -36,9 +41,9 @@ Nic. Žádné poplatky, předplatné ani placené inzeráty a Gigvanta nikdy nec
 
 Ověřený zaměstnavatel má u každé nabídky odznak. Firma se ověřuje podle IČO,
 bez fotek dokladů: moderátor ho dohledá ve veřejném registru firem (ARES) a
-potom potvrdí, že osoba, která o ověření žádá, za firmu jedná, a to kódem
-zaslaným na e-mail na vlastní doméně firmy (ne gmail.com, seznam.cz a podobně).
-Soukromá osoba od 18 let pošle fotku dokladu a selfie, které se smažou,
+napíše na firemní e-mail na vlastní doméně firmy, který je v žádosti (ne
+gmail.com, seznam.cz a podobně); firma je ověřená, jakmile z této adresy přijde
+odpověď. Soukromá osoba od 18 let pošle fotku dokladu a selfie, které se smažou,
 jakmile moderátor rozhodne. (Pokud ověření ještě není otevřené, web to uvádí;
 nabídky lze zadávat i tak.)
 

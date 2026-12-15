@@ -145,6 +145,8 @@ const RULES = {
     // Without the reviewer's name and the job, where the reviewer may not write to them now (20261227000000_safety_highs.sql).
     { title: 'New review', body: /^You were rated ([1-5])\/5 for a job\.$/, variant: 'plain', fields: ['rating'] },
     { title: 'New review', body: /^([\s\S]*) rated you ([1-5])\/5 for "([\s\S]*)"$/, variant: 'new', fields: ['name', 'rating', 'job'] },
+    // With the name but without the job's title, while the job isn't approved (20261229000600_review_followups.sql).
+    { title: 'New review', body: /^([\s\S]*) rated you ([1-5])\/5 for a job\.$/, variant: 'newPlain', fields: ['name', 'rating'] },
   ],
   account_restricted: [
     { title: 'Messaging limited', body: /^Several people reported your account/, variant: 'limited', fields: [] },

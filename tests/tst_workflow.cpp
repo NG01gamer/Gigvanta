@@ -3931,7 +3931,7 @@ private slots:
         QVariantMap errors = app->jobs()->fieldErrors(bad);
         QCOMPARE(QSet<QString>(errors.keyBegin(), errors.keyEnd()),
                  QSet<QString>({ "title", "description", "payment", "startTime" }));
-        QVERIFY(errors.value("description").toString().contains("120 characters"));
+        QVERIFY(errors.value("description").toString().contains("120 letters and digits"));
         QVERIFY(errors.value("payment").toString().contains("minimum wage"));
         QCOMPARE(errors.value("startTime").toString(), QStringLiteral("Add the start and end times."));
         // A draft saves without them.
@@ -5558,6 +5558,15 @@ private slots:
     {
         const QString text = SafetyService::refusalText(QStringLiteral("job_under_review"));
         QVERIFY2(text.contains(QStringLiteral("moderator's review")), qPrintable(text));
+    }
+
+    // A refused fixed pay names its minimum too (the server's own sentence
+    // is shown when it comes with one: SyncEngine).
+    void aRefusedFixedPaySaysItHasAMinimum()
+    {
+        const QString text = SafetyService::refusalText(QStringLiteral("job_pay_unrealistic"));
+        QVERIFY2(text.contains(QStringLiteral("a fixed pay at least the minimum wage for all the hours")),
+                 qPrintable(text));
     }
 
     // An employer could rewrite or delete a job hidden after reports and
