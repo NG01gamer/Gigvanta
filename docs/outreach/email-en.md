@@ -17,7 +17,8 @@ the bar / restocking / tutoring]. On Gigvanta you:
 - agree on the pay and pay directly: Gigvanta doesn't handle payments.
 
 A moderator checks a new employer's first listing before it goes public; while
-one of your approved listings is on Gigvanta, new ones go live at once. Once
+one of your approved listings is on Gigvanta, new jobs for adults go live at
+once. Every job open to people under 18 is checked by a moderator first. Once
 verification is open (the website says when), a company can be verified by its
 IČO, with no ID photos: a moderator looks it up in ARES and writes to the
 business email you give, on the company's own domain; the company is verified

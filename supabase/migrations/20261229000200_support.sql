@@ -25,10 +25,17 @@
 --                                (an application, a review or a chat
 --                                between them) or whose message names
 --                                them, nor any while the
---                                moderator's account is restricted
---                                (private.support_visible; reply and done
---                                check the same, hint not_found). Never the
---                                staff member's own request.
+--                                moderator's account is restricted; from
+--                                someone who may be under 18, none while the
+--                                moderator has any open restriction (one
+--                                that only reports made too), nor any sent
+--                                after one of theirs that the moderator
+--                                answered (private.support_visible; reply and
+--                                done check the same, hint not_found). Never
+--                                the staff member's own request. Each row
+--                                says whether the sender's account is
+--                                suspended, with its email address for an
+--                                admin (20261229000600).
 --   rpc/mod_support_reply        a reply to a signed-in person: kept with the
 --                                request, and an in-app notice (kind
 --                                `support`, title "Reply from Gigvanta
@@ -36,8 +43,9 @@
 --                                the request). Its email, in the account
 --                                group, only says that a reply arrived. A
 --                                signed-out person is
---                                refused with hint support_no_account: staff
---                                answer from their own mail.
+--                                refused with hint support_no_account: an
+--                                admin answers by email from Gigvanta's
+--                                shared support mailbox.
 --                                A moderator whom the contact rules for a
 --                                possible minor would stop in a chat
 --                                (private.contact_refusal) is refused with
@@ -47,9 +55,16 @@
 --                                takes no reply until it is reopened (hint
 --                                support_done). To a possible minor, who
 --                                can't answer in the thread, each moderator
---                                (not an admin) replies once per request
---                                (hint support_reply_once).
---   rpc/mod_support_done         marks a request done, or new again.
+--                                (not an admin) replies once in 30 days,
+--                                whichever request it is (hint
+--                                support_reply_once). A suspended account,
+--                                which can't sign in to read a reply, is
+--                                refused with hint sender_suspended: an
+--                                admin answers by email.
+--   rpc/mod_support_done         marks a request done, or new again. A
+--                                moderator (not an admin) doesn't close a
+--                                possible minor's safety request nobody has
+--                                answered (hint support_unanswered).
 --
 -- Each reply and done is listed in the moderators' log (rpc/mod_log) as action
 -- `support`, target_kind `support`, decision reply | done | reopen, with the
@@ -82,9 +97,13 @@
 -- (20261228000100_profile_visibility.sql), which now includes the person's own
 -- support requests and their replies.
 --
--- A request and its replies are deleted with the account that sent it
--- (support_requests.user_id, on delete cascade). The minute job deletes a
--- request that failed the bot check a day later, a request marked done a
+-- When the account that sent a request is deleted, its requests and their
+-- replies are deleted with it (private.account_delete_reviews_and_support,
+-- 20261229000600), except a safety request nobody has marked done yet: that
+-- one stays, without the account (support_requests.user_id, on delete set
+-- null), for admins only (private.support_visible), so deleting an account
+-- never wipes an abuse report that no one has read. The minute job deletes
+-- a request that failed the bot check a day later, a request marked done a
 -- year after that, and forgets a signed-out sender's email address a year
 -- after the request was sent. Safe to run twice.
 
@@ -105,12 +124,13 @@ create table if not exists private.support_settings (
 
 insert into private.support_settings (id) values (true) on conflict (id) do nothing;
 
--- A request. user_id: the signed-in sender (the request and its replies are
--- deleted with the account). email: a signed-out sender's address.
+-- A request. user_id: the signed-in sender (null once the account is
+-- deleted: an open safety request stays, the rest go with the account,
+-- 20261229000600). email: a signed-out sender's address.
 create table if not exists private.support_requests (
   id             uuid primary key default gen_random_uuid(),
   created_at     timestamptz not null default now(),
-  user_id        uuid references public.profiles (id) on delete cascade,
+  user_id        uuid references public.profiles (id) on delete set null,
   email          text check (char_length(email) <= 254),
   topic          text not null check (topic in ('account', 'privacy', 'safety', 'verification', 'other')),
   message        text not null check (char_length(message) between 20 and 4000),
@@ -126,11 +146,10 @@ create table if not exists private.support_requests (
   done_by        uuid
 );
 
--- A stack that ran this file before kept requests of deleted accounts.
+-- A stack that ran an earlier version of this file had on delete cascade.
 alter table private.support_requests drop constraint if exists support_requests_user_id_fkey;
 alter table private.support_requests add constraint support_requests_user_id_fkey
-  foreign key (user_id) references public.profiles (id) on delete cascade;
-delete from private.support_requests r where r.user_id is null and r.bot_state = 'signed_in';
+  foreign key (user_id) references public.profiles (id) on delete set null;
 
 create index if not exists support_requests_state_idx on private.support_requests (state, created_at);
 create index if not exists support_requests_user_idx on private.support_requests (user_id);
@@ -438,15 +457,29 @@ $$;
 -- 4. Staff: the queue, replies, done
 -- -----------------------------------------------------------------------------
 
+-- A folded name word without its final vowel when it has 3 or more letters
+-- ("petr" stays, "petra" and "jana" lose the a, "slunce" the e), so that
+-- support_names_staff can add a Czech case ending ("petrem", "janou",
+-- "slunci").
+create or replace function private.support_name_stem(p_word text)
+returns text
+language sql immutable
+set search_path = ''
+as $$
+  select case when char_length(p_word) >= 3 and p_word ~ '[aeiouy]$' then left(p_word, -1) else p_word end;
+$$;
+
 -- Whether the message p_message names staff member p_me: their full name
 -- (private_details; else their display name without its place, "Tomáš z
 -- Prahy" is Tomáš) as first and last name next to each other, either way
--- round, with Czech case endings on the last name only ("Petr Dvořák",
--- "Petru Dvořákovi" no, "Petr Dvořákovi" and "Dvořáka Petr" yes), or their
--- company's whole name without its legal form ("Kavárna Slunce s.r.o." is
--- named by "kavárna Slunce"). Accents and case aside. A single word ("Petr",
--- "Prahy", "Moderátor") never counts: a common name or place would hide a
--- teen's request from every moderator.
+-- round, with Czech case endings on both ("Petr Dvořák", "Petra Dvořáka",
+-- "Petrem Dvořákem", "Petrovi Dvořákovi", "Dvořáka Petra": a final vowel of
+-- a name of 3 or more letters is dropped, then up to 3 letters may follow),
+-- or their company's whole name without its legal form, each word with the
+-- same endings ("Kavárna Slunce s.r.o." is named by "kavárna Slunce" and "v
+-- kavárně Slunce"). Accents and case aside. A single word ("Petr", "Prahy",
+-- "Moderátor") never counts: a common name or place would hide a teen's
+-- request from every moderator.
 create or replace function private.support_names_staff(p_me uuid, p_message text)
 returns boolean
 language sql stable security definer
@@ -456,8 +489,8 @@ as $$
     select ' ' || btrim(regexp_replace(private.fold(coalesce(p_message, '')), '[^[:alnum:]]+', ' ', 'g')) || ' ' as t),
   person as (
     select w, cardinality(w) as n,
-           case when char_length(w[cardinality(w)]) >= 4 and w[cardinality(w)] ~ '[aeiouy]$'
-                then left(w[cardinality(w)], -1) else w[cardinality(w)] end as stem
+           private.support_name_stem(w[1]) as first_stem,
+           private.support_name_stem(w[cardinality(w)]) as stem
       from (select regexp_split_to_array(btrim(regexp_replace(private.fold(x.name), '[^[:alnum:]]+', ' ', 'g')), ' ') as w
               from (select coalesce(nullif(btrim(d.full_name), ''),
                                     regexp_replace(mp.display_name, '[[:space:]]+(z|ze|from)[[:space:]].*$', '', 'i')) as name
@@ -465,21 +498,23 @@ as $$
                       left join public.private_details d on d.user_id = mp.id
                      where mp.id = p_me) x) y),
   company as (
-    select btrim(regexp_replace(btrim(regexp_replace(private.fold(v.company_name), '[^[:alnum:]]+', ' ', 'g')),
-                                '( (s r o|spol|a s|k s|v o s|z s|o p s|z u|se|ltd|inc|gmbh))+$', '')) as c
-      from public.employer_verifications v
-     where v.user_id = p_me)
+    select c, (select string_agg(private.support_name_stem(cw) || '[[:alpha:]]{0,3}', ' ' order by i)
+                 from unnest(regexp_split_to_array(c, ' ')) with ordinality as u(cw, i)) as pattern
+      from (select btrim(regexp_replace(btrim(regexp_replace(private.fold(v.company_name), '[^[:alnum:]]+', ' ', 'g')),
+                                        '( (s r o|spol|a s|k s|v o s|z s|o p s|z u|se|ltd|inc|gmbh))+$', '')) as c
+              from public.employer_verifications v
+             where v.user_id = p_me) z)
   select exists (select 1 from person, msg
                   where person.n >= 2 and char_length(person.w[1]) >= 2 and char_length(person.stem) >= 2
-                    and (msg.t ~ (' ' || person.w[1] || ' ' || person.stem || '[[:alpha:]]{0,3} ')
-                         or msg.t ~ (' ' || person.stem || '[[:alpha:]]{0,3} ' || person.w[1] || ' ')))
+                    and (msg.t ~ (' ' || person.first_stem || '[[:alpha:]]{0,3} ' || person.stem || '[[:alpha:]]{0,3} ')
+                         or msg.t ~ (' ' || person.stem || '[[:alpha:]]{0,3} ' || person.first_stem || '[[:alpha:]]{0,3} ')))
       or exists (select 1 from company, msg
                   where char_length(company.c) >= 3
-                    and position(' ' || company.c || ' ' in msg.t) > 0);
+                    and msg.t ~ (' ' || company.pattern || ' '));
 $$;
 
 -- Whether moderator p_me and p_user are too close for p_me to decide about
--- p_user: either has blocked the other, p_user has reported p_me (their
+-- p_user: either has blocked the other, either has reported the other (their
 -- account, or a job, post, comment, message or review of theirs), or they
 -- deal with each other (an application between them either way, a review,
 -- or a chat between them: private.in_contact and public.conversations).
@@ -495,16 +530,52 @@ as $$
                    where not b.deleted
                      and ((b.blocker_id = p_user and b.blocked_id = p_me)
                           or (b.blocker_id = p_me and b.blocked_id = p_user)))
+          -- A report either way: p_user reported p_me (their account or
+          -- content), or p_me reported p_user.
           or exists (select 1 from public.reports r
-                      where r.reporter_id = p_user
-                        and ((r.target_kind = 'user' and r.target_id = p_me)
-                             or coalesce(private.report_target_owner(r.target_kind, r.target_id) = p_me, false)))
+                      where (r.reporter_id = p_user
+                             and ((r.target_kind = 'user' and r.target_id = p_me)
+                                  or coalesce(private.report_target_owner(r.target_kind, r.target_id) = p_me, false)))
+                         or (r.reporter_id = p_me
+                             and ((r.target_kind = 'user' and r.target_id = p_user)
+                                  or coalesce(private.report_target_owner(r.target_kind, r.target_id) = p_user, false))))
           -- An application either way, a review, or a chat (whoever wrote
           -- in it). A teen's safety request is often about their employer.
           or private.in_contact(p_me, p_user)
           or exists (select 1 from public.conversations c
                       where c.user_a = least(p_me, p_user)
                         and c.user_b = greatest(p_me, p_user)));
+$$;
+
+-- Whether p's account has a restriction that a moderator or an admin decided
+-- (any open one but 'reports'). It takes away moderator rights
+-- (private.is_moderator, 20261229000600) and staff decisions; a restriction
+-- that reports alone made doesn't (any three new accounts could make one,
+-- 20261228000600_abuse_followups.sql), and the reports still reach other
+-- moderators and admins (public.mod_report_queue), whose uphold makes it a
+-- moderator's.
+create or replace function private.staff_restricted(p uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (select 1 from private.account_restrictions r
+                  where r.user_id = p and r.lifted_at is null and r.reason <> 'reports');
+$$;
+
+-- The person a moderation_log row is about: the account for a verification
+-- or a user decision, else the owner of the job, post, comment, message or
+-- review (private.report_target_owner, which falls back on the report's copy
+-- for a deleted item).
+create or replace function private.log_row_person(p_kind text, p_target uuid)
+returns uuid
+language sql stable security definer
+set search_path = ''
+as $$
+  select case
+    when p_kind in ('verification', 'user') then p_target
+    when p_kind in ('job', 'post', 'comment', 'message', 'review') then private.report_target_owner(p_kind, p_target)
+  end;
 $$;
 
 -- Whether staff member p_me may open a request from p_user: an admin any, a
@@ -514,22 +585,36 @@ $$;
 -- post, comment, message or review of theirs), nor one from anyone they deal
 -- with (an application between them either way, a review, or a chat between
 -- them: private.in_contact and public.conversations), nor any while the moderator's
--- own account is restricted (private.account_restrictions): a safety request
--- is often about the very person who would read and answer it. A signed-out
+-- own account is restricted by a moderator or an admin (private.staff_restricted;
+-- a restriction that only reports made doesn't count, as three new accounts
+-- could make one): a safety request is often about the very person who would
+-- read and answer it. A signed-out
 -- request (p_user null) goes to admins only: its sender's age is unknown (the
 -- address may be a teen's, with or without an account), and the reply goes
 -- by email, outside the rules for contact with people under 18 that
 -- rpc/mod_support_reply keeps. So does a request of an account that was
--- since deleted (p_bot 'signed_in' without p_user). For an admin, a
+-- since deleted (p_bot 'signed_in' without p_user): an open safety request
+-- stays when its account is deleted (20261229000600). For an admin, a
 -- signed-out request's sender is the account with its email address
 -- (p_email), if there is one: never their own. Nor
 -- one whose message (p_message) names the moderator
 -- (private.support_names_staff), whoever sent it, signed in or not.
--- The 4- and 5-argument versions are replaced.
+-- When the sender may be under 18 (private.possibly_minor), a moderator (not
+-- an admin) also never gets the request while their own account has any
+-- open restriction (private.is_restricted, one that only reports made too:
+-- the minors' rules already keep that account from writing to anyone under
+-- 18, and other moderators and admins still get the request), nor one sent
+-- after (p_created_at, the request's own time; unknown counts as after
+-- every request) an earlier request of the same sender that the moderator
+-- answered: the teen can't see who answered them, so their next request may
+-- well be about that very moderator.
+-- The 4-, 5- and 6-argument versions are replaced.
 drop function if exists private.support_visible(uuid, text, uuid, text);
 drop function if exists private.support_visible(uuid, text, uuid, text, text);
+drop function if exists private.support_visible(uuid, text, uuid, text, text, text);
 create or replace function private.support_visible(p_me uuid, p_topic text, p_user uuid, p_bot text,
-                                                   p_message text default null, p_email text default null)
+                                                   p_message text default null, p_email text default null,
+                                                   p_created_at timestamptz default null)
 returns boolean
 language sql stable security definer
 set search_path = ''
@@ -540,13 +625,22 @@ as $$
      and s.sender is distinct from p_me
      and p_bot in ('signed_in', 'passed', 'unchecked')
      and (private.is_admin(p_me)
-          or (not private.is_restricted(p_me)
+          or (not private.staff_restricted(p_me)
               and p_user is not null
               -- Not one from anyone blocked either way, who reported them
               -- or whom they deal with (private.mod_conflict).
               and not private.mod_conflict(p_me, s.sender)
               -- Nor a request that names them.
-              and not private.support_names_staff(p_me, p_message)))
+              and not private.support_names_staff(p_me, p_message)
+              -- From someone who may be under 18: not while the moderator's
+              -- account is restricted at all, nor once they answered an
+              -- earlier request of the same sender.
+              and not (private.possibly_minor(s.sender)
+                       and (private.is_restricted(p_me)
+                            or exists (select 1 from private.support_replies x
+                                         join private.support_requests o on o.id = x.request_id
+                                        where x.staff_id = p_me and o.user_id = s.sender
+                                          and o.created_at < coalesce(p_created_at, 'infinity'::timestamptz))))))
     from (select coalesce(p_user,
                           (select u.id from auth.users u
                             where p_email is not null and lower(u.email) = lower(btrim(p_email))
@@ -572,7 +666,7 @@ begin
              'state', r.state, 'done_at', r.done_at, 'bot_state', r.bot_state,
              'user_id', r.user_id, 'display_name', p.display_name, 'role', p.role,
              'account_created_at', p.created_at,
-             -- A signed-out sender's address, to answer from staff's own mail.
+             -- A signed-out sender's address, for an admin to answer by email.
              'email', case when r.user_id is null then r.email end,
              'signed_in', r.bot_state = 'signed_in',
              'replies', coalesce((select jsonb_agg(jsonb_build_object('body', x.body, 'created_at', x.created_at,
@@ -584,7 +678,8 @@ begin
              order by case when v_state = 'new' then extract(epoch from r.created_at)
                            else -extract(epoch from coalesce(r.done_at, r.created_at)) end, r.id)
       from (select * from private.support_requests q
-             where q.state = v_state and private.support_visible(v_me, q.topic, q.user_id, q.bot_state, q.message, q.email)
+             where q.state = v_state
+               and private.support_visible(v_me, q.topic, q.user_id, q.bot_state, q.message, q.email, q.created_at)
              order by case when v_state = 'new' then extract(epoch from q.created_at)
                            else -extract(epoch from coalesce(q.done_at, q.created_at)) end, q.id
              limit 200) r
@@ -610,7 +705,7 @@ begin
     raise exception 'you can''t answer your own request' using errcode = '42501', hint = 'own_case';
   end if;
   if not found or not private.support_visible(v_me, v_req.topic, v_req.user_id, v_req.bot_state, v_req.message,
-                                                    v_req.email) then
+                                                    v_req.email, v_req.created_at) then
     raise exception 'no such request' using errcode = '22023', hint = 'not_found';
   end if;
   if v_body = '' then
@@ -620,8 +715,16 @@ begin
     raise exception 'the reply is at most 4000 characters' using errcode = '22023', hint = 'support_message_long';
   end if;
   if v_req.user_id is null then
-    raise exception 'this request came without an account: answer it from your own email'
+    raise exception 'this request came without an account: an admin answers it by email'
       using errcode = '22023', hint = 'support_no_account';
+  end if;
+  -- A suspended account can't sign in, so a reply kept here (and an email
+  -- that only says a reply is on Gigvanta) would never be read: an admin
+  -- answers by email from the shared support mailbox (mod_support_queue
+  -- gives an admin the address).
+  if private.is_suspended(v_req.user_id) then
+    raise exception 'this account is suspended and can''t sign in to read a reply: an admin answers by email'
+      using errcode = '22023', hint = 'sender_suspended';
   end if;
   -- A request marked done takes no more replies: reopen it first
   -- (mod_support_done(p_request, false), which is logged).
@@ -635,12 +738,17 @@ begin
     raise exception 'you can''t write to this person: leave the request to an admin'
       using errcode = '42501', hint = 'support_conflict';
   end if;
-  -- Someone who may be under 18 can't answer in this thread: a moderator
-  -- (not an admin) replies once to their request; a new request from them
-  -- opens a new thread.
+  -- Someone who may be under 18 can't answer in this thread, nor see who
+  -- answered: a moderator (not an admin) replies once to them in 30 days,
+  -- whichever of their requests it is; another moderator or an admin takes
+  -- it further (private.support_visible also keeps their later requests from
+  -- this moderator).
   if private.possibly_minor(v_req.user_id) and not private.is_admin(v_me)
-     and exists (select 1 from private.support_replies x where x.request_id = p_request and x.staff_id = v_me) then
-    raise exception 'you already answered this request: a new request from them, or an admin, takes it further'
+     and exists (select 1 from private.support_replies x
+                   join private.support_requests o on o.id = x.request_id
+                  where x.staff_id = v_me and o.user_id = v_req.user_id
+                    and x.created_at > now() - interval '30 days') then
+    raise exception 'you already answered this person: another moderator or an admin takes it further'
       using errcode = '42501', hint = 'support_reply_once';
   end if;
   -- A few replies an hour, and a day, to one request, from all staff together.
@@ -681,11 +789,20 @@ begin
     raise exception 'you can''t close your own request' using errcode = '42501', hint = 'own_case';
   end if;
   if not found or not private.support_visible(v_me, v_req.topic, v_req.user_id, v_req.bot_state, v_req.message,
-                                                    v_req.email) then
+                                                    v_req.email, v_req.created_at) then
     raise exception 'no such request' using errcode = '22023', hint = 'not_found';
   end if;
   if v_req.state = v_to then
     return jsonb_build_object('id', p_request, 'state', v_to);
+  end if;
+  -- A safety request of someone who may be under 18 that nobody has
+  -- answered yet: a moderator (not an admin) doesn't close it unanswered,
+  -- which would take it out of every other moderator's list.
+  if v_to = 'done' and v_req.topic = 'safety' and not private.is_admin(v_me)
+     and private.possibly_minor(v_req.user_id)
+     and not exists (select 1 from private.support_replies x where x.request_id = p_request) then
+    raise exception 'answer this request before you mark it done, or leave it to an admin'
+      using errcode = '22023', hint = 'support_unanswered';
   end if;
   update private.support_requests r
      set state = v_to,
@@ -709,6 +826,12 @@ $$;
 -- listing decision's details also say whether the job is gone ("deleted":
 -- the page shows "Deleted job" once its title went with it,
 -- private.jobs_before_delete).
+-- As in 20261229000100_listing_review.sql; a moderator too close to the
+-- person (private.mod_conflict) doesn't get the rows about them: a listing
+-- decision on their job (its title and reason), a verification decision on
+-- them, or a decision on their account or an item of theirs
+-- (private.log_row_person; for a review, its subject too). An admin's log
+-- keeps every row.
 create or replace function public.mod_log(p_limit int default 50)
 returns jsonb
 language plpgsql stable security definer
@@ -729,7 +852,12 @@ begin
               (select ml.id, ml.moderator_id, ml.action, ml.target_kind, ml.target_id, ml.decision, ml.note,
                       ml.created_at, ml.details
                  from public.moderation_log ml
-                where v_admin or not private.log_row_about(ml.target_kind, ml.target_id, v_me)
+                where v_admin
+                   or (not private.log_row_about(ml.target_kind, ml.target_id, v_me)
+                       and not coalesce(private.mod_conflict(v_me, private.log_row_person(ml.target_kind, ml.target_id)),
+                                        false)
+                       and not (ml.target_kind = 'review'
+                                and coalesce(private.mod_conflict(v_me, private.review_subject(ml.target_id)), false)))
                 order by ml.id desc
                 limit v_n)
               union all
@@ -738,7 +866,10 @@ begin
                                          'deleted', not exists (select 1 from public.jobs j where j.id = r.job_id))
                  from private.job_reviews r
                 where v_admin
-                   or not exists (select 1 from public.jobs j where j.id = r.job_id and j.employer_id = v_me)
+                   or (not exists (select 1 from public.jobs j where j.id = r.job_id and j.employer_id = v_me)
+                       and not coalesce(private.mod_conflict(v_me, coalesce(r.employer_id,
+                                                                            (select j.employer_id from public.jobs j
+                                                                              where j.id = r.job_id))), false))
                 order by r.id desc
                 limit v_n)
               union all
@@ -750,7 +881,8 @@ begin
                    or (a.topic = 'safety'
                        and q.id is not null
                        and (a.staff_id = v_me
-                            or private.support_visible(v_me, q.topic, q.user_id, q.bot_state, q.message, q.email)))
+                            or private.support_visible(v_me, q.topic, q.user_id, q.bot_state, q.message, q.email,
+                                                       q.created_at)))
                 order by a.id desc
                 limit v_n)) u
              order by u.id desc
@@ -973,7 +1105,7 @@ as $fn$
   "line.jobRemovedByModerator": {"cs": "Moderace Gigvanty odstranila jednu z vašich nabídek.", "en": "A Gigvanta moderator removed one of your jobs."},
   "line.postRemovedByModerator": {"cs": "Moderace Gigvanty odstranila jeden z vašich příspěvků.", "en": "A Gigvanta moderator removed one of your posts."},
   "line.commentRemovedByModerator": {"cs": "Moderace Gigvanty odstranila jeden z vašich komentářů.", "en": "A Gigvanta moderator removed one of your comments."},
-  "line.listingApproved": {"cs": "Moderace Gigvanty schválila vaši nabídku. Teď ji uvidí všichni na Gigvantě.", "en": "A Gigvanta moderator approved your job. It is now visible on Gigvanta."},
+  "line.listingApproved": {"cs": "Moderace Gigvanty schválila vaši nabídku. Teď je zveřejněná na Gigvantě.", "en": "A Gigvanta moderator approved your job. It is now visible on Gigvanta."},
   "line.listingDeclined": {"cs": "Moderace Gigvanty vaši nabídku neschválila. Důvod a co upravit najdete u nabídky v sekci Moje nabídky.", "en": "A Gigvanta moderator didn't approve your job. The reason and what to change are with the job in My jobs."},
   "line.supportReply": {"cs": "Podpora Gigvanty odpověděla na váš dotaz. Odpověď najdete na Gigvantě v sekci Nápověda a podpora.", "en": "Gigvanta support replied to your question. The reply is on Gigvanta, under Help and support."},
   "more": {"cs": "a další ({n})", "en": "and {n} more"},
@@ -1272,7 +1404,10 @@ revoke all on function private.support_turnstile_secret() from public, anon, aut
 revoke all on function private.support_client_ip() from public, anon, authenticated;
 revoke all on function private.support_bot_run(timestamptz) from public, anon, authenticated;
 revoke all on function private.mod_conflict(uuid, uuid) from public, anon, authenticated;
-revoke all on function private.support_visible(uuid, text, uuid, text, text, text) from public, anon, authenticated;
+revoke all on function private.log_row_person(text, uuid) from public, anon, authenticated;
+revoke all on function private.staff_restricted(uuid) from public, anon, authenticated;
+revoke all on function private.support_visible(uuid, text, uuid, text, text, text, timestamptz) from public, anon, authenticated;
+revoke all on function private.support_name_stem(text) from public, anon, authenticated;
 revoke all on function private.support_names_staff(uuid, text) from public, anon, authenticated;
 revoke all on function public.submit_support_request(text, text, text, text, text, text) from public, anon, authenticated;
 revoke all on function public.my_support_requests() from public, anon, authenticated;

@@ -5,6 +5,7 @@
 #include <QSet>
 #include <QtMath>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <QStringList>
@@ -356,7 +357,7 @@ QString numbersAsDigits(QString t)
         {"dvacet|dvaceti", "20"},
     };
     for (const auto& w : kWords)
-        t.replace(yre(kWStart + QStringLiteral("(?:") + QLatin1String(w[0]) + QStringLiteral(")(?=hodin|[^\\p{L}]|$)")),
+        t.replace(yre(kWStart + QStringLiteral("(?:") + QLatin1String(w[0]) + QStringLiteral(")(?=hodin|krat|[^\\p{L}]|$)")),
                   QLatin1String(w[1]));
     return t;
 }
@@ -414,6 +415,17 @@ bool weekStart(const QString& w)
     return re.match(w).hasMatch();
 }
 
+// A weekday's number, Monday 1 to Sunday 7, from its folded Czech or English name ("po", "pondeli", "sun").
+int weekdayNumber(const QString& w)
+{
+    static const QHash<QString, int> kDays = {
+        {QStringLiteral("po"), 1}, {QStringLiteral("mo"), 1}, {QStringLiteral("ut"), 2}, {QStringLiteral("tu"), 2},
+        {QStringLiteral("st"), 3}, {QStringLiteral("we"), 3}, {QStringLiteral("ct"), 4}, {QStringLiteral("th"), 4},
+        {QStringLiteral("pa"), 5}, {QStringLiteral("fr"), 5}, {QStringLiteral("so"), 6}, {QStringLiteral("sa"), 6},
+        {QStringLiteral("ne"), 7}, {QStringLiteral("su"), 7}};
+    return kDays.value(w.left(2));
+}
+
 bool untilWord(const QString& w)
 {
     return w == QLatin1String("do") || w == QLatin1String("az") || w == QLatin1String("until") || w == QLatin1String("till");
@@ -433,6 +445,8 @@ bool youthTextProblem(const QString& text)
         || t.contains(QLatin1String("pulnoc")) || yre(QStringLiteral("24\\s*/\\s*7")).match(t).hasMatch()
         || yre(kWStart + QStringLiteral("(?:do|until|till)\\s+(?:the\\s+)?(?:rana|rano|morning)") + kWEnd).match(t).hasMatch())
         return true;
+    // The longest day or shift named (for the week below); -1 while none is.
+    double daily = -1;
     // Shift patterns that mean the night or shifts of 12 hours.
     if (yre(kWStart + QStringLiteral("nepretrzit\\p{L}*\\s+provoz")).match(t).hasMatch()
         || yre(kWStart + QString::fromUtf8("(?:trismenn|3[-–—\\s]*smenn)")).match(t).hasMatch()
@@ -447,12 +461,18 @@ bool youthTextProblem(const QString& text)
                   + QStringLiteral("?\\s*hodinov\\p{L}*(?:\\s+(\\p{L}+))?(?:\\s+(\\p{L}+))?")).globalMatch(t);
     while (it.hasNext()) {
         const auto m = it.next();
-        if (m.captured(1).toInt() > 8 && !weekStart(m.captured(2)) && !weekStart(m.captured(3))) return true;
+        if (!weekStart(m.captured(2)) && !weekStart(m.captured(3))) {
+            if (m.captured(1).toInt() > 8) return true;
+            daily = std::max(daily, double(m.captured(1).toInt()));
+        }
     }
     // "po 12 hodinách": shifts of so many hours.
     it = yre(kWStart + QStringLiteral("po\\s+([0-9]{1,2})\\s*(?:hodinach|hodinkach)") + kWEnd).globalMatch(t);
-    while (it.hasNext())
-        if (it.next().captured(1).toInt() > 8) return true;
+    while (it.hasNext()) {
+        const int n = it.next().captured(1).toInt();
+        if (n > 8) return true;
+        daily = std::max(daily, double(n));
+    }
     // A whole hour in the morning ("4 ráno", "do 2 ráno"): the night before 6, or until 6.
     it = yre(QStringLiteral("(?:^|[^0-9:.,\\p{L}])(?:(od|do|az|v|ve|from|until|till|at)\\s+)?"
                             "([0-9]{1,2})\\s*(?:h|hod|hodin|hodiny)?\\.?\\s+(?:rano|rana)") + kWEnd).globalMatch(t);
@@ -486,6 +506,7 @@ bool youthTextProblem(const QString& text)
     while (it.hasNext()) {
         const auto m = it.next();
         if (ynum(m.captured(1), m.captured(2)) > 8) return true;
+        daily = std::max(daily, ynum(m.captured(1), m.captured(2)));
     }
     it = yre(kWStart + QStringLiteral("(?:denne|daily|smen\\p{L}*|shift\\p{L}*|kazdy\\s+den|every\\s+day|per\\s+day|a\\s+day"
                                       "|work|works|working)[\\s:,=\\-]*(?:(?:po|of|max|asi|az|cca|up\\s+to|are|is|last|lasting"
@@ -496,6 +517,7 @@ bool youthTextProblem(const QString& text)
     while (it.hasNext()) {
         const auto m = it.next();
         if (ynum(m.captured(1), m.captured(2)) > 8) return true;
+        daily = std::max(daily, ynum(m.captured(1), m.captured(2)));
     }
     double total = 0;
     it = yre(QString::fromUtf8("(?:^|[^0-9.,\\p{L}])([0-9]{1,2})\\s*[x×*]\\s*") + kYNum + QStringLiteral("\\s*") + kYUnit
@@ -541,6 +563,54 @@ bool youthTextProblem(const QString& text)
         total += ynum(m.captured(1), m.captured(2));
     }
     if (total > 40) return true;
+    // A day's length times the days in a week, over 40 ("každý den 8 hodin", "6x týdně 8 hodin"). The days:
+    // "6 dní v týdnu", "6x týdně", "6 days a week"; a span of weekdays ("po-so", "pondělí až neděle", "Mon-Sun");
+    // else every day ("každý den", "i o víkendech", "denně" not next to hours); else 5.
+    int days = -1;
+    it = yre(kWStart + QStringLiteral("([0-9]{1,2})\\s*") + kDash + QString::fromUtf8("?\\s*(?:x|×|krat|dn\\p{L}*|den|days?|times)\\.?"
+                                      "\\s*(?:(?:v|ve|za|na|a|per|each|in\\s+a|/)\\s*)?(?:tydnu|tydne|tydenne|tyden|week|weekly)")
+             + kWEnd).globalMatch(t);
+    while (it.hasNext()) days = std::max(days, it.next().captured(1).toInt());
+    const QString weekday = QStringLiteral("(pondeli|po|utery|ut|streda|st|ctvrtek|ct|patek|pa|sobota|so|nedele|ne|monday|mon"
+                                           "|tuesday|tues|tue|wednesday|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat"
+                                           "|sunday|sun)");
+    it = yre(kWStart + weekday + QStringLiteral("\\.?(?:\\s*") + kDash
+             + QStringLiteral("\\s*|\\s+(?:az|do|to|through|thru|until|till)\\s+)") + weekday + kWEnd).globalMatch(t);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        days = std::max(days, ((weekdayNumber(m.captured(2)) - weekdayNumber(m.captured(1)) + 7) % 7) + 1);
+    }
+    if (days < 0) {
+        // "8 hodin denně" is a day's length, not every day.
+        QString seven = t;
+        seven.replace(yre(kYNum + QStringLiteral("\\s*") + kDash + QStringLiteral("?\\s*") + kYUnit
+                          + QStringLiteral("\\.?\\s*(?:denne|daily)")), QStringLiteral(" "));
+        seven.replace(yre(kWStart + QStringLiteral("(?:denne|daily)[\\s:,=\\-]*(?:(?:po|max|asi|az|cca|up\\s+to|about|around)"
+                                                   "\\.?\\s+){0,3}[0-9]")), QStringLiteral(" "));
+        if (yre(kWStart + QStringLiteral("(?:kazdy\\s+den|kazdodenne|every\\s+(?:single\\s+)?day|denne|daily"
+                                         "|cely\\s+tyden|(?:the\\s+)?whole\\s+week|all\\s+week"
+                                         "|i\\s+o\\s+vikend\\p{L}*|vcetne\\s+vikend\\p{L}*|including\\s+(?:the\\s+)?weekends?"
+                                         "|weekends?\\s+included|(?:and|plus)\\s+(?:the\\s+)?weekends?)") + kWEnd)
+                .match(seven).hasMatch())
+            days = 7;
+    }
+    // No hours with a day or a shift but the days named ("pondělí až neděle 7 hodin"): the longest amount up to
+    // 12 hours that isn't a week's or a total ("celkem 20 h").
+    if (daily < 0 && days >= 0) {
+        QString rest = sum;
+        rest.replace(yre(kWStart + QStringLiteral("(?:celkem|dohromady|souhrnne|total|altogether|overall|in\\s+all)"
+                                                  "[\\s:,=\\-]*(?:(?:asi|cca|max|about|around|up\\s+to)\\.?\\s+){0,2}"
+                                                  "[0-9]{1,3}(?:[.,][0-9]{1,2})?")), QStringLiteral(" "));
+        it = yre(QStringLiteral("(?:^|[^0-9.,:\\p{L}])") + kYNum + QStringLiteral("\\s*") + kYUnit + kNoLetter
+                 + QStringLiteral("(?!\\.?\\s*(?:(?:za|na|a|per|each|every|in\\s+a|/)\\s*)?") + kYWeek + QStringLiteral(")"))
+                 .globalMatch(rest);
+        while (it.hasNext()) {
+            const auto m = it.next();
+            const double n = ynum(m.captured(1), m.captured(2));
+            if (n <= 12) daily = std::max(daily, n);
+        }
+    }
+    if (daily >= 0 && daily * (days >= 0 ? days : 5) > 40) return true;
     // Clock times with a colon or a dot; not an amount ("2.50 h", "5.50 Kč") nor a date ("23.12.").
     QString clk = t;
     clk.replace(yre(QStringLiteral("[0-9]+[.,][0-9]+\\s*(?:") + kYUnit + kNoLetter

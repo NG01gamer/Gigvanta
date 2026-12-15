@@ -61,8 +61,9 @@ QString descriptionProblem(const QString& title, const QString& description);
 // Whether a title, a description or schedule details ask for more than
 // someone under 18 may work: the night (the word, or a clock time or span
 // from 22:00 to 06:00: "22:00-06:00", "od 22:00 do 6:00", "22-6", "10pm"), a
-// shift over 8 hours ("12 hodin denně", "8:00-20:00") or over 40 hours named
-// in all. Read loosely, as the server's private.listing_flexible_youth_problem
+// shift over 8 hours ("12 hodin denně", "8:00-20:00"), over 40 hours named
+// in all, or a day's hours times the days in a week over 40 ("každý den 8
+// hodin", "6x týdně 8 hodin", "po-ne 7 hodin denně"). Read loosely, as the server's private.listing_flexible_youth_problem
 // (20261229000600_review_followups.sql), which refuses such a job for people
 // under 18 (youth_hours).
 bool youthTextProblem(const QString& text);

@@ -1089,8 +1089,7 @@ QString JobsService::scheduleText(const QVariantMap& fields, const QString& lang
 
 bool JobsService::youthReviewed(const QVariantMap& fields) const
 {
-    return schedule::youthReviewed(schedule::fromRow(fields), fields.value(QStringLiteral("minAge"), 15).toInt(),
-                                   fields.value(QStringLiteral("duration")).toString());
+    return schedule::youthReviewed(fields.value(QStringLiteral("minAge"), 15).toInt());
 }
 
 QVariantMap JobsService::scheduleDetails(const QString& current, const QVariantMap& previous,
@@ -1298,9 +1297,8 @@ QVariantMap JobsService::jobById(int id) const
     out.insert(QStringLiteral("durationDiffers"), !details.isEmpty() && details != line.trimmed()
                                                       && details != schedule::text(when, QStringLiteral("cs")).trimmed());
     out.insert(QStringLiteral("ended"), schedule::hasEnded(when, schedule::pragueToday()));
-    // Held whoever posts it: for people under 18, with schedule details in the employer's own words.
-    out.insert(QStringLiteral("youthReview"), schedule::youthReviewed(when, out.value(QStringLiteral("minAge")).toInt(),
-                                                                      details));
+    // Held whoever posts it: every job open to people under 18.
+    out.insert(QStringLiteral("youthReview"), schedule::youthReviewed(out.value(QStringLiteral("minAge"), 15).toInt()));
     return out;
 }
 

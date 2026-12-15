@@ -11,13 +11,12 @@ na částečný úvazek pro studenty a mladé lidi od 15 let, v Praze, v další
 2. **Zadáte nabídku.** Co je potřeba udělat, kde, ve které dny a v kolik hodin,
    odměna a minimální věk (15, 16 nebo 18 let).
 3. **První nabídku zkontroluje moderátor.** Dokud ji neschválí, vidíte ji jen
-   vy. Dokud je na Gigvantě některá vaše schválená nabídka, nové se zveřejní
-   hned. Oprava překlepu nechá schválenou nabídku pro dospělé zveřejněnou.
-   Větší změna té první (termín, věk, místo, nižší odměna nebo nový text),
-   nebo jakákoli změna jejího textu, pokud je otevřená lidem do 18 let, ji
-   vrátí moderátorovi a nové nabídky počkají, než ji znovu schválí. Nabídku pro lidi
-   do 18 let, u které popíšete čas práce vlastními slovy (to platí pro každou
-   flexibilní nabídku bez pevných časů), moderátor zkontroluje vždy předem.
+   vy. Dokud je na Gigvantě některá vaše schválená nabídka, nové nabídky pro
+   dospělé se zveřejní hned. Oprava překlepu nechá schválenou nabídku pro
+   dospělé zveřejněnou. Větší změna té první (termín, věk, místo, nižší odměna
+   nebo nový text) ji vrátí moderátorovi a nové nabídky počkají, než ji znovu
+   schválí. Každou nabídku otevřenou lidem do 18 let moderátor zkontroluje vždy
+   předem, a znovu po každé změně jejího textu, termínu nebo věku.
 4. **Vyberete, kdo práci udělá.** Přečtete si přihlášky, napíšete si s lidmi,
    kteří se přihlásili, jednoho přijmete a po skončení práci označíte jako
    hotovou. Pak si můžete navzájem napsat hodnocení.
@@ -31,7 +30,8 @@ Nic. Žádné poplatky, předplatné ani placené inzeráty a Gigvanta nikdy nec
 
 - Lidé ve věku 15 až 17 let smějí pracovat jen mezi 6:00 a 22:00, nejvýše
   8 hodin na směnu a nejvýše 40 hodin během libovolných 7 dnů. Nabídku, která
-  to porušuje, Gigvanta nepřijme.
+  to porušuje, Gigvanta nepřijme: každou nabídku otevřenou lidem do 18 let
+  moderátor zkontroluje dřív, než ji kdokoli uvidí.
 - Dospělý může začít chat s člověkem mladším 18 let, jen když se přihlásil na
   některou z jeho nabídek nebo mu napsal první.
 - Hodinová odměna musí být alespoň minimální mzda: 134,40 Kč za hodinu v roce

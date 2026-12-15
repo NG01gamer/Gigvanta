@@ -152,18 +152,12 @@ export function derivedDurationKind(job, chosen) {
 
 /**
  * Whether a job waits for a Gigvanta moderator whoever posts it (the server's
- * private.listing_youth_free_text, 20261229000600_review_followups.sql): it is
- * open to people under 18 and its schedule details are the employer's own words:
- * any details of a flexible job or of one without a schedule, else details other
- * than the generated text in either language.
+ * private.listing_youth_review, 20261229000600_review_followups.sql): every job
+ * open to people under 18 (min_age below 18, 15 when unset), and again after any
+ * change to its words, schedule or age.
  */
 export function youthReviewed(job) {
-  if (!job || (Number(job.min_age) || 15) >= 18) return false;
-  const details = String(job.duration ?? '').trim();
-  if (!details) return false;
-  const kind = job.schedule_kind;
-  if (!kind || kind === 'flexible') return true;
-  return ![scheduleText(job, 'cs').trim(), scheduleText(job, 'en').trim()].includes(details);
+  return !!job && (Number(job.min_age) || 15) < 18;
 }
 
 /**

@@ -20,8 +20,9 @@ Gigvanta. Every file comes in Czech (`-cs`) and English (`-en`).
   email (on the company's own domain) it gives, to which a moderator writes:
   without that answer it isn't verified. Nothing more: no message from a data
   box and no code sent by the website, neither of which exists. New listings
-  go live at once only while one of the employer's approved listings is on
-  Gigvanta. Don't promise numbers of visitors or applicants, don't quote
+  for adults go live at once only while one of the employer's approved
+  listings is on Gigvanta; every job open to people under 18 is checked by a
+  moderator first, whoever posts it. Don't promise numbers of visitors or applicants, don't quote
   people who haven't said it, and don't describe features that aren't live.
   If you aren't sure, check the website first.
 - **No invented figures.** Write no counts of users, jobs, schools or

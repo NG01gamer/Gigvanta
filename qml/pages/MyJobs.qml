@@ -453,7 +453,7 @@ Item {
                             // A new employer's first listing (server: 20261229000100_listing_review.sql).
                             readonly property string reviewState: job.reviewState || "approved"
                             readonly property string reviewReason: job.reviewReason || ""
-                            // Held whoever posts it: for people under 18, schedule details in own words.
+                            // Held whoever posts it: every job open to people under 18.
                             readonly property bool youthReview: !!job.youthReview
 
                             readonly property var stats: root.appsByJob[jobId] || root._noApps
@@ -554,7 +554,7 @@ Item {
                                                     + "Edit it and save: it goes back for review."
                                                   : jobRow.reviewState === "pending" && jobRow.status !== "draft"
                                                     ? (jobRow.youthReview
-                                                       ? "A Gigvanta moderator checks every job for people under 18 whose schedule is described in your own words before it is shown to anyone. You'll get a notice when it's done."
+                                                       ? "A Gigvanta moderator checks every job open to people under 18 before it is shown to anyone. You'll get a notice when it's done."
                                                        : "A Gigvanta moderator checks a new employer's listings, and bigger changes to their first approved one, before anyone sees them. You'll get a notice when it's done.")
                                                     : ""
                                             color: Theme.textMuted

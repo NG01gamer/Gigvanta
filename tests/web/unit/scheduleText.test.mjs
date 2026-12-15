@@ -97,19 +97,19 @@ test('duration kind from the schedule', () => {
   assert.equal(derivedDurationKind({}, 'days'), 'days');                                          // old job without a kind
 });
 
-test('youthReviewed: under 18 with schedule details in the employer\'s own words, as the server holds them', () => {
+test('youthReviewed: every job open to people under 18, as the server holds them', () => {
   const weekly = { schedule_kind: 'weekly', weekdays: [2, 4], start_time: '16:00', end_time: '20:00', min_age: 15 };
-  // A flexible job, or one without a schedule, with any details.
+  // Whatever its schedule details: own words, the generated text in either language, or none.
   assert.equal(youthReviewed({ schedule_kind: 'flexible', duration: 'Sobota dopoledne, asi 3 hodiny', min_age: 15 }), true);
   assert.equal(youthReviewed({ duration: '2 h' }), true);   // no age: 15
-  // The generated text in either language, or none, isn't held.
-  assert.equal(youthReviewed({ ...weekly, duration: scheduleText(weekly, 'cs') }), false);
-  assert.equal(youthReviewed({ ...weekly, duration: ` ${scheduleText(weekly, 'en')} ` }), false);
-  assert.equal(youthReviewed({ ...weekly, duration: '' }), false);
-  assert.equal(youthReviewed({ ...weekly, duration: 'Út a čt odpoledne, občas déle' }), true);
+  assert.equal(youthReviewed({ ...weekly, duration: scheduleText(weekly, 'cs') }), true);
+  assert.equal(youthReviewed({ ...weekly, duration: ` ${scheduleText(weekly, 'en')} ` }), true);
+  assert.equal(youthReviewed({ ...weekly, duration: '' }), true);
+  assert.equal(youthReviewed({ ...weekly, min_age: 17 }), true);
   // Adults never.
   assert.equal(youthReviewed({ schedule_kind: 'flexible', duration: 'Kdykoli', min_age: 18 }), false);
-  assert.equal(reviewKey('job.review.pendingBody', { schedule_kind: 'flexible', duration: 'Kdykoli', min_age: 16 }),
+  assert.equal(youthReviewed(null), false);
+  assert.equal(reviewKey('job.review.pendingBody', { ...weekly, min_age: 16, duration: '' }),
     'job.review.pendingBodyYouth');
   assert.equal(reviewKey('job.review.pendingBody', { ...weekly, min_age: 18, duration: 'x' }), 'job.review.pendingBody');
 });

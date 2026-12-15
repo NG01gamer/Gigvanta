@@ -418,6 +418,26 @@ def test_spans_of_whole_hours_in_a_description_are_read_for_people_under_18(word
     assert r.status_code == 403 and r.json()["hint"] == "youth_hours", r.text
 
 
+WEEK_FROM_DAYS = ["každý den 8 hodin", "7 dní v týdnu po 6 hodinách", "po-ne 7 hodin denně", "6x týdně 8 hodin",
+                  "every day 8 hours", "8 hours a day, 7 days a week", "Mon-Sun, 7 hours a day",
+                  "6 dní v týdnu, 8 h denně", "8 hodin denně, i o víkendech", "pondělí až neděle 7 hodin"]
+
+
+@pytest.mark.parametrize("words", WEEK_FROM_DAYS)
+def test_a_day_s_hours_times_the_days_over_40_is_refused_for_people_under_18(words):
+    """20261229000600_review_followups.sql (private.listing_flexible_youth_problem): a day's length
+    times the days in a week, over 40 hours, in a flexible job's schedule details or in its
+    description, is refused for people under 18 (youth_hours), whether or not the review is on."""
+    emp = employer()
+    flexible = dict(schedule_kind="flexible", start_date=None, start_time=None, end_time=None)
+    r = post("jobs", good_body(**flexible, duration=words), emp)
+    assert r.status_code == 403 and r.json()["hint"] == "youth_hours", r.text
+    r = post("jobs", good_body(description=f"{GOOD_DESC} {words}."), emp)
+    assert r.status_code == 403 and r.json()["hint"] == "youth_hours", r.text
+    # The youth rule only: a job for adults may say so in its description.
+    ok(post("jobs", good_body(description=f"{GOOD_DESC} {words}.", min_age=18), emp), 201)
+
+
 def test_clients_cannot_reach_the_rules():
     emp = employer()
     r = rpc("set_listing_rules", {"p_checks_on": False}, emp)

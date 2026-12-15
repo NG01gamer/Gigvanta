@@ -422,7 +422,7 @@ begin
              'state', r.state, 'done_at', r.done_at, 'bot_state', r.bot_state,
              'user_id', r.user_id, 'display_name', p.display_name, 'role', p.role,
              'account_created_at', p.created_at,
-             -- A signed-out sender's address, to answer from staff's own mail.
+             -- A signed-out sender's address, for an admin to answer by email.
              'email', case when r.user_id is null then r.email end,
              'signed_in', r.bot_state = 'signed_in',
              'replies', coalesce((select jsonb_agg(jsonb_build_object('body', x.body, 'created_at', x.created_at,

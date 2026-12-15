@@ -29,18 +29,24 @@
 -- 4. Staff's support list (new requests): within each topic, requests from
 --    accounts that were less than a day old when they sent them come after
 --    the others, newest first, so a pile of them can't hide a fresh one or
---    anyone else's. Brand-new accounts send at most
+--    anyone else's; those that may be under 18 come before the other new
+--    ones. Each row has queue_total and staff page on with p_offset, so no
+--    request is out of reach. Brand-new accounts send at most
 --    support_settings.new_safety_per_hour safety requests an hour from one
 --    network address (default 20; hint support_busy, as for signed-out
---    senders); an account that may be under 18, or that has an
---    application, a chat or a report, is never refused.
+--    senders), and those that may be under 18 at most 3 times that,
+--    counted apart; only an application to an approved job, or a chat in
+--    which an account over a day old has written, lets one through.
 --    (public.mod_support_queue, public.submit_support_request)
 -- 5. Trust counts only approved listings that are on Gigvanta (open, not
 --    hidden): a draft from before the review (review_state 'approved' by the
 --    column's default) doesn't make its employer trusted, nor does a closed
 --    listing. (private.listing_counts_for_trust) When a moderator's approval makes the employer
 --    trusted, the employer's other open listings waiting for review (never
---    declined) go live too, each logged and noticed like the first.
+--    declined, not hidden, as the queue shows them) go live too, each logged
+--    and noticed like the first. A listing the queue leaves out (hidden
+--    after reports, a suspended employer's, not open) can't be decided
+--    (not_pending) until it is back in the queue.
 --    (private.employer_trusted, private.listing_reheld,
 --    public.mod_decide_listing) Edit job asks
 --    rpc/my_listing_change_rechecked(p_job) whether a bigger change to the
@@ -54,11 +60,14 @@
 --    typo keeps it live. A job open to people under 18 gets no small fix:
 --    any word added or removed sends it back. (private.listing_words,
 --    private.listing_material_change, private.jobs_review_hold)
---    A job for people under 18 whose schedule details are the employer's
---    own words (any for a flexible job or one without a schedule, else other
---    than the generated text) waits for a
---    moderator whoever posts it while the review is on, and again when its
---    details, schedule or age change; the queue marks it (`youth_details`).
+--    Every job open to people under 18 waits for a moderator whoever
+--    posts it while the review is on (an admin's own too), and
+--    again when its words (title, description, skills, schedule details),
+--    schedule or age change; Edit job says so (my_listing_change_rechecked).
+--    The queue marks it (`youth`, for the checklist of the youth rules),
+--    and marks schedule details in the employer's own words (any for a
+--    flexible job or one without a schedule, else other than the generated
+--    text) as `youth_details`.
 --    (private.listing_schedule_text, private.listing_date_text,
 --    private.listing_range_text, private.listing_youth_free_text,
 --    private.listing_youth_review, public.mod_listing_queue)
@@ -93,11 +102,15 @@
 --    (private.listing_flexible_raw_minutes,
 --    private.listing_flexible_youth_problem, private.jobs_youth_hours,
 --    private.listing_schedule_problem)
--- 8. A moderator whose account is restricted (private.account_restrictions,
---    after reports) is no moderator: not in any rpc/mod_* function (the
---    verification queue, ID documents, reports, the log, listings, support)
---    nor in the id-documents storage policy, all of which ask
---    private.is_moderator. An admin stays an admin. (private.is_moderator)
+-- 8. A moderator whose account a moderator or an admin restricted
+--    (private.account_restrictions, any reason but 'reports':
+--    private.staff_restricted) is no moderator: not in any rpc/mod_*
+--    function (the verification queue, ID documents, reports, the log,
+--    listings, support) nor in the id-documents storage policy, all of
+--    which ask private.is_moderator. A restriction that reports alone made
+--    keeps the rights (any three new accounts could make one); the reports
+--    reach other moderators, and an uphold makes it a moderator's. An admin
+--    stays an admin. (private.is_moderator)
 -- 9. A moderator too close to someone (private.mod_conflict,
 --    20261229000200_support.sql: either has blocked the other, the person
 --    reported the moderator or their content, or they deal with each other)
@@ -111,9 +124,44 @@
 --    queue gives its address to admins only, and says when the sender's
 --    account, or the account with that address, may be under 18
 --    (possible_minor). (public.mod_support_queue)
--- 11. Deleting a job (or the account) clears the listing review's copy of
---    its title and the moderator's reason, unless the job was reported
---    (then after a year, private.support_bot_run). (private.jobs_before_delete)
+-- 11. Deleting a job clears the listing review's copy of its title and the
+--    moderator's reason, unless the job was reported (then after a year,
+--    private.support_bot_run). (private.jobs_before_delete)
+-- 12. Deleting an account deletes its jobs' listing review rows (unless the
+--    job was reported: as 11) and the support requests it sent, signed in or
+--    signed out from its address, but a safety request nobody has marked
+--    done: that one stays without the account, for admins only, and goes a
+--    year after it is done (support_requests.user_id is on delete set null,
+--    20261229000200_support.sql).
+--    (private.job_reviews.employer_id, private.account_delete_reviews_and_support)
+-- 13. The report queue and its decisions leave out, for a moderator who
+--    isn't an admin, an item whose owner, whose review subject or any of
+--    whose open reporters is too close to them (private.mod_conflict), as
+--    the listing, verification and support paths do: own_case.
+--    (public.mod_report_queue, public.mod_resolve_report)
+-- 14. A worker hired on a job (accepted, in_progress or completed) keeps it
+--    when the employer's edit sends it back to review: rpc/my_application_jobs
+--    gives them the version a moderator last approved, so Message, Something
+--    went wrong and Leave review stay on the website.
+--    (public.my_application_jobs)
+-- 15. Support: a moderator who answered someone who may be under 18 doesn't
+--    get their later requests (the teen can't see who answered them), and
+--    answers them once in 30 days; nor does any moderator whose account has
+--    an open restriction, even one only reports made. A moderator doesn't
+--    close such a safety request nobody answered. A suspended account,
+--    which can't sign in to read a reply, is shown as such, with its
+--    address to an admin, and replies to it are refused (sender_suspended).
+--    (private.support_visible, public.mod_support_reply and
+--    public.mod_support_done in 20261229000200_support.sql;
+--    public.mod_support_queue)
+-- 16. An employer who hasn't confirmed being 18 or over
+--    (private.employer_unconfirmed) has no listings in a moderator's queue,
+--    nor a verification request (nor anyone who may be under 18), and a
+--    change that would send their job back to the queue is refused
+--    (adult_unconfirmed). An admin still sees them. (public.mod_listing_queue,
+--    public.mod_decide_listing, public.mod_verification_queue,
+--    private.jobs_review_hold; public.mod_decide_verification in
+--    20261229000400_listing_support_checks.sql)
 --
 -- Redefined from their newest bodies: private.applications_after,
 -- private.applications_shortlist_notice, private.jobs_after_update,
@@ -134,7 +182,9 @@
 -- private.listing_schedule_problem (20261229000000_listing_quality.sql);
 -- private.is_moderator (20261228000700_existence_and_ratings.sql);
 -- public.mod_verification_queue (20261214000600_id_documents_never_reused.sql);
--- public.mod_open_document (20261214000500_id_documents_only_when_sent.sql).
+-- public.mod_open_document (20261214000500_id_documents_only_when_sent.sql);
+-- public.mod_report_queue (20261228000000_staff_checks.sql);
+-- public.mod_resolve_report (20261224200000_review_safety.sql).
 --
 -- Safe to run twice.
 
@@ -955,21 +1005,32 @@ create index if not exists support_requests_safety_ip_idx on private.support_req
   where topic = 'safety' and user_id is not null;
 
 -- As in 20261229000500_review_hold_fixes.sql; within each topic, requests
--- from brand-new accounts come after the others, newest first. The message
+-- from brand-new accounts come after the others, newest first (those from
+-- an account that may be under 18 before the other new ones). The message
 -- and a signed-out sender's email go to private.support_visible too (a
 -- request that names the moderator, or comes from someone they deal with;
 -- a signed-out one goes to admins only). A signed-out sender's address only
 -- to an admin, and possible_minor: the sender's account, or the account with
 -- a signed-out sender's address, may be under 18 (no names or message text
--- in the reply).
-create or replace function public.mod_support_queue(p_state text default 'new')
+-- in the reply). 200 rows from p_offset on (0 first), each with
+-- queue_total, how many requests in this state the caller may open, so
+-- staff can tell when more wait and page to them. The 1-argument version
+-- is replaced.
+-- As in 20261229000500_review_hold_fixes.sql; `suspended`: the sender's
+-- account is suspended (private.is_suspended), so it can't sign in to read
+-- a reply (mod_support_reply refuses, hint sender_suspended), and for an
+-- admin `email` is then the account's address, to answer by email from the
+-- shared support mailbox.
+drop function if exists public.mod_support_queue(text);
+create or replace function public.mod_support_queue(p_state text default 'new', p_offset int default 0)
 returns jsonb
 language plpgsql stable security definer
 set search_path = ''
 as $$
 declare
-  v_me    uuid := auth.uid();
-  v_state text := case when p_state = 'done' then 'done' else 'new' end;
+  v_me     uuid := auth.uid();
+  v_state  text := case when p_state = 'done' then 'done' else 'new' end;
+  v_offset int := least(greatest(coalesce(p_offset, 0), 0), 1000000);
 begin
   if not private.is_moderator(v_me) then
     raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
@@ -980,14 +1041,20 @@ begin
              'state', r.state, 'done_at', r.done_at, 'bot_state', r.bot_state,
              'user_id', r.user_id, 'display_name', p.display_name, 'role', p.role,
              'account_created_at', p.created_at,
-             -- A signed-out sender's address, for an admin to answer by email.
-             'email', case when r.user_id is null and private.is_admin(v_me) then r.email end,
+             -- A signed-out or suspended sender's address, for an admin to
+             -- answer by email.
+             'email', case when not private.is_admin(v_me) then null
+                           when r.user_id is null then r.email
+                           when private.is_suspended(r.user_id)
+                           then (select u.email from auth.users u where u.id = r.user_id) end,
+             'suspended', coalesce(r.user_id is not null and private.is_suspended(r.user_id), false),
              'possible_minor', coalesce(private.possibly_minor(
                                  coalesce(r.user_id,
                                           (select u.id from auth.users u
                                             where r.email is not null and lower(u.email) = lower(btrim(r.email))
                                             order by u.created_at limit 1))), false),
              'signed_in', r.bot_state = 'signed_in',
+             'queue_total', r.queue_total,
              'replies', coalesce((select jsonb_agg(jsonb_build_object('body', x.body, 'created_at', x.created_at,
                                                                       'staff_name', sp.display_name)
                                                    order by x.created_at, x.id)
@@ -995,7 +1062,7 @@ begin
                                     left join public.profiles sp on sp.id = x.staff_id
                                    where x.request_id = r.id), '[]'::jsonb))
              order by r.rank, r.tier, r.sort_key, r.id)
-      from (select s.*
+      from (select s.*, count(*) over () as queue_total
               from (select q.*,
                            case when v_state = 'new'
                                 then case q.topic when 'safety' then 0 when 'privacy' then 1 else 2 end
@@ -1003,15 +1070,18 @@ begin
                            t.tier,
                            case when v_state = 'done'
                                 then -extract(epoch from coalesce(q.done_at, q.created_at))
-                                when t.tier = 1 then -extract(epoch from q.created_at)
+                                when t.tier > 0 then -extract(epoch from q.created_at)
                                 else extract(epoch from q.created_at) end as sort_key
                       from private.support_requests q
                       cross join lateral (
                         select case when v_state = 'new' and private.support_from_new_account(q.user_id, q.created_at)
-                                    then 1 else 0 end as tier) t
+                                    then case when private.possibly_minor(q.user_id) then 1 else 2 end
+                                    else 0 end as tier) t
                      where q.state = v_state
-                       and private.support_visible(v_me, q.topic, q.user_id, q.bot_state, q.message, q.email)) s
+                       and private.support_visible(v_me, q.topic, q.user_id, q.bot_state, q.message, q.email,
+                                                   q.created_at)) s
              order by s.rank, s.tier, s.sort_key, s.id
+             offset v_offset
              limit 200) r
       left join public.profiles p on p.id = r.user_id), '[]'::jsonb);
 end;
@@ -1019,8 +1089,12 @@ $$;
 
 -- As in 20261229000400_listing_support_checks.sql; brand-new accounts send
 -- at most new_safety_per_hour safety requests an hour from one network
--- address, unless the account may be under 18 or already deals with people
--- here (an application, a chat or a report).
+-- address, and those that may be under 18 by the year of birth they typed
+-- at most 3 times that, counted apart (a claimed age or a report filed by
+-- the account itself skips nothing). Only a tie a throwaway can't make on
+-- its own lets one through: an application to a job a moderator approved
+-- (as the worker or the employer), or a chat in which someone whose account
+-- is over a day old has written.
 create or replace function public.submit_support_request(p_topic text, p_message text, p_email text default null,
                                                          p_captcha text default null, p_lang text default null,
                                                          p_website text default null)
@@ -1042,6 +1116,8 @@ declare
   v_id     uuid;
   v_shown  int;
   v_wait   int;
+  v_minor  boolean;
+  v_cap    int;
 begin
   if p_topic is null or p_topic not in ('account', 'privacy', 'safety', 'verification', 'other') then
     raise exception 'choose what your question is about' using errcode = '22023', hint = 'support_topic';
@@ -1060,26 +1136,38 @@ begin
     perform private.rate_limit('support');
     -- A brand-new account's safety request: at most new_safety_per_hour an
     -- hour from one network address (hashed, as for signed-out senders), never
-    -- a count shared by everyone. Someone who may be under 18, or who already
-    -- deals with people here (an application, a chat or a report), is never
-    -- refused: the queue puts new accounts' requests after the others.
+    -- a count shared by everyone. Accounts that may be under 18 have their
+    -- own count, 3 times as high, so a flood of throwaways can't use up a
+    -- teen's, and typing a young year of birth can't lift the cap. Only a tie
+    -- a throwaway can't make alone lets one through: an application to an
+    -- approved job (either side), or a chat in which an account over a day
+    -- old has written. The queue puts new accounts' requests after the
+    -- others (those that may be under 18 first) and counts them all.
     if p_topic = 'safety' and private.support_from_new_account(v_me, now()) then
       v_ip := private.support_client_ip();
       v_ip_h := case when v_ip is not null
                      then encode(extensions.hmac(convert_to(v_ip, 'UTF8'), v_set.ip_key, 'sha256'), 'hex') end;
+      v_minor := coalesce(private.possibly_minor(v_me), false);
+      v_cap := v_set.new_safety_per_hour * (case when v_minor then 3 else 1 end);
       if v_ip_h is not null
-         and not private.possibly_minor(v_me)
          and not exists (select 1 from public.applications a
-                          where a.worker_id = v_me
-                             or a.job_id in (select j.id from public.jobs j where j.employer_id = v_me))
-         and not exists (select 1 from public.conversations c where v_me in (c.user_a, c.user_b))
-         and not exists (select 1 from public.reports r where r.reporter_id = v_me) then
+                          join public.jobs j on j.id = a.job_id
+                         where (a.worker_id = v_me or j.employer_id = v_me)
+                           and j.review_state = 'approved'
+                           and a.worker_id <> j.employer_id)
+         and not exists (select 1 from public.conversations c
+                          join public.messages m on m.conversation_id = c.id
+                          join public.profiles o on o.id = m.sender_id
+                         where v_me in (c.user_a, c.user_b) and m.sender_id <> v_me
+                           and o.created_at <= now() - interval '1 day') then
         -- One request per address at a time, so the count holds.
         perform pg_advisory_xact_lock(hashtextextended('gigvanta:support:new-safety:' || v_ip_h, 0));
         if (select count(*) from private.support_requests q
              where q.topic = 'safety' and q.user_id is not null and q.ip_hash = v_ip_h
                and q.created_at > clock_timestamp() - interval '1 hour'
-               and private.support_from_new_account(q.user_id, q.created_at)) >= v_set.new_safety_per_hour then
+               and private.support_from_new_account(q.user_id, q.created_at)
+               and coalesce(private.possibly_minor(q.user_id), false) = v_minor)
+           >= v_cap then
           raise exception using errcode = 'PT429', hint = 'support_busy', detail = 'support',
             message = 'Many requests are arriving right now. Try again in an hour, or write to us by email.';
         end if;
@@ -1384,17 +1472,20 @@ as $$
                                                     private.listing_schedule_text(j, 'en'))), false);
 $$;
 
--- Whether a job waits for a moderator whoever posts it: a job for people
--- under 18 with schedule details in the employer's own words, while the
--- review is on (trusted_after > 0), unless an admin posts it.
+-- Whether a job waits for a moderator whoever posts it: every job open to
+-- people under 18 (min_age below 18), while the review is on
+-- (trusted_after > 0), an admin's own too (another moderator or admin
+-- checks it: nobody reviews their own listing). The text checks
+-- (youth_hours) are only an early refusal; the moderator, who sees the
+-- youth rules as a checklist (mod_listing_queue's `youth`), is the
+-- guarantee.
 create or replace function private.listing_youth_review(j public.jobs)
 returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
   select coalesce((select r.trusted_after from private.listing_rules r where r.id), 1) > 0
-     and not private.is_admin(j.employer_id)
-     and private.listing_youth_free_text(j);
+     and coalesce(j.min_age, 15) < 18;
 $$;
 
 
@@ -1446,28 +1537,38 @@ as $$
 $$;
 
 -- For Edit job: whether a bigger change to this approved job of the caller
--- would send it back to a moderator (private.listing_reheld), so the page
--- can say so before the save. False for anyone else's job.
+-- would send it back to a moderator (private.listing_reheld), or, for a job
+-- open to people under 18, any change to its words, schedule or age
+-- (private.listing_youth_review), so the page can say so before the save.
+-- False for anyone else's job.
 create or replace function public.my_listing_change_rechecked(p_job uuid)
 returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
   select exists (select 1 from public.jobs j
-                  where j.id = p_job and j.employer_id = (select auth.uid()) and j.review_state = 'approved')
-     and private.listing_reheld(p_job, (select auth.uid()));
+                  where j.id = p_job and j.employer_id = (select auth.uid()) and j.review_state = 'approved'
+                    and (private.listing_reheld(p_job, (select auth.uid())) or private.listing_youth_review(j)));
 $$;
 
--- As in 20261229000400_listing_support_checks.sql; an approval that makes the
+-- As in 20261229000400_listing_support_checks.sql; only a listing the queue
+-- shows (open, not hidden, the employer not suspended; else not_pending),
+-- so "It is now visible" is true. An approval that makes the
 -- employer trusted puts their other open listings waiting for review live
--- too (not one declined before, nor one for people under 18 with details in
+-- too (not hidden ones, not one declined before, nor one for people under 18 with details in
 -- the employer's own words, nor any of a restricted or suspended employer:
 -- private.employer_trusted), each logged and noticed like the first. An
 -- approval keeps the listing as approved (private.job_approved). A
 -- moderator whose own account is restricted decides nothing (not_moderator),
 -- nor one too close to the employer (private.mod_conflict, 20261229000200:
--- blocked either way, reported by them, dealing with them; own_case): the
--- decline reason would reach someone who blocked or reported them.
+-- blocked either way, reported either way, dealing with them; own_case):
+-- the decline reason would reach someone who blocked or reported them. Each
+-- review row holds the employer (private.job_reviews.employer_id), so it
+-- goes with their account.
+-- As in 20261229000400_listing_support_checks.sql; nor, for a moderator
+-- (not an admin), the listing of an employer who hasn't confirmed being 18
+-- or over (private.employer_unconfirmed; not_pending, as
+-- public.mod_listing_queue leaves it out).
 create or replace function public.mod_decide_listing(p_job uuid, p_decision text, p_reason text default null,
                                                      p_seen text default null)
 returns jsonb
@@ -1483,9 +1584,10 @@ begin
   if not private.is_moderator(v_me) then
     raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
   end if;
-  -- A moderator whose own account is restricted (after reports) reviews
-  -- nothing, as private.support_visible: an admin does.
-  if private.is_restricted(v_me) and not private.is_admin(v_me) then
+  -- A moderator whose own account a moderator or an admin restricted
+  -- (private.staff_restricted) reviews nothing, as private.support_visible:
+  -- an admin does.
+  if private.staff_restricted(v_me) and not private.is_admin(v_me) then
     raise exception 'your account is restricted: an admin reviews this' using errcode = '42501', hint = 'not_moderator';
   end if;
   if p_decision is null or p_decision not in ('approve', 'decline') then
@@ -1500,7 +1602,12 @@ begin
   end if;
 
   select * into v_job from public.jobs j where j.id = p_job for update;
-  if not found or v_job.review_state <> 'pending' then
+  -- Only what the queue shows (public.mod_listing_queue): not a hidden job,
+  -- one of a suspended employer, or one that isn't open. Such a listing
+  -- waits until the report is decided or the suspension lifted.
+  if not found or v_job.review_state <> 'pending' or v_job.status <> 'open' or coalesce(v_job.hidden, false)
+     or private.is_suspended(v_job.employer_id)
+     or (not private.is_admin(v_me) and private.employer_unconfirmed(v_job.employer_id)) then
     raise exception 'this listing isn''t waiting for review' using errcode = '22023', hint = 'not_pending';
   end if;
   if v_job.employer_id = v_me then
@@ -1528,8 +1635,8 @@ begin
      where j.id = p_job;
   end if;
 
-  insert into private.job_reviews (job_id, decided_by, decision, reason, title)
-  values (p_job, v_me, p_decision, v_reason, v_job.title);
+  insert into private.job_reviews (job_id, decided_by, decision, reason, title, employer_id)
+  values (p_job, v_me, p_decision, v_reason, v_job.title, v_job.employer_id);
 
   -- No job title in the notice: the reason (declined) is the body.
   if p_decision = 'approve' then
@@ -1546,6 +1653,7 @@ begin
       select * from public.jobs j
        where j.employer_id = v_job.employer_id and j.id <> p_job
          and j.review_state = 'pending' and j.status = 'open'
+         and not coalesce(j.hidden, false) and not private.is_suspended(j.employer_id)
          and not exists (select 1 from private.job_reviews x where x.job_id = j.id and x.decision = 'decline')
          and not private.listing_youth_review(j)
        order by j.created_at, j.id
@@ -1556,8 +1664,8 @@ begin
        where j.id = v_other.id;
       insert into private.job_approved (job_id, listing) values (v_other.id, to_jsonb(v_other))
       on conflict (job_id) do update set listing = excluded.listing, at = now();
-      insert into private.job_reviews (job_id, decided_by, decision, reason, title)
-      values (v_other.id, v_me, 'approve', null, v_other.title);
+      insert into private.job_reviews (job_id, decided_by, decision, reason, title, employer_id)
+      values (v_other.id, v_me, 'approve', null, v_other.title, v_other.employer_id);
       perform private.notify(v_other.employer_id, 'listing_review', 'Listing approved',
                              'A Gigvanta moderator approved your job. It is now visible on Gigvanta.', v_other.id);
     end loop;
@@ -1569,9 +1677,10 @@ end;
 $$;
 
 -- As in 20261229000400_listing_support_checks.sql (not to a moderator whose
--- own account is restricted: not_moderator), with `youth_details`: the
--- job is for people under 18 and its schedule details are the employer's
--- own words (private.listing_youth_free_text). Hidden listings and those of
+-- own account is restricted: not_moderator), with `youth`: the job is open
+-- to people under 18 (the page lists the youth rules to check), and
+-- `youth_details`: its schedule details are also the employer's own words
+-- (private.listing_youth_free_text). Hidden listings and those of
 -- a suspended employer are left out, and the 200 are taken in turn from
 -- each employer (each one's oldest first, then the next oldest of each), so
 -- one account's pile can't push anyone else's off the list. Each row has
@@ -1579,7 +1688,12 @@ $$;
 -- more wait than it shows. A moderator doesn't get the listings of an
 -- employer too close to them (private.mod_conflict: blocked either way,
 -- reported by them, dealing with them), in the count or the list; an admin
--- does.
+-- does. Nor the listings of an employer who hasn't confirmed being 18 or
+-- over (private.employer_unconfirmed: no year of birth, or one that says
+-- they may be under 18, which they can type after posting): approving one
+-- would publish a job the account itself can't publish, and a decline
+-- reason would be a free-text message to someone who may be a minor. An
+-- admin still sees them.
 create or replace function public.mod_listing_queue()
 returns jsonb
 language plpgsql stable security definer
@@ -1593,15 +1707,17 @@ begin
   if not private.is_moderator(v_me) then
     raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
   end if;
-  -- A moderator whose own account is restricted (after reports) reviews
-  -- nothing, as private.support_visible: an admin does.
-  if private.is_restricted(v_me) and not private.is_admin(v_me) then
+  -- A moderator whose own account a moderator or an admin restricted
+  -- (private.staff_restricted) reviews nothing, as private.support_visible:
+  -- an admin does.
+  if private.staff_restricted(v_me) and not private.is_admin(v_me) then
     raise exception 'your account is restricted: an admin reviews this' using errcode = '42501', hint = 'not_moderator';
   end if;
   select count(*) into v_total from public.jobs x
    where x.review_state = 'pending' and x.status = 'open' and x.employer_id <> v_me
      and not coalesce(x.hidden, false) and not private.is_suspended(x.employer_id)
-     and (v_admin or not private.mod_conflict(v_me, x.employer_id));
+     and (v_admin or not private.mod_conflict(v_me, x.employer_id))
+     and (v_admin or not private.employer_unconfirmed(x.employer_id));
   return coalesce((
     select jsonb_agg(jsonb_build_object(
              'id', j.id, 'title', j.title, 'description', j.description, 'category', j.category,
@@ -1612,8 +1728,11 @@ begin
              'weekdays', j.weekdays, 'start_time', j.start_time, 'end_time', j.end_time,
              'created_at', j.created_at, 'updated_at', j.updated_at,
              'version', private.listing_version(j),
-             -- For people under 18 with schedule details in the employer's
-             -- own words: the details and the age are read together.
+             -- Open to people under 18: the page shows the youth rules as a
+             -- checklist (no work 22:00-06:00, shifts at most 8 h, at most
+             -- 40 h in 7 days). With schedule details in the employer's own
+             -- words, the details and the age are read together.
+             'youth', coalesce(j.min_age, 15) < 18,
              'youth_details', private.listing_youth_free_text(j),
              'resubmitted', exists (select 1 from private.job_reviews x where x.job_id = j.id),
              'employer_id', j.employer_id, 'employer_name', p.display_name,
@@ -1624,6 +1743,7 @@ begin
              'other_jobs', (select count(*) from public.jobs o where o.employer_id = j.employer_id and o.id <> j.id),
              'suspended', private.is_suspended(j.employer_id),
              'restricted', private.is_restricted(j.employer_id),
+             'employer_unconfirmed', private.employer_unconfirmed(j.employer_id),
              'queue_total', v_total)
            order by o.turn, j.created_at, j.id)
       from (select y.id, y.turn
@@ -1632,7 +1752,8 @@ begin
                       from public.jobs x
                      where x.review_state = 'pending' and x.status = 'open' and x.employer_id <> v_me
                        and not coalesce(x.hidden, false) and not private.is_suspended(x.employer_id)
-                       and (v_admin or not private.mod_conflict(v_me, x.employer_id))) y
+                       and (v_admin or not private.mod_conflict(v_me, x.employer_id))
+                       and (v_admin or not private.employer_unconfirmed(x.employer_id))) y
              order by y.turn, y.created_at, y.id
              limit 200) o
       join public.jobs j on j.id = o.id
@@ -1648,6 +1769,11 @@ $$;
 -- the request of someone too close to them (private.mod_conflict,
 -- 20261229000200: blocked either way, reported by them, dealing with them),
 -- as mod_decide_verification refuses it; an admin does.
+-- As in 20261214000600_id_documents_never_reused.sql; nor, for a moderator
+-- (not an admin), the request of someone who may be under 18 or an employer
+-- who hasn't confirmed being 18 or over (private.possibly_minor,
+-- private.employer_unconfirmed): a reject reason is a free-text message to
+-- them.
 create or replace function public.mod_verification_queue()
 returns jsonb
 language plpgsql stable security definer
@@ -1676,6 +1802,8 @@ begin
         from (select * from public.employer_verifications ev
                where ev.state = 'pending' and ev.user_id <> v_me
                  and (v_admin or not private.mod_conflict(v_me, ev.user_id))
+                 and (v_admin or not (private.possibly_minor(ev.user_id)
+                                      or private.employer_unconfirmed(ev.user_id)))
                order by ev.requested_at, ev.user_id
                limit 200) v
         join public.profiles p on p.id = v.user_id
@@ -1778,12 +1906,18 @@ $$;
 -- review_state 'approved' by the column's default) is decided as a new job
 -- when it is published: live now if the employer is trusted, else held. An
 -- approved listing goes back to the queue only on more than a small fix
--- (private.listing_material_change). A job for people under 18 with
--- schedule details in the employer's own words waits for a moderator
--- whoever posts it (private.listing_youth_review), and again when its
--- details, schedule or age change.
+-- (private.listing_material_change). Every job open to people under 18
+-- waits for a moderator whoever posts it (private.listing_youth_review),
+-- and again when its words (title, description, skills, schedule details),
+-- schedule or age change.
 -- New jobs count toward the job limits, and a listing newly waiting
 -- for a moderator toward the cap on waiting ones (private.listing_hold_limits).
+-- As in 20261229000500_review_hold_fixes.sql; a change that would put a job
+-- back in the queue (declined then changed, a draft published, an approved
+-- job held again) is refused with hint adult_unconfirmed while the employer
+-- hasn't confirmed being 18 or over (private.employer_unconfirmed), as
+-- publishing is (private.jobs_adult_employer): a moderator's queue leaves
+-- such an employer's listings out.
 create or replace function private.jobs_review_hold()
 returns trigger
 language plpgsql
@@ -1834,19 +1968,19 @@ begin
     new.review_state := 'pending';
     new.review_reason := null;
   end if;
-  -- For people under 18, with details in the employer's own words, and the
-  -- details, the schedule or the age changed: back to the queue.
+  -- Open to people under 18, and its words (title, description, skills,
+  -- schedule details), the schedule or the age changed: back to the queue.
   if old.review_state = 'approved' and private.listing_youth_review(new)
-     and (new.duration, new.min_age, new.schedule_kind, new.start_date, new.end_date, new.weekdays,
-          new.start_time, new.end_time)
+     and (new.title, new.description, new.skills, new.duration, new.min_age, new.schedule_kind, new.start_date,
+          new.end_date, new.weekdays, new.start_time, new.end_time)
          is distinct from
-         (old.duration, old.min_age, old.schedule_kind, old.start_date, old.end_date, old.weekdays,
-          old.start_time, old.end_time) then
+         (old.title, old.description, old.skills, old.duration, old.min_age, old.schedule_kind, old.start_date,
+          old.end_date, old.weekdays, old.start_time, old.end_time) then
     new.review_state := 'pending';
     new.review_reason := null;
   end if;
   -- A held draft published once the employer is trusted: it goes live now
-  -- (not one for people under 18 in the employer's own words).
+  -- (not one open to people under 18).
   if old.review_state = 'pending' and old.status = 'draft' and new.status = 'open'
      and private.employer_trusted(new.employer_id) and not private.listing_youth_review(new) then
     new.review_state := 'approved';
@@ -1855,6 +1989,12 @@ begin
   -- An approved draft published: it goes live now.
   if new.review_state = 'approved' and old.status = 'draft' and new.status = 'open' and new.listed_at is null then
     new.listed_at := now();
+  end if;
+  -- Newly waiting: not while the employer hasn't confirmed being 18 or over.
+  if new.review_state = 'pending' and old.review_state <> 'pending'
+     and private.employer_unconfirmed(new.employer_id) then
+    raise exception using errcode = '42501', hint = 'adult_unconfirmed',
+      message = 'Employers on Gigvanta must be 18 or over. Confirm your year of birth first, then save the job.';
   end if;
   -- Newly waiting and open: at most 3 at once before the employer is trusted.
   if new.review_state = 'pending' and new.status = 'open'
@@ -1892,6 +2032,19 @@ as $$
   select round((m[1] || '.' || coalesce(m[2], '0'))::numeric * 60)::int
     from (select regexp_match(btrim(private.fold(private.listing_visible(p_duration))),
                               '^([0-9]{1,3})(?:[.,]([0-9]{1,2}))?[[:space:]]*(h|hod|hodin|hodina|hodiny|hour|hours|hr|hrs)\.?([^[:alpha:]]|$)') m) x;
+$$;
+
+-- A weekday's number, Monday 1 to Sunday 7, from its Czech or English name
+-- or abbreviation, folded ("po", "pondeli", "mon", "sunday").
+create or replace function private.listing_weekday(p_name text)
+returns int
+language sql immutable
+set search_path = ''
+as $$
+  select case left(p_name, 2)
+           when 'po' then 1 when 'mo' then 1 when 'ut' then 2 when 'tu' then 2 when 'st' then 3 when 'we' then 3
+           when 'ct' then 4 when 'th' then 4 when 'pa' then 5 when 'fr' then 5 when 'so' then 6 when 'sa' then 6
+           when 'ne' then 7 when 'su' then 7 end;
 $$;
 
 -- Whether a job's schedule details ask for more than someone under 18 may
@@ -1940,6 +2093,17 @@ $$;
 --  * Shift patterns that mean the night or long shifts: "nepřetržitý
 --    provoz", "třísměnný provoz", "dvanáctky", "krátký a dlouhý týden",
 --    "three-shift", "continuous operation".
+--  * A day's length times the days in a week, over 40 ("každý den 8
+--    hodin", "po-ne 7 hodin denně", "6x týdně 8 hodin", "8 hours a day, 7
+--    days a week"). The day's length: hours with a day or a shift ("7
+--    hodin denně", "každý den 8 hodin", "po 6 hodinách", "8hodinové
+--    směny"), or, when the days are named, the longest amount of hours up
+--    to 12 that isn't a week's or a total ("pondělí až neděle 7 hodin").
+--    The days: "N dní v týdnu", "Nx týdně", "N days a week"; a span of
+--    weekdays ("po-so" 6, "po-ne", "pondělí až neděle", "Mon-Sun" 7);
+--    else 7 for "každý den", "every day", "celý týden", "i o víkendech", "including
+--    weekends", or "denně" / "daily" not next to hours; else 5. Numbers
+--    in words before "krát" count too ("šestkrát týdně").
 -- Ages ("15-18 let") don't count, nor a number that ends a word
 -- ("COVID19-23", "MP3 22 h"). The same check reads a job's title and
 -- description (private.jobs_youth_hours).
@@ -1981,6 +2145,10 @@ declare
   v_dig  text;
   v_s1   text;
   v_s2   text;
+  -- The longest day or shift named, and the days in a week.
+  v_daily numeric;
+  v_days  int;
+  v_seven text;
 begin
   -- English tens and units ("forty-five", "twenty one"), then the words.
   for v_word, v_dig in select t.w || '[-–—[:space:]]+' || u.w, (t.d + u.d)::text
@@ -2030,7 +2198,7 @@ begin
                           ('(?:osmnact|osmnacti)', '18'),
                           ('(?:devatenact|devatenacti)', '19'),
                           ('(?:dvacet|dvaceti)', '20')) x(w, d) loop
-    v_txt := regexp_replace(v_txt, '\m' || v_word || '(?=hodin|[^[:alpha:]]|$)', v_dig, 'g');
+    v_txt := regexp_replace(v_txt, '\m' || v_word || '(?=hodin|krat|[^[:alpha:]]|$)', v_dig, 'g');
   end loop;
   -- Ages ("15-18 let", "18–24 years") are no hours: left out, as the
   -- title and description are read too (private.jobs_youth_hours).
@@ -2053,9 +2221,12 @@ begin
   -- směna"), over 8; not a week ("40hodinový pracovní týden", "úvazek").
   for v_m in select regexp_matches(v_txt, '(?:^|[^0-9.,:[:alpha:]])([0-9]{1,3})[[:space:]]*[-–—]?[[:space:]]*hodinov[[:alpha:]]*'
                                           '(?:[[:space:]]+([[:alpha:]]+))?(?:[[:space:]]+([[:alpha:]]+))?', 'g') loop
-    if v_m[1]::int > 8 and not coalesce(v_m[2] ~ '^(?:tyd|week|mesic|month|uvaz)', false)
+    if not coalesce(v_m[2] ~ '^(?:tyd|week|mesic|month|uvaz)', false)
        and not coalesce(v_m[3] ~ '^(?:tyd|week|mesic|month|uvaz)', false) then
-      return true;
+      if v_m[1]::int > 8 then
+        return true;
+      end if;
+      v_daily := greatest(v_daily, v_m[1]::numeric);
     end if;
   end loop;
   -- "po 12 hodinách": shifts of so many hours.
@@ -2063,6 +2234,7 @@ begin
     if v_m[1]::int > 8 then
       return true;
     end if;
+    v_daily := greatest(v_daily, v_m[1]::numeric);
   end loop;
   -- A whole hour in the morning ("4 ráno", "od 4 ráno", "do 2 ráno"): the
   -- night before 6, or until 6.
@@ -2101,6 +2273,7 @@ begin
     if (v_m[1] || '.' || coalesce(v_m[2], '0'))::numeric > 8 then
       return true;
     end if;
+    v_daily := greatest(v_daily, (v_m[1] || '.' || coalesce(v_m[2], '0'))::numeric);
   end loop;
   -- ... the day or shift first ("denně 12 hodin", "směny po 10 h", "shifts
   -- of up to 12 hours", "work 10 hours"; not a week: "work 10 hours a week") ...
@@ -2114,6 +2287,7 @@ begin
     if (v_m[1] || '.' || coalesce(v_m[2], '0'))::numeric > 8 then
       return true;
     end if;
+    v_daily := greatest(v_daily, (v_m[1] || '.' || coalesce(v_m[2], '0'))::numeric);
   end loop;
   -- ... or so many times so many hours ("5 x 10 h"), which also count in
   -- the week below.
@@ -2161,6 +2335,51 @@ begin
   select v_tot + coalesce(sum((m[1] || '.' || coalesce(m[2], '0'))::numeric), 0) into v_tot
     from regexp_matches(v_sum, '(?:^|[^0-9.,:[:alpha:]])' || c_num || '[[:space:]]*' || c_unit || '(?![[:alpha:]])', 'g') m;
   if v_tot > 40 then
+    return true;
+  end if;
+
+  -- A day's length times the days in a week, over 40. The days: "6 dní v
+  -- týdnu", "6x týdně", "6 days a week" ...
+  select max(m[1]::int) into v_days
+    from regexp_matches(v_txt, '\m([0-9]{1,2})[[:space:]]*[-–—]?[[:space:]]*(?:x|×|krat|dn[[:alpha:]]*|den|days?|times)\.?'
+                               '[[:space:]]*(?:(?:v|ve|za|na|a|per|each|in[[:space:]]+a|/)[[:space:]]*)?'
+                               '(?:tydnu|tydne|tydenne|tyden|week|weekly)\M', 'g') m;
+  -- ... a span of weekdays ("po-so", "pondělí až neděle", "Mon-Sun") ...
+  select greatest(v_days, max(((private.listing_weekday(m[2]) - private.listing_weekday(m[1]) + 7) % 7) + 1))
+    into v_days
+    from regexp_matches(v_txt, '\m(pondeli|po|utery|ut|streda|st|ctvrtek|ct|patek|pa|sobota|so|nedele|ne|monday|mon'
+                               '|tuesday|tues|tue|wednesday|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun)'
+                               '\.?(?:[[:space:]]*[-–—][[:space:]]*|[[:space:]]+(?:az|do|to|through|thru|until|till)[[:space:]]+)'
+                               '(pondeli|po|utery|ut|streda|st|ctvrtek|ct|patek|pa|sobota|so|nedele|ne|monday|mon'
+                               '|tuesday|tues|tue|wednesday|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun)'
+                               '\M', 'g') m;
+  -- ... else every day ("každý den", "i o víkendech", "denně" not next to
+  -- hours: "8 hodin denně" is a day's length).
+  if v_days is null then
+    v_seven := regexp_replace(v_txt, c_num || '[[:space:]]*[-–—]?[[:space:]]*' || c_unit || '\.?[[:space:]]*(?:denne|daily)', ' ', 'g');
+    v_seven := regexp_replace(v_seven, '\m(?:denne|daily)[[:space:]:,=-]*(?:(?:po|max|asi|az|cca|up[[:space:]]+to|about|around)\.?'
+                                       '[[:space:]]+){0,3}[0-9]', ' ', 'g');
+    if v_seven ~ ('\m(?:kazdy[[:space:]]+den|kazdodenne|every[[:space:]]+(?:single[[:space:]]+)?day|denne|daily'
+                  '|cely[[:space:]]+tyden|(?:the[[:space:]]+)?whole[[:space:]]+week|all[[:space:]]+week'
+                  '|i[[:space:]]+o[[:space:]]+vikend[[:alpha:]]*|vcetne[[:space:]]+vikend[[:alpha:]]*'
+                  '|including[[:space:]]+(?:the[[:space:]]+)?weekends?|weekends?[[:space:]]+included'
+                  '|(?:and|plus)[[:space:]]+(?:the[[:space:]]+)?weekends?)\M') then
+      v_days := 7;
+    end if;
+  end if;
+  -- The day's length when no hours name a day or a shift but the days are
+  -- named ("pondělí až neděle 7 hodin", "6x týdně 8 hodin"): the longest
+  -- amount up to 12 hours that isn't a week's or a total ("celkem 20 h").
+  if v_daily is null and v_days is not null then
+    select max((m[1] || '.' || coalesce(m[2], '0'))::numeric) into v_daily
+      from regexp_matches(regexp_replace(v_sum, '\m(?:celkem|dohromady|souhrnne|total|altogether|overall|in[[:space:]]+all)'
+                                                '[[:space:]:,=-]*(?:(?:asi|cca|max|about|around|up[[:space:]]+to)\.?[[:space:]]+){0,2}'
+                                                '[0-9]{1,3}(?:[.,][0-9]{1,2})?', ' ', 'g'),
+                          '(?:^|[^0-9.,:[:alpha:]])' || c_num || '[[:space:]]*' || c_unit || '(?![[:alpha:]])'
+                          '(?!\.?[[:space:]]*(?:(?:za|na|a|per|each|every|in[[:space:]]+a|/)[[:space:]]*)?' || c_week || ')', 'g') m
+     where (m[1] || '.' || coalesce(m[2], '0'))::numeric <= 12;
+  end if;
+  if v_daily * coalesce(v_days, 5) > 40 then
     return true;
   end if;
 
@@ -2409,11 +2628,13 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
--- 8. A restricted moderator is no moderator
+-- 8. A moderator restricted by staff is no moderator
 -- -----------------------------------------------------------------------------
 
--- As in 20261228000700_existence_and_ratings.sql; not while the account is
--- restricted.
+-- As in 20261228000700_existence_and_ratings.sql; not while a moderator or
+-- admin has restricted the account (private.staff_restricted): a restriction
+-- that only reports made keeps the rights, as any three new accounts could
+-- make one; the reports go to other moderators (mod_report_queue).
 create or replace function private.is_moderator(p uuid)
 returns boolean
 language sql stable security definer
@@ -2425,7 +2646,7 @@ as $$
               and exists (select 1 from public.private_details d where d.user_id = p and d.birth_year is not null)
               and not private.is_suspended(p)
               and not private.possibly_minor(p)
-              and not private.is_restricted(p)));
+              and not private.staff_restricted(p)));
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -2453,6 +2674,7 @@ revoke all on function private.listing_ever_approved(uuid) from public, anon, au
 grant execute on function private.listing_ever_approved(uuid) to authenticated;
 revoke all on function private.listing_flexible_raw_minutes(text) from public, anon, authenticated;
 revoke all on function private.listing_flexible_youth_problem(text) from public, anon, authenticated;
+revoke all on function private.listing_weekday(text) from public, anon, authenticated;
 revoke all on function private.jobs_youth_hours() from public, anon, authenticated;
 revoke all on function private.listing_schedule_problem(text, date, date, smallint[], time, time, text, int, int)
   from public, anon, authenticated;
@@ -2471,8 +2693,8 @@ revoke all on function private.listing_pay_problem(text, numeric, text, date, da
 revoke all on function private.listing_problem(public.jobs, public.jobs) from public, anon, authenticated;
 grant execute on function private.listing_problem(public.jobs, public.jobs) to authenticated;
 revoke all on function private.support_from_new_account(uuid, timestamptz) from public, anon, authenticated;
-revoke all on function public.mod_support_queue(text) from public, anon, authenticated;
-grant execute on function public.mod_support_queue(text) to authenticated;
+revoke all on function public.mod_support_queue(text, int) from public, anon, authenticated;
+grant execute on function public.mod_support_queue(text, int) to authenticated;
 revoke all on function public.submit_support_request(text, text, text, text, text, text) from public;
 grant execute on function public.submit_support_request(text, text, text, text, text, text) to anon, authenticated;
 -- jobs_review_hold runs as the client's role.
@@ -2493,9 +2715,220 @@ revoke all on function private.listing_range_text(date, date, text) from public,
 revoke all on function private.listing_youth_free_text(public.jobs) from public, anon, authenticated;
 revoke all on function private.listing_youth_review(public.jobs) from public, anon, authenticated;
 grant execute on function private.listing_youth_review(public.jobs) to authenticated;
+-- private.jobs_review_hold runs as the client and asks whether the employer
+-- confirmed being 18 or over (their own account).
+grant execute on function private.employer_unconfirmed(uuid) to authenticated;
 revoke all on function public.mod_listing_queue() from public, anon, authenticated;
 grant execute on function public.mod_listing_queue() to authenticated;
 revoke all on function public.mod_decide_listing(uuid, text, text, text) from public, anon, authenticated;
 grant execute on function public.mod_decide_listing(uuid, text, text, text) to authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 12. A deleted account takes its listing reviews and support requests along
+-- -----------------------------------------------------------------------------
+
+-- Before an account is deleted (rpc/delete_my_account, or by staff): the
+-- listing review rows of the employer's jobs (private.job_reviews: the
+-- title and the moderator's reason, often quoting the listing) are deleted,
+-- except a reported job's, which stay like the reported job itself
+-- (private.retained_records) and lose their text after a year
+-- (private.support_bot_run). The support requests the account sent signed
+-- in are deleted (their replies with them), and those sent signed out from
+-- the account's email address, except a safety request nobody has marked
+-- done: it stays without the account (support_requests.user_id, on delete
+-- set null), for admins only (private.support_visible), so deleting an
+-- account, in a panic or because someone pushed for it, never wipes an
+-- abuse report no one has read. It goes a year after it is marked done
+-- (private.support_bot_run). The log of what staff did
+-- (private.support_actions) holds no text and stays.
+create or replace function private.account_delete_reviews_and_support()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  delete from private.job_reviews r
+   where r.employer_id = old.id
+     and not exists (select 1 from public.reports x where x.target_kind = 'job' and x.target_id = r.job_id);
+  delete from private.support_requests q
+   where q.user_id = old.id and not (q.topic = 'safety' and q.state = 'new');
+  if old.email is not null then
+    delete from private.support_requests q
+     where q.user_id is null and q.email is not null and lower(btrim(q.email)) = lower(btrim(old.email))
+       and not (q.topic = 'safety' and q.state = 'new');
+  end if;
+  return old;
+end;
+$$;
+
+revoke all on function private.account_delete_reviews_and_support() from public, anon, authenticated;
+
+drop trigger if exists account_delete_reviews_and_support on auth.users;
+create trigger account_delete_reviews_and_support before delete on auth.users
+  for each row execute function private.account_delete_reviews_and_support();
+
+-- -----------------------------------------------------------------------------
+-- 13. Reports: not for a moderator too close to the people involved
+-- -----------------------------------------------------------------------------
+
+-- Whether moderator p_me is too close (private.mod_conflict) to anyone in the
+-- open reports about one item: its owner (p_account), the person a review is
+-- about (p_about), or anyone who reported it.
+create or replace function private.report_conflict(p_me uuid, p_kind text, p_target uuid, p_account uuid,
+                                                   p_about uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select private.mod_conflict(p_me, p_account)
+      or private.mod_conflict(p_me, p_about)
+      or exists (select 1 from public.reports r
+                  where r.target_kind = p_kind and r.target_id = p_target
+                    and r.resolution is null and not r.own and r.reporter_id is not null
+                    and private.mod_conflict(p_me, r.reporter_id));
+$$;
+
+revoke all on function private.report_conflict(uuid, text, uuid, uuid, uuid) from public, anon, authenticated;
+
+-- As in 20261228000000_staff_checks.sql; not for a moderator too close to the
+-- people involved: a moderator's queue also leaves out an item whose owner,
+-- whose review subject or any of whose open reporters has blocked them or
+-- been blocked by them, reported them or been reported by them, or deals
+-- with them (private.report_conflict, private.mod_conflict), as the listing,
+-- verification and support paths do. An admin's keeps them.
+create or replace function public.mod_report_queue()
+returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+begin
+  if not private.is_moderator(v_me) then
+    raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
+  end if;
+  return coalesce((
+    select jsonb_agg(to_jsonb(q) || jsonb_build_object('own_case', coalesce(q.account_id = v_me, false)
+                                                                   or coalesce(q.about_id = v_me, false))
+                     order by q.last_reported desc, q.target_kind, q.target_id)
+      from (select * from public.moderation_queue mq
+             where private.is_admin(v_me)
+                or not (coalesce(mq.account_id = v_me, false) or coalesce(mq.about_id = v_me, false)
+                        or private.report_conflict(v_me, mq.target_kind, mq.target_id, mq.account_id, mq.about_id))
+             order by mq.last_reported desc, mq.target_kind, mq.target_id
+             limit 500) q), '[]'::jsonb);
+end;
+$$;
+
+-- As in 20261224200000_review_safety.sql; not for a moderator too close to the
+-- people involved (private.report_conflict: the owner, the person a review is
+-- about, or an open reporter): own_case, as the queue leaves it out. An
+-- admin decides it.
+create or replace function public.mod_resolve_report(p_target_kind text, p_target_id uuid, p_decision text,
+                                                     p_note text default null)
+returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_me   uuid := auth.uid();
+  v_note text := nullif(btrim(p_note), '');
+begin
+  if not private.is_moderator(v_me) then
+    raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
+  end if;
+  if p_decision is null or p_decision not in ('restore', 'uphold') then
+    raise exception 'decision must be restore or uphold' using errcode = '22023';
+  end if;
+  if p_target_kind is null or p_target_kind not in ('job', 'post', 'comment', 'user', 'message', 'review') then
+    raise exception 'unknown target kind %', p_target_kind using errcode = '22023';
+  end if;
+  if p_target_id is null then
+    raise exception 'target is missing' using errcode = '22023';
+  end if;
+  if v_note is not null and char_length(v_note) > 2000 then
+    raise exception 'the note is too long' using errcode = '22001';
+  end if;
+  if private.report_target_owner(p_target_kind, p_target_id) = v_me
+     or private.reported_account(p_target_kind, p_target_id) = v_me
+     or (p_target_kind = 'review' and private.review_subject(p_target_id) = v_me) then
+    raise exception 'moderators can''t decide reports about their own content or account'
+      using errcode = '42501', hint = 'own_case';
+  end if;
+  if not private.is_admin(v_me)
+     and private.report_conflict(v_me, p_target_kind, p_target_id,
+                                 coalesce(private.report_target_owner(p_target_kind, p_target_id),
+                                          private.reported_account(p_target_kind, p_target_id)),
+                                 case when p_target_kind = 'review' then private.review_subject(p_target_id) end) then
+    raise exception 'another moderator decides this report' using errcode = '42501', hint = 'own_case';
+  end if;
+
+  perform public.moderation_resolve(p_target_kind, p_target_id, p_decision, v_note);
+
+  insert into public.moderation_log (moderator_id, action, target_kind, target_id, decision, note)
+  values (v_me, 'report', p_target_kind, p_target_id, p_decision, v_note);
+end;
+$$;
+
+revoke all on function public.mod_report_queue(), public.mod_resolve_report(text, uuid, text, text)
+  from public, anon, authenticated;
+grant execute on function public.mod_report_queue(), public.mod_resolve_report(text, uuid, text, text)
+  to authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 14. A worker hired on a job keeps it while it is held again
+-- -----------------------------------------------------------------------------
+
+-- The caller's jobs they were hired on (application accepted, in_progress
+-- or completed) that aren't approved now (held for review again after an
+-- edit, or declined), which policy jobs_select_auth
+-- (20261229000500_review_hold_fixes.sql) no longer lets them read: as a
+-- moderator last approved them (private.job_approved), so words nobody has
+-- checked yet don't reach them, with the job's own status now. A job no
+-- moderator approved (a trusted employer's) comes as it is, except to
+-- someone who may be under 18, who gets no title or description of it
+-- (approved_copy says which). Not when either has blocked the other (as the policy). The website keeps
+-- Message, Something went wrong and Leave review on these, so an employer's
+-- edit can't take them away from someone at work for them.
+create or replace function public.my_application_jobs()
+returns jsonb
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', j.id, 'employer_id', j.employer_id, 'status', j.status, 'review_state', j.review_state,
+           'created_at', j.created_at, 'listed_at', j.listed_at, 'under_review', true,
+           'approved_copy', v.id is not null,
+           'title', case when v.id is not null then v.title
+                         when not private.possibly_minor((select auth.uid())) then j.title end,
+           'description', case when v.id is not null then v.description
+                               when not private.possibly_minor((select auth.uid())) then j.description end,
+           'category', coalesce(v.category, j.category), 'location', coalesce(v.location, j.location),
+           'remote', coalesce(v.remote, j.remote),
+           'payment_type', coalesce(v.payment_type, j.payment_type), 'payment', coalesce(v.payment, j.payment),
+           'min_age', coalesce(v.min_age, j.min_age),
+           'experience_level', coalesce(v.experience_level, j.experience_level),
+           'duration', case when v.id is not null then v.duration
+                            when not private.possibly_minor((select auth.uid())) then j.duration end,
+           'duration_kind', coalesce(v.duration_kind, j.duration_kind),
+           'schedule_kind', case when v.id is not null then v.schedule_kind else j.schedule_kind end,
+           'start_date', case when v.id is not null then v.start_date else j.start_date end,
+           'end_date', case when v.id is not null then v.end_date else j.end_date end,
+           'weekdays', case when v.id is not null then v.weekdays else j.weekdays end,
+           'start_time', case when v.id is not null then v.start_time else j.start_time end,
+           'end_time', case when v.id is not null then v.end_time else j.end_time end)
+         order by j.created_at desc, j.id), '[]'::jsonb)
+    from public.applications a
+    join public.jobs j on j.id = a.job_id
+    left join lateral (select (jsonb_populate_record(null::public.jobs, ja.listing)).*
+                         from private.job_approved ja where ja.job_id = j.id) v on true
+   where a.worker_id = (select auth.uid())
+     and a.status in ('accepted', 'in_progress', 'completed')
+     and j.review_state <> 'approved'
+     and not public.is_blocked((select auth.uid()), j.employer_id);
+$$;
+
+revoke all on function public.my_application_jobs() from public, anon, authenticated;
+grant execute on function public.my_application_jobs() to authenticated;
 
 notify pgrst, 'reload schema';

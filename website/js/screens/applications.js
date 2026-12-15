@@ -127,7 +127,8 @@ export async function render({ query, signal }) {
     const titleId = `app-${n}-${a.id}`;
     const ago = relativeTime(a.created_at);
     const title = job
-      ? el('a', { class: 'app-job-link', attrs: { href: href('job', { id: job.id }) } }, job.title)
+      ? el('a', { class: 'app-job-link', attrs: { href: href('job', { id: job.id }) } },
+        job.title || t('applications.jobUnderReview'))
       : el('span', { class: 'muted' }, t('applications.jobGone'));
     return el('li', {},
       el('article', { class: 'app-row card', attrs: { 'aria-labelledby': titleId, 'data-app': a.id } },
@@ -140,6 +141,8 @@ export async function render({ query, signal }) {
             : t('applications.metaNoEmployer', { ago }),
           ' ', el('time', { class: 'visually-hidden', attrs: { datetime: a.created_at } }, `(${dateTimeText(a.created_at)})`)),
         pendingNote(a),
+        job && job.under_review && job.approved_copy
+          ? el('p', { class: 'muted small app-under-review' }, t('applications.approvedCopy')) : null,
         applicationTimeline(a.status, { shortlisted: !!a.shortlisted_at, confirmed: !!a.worker_confirmed_at }),
         cancelNote(a, 'worker'),
         confirmPanel(a),
@@ -186,7 +189,7 @@ export async function render({ query, signal }) {
   async function askWithdraw(a) {
     const ok = await openDialog({
       title: t('applications.withdrawTitle'),
-      body: t('applications.withdrawBody', { job: a.job ? a.job.title : t('applications.jobGone') }),
+      body: t('applications.withdrawBody', { job: a.job ? a.job.title || t('applications.jobUnderReview') : t('applications.jobGone') }),
       confirmLabel: t('applications.withdraw'),
       danger: true,
       onConfirm: async () => {
@@ -210,7 +213,7 @@ export async function render({ query, signal }) {
   /** Cancel work under way: the dialog takes an optional reason; the employer is told. */
   async function askCancel(a, button) {
     const { app, changed } = await openCancelWorkDialog({
-      appId: a.id, side: 'worker', job: a.job ? a.job.title : t('applications.jobGone'),
+      appId: a.id, side: 'worker', job: a.job ? a.job.title || t('applications.jobUnderReview') : t('applications.jobGone'),
       name: a.job && a.job.employer_name ? a.job.employer_name : '',
     });
     if (changed) {

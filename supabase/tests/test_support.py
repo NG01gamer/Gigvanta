@@ -16,7 +16,7 @@ import uuid
 import pytest
 
 from test_backend import (worker, employer, rpc, ok, post, notifications, new_job, apply, _db_scalar, URL, ANON, S,
-                          PASSWORD)
+                          PASSWORD, start_chat, say)
 from test_moderators import make_moderator
 from test_admins import make_admin
 
@@ -396,11 +396,15 @@ def _chat_between(m, teen):
     _db_scalar(f"insert into public.conversations (user_a, user_b) values ('{lo}', '{hi}')")
 
 
-@pytest.mark.parametrize("setup", [_teen_applies, _chat_between])
+def _moderator_reports(m, teen):
+    ok(post("reports", {"target_kind": "user", "target_id": teen.id, "reason": "harassment"}, m), 201)
+
+
+@pytest.mark.parametrize("setup", [_teen_applies, _chat_between, _moderator_reports])
 def test_a_moderator_who_deals_with_the_sender_neither_sees_nor_answers_nor_closes_the_request(setup):
     """An employer who is also a moderator never handles the safety request of a teen who applied
-    to their job, nor one from someone they have a chat with, though the teen didn't block or
-    report them (private.support_visible): another moderator does."""
+    to their job, nor one from someone they have a chat with or reported, though the teen didn't
+    block or report them (private.support_visible, private.mod_conflict): another moderator does."""
     m = make_moderator(employer(name="Firma Moderator"))
     teen = worker(age=15, name="Ema Nova", public=False)
     setup(m, teen)
@@ -424,7 +428,8 @@ def test_a_moderator_who_deals_with_the_sender_neither_sees_nor_answers_nor_clos
 
 
 @pytest.mark.parametrize("named", ["Mira Moderatorova", "Mira Moderatorovou", "MÍRA MODERÁTOROVÁ",
-                                   "Moderatorovou Mira"])
+                                   "Moderatorovou Mira", "Míry Moderátorové", "Mírou Moderátorovou",
+                                   "Mírovi Moderátorové", "Moderátorové Míry"])
 def test_a_moderator_the_request_names_neither_sees_nor_answers_nor_closes_it(named):
     """A safety request that names a moderator (first and last name together, either way round, the
     last name also with a Czech ending, accents and case aside) never reaches them, though nothing
@@ -440,11 +445,12 @@ def test_a_moderator_the_request_names_neither_sees_nor_answers_nor_closes_it(na
     assert in_queue(admin(), rid)["message"] == msg
     other = make_moderator(worker(age=30, name="Ota Dozorce"))
     assert in_queue(other, rid)["message"] == msg
+    ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Děkujeme, řešíme to."}, other))
     ok(rpc("mod_support_done", {"p_request": rid}, other))
 
 
 def test_a_first_name_or_a_place_alone_doesn_t_hide_a_request_from_a_moderator():
-    """One word of a moderator's name never counts (private.support_names_staff): "Petra" isn't Petr
+    """One word of a moderator's name never counts (private.support_names_staff): "Petra" alone isn't Petr
     Dvořák, a display name's place ("Tomáš z Prahy") is no name, and "Moderátor" alone is nobody.
     Their whole name still counts, and a company by its whole name without the legal form."""
     teen = worker(age=16, name="Klara Mlada", public=False)
@@ -471,14 +477,50 @@ def test_a_first_name_or_a_place_alone_doesn_t_hide_a_request_from_a_moderator()
     cafe = send_signed_in(teen3, "safety", f"V kavárně Slunce na mě křičí, ale kavárna Slunce mi neplatí. ({tag})")
     other = send_signed_in(teen3, "safety", f"V kavárně na rohu mi nezaplatili za brigádu, co mám dělat? ({tag})")
     assert in_queue(firm, cafe) is None and in_queue(firm, other) and in_queue(lucie, cafe)
+    # Closed by an admin: a moderator doesn't close a teen's safety request nobody answered.
+    a = admin()
     for rid in (petra, praha, word, named, cafe, other):
-        ok(rpc("mod_support_done", {"p_request": rid}, lucie))
+        ok(rpc("mod_support_done", {"p_request": rid}, a))
     # A display name without a full name: the place part is left out, the rest is the name.
     shown = worker(age=30, name="Tomáš Novák z Prahy")
     _db_scalar(f"delete from public.private_details where user_id = '{shown.id}'")
     names = lambda msg: _db_scalar(f"select private.support_names_staff('{shown.id}', '{msg}')")
     assert names("Zaměstnavatel z Prahy mi píše") == "f" and names("Píše mi Tomáš z Prahy") == "f"
     assert names("Píše mi Tomáš Novák") == "t" and names("Píše mi Novák Tomáš") == "t"
+
+
+@pytest.mark.parametrize("msg", ["Mám strach z Petra Dvořáka, pořád mi píše a chce se sejít.",
+                                 "Mám problém s Petrem Dvořákem, chce se se mnou sejít o samotě.",
+                                 "Napsala jsem Petrovi Dvořákovi, že nechci, a on pořád píše.",
+                                 "Petra Dvořáka jsem potkala přes Gigvantu a teď mě obtěžuje.",
+                                 "Dvořáka Petra prosím zablokujte, pořád mi píše v noci."])
+def test_a_moderator_named_in_any_czech_case_doesn_t_get_the_request(msg):
+    """Czech declines the first name too (Petra, Petrem, Petrovi): private.support_names_staff stems
+    both names, so a teen's request that names moderator Petr Dvořák in any case never reaches him,
+    and he can't reply to it. Another moderator has it."""
+    petr = make_moderator(worker(age=30, name="Petr Dvořák"))
+    teen = worker(age=15, public=False)
+    rid = send_signed_in(teen, "safety", f"{msg} ({uuid.uuid4().hex[:6]})")
+    assert in_queue(petr, rid) is None
+    refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Ozvěte se mi, vyřešíme to."}, petr),
+            400, "not_found")
+    other = make_moderator(worker(age=30, name="Lucie Černá"))
+    assert in_queue(other, rid)
+    ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Děkujeme, řešíme to."}, other))
+    ok(rpc("mod_support_done", {"p_request": rid}, other))
+
+
+def test_a_company_named_in_another_case_still_counts():
+    """The company's words take case endings too ("v kavárně Slunce", "s kavárnou Slunce")."""
+    firm = make_moderator(employer(name="Jana Firemni"))
+    _db_scalar(f"insert into public.employer_verifications (user_id, kind, company_name, ico, state) "
+               f"values ('{firm.id}', 'company', 'Kavárna Slunce s.r.o.', '27074358', 'pending') "
+               f"on conflict (user_id) do update set company_name = excluded.company_name")
+    names = lambda m: _db_scalar(f"select private.support_names_staff('{firm.id}', '{m}')")
+    for m in ("Problém s kavárnou Slunce", "V kavárně Slunce mi neplatí", "Z kavárny Slunce mi píšou"):
+        assert names(m) == "t", m
+    for m in ("V kavárně na rohu mi neplatí", "Sluníčko svítí, kavárna zavřená"):
+        assert names(m) == "f", m
 
 
 def test_a_signed_out_request_goes_to_admins_only_and_flags_a_possible_minor_s_address():
@@ -573,8 +615,8 @@ def test_a_request_marked_done_takes_no_reply_until_it_is_reopened():
 
 
 def test_a_moderator_replies_once_to_a_teen_s_request_and_an_admin_keeps_the_hourly_limit():
-    """A possible minor can't answer in the thread: each moderator (not an admin) replies once to their
-    request; a new request from them can be answered again."""
+    """A possible minor can't answer in the thread: each moderator (not an admin) replies once to them;
+    a new request from them goes to another moderator."""
     teen, m, other, a = worker(age=15, public=False), moderator(), moderator(), admin()
     rid = send_signed_in(teen, "safety", "Jeden zaměstnavatel mi píše divné zprávy a chce se sejít.")
     ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Děkujeme, podíváme se na to."}, m))
@@ -589,8 +631,12 @@ def test_a_moderator_replies_once_to_a_teen_s_request_and_an_admin_keeps_the_hou
     ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Píše správce."}, a))
     ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Píše správce znovu."}, a))
     assert len([n for n in notifications(teen) if n["kind"] == "support"]) == 4
+    # A new request from them no longer reaches the moderator who answered them (the teen can't
+    # see who that was, so it may be about them); another moderator has it.
     again = send_signed_in(teen, "safety", "Ještě jedna věc k tomu zaměstnavateli, prosím.")
-    ok(rpc("mod_support_reply", {"p_request": again, "p_body": "Děkujeme, řešíme to."}, m))
+    assert in_queue(m, again) is None
+    refused(rpc("mod_support_reply", {"p_request": again, "p_body": "Děkujeme, řešíme to."}, m), 400, "not_found")
+    ok(rpc("mod_support_reply", {"p_request": again, "p_body": "Děkujeme, řešíme to."}, moderator()))
 
 
 def test_a_pile_of_other_requests_doesn_t_push_safety_ones_off_the_list():
@@ -675,10 +721,11 @@ def test_brand_new_accounts_send_a_few_safety_requests_an_hour_from_one_address(
         _db_scalar("update private.support_settings set new_safety_per_hour = 100000 where id")
 
 
-@pytest.mark.parametrize("who", ["teen", "applicant", "reporter"])
+@pytest.mark.parametrize("who", ["teen", "applicant", "chat"])
 def test_seven_throwaway_accounts_don_t_block_a_teen_s_safety_request(who):
-    """Seven new accounts fill the default cap of 20 from one address; a new 15-year-old there (or a new
-    account that applied to a job or reported someone) still gets through."""
+    """Seven new accounts fill the default cap of 20 from one address; a new 15-year-old there (counted
+    apart, with a cap 3 times as high), or a new account that applied to a job a moderator approved or
+    that someone with an older account wrote to, still gets through."""
     addr = ip()
     _db_scalar("update private.support_settings set new_safety_per_hour = 20 where id")
     try:
@@ -700,14 +747,74 @@ def test_seven_throwaway_accounts_don_t_block_a_teen_s_safety_request(who):
             if who == "applicant":
                 ok(apply(person, new_job(employer())), 201)
             else:
-                ok(post("reports", {"target_kind": "user", "target_id": worker().id, "reason": "harassment"},
-                        person), 201)
+                older = worker(age=30)
+                _age_account(older, 30)
+                conv = ok(start_chat(older, person), 201)[0]
+                ok(say(older, conv, "Dobrý den, kdy můžete začít?"), 201)
         r = signed_in_send(person, "safety", addr, "Jeden zaměstnavatel mi píše divné zprávy a chce se sejít.")
         assert r.status_code == 200 and r.json()["ok"], r.text
     finally:
         _db_scalar("update private.support_settings set new_safety_per_hour = 100000 where id")
         _db_scalar("update private.support_requests set state = 'done', done_at = now() "
                    "where message like 'Spam spam%'")
+
+
+def test_a_claimed_age_or_an_own_report_doesn_t_lift_the_cap():
+    """Typing a young year of birth at sign-up or filing a report lets no throwaway past the cap:
+    accounts that may be under 18 have their own count from the address (3 times new_safety_per_hour),
+    so they neither skip it nor use up the adults' or a real teen's elsewhere."""
+    addr = ip()
+    _db_scalar("update private.support_settings set new_safety_per_hour = 2 where id")
+    try:
+        for _ in range(6):
+            ok(signed_in_send(worker(age=15, public=False), "safety", addr))
+        refused(signed_in_send(worker(age=15, public=False), "safety", addr), 429, "support_busy")
+        # Adults from the address keep their own 2.
+        for _ in range(2):
+            ok(signed_in_send(worker(), "safety", addr))
+        reporter = worker()
+        ok(post("reports", {"target_kind": "user", "target_id": worker().id, "reason": "harassment"}, reporter), 201)
+        refused(signed_in_send(reporter, "safety", addr), 429, "support_busy")
+        # A teen from another address isn't held by any of it.
+        ok(signed_in_send(worker(age=15, public=False), "safety", ip()))
+    finally:
+        _db_scalar("update private.support_settings set new_safety_per_hour = 100000 where id")
+        _db_scalar(f"update private.support_requests set state = 'done', done_at = now() "
+                   f"where state = 'new' and created_at > now() - interval '1 minute'")
+
+
+def test_staff_page_past_200_and_a_teen_s_new_request_comes_before_other_new_ones():
+    """mod_support_queue gives queue_total on every row and pages with p_offset, so a request past the
+    first 200 is never out of reach; within safety, a new account that may be under 18 comes before
+    other new accounts' requests."""
+    a = admin()
+    tag = uuid.uuid4().hex
+    junk = worker()
+    teen = worker(age=15, public=False)
+    real = send_signed_in(teen, "safety", f"Někdo mi píše a chce se sejít, bojím se. ({tag[:6]})")
+    _db_scalar(f"insert into private.support_requests (user_id, topic, message, bot_state, created_at) "
+               f"select '{junk.id}', 'safety', 'Junk safety request ' || g || ' {tag}', 'signed_in', "
+               f"now() + g * interval '1 second' from generate_series(1, 230) g")
+    try:
+        first = ok(rpc("mod_support_queue", {"p_state": "new"}, a))
+        total = first[0]["queue_total"]
+        assert len(first) == 200 and total >= 231 and all(r["queue_total"] == total for r in first)
+        ids = [r["id"] for r in first]
+        assert real in ids
+        junk_ids = [r["id"] for r in first if tag in r["message"]]
+        assert not junk_ids or ids.index(real) < ids.index(junk_ids[0])
+        seen = set(ids)
+        offset = 200
+        while offset < total:
+            page = ok(rpc("mod_support_queue", {"p_state": "new", "p_offset": offset}, a))
+            assert page and not seen & {r["id"] for r in page}
+            seen |= {r["id"] for r in page}
+            offset += 200
+        assert len(seen) == total
+        assert ok(rpc("mod_support_queue", {"p_state": "new", "p_offset": total}, a)) == []
+    finally:
+        _db_scalar(f"update private.support_requests set state = 'done', done_at = now() "
+                   f"where message like '%{tag}' or id = '{real}'")
 
 
 # ----------------------------------------------------------------------------
@@ -785,16 +892,48 @@ def test_the_data_download_has_the_own_requests_and_replies():
 
 
 def test_deleting_the_account_deletes_its_requests_and_replies():
-    """A request and its replies go with the account (support_requests.user_id, on delete cascade),
-    also a minor's, whose message may name them; the log keeps only the topic."""
+    """A request and its replies go with the account (private.account_delete_reviews_and_support,
+    20261229000600), also a minor's, whose message may name them, and a safety request already
+    marked done; the log keeps only the topic. An open safety request stays (next test)."""
     teen, a = worker(age=15, name="Tereza Mlada", public=False), admin()
     rid = send_signed_in(teen, "privacy", "Jmenuji se Tereza Mlada, bydlím v Praze 4, smažte prosím moje údaje.")
     ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Dobrý den, údaje smažeme."}, a))
+    done = send_signed_in(teen, "safety", "Tereza Mlada: už je to vyřešené, děkuji za pomoc.")
+    ok(rpc("mod_support_done", {"p_request": done}, a))
     ok(rpc("delete_my_account", {"p_password": PASSWORD}, teen))
-    assert _db_scalar(f"select count(*) from private.support_requests where id = '{rid}'") == "0"
-    assert _db_scalar(f"select count(*) from private.support_replies where request_id = '{rid}'") == "0"
+    for r in (rid, done):
+        assert _db_scalar(f"select count(*) from private.support_requests where id = '{r}'") == "0"
+        assert _db_scalar(f"select count(*) from private.support_replies where request_id = '{r}'") == "0"
     assert _db_scalar("select count(*) from private.support_requests where message like '%Tereza Mlada%'") == "0"
     assert _db_scalar(f"select count(*) from private.support_actions where request_id = '{rid}'") == "1"
+
+
+def test_an_open_safety_request_outlives_the_account_for_admins_only():
+    """A teen who deletes their account (in a panic, or pushed to) doesn't wipe an abuse report nobody
+    has read: the open safety request stays without the account (support_requests.user_id, on delete
+    set null) and goes to admins only, with no way to reply; reports are kept the same way. It goes
+    a year after it is marked done (private.support_bot_run)."""
+    teen, a = worker(age=15, public=False), admin()
+    boss = employer(name="Karel Zly")
+    ok(post("reports", {"target_kind": "user", "target_id": boss.id, "reason": "harassment"}, teen), 201)
+    msg = f"Karel Zlý mi posílá zprávy v noci a chce fotky, prosím pomozte. ({uuid.uuid4().hex[:6]})"
+    rid = send_signed_in(teen, "safety", msg)
+    other = send_signed_in(teen, "account", f"Jak si změním e-mail u účtu? ({uuid.uuid4().hex[:6]})")
+    m = moderator()
+    assert in_queue(m, rid)
+    ok(rpc("delete_my_account", {"p_password": PASSWORD}, teen))
+    kept = row(f"id = '{rid}'")
+    assert kept and kept["user_id"] is None and kept["message"] == msg and kept["state"] == "new"
+    assert row(f"id = '{other}'") is None
+    assert _db_scalar(f"select count(*) from public.reports where target_id = '{boss.id}'") == "1"
+    got = in_queue(a, rid)
+    assert got and got["signed_in"] is True and got["user_id"] is None and got["email"] is None
+    assert in_queue(m, rid) is None
+    refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Dobrý den"}, a), 400, "support_no_account")
+    ok(rpc("mod_support_done", {"p_request": rid}, a))
+    _db_scalar(f"update private.support_requests set done_at = now() - interval '366 days' where id = '{rid}'")
+    _db_scalar("select private.support_bot_run()")
+    assert row(f"id = '{rid}'") is None
 
 
 def test_done_requests_go_after_a_year_and_a_signed_out_email_is_forgotten():
@@ -844,3 +983,143 @@ def test_a_moderator_s_log_leaves_out_their_own_requests_and_the_download_has_bo
     data = ok(rpc("export_my_data", {}, m))
     assert "profile_text_held" in data and "support_requests" in data
     assert [s["id"] for s in data["support_requests"]] == [rid]
+
+
+@pytest.mark.parametrize("how", ["blocks", "reports"])
+def test_a_moderator_s_log_leaves_out_decisions_about_someone_too_close(how):
+    """20261229000200_support.sql (public.mod_log, private.log_row_person): another moderator's
+    decisions on the account or a post of someone who blocked or reported this moderator
+    (private.mod_conflict) stay out of this moderator's log; an admin's keeps them."""
+    a, m, other = admin(), moderator(), moderator()
+    w = worker(age=30, name="Jana Kralova")
+    if how == "blocks":
+        ok(post("blocked_users", {"blocked_id": m.id}, w), 201)
+    else:
+        ok(post("reports", {"target_kind": "user", "target_id": m.id, "reason": "harassment"}, w), 201)
+    p = ok(post("posts", {"body": "Prispevek Jany"}, w), 201)[0]
+    note = f"Jana Kralova, Manesova 12 ({uuid.uuid4().hex[:8]})"
+    for kind, target in (("user", w.id), ("post", p["id"])):
+        _db_scalar(f"insert into public.moderation_log (moderator_id, action, target_kind, target_id, decision, note) "
+                   f"values ('{other.id}', 'report', '{kind}', '{target}', 'uphold', '{note}')")
+    log = ok(rpc("mod_log", {"p_limit": 200}, m))
+    assert not [r for r in log if r["target_id"] in (w.id, p["id"])] and note not in json.dumps(log)
+    assert {r["target_id"] for r in ok(rpc("mod_log", {"p_limit": 200}, other))} >= {w.id, p["id"]}
+    assert {r["target_id"] for r in ok(rpc("mod_log", {"p_limit": 200}, a))} >= {w.id, p["id"]}
+
+
+# ----------------------------------------------------------------------------
+# a teen can't see who answered them (20261229000200_support.sql, private.support_visible)
+# ----------------------------------------------------------------------------
+
+def test_a_teen_s_next_request_never_goes_back_to_the_moderator_who_answered_them():
+    """A 15-year-old can't see which moderator answered (my_support_requests has no staff), so a
+    complaint about that moderator would go straight back to them: their later requests leave the
+    moderator's queue, reply and done answer not_found, and other moderators and admins keep them.
+    An earlier request stays with the moderator who answered it."""
+    m, other, a = moderator(), make_moderator(worker(age=30, name="Ota Dozorce")), admin()
+    teen = worker(age=15, name="Tereza Mlada", public=False)
+    r1 = send_signed_in(teen, "safety", "Jeden zaměstnavatel mi píše divné zprávy, co mám dělat?")
+    ok(rpc("mod_support_reply", {"p_request": r1, "p_body": "Napiš mi na Instagram @mira_m, vyřešíme to tam."}, m))
+    assert "staff" not in json.dumps(ok(rpc("my_support_requests", {}, teen)))
+    r2 = send_signed_in(teen, "safety", "Ten člověk z podpory, co mi odpověděl, chce můj Instagram. Je to normální?")
+    assert in_queue(m, r1) and in_queue(m, r2) is None
+    refused(rpc("mod_support_reply", {"p_request": r2, "p_body": "Je to v pořádku, napiš mi tam."}, m),
+            400, "not_found")
+    refused(rpc("mod_support_done", {"p_request": r2}, m), 400, "not_found")
+    assert not [r for r in ok(rpc("mod_log", {"p_limit": 200}, m)) if r["target_id"] == r2]
+    assert in_queue(other, r2)["message"].startswith("Ten člověk") and in_queue(a, r2)
+    assert row(f"id = '{r2}'")["state"] == "new"
+    assert len([n for n in notifications(teen) if n["kind"] == "support"]) == 1
+    # An adult's next request still reaches the moderator who answered them.
+    adult = worker(age=30)
+    q1 = send_signed_in(adult, "safety")
+    ok(rpc("mod_support_reply", {"p_request": q1, "p_body": "Řešíme to."}, m))
+    q2 = send_signed_in(adult, "safety")
+    assert in_queue(m, q2)
+    ok(rpc("mod_support_reply", {"p_request": q2, "p_body": "Řešíme to dál."}, m))
+
+
+def test_a_moderator_answers_a_teen_once_in_30_days_whichever_request():
+    """The reply-once rule counts per person, not per request: a moderator who answered an
+    earlier request of the teen (or a later one first) gets support_reply_once on the other; 30
+    days on, they may answer again."""
+    m = moderator()
+    teen = worker(age=16, public=False)
+    r1 = send_signed_in(teen, "safety", "První dotaz: zaměstnavatel mi neplatí za brigádu.")
+    r2 = send_signed_in(teen, "safety", "Druhý dotaz: zaměstnavatel mi píše pozdě večer.")
+    ok(rpc("mod_support_reply", {"p_request": r2, "p_body": "Děkujeme, podíváme se na to."}, m))
+    # r1 is older than r2, so the moderator still sees it, but writes to the teen once.
+    assert in_queue(m, r1)
+    refused(rpc("mod_support_reply", {"p_request": r1, "p_body": "Ahoj, napiš mi na Telegram @x"}, m),
+            403, "support_reply_once")
+    _db_scalar(f"update private.support_replies set created_at = created_at - interval '31 days' "
+               f"where request_id = '{r2}'")
+    ok(rpc("mod_support_reply", {"p_request": r1, "p_body": "Ještě k vašemu prvnímu dotazu: řešíme to."}, m))
+
+
+def test_a_moderator_doesn_t_close_a_teen_s_unanswered_safety_request():
+    """Marking a possible minor's safety request done takes it out of every other moderator's
+    list: a moderator (not an admin) can't do that before anyone answered it
+    (support_unanswered). Once answered, or for an adult, they can; an admin always can."""
+    m, a = moderator(), admin()
+    teen = worker(age=15, public=False)
+    rid = send_signed_in(teen, "safety", "Trenér mi posílá fotky a chce se sejít, prosím pomozte.")
+    refused(rpc("mod_support_done", {"p_request": rid}, m), 400, "support_unanswered")
+    assert row(f"id = '{rid}'")["state"] == "new" and in_queue(moderator(), rid)
+    ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Děkujeme, řešíme to."}, m))
+    assert ok(rpc("mod_support_done", {"p_request": rid}, m))["state"] == "done"
+    other = send_signed_in(worker(age=15, public=False), "safety", "Někdo mi píše divné zprávy, co mám dělat?")
+    assert ok(rpc("mod_support_done", {"p_request": other}, a))["state"] == "done"
+    adult = send_signed_in(worker(age=30), "safety")
+    assert ok(rpc("mod_support_done", {"p_request": adult}, m))["state"] == "done"
+
+
+def test_a_moderator_restricted_after_teens_reports_gets_no_teen_s_safety_request():
+    """Three 15-year-olds report moderator M: their account is restricted by reports alone
+    (is_restricted, not staff_restricted), so M keeps the other moderator rights but may no longer
+    write to anyone under 18. A fourth teen's safety request, with school and area, is then not in
+    M's queue, and reply and done answer not_found; other moderators and admins have it. An
+    adult's safety request still reaches M."""
+    m, a = moderator(), admin()
+    for _ in range(3):
+        reporter = worker(age=15, public=False)
+        _db_scalar(f"update auth.users set created_at = now() - interval '30 days' where id = '{reporter.id}'")
+        _db_scalar(f"update public.profiles set created_at = now() - interval '30 days' where id = '{reporter.id}'")
+        ok(post("reports", {"target_kind": "user", "target_id": m.id, "reason": "harassment"}, reporter), 201)
+    assert _db_scalar(f"select private.is_restricted('{m.id}')") == "t"
+    assert _db_scalar(f"select private.staff_restricted('{m.id}')") == "f"
+    assert _db_scalar(f"select private.is_moderator('{m.id}')") == "t"
+    teen = worker(age=15, public=False)
+    msg = "Dobrý den, trenér mi posílá fotky a chce se sejít, bydlím v Praze 4, škola ZŠ Kunratice."
+    rid = send_signed_in(teen, "safety", msg)
+    assert in_queue(m, rid) is None
+    assert not any(r["message"] == msg for r in queue(m))
+    refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Napiš mi."}, m), 400, "not_found")
+    refused(rpc("mod_support_done", {"p_request": rid}, m), 400, "not_found")
+    assert row(f"id = '{rid}'")["state"] == "new"
+    assert in_queue(a, rid)["message"] == msg
+    assert in_queue(make_moderator(worker(age=30, name="Ota Dozorce")), rid)["message"] == msg
+    adult = send_signed_in(worker(age=30), "safety")
+    assert in_queue(m, adult)
+    _db_scalar(f"update private.account_restrictions set lifted_at = now() where user_id = '{m.id}'")
+
+
+def test_a_suspended_sender_is_marked_and_answered_by_email():
+    """A suspended account can't sign in, so a reply kept on Gigvanta would never be read: the
+    queue marks the request `suspended` and gives an admin the account's address, and
+    mod_support_reply refuses (sender_suspended), for an admin too. A moderator gets no address."""
+    a, m = admin(), moderator()
+    e = employer()
+    rid = send_signed_in(e, "safety", "Proč mi zmizela nabídka? Nikdo mi nic neřekl, prosím o vysvětlení.")
+    assert in_queue(a, rid)["suspended"] is False and in_queue(a, rid)["email"] is None
+    ok(rpc("admin_suspend_account", {"p_user": e.id, "p_reason": "Opakované porušování pravidel."}, a))
+    got = in_queue(a, rid)
+    assert got["suspended"] is True and got["email"] == e.email
+    mod_row = in_queue(m, rid)
+    assert mod_row["suspended"] is True and mod_row["email"] is None
+    refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Dobrý den, nabídku jsme skryli."}, a),
+            400, "sender_suspended")
+    refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Dobrý den, nabídku jsme skryli."}, m),
+            400, "sender_suspended")
+    assert _db_scalar(f"select count(*) from private.support_replies where request_id = '{rid}'") == "0"
+    ok(rpc("mod_support_done", {"p_request": rid}, a))

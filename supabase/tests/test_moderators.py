@@ -138,14 +138,16 @@ def test_moderator_cannot_decide_reports_about_themselves():
         assert r.status_code == 403, r.text
         assert r.json()["hint"] == "own_case"
     assert log_rows(m, p["id"]) == []
-    # Nor about their own account: reports about it restrict the account, and a restricted
-    # moderator is no moderator at all (20261229000600_review_followups.sql); another moderator
-    # can decide both.
+    # Nor about their own account: reports about it restrict the account ('reports'), which
+    # leaves the moderator's rights (any three new accounts could make one: only a restriction
+    # a moderator or an admin decided takes them, 20261229000600_review_followups.sql), but the
+    # case is left out of their queue and the decision refused; another moderator can decide both.
     for _ in range(3):
         report(worker(), "user", m.id, "rude")
     assert _db_scalar(f"select private.is_restricted('{m.id}')") == "t"
-    for r in (rpc("mod_report_queue", {}, m), resolve(m, "user", m.id, "restore")):
-        assert r.status_code == 403 and r.json()["hint"] == "not_moderator", r.text
+    assert queue_row(m, m.id) is None
+    r = resolve(m, "user", m.id, "restore")
+    assert r.status_code == 403 and r.json()["hint"] == "own_case", r.text
     other = make_moderator(worker(age=30))
     assert queue_row(other, p["id"])["own_case"] is False
     assert resolve(other, "post", p["id"], "restore").status_code in (200, 204)
@@ -376,3 +378,42 @@ def test_a_missing_year_is_refused_with_its_own_hint():
     r = rpc("admin_add_moderator", {"p_user": no_year(employer()).id}, a)
     assert r.status_code == 403 and r.json()["hint"] == "moderator_year_missing", r.text
     assert r.json()["message"] == "moderators must have given their year of birth"
+
+
+# ----------------------------------------------------------------------------
+# 20261229000600_review_followups.sql §13
+# ----------------------------------------------------------------------------
+
+def test_a_moderator_too_close_to_someone_neither_sees_nor_decides_reports_about_or_by_them():
+    """A teen blocked and reported moderator M. M doesn't get the report about the teen, nor the teen's
+    report about M's friend, and both decisions refuse (own_case), as the listing, verification and
+    support paths do (private.mod_conflict). Another moderator and an admin get both."""
+    m = make_moderator(worker(age=35, name="Petr Dvorak"))
+    teen = worker(age=16, name="Tereza Mala", public=False)
+    friend = worker(age=30)
+    ok(post("blocked_users", {"blocker_id": teen.id, "blocked_id": m.id}, teen), 201)
+    report(teen, "user", m.id, "harassment")
+    report(teen, "user", friend.id, "harassment")
+    report(friend, "user", teen.id, "spam")
+    assert _db_scalar(f"select private.mod_conflict('{m.id}', '{teen.id}')") == "t"
+    assert queue_row(m, teen.id) is None and queue_row(m, friend.id) is None
+    for target in (teen.id, friend.id):
+        for decision in ("uphold", "restore"):
+            r = resolve(m, "user", target, decision, "x")
+            assert r.status_code == 403 and r.json()["hint"] == "own_case", r.text
+    assert _db_scalar(f"select private.is_restricted('{teen.id}')") == "f"
+    assert _db_scalar(f"select count(*) from public.reports where target_id = '{friend.id}' "
+                      f"and resolution is null") == "1"
+    assert not [r for r in log_rows(make_admin(worker(age=30)), teen.id) if r["moderator_id"] == m.id]
+    # Someone else decides: another moderator sees both, an admin decides.
+    other = make_moderator(worker(age=30))
+    assert queue_row(other, teen.id) and queue_row(other, friend.id)
+    a = make_admin(worker(age=30))
+    assert queue_row(a, teen.id)["own_case"] is False
+    ok(resolve(a, "user", friend.id, "restore", "nic"))
+    ok(resolve(other, "user", teen.id, "restore", "nic"))
+    assert _db_scalar(f"select resolution from public.reports where target_id = '{friend.id}'") == "dismissed"
+    # A review about someone too close (its subject) is left out too.
+    w = worker(age=30)
+    ok(post("blocked_users", {"blocker_id": w.id, "blocked_id": m.id}, w), 201)
+    assert _db_scalar(f"select private.report_conflict('{m.id}', 'review', gen_random_uuid(), null, '{w.id}')") == "t"

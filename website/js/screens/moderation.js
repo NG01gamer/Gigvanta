@@ -17,7 +17,7 @@
 // their URLs are revoked when the documents are hidden, the list is refreshed,
 // the card goes or the page is left.
 import { el, mount } from '../core/dom.js';
-import { t, hasText, getLang } from '../core/i18n.js';
+import { t, tList, hasText, getLang } from '../core/i18n.js';
 import { href } from '../core/router.js';
 import { relativeTime, dateTimeText, memberSince, ageFromBirthYear, longDate } from '../core/format.js';
 import { aresLookup, legalFormName, namesMatch } from '../api/ares.js';
@@ -38,7 +38,7 @@ import { formError } from '../ui/authForm.js';
 import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
 import { reasonParts } from '../api/reports.js';
-import { supportQueue, replySupport, markSupportDone, mailtoFor, SUPPORT_MAX } from '../api/support.js';
+import { supportQueue, replySupport, markSupportDone, mailtoFor, SUPPORT_MAX, SUPPORT_PAGE } from '../api/support.js';
 
 const SECTIONS = ['verifications', 'listings', 'support', 'reports', 'log', 'admin', 'users'];
 const ADMIN_SECTIONS = new Set(['admin', 'users']);
@@ -555,7 +555,7 @@ export async function render({ params, query, signal }) {
 
     const flags = [
       r.resubmitted ? el('span', { class: 'badge' }, t('mod.listings.resubmitted')) : null,
-      // Under 18 with schedule details in the employer's own words (20261229000600_review_followups.sql).
+      // Schedule details in the employer's own words on a job open to under-18s (20261229000600_review_followups.sql).
       r.youth_details ? el('span', { class: 'badge badge-warning' }, t('mod.listings.youthDetails')) : null,
       r.suspended ? el('span', { class: 'badge badge-unverified' }, t('mod.listings.suspended')) : null,
       r.restricted ? el('span', { class: 'badge badge-unverified' }, t('mod.listings.restricted')) : null,
@@ -587,6 +587,11 @@ export async function render({ params, query, signal }) {
         [t('mod.listings.skills'), r.skills],
       ]),
       el('p', { class: 'prewrap wrap-anywhere mod-content' }, String(r.description || '')),
+      // Open to people under 18: every such job waits for a moderator, who checks it against the
+      // youth rules (20261229000600_review_followups.sql); the text checks only refuse early.
+      r.youth ? el('div', { class: 'notice-warning youth-checklist', attrs: { role: 'note' } },
+        el('p', {}, el('strong', {}, t('mod.listings.youthTitle'))),
+        el('ul', {}, ...tList('mod.listings.youthRules').map((x) => el('li', {}, x)))) : null,
       el('div', { class: 'stack mod-decide' },
         el('div', { class: 'mod-actions' }, approve),
         reason.root,
@@ -620,16 +625,35 @@ export async function render({ params, query, signal }) {
 
   async function loadSupport() {
     const done = query && typeof query.get === 'function' && query.get('state') === 'done';
-    const rows = await supportQueue(done ? 'done' : 'new', { signal });
+    const offset = Math.max(0, Math.floor(Number(query && typeof query.get === 'function' && query.get('from')) || 0));
+    const rows = await supportQueue(done ? 'done' : 'new', { signal, offset });
     const filter = el('nav', { class: 'pills', attrs: { 'aria-label': t('mod.support.filter') } },
       ...[['new', 'mod.support.showNew'], ['done', 'mod.support.showDone']].map(([v, k]) => el('a', {
         class: 'pill', attrs: { href: v === 'done' ? `${sectionHref('support')}?state=done` : sectionHref('support'),
                                 ...((v === 'done') === done ? { 'aria-current': 'page' } : {}) },
       }, t(k))));
+    // The server sends SUPPORT_PAGE at a time; queue_total counts every request the caller may open,
+    // so a request past the first page is never silently out of reach.
+    const total = rows.length ? Number(rows[0].queue_total) || rows.length : 0;
+    const pageHref = (from) => {
+      const q = [done ? 'state=done' : null, from > 0 ? `from=${from}` : null].filter(Boolean).join('&');
+      return q ? `${sectionHref('support')}?${q}` : sectionHref('support');
+    };
+    const paging = total > rows.length
+      ? el('div', { class: 'stack' },
+          el('p', { class: 'note' }, t('mod.support.more', { first: offset + 1, last: offset + rows.length, total })),
+          el('p', { class: 'mod-actions' },
+            offset > 0 ? el('a', { class: 'btn btn-sm', attrs: { href: pageHref(Math.max(0, offset - SUPPORT_PAGE)) } },
+                            t('mod.support.prevPage')) : null,
+            offset + rows.length < total
+              ? el('a', { class: 'btn btn-sm', attrs: { href: pageHref(offset + SUPPORT_PAGE) } }, t('mod.support.nextPage'))
+              : null))
+      : null;
     return [
       el('h2', {}, t('mod.support.title')),
       el('p', { class: 'muted' }, t(isAdmin ? 'mod.support.lede' : 'mod.support.ledeModerator')),
       filter,
+      paging,
       rows.length
         ? el('ul', { class: 'mod-list' }, ...rows.map((r) => el('li', {}, supportCard(r))))
         : empty({ title: t(done ? 'mod.support.emptyDone' : 'mod.support.empty'), level: 3 }),
@@ -665,7 +689,19 @@ export async function render({ params, query, signal }) {
       from = t('mod.support.accountGone');
     }
 
-    if (r.state !== 'done' && r.user_id) {
+    if (r.state !== 'done' && r.user_id && r.suspended) {
+      // A suspended account can't sign in to read a reply (mod_support_reply refuses,
+      // hint sender_suspended): an admin answers by email, with its address from the queue.
+      if (r.possible_minor) actions.append(el('p', { class: 'notice-warning', attrs: { role: 'note' } }, t('mod.support.possibleMinor')));
+      if (isAdmin && r.email) {
+        actions.append(el('p', { class: 'muted small' }, t('mod.support.suspendedMail')),
+          el('p', { class: 'wrap-anywhere' }, r.email),
+          el('div', { class: 'mod-actions' }, el('a', { class: 'btn btn-primary btn-sm',
+            attrs: { href: mailtoFor(r.email, t('mod.support.mailSubject')) } }, t('mod.support.mailto'))));
+      } else {
+        actions.append(el('p', { class: 'muted small' }, t('mod.support.suspendedAdmin')));
+      }
+    } else if (r.state !== 'done' && r.user_id) {
       const text = field({ id: `${id}-reply`, label: t('mod.support.reply'), hint: t('mod.support.replyHint'),
                            type: 'textarea', maxLength: SUPPORT_MAX, counter: true });
       const send = el('button', { class: 'btn btn-primary btn-sm', attrs: { type: 'button' } }, t('mod.support.send'));
@@ -725,7 +761,8 @@ export async function render({ params, query, signal }) {
     const card = el('article', { class: 'card mod-card', attrs: { 'aria-labelledby': id } },
       el('div', { class: 'mod-card-head' },
         el('h3', { attrs: { id, tabindex: '-1' } }, topic),
-        r.bot_state === 'unchecked' ? el('span', { class: 'badge badge-warning' }, t('mod.support.unchecked')) : null),
+        r.bot_state === 'unchecked' ? el('span', { class: 'badge badge-warning' }, t('mod.support.unchecked')) : null,
+        r.suspended ? el('span', { class: 'badge badge-warning' }, t('mod.support.suspended')) : null),
       el('p', { class: 'muted small' }, t('mod.support.sent', { ago: relativeTime(r.created_at) })),
       details([
         [t('mod.support.from'), from],

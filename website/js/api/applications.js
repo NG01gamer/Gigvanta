@@ -47,18 +47,44 @@ export async function apply(jobId, cover) {
   return Array.isArray(data) ? data[0] : data;
 }
 
+/** Applications whose job is kept for the worker while it waits for review again. */
+const HIRED = new Set(['accepted', 'in_progress', 'completed']);
+
+/**
+ * heldJobs() -> Map(jobId -> job): the jobs I was hired on that went back to a
+ * moderator after the employer edited them (or were declined), as a moderator
+ * last approved them, with `under_review: true` (rpc/my_application_jobs,
+ * 20261229000600_review_followups.sql). Empty when it can't be read.
+ */
+export async function heldJobs({ signal } = {}) {
+  try {
+    const data = await rpc('my_application_jobs', {}, { signal });
+    return new Map((Array.isArray(data) ? data : []).map((j) => [j.id, j]));
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw err;
+    console.warn('could not load the jobs under review', err);
+    return new Map();
+  }
+}
+
 /**
  * myApplications() -> (Application & {job: {id, title, employer_id, employer_name, status, schedule_kind,
- *   start_date, end_date} | null})[]
+ *   start_date, end_date, under_review?} | null})[]
  * Newest change first. `job` is null when the job can't be read any more (hidden
- * after reports); the employer's name comes from their profile.
+ * after reports); the employer's name comes from their profile. A job I was hired
+ * on that waits for review again comes as a moderator last approved it
+ * (heldJobs), so Message, Something went wrong and Leave review stay.
  */
 export async function myApplications({ signal } = {}) {
   const { data } = await rest('GET', 'applications', {
     query: { select: '*,jobs(id,title,employer_id,status,schedule_kind,start_date,end_date)', worker_id: `eq.${me()}`,
              order: 'updated_at.desc,created_at.desc' }, signal,
   });
-  const rows = Array.isArray(data) ? data : [];
+  let rows = Array.isArray(data) ? data : [];
+  if (rows.some((a) => !a.jobs && HIRED.has(a.status))) {
+    const held = await heldJobs({ signal });
+    rows = rows.map((a) => (!a.jobs && held.has(a.job_id) ? { ...a, jobs: held.get(a.job_id) } : a));
+  }
   const employerIds = [...new Set(rows.map((a) => a.jobs && a.jobs.employer_id).filter(Boolean))];
   let names = new Map();
   if (employerIds.length) {
@@ -76,7 +102,8 @@ export async function myApplications({ signal } = {}) {
     ...a,
     job: jobs ? { id: jobs.id, title: jobs.title, employer_id: jobs.employer_id,
                   employer_name: names.get(jobs.employer_id) || '', status: jobs.status,
-                  schedule_kind: jobs.schedule_kind, start_date: jobs.start_date, end_date: jobs.end_date } : null,
+                  schedule_kind: jobs.schedule_kind, start_date: jobs.start_date, end_date: jobs.end_date,
+                  ...(jobs.under_review ? { under_review: true, approved_copy: !!jobs.approved_copy } : {}) } : null,
   }));
 }
 

@@ -23,10 +23,10 @@ from test_backend import new_job as _new_job, new_job_body
 
 
 def new_job(emp, **fields):
-    """test_backend's job without schedule details: a job for people under 18 whose details are the
-    employer's own words waits for a moderator whoever posts it (20261229000600_review_followups.sql),
-    which the tests below don't mean to test."""
-    return _new_job(emp, **{"duration": "", **fields})
+    """test_backend's job for adults (min_age 18) and without schedule details, unless `fields` say
+    otherwise: every job open to people under 18 waits for a moderator whoever posts it
+    (20261229000600_review_followups.sql), which most tests below don't mean to test."""
+    return _new_job(emp, **{"duration": "", "min_age": 18, **fields})
 from test_moderators import make_moderator
 from test_admins import make_admin
 
@@ -144,9 +144,20 @@ def test_old_employers_are_trusted():
     assert seen_by_others(job)["anon_public_jobs"]
 
 
-def test_admins_are_trusted():
+def test_admins_are_trusted_but_their_jobs_for_people_under_18_wait_too():
+    """Every job open to people under 18 waits for a moderator, an admin's own too
+    (private.listing_youth_review, 20261229000600_review_followups.sql): the employers page says
+    a moderator checks every such job. The admin can't approve it themselves; another moderator
+    does, and only then can a 15-year-old apply."""
     a = make_admin(employer(name="Admin Zamestnavatel"))
     assert new_job(a)["review_state"] == "approved"
+    teen_job = new_job(a, min_age=15, schedule_kind="flexible", duration="Asi 3 hodiny")
+    assert teen_job["review_state"] == "pending"
+    teen = worker(age=15)
+    assert post("applications", {"job_id": teen_job["id"], "cover_message": "Rada pomohu."}, teen).status_code >= 400
+    refused(decide(a, teen_job, "approve"), 403, "own_case")
+    ok(decide(moderator(), teen_job, "approve"))
+    ok(post("applications", {"job_id": teen_job["id"], "cover_message": "Rada pomohu."}, teen), 201)
 
 
 # ----------------------------------------------------------------------------
@@ -264,10 +275,11 @@ def test_a_restricted_or_suspended_employer_is_no_longer_trusted(limit):
         assert own(e, first)["review_state"] == "pending"
 
 
-@pytest.mark.parametrize("how", ["employer_blocks", "moderator_blocks", "employer_reports", "chat"])
+@pytest.mark.parametrize("how", ["employer_blocks", "moderator_blocks", "employer_reports", "moderator_reports",
+                                 "chat"])
 def test_a_moderator_too_close_to_the_employer_neither_reads_nor_decides_their_listings(how):
     """private.mod_conflict: an employer who blocked or reported the moderator, whom the moderator
-    blocked, or who deals with them, isn't in their listing queue (nor its count), and the decision
+    blocked or reported, or who deals with them, isn't in their listing queue (nor its count), and the decision
     refuses (own_case): a decline reason would reach them across the block. Another moderator and
     an admin decide."""
     e = employer(name="Eva Dvorakova")
@@ -278,6 +290,8 @@ def test_a_moderator_too_close_to_the_employer_neither_reads_nor_decides_their_l
         ok(post("blocked_users", {"blocked_id": e.id}, m), 201)
     elif how == "employer_reports":
         ok(post("reports", {"target_kind": "user", "target_id": m.id, "reason": "harassment"}, e), 201)
+    elif how == "moderator_reports":
+        ok(post("reports", {"target_kind": "user", "target_id": e.id, "reason": "harassment"}, m), 201)
     else:
         _db_scalar(f"insert into public.conversations (user_a, user_b) values "
                    f"(least('{e.id}'::uuid, '{m.id}'::uuid), greatest('{e.id}'::uuid, '{m.id}'::uuid))")
@@ -298,23 +312,20 @@ def test_a_moderator_too_close_to_the_employer_neither_reads_nor_decides_their_l
     ok(decide(other, job, "approve"))
 
 
-def test_deleting_a_job_or_the_account_clears_its_review_s_title_and_reason():
+def test_deleting_a_job_clears_its_review_s_title_and_reason():
     """private.jobs_before_delete: a deleted job's review rows keep who decided what and when, not
     the title nor the moderator's reason (often quoting the listing); mod_log says "deleted". A
     reported job keeps them (as the reported job itself), until the minute job's yearly clean-up."""
-    from test_backend import PASSWORD
     e, m = employer(), moderator()
     title = "Hlidani Anicky Novakove, Praha 10 Strasnice"
     reason = "Neuvadejte jmeno ditete (Anicka Novakova) ani ulici."
     job = new_job(e, title=title)
     ok(decide(m, job, "decline", reason))
-    plain = new_job(e, title="Uklid zahrady u domu")
-    ok(rpc("delete_my_account", {"p_password": PASSWORD}, e))
+    ok(patch("jobs", {"status": "closed"}, e, params={"id": f"eq.{job['id']}"}))
+    _db_scalar(f"delete from public.jobs where id = '{job['id']}'")
     kept = _db_scalar(f"select count(*) from private.job_reviews where job_id = '{job['id']}' "
                       f"and title is null and reason is null and decision = 'decline' and decided_by = '{m.id}'")
     assert kept == "1"
-    assert _db_scalar(f"select count(*) from private.job_reviews where job_id in ('{job['id']}', '{plain['id']}') "
-                      f"and (title is not null or reason is not null)") == "0"
     log = [r for r in ok(rpc("mod_log", {"p_limit": 200}, moderator())) if r["target_id"] == job["id"]]
     assert log and log[0]["details"] == {"title": None, "deleted": True} and log[0]["note"] is None
     assert title not in json.dumps(log) and "Anicka" not in json.dumps(log)
@@ -330,6 +341,44 @@ def test_deleting_a_job_or_the_account_clears_its_review_s_title_and_reason():
     assert _db_scalar(q) == "1"
     _db_scalar("select private.support_bot_run(now() + interval '366 days')")
     assert _db_scalar(q) == "0"
+
+
+def test_deleting_the_account_deletes_its_listing_reviews_and_support_requests():
+    """private.account_delete_reviews_and_support (20261229000600 §12): the review rows of every job
+    of a deleted employer go (also those of a job deleted before), but a reported job's stay; the
+    support requests the account sent signed in (by the foreign key) and signed out from its
+    address go too. Nothing of them is left in mod_log or the support queue."""
+    from test_backend import PASSWORD
+    e, m, a = employer(), moderator(), make_admin(worker(age=30))
+    email = _db_scalar(f"select email from auth.users where id = '{e.id}'")
+    title = "Hlidani Anicky Novakove, Praha 10 Strasnice"
+    reason = "Neuvadejte jmeno ditete (Anicka Novakova) ani ulici."
+    job = new_job(e, title=title)
+    ok(decide(m, job, "decline", reason))
+    gone_before = new_job(e, title="Uklid zahrady u domu")
+    ok(decide(m, gone_before, "approve"))
+    ok(patch("jobs", {"status": "closed"}, e, params={"id": f"eq.{gone_before['id']}"}))
+    _db_scalar(f"delete from public.jobs where id = '{gone_before['id']}'")
+    reported = new_job(e, title="Pomoc se stehovanim v sobotu")
+    ok(decide(m, reported, "decline", "Popiste praci podrobneji."))
+    ok(post("reports", {"target_kind": "job", "target_id": reported["id"], "reason": "spam"}, worker()), 201)
+    msg = "Potrebuji pomoc s mym uctem a s nabidkou, dekuji moc."
+    ok(rpc("submit_support_request", {"p_topic": "account", "p_message": msg}, e))
+    anon = {"apikey": ANON, "Authorization": f"Bearer {ANON}"}
+    r = S.post(f"{URL}/rest/v1/rpc/submit_support_request", headers=anon,
+               json={"p_topic": "privacy", "p_message": "Prosim o smazani mych udaju, dekuji.", "p_email": email})
+    assert r.status_code == 200, r.text
+    count = lambda: _db_scalar(f"select count(*) from private.support_requests "
+                               f"where user_id = '{e.id}' or lower(email) = lower('{email}')")
+    assert count() == "2"
+    ok(rpc("delete_my_account", {"p_password": PASSWORD}, e))
+    assert _db_scalar(f"select count(*) from private.job_reviews "
+                      f"where job_id in ('{job['id']}', '{gone_before['id']}')") == "0"
+    assert _db_scalar(f"select count(*) from private.job_reviews where job_id = '{reported['id']}'") == "1"
+    assert count() == "0"
+    log = json.dumps(ok(rpc("mod_log", {"p_limit": 200}, a)))
+    assert job["id"] not in log and gone_before["id"] not in log and "Anicka" not in log
+    assert email not in json.dumps(ok(rpc("mod_support_queue", {}, a)))
 
 
 def test_a_moderator_whose_account_is_restricted_neither_reads_nor_decides_listings():
@@ -349,6 +398,55 @@ def test_a_moderator_whose_account_is_restricted_neither_reads_nor_decides_listi
     _db_scalar(f"select private.restrict_account('{a.id}', 'test')")
     assert in_queue(a, job)
     ok(decide(a, job, "approve"))
+
+
+@pytest.mark.parametrize("how", ["employer_blocks", "employer_reports"])
+def test_the_log_leaves_out_listing_decisions_on_someone_too_close_but_not_an_admins(how):
+    """20261229000200_support.sql (public.mod_log): a moderator too close to the employer
+    (private.mod_conflict) doesn't read another moderator's decision on their listing (its title
+    and the decline reason) in the log; an admin does."""
+    e = employer(name="Jana Kralova")
+    m, other = moderator(), moderator()
+    if how == "employer_blocks":
+        ok(post("blocked_users", {"blocked_id": m.id}, e), 201)
+    else:
+        ok(post("reports", {"target_kind": "user", "target_id": m.id, "reason": "harassment"}, e), 201)
+    tag = uuid.uuid4().hex[:8]
+    job = new_job(e, title=f"Hlidani deti Kralova Vinohrady {tag}")
+    reason = f"Neuvadejte v textu adresu Kralova, Manesova 12, a telefon 777123456 ({tag})."
+    ok(decide(other, job, "decline", reason))
+    log = json.dumps(ok(rpc("mod_log", {"p_limit": 200}, m)))
+    assert job["id"] not in log and tag not in log
+    assert job["id"] in json.dumps(ok(rpc("mod_log", {"p_limit": 200}, other)))
+    a = make_admin(worker(age=30))
+    ok(post("blocked_users", {"blocked_id": a.id}, e), 201)
+    rows = [r for r in ok(rpc("mod_log", {"p_limit": 200}, a)) if r["target_id"] == job["id"]]
+    assert [(r["action"], r["note"]) for r in rows] == [("listing", reason)]
+
+
+def test_reports_alone_don_t_take_a_moderator_s_rights_but_an_upheld_one_does():
+    """20261229000600_review_followups.sql (private.is_moderator, private.staff_restricted): three new
+    accounts reporting a moderator restrict the account ('reports'), but the moderator keeps the
+    queues and the decisions; the reports reach another moderator, whose uphold makes the
+    restriction a moderator's, which takes the rights away."""
+    m, other, e = moderator(), moderator(), employer()
+    job = new_job(e)
+    for _ in range(3):
+        ok(post("reports", {"target_kind": "user", "target_id": m.id, "reason": "spam"}, worker()), 201)
+    assert _db_scalar(f"select private.is_restricted('{m.id}')") == "t"
+    assert ok(rpc("am_i_moderator", {}, m)) is True
+    for fn in ("mod_report_queue", "mod_listing_queue", "mod_verification_queue", "mod_support_queue"):
+        assert rpc(fn, {}, m).status_code == 200, fn
+    assert in_queue(m, job)
+    assert m.id not in json.dumps(ok(rpc("mod_report_queue", {}, m)))
+    assert m.id in json.dumps(ok(rpc("mod_report_queue", {}, other)))
+    r = rpc("mod_resolve_report", {"p_target_kind": "user", "p_target_id": m.id, "p_decision": "uphold",
+                                   "p_note": "Potvrzeno"}, other)
+    assert r.status_code in (200, 204), r.text
+    assert ok(rpc("am_i_moderator", {}, m)) is False
+    refused(rpc("mod_listing_queue", {}, m), 403, "not_moderator")
+    refused(decide(m, job, "approve"), 403, "not_moderator")
+    assert own(e, job)["review_state"] == "pending"
 
 
 def test_decline_needs_a_reason_which_only_the_employer_reads():
@@ -518,14 +616,18 @@ def test_a_changed_job_stays_live_once_other_listings_make_the_employer_trusted(
         trusted_after(1)
 
 
-def test_jobs_from_before_the_review_never_go_back_to_it():
+def test_jobs_from_before_the_review_never_go_back_to_it_unless_open_to_under_18s():
     e = employer()
-    old = ok(_svc("POST", "jobs", {"employer_id": e.id, "title": "Stara nabidka", "description": "Z doby pred kontrolou",
-                                   "category": "Pet sitting", "location": "Praha 1", "payment_type": "fixed",
-                                   "payment": 500, "duration": "1 h", "min_age": 15}), 201)[0]
-    ok(patch("jobs", {"title": "Stara nabidka upravena", "description": "Novy popis"}, e,
-             params={"id": f"eq.{old['id']}"}))
-    assert own(e, old)["review_state"] == "approved"
+    olds = {age: ok(_svc("POST", "jobs", {"employer_id": e.id, "title": "Stara nabidka",
+                                          "description": "Z doby pred kontrolou", "category": "Pet sitting",
+                                          "location": "Praha 1", "payment_type": "fixed", "payment": 500,
+                                          "duration": "1 h", "min_age": age}), 201)[0] for age in (18, 15)}
+    for age, old in olds.items():
+        ok(patch("jobs", {"title": "Stara nabidka upravena", "description": "Novy popis"}, e,
+                 params={"id": f"eq.{old['id']}"}))
+    assert own(e, olds[18])["review_state"] == "approved"
+    # Open to people under 18: its new words wait for a moderator like any.
+    assert own(e, olds[15])["review_state"] == "pending"
 
 
 # ----------------------------------------------------------------------------
@@ -787,6 +889,38 @@ def test_a_second_job_posted_before_the_first_was_approved_goes_live_with_it():
     assert own(e, draft)["review_state"] == "approved"
 
 
+def test_a_listing_the_queue_leaves_out_is_neither_decided_nor_put_live_with_another():
+    """20261229000600 §5: mod_decide_listing decides only what mod_listing_queue shows. A pending job
+    that is hidden after reports, or whose employer is suspended, is refused (not_pending), and the
+    approval that makes the employer trusted leaves it pending: no approval row, no job_approved
+    copy, no "It is now visible" notice. It waits until it is back in the queue."""
+    e, m = employer(), moderator()
+    hidden, other = new_job(e, title="Venceni psa v Krci"), new_job(e, title="Venceni psa v Modranech")
+    _db_scalar("set session_replication_role = replica; "
+               f"update public.jobs set hidden = true where id = '{hidden['id']}'")
+    assert in_queue(m, hidden) is None
+    refused(decide(m, hidden, "approve"), 400, "not_pending")
+    ok(decide(m, other, "approve"))
+    assert _db_scalar(f"select private.employer_trusted('{e.id}')") == "t"
+    assert own(e, hidden)["review_state"] == "pending"
+    assert _db_scalar(f"select count(*) from private.job_reviews where job_id = '{hidden['id']}'") == "0"
+    assert _db_scalar(f"select count(*) from private.job_approved where job_id = '{hidden['id']}'") == "0"
+    approvals = [n["link_id"] for n in notifications(e) if n["title"] == "Listing approved"]
+    assert approvals == [other["id"]]
+    # Back in the queue once the report is decided: then a moderator reads and decides it.
+    _db_scalar("set session_replication_role = replica; "
+               f"update public.jobs set hidden = false where id = '{hidden['id']}'")
+    assert in_queue(m, hidden) is not None
+    ok(decide(m, hidden, "approve"))
+    # A suspended employer's waiting listing: refused, even to an admin, as the queue leaves it out.
+    s = employer()
+    held = new_job(s, title="Uklid garaze v sobotu")
+    _db_scalar(f"insert into private.suspensions (user_id, reason, suspended_by) values ('{s.id}', 'test', '{m.id}')")
+    refused(decide(m, held, "approve"), 400, "not_pending")
+    refused(decide(make_admin(worker(age=40)), held, "approve"), 400, "not_pending")
+    assert not [n for n in notifications(s) if n["title"] == "Listing approved"]
+
+
 def test_a_draft_from_before_the_review_doesn_t_make_its_employer_trusted():
     """Every row before 20261229000100 got review_state 'approved' by default, drafts included."""
     e = employer()
@@ -808,13 +942,13 @@ def test_a_draft_from_before_the_review_doesn_t_make_its_employer_trusted():
 # a draft saved before the review existed (20261229000600_review_followups.sql §6)
 # ----------------------------------------------------------------------------
 
-def _pre_review_draft(emp):
+def _pre_review_draft(emp, min_age=15):
     """A draft as every one saved before 20261229000100 is: inserted without the trigger, so
     review_state is 'approved' by the column's default and listed_at is null."""
     jid = _db_scalar(f"""insert into public.jobs (employer_id, title, description, category, location, payment_type,
                            payment, duration, remote, skills, min_age, status)
                          values ('{emp.id}', 'Stary koncept', 'Pred nasazenim', 'Pet sitting', 'Praha 10', 'hourly',
-                                 150, '', false, 'dogs', 15, 'draft') returning id""").splitlines()[0]
+                                 150, '', false, 'dogs', {int(min_age)}, 'draft') returning id""").splitlines()[0]
     assert _db_scalar(f"select review_state || ' ' || coalesce(listed_at::text, '-') from public.jobs "
                       f"where id = '{jid}'") == "approved -"
     return {"id": jid}
@@ -838,11 +972,15 @@ def test_a_draft_from_before_the_review_is_held_when_a_new_employer_publishes_it
 def test_a_draft_from_before_the_review_goes_live_for_a_trusted_employer():
     e, m = employer(), moderator()
     ok(decide(m, new_job(e), "approve"))
-    job = _pre_review_draft(e)
+    job = _pre_review_draft(e, min_age=18)
     ok(patch("jobs", {"status": "open"}, e, params={"id": f"eq.{job['id']}"}))
     mine = own(e, job)
     assert mine["review_state"] == "approved" and mine["listed_at"] is not None
     assert seen_by_others(job)["anon_public_jobs"]
+    # One open to people under 18 waits for a moderator, as any.
+    youth = _pre_review_draft(e)
+    ok(patch("jobs", {"status": "open"}, e, params={"id": f"eq.{youth['id']}"}))
+    assert own(e, youth)["review_state"] == "pending"
 
 
 def test_the_migration_holds_untrusted_employers_old_drafts():
@@ -939,12 +1077,15 @@ def test_a_way_to_get_in_touch_in_any_of_its_forms_sends_the_listing_back(added)
 
 
 def test_a_listing_open_to_under_18s_gets_no_small_fix():
-    """Any word added or removed sends a new employer's approved job for people under 18 back to a
-    moderator (a bare handle is a plain word); fixing diacritics or case changes no word."""
+    """Any change to the words of an approved job for people under 18 sends it back to a moderator,
+    fixing diacritics too; a higher pay doesn't."""
     e, m, job, q = _approved_first_listing(min_age=15)
     teen = worker(age=15)
-    ok(patch("jobs", {"title": "Venčení psa v parku"}, e, params=q))
+    ok(patch("jobs", {"payment": 900}, e, params=q))
     assert own(e, job)["review_state"] == "approved"
+    ok(patch("jobs", {"title": "Venčení psa v parku"}, e, params=q))
+    assert own(e, job)["review_state"] == "pending"
+    ok(decide(m, job, "approve"))
     ok(patch("jobs", {"description": "Prochazka se psem v parku kazde odpoledne, pes je klidny a zvykly na lidi "
                                      "petrnovak"}, e, params=q))
     assert own(e, job)["review_state"] == "pending"
@@ -956,13 +1097,16 @@ def test_a_listing_open_to_under_18s_gets_no_small_fix():
 
 def test_edit_job_asks_whether_a_bigger_change_sends_the_listing_back():
     """rpc/my_listing_change_rechecked: true for the employer's only approved listing, false once
-    another is live, and false for anyone else's job."""
+    another is live, and false for anyone else's job; always true for a job open to people under 18."""
     e, m, job, q = _approved_first_listing()
-    ask = lambda who: ok(rpc("my_listing_change_rechecked", {"p_job": job["id"]}, who))
+    ask = lambda who, j=job: ok(rpc("my_listing_change_rechecked", {"p_job": j["id"]}, who))
     assert ask(e) is True
     assert ask(worker()) is False and ask(employer()) is False
     assert new_job(e)["review_state"] == "approved"
     assert ask(e) is False
+    youth = new_job(e, min_age=15)
+    ok(decide(m, youth, "approve"))
+    assert ask(e, youth) is True
 
 
 def test_small_fixes_don_t_add_up_to_another_listing():
@@ -977,7 +1121,7 @@ def test_small_fixes_don_t_add_up_to_another_listing():
 
 
 # ----------------------------------------------------------------------------
-# a job for people under 18 in the employer's own words (20261229000600_review_followups.sql §5)
+# every job open to people under 18 waits for a moderator (20261229000600_review_followups.sql §5)
 # ----------------------------------------------------------------------------
 
 def _trusted_employer():
@@ -987,43 +1131,43 @@ def _trusted_employer():
 
 
 FLEX = {"schedule_kind": "flexible"}
+WEEKLY = {"schedule_kind": "weekly", "weekdays": [2, 4], "start_time": "16:00", "end_time": "20:00"}
 
 
-@pytest.mark.parametrize("fields", [
-    {**FLEX, "duration": "Asi 3 hodiny v sobotu dopoledne"},
-    {"duration": "2 h"},
-    {"schedule_kind": "weekly", "weekdays": [2, 4], "start_time": "16:00", "end_time": "20:00",
-     "duration": "Každý týden: út, čt, 16:00–20:00, občas i déle"},
-], ids=["flexible", "no-schedule", "weekly-own-words"])
-def test_a_trusted_employer_s_job_for_under_18s_in_their_own_words_waits_for_a_moderator(fields):
+@pytest.mark.parametrize("fields,own_words", [
+    ({**FLEX, "duration": "Asi 3 hodiny v sobotu dopoledne"}, True),
+    ({"duration": "2 h"}, True),
+    ({**WEEKLY, "duration": "Každý týden: út, čt, 16:00–20:00, občas i déle"}, True),
+    ({**WEEKLY, "duration": "Každý týden: út, čt, 16:00–20:00"}, False),
+    ({**WEEKLY, "duration": "Every week: Tue, Thu, 16:00–20:00"}, False),
+    ({"duration": ""}, False),
+], ids=["flexible", "no-schedule", "weekly-own-words", "weekly-cs", "weekly-en", "no-details"])
+def test_a_trusted_employer_s_job_open_to_under_18s_always_waits_for_a_moderator(fields, own_words):
+    """Whatever its words: the text checks only refuse early; the moderator, with the youth rules as a
+    checklist (`youth`), is the guarantee. The same job for adults goes live at once."""
     e, m = _trusted_employer()
     job = new_job(e, min_age=15, **fields)
     assert job["review_state"] == "pending"
     row = in_queue(m, job)
-    assert row["youth_details"] is True and row["min_age"] == 15 and row["duration"] == fields["duration"]
+    assert row["youth"] is True and row["youth_details"] is own_words and row["min_age"] == 15
     assert not any(seen_by_others(job).values())
-    # The same for adults, or the generated text, goes live at once.
     assert new_job(e, min_age=18, **fields)["review_state"] == "approved"
+    assert in_queue(m, new_job(e, min_age=18, title="Uklid garaze")) is None
 
 
-@pytest.mark.parametrize("duration", ["Každý týden: út, čt, 16:00–20:00", "Every week: Tue, Thu, 16:00–20:00", ""])
-def test_a_job_for_under_18s_with_the_generated_schedule_text_goes_live(duration):
-    e, m = _trusted_employer()
-    job = new_job(e, min_age=15, schedule_kind="weekly", weekdays=[2, 4], start_time="16:00", end_time="20:00",
-                  duration=duration)
-    assert job["review_state"] == "approved"
-
-
-def test_a_job_for_under_18s_goes_back_when_its_details_or_age_change():
+def test_a_job_for_under_18s_goes_back_when_its_words_schedule_or_age_change():
     e, m = _trusted_employer()
     job = new_job(e, min_age=15, **FLEX, duration="Asi 3 hodiny v sobotu")
     q = {"id": f"eq.{job['id']}"}
     ok(decide(m, job, "approve"))
-    ok(patch("jobs", {"title": "Venčení psa v sobotu"}, e, params=q))
+    ok(patch("jobs", {"payment": 900}, e, params=q))
     assert own(e, job)["review_state"] == "approved"
-    ok(patch("jobs", {"duration": "Asi 4 hodiny v sobotu"}, e, params=q))
-    assert own(e, job)["review_state"] == "pending"
-    ok(decide(m, job, "approve"))
+    for change in [{"title": "Venčení psa v sobotu"}, {"description": new_job_body()["description"] + " Díky."},
+                   {"duration": "Asi 4 hodiny v sobotu"}, {"min_age": 16}, {"skills": "dogs,cats"},
+                   {**WEEKLY, "duration": ""}]:
+        ok(patch("jobs", change, e, params=q))
+        assert own(e, job)["review_state"] == "pending", change
+        ok(decide(m, job, "approve"))
     adult = new_job(e, min_age=18, **FLEX, duration="Asi 4 hodiny v sobotu")
     assert adult["review_state"] == "approved"
     ok(patch("jobs", {"min_age": 16}, e, params={"id": f"eq.{adult['id']}"}))
@@ -1050,10 +1194,10 @@ def test_a_trusted_employer_s_job_for_under_18s_can_t_ask_for_long_or_night_shif
     assert ok(post("jobs", {**body, "min_age": 18}, e), 201)[0]["review_state"] == "approved"
 
 
-def test_the_approval_that_makes_an_employer_trusted_leaves_their_waiting_under_18_job_in_own_words():
+def test_the_approval_that_makes_an_employer_trusted_leaves_their_waiting_under_18_job():
     e, m = employer(), moderator()
     first = new_job(e, min_age=18)
-    youth = new_job(e, min_age=15, **FLEX, duration="Asi 3 hodiny")
+    youth = new_job(e, min_age=15)
     plain = new_job(e, min_age=18, title="Uklid zahrady")
     ok(decide(m, first, "approve"))
     assert own(e, plain)["review_state"] == "approved"
@@ -1109,8 +1253,10 @@ def test_the_queue_takes_each_employer_in_turn_and_counts_them_all():
     rows = queue(m)
     ids = [r["id"] for r in rows]
     assert victim["id"] in ids
-    # The victim's first listing comes before the flooder's second.
-    assert ids.index(victim["id"]) < ids.index(flood[1]["id"])
+    # The victim's first listing comes before the flooder's second (the flood shares one
+    # created_at, so which one is "second" is the queue's own order).
+    flooded = [i for i in ids if i in {f["id"] for f in flood}]
+    assert ids.index(victim["id"]) < ids.index(flooded[1])
     assert all(r["queue_total"] >= len(rows) for r in rows)
     assert rows[0]["queue_total"] == int(_db_scalar(
         "select count(*) from public.jobs j where j.review_state = 'pending' and j.status = 'open' "
@@ -1128,3 +1274,101 @@ def test_the_queue_leaves_out_hidden_listings_and_suspended_employers():
     assert all(in_queue(m, j) for j in flood)
     ok(rpc("admin_suspend_account", {"p_user": flooder.id, "p_reason": "Spam v nabídkách"}, a))
     assert not any(r["employer_id"] == flooder.id for r in queue(m))
+
+
+# ----------------------------------------------------------------------------
+# an employer who says they are under 18 after posting (20261229000600_review_followups.sql, 16)
+# ----------------------------------------------------------------------------
+
+def test_an_employer_who_becomes_16_while_a_listing_waits_drops_out_of_a_moderator_s_queue():
+    """An employer may type a later year of birth after posting (is_minor). Their waiting listing
+    then leaves a moderator's queue: approving it would publish a job the account itself can't
+    publish, and a decline reason is a free-text message to a minor. Approve and decline answer
+    not_pending; an admin still has it (flagged employer_unconfirmed), and once declined, a change
+    that would send it back to the queue is refused (adult_unconfirmed). Their verification
+    request leaves the moderator's queue too."""
+    e, m, a = employer(name="Nova Firma"), moderator(), make_admin(worker(age=30, name="Alena Spravcova"))
+    ok(post("rpc/request_verification", {"p_kind": "company", "p_company_name": "Nova Firma s.r.o.",
+                                         "p_ico": "27074358"}, e))
+    job = new_job(e, title="Pomoc se stehovanim")
+    assert in_queue(m, job) and in_queue(m, job)["employer_unconfirmed"] is False
+    vq = lambda who: [r["user_id"] for r in ok(rpc("mod_verification_queue", {}, who))["requests"]]
+    assert e.id in vq(m)
+    ok(patch("private_details", {"birth_year": YEAR - 16}, e, params={"user_id": f"eq.{e.id}"}))
+    assert _db_scalar(f"select private.is_minor('{e.id}')") == "t"
+    refused(post("jobs", {**new_job_body(), "min_age": 18, "duration": ""}, e), 403, "adult_unconfirmed")
+    assert in_queue(m, job) is None
+    refused(decide(m, job, "approve"), 400, "not_pending")
+    refused(decide(m, job, "decline", "zprava 0: napiš mi na WhatsApp"), 400, "not_pending")
+    assert own(e, job)["review_state"] == "pending"
+    assert not [n for n in notifications(e) if n["kind"] == "listing_review"]
+    assert e.id not in vq(m) and e.id in vq(a)
+    refused(rpc("mod_decide_verification", {"p_user": e.id, "p_decision": "reject", "p_reason": "napiš mi"}, m),
+            403, "not_pending")
+    # An admin still sees it, marked, and may decline it.
+    assert in_queue(a, job)["employer_unconfirmed"] is True
+    ok(decide(a, job, "decline", "Zaměstnavatelé na Gigvantě musí být plnoletí."))
+    refused(patch("jobs", {"description": "Nosit krabice, nový popis po zamítnutí nabídky."}, e,
+                  params={"id": f"eq.{job['id']}"}), 403, "adult_unconfirmed")
+    assert own(e, job)["review_state"] == "declined"
+
+
+# ----------------------------------------------------------------------------
+# a worker hired on a held job keeps it (20261229000600_review_followups.sql, 14)
+# ----------------------------------------------------------------------------
+
+def test_a_hired_teen_keeps_the_approved_job_when_an_edit_sends_it_back_to_review():
+    """A 16-year-old hired on a job for 15+ loses nothing when the employer's one-word edit sends
+    the job back to a moderator: rpc/my_application_jobs gives them the job as a moderator approved
+    it (never the unchecked words), with its own status, so the website keeps Message, Something
+    went wrong and Leave review. Someone still waiting on their application doesn't get it, nor
+    anyone after a block."""
+    e, m = employer(), moderator()
+    job = new_job(e, min_age=15, description="Venceni psa kazdy vecer, pes je hodny a zvykly na lidi.")
+    ok(decide(m, job, "approve"))
+    teen, waiting = worker(age=16), worker(age=17)
+    app = ok(post("applications", {"job_id": job["id"], "cover_message": "Rad pomuzu"}, teen), 201)[0]
+    ok(post("applications", {"job_id": job["id"], "cover_message": "Rad pomuzu"}, waiting), 201)
+    for st in ("accepted", "in_progress"):
+        ok(patch("applications", {"status": st}, e, params={"id": f"eq.{app['id']}"}))
+    assert ok(rpc("my_application_jobs", {}, teen)) == []
+    ok(patch("jobs", {"description": "Venceni psa kazdy vecer, pes je hodny a zvykly na lidi. Dekujeme."}, e,
+             params={"id": f"eq.{job['id']}"}))
+    assert own(e, job)["review_state"] == "pending"
+    held = ok(rpc("my_application_jobs", {}, teen))
+    assert [j["id"] for j in held] == [job["id"]]
+    got = held[0]
+    assert got["description"] == "Venceni psa kazdy vecer, pes je hodny a zvykly na lidi."
+    assert (got["employer_id"], got["status"], got["under_review"], got["approved_copy"], got["min_age"]) == (
+        e.id, "open", True, True, 15)
+    assert ok(rpc("my_application_jobs", {}, waiting)) == []
+    # Work goes on: completed, and both sides review.
+    ok(patch("applications", {"status": "completed"}, e, params={"id": f"eq.{app['id']}"}))
+    assert ok(rpc("my_application_jobs", {}, teen))[0]["status"] == "open"
+    ok(post("reviews", {"job_id": job["id"], "target_id": e.id, "rating": 5}, teen), 201)
+    # Not after a block.
+    ok(post("blocked_users", {"blocked_id": e.id}, teen), 201)
+    assert ok(rpc("my_application_jobs", {}, teen)) == []
+    r = S.post(f"{URL}/rest/v1/rpc/my_application_jobs", headers={"apikey": ANON, "Authorization": f"Bearer {ANON}",
+                                                                    "Content-Type": "application/json"}, json={})
+    assert r.status_code in (401, 403), r.text
+
+
+def test_a_listing_approved_after_a_wait_is_dated_and_sorted_from_its_approval():
+    """public_jobs.created_at is when the job went live (coalesce(listed_at, created_at),
+    20261229000100_listing_review.sql): a new employer's first listing approved after a wait comes
+    above jobs posted while it waited (the website orders by it) and reads as posted then."""
+    m = moderator()
+    a_emp, b_emp = employer(), employer()
+    job_a = new_job(a_emp, title="Prvni nabidka cekala")
+    job_b = new_job(b_emp, title="Druha nabidka hned")
+    ok(decide(m, job_b, "approve"))
+    ok(decide(m, job_a, "approve"))
+    rows = ok(get("public_jobs", worker(), params={"id": f"in.({job_a['id']},{job_b['id']})",
+                                                   "select": "id,created_at", "order": "created_at.desc"}))
+    assert [r["id"] for r in rows] == [job_a["id"], job_b["id"]]
+    listed = _db_scalar(f"select to_json(listed_at) #>> '{{}}' from public.jobs where id = '{job_a['id']}'")
+    raw = _db_scalar(f"select to_json(created_at) #>> '{{}}' from public.jobs where id = '{job_a['id']}'")
+    assert listed > raw
+    shown = rows[0]["created_at"]
+    assert shown[:19] == listed[:19]

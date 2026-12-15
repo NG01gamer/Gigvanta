@@ -27,6 +27,9 @@ export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_
   'support_reply_empty', 'support_no_account', 'support_conflict', 'support_reply_limit',
   // A request marked done; one reply per moderator to someone under 18 (20261229000200_support.sql).
   'support_done', 'support_reply_once',
+  // A suspended sender can't read a reply; a possible minor's safety request isn't closed
+  // unanswered (20261229000200_support.sql).
+  'sender_suspended', 'support_unanswered',
   // A listing changed while the moderator read it; a company's link and registered name
   // (20261229000400_listing_support_checks.sql).
   'listing_changed', 'company_link_needed', 'company_email_not_business', 'registered_name_needed',

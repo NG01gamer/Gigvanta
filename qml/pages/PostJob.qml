@@ -867,8 +867,8 @@ Item {
                         Layout.fillWidth: true
                         Layout.columnSpan: root.wide ? 2 : 1
                         visible: App.online.active && App.jobs.youthReviewed(root._fields())
-                        text: "This job is open to people under 18 and its schedule is described in your own words, "
-                              + "so a Gigvanta moderator checks it before anyone else sees it."
+                        text: "This job is open to people under 18, so a Gigvanta moderator checks it before anyone "
+                              + "else sees it, and again after any change to its words, schedule or age."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontSM
                         font.family: Theme.fontFamily

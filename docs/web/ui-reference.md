@@ -476,6 +476,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   - "This job isn't available": "It may have an age limit, be in a category you hid in
     Settings, come from someone you blocked, or have been hidden after reports."
   - "This job is no longer listed": "The employer may have closed or removed it."
+  - A job they were hired on (accepted, in progress or completed) that went back to review after the employer's edit keeps its row, title link, Message employer, Something went wrong and Leave review, as a moderator approved it (rpc/my_application_jobs), with "The employer changed this job after it was approved. You see the version a moderator approved." under it; the job page shows the same note under its title.
   - Both offer "Browse jobs".
 - Block dialog: "Block <name>?" / "You won't see their jobs, and neither of you will be
   able to message the other. You can unblock them in Settings." Button "Block".
@@ -651,7 +652,16 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   state in a note under the title, with "Edit the job and send it for review again" when
   declined. The notice `listing_review` ("Listing approved" / "Listing not approved" with
   the reason) opens the job in My jobs. Desktop app: the same badge and sentence in My jobs
-  and on the job page (schema v19).
+  and on the job page (schema v19). A job open to people under 18 waits for a moderator
+  whoever posts it (an admin's own too), and again after any change to its words,
+  schedule or age: its held note reads "A Gigvanta moderator checks every job open to people
+  under 18 before it is shown to anyone. …", its toast "Job sent for review. A Gigvanta
+  moderator checks every job open to people under 18 before anyone else sees it. …", Post a
+  job says so before Publish ("This job is open to people under 18, so a Gigvanta moderator
+  checks it before anyone else sees it, and again after any change to its words, schedule or
+  age."), and Edit job on an approved one says "This job is open to people under 18, so any
+  change to its words, schedule or age sends it back to a Gigvanta moderator, …" (desktop
+  app: the same sentences in Post a job, My jobs and the job page).
 - Delete dialog: "Delete “<title>”?" Body: "This also removes its N applications.
   All conversations about it are kept. This can't be undone. If you only want to stop
   new applications, close the job instead." (no applications: "All conversations about
@@ -1108,7 +1118,11 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   "Verification not approved" or "Not verified"), for a company request the company name
   and IČO with "Check in ARES", the name given for verification, "Other jobs by this
   employer"; the job's category, place, pay, when, "Schedule details", minimum age and
-  skills, and the description as written. "Approve"; "Reason for declining" (up to 500
+  skills, and the description as written. A job open to people under 18 has the box "Open to
+  people under 18: check that the job keeps these rules" with "No work between 22:00 and
+  06:00.", "A shift is at most 8 hours." and "At most 40 hours in any 7 days.", and "Schedule
+  in the employer's own words: check the details against the age" when its schedule details
+  are the employer's own words. "Approve"; "Reason for declining" (up to 500
   characters; "The employer reads it. …") and "Decline" (without a reason: "Write a reason
   the employer will see."). The card goes after a decision, with a toast. When the employer
   changed the job since the page loaded it, the card is drawn again as it is now with "The
@@ -1125,11 +1139,16 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   notice on Gigvanta. Their email only says a reply arrived.", 4000 characters, counter) and
   "Send reply" ("Reply sent."). A signed-out sender (admins only: the sender's age is unknown,
   so moderators don't get these requests nor the address): "This person wasn't signed in, so
-  only admins see this request. Reply by email; the reply isn't kept here.", when the address
+  only admins see this request. Reply from Gigvanta's shared support mailbox, never from your
+  own; the reply isn't kept here.", when the address
   is an account's that may be under 18 also "This address belongs to an account that may be
   under 18. Don't put anyone's name or what anyone wrote in the reply.", and "Reply by email"
   (`mailto:<email>?subject=Gigvanta support`); without the address "An admin answers this
-  one." "Mark resolved" / "Open again". The log names "Support: replied",
+  one." A suspended sender's card also says "Account suspended" by the heading, and instead of
+  Reply: for an admin "This account is suspended and can't sign in, so a reply here would never
+  be read. Reply from Gigvanta's shared support mailbox, never from your own.", the account's
+  address and "Reply by email"; for a moderator "This account is suspended and can't sign in
+  to read a reply. An admin answers by email." "Mark resolved" / "Open again". The log names "Support: replied",
   "Support: resolved", "Support: opened again" with the kind "Support", never the text.
 - Reports: the kind, "Reported by <n> people", the reasons (a known reason in the page's
   language, the reporter's own words as written), the text that was reported,
@@ -1387,7 +1406,8 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 | restricted (comment) | a limited account's comment on a post by someone under 18, or an edit of its text. The server's hint is `restricted`; the web shows `refusal.restricted_comment` for it in the comment context, the app maps it to `restricted_comment` for `post_comments` | "Several people reported this account, so it can't comment on posts by anyone under 18 until a Gigvanta moderator has reviewed the reports." |
 | name_locked | a limited account changing its name | "Several people reported this account, so its name can't be changed until a Gigvanta moderator has reviewed the reports." |
 | support_topic, support_message_short, support_message_long, support_email, support_bot_check | Help and support form (web) | "Choose what your question is about." / "Write at least 20 characters, so we know how to help." / "The message can be at most 4000 characters." / "Enter an email address we can reply to." / "Finish the check that you're not a bot, then send again." |
-| support_reply_empty, support_no_account, support_conflict, support_reply_limit, support_done, support_reply_once | Moderation, Support (web) | "Write the reply first." / "This request was sent without an account, so it can't get a notice. Reply by email." / "The rules for contact with people under 18 don't let you write to this person, so an admin has to answer this request." / "This request has had as many replies as it may for now (3 an hour, 5 a day). Please wait before you write again." / "This request is marked done. Mark it as new again before you reply." / "You have already answered this request. The person may be under 18 and can't reply here: another moderator or an admin can write, or they can send a new request." |
+| support_reply_empty, support_no_account, support_conflict, support_reply_limit, support_done, support_reply_once | Moderation, Support (web) | "Write the reply first." / "This request was sent without an account, so it can't get a notice. Reply by email." / "The rules for contact with people under 18 don't let you write to this person, so an admin has to answer this request." / "This request has had as many replies as it may for now (3 an hour, 5 a day). Please wait before you write again." / "This request is marked done. Mark it as new again before you reply." / "You have already answered this person in the last 30 days. They may be under 18, can't reply here and can't see who answered: another moderator or an admin takes it further." |
+| sender_suspended, support_unanswered | Moderation, Support (web) | "This account is suspended and can't sign in, so it would never read a reply here. An admin answers by email." / "This person may be under 18 and nobody has answered them yet. Answer before you mark it resolved, or leave it to an admin." |
 | suspended (no contact address set) | any write; sign-in | "…To ask about it, write to Gigvanta support on gigvanta.eu/#/support." (it was "use the contact details on Gigvanta's website") |
 | job_text_locked | a limited employer changing the text, pay, schedule or other details (or lowering the minimum age) of a job someone under 18 applied to or chats about | "Several people reported this account, so a job that someone under 18 applied to or chats about can't be changed (its text, pay, dates or other details) until a Gigvanta moderator has reviewed the reports. You can still close the job, raise its minimum age or delete it." |
 | id_fixed | changing a row's id | internal, never shown. Give a generic "Couldn't save. Please try again." |

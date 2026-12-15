@@ -89,8 +89,7 @@ public:
     Q_INVOKABLE QVariantMap scheduleDetails(const QString& current, const QVariantMap& previous,
                                             const QVariantMap& next) const;
     // Whether a job with these fields waits for a Gigvanta moderator whoever
-    // posts it (online): for people under 18, with schedule details in the
-    // employer's own words (every flexible job with details is one).
+    // posts it (online): every job open to people under 18.
     Q_INVOKABLE bool youthReviewed(const QVariantMap& fields) const;
     // The duration kind the schedule implies; `chosen` for Flexible or none.
     Q_INVOKABLE QString derivedDurationKind(const QVariantMap& fields, const QString& chosen) const;

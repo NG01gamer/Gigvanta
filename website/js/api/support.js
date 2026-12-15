@@ -57,9 +57,17 @@ export async function mySupportRequests({ signal } = {}) {
   return Array.isArray(data) ? data : [];
 }
 
-/** supportQueue(state) -> requests for staff: 'new' oldest first, 'done' newest first. */
-export async function supportQueue(state = 'new', { signal } = {}) {
-  const data = await rpc('mod_support_queue', { p_state: state === 'done' ? 'done' : 'new' }, { ...asMe(), signal });
+/** How many requests the staff list shows at a time (mod_support_queue). */
+export const SUPPORT_PAGE = 200;
+
+/**
+ * supportQueue(state, {offset}) -> requests for staff: 'new' by topic and account age, 'done'
+ * newest first; SUPPORT_PAGE from `offset` on, each row with queue_total (all of them).
+ */
+export async function supportQueue(state = 'new', { signal, offset = 0 } = {}) {
+  const from = Math.max(0, Math.floor(Number(offset) || 0));
+  const data = await rpc('mod_support_queue', { p_state: state === 'done' ? 'done' : 'new', p_offset: from },
+                         { ...asMe(), signal });
   return Array.isArray(data) ? data : [];
 }
 

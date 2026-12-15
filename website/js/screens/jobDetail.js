@@ -258,9 +258,13 @@ export async function render({ params, signal }) {
   const page = el('section', { class: 'wrap screen job-page' },
     el('header', { class: 'job-head' },
       el('p', { class: 'eyebrow' }, categoryLabel(job.category)),
-      el('h1', { attrs: { tabindex: '-1' } }, job.title),
+      el('h1', { attrs: { tabindex: '-1' } }, job.title || t('applications.jobUnderReview')),
       !isOpen ? statusBadge(job.status) : null,
       own ? reviewNotice(job) : null,
+      // A job I was hired on, waiting for review again after the employer's edit
+      // (rpc/my_application_jobs): shown as a moderator approved it.
+      !own && job.under_review && job.approved_copy
+        ? el('p', { class: 'note', attrs: { role: 'status' } }, t('applications.approvedCopy')) : null,
       payFigure(job, { label: true }),
       slots[0]),
     el('div', { class: 'job-layout' },
@@ -289,6 +293,6 @@ export async function render({ params, signal }) {
         isWorker && !own && routeAvailable('messages')
           ? messageButton({ otherId: job.employer_id, jobId: job.id, label: t('applications.message') }) : null)),
     similarSection);
-  page.dataset.screenTitle = job.title;
+  page.dataset.screenTitle = job.title || t('applications.jobUnderReview');
   return page;
 }

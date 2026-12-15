@@ -17,7 +17,9 @@ výpomoc za barem / doplňování zboží / doučování]. Na Gigvantě:
 - odměnu si domluvíte a zaplatíte přímo, Gigvanta platby neřeší.
 
 První nabídku nového zaměstnavatele před zveřejněním zkontroluje moderátor;
-dokud je na Gigvantě některá vaše schválená nabídka, nové se zveřejní hned.
+dokud je na Gigvantě některá vaše schválená nabídka, nové nabídky pro dospělé
+se zveřejní hned. Každou nabídku otevřenou lidem do 18 let moderátor
+zkontroluje vždy předem.
 Jakmile bude ověření otevřené (web to uvede), půjde firmu ověřit podle IČO, bez
 fotek dokladů: moderátor IČO dohledá v ARES a napíše vám na firemní e-mail na
 vlastní doméně firmy, který uvedete; firma je ověřená, jakmile z této adresy

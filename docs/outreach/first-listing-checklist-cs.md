@@ -48,11 +48,10 @@ Mezery se do 120 počítají, interpunkce a emoji ne.
 - [ ] Zaměstnavatel vidí u nabídky „Čeká na kontrolu“, dokud ji moderátor
       neschválí; potom ji uvidí všichni.
 - [ ] Opravit překlep ve schválené nabídce pro dospělé lze kdykoli. Větší
-      změna první nabídky (termín, věk, místo, nižší odměna nebo nový text),
-      nebo jakákoli změna jejího textu, pokud je otevřená lidem do 18 let, ji
-      vrátí moderátorovi a další nabídky počkají, než ji znovu schválí. Nabídku pro
-      lidi do 18 let s časem práce popsaným vlastními slovy kontroluje
-      moderátor vždy.
+      změna první nabídky (termín, věk, místo, nižší odměna nebo nový text) ji
+      vrátí moderátorovi a další nabídky počkají, než ji znovu schválí. Každou
+      nabídku otevřenou lidem do 18 let kontroluje moderátor vždy předem, a
+      znovu po každé změně jejího textu, termínu nebo věku.
 - [ ] Firma může požádat o ověření podle IČO (bez fotek dokladů), jakmile je
       ověření otevřené. Moderátor IČO dohledá v ARES a napíše na firemní
       e-mail na vlastní doméně firmy, který je v žádosti; firma je ověřená,

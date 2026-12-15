@@ -188,21 +188,15 @@ private slots:
         QCOMPARE(schedule::youthClash(schedule::fromRow(job), minAge), clash);
     }
 
-    // A job held for a moderator whoever posts it (the server's private.listing_youth_free_text,
-    // the website's youthReviewed): under 18, schedule details in the employer's own words.
+    // A job held for a moderator whoever posts it (the server's private.listing_youth_review,
+    // the website's youthReviewed): every job open to people under 18.
     void youthReviewedFollowsTheServer()
     {
-        const QVariantMap weekly{ { "schedule_kind", "weekly" }, { "weekdays", "2,4" }, { "start_time", "16:00" },
-                                  { "end_time", "20:00" } };
-        const schedule::Schedule w = schedule::fromRow(weekly);
-        const schedule::Schedule flex = schedule::fromRow({ { "schedule_kind", "flexible" } });
-        QVERIFY(schedule::youthReviewed(flex, 15, QStringLiteral("Sobota dopoledne, asi 3 hodiny")));
-        QVERIFY(schedule::youthReviewed(schedule::Schedule{}, 16, QStringLiteral("2 h")));
-        QVERIFY(!schedule::youthReviewed(flex, 18, QStringLiteral("Kdykoli")));
-        QVERIFY(!schedule::youthReviewed(w, 15, schedule::text(w, QStringLiteral("cs"))));
-        QVERIFY(!schedule::youthReviewed(w, 15, QStringLiteral(" ") + schedule::text(w, QStringLiteral("en"))));
-        QVERIFY(!schedule::youthReviewed(w, 15, QString()));
-        QVERIFY(schedule::youthReviewed(w, 15, QStringLiteral("Út a čt odpoledne, občas déle")));
+        QVERIFY(schedule::youthReviewed(15));
+        QVERIFY(schedule::youthReviewed(16));
+        QVERIFY(schedule::youthReviewed(17));
+        QVERIFY(!schedule::youthReviewed(18));
+        QVERIFY(!schedule::youthReviewed(21));
     }
 
     void nullRowIsNoSchedule()

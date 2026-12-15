@@ -127,3 +127,26 @@ test('the texts for a changed listing and a company\'s link are in both language
   assert.match(strings.en['mod.ares.match'], /doesn't prove/);
   assert.doesNotMatch(strings.en['mod.ares.lede'], /without ID files/);
 });
+
+test('the staff support list pages past 200 by offset, and says how many there are in both languages', async () => {
+  const { supportQueue, SUPPORT_PAGE } = await import('../../../website/js/api/support.js');
+  assert.equal(SUPPORT_PAGE, 200);
+  reply.body = [{ id: JOB, queue_total: 431 }];
+  assert.deepEqual(await supportQueue('new'), [{ id: JOB, queue_total: 431 }]);
+  assert.match(calls[0].url, /\/rest\/v1\/rpc\/mod_support_queue$/);
+  assert.deepEqual(calls[0].body, { p_state: 'new', p_offset: 0 });
+  await supportQueue('done', { offset: 400 });
+  assert.deepEqual(calls[1].body, { p_state: 'done', p_offset: 400 });
+  await supportQueue('weird', { offset: -5 });
+  assert.deepEqual(calls[2].body, { p_state: 'new', p_offset: 0 });
+  for (const lang of ['en', 'cs']) {
+    useStrings(strings[lang]);
+    for (const key of ['mod.support.more', 'mod.support.prevPage', 'mod.support.nextPage']) {
+      assert.ok(strings[lang][key], `${lang} ${key}`);
+    }
+    assert.match(strings[lang]['mod.support.more'], /\{first\}.*\{last\}.*\{total\}/);
+  }
+  assertFormalCzech(strings.cs['mod.support.more']);
+  // The Czech approval notice doesn't promise that everyone sees the job.
+  assert.doesNotMatch(strings.cs['notif.listing_review.approved.body'], /všichni/);
+});

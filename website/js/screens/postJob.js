@@ -275,8 +275,7 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
   }
   const ownNote = el('p', { class: 'field-hint own-note', attrs: { 'aria-live': 'polite' }, hidden: true },
     t('post_job.when.ownText'));
-  // Open to under-18s with schedule details in the employer's own words: every such job waits for a
-  // moderator, whoever posts it (an admin's own go live).
+  // Open to under-18s: every such job waits for a moderator, whoever posts it (an admin's own go live).
   const reviewNote = el('p', { class: 'note review-note', attrs: { 'aria-live': 'polite' }, hidden: true },
     t('post_job.youthReviewNote'));
   const changeNote = rechecked
@@ -407,7 +406,8 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
   function drawYouth() {
     const s = { ...schedule(), min_age: Number(f.min_age.input.value) };
     clash = youthClash(s) || youthText(s.min_age);
-    reviewNote.hidden = admin || !youthReviewed({ ...s, duration: f.duration.input.value });
+    // Editing an approved job open to under-18s: the change note says it instead.
+    reviewNote.hidden = admin || !youthReviewed(s) || (rechecked && Number(j.min_age) < 18);
     const caution = !clash && youthCaution(s);
     const notes = caution ? youthNotes(s) : [];
     // Rebuilt only when it says something else: the box is a live region, and
@@ -651,7 +651,8 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
   }
   // A job waiting for a moderator, or declined, isn't in Find work whatever its status.
   const intro = !job ? 'new' : j.status === 'draft' ? 'draft' : j.review_state === 'pending' ? 'held'
-    : j.review_state === 'declined' ? 'declined' : j.status === 'closed' ? 'closed' : rechecked ? 'openRechecked' : 'open';
+    : j.review_state === 'declined' ? 'declined' : j.status === 'closed' ? 'closed'
+    : rechecked ? (Number(j.min_age) < 18 ? 'openRecheckedYouth' : 'openRechecked') : 'open';
   const page = el('section', { class: 'wrap screen post-job' },
     el('h1', { attrs: { tabindex: '-1' } }, t(job ? 'post_job.editTitle' : 'post_job.title')),
     el('p', { class: 'lede' }, t(`post_job.intro.${intro}`)),

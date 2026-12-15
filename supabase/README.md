@@ -1311,9 +1311,11 @@ stricter rules:
     declined job) and `jobs.listed_at` (when an approved job went live, if
     later than `created_at`: a moderator's approval, an approved draft
     published; null otherwise). `anon` gets the column grant on all three,
-    so `select=*` keeps working. `public_jobs` keeps its columns (only its
-    filter changes): a new column would stop the older files that define it
-    from running again.
+    so `select=*` keeps working. `public_jobs` keeps its columns (its
+    filter changes, and its `created_at` is `coalesce(listed_at, created_at)`,
+    when the job went live, so a listing approved after a wait is dated and
+    sorted from its approval): a new column would stop the older files that
+    define it from running again.
     The trigger `jobs_review_hold` (not security definer, as `jobs_guard`)
     sets the three columns on a client's insert and keeps them on a client's
     update, except that a declined job whose title, description, "Schedule
@@ -1418,11 +1420,16 @@ stricter rules:
       one from anyone they deal with (an application, a review or a chat
       between them), nor one whose message names them (their full name,
       else their display name without its place, as first and last name
-      together, either way round, Czech endings on the last name only; or
-      their company's whole name without its legal form; one word alone
+      together, either way round, Czech case endings on both names; or
+      their company's whole name without its legal form, its words with
+      case endings too; one word alone
       never: `private.support_names_staff`), nor
       any while their own account is restricted (`private.support_visible`):
-      a safety request is often about the person who would read it. A
+      a safety request is often about the person who would read it. From
+      someone who may be under 18, a moderator also gets none while their
+      account has any open restriction (one only reports made too), and
+      none sent after an earlier request of theirs that the moderator
+      answered (the teen can't see who answered them). A
       signed-out request's sender is the account with its email address,
       checked the same way; a signed-in request whose account is gone goes
       to admins only. Reply
@@ -1439,14 +1446,20 @@ stricter rules:
       an hour or 5 within a day, from all staff together; 400 `support_done`
       for a request marked done, which `mod_support_done(p_request, false)`
       reopens first, logged; 403 `support_reply_once` for a moderator, not
-      an admin, who already answered this request from someone who may be
-      under 18: they can't answer in the thread, so each moderator writes
-      once per request and a new request from them opens a new one). The sender gets a notice of kind `support`,
+      an admin, who already answered someone who may be under 18 in the
+      last 30 days, whichever of their requests it was: they can't answer
+      in the thread nor see who answered, so another moderator or an admin
+      takes it further, and the moderator doesn't get their later requests
+      at all; 400 `sender_suspended` for a suspended account, which can't
+      sign in to read a reply: an admin answers by email, as the queue
+      marks it `suspended` and gives an admin its address). The sender gets a notice of kind `support`,
       title "Reply from Gigvanta support", the reply as its body, linked to
       the request. It is emailed in the account group with a fixed line that
       says only that a reply arrived (link `#/support`), never the reply, so
       the minors' email rules hold; quiet hours apply as to every email.
-    * `rpc/mod_support_done(p_request, p_done)`: resolved, or open again.
+    * `rpc/mod_support_done(p_request, p_done)`: resolved, or open again. A
+      moderator, not an admin, doesn't resolve a safety request of someone
+      who may be under 18 that nobody answered (400 `support_unanswered`).
     * Replies, resolved and opened again are in the moderators' log
       (`rpc/mod_log`: action `support`, target kind `support`, decision
       `reply` | `done` | `reopen`, `{"topic": ...}` in details, never the
@@ -1457,7 +1470,11 @@ stricter rules:
     * `rpc/export_my_data()` gains `support_requests`: the person's own, with
       the replies (no staff, network or bot-check fields).
     A request and its replies are deleted with the account that sent it
-    (`on delete cascade`; the log keeps only the topic). The minute job
+    (the log keeps only the topic), except a safety request nobody has
+    marked done: it stays without the account (`on delete set null`), for
+    admins only, so deleting an account never wipes an abuse report no one
+    has read (`private.account_delete_reviews_and_support`,
+    `20261229000600_review_followups.sql`). The minute job
     deletes a request that failed the bot check a day later and one marked
     done a year after that, and forgets a signed-out sender's email address
     a year after the request (the privacy page says so).
@@ -1684,9 +1701,35 @@ stricter rules:
       an hour from one network address (hashed with the signed-out path's
       key, kept in `support_requests.ip_hash` and cleared after 2 days as
       theirs); past it, 429 `support_busy`. It is never one count shared by
-      every new account, and an account that may be under 18
-      (`private.possibly_minor`) or has an application, a chat or a report is
-      never refused: the queue's order keeps staff from being flooded.
+      every new account. Accounts that may be under 18
+      (`private.possibly_minor`) have their own count from the address, 3
+      times as high, so typing a young year of birth can't lift the cap and
+      a flood can't use up a teen's; a report filed by the account itself
+      lets nothing through. Only an application to a job a moderator
+      approved (either side) or a chat in which an account over a day old
+      has written does. Within safety, new accounts that may be under 18 come
+      before the other new ones. `mod_support_queue(p_state, p_offset)`
+      gives 200 rows from `p_offset` on, each with `queue_total`, and the
+      website pages through them, so a buried request is never out of
+      reach. Each row also has `suspended` (the sender's account is
+      suspended), and for an admin `email` is then the account's address:
+      `mod_support_reply` refuses such a request (400 `sender_suspended`).
+    * **Held jobs stay with hired workers** (new `public.my_application_jobs`):
+      the caller's jobs they were hired on (accepted, in progress or
+      completed) that aren't approved now, as a moderator last approved them
+      (`private.job_approved`; a job without that copy as it is, without its
+      title and description for someone who may be under 18), with the job's
+      own status, so the website keeps Message, Something went wrong and
+      Leave review when an edit sends the job back to review.
+    * **Unconfirmed employers** (`public.mod_listing_queue`,
+      `public.mod_decide_listing`, `public.mod_verification_queue`,
+      `private.jobs_review_hold`; `public.mod_decide_verification` in
+      `20261229000400_listing_support_checks.sql`): a moderator, not an admin,
+      doesn't get the listings of an employer who hasn't confirmed being 18
+      or over (`private.employer_unconfirmed`), nor the verification request
+      of such an employer or of anyone who may be under 18 (400
+      `not_pending`); a change that would send such an employer's job back to
+      the queue is refused (403 `adult_unconfirmed`).
     * **Trust** (new `private.listing_counts_for_trust`,
       `private.employer_trusted`, `private.listing_reheld`,
       `public.mod_decide_listing`): only listings that were public count (not
@@ -1694,8 +1737,11 @@ stricter rules:
       employer whose only job from before item 47 was a draft (approved by
       the column's default) is reviewed like a new one. When an approval
       makes the employer trusted, their other open listings waiting for
-      review that were never declined go live too (`listed_at` now), each
-      with a log row and a "Listing approved" notice. Trust lasts while
+      review that were never declined and aren't hidden go live too
+      (`listed_at` now), each with a log row and a "Listing approved"
+      notice. A listing the queue leaves out (hidden after reports, a
+      suspended employer's, not open) can't be decided (400 `not_pending`)
+      until it is back in the queue. Trust lasts while
       those listings are there: deleting them, or a report hiding them,
       takes it away (the outreach texts say "while one of your approved
       listings is on Gigvanta").
@@ -1764,6 +1810,13 @@ stricter rules:
       them, `profile_text_held` in the download) and add this branch's
       (approved jobs only; listing and support rows, also left out when about
       the moderator; `support_requests`).
+    * **Reports** (`public.mod_report_queue`, `public.mod_resolve_report`,
+      new `private.report_conflict`): a moderator who isn't an admin doesn't
+      get, and can't decide (403 `own_case`), the reports about an item
+      whose owner, whose review subject or any of whose open reporters is
+      too close to them (`private.mod_conflict`: blocked either way,
+      reported either way, dealing with each other), as the listing,
+      verification and support paths. An admin does.
     * **A company's link** (`public.mod_decide_verification`,
       `20261229000400_listing_support_checks.sql`): `p_link` is
       `business_email` only. Gigvanta has no data box (datová schránka), so

@@ -3,6 +3,7 @@
 import { rest, rpc, ApiError } from './http.js';
 import { getSession } from './auth.js';
 import { getProfile } from './profiles.js';
+import { heldJobs } from './applications.js';
 import { normalizeSchedule, SCHEDULE_FIELDS } from '../core/schedule.js';
 
 const TTL_MS = 60 * 1000;
@@ -13,7 +14,10 @@ const who = () => { const s = getSession(); return s ? s.user.id : 'anon'; };
 /** Forgets the cached list (after applying, reporting or blocking). */
 export function invalidateJobs() { cache = null; }
 
-/** listOpenJobs({signal}) -> Job[] (rows of public_jobs, newest first). */
+/**
+ * listOpenJobs({signal}) -> Job[] (rows of public_jobs, newest first: their created_at is when the
+ * job went live, so a listing approved after a wait counts from its approval).
+ */
 export async function listOpenJobs({ signal } = {}) {
   const me = who();
   if (cache && cache.who === me && Date.now() - cache.at < TTL_MS) return cache.data;
@@ -27,14 +31,16 @@ export async function listOpenJobs({ signal } = {}) {
 
 /**
  * getJob(id) -> Job | null. public_jobs first; signed in, then the jobs row
- * itself, which also shows own jobs and jobs applied to that aren't open (with status).
+ * itself, which also shows own jobs and jobs applied to that aren't open (with status),
+ * then a job I was hired on that waits for review again, as a moderator last
+ * approved it (with under_review: true).
  */
 export async function getJob(id, { signal } = {}) {
   const { data } = await rest('GET', 'public_jobs', { query: { select: '*', id: `eq.${id}` }, signal });
   if (Array.isArray(data) && data[0]) return data[0];
   if (!getSession()) return null;
   const own = await rest('GET', 'jobs', { query: { select: '*', id: `eq.${id}` }, signal });
-  const job = Array.isArray(own.data) ? own.data[0] : null;
+  const job = (Array.isArray(own.data) ? own.data[0] : null) || (await heldJobs({ signal })).get(id) || null;
   if (!job) return null;
   const p = await getProfile(job.employer_id, { signal }).catch(() => null);
   return { ...job, employer_name: p ? p.display_name : '', employer_avatar_color: p ? p.avatar_color : null,

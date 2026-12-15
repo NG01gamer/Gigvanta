@@ -1794,6 +1794,142 @@
     {
       "text": "8-hour days",
       "expect": false
+    },
+    {
+      "text": "každý den 8 hodin",
+      "expect": true
+    },
+    {
+      "text": "7 dní v týdnu po 6 hodinách",
+      "expect": true
+    },
+    {
+      "text": "po-ne 7 hodin denně",
+      "expect": true
+    },
+    {
+      "text": "6x týdně 8 hodin",
+      "expect": true
+    },
+    {
+      "text": "every day 8 hours",
+      "expect": true
+    },
+    {
+      "text": "8 hours a day, 7 days a week",
+      "expect": true
+    },
+    {
+      "text": "Mon-Sun, 7 hours a day",
+      "expect": true
+    },
+    {
+      "text": "6 dní v týdnu, 8 h denně",
+      "expect": true
+    },
+    {
+      "text": "8 hodin denně, i o víkendech",
+      "expect": true
+    },
+    {
+      "text": "pondělí až neděle 7 hodin",
+      "expect": true
+    },
+    {
+      "text": "šestkrát týdně osm hodin",
+      "expect": true
+    },
+    {
+      "text": "po-so 7 h denně",
+      "expect": true
+    },
+    {
+      "text": "six days a week, 8 hours",
+      "expect": true
+    },
+    {
+      "text": "8hodinové směny, 6 dní v týdnu",
+      "expect": true
+    },
+    {
+      "text": "denně, směny po 7 hodinách",
+      "expect": true
+    },
+    {
+      "text": "8 hodin denně",
+      "expect": false
+    },
+    {
+      "text": "po-pá 8 hodin",
+      "expect": false
+    },
+    {
+      "text": "každý den 5 hodin",
+      "expect": false
+    },
+    {
+      "text": "3x týdně 4 hodiny",
+      "expect": false
+    },
+    {
+      "text": "2x týdně, celkem 12 hodin",
+      "expect": false
+    },
+    {
+      "text": "5 dní v týdnu, 8 h denně",
+      "expect": false
+    },
+    {
+      "text": "pondělí až pátek 8 hodin",
+      "expect": false
+    },
+    {
+      "text": "každý den po-pá 8 hodin",
+      "expect": false
+    },
+    {
+      "text": "denně 4 hodiny",
+      "expect": false
+    },
+    {
+      "text": "5 days a week, 8 hours a day",
+      "expect": false
+    },
+    {
+      "text": "15-20 hodin týdně, po-ne",
+      "expect": false
+    },
+    {
+      "text": "4 hodiny denně, i o víkendech",
+      "expect": false
+    },
+    {
+      "text": "6x týdně, 30 hodin týdně",
+      "expect": false
+    },
+    {
+      "text": "8hodinové směny",
+      "expect": false
+    },
+    {
+      "text": "celý týden po 8 hodinách",
+      "expect": true
+    },
+    {
+      "text": "8 h/den, 6 dní/týden",
+      "expect": true
+    },
+    {
+      "text": "ve dnech po-so 8 hodin",
+      "expect": true
+    },
+    {
+      "text": "the whole week, 7 hours a day",
+      "expect": true
+    },
+    {
+      "text": "celý týden po 5 hodinách",
+      "expect": false
     }
   ]
 }

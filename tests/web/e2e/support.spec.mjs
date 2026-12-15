@@ -10,8 +10,8 @@
 // this file in two workers at once; test_support.py sets its own limits). The staff
 // queue is cleared first: it lists the 200 oldest open requests, and the stack is
 // never reset.
-import { test, expect, signUpApi, signInPage, makeAdmin, makeModerator, restAs, dbScalar, uniqueEmail, axeCheck }
-  from './fixtures.mjs';
+import { test, expect, signUpApi, signInPage, makeAdmin, makeModerator, restAs, dbScalar, uniqueEmail, axeCheck,
+  suspendApi } from './fixtures.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -63,6 +63,8 @@ test('a signed-out visitor sends a question; an admin gets a mailto link to answ
   await expect(card).toContainText(email);
   await expect(card).toContainText('Bot check not done');
   await expect(card).toContainText('only admins see this request');
+  // From a shared mailbox, never staff's own.
+  await expect(card).toContainText('Reply from Gigvanta\'s shared support mailbox, never from your own');
   await expect(card).not.toContainText('may be under 18');
   await expect(card.getByRole('link', { name: 'Reply by email' }))
     .toHaveAttribute('href', `mailto:${email}?subject=Gigvanta%20support`);
@@ -146,4 +148,56 @@ test('a moderator answers a signed-in person\'s safety question, and the reply a
   await note.click();
   await expect(page).toHaveURL(/#\/support$/);
   await expect(page.locator('.support-item').filter({ hasText: tag })).toContainText('v Nastavení');
+});
+
+test('past 200 open requests, staff see how many there are and page on to the rest', async ({ page, tag }) => {
+  // 20261229000600_review_followups.sql: mod_support_queue gives queue_total and pages by p_offset,
+  // so a request past the first 200 is never silently out of reach. The extra requests are dated
+  // later than any other open one, so they sort last and push nobody else's off the first page.
+  dbScalar(`insert into private.support_requests (topic, message, email, bot_state, created_at)
+            select 'other', 'Request number ' || g || ' ${tag}', 'p' || g || '@example.com', 'unchecked',
+                   now() + interval '1 hour' + g * interval '1 second' from generate_series(1, 205) g;`);
+  try {
+    const admin = await makeAdmin(await signUpApi({ role: 'worker', age: 30, name: `Správce ${tag}` }));
+    await signInPage(page, admin);
+    await page.goto('/#/moderation/support');
+    await expect(page.locator('main .note').filter({ hasText: /Requests 1–200 of \d+ are shown/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Previous requests' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Next requests' }).click();
+    await expect(page).toHaveURL(/#\/moderation\/support\?from=200$/);
+    await expect(page.getByRole('article').filter({ hasText: `Request number 205 ${tag}` })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Previous requests' })).toBeVisible();
+    await axeCheck(page);
+  } finally {
+    dbScalar(`update private.support_requests set state = 'done', done_at = now() where message like '%${tag}';`);
+  }
+});
+
+test('a suspended sender\'s request is marked, and an admin answers it by email, not here', async ({ page, tag }) => {
+  // A suspended account can't sign in to read a reply (mod_support_reply refuses: sender_suspended).
+  const employer = await signUpApi({ role: 'employer', age: 30, name: `Firma ${tag}` });
+  await restAs(employer, 'POST', 'rpc/submit_support_request',
+    { p_topic: 'safety', p_message: `Proč mi zmizela nabídka? Prosím o vysvětlení. ${tag}` });
+  const admin = await makeAdmin(await signUpApi({ role: 'worker', age: 30, name: `Správce ${tag}` }));
+  await suspendApi(admin, employer, 'Opakované porušování pravidel');
+  await signInPage(page, admin);
+  await page.goto('/#/moderation/support');
+  const card = page.getByRole('article').filter({ hasText: tag });
+  await expect(card).toContainText('Account suspended');
+  await expect(card).toContainText('can\'t sign in, so a reply here would never be read');
+  await expect(card).toContainText(employer.email);
+  await expect(card.getByRole('link', { name: 'Reply by email' }))
+    .toHaveAttribute('href', `mailto:${employer.email}?subject=Gigvanta%20support`);
+  await expect(card.getByLabel('Reply')).toHaveCount(0);
+
+  // A moderator gets no address: an admin answers.
+  await signInPage(page, await makeModerator(await signUpApi({ role: 'worker', age: 30, name: `Moderátor ${tag}` })));
+  await page.goto('/#/moderation/support');
+  const modCard = page.getByRole('article').filter({ hasText: tag });
+  await expect(modCard).toContainText('Account suspended');
+  await expect(modCard).toContainText('An admin answers by email.');
+  await expect(modCard).not.toContainText(employer.email);
+  await expect(modCard.getByRole('link', { name: 'Reply by email' })).toHaveCount(0);
+  await modCard.getByRole('button', { name: 'Mark resolved' }).click();
+  await expect(modCard).toHaveCount(0);
 });

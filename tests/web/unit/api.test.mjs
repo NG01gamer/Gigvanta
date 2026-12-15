@@ -77,6 +77,25 @@ test('a job: public first, then the own or applied-to row when signed in', async
   assert.equal(j.employer_avatar_color, '#4F7CAC');
 });
 
+test('a job I was hired on that waits for review again comes as a moderator approved it', async () => {
+  signIn();
+  reply(200, []);
+  reply(200, []);
+  reply(200, [{ id: JOB, title: 'Pes', status: 'open', employer_id: OTHER, under_review: true, approved_copy: true }]);
+  reply(200, [{ id: OTHER, display_name: 'Kavárna', avatar_color: '#4F7CAC' }]);
+  const j = await getJob(JOB);
+  assert.equal(path(calls[2]), '/rest/v1/rpc/my_application_jobs');
+  assert.equal(calls[2].method, 'POST');
+  assert.equal(j.title, 'Pes');
+  assert.equal(j.under_review, true);
+  assert.equal(j.employer_name, 'Kavárna');
+  calls = [];
+  reply(200, []);
+  reply(200, []);
+  reply(200, []);
+  assert.equal(await getJob(JOB), null);
+});
+
 test('apply inserts, or re-opens a withdrawn application', async () => {
   signIn();
   reply(200, []);
@@ -201,6 +220,29 @@ test('my applications with their jobs and the employers\' names, newest change f
                                   schedule_kind: 'once', start_date: '2027-07-10', end_date: null });
   assert.equal(rows[1].job, null);
   assert.ok(!('jobs' in rows[0]));
+});
+
+test('my applications: a hired one whose job waits for review again keeps the approved job', async () => {
+  signIn();
+  reply(200, [
+    { id: 'a1', job_id: JOB, status: 'in_progress', jobs: null },
+    { id: 'a2', job_id: 'j-gone', status: 'withdrawn', jobs: null },
+  ]);
+  reply(200, [{ id: JOB, title: 'Pes', employer_id: OTHER, status: 'open', schedule_kind: null, start_date: null,
+                end_date: null, under_review: true, approved_copy: true }]);
+  reply(200, [{ id: OTHER, display_name: 'Firma' }]);
+  const rows = await myApplications();
+  assert.equal(path(calls[1]), '/rest/v1/rpc/my_application_jobs');
+  assert.deepEqual(rows[0].job, { id: JOB, title: 'Pes', employer_id: OTHER, employer_name: 'Firma', status: 'open',
+                                  schedule_kind: null, start_date: null, end_date: null, under_review: true,
+                                  approved_copy: true });
+  assert.equal(rows[1].job, null);
+
+  // Nothing hired without its job: no extra request.
+  calls = [];
+  reply(200, [{ id: 'a2', job_id: 'j-gone', status: 'withdrawn', jobs: null }]);
+  await myApplications();
+  assert.equal(calls.length, 1);
 });
 
 test('withdraw moves my application to withdrawn; nothing changed is an error', async () => {

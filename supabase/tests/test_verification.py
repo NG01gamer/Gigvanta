@@ -15,6 +15,7 @@ import pytest
 from test_backend import (worker, employer, signup, new_job, get, post, patch, ok, rpc, YEAR, URL, ANON,
                           SERVICE, S, _svc, _db_scalar, _db_lock)
 from test_moderators import make_moderator
+from test_admins import make_admin
 
 DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
 
@@ -251,13 +252,17 @@ def test_company_request_goes_pending_and_bad_ico_is_refused():
     assert ok(get("employer_verifications", worker(), params={"select": "user_id,state"})) == []
 
 
-def test_a_moderator_too_close_to_the_person_neither_reads_nor_decides_their_verification():
-    """private.mod_conflict: someone who blocked or reported the moderator, or deals with them, isn't
-    in their verification queue, and the decision and the ID photos refuse (own_case); another
-    moderator and an admin see the request."""
+@pytest.mark.parametrize("how", ["employer_blocks", "moderator_reports"])
+def test_a_moderator_too_close_to_the_person_neither_reads_nor_decides_their_verification(how):
+    """private.mod_conflict: someone who blocked or reported the moderator, whom the moderator
+    reported, or who deals with them, isn't in their verification queue, and the decision and the ID
+    photos refuse (own_case); another moderator and an admin see the request."""
     e = employer()
     m = make_moderator(worker(age=30))
-    ok(post("blocked_users", {"blocked_id": m.id}, e), 201)
+    if how == "employer_blocks":
+        ok(post("blocked_users", {"blocked_id": m.id}, e), 201)
+    else:
+        ok(post("reports", {"target_kind": "user", "target_id": e.id, "reason": "harassment"}, m), 201)
     assert ok(company_request(e)) == "pending"
     other = make_moderator(worker(age=30))
     assert e.id not in rpc("mod_verification_queue", {}, m).text
@@ -266,6 +271,16 @@ def test_a_moderator_too_close_to_the_person_neither_reads_nor_decides_their_ver
     assert hint(r) == "own_case"
     assert hint(rpc("mod_open_document", {"p_user": e.id}, m)) == "own_case"
     assert my_row(e)["state"] == "pending"
+    # Another moderator's rejection, whose reason may say where the person lives, stays out of
+    # this moderator's log (20261229000200_support.sql, public.mod_log); an admin's has it.
+    reason = f"ICO patri jine firme; pani Kralova bydli na adrese Manesova 12 podle ARES ({uuid.uuid4().hex[:8]})."
+    r = rpc("mod_decide_verification", {"p_user": e.id, "p_decision": "reject", "p_reason": reason}, other)
+    assert r.status_code == 200, r.text
+    log = ok(rpc("mod_log", {"p_limit": 200}, m))
+    assert not [x for x in log if x["target_id"] == e.id] and reason not in json.dumps(log, ensure_ascii=False)
+    a = make_admin(worker(age=30))
+    rows = [x for x in ok(rpc("mod_log", {"p_limit": 200}, a)) if x["target_id"] == e.id]
+    assert [(x["action"], x["note"]) for x in rows] == [("verification", reason)]
 
 
 def test_worker_cannot_request():
@@ -1080,15 +1095,18 @@ def test_moderator_needs_a_recent_look_to_reach_a_waiting_request():
 
 
 def test_a_restricted_moderator_reads_no_id_documents_nor_the_queue():
-    """A moderator whose account is restricted (after reports) is no moderator
+    """A moderator whose account a moderator or an admin restricted is no moderator
     (20261229000600_review_followups.sql, private.is_moderator): not the verification queue, the
-    documents, the reports or the log, and the storage policy refuses the files even after a look."""
+    documents, the reports or the log, and the storage policy refuses the files even after a look.
+    A restriction that reports alone made doesn't take the rights (private.staff_restricted)."""
     p = pending_person()
     m = moderator()
     assert queued(m, p)["full_name"] == "Jana Testová"
     assert ok(open_documents(m, p)) is None
     assert sign(m, f"{p.id}/document.jpg").status_code == 200
     _db_scalar(f"select private.restrict_account('{m.id}', 'reports')")
+    assert queued(m, p) is not None
+    _db_scalar(f"select private.restrict_account('{m.id}', 'moderator')")
     for fn, body in (("mod_verification_queue", {}), ("mod_open_document", {"p_user": p.id}),
                      ("mod_documents_deleted", {"p_user": p.id}), ("mod_report_queue", {}),
                      ("mod_log", {"p_limit": 5})):

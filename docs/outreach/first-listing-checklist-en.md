@@ -48,10 +48,10 @@ Spaces count toward the 120, punctuation and emoji don't.
       approves it; then everyone sees it.
 - [ ] A typo in an approved listing for adults can be fixed at any time. A
       bigger change to the first listing (the schedule, the age, the place, a
-      lower pay or new text), or any change to its words if it is open to
-      people under 18, sends it back to the moderator, and further listings
-      wait until it is approved again. A job for people under 18 whose schedule is
-      described in the employer's own words is always checked by a moderator.
+      lower pay or new text) sends it back to the moderator, and further
+      listings wait until it is approved again. Every job open to people under
+      18 is always checked by a moderator first, and again after any change to
+      its words, schedule or age.
 - [ ] A company can ask to be verified by its IČO (no ID photos) once
       verification is open. A moderator looks the IČO up in ARES and writes to
       the business email the request gives, on the company's own domain; the

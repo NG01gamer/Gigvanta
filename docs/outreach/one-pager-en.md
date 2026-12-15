@@ -10,14 +10,13 @@ Czech cities or online.
 2. **Post a job.** What needs doing, where, on which days and at what times, the
    pay and the minimum age (15, 16 or 18).
 3. **A moderator checks your first listing.** Until it is approved, only you see
-   it. While one of your approved listings is on Gigvanta, new ones go live
-   at once. Fixing a typo keeps an approved listing for adults live. A bigger
-   change to your first one (the schedule, the age, the place, a lower pay or
-   new text), or any change to its words if it is open to people under 18,
-   sends it back to the moderator, and new listings wait until it is approved
-   again. A job for people under 18 whose schedule you describe in your own
-   words (every flexible job, with no set times, is one) is always checked
-   first.
+   it. While one of your approved listings is on Gigvanta, new jobs for adults
+   go live at once. Fixing a typo keeps an approved listing for adults live. A
+   bigger change to your first one (the schedule, the age, the place, a lower
+   pay or new text) sends it back to the moderator, and new listings wait
+   until it is approved again. Every job open to people under 18 is always
+   checked by a moderator first, and again after any change to its words,
+   schedule or age.
 4. **Choose someone.** Read the applications, message the people who applied,
    accept one, and mark the work as done when it's finished. You can then
    review each other.
@@ -32,7 +31,8 @@ directly.
 
 - People aged 15 to 17 may only work between 06:00 and 22:00, at most 8 hours a
   shift and at most 40 hours in any 7 days. Gigvanta doesn't accept a job that
-  breaks this.
+  breaks this: a moderator checks every job open to them before anyone sees
+  it.
 - An adult can only start a chat with someone under 18 who applied to one of
   their jobs or wrote to them first.
 - Hourly pay must be at least the minimum wage: 134.40 Kč an hour in 2026 and

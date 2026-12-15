@@ -87,7 +87,8 @@ grant select (review_state, review_reason, listed_at) on public.jobs to anon;
 
 -- Who decided, kept away from the employer (as employer_verifications keeps
 -- decided_by), and the job's title then, for the log. One row per decision;
--- no foreign keys, so it outlives the job and the moderator's account. The
+-- no foreign keys, so it outlives the job and the moderator's account (not
+-- the employer's: 20261229000600 deletes their rows with their account). The
 -- id comes from moderation_log's sequence: rpc/mod_log lists both in one
 -- order.
 create table if not exists private.job_reviews (
@@ -97,10 +98,18 @@ create table if not exists private.job_reviews (
   decided_at timestamptz not null default now(),
   decision   text not null check (decision in ('approve', 'decline')),
   reason     text check (char_length(reason) <= 500),
-  title      text
+  title      text,
+  -- The job's employer, so the rows go when their account is deleted
+  -- (private.account_delete_reviews_and_support, 20261229000600).
+  employer_id uuid
 );
 
+alter table private.job_reviews add column if not exists employer_id uuid;
+update private.job_reviews r set employer_id = j.employer_id
+  from public.jobs j where j.id = r.job_id and r.employer_id is null;
+
 create index if not exists job_reviews_job_idx on private.job_reviews (job_id);
+create index if not exists job_reviews_employer_idx on private.job_reviews (employer_id);
 
 alter table private.job_reviews enable row level security;
 revoke all on table private.job_reviews from public, anon, authenticated;
@@ -210,7 +219,13 @@ as $$
 $$;
 
 -- As in 20261228000600_abuse_followups.sql (the employer's rating from
--- private.review_stats), approved only (the same columns).
+-- private.review_stats), approved only (the same columns), and its
+-- created_at is when the job went live (coalesce(listed_at, created_at):
+-- a moderator's approval, an approved draft published), so a listing
+-- approved after a wait is dated and sorted (the website's
+-- order=created_at.desc) from then, not from when it was written. A new
+-- column would stop the older files that define the view from running
+-- again.
 create or replace view public.public_jobs with (security_invoker = on) as
 select j.id,
        j.employer_id,
@@ -220,7 +235,7 @@ select j.id,
        coalesce(r.review_count, 0)     as employer_review_count,
        j.title, j.description, j.category, j.location,
        j.payment_type, j.payment, j.duration, j.remote, j.skills, j.min_age,
-       j.created_at, j.updated_at,
+       coalesce(j.listed_at, j.created_at) as created_at, j.updated_at,
        j.duration_kind, j.experience_level,
        p.verification                  as employer_verification,
        p.verified_company_name         as employer_company_name,
