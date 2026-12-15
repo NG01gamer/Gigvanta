@@ -431,6 +431,10 @@ Item {
                 objectName: "postJobIntro"
                 text: root.editing && root.job.status === "draft"
                       ? "This draft stays private until you publish it. Workers see the title, pay and place first, so make those specific."
+                      : root.editing && root.job.reviewState === "pending"
+                      ? "This job waits for a Gigvanta moderator, so nobody else sees it yet. Your changes are checked with it."
+                      : root.editing && root.job.reviewState === "declined"
+                      ? "A Gigvanta moderator didn't approve this job, so nobody else sees it. Saving your changes sends it back for review."
                       : root.editing && root.job.status === "closed"
                       ? "This job is closed, so it's hidden from Find work. Your changes show there once you reopen it."
                       : root.editing
@@ -849,6 +853,22 @@ Item {
                         Layout.columnSpan: root.wide ? 2 : 1
                         visible: root._ownDetails
                         text: "You wrote your own schedule details. Check they still match."
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.fontSM
+                        font.family: Theme.fontFamily
+                        wrapMode: Text.Wrap
+                    }
+
+                    // Held for a moderator whoever posts it (server:
+                    // private.listing_youth_review), said before Publish.
+                    Text {
+                        objectName: "youthReviewNote"
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        Layout.columnSpan: root.wide ? 2 : 1
+                        visible: App.online.active && App.jobs.youthReviewed(root._fields())
+                        text: "This job is open to people under 18 and its schedule is described in your own words, "
+                              + "so a Gigvanta moderator checks it before anyone else sees it."
                         color: Theme.textMuted
                         font.pixelSize: Theme.fontSM
                         font.family: Theme.fontFamily

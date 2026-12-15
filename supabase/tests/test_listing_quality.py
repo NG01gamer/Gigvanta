@@ -113,6 +113,15 @@ def test_schedule_cases(case):
     assert sql_hint(f"private.listing_schedule_problem({args})") == case["expect"]
 
 
+@pytest.mark.parametrize("case", CASES["youth_text_cases"], ids=lambda c: c["text"])
+def test_youth_text_cases(case):
+    """Night work, shifts over 8 hours and over 40 hours a week written in words or clock times
+    ("22:00-06:00", "od 22:00 do 6:00", "22-6"), as the website and the desktop app read them
+    (20261229000600_review_followups.sql, private.listing_flexible_youth_problem)."""
+    got = _db_scalar(f"select private.listing_flexible_youth_problem({lit(case['text'])})")
+    assert got == ("t" if case["expect"] else "f")
+
+
 @pytest.mark.parametrize("case", CASES["pay_cases"], ids=lambda c: c["name"])
 def test_pay_cases(case):
     j = case["job"]
@@ -383,6 +392,30 @@ def test_minors_rules_are_unchanged():
     # The schedule's own checks come first.
     r = post("jobs", good_body(start_date=d(-1)), emp)
     assert r.status_code == 400 and r.json()["hint"] == "bad_schedule", r.text
+
+
+@pytest.mark.parametrize("skills", ["noční směny 22:00-06:00, 12 hodin denně, nonstop", "směny od 22 do 6",
+                                    "8-20 každý den"])
+def test_a_job_for_people_under_18_can_t_ask_for_night_work_or_long_shifts_in_its_skills(skills):
+    """The skills are free text the job page shows (jobDetail.js, under "Skills"): read as the title
+    and the description are (private.jobs_youth_hours), on insert and on an edit of the skills."""
+    emp = employer()
+    r = post("jobs", good_body(skills=skills), emp)
+    assert r.status_code == 403 and r.json()["hint"] == "youth_hours", r.text
+    job = ok(post("jobs", good_body(skills="psi, procházky"), emp), 201)[0]
+    q = {"id": f"eq.{job['id']}"}
+    r = patch("jobs", {"skills": skills}, emp, params=q)
+    assert r.status_code == 403 and r.json()["hint"] == "youth_hours", r.text
+    # For adults the skills say what they like.
+    ok(post("jobs", good_body(skills=skills, min_age=18), emp), 201)
+
+
+@pytest.mark.parametrize("words", ["Směny od 22 do 6 hodin.", "Pracuje se 22 až 6.", "Směna 8-20 každý den.",
+                                   "Směny 6-18, i o víkendu.", "Začátek ve 23 hodin.", "Práce od 21 do 24."])
+def test_spans_of_whole_hours_in_a_description_are_read_for_people_under_18(words):
+    emp = employer()
+    r = post("jobs", good_body(description=f"{GOOD_DESC} {words}"), emp)
+    assert r.status_code == 403 and r.json()["hint"] == "youth_hours", r.text
 
 
 def test_clients_cannot_reach_the_rules():

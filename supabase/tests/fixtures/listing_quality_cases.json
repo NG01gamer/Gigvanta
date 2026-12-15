@@ -6,7 +6,9 @@
     "20261229000400_listing_support_checks.sql: invisible characters and runs of white space, words of 2+ letters, the newest rate for jobs without an end, a fixed pay's minimum for one shift.",
     "20261229000500_review_hold_fixes.sql: every Default_Ignorable code point, the Hangul fillers and U+2800 are invisible; flexible_pay_cases (the server and the website; the desktop app leaves them to the server): a fixed pay for a flexible job is at least the newest minimum wage for the hours its schedule details start with (at most adult_week_hours), else for one hour.",
     "20261229000600_review_followups.sql: a description's 120 characters are letters, digits and single spaces (NFC): punctuation, emoji and combining marks don't count; a fixed pay for a run of dates covers every shift of the run (its days, only the chosen weekdays when there are any).",
-    "20261229000600_review_followups.sql (later): every Unicode space (a no-break space too) is a space and numbers such as ½ are digits, circled letters are not letters; flexible_schedule_cases (the server and the website; the desktop app leaves them to the server): a flexible job for adults whose details start with more hours than adult_week_hours is job_schedule_unrealistic."
+    "20261229000600_review_followups.sql (later): every Unicode space (a no-break space too) is a space and numbers such as ½ are digits, circled letters are not letters; flexible_schedule_cases (the server and the website; the desktop app leaves them to the server): a flexible job for adults whose details start with more hours than adult_week_hours is job_schedule_unrealistic.",
+    "20261229000600_review_followups.sql (youth text): youth_text_cases (the server, the website and the desktop app): whether a job for people under 18 whose title, description or schedule details say this asks for night work (22:00-06:00), shifts over 8 hours or over 40 hours a week (private.listing_flexible_youth_problem); a number that ends a word doesn't count.",
+    "20261229000600_review_followups.sql (youth text, English): English numbers in words (one to twenty-four, the tens, \"forty-five\"; \"ten\" only before hours, a time or a span), a hyphen between hours and their unit (\"12-hour shifts\"), \"shifts of up to 12 hours\", \"work 10 hours\" (not a week), spans of am/pm times (\"8am-8pm\": over 8 hours, after 22:00, before 06:00, past midnight) and shift patterns (\"nepřetržitý provoz\", \"třísměnný provoz\", \"dvanáctky\", \"krátký a dlouhý týden\", \"three-shift\", \"continuous operation\")."
   ],
   "rules": {
     "min_hourly_wage": [
@@ -1002,6 +1004,796 @@
         "min_age": 15
       },
       "expect": null
+    }
+  ],
+  "youth_text_cases": [
+    {
+      "text": "60 h tydne, nocni smeny 22-06",
+      "expect": true
+    },
+    {
+      "text": "41 h",
+      "expect": true
+    },
+    {
+      "text": "12 hodin denne",
+      "expect": true
+    },
+    {
+      "text": "10 hours a day",
+      "expect": true
+    },
+    {
+      "text": "9 h/den",
+      "expect": true
+    },
+    {
+      "text": "smeny po 10 h",
+      "expect": true
+    },
+    {
+      "text": "Nocni smeny o vikendu",
+      "expect": true
+    },
+    {
+      "text": "Night shifts",
+      "expect": true
+    },
+    {
+      "text": "patek 20:00-23:00",
+      "expect": true
+    },
+    {
+      "text": "Sobota 18-24",
+      "expect": true
+    },
+    {
+      "text": "45 hodin tydne",
+      "expect": true
+    },
+    {
+      "text": "Večer od 18.00 do 23.30",
+      "expect": true
+    },
+    {
+      "text": "od 22.30 do 2.00",
+      "expect": true
+    },
+    {
+      "text": "každý den do půlnoci",
+      "expect": true
+    },
+    {
+      "text": "směny 23–4 h",
+      "expect": true
+    },
+    {
+      "text": "12 h/směna",
+      "expect": true
+    },
+    {
+      "text": "12h směny",
+      "expect": true
+    },
+    {
+      "text": "směny po 12h",
+      "expect": true
+    },
+    {
+      "text": "denně 12 hodin",
+      "expect": true
+    },
+    {
+      "text": "10 hodin v kuse",
+      "expect": true
+    },
+    {
+      "text": "5 × 10 h týdně",
+      "expect": true
+    },
+    {
+      "text": "35 h + 15 h přesčasy",
+      "expect": true
+    },
+    {
+      "text": "from 10pm to 2am",
+      "expect": true
+    },
+    {
+      "text": "11 PM - 3 AM",
+      "expect": true
+    },
+    {
+      "text": "until midnight",
+      "expect": true
+    },
+    {
+      "text": "nonstop provoz",
+      "expect": true
+    },
+    {
+      "text": "24/7",
+      "expect": true
+    },
+    {
+      "text": "od 22 h",
+      "expect": true
+    },
+    {
+      "text": "do 23 h",
+      "expect": true
+    },
+    {
+      "text": "22:00-06:00",
+      "expect": true
+    },
+    {
+      "text": "22:00–6:00",
+      "expect": true
+    },
+    {
+      "text": "od 22:00 do 6:00",
+      "expect": true
+    },
+    {
+      "text": "každý den 22:00-6:00, 12 hodin",
+      "expect": true
+    },
+    {
+      "text": "Sobota 8:00-20:00",
+      "expect": true
+    },
+    {
+      "text": "od 22:00",
+      "expect": true
+    },
+    {
+      "text": "do 5:30",
+      "expect": true
+    },
+    {
+      "text": "from 21:00 to 23",
+      "expect": true
+    },
+    {
+      "text": "Směna 14:00 - 22:30",
+      "expect": true
+    },
+    {
+      "text": "22-6",
+      "expect": true
+    },
+    {
+      "text": "směna 22-6",
+      "expect": true
+    },
+    {
+      "text": "Noční směny ve skladu",
+      "expect": true
+    },
+    {
+      "text": "Sklad 8:00-20:00",
+      "expect": true
+    },
+    {
+      "text": "Pomoc ve skladu, 22:00-06:00.",
+      "expect": true
+    },
+    {
+      "text": "Hledáme brigádníky na noční směny ve skladu, každý den od 22:00 do 6:00, směny 12 hodin, i o víkendu. Vhodné pro studenty od 15 let.",
+      "expect": true
+    },
+    {
+      "text": "Inventura ve skladu každý den od 22:00 do 6:00, směny 12 hodin.",
+      "expect": true
+    },
+    {
+      "text": "Sklad, směna 22-6.",
+      "expect": true
+    },
+    {
+      "text": "Rovnání zboží ve skladu, směna 20-23. Prochazka se psem",
+      "expect": true
+    },
+    {
+      "text": "Směny od 22 do 6 hodin.",
+      "expect": true
+    },
+    {
+      "text": "Pracuje se 22 až 6.",
+      "expect": true
+    },
+    {
+      "text": "Směna 8-20 každý den.",
+      "expect": true
+    },
+    {
+      "text": "Směny 6-18, i o víkendu.",
+      "expect": true
+    },
+    {
+      "text": "Začátek ve 23 hodin.",
+      "expect": true
+    },
+    {
+      "text": "Práce od 21 do 24.",
+      "expect": true
+    },
+    {
+      "text": "od 22 do 6",
+      "expect": true
+    },
+    {
+      "text": "od 22 do 6 hodin",
+      "expect": true
+    },
+    {
+      "text": "22 až 6",
+      "expect": true
+    },
+    {
+      "text": "ve 23 hodin",
+      "expect": true
+    },
+    {
+      "text": "od 21 do 24",
+      "expect": true
+    },
+    {
+      "text": "8 - 20",
+      "expect": true
+    },
+    {
+      "text": "6-18",
+      "expect": true
+    },
+    {
+      "text": "9-18 každý den",
+      "expect": true
+    },
+    {
+      "text": "10 hodin bez přestávky",
+      "expect": true
+    },
+    {
+      "text": "od 11 večer do 6 ráno",
+      "expect": true
+    },
+    {
+      "text": "od 22 h do 6 h",
+      "expect": true
+    },
+    {
+      "text": "22.00 - 6.00",
+      "expect": true
+    },
+    {
+      "text": "Směna 5-13",
+      "expect": true
+    },
+    {
+      "text": "v 5 h ráno",
+      "expect": true
+    },
+    {
+      "text": "noční směny 22:00-06:00, 12 hodin denně, nonstop",
+      "expect": true
+    },
+    {
+      "text": "40 h",
+      "expect": false
+    },
+    {
+      "text": "8 h denne",
+      "expect": false
+    },
+    {
+      "text": "Asi 3 hodiny v sobotu dopoledne",
+      "expect": false
+    },
+    {
+      "text": "2-3 hodiny",
+      "expect": false
+    },
+    {
+      "text": "15-20 hodin tydne",
+      "expect": false
+    },
+    {
+      "text": "Sobota 9:00-12:00",
+      "expect": false
+    },
+    {
+      "text": "Po domluve, smeny po 4 h",
+      "expect": false
+    },
+    {
+      "text": "Pomoc s nakupem a uklidem",
+      "expect": false
+    },
+    {
+      "text": "pondělí 15.30–18.00",
+      "expect": false
+    },
+    {
+      "text": "od 14 h do 18 h",
+      "expect": false
+    },
+    {
+      "text": "od 1.12. do 23.12., odpoledne",
+      "expect": false
+    },
+    {
+      "text": "Každý den 2,5 h",
+      "expect": false
+    },
+    {
+      "text": "10 am - 2 pm",
+      "expect": false
+    },
+    {
+      "text": "Hodnocení po práci, 3 hodiny",
+      "expect": false
+    },
+    {
+      "text": "2.50 h",
+      "expect": false
+    },
+    {
+      "text": "Sobota 18-21 h, 3 hodiny",
+      "expect": false
+    },
+    {
+      "text": "pondělí 14:00–22:00",
+      "expect": false
+    },
+    {
+      "text": "od 6:00 do 10:00",
+      "expect": false
+    },
+    {
+      "text": "Sobota 8:00-16:00",
+      "expect": false
+    },
+    {
+      "text": "Pro studenty 15-18 let",
+      "expect": false
+    },
+    {
+      "text": "do 22:00",
+      "expect": false
+    },
+    {
+      "text": "Venčení psa v sobotu",
+      "expect": false
+    },
+    {
+      "text": "Pomoc s úklidem zahrady, sobota 9:00-12:00, pro studenty 15-18 let.",
+      "expect": false
+    },
+    {
+      "text": "Doučování matematiky, dvakrát týdně 2 hodiny.",
+      "expect": false
+    },
+    {
+      "text": "Tel. 777 123 456",
+      "expect": false
+    },
+    {
+      "text": "Praha 22",
+      "expect": false
+    },
+    {
+      "text": "Hledáme 2-3 lidi",
+      "expect": false
+    },
+    {
+      "text": "cena 22-25 Kč",
+      "expect": false
+    },
+    {
+      "text": "iPhone 12-13",
+      "expect": false
+    },
+    {
+      "text": "skupina 15-20 dětí",
+      "expect": false
+    },
+    {
+      "text": "COVID19-23",
+      "expect": false
+    },
+    {
+      "text": "MP3 22 h",
+      "expect": false
+    },
+    {
+      "text": "A22-6",
+      "expect": false
+    },
+    {
+      "text": "Kód X12:30",
+      "expect": false
+    },
+    {
+      "text": "Ulice Na Poříčí 1046/23, 2. patro",
+      "expect": false
+    },
+    {
+      "text": "sobota 14-22",
+      "expect": false
+    },
+    {
+      "text": "16-18 hodin",
+      "expect": false
+    },
+    {
+      "text": "PS5 hry 2024-2025",
+      "expect": false
+    },
+    {
+      "text": "B2B 24h",
+      "expect": false
+    },
+    {
+      "text": "Platím 200 Kč/h, 5.50 Kč za kus",
+      "expect": false
+    },
+    {
+      "text": "Sobota 16-18. Pomoc v obchodě, platím 6.50 Kč",
+      "expect": false
+    },
+    {
+      "text": "Vhodné od 15 let, pondělí 14-18.",
+      "expect": false
+    },
+    {
+      "text": "Hledáme 3-4 brigádníky",
+      "expect": false
+    },
+    {
+      "text": "od 15 do 18 let",
+      "expect": false
+    },
+    {
+      "text": "v 5 lidech",
+      "expect": false
+    },
+    {
+      "text": "ve 4 hodiny odpoledne",
+      "expect": false
+    },
+    {
+      "text": "od 2 do 4 hodin odpoledne",
+      "expect": false
+    },
+    {
+      "text": "1-2x týdně",
+      "expect": false
+    },
+    {
+      "text": "Sobota 9-13",
+      "expect": false
+    },
+    {
+      "text": "od 9 do 17",
+      "expect": false
+    },
+    {
+      "text": "from 9 to 5",
+      "expect": false
+    },
+    {
+      "text": "Začátek v 8 hodin, 35 h týdně",
+      "expect": false
+    },
+    {
+      "text": "Lekce 15-30 minut",
+      "expect": false
+    },
+    {
+      "text": "22:00 až 6:00",
+      "expect": true
+    },
+    {
+      "text": "Barman 22:00 až 6:00",
+      "expect": true
+    },
+    {
+      "text": "12hodinové směny",
+      "expect": true
+    },
+    {
+      "text": "Hledáme brigádníky na 12hodinové směny o víkendu",
+      "expect": true
+    },
+    {
+      "text": "dvanáctihodinové směny",
+      "expect": true
+    },
+    {
+      "text": "12-hodinová směna",
+      "expect": true
+    },
+    {
+      "text": "12 h",
+      "expect": false
+    },
+    {
+      "text": "po 12 hodinách",
+      "expect": true
+    },
+    {
+      "text": "služba do 2 ráno",
+      "expect": true
+    },
+    {
+      "text": "zvládne službu do 2 ráno",
+      "expect": true
+    },
+    {
+      "text": "do 1 ráno",
+      "expect": true
+    },
+    {
+      "text": "4 ráno",
+      "expect": true
+    },
+    {
+      "text": "ranní směna od 4",
+      "expect": true
+    },
+    {
+      "text": "Ranní směna od 4, úklid před otevřením",
+      "expect": true
+    },
+    {
+      "text": "od čtyř ráno",
+      "expect": true
+    },
+    {
+      "text": "od deseti večer do šesti ráno",
+      "expect": true
+    },
+    {
+      "text": "práce až do rána",
+      "expect": true
+    },
+    {
+      "text": "zavírání ve 23",
+      "expect": true
+    },
+    {
+      "text": "do 23",
+      "expect": true
+    },
+    {
+      "text": "40hodinový pracovní týden",
+      "expect": false
+    },
+    {
+      "text": "osmihodinová směna",
+      "expect": false
+    },
+    {
+      "text": "od 6 ráno",
+      "expect": false
+    },
+    {
+      "text": "do 22",
+      "expect": false
+    },
+    {
+      "text": "po škole od 3",
+      "expect": false
+    },
+    {
+      "text": "Odpovíme do 24 hodin",
+      "expect": false
+    },
+    {
+      "text": "Brigáda do 23. 12.",
+      "expect": false
+    },
+    {
+      "text": "Nástup od 4. ledna, ranní směny 8-14",
+      "expect": false
+    },
+    {
+      "text": "dvě až tři hodiny odpoledne",
+      "expect": false
+    },
+    {
+      "text": "ve 23 obcích",
+      "expect": false
+    },
+    {
+      "text": "Venčení psů, pet sitting 2 h",
+      "expect": false
+    },
+    {
+      "text": "od devíti do pěti",
+      "expect": false
+    },
+    {
+      "text": "12-hour shifts",
+      "expect": true
+    },
+    {
+      "text": "10-hour shift",
+      "expect": true
+    },
+    {
+      "text": "twelve-hour shifts",
+      "expect": true
+    },
+    {
+      "text": "12-hr shifts",
+      "expect": true
+    },
+    {
+      "text": "shifts of up to 12 hours",
+      "expect": true
+    },
+    {
+      "text": "work 10 hours",
+      "expect": true
+    },
+    {
+      "text": "8am-8pm",
+      "expect": true
+    },
+    {
+      "text": "8am to 8pm",
+      "expect": true
+    },
+    {
+      "text": "sixty hours a week",
+      "expect": true
+    },
+    {
+      "text": "fifty hours weekly",
+      "expect": true
+    },
+    {
+      "text": "nepřetržitý provoz",
+      "expect": true
+    },
+    {
+      "text": "třísměnný provoz",
+      "expect": true
+    },
+    {
+      "text": "dvanáctky",
+      "expect": true
+    },
+    {
+      "text": "krátký a dlouhý týden",
+      "expect": true
+    },
+    {
+      "text": "forty-five hours a week",
+      "expect": true
+    },
+    {
+      "text": "We work 12-hour shifts, 8am-8pm, three days a week.",
+      "expect": true
+    },
+    {
+      "text": "Shifts are 8am to 8pm on weekends.",
+      "expect": true
+    },
+    {
+      "text": "Sklad má nepřetržitý provoz a třísměnný provoz, směny po dvanáctkách.",
+      "expect": true
+    },
+    {
+      "text": "10-hour shift every Saturday and Sunday.",
+      "expect": true
+    },
+    {
+      "text": "12-hour days",
+      "expect": true
+    },
+    {
+      "text": "three-shift operation",
+      "expect": true
+    },
+    {
+      "text": "continuous operation",
+      "expect": true
+    },
+    {
+      "text": "12hodinovky",
+      "expect": true
+    },
+    {
+      "text": "10pm-2am",
+      "expect": true
+    },
+    {
+      "text": "5am-1pm",
+      "expect": true
+    },
+    {
+      "text": "10-h shifts",
+      "expect": true
+    },
+    {
+      "text": "8-hour shift",
+      "expect": false
+    },
+    {
+      "text": "9am to 5pm",
+      "expect": false
+    },
+    {
+      "text": "9am-5pm",
+      "expect": false
+    },
+    {
+      "text": "9-5pm",
+      "expect": false
+    },
+    {
+      "text": "10am-2",
+      "expect": false
+    },
+    {
+      "text": "work 10 hours a week",
+      "expect": false
+    },
+    {
+      "text": "one or two people",
+      "expect": false
+    },
+    {
+      "text": "ten den pomáháme",
+      "expect": false
+    },
+    {
+      "text": "2-3 pm",
+      "expect": false
+    },
+    {
+      "text": "10am-12pm",
+      "expect": false
+    },
+    {
+      "text": "dvousměnný provoz",
+      "expect": false
+    },
+    {
+      "text": "Ten den 9-17",
+      "expect": false
+    },
+    {
+      "text": "four hours on Saturday",
+      "expect": false
+    },
+    {
+      "text": "fifteen hours a week",
+      "expect": false
+    },
+    {
+      "text": "from nine to five",
+      "expect": false
+    },
+    {
+      "text": "one to two hours",
+      "expect": false
+    },
+    {
+      "text": "ages ten to twelve",
+      "expect": false
+    },
+    {
+      "text": "shift of about 6 hours",
+      "expect": false
+    },
+    {
+      "text": "8-hour days",
+      "expect": false
     }
   ]
 }

@@ -251,6 +251,23 @@ def test_company_request_goes_pending_and_bad_ico_is_refused():
     assert ok(get("employer_verifications", worker(), params={"select": "user_id,state"})) == []
 
 
+def test_a_moderator_too_close_to_the_person_neither_reads_nor_decides_their_verification():
+    """private.mod_conflict: someone who blocked or reported the moderator, or deals with them, isn't
+    in their verification queue, and the decision and the ID photos refuse (own_case); another
+    moderator and an admin see the request."""
+    e = employer()
+    m = make_moderator(worker(age=30))
+    ok(post("blocked_users", {"blocked_id": m.id}, e), 201)
+    assert ok(company_request(e)) == "pending"
+    other = make_moderator(worker(age=30))
+    assert e.id not in rpc("mod_verification_queue", {}, m).text
+    assert e.id in rpc("mod_verification_queue", {}, other).text
+    r = rpc("mod_decide_verification", {"p_user": e.id, "p_decision": "reject", "p_reason": "Nelze overit."}, m)
+    assert hint(r) == "own_case"
+    assert hint(rpc("mod_open_document", {"p_user": e.id}, m)) == "own_case"
+    assert my_row(e)["state"] == "pending"
+
+
 def test_worker_cannot_request():
     w = worker()
     assert hint(company_request(w)) == "not_employer"
@@ -1060,6 +1077,30 @@ def test_moderator_needs_a_recent_look_to_reach_a_waiting_request():
     # A fresh look counts again, and lets the moderator remove a file.
     assert ok(open_documents(m, p)) is None
     assert moderator_can(m, p, "selfie.png") == (True, True, True)
+
+
+def test_a_restricted_moderator_reads_no_id_documents_nor_the_queue():
+    """A moderator whose account is restricted (after reports) is no moderator
+    (20261229000600_review_followups.sql, private.is_moderator): not the verification queue, the
+    documents, the reports or the log, and the storage policy refuses the files even after a look."""
+    p = pending_person()
+    m = moderator()
+    assert queued(m, p)["full_name"] == "Jana Testová"
+    assert ok(open_documents(m, p)) is None
+    assert sign(m, f"{p.id}/document.jpg").status_code == 200
+    _db_scalar(f"select private.restrict_account('{m.id}', 'reports')")
+    for fn, body in (("mod_verification_queue", {}), ("mod_open_document", {"p_user": p.id}),
+                     ("mod_documents_deleted", {"p_user": p.id}), ("mod_report_queue", {}),
+                     ("mod_log", {"p_limit": 5})):
+        r = rpc(fn, body, m)
+        assert r.status_code == 403 and r.json().get("hint") == "not_moderator", (fn, r.status_code, r.text)
+    for name in ("document.jpg", "selfie.png"):
+        r = sign(m, f"{p.id}/{name}")
+        assert 400 <= r.status_code < 500, (name, r.status_code)
+    assert list_folder(m, "").json() == []
+    # Lifted, the moderator is one again.
+    _db_scalar(f"update private.account_restrictions set lifted_at = now() where user_id = '{m.id}'")
+    assert queued(m, p) is not None
 
 
 @pytest.mark.usefixtures("runs_the_clean_up")

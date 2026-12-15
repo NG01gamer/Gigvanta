@@ -97,6 +97,34 @@ test('a 15+ job from 18:00 to 23:00 is blocked until it is 18+', async ({ page, 
   expect(job).toMatchObject({ min_age: 18, schedule_kind: 'once', start_time: '18:00:00', end_time: '23:00:00' });
 });
 
+test('a 15+ flexible job whose description asks for 22:00-06:00 is blocked until it is 18+', async ({ page, tag }) => {
+  const employer = await employerOn(page, 'en', tag);
+  await page.goto('/#/post-job');
+  await fillBasics(page, TEXT.en, `Sklad ${tag}`);
+  await page.getByLabel('Description').fill(`Rovnání zboží ve skladu, každý den od 22:00 do 6:00. ${GOOD_DESCRIPTION}`);
+  await page.getByRole('radio', { name: 'Flexible, no set times' }).check();
+  await page.getByLabel('How long is the job?').selectOption({ label: 'Ongoing' });
+  await page.getByLabel('Schedule details').fill('Po domluvě');
+  const rule = 'Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for people 18 or over on Gigvanta. Set the minimum age to 18, or change the times.';
+  await expect(page.getByText(rule)).toBeVisible();
+  const posts = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/rest/v1/jobs')) posts.push(r); });
+  await page.getByRole('button', { name: 'Publish job' }).click();
+  await expect(page).toHaveURL(/#\/post-job$/);
+  expect(posts).toHaveLength(0);
+  // Ordinary afternoon words don't trip it.
+  await page.getByLabel('Description').fill(`Rovnání zboží ve skladu, odpoledne 14:00-18:00. ${GOOD_DESCRIPTION}`);
+  await expect(page.getByText(rule)).toHaveCount(0);
+  await page.getByLabel('Description').fill(`Rovnání zboží ve skladu, směna 22-6. ${GOOD_DESCRIPTION}`);
+  await expect(page.getByText(rule)).toBeVisible();
+  await page.getByRole('button', { name: 'Make it 18+' }).click();
+  await expect(page.getByText(rule)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Publish job' }).click();
+  await expect(page).not.toHaveURL(/#\/post-job$/);
+  const [job] = await jobsOf(employer);
+  expect(job).toMatchObject({ min_age: 18, schedule_kind: 'flexible' });
+});
+
 test('an under-18 job ending after 20:00 shows the note young applicants see', async ({ page, tag }) => {
   await employerOn(page, 'en', tag);
   await page.goto('/#/post-job');

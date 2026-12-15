@@ -184,3 +184,7 @@ test('a description counts letters, digits and spaces; a run of dates pays every
     TODAY, { isNew: true, listing: true }).payment;
   assert.deepEqual(e, { key: 'post_job.err.payFixedMinRun', params: { min: 3226, hours: 12, shifts: 2 } });
 });
+
+for (const c of CASES.youth_text_cases) {
+  test(`youth text: ${c.text}`, () => assert.equal(lq.youthTextProblem(c.text), c.expect));
+}

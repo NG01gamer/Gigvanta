@@ -32,7 +32,7 @@ test('the employer sees a held job as waiting; nobody else finds it', async ({ p
   await page.goto('/#/my-jobs');
   const row = page.getByRole('article').filter({ hasText: title });
   await expect(row).toContainText('Waiting for review');
-  await expect(row).toContainText('checks a new employer\'s first job');
+  await expect(row).toContainText('checks a new employer\'s listings, and bigger changes to their first approved one');
   // The group doesn't say "visible to workers" while none of its jobs is approved.
   const open = page.getByRole('region', { name: /^Open/ });
   await expect(open).toContainText('Waiting for a moderator; nobody else sees them yet.');
@@ -120,7 +120,7 @@ test('a held job for under-18s in the employer\'s own words gives that reason', 
   await page.goto('/#/my-jobs');
   const row = page.getByRole('article').filter({ hasText: title });
   await expect(row).toContainText('checks every job for people under 18 whose schedule is described in your own words');
-  await expect(row).not.toContainText('new employer\'s first job');
+  await expect(row).not.toContainText('new employer\'s listings');
   await page.goto(`/#/job/${job.id}`);
   const status = page.getByRole('status').filter({ hasText: 'Waiting for review' });
   await expect(status).toContainText('every job for people under 18 whose schedule is described in your own words');
@@ -135,4 +135,33 @@ test('a held job for under-18s in the employer\'s own words gives that reason', 
   await expect(note).toContainText('a Gigvanta moderator checks it before anyone else sees it');
   await page.getByLabel('Minimum age').selectOption('18');
   await expect(note).toBeHidden();
+});
+
+// Edit job says what a save does to a job a moderator hasn't approved, and to an approved listing
+// whose bigger changes send it back (rpc/my_listing_change_rechecked,
+// 20261229000600_review_followups.sql): not "Changes show up in Find work as soon as you save them".
+test('edit job tells a held job and a first approved listing what a save does', async ({ page, tag }) => {
+  const { employer, job } = await heldJob(tag, { min_age: 18 });
+  await signInPage(page, employer);
+  await page.goto(`/#/post-job/${job.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Edit job' })).toBeVisible();
+  await expect(page.locator('.post-job > .lede')).toHaveText('This job waits for a Gigvanta moderator, so nobody else sees it yet. '
+    + 'Your changes are checked with it.');
+  await expect(page.getByText('as soon as you save them')).toHaveCount(0);
+
+  await serviceRest('PATCH', `jobs?id=eq.${job.id}`, { review_state: 'declined', review_reason: 'Doplňte popis.' });
+  await page.reload();
+  await expect(page.locator('.post-job > .lede')).toContainText('Saving your changes sends it back for review.');
+
+  // Approved: live at once, unless the server says a bigger change sends it back.
+  await serviceRest('PATCH', `jobs?id=eq.${job.id}`, { review_state: 'approved', review_reason: null });
+  await page.reload();
+  await expect(page.locator('.post-job > .lede')).toHaveText('Changes show up in Find work as soon as you save them.');
+  await expect(page.locator('.change-note')).toHaveCount(0);
+  await page.route('**/rest/v1/rpc/my_listing_change_rechecked', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: 'true' }));
+  await page.reload();
+  await expect(page.locator('.post-job > .lede')).toHaveText('Small fixes show up in Find work as soon as you save them.');
+  await expect(page.locator('.change-note')).toHaveText(/^Until another of your approved listings is on Gigvanta, a bigger change/);
+  await expect(page.locator('.change-note')).toContainText('Fixing a typo keeps it live.');
 });

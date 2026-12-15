@@ -48,6 +48,9 @@ READERS = {
     # The full name a new employer gave for verification, beside their first listing
     # (20261229000100_listing_review.sql); never availability (checked below).
     "public.mod_listing_queue",
+    # The moderator's own full name, to keep a support request that names them from them
+    # (20261229000200_support.sql); returns only true or false.
+    "private.support_names_staff",
     "public.mod_verification_queue",
     "public.request_verification",
     "public.viewer_max_age",

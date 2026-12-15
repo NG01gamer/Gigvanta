@@ -1,6 +1,6 @@
 // Open jobs and one job. Find work loads up to 1000 open jobs once and filters
 // them in the browser (a server search is needed past about 1000), so the list is kept for a minute per person.
-import { rest, ApiError } from './http.js';
+import { rest, rpc, ApiError } from './http.js';
 import { getSession } from './auth.js';
 import { getProfile } from './profiles.js';
 import { normalizeSchedule, SCHEDULE_FIELDS } from '../core/schedule.js';
@@ -98,6 +98,20 @@ export async function updateJob(id, patch) {
 export async function myJob(id, { signal } = {}) {
   const { data } = await rest('GET', 'jobs', { query: { select: '*', id: `eq.${id}`, employer_id: `eq.${me()}` }, signal });
   return Array.isArray(data) && data[0] ? data[0] : null;
+}
+
+/**
+ * changeRechecked(jobId) -> whether a bigger change to this approved job of mine sends it back to a
+ * moderator (rpc/my_listing_change_rechecked: none of my other approved listings is on Gigvanta);
+ * false when the server can't say.
+ */
+export async function changeRechecked(jobId, { signal } = {}) {
+  try {
+    return (await rpc('my_listing_change_rechecked', { p_job: jobId }, { signal })) === true;
+  } catch (err) {
+    if (signal && signal.aborted) throw err;
+    return false;
+  }
 }
 
 /**

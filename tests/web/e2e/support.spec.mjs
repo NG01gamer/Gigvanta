@@ -2,7 +2,8 @@
 // footer and the privacy page lead there, a signed-out visitor sends a question with
 // an email address (the bot check is the stand-in from fixtures.mjs), a signed-in
 // person sends one and later reads the reply, which an admin wrote in Moderation,
-// Support and which arrived as a notice. A signed-out sender gets a mailto link.
+// Support and which arrived as a notice. A signed-out sender gets a mailto link, from an
+// admin only: a moderator never sees a signed-out request (its sender's age is unknown).
 //
 // Every signed-out request from the browser comes from one address, so the per
 // address limit is widened before each test (not put back after: the two projects run
@@ -61,12 +62,41 @@ test('a signed-out visitor sends a question; an admin gets a mailto link to answ
   await expect(card).toContainText('Not signed in');
   await expect(card).toContainText(email);
   await expect(card).toContainText('Bot check not done');
+  await expect(card).toContainText('only admins see this request');
+  await expect(card).not.toContainText('may be under 18');
   await expect(card.getByRole('link', { name: 'Reply by email' }))
     .toHaveAttribute('href', `mailto:${email}?subject=Gigvanta%20support`);
   await card.getByRole('button', { name: 'Mark resolved' }).click();
   await expect(card).toHaveCount(0);
   await page.goto('/#/moderation/log');
   await expect(page.locator('.mod-log li').filter({ hasText: 'Support: resolved' }).first()).toBeVisible();
+});
+
+test('a signed-out safety request from a teen\'s address reaches admins only, marked as maybe under 18', async ({ page, tag }) => {
+  const teen = await signUpApi({ role: 'worker', age: 15, name: `Ema ${tag}` });
+  await page.goto('/#/support?topic=safety');
+  await page.getByLabel('Your message').fill(`Zaměstnavatel chce, abych za ním přišla. ${tag}`);
+  await page.getByLabel('Your email address').fill(teen.email);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Message sent' }))
+    .toContainText(`Gigvanta's admins will reply by email to ${teen.email}`);
+
+  const mod = await makeModerator(await signUpApi({ role: 'worker', age: 30, name: 'Moderátor Testovací' }));
+  await signInPage(page, mod);
+  await page.goto('/#/moderation/support');
+  await expect(page.getByRole('heading', { level: 2, name: 'Support requests' })).toBeVisible();
+  await expect(page.getByRole('article').filter({ hasText: tag })).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(teen.email);
+
+  const admin = await makeAdmin(await signUpApi({ role: 'worker', age: 30, name: `Správce ${tag}` }));
+  await signInPage(page, admin);
+  await page.goto('/#/moderation/support');
+  const card = page.getByRole('article').filter({ hasText: tag });
+  await expect(card).toContainText(teen.email);
+  await expect(card.getByRole('note')).toContainText('may be under 18');
+  await expect(card.getByRole('link', { name: 'Reply by email' })).toBeVisible();
+  await card.getByRole('button', { name: 'Mark resolved' }).click();
+  await expect(card).toHaveCount(0);
 });
 
 test('when too many signed-out requests arrive at once, the page gives an address to write to', async ({ page, tag }) => {
@@ -95,8 +125,9 @@ test('a moderator answers a signed-in person\'s safety question, and the reply a
   await expect(page.getByRole('heading', { level: 2, name: 'Your messages' })).toBeVisible();
   await expect(page.locator('.support-item').filter({ hasText: tag })).toContainText('No reply yet.');
 
-  // A moderator sees safety questions.
-  const mod = await makeModerator(await signUpApi({ role: 'worker', age: 30, name: `Moderátor ${tag}` }));
+  // A moderator sees safety questions (a name the message doesn't contain: a request that names
+  // the moderator never reaches them).
+  const mod = await makeModerator(await signUpApi({ role: 'worker', age: 30, name: 'Moderátor Testovací' }));
   await signInPage(page, mod);
   await page.goto('/#/moderation/support');
   const card = page.getByRole('article').filter({ hasText: tag });

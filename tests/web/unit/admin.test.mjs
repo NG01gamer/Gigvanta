@@ -186,6 +186,11 @@ test('the log names the item an admin acted on, as it was then', () => {
     assert.equal(logItem(row('delete', 'job', { title: '   ' })), '');
     assert.equal(logItem({ action: 'report', decision: 'restore', target_kind: 'user', details: { name: 'X' } }), '');
     assert.equal(logItem(null), '');
+    // A listing decision on a job since deleted keeps no title: "Deleted job"; with a title (reported), the title.
+    const listing = (details) => ({ action: 'listing', decision: 'decline', target_kind: 'job', details });
+    assert.equal(logItem(listing({ title: null, deleted: true })), s['mod.log.deletedJob']);
+    assert.equal(logItem(listing({ title: 'Hlídání', deleted: true })), `${open}Hlídání${close}`);
+    assert.equal(logItem(listing({ title: null, deleted: false })), '');
   }
   assert.equal(loadStrings('cs')['mod.log.item'], '„{text}“');
   assert.equal(loadStrings('en')['mod.log.item'], '“{text}”');

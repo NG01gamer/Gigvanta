@@ -789,7 +789,10 @@ drop function if exists public.mod_decide_verification(uuid, text, text, text, b
 -- only with p_link ('business_email': the moderator wrote to the business
 -- email on the company's own domain and the person answered from it) and
 -- p_registered_name (the name in the
--- business register, which the badge shows).
+-- business register, which the badge shows). A moderator whose own account
+-- is restricted decides nothing (not_moderator), nor one too close to the
+-- person (private.mod_conflict: blocked either way, reported by them, or
+-- dealing with them; own_case): an admin, or another moderator, does.
 create or replace function public.mod_decide_verification(p_user uuid, p_decision text, p_reason text default null,
                                                           p_legal_name text default null,
                                                           p_adult_confirmed boolean default false,
@@ -811,8 +814,16 @@ begin
   if not private.is_moderator(v_me) then
     raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
   end if;
+  -- A moderator whose own account is restricted (after reports) decides
+  -- nothing, as private.support_visible: an admin does.
+  if private.is_restricted(v_me) and not private.is_admin(v_me) then
+    raise exception 'your account is restricted: an admin decides this' using errcode = '42501', hint = 'not_moderator';
+  end if;
   if p_user is null or p_user = v_me then
     raise exception 'moderators can''t decide their own verification' using errcode = '42501', hint = 'own_case';
+  end if;
+  if not private.is_admin(v_me) and private.mod_conflict(v_me, p_user) then
+    raise exception 'another moderator decides this one' using errcode = '42501', hint = 'own_case';
   end if;
   if p_decision is null or p_decision not in ('verify', 'reject') then
     raise exception 'decision must be verify or reject' using errcode = '22023';

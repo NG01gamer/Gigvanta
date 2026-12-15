@@ -25,7 +25,7 @@ test('the home page leads to the employers page, whose Post a job opens the empl
     + 'company is verified once they answer from that address.');
   await expect(main).not.toContainText(/may write/i);
   await expect(main).toContainText('While one of your approved listings is on Gigvanta, new ones go live straight away.');
-  await expect(main).toContainText('Fixing a typo keeps an approved listing live');
+  await expect(main).toContainText('Fixing a typo keeps an approved listing for adults live');
   await expect(main).not.toContainText(/data box|datov|\bcode\b/i);
   await expect(main).toContainText('between 06:00 and 22:00, at most 8 hours a shift and at most 40 hours in any 7 days');
   // Honest copy: no figures about other employers or users, no quotes.

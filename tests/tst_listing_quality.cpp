@@ -60,6 +60,19 @@ private slots:
         QVERIFY(n >= 20);
     }
 
+    // Night work, long shifts and long weeks in a job's words, for people under 18 (youth_hours).
+    void youthTextCases()
+    {
+        int n = 0;
+        for (const QJsonValue& v : cases("youth_text_cases")) {
+            const QJsonObject c = v.toObject();
+            QVERIFY2(listing::youthTextProblem(c.value("text").toString()) == c.value("expect").toBool(),
+                     qPrintable(c.value("text").toString()));
+            ++n;
+        }
+        QVERIFY(n >= 40);
+    }
+
     void scheduleCases()
     {
         int n = 0;

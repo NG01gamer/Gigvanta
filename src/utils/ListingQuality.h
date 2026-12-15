@@ -58,6 +58,15 @@ QString textProblem(const QString& title, const QString& description);
 QString titleProblem(const QString& title);
 QString descriptionProblem(const QString& title, const QString& description);
 
+// Whether a title, a description or schedule details ask for more than
+// someone under 18 may work: the night (the word, or a clock time or span
+// from 22:00 to 06:00: "22:00-06:00", "od 22:00 do 6:00", "22-6", "10pm"), a
+// shift over 8 hours ("12 hodin denně", "8:00-20:00") or over 40 hours named
+// in all. Read loosely, as the server's private.listing_flexible_youth_problem
+// (20261229000600_review_followups.sql), which refuses such a job for people
+// under 18 (youth_hours).
+bool youthTextProblem(const QString& text);
+
 // "job_schedule_incomplete" | "job_schedule_unrealistic" for a schedule the
 // schedule rules (bad_schedule) accept. `details` is "Schedule details".
 QString scheduleProblem(const schedule::Schedule& s, const QString& details, int minAge);

@@ -138,11 +138,14 @@ def test_moderator_cannot_decide_reports_about_themselves():
         assert r.status_code == 403, r.text
         assert r.json()["hint"] == "own_case"
     assert log_rows(m, p["id"]) == []
-    # Nor about their own account; another moderator can decide both.
+    # Nor about their own account: reports about it restrict the account, and a restricted
+    # moderator is no moderator at all (20261229000600_review_followups.sql); another moderator
+    # can decide both.
     for _ in range(3):
         report(worker(), "user", m.id, "rude")
-    assert queue_row(m, m.id) is None
-    assert resolve(m, "user", m.id, "restore").json()["hint"] == "own_case"
+    assert _db_scalar(f"select private.is_restricted('{m.id}')") == "t"
+    for r in (rpc("mod_report_queue", {}, m), resolve(m, "user", m.id, "restore")):
+        assert r.status_code == 403 and r.json()["hint"] == "not_moderator", r.text
     other = make_moderator(worker(age=30))
     assert queue_row(other, p["id"])["own_case"] is False
     assert resolve(other, "post", p["id"], "restore").status_code in (200, 204)
@@ -331,6 +334,11 @@ def test_the_log_leaves_out_decisions_about_the_moderator_but_not_an_admins():
     rv = ok(post("reviews", {"job_id": job["id"], "target_id": m1.id, "rating": 1}, w), 201)[0]
     report(worker(), "review", rv["id"], "spam")
     assert resolve(m2, "review", rv["id"], "restore", note).status_code in (200, 204)
+    # The upheld report restricted m1, who reads no log at all while restricted
+    # (20261229000600_review_followups.sql); lifted, m1's log still leaves these out.
+    r = rpc("mod_log", {"p_limit": 200}, m1)
+    assert r.status_code == 403 and r.json()["hint"] == "not_moderator", r.text
+    _db_scalar(f"update private.account_restrictions set lifted_at = now() where user_id = '{m1.id}'")
     for target in (m1.id, p["id"], rv["id"]):
         assert log_rows(m1, target) == [], target
         assert len(log_rows(m2, target)) == 1, target

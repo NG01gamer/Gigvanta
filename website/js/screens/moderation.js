@@ -79,7 +79,10 @@ export function logItem(r) {
   const d = r && (r.action === 'admin' || r.action === 'listing') && r.details && typeof r.details === 'object' ? r.details : {};
   const text = (v) => (typeof v === 'string' ? v.trim() : '');
   const quoted = text(d.title) || text(d.excerpt);
-  return quoted ? t('mod.log.item', { text: quoted }) : text(d.name);
+  if (quoted) return t('mod.log.item', { text: quoted });
+  // A deleted job's review keeps no title (unless the job was reported).
+  if (r && r.action === 'listing' && d.deleted === true) return t('mod.log.deletedJob');
+  return text(d.name);
 }
 
 const SUSPENSION_DECISIONS = ['suspend', 'lift_suspension', 'suspension_ended'];
@@ -656,6 +659,8 @@ export async function render({ params, query, signal }) {
       from = el('a', { attrs: { href: href('profile', { id: r.user_id }) } }, r.display_name || t('notif.formerMember'));
     } else if (r.email) {
       from = [t('mod.support.signedOut'), ' · ', el('span', { class: 'wrap-anywhere' }, r.email)];
+    } else if (!r.signed_in) {
+      from = t('mod.support.signedOut');
     } else {
       from = t('mod.support.accountGone');
     }
@@ -689,10 +694,14 @@ export async function render({ params, query, signal }) {
         toast(t('mod.support.sentToast'), 'success');
       });
       actions.append(text.root, el('div', { class: 'mod-actions' }, send));
-    } else if (r.state !== 'done' && r.email) {
+    } else if (r.state !== 'done' && r.email && isAdmin) {
+      // Signed out: only admins see these (mod_support_queue), as the sender's age is unknown.
+      if (r.possible_minor) actions.append(el('p', { class: 'notice-warning', attrs: { role: 'note' } }, t('mod.support.possibleMinor')));
       actions.append(el('p', { class: 'muted small' }, t('mod.support.mailtoHint')),
         el('div', { class: 'mod-actions' }, el('a', { class: 'btn btn-primary btn-sm',
           attrs: { href: mailtoFor(r.email, t('mod.support.mailSubject')) } }, t('mod.support.mailto'))));
+    } else if (r.state !== 'done' && !r.signed_in) {
+      actions.append(el('p', { class: 'muted small' }, t('mod.support.adminAnswers')));
     } else if (r.state !== 'done') {
       actions.append(el('p', { class: 'muted small' }, t('mod.support.noWay')));
     }

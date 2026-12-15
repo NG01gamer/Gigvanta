@@ -82,6 +82,9 @@ struct StoredSchedule {
     schedule::Schedule when;
     QString duration;
     QString durationKind;
+    QString title;
+    QString description;
+    QString skills;
     int minAge = 15;
     // Someone who may be under 18 is working on the job (in_progress).
     bool youthAtWork = false;
@@ -91,7 +94,7 @@ bool loadStoredSchedule(int jobId, StoredSchedule& out)
 {
     QSqlQuery q = Database::prepared(QStringLiteral(
         "SELECT schedule_kind, start_date, end_date, weekdays, start_time, end_time, duration, duration_kind, "
-        "min_age FROM jobs WHERE id = :id"));
+        "min_age, title, description, skills FROM jobs WHERE id = :id"));
     q.bindValue(QStringLiteral(":id"), jobId);
     if (!q.exec() || !q.next()) return false;
     QVariantMap row;
@@ -100,6 +103,9 @@ bool loadStoredSchedule(int jobId, StoredSchedule& out)
     out.duration = q.value(6).toString();
     out.durationKind = q.value(7).toString();
     out.minAge = q.value(8).isNull() ? 15 : q.value(8).toInt();
+    out.title = q.value(9).toString();
+    out.description = q.value(10).toString();
+    out.skills = q.value(11).toString();
     QSqlQuery working = Database::prepared(QStringLiteral(
         "SELECT worker_id FROM applications WHERE job_id = :id AND status = 'in_progress'"));
     working.bindValue(QStringLiteral(":id"), jobId);
@@ -252,6 +258,30 @@ QList<QPair<QString, QString>> jobFieldErrors(const QVariantMap& f, bool partial
             // out whatever the minimum age (youth_hours_started), once the
             // age or the times change, as on the server.
             add("endTime", SafetyService::refusalText(QStringLiteral("youth_hours_started")));
+        }
+    }
+    // Night work, long shifts or long weeks written in the title, the
+    // description, the skills or the schedule details of a job for people under 18 (the
+    // server's private.listing_flexible_youth_problem, youth_hours): each
+    // that changed, or all of them when the age did.
+    {
+        const int minAge = f.contains(QStringLiteral("minAge")) ? f.value(QStringLiteral("minAge")).toInt()
+                           : stored                              ? stored->minAge
+                                                                 : 15;
+        if (minAge < 18) {
+            const bool ageChanged = !stored || minAge != stored->minAge;
+            const QList<QPair<const char*, QString>> words{ { "title", stored ? stored->title : QString() },
+                                                            { "description", stored ? stored->description : QString() },
+                                                            { "skills", stored ? stored->skills : QString() },
+                                                            { "duration", stored ? stored->duration : QString() } };
+            for (const auto& w : words) {
+                if (!f.contains(QString::fromLatin1(w.first))) continue;
+                const QString now = qstrcmp(w.first, "skills") == 0
+                                        ? skillsToString(f.value(QStringLiteral("skills"))).trimmed()
+                                        : text(w.first);
+                if ((ageChanged || now != w.second.trimmed()) && listing::youthTextProblem(now))
+                    add(w.first, SafetyService::refusalText(QStringLiteral("youth_hours")));
+            }
         }
     }
     return out;
@@ -1055,6 +1085,12 @@ QVariantMap JobsService::minimumWage() const
 QString JobsService::scheduleText(const QVariantMap& fields, const QString& lang) const
 {
     return schedule::text(schedule::fromRow(fields), lang.isEmpty() ? QStringLiteral("en") : lang);
+}
+
+bool JobsService::youthReviewed(const QVariantMap& fields) const
+{
+    return schedule::youthReviewed(schedule::fromRow(fields), fields.value(QStringLiteral("minAge"), 15).toInt(),
+                                   fields.value(QStringLiteral("duration")).toString());
 }
 
 QVariantMap JobsService::scheduleDetails(const QString& current, const QVariantMap& previous,

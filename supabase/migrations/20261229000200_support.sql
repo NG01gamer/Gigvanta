@@ -23,7 +23,8 @@
 --                                who has blocked or reported the moderator
 --                                (or whom they blocked) or deals with them
 --                                (an application, a review or a chat
---                                between them), nor any while the
+--                                between them) or whose message names
+--                                them, nor any while the
 --                                moderator's account is restricted
 --                                (private.support_visible; reply and done
 --                                check the same, hint not_found). Never the
@@ -34,7 +35,7 @@
 --                                support", the reply as its body, linked to
 --                                the request). Its email, in the account
 --                                group, only says that a reply arrived. A
---                                signed-out person (or a deleted account) is
+--                                signed-out person is
 --                                refused with hint support_no_account: staff
 --                                answer from their own mail.
 --                                A moderator whom the contact rules for a
@@ -52,7 +53,9 @@
 --
 -- Each reply and done is listed in the moderators' log (rpc/mod_log) as action
 -- `support`, target_kind `support`, decision reply | done | reopen, with the
--- topic and never the text; moderators see only the safety ones. As
+-- topic and never the text; moderators see only the safety ones, and of
+-- those only the ones on a request they may open (or that they answered
+-- themselves). As
 -- private.job_reviews (20261229000100_listing_review.sql), these rows live in
 -- private.support_actions with ids from moderation_log's sequence, not in
 -- moderation_log: a new action value in its check would stop
@@ -79,8 +82,11 @@
 -- (20261228000100_profile_visibility.sql), which now includes the person's own
 -- support requests and their replies.
 --
--- Nothing is deleted but a request that failed the bot check. Safe to run
--- twice.
+-- A request and its replies are deleted with the account that sent it
+-- (support_requests.user_id, on delete cascade). The minute job deletes a
+-- request that failed the bot check a day later, a request marked done a
+-- year after that, and forgets a signed-out sender's email address a year
+-- after the request was sent. Safe to run twice.
 
 -- -----------------------------------------------------------------------------
 -- 1. Tables
@@ -99,13 +105,12 @@ create table if not exists private.support_settings (
 
 insert into private.support_settings (id) values (true) on conflict (id) do nothing;
 
--- A request. user_id: the signed-in sender (set null if the account is
--- deleted; the request stays, without a way to answer it). email: a
--- signed-out sender's address.
+-- A request. user_id: the signed-in sender (the request and its replies are
+-- deleted with the account). email: a signed-out sender's address.
 create table if not exists private.support_requests (
   id             uuid primary key default gen_random_uuid(),
   created_at     timestamptz not null default now(),
-  user_id        uuid references public.profiles (id) on delete set null,
+  user_id        uuid references public.profiles (id) on delete cascade,
   email          text check (char_length(email) <= 254),
   topic          text not null check (topic in ('account', 'privacy', 'safety', 'verification', 'other')),
   message        text not null check (char_length(message) between 20 and 4000),
@@ -120,6 +125,12 @@ create table if not exists private.support_requests (
   done_at        timestamptz,
   done_by        uuid
 );
+
+-- A stack that ran this file before kept requests of deleted accounts.
+alter table private.support_requests drop constraint if exists support_requests_user_id_fkey;
+alter table private.support_requests add constraint support_requests_user_id_fkey
+  foreign key (user_id) references public.profiles (id) on delete cascade;
+delete from private.support_requests r where r.user_id is null and r.bot_state = 'signed_in';
 
 create index if not exists support_requests_state_idx on private.support_requests (state, created_at);
 create index if not exists support_requests_user_idx on private.support_requests (user_id);
@@ -336,7 +347,9 @@ $$;
 -- Reads Cloudflare's answers (pg_net keeps them in net._http_response), then
 -- sends the tokens still waiting. Without the secret or pg_net, a waiting
 -- request becomes `unchecked`. Deletes the requests that failed more than a
--- day ago, and forgets hashed network addresses after two days. Returns
+-- day ago and those marked done more than a year ago (their replies with
+-- them), forgets a signed-out sender's email address a year after the
+-- request, and hashed network addresses after two days. Returns
 -- {checked, sent}.
 create or replace function private.support_bot_run(p_now timestamptz default now())
 returns jsonb
@@ -402,10 +415,21 @@ begin
   end if;
 
   delete from private.support_requests r where r.bot_state = 'failed' and r.created_at < p_now - interval '1 day';
+  -- Done a year ago: gone (the privacy page says so); the log keeps only
+  -- the topic (private.support_actions).
+  delete from private.support_requests r where r.state = 'done' and r.done_at < p_now - interval '1 year';
+  update private.support_requests r set email = null
+   where r.email is not null and r.created_at < p_now - interval '1 year';
   -- The hashed network addresses go after two days (the privacy page says so).
   update private.support_requests r set ip_hash = null
    where r.ip_hash is not null and r.created_at < p_now - interval '2 days';
   delete from private.support_anon_events e where e.at < p_now - interval '2 days';
+  -- A deleted job's review keeps its title and reason only while the job was
+  -- reported (private.jobs_before_delete, 20261229000600), and for a year.
+  update private.job_reviews r set title = null, reason = null
+   where (r.title is not null or r.reason is not null)
+     and r.decided_at < p_now - interval '1 year'
+     and not exists (select 1 from public.jobs j where j.id = r.job_id);
   return jsonb_build_object('checked', v_checked, 'sent', v_sent);
 end;
 $$;
@@ -413,6 +437,75 @@ $$;
 -- -----------------------------------------------------------------------------
 -- 4. Staff: the queue, replies, done
 -- -----------------------------------------------------------------------------
+
+-- Whether the message p_message names staff member p_me: their full name
+-- (private_details; else their display name without its place, "Tomáš z
+-- Prahy" is Tomáš) as first and last name next to each other, either way
+-- round, with Czech case endings on the last name only ("Petr Dvořák",
+-- "Petru Dvořákovi" no, "Petr Dvořákovi" and "Dvořáka Petr" yes), or their
+-- company's whole name without its legal form ("Kavárna Slunce s.r.o." is
+-- named by "kavárna Slunce"). Accents and case aside. A single word ("Petr",
+-- "Prahy", "Moderátor") never counts: a common name or place would hide a
+-- teen's request from every moderator.
+create or replace function private.support_names_staff(p_me uuid, p_message text)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  with msg as (
+    select ' ' || btrim(regexp_replace(private.fold(coalesce(p_message, '')), '[^[:alnum:]]+', ' ', 'g')) || ' ' as t),
+  person as (
+    select w, cardinality(w) as n,
+           case when char_length(w[cardinality(w)]) >= 4 and w[cardinality(w)] ~ '[aeiouy]$'
+                then left(w[cardinality(w)], -1) else w[cardinality(w)] end as stem
+      from (select regexp_split_to_array(btrim(regexp_replace(private.fold(x.name), '[^[:alnum:]]+', ' ', 'g')), ' ') as w
+              from (select coalesce(nullif(btrim(d.full_name), ''),
+                                    regexp_replace(mp.display_name, '[[:space:]]+(z|ze|from)[[:space:]].*$', '', 'i')) as name
+                      from public.profiles mp
+                      left join public.private_details d on d.user_id = mp.id
+                     where mp.id = p_me) x) y),
+  company as (
+    select btrim(regexp_replace(btrim(regexp_replace(private.fold(v.company_name), '[^[:alnum:]]+', ' ', 'g')),
+                                '( (s r o|spol|a s|k s|v o s|z s|o p s|z u|se|ltd|inc|gmbh))+$', '')) as c
+      from public.employer_verifications v
+     where v.user_id = p_me)
+  select exists (select 1 from person, msg
+                  where person.n >= 2 and char_length(person.w[1]) >= 2 and char_length(person.stem) >= 2
+                    and (msg.t ~ (' ' || person.w[1] || ' ' || person.stem || '[[:alpha:]]{0,3} ')
+                         or msg.t ~ (' ' || person.stem || '[[:alpha:]]{0,3} ' || person.w[1] || ' ')))
+      or exists (select 1 from company, msg
+                  where char_length(company.c) >= 3
+                    and position(' ' || company.c || ' ' in msg.t) > 0);
+$$;
+
+-- Whether moderator p_me and p_user are too close for p_me to decide about
+-- p_user: either has blocked the other, p_user has reported p_me (their
+-- account, or a job, post, comment, message or review of theirs), or they
+-- deal with each other (an application between them either way, a review,
+-- or a chat between them: private.in_contact and public.conversations).
+-- private.support_visible, the listing review and the verification
+-- decisions leave such cases to another moderator (20261229000600).
+create or replace function private.mod_conflict(p_me uuid, p_user uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select p_me is not null and p_user is not null
+     and (exists (select 1 from public.blocked_users b
+                   where not b.deleted
+                     and ((b.blocker_id = p_user and b.blocked_id = p_me)
+                          or (b.blocker_id = p_me and b.blocked_id = p_user)))
+          or exists (select 1 from public.reports r
+                      where r.reporter_id = p_user
+                        and ((r.target_kind = 'user' and r.target_id = p_me)
+                             or coalesce(private.report_target_owner(r.target_kind, r.target_id) = p_me, false)))
+          -- An application either way, a review, or a chat (whoever wrote
+          -- in it). A teen's safety request is often about their employer.
+          or private.in_contact(p_me, p_user)
+          or exists (select 1 from public.conversations c
+                      where c.user_a = least(p_me, p_user)
+                        and c.user_b = greatest(p_me, p_user)));
+$$;
 
 -- Whether staff member p_me may open a request from p_user: an admin any, a
 -- moderator the safety ones; nobody their own, nor one that is waiting for or
@@ -422,8 +515,21 @@ $$;
 -- with (an application between them either way, a review, or a chat between
 -- them: private.in_contact and public.conversations), nor any while the moderator's
 -- own account is restricted (private.account_restrictions): a safety request
--- is often about the very person who would read and answer it.
-create or replace function private.support_visible(p_me uuid, p_topic text, p_user uuid, p_bot text)
+-- is often about the very person who would read and answer it. A signed-out
+-- request (p_user null) goes to admins only: its sender's age is unknown (the
+-- address may be a teen's, with or without an account), and the reply goes
+-- by email, outside the rules for contact with people under 18 that
+-- rpc/mod_support_reply keeps. So does a request of an account that was
+-- since deleted (p_bot 'signed_in' without p_user). For an admin, a
+-- signed-out request's sender is the account with its email address
+-- (p_email), if there is one: never their own. Nor
+-- one whose message (p_message) names the moderator
+-- (private.support_names_staff), whoever sent it, signed in or not.
+-- The 4- and 5-argument versions are replaced.
+drop function if exists private.support_visible(uuid, text, uuid, text);
+drop function if exists private.support_visible(uuid, text, uuid, text, text);
+create or replace function private.support_visible(p_me uuid, p_topic text, p_user uuid, p_bot text,
+                                                   p_message text default null, p_email text default null)
 returns boolean
 language sql stable security definer
 set search_path = ''
@@ -431,26 +537,20 @@ as $$
   select private.is_moderator(p_me)
      and (private.is_admin(p_me) or p_topic = 'safety')
      and p_user is distinct from p_me
+     and s.sender is distinct from p_me
      and p_bot in ('signed_in', 'passed', 'unchecked')
      and (private.is_admin(p_me)
           or (not private.is_restricted(p_me)
-              and (p_user is null
-                   or (not exists (select 1 from public.blocked_users b
-                                    where not b.deleted
-                                      and ((b.blocker_id = p_user and b.blocked_id = p_me)
-                                           or (b.blocker_id = p_me and b.blocked_id = p_user)))
-                       and not exists (select 1 from public.reports r
-                                        where r.reporter_id = p_user
-                                          and ((r.target_kind = 'user' and r.target_id = p_me)
-                                               or coalesce(private.report_target_owner(r.target_kind, r.target_id)
-                                                           = p_me, false)))
-                       -- Nor anyone they deal with: an application either
-                       -- way, a review, or a chat (whoever wrote in it). A
-                       -- teen's safety request is often about their employer.
-                       and not private.in_contact(p_me, p_user)
-                       and not exists (select 1 from public.conversations c
-                                        where c.user_a = least(p_me, p_user)
-                                          and c.user_b = greatest(p_me, p_user))))));
+              and p_user is not null
+              -- Not one from anyone blocked either way, who reported them
+              -- or whom they deal with (private.mod_conflict).
+              and not private.mod_conflict(p_me, s.sender)
+              -- Nor a request that names them.
+              and not private.support_names_staff(p_me, p_message)))
+    from (select coalesce(p_user,
+                          (select u.id from auth.users u
+                            where p_email is not null and lower(u.email) = lower(btrim(p_email))
+                            order by u.created_at limit 1)) as sender) s;
 $$;
 
 -- p_state 'new' (oldest first) or 'done' (newest first), 200 at most.
@@ -484,7 +584,7 @@ begin
              order by case when v_state = 'new' then extract(epoch from r.created_at)
                            else -extract(epoch from coalesce(r.done_at, r.created_at)) end, r.id)
       from (select * from private.support_requests q
-             where q.state = v_state and private.support_visible(v_me, q.topic, q.user_id, q.bot_state)
+             where q.state = v_state and private.support_visible(v_me, q.topic, q.user_id, q.bot_state, q.message, q.email)
              order by case when v_state = 'new' then extract(epoch from q.created_at)
                            else -extract(epoch from coalesce(q.done_at, q.created_at)) end, q.id
              limit 200) r
@@ -509,7 +609,8 @@ begin
   if found and v_req.user_id = v_me then
     raise exception 'you can''t answer your own request' using errcode = '42501', hint = 'own_case';
   end if;
-  if not found or not private.support_visible(v_me, v_req.topic, v_req.user_id, v_req.bot_state) then
+  if not found or not private.support_visible(v_me, v_req.topic, v_req.user_id, v_req.bot_state, v_req.message,
+                                                    v_req.email) then
     raise exception 'no such request' using errcode = '22023', hint = 'not_found';
   end if;
   if v_body = '' then
@@ -579,7 +680,8 @@ begin
   if found and v_req.user_id = v_me then
     raise exception 'you can''t close your own request' using errcode = '42501', hint = 'own_case';
   end if;
-  if not found or not private.support_visible(v_me, v_req.topic, v_req.user_id, v_req.bot_state) then
+  if not found or not private.support_visible(v_me, v_req.topic, v_req.user_id, v_req.bot_state, v_req.message,
+                                                    v_req.email) then
     raise exception 'no such request' using errcode = '22023', hint = 'not_found';
   end if;
   if v_req.state = v_to then
@@ -601,7 +703,12 @@ $$;
 -- decisions), with the support actions (private.support_actions) as rows of
 -- action `support`, target_kind `support`, decision reply | done | reopen and
 -- the topic in details ({"topic": ...}); a moderator sees only the safety
--- ones, and not those on a request they sent themselves.
+-- ones on a request they may open themselves (private.support_visible, so
+-- not one they sent, one about them or one from someone they deal with) or
+-- answered themselves; one on a request since deleted, admins only. A
+-- listing decision's details also say whether the job is gone ("deleted":
+-- the page shows "Deleted job" once its title went with it,
+-- private.jobs_before_delete).
 create or replace function public.mod_log(p_limit int default 50)
 returns jsonb
 language plpgsql stable security definer
@@ -627,7 +734,8 @@ begin
                 limit v_n)
               union all
               (select r.id, r.decided_by, 'listing', 'job', r.job_id, r.decision, r.reason, r.decided_at,
-                      jsonb_build_object('title', r.title)
+                      jsonb_build_object('title', r.title,
+                                         'deleted', not exists (select 1 from public.jobs j where j.id = r.job_id))
                  from private.job_reviews r
                 where v_admin
                    or not exists (select 1 from public.jobs j where j.id = r.job_id and j.employer_id = v_me)
@@ -637,10 +745,12 @@ begin
               (select a.id, a.staff_id, 'support', 'support', a.request_id, a.action, null::text, a.created_at,
                       jsonb_build_object('topic', a.topic)
                  from private.support_actions a
+                 left join private.support_requests q on q.id = a.request_id
                 where v_admin
                    or (a.topic = 'safety'
-                       and not exists (select 1 from private.support_requests q
-                                        where q.id = a.request_id and q.user_id = v_me))
+                       and q.id is not null
+                       and (a.staff_id = v_me
+                            or private.support_visible(v_me, q.topic, q.user_id, q.bot_state, q.message, q.email)))
                 order by a.id desc
                 limit v_n)) u
              order by u.id desc
@@ -1161,7 +1271,9 @@ revoke all on function private.email_compose(text, text, text, jsonb, boolean, u
 revoke all on function private.support_turnstile_secret() from public, anon, authenticated;
 revoke all on function private.support_client_ip() from public, anon, authenticated;
 revoke all on function private.support_bot_run(timestamptz) from public, anon, authenticated;
-revoke all on function private.support_visible(uuid, text, uuid, text) from public, anon, authenticated;
+revoke all on function private.mod_conflict(uuid, uuid) from public, anon, authenticated;
+revoke all on function private.support_visible(uuid, text, uuid, text, text, text) from public, anon, authenticated;
+revoke all on function private.support_names_staff(uuid, text) from public, anon, authenticated;
 revoke all on function public.submit_support_request(text, text, text, text, text, text) from public, anon, authenticated;
 revoke all on function public.my_support_requests() from public, anon, authenticated;
 revoke all on function public.mod_support_queue(text) from public, anon, authenticated;

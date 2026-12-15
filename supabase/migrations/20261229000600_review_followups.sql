@@ -35,19 +35,24 @@
 --    senders); an account that may be under 18, or that has an
 --    application, a chat or a report, is never refused.
 --    (public.mod_support_queue, public.submit_support_request)
--- 5. Trust counts only listings that were public: a draft from before the
---    review (review_state 'approved' by the column's default) doesn't make
---    its employer trusted. When a moderator's approval makes the employer
+-- 5. Trust counts only approved listings that are on Gigvanta (open, not
+--    hidden): a draft from before the review (review_state 'approved' by the
+--    column's default) doesn't make its employer trusted, nor does a closed
+--    listing. (private.listing_counts_for_trust) When a moderator's approval makes the employer
 --    trusted, the employer's other open listings waiting for review (never
 --    declined) go live too, each logged and noticed like the first.
 --    (private.employer_trusted, private.listing_reheld,
---    public.mod_decide_listing)
+--    public.mod_decide_listing) Edit job asks
+--    rpc/my_listing_change_rechecked(p_job) whether a bigger change to the
+--    employer's approved job would send it back, to say so before the save.
 --    An approved listing changed before its employer is trusted goes back to
 --    the queue only on more than a small fix, measured against what the
 --    moderator approved (private.job_approved): the schedule and its
 --    details, the age, the place or a lower pay, more than 3 words added or
 --    removed, or an added word that isn't plain letters or names a way to
---    get in touch. Fixing a typo keeps it live. (private.listing_words,
+--    get in touch in any of its forms ("snapchatu", "mailem"). Fixing a
+--    typo keeps it live. A job open to people under 18 gets no small fix:
+--    any word added or removed sends it back. (private.listing_words,
 --    private.listing_material_change, private.jobs_review_hold)
 --    A job for people under 18 whose schedule details are the employer's
 --    own words (any for a flexible job or one without a schedule, else other
@@ -69,11 +74,46 @@
 --    for adults whose details start with more than adult_week_hours is
 --    job_schedule_unrealistic. A span of clock times written with minutes
 --    ("22:00-06:00", "od 22:00 do 6:00") over the night or over 8 hours
---    counts too. A job for people under 18 whose title or description asks
---    for such hours is refused the same way (youth_hours).
+--    counts too, and so do spans of whole hours ("od 22 do 6", "22 až 6",
+--    "8-20") and a start "ve 23 hodin". So do "22:00 až 6:00", a length
+--    glued to its unit ("12hodinové směny", not "40hodinový týden"), "po
+--    12 hodinách", a whole hour in the morning ("do 2 ráno", "4 ráno"),
+--    "až do rána", a bare start before 6 in a morning shift ("ranní směna
+--    od 4"), a bare late hour ("do 23", "zavírání ve 23"), and numbers in
+--    words, nula to dvacet čtyři in their case forms ("od čtyř ráno",
+--    "od deseti večer do šesti ráno", "dvanáctihodinové"), read as digits
+--    first, and so are English ones ("twelve-hour", "forty-five hours"). In
+--    English also "12-hour shifts", "shifts of up to 12 hours", "work 10
+--    hours" and am/pm spans ("8am-8pm", "8am to 8pm"); and shift patterns
+--    ("nepřetržitý provoz", "třísměnný provoz", "dvanáctky", "krátký a
+--    dlouhý týden", "three-shift", "continuous operation").
+--    "12 h" alone stays hours in all. A job for people under 18 whose
+--    title, description or skills ask for such hours is refused the same
+--    way (youth_hours).
 --    (private.listing_flexible_raw_minutes,
 --    private.listing_flexible_youth_problem, private.jobs_youth_hours,
 --    private.listing_schedule_problem)
+-- 8. A moderator whose account is restricted (private.account_restrictions,
+--    after reports) is no moderator: not in any rpc/mod_* function (the
+--    verification queue, ID documents, reports, the log, listings, support)
+--    nor in the id-documents storage policy, all of which ask
+--    private.is_moderator. An admin stays an admin. (private.is_moderator)
+-- 9. A moderator too close to someone (private.mod_conflict,
+--    20261229000200_support.sql: either has blocked the other, the person
+--    reported the moderator or their content, or they deal with each other)
+--    gets neither their listings nor their verification: not in the queues,
+--    and the decisions and the ID photos refuse (own_case); an admin does.
+--    (public.mod_listing_queue, public.mod_decide_listing,
+--    public.mod_verification_queue, public.mod_open_document; and
+--    public.mod_decide_verification in 20261229000400_listing_support_checks.sql)
+-- 10. A signed-out support request goes to admins only, as its sender's age
+--    is unknown (private.support_visible, 20261229000200_support.sql); the
+--    queue gives its address to admins only, and says when the sender's
+--    account, or the account with that address, may be under 18
+--    (possible_minor). (public.mod_support_queue)
+-- 11. Deleting a job (or the account) clears the listing review's copy of
+--    its title and the moderator's reason, unless the job was reported
+--    (then after a year, private.support_bot_run). (private.jobs_before_delete)
 --
 -- Redefined from their newest bodies: private.applications_after,
 -- private.applications_shortlist_notice, private.jobs_after_update,
@@ -91,7 +131,10 @@
 -- private.employer_trusted (20261229000100_listing_review.sql);
 -- private.jobs_review_hold (20261229000500_review_hold_fixes.sql);
 -- private.jobs_youth_hours (20261220000000_age_rechecks.sql);
--- private.listing_schedule_problem (20261229000000_listing_quality.sql).
+-- private.listing_schedule_problem (20261229000000_listing_quality.sql);
+-- private.is_moderator (20261228000700_existence_and_ratings.sql);
+-- public.mod_verification_queue (20261214000600_id_documents_never_reused.sql);
+-- public.mod_open_document (20261214000500_id_documents_only_when_sent.sql).
 --
 -- Safe to run twice.
 
@@ -329,7 +372,11 @@ end;
 $$;
 
 -- As in 20261227000000_safety_highs.sql; without the title while the job
--- isn't approved.
+-- isn't approved. The listing review's copy of the title and the
+-- moderator's reason (private.job_reviews, often quoting the listing) go
+-- with the job, unless it was reported: then they stay like the reported job
+-- itself (private.retained_records), and the minute job clears them after a
+-- year (private.support_bot_run). The log keeps who decided what, and when.
 create or replace function private.jobs_before_delete()
 returns trigger
 language plpgsql security definer
@@ -361,6 +408,12 @@ begin
                                               and o.job_id is null and o.former_job_id is null)
                               then old.id end
    where c.job_id = old.id;
+
+  if not exists (select 1 from public.reports r where r.target_kind = 'job' and r.target_id = old.id) then
+    update private.job_reviews r
+       set title = null, reason = null
+     where r.job_id = old.id and (r.title is not null or r.reason is not null);
+  end if;
   return old;
 end;
 $$;
@@ -902,7 +955,13 @@ create index if not exists support_requests_safety_ip_idx on private.support_req
   where topic = 'safety' and user_id is not null;
 
 -- As in 20261229000500_review_hold_fixes.sql; within each topic, requests
--- from brand-new accounts come after the others, newest first.
+-- from brand-new accounts come after the others, newest first. The message
+-- and a signed-out sender's email go to private.support_visible too (a
+-- request that names the moderator, or comes from someone they deal with;
+-- a signed-out one goes to admins only). A signed-out sender's address only
+-- to an admin, and possible_minor: the sender's account, or the account with
+-- a signed-out sender's address, may be under 18 (no names or message text
+-- in the reply).
 create or replace function public.mod_support_queue(p_state text default 'new')
 returns jsonb
 language plpgsql stable security definer
@@ -921,8 +980,13 @@ begin
              'state', r.state, 'done_at', r.done_at, 'bot_state', r.bot_state,
              'user_id', r.user_id, 'display_name', p.display_name, 'role', p.role,
              'account_created_at', p.created_at,
-             -- A signed-out sender's address, to answer from staff's own mail.
-             'email', case when r.user_id is null then r.email end,
+             -- A signed-out sender's address, for an admin to answer by email.
+             'email', case when r.user_id is null and private.is_admin(v_me) then r.email end,
+             'possible_minor', coalesce(private.possibly_minor(
+                                 coalesce(r.user_id,
+                                          (select u.id from auth.users u
+                                            where r.email is not null and lower(u.email) = lower(btrim(r.email))
+                                            order by u.created_at limit 1))), false),
              'signed_in', r.bot_state = 'signed_in',
              'replies', coalesce((select jsonb_agg(jsonb_build_object('body', x.body, 'created_at', x.created_at,
                                                                       'staff_name', sp.display_name)
@@ -946,7 +1010,7 @@ begin
                         select case when v_state = 'new' and private.support_from_new_account(q.user_id, q.created_at)
                                     then 1 else 0 end as tier) t
                      where q.state = v_state
-                       and private.support_visible(v_me, q.topic, q.user_id, q.bot_state)) s
+                       and private.support_visible(v_me, q.topic, q.user_id, q.bot_state, q.message, q.email)) s
              order by s.rank, s.tier, s.sort_key, s.id
              limit 200) r
       left join public.profiles p on p.id = r.user_id), '[]'::jsonb);
@@ -1118,9 +1182,11 @@ $$;
 -- (the schedule and its details, the age, the place, ...), a lower pay, or
 -- in the title and description together more than 3 words added or 3
 -- removed, or any added word that isn't plain letters (a number, an
--- address, a link) or names a way to get in touch (telegram, whatsapp,
--- email, ...). Fixing diacritics or case changes no word. Without a
--- moderator's approval on record: true.
+-- address, a link) or names a way to get in touch, in any of its forms
+-- (telegram, whatsappu, mailem, kontaktujte, ...). A job open to people
+-- under 18 gets no small fix: any word added or removed counts. Fixing
+-- diacritics or case changes no word. Without a moderator's approval on
+-- record: true.
 create or replace function private.listing_material_change(j public.jobs)
 returns boolean
 language plpgsql stable security definer
@@ -1161,15 +1227,20 @@ begin
   if v_plus > 3 or v_removed > 3 then
     return true;
   end if;
+  -- A job open to people under 18 gets no small fix: any word added or
+  -- removed (a bare handle such as "petrnovak" is a plain word) goes back to
+  -- a moderator.
+  if coalesce(j.min_age, 15) < 18 and (v_plus > 0 or v_removed > 0) then
+    return true;
+  end if;
+  -- A way to get in touch, in any of its forms ("snapchatu", "mailem",
+  -- "telefonem", "kontaktujte"): matched on the word's start.
   return exists (select 1 from unnest(v_added) w
                   where w !~ '^[[:alpha:]]{1,30}$'
-                     or w in ('telegram', 'tg', 'whatsapp', 'whats', 'wa', 'signal', 'viber', 'messenger', 'instagram',
-                              'insta', 'ig', 'snapchat', 'snap', 'discord', 'tiktok', 'facebook', 'fb', 'kik', 'skype',
-                              'threema', 'wickr', 'email', 'mail', 'gmail', 'seznam', 'centrum', 'outlook', 'icloud',
-                              'tel', 'telefon', 'telefonu', 'mobil', 'mobilu', 'cislo', 'cislu', 'volej', 'zavolej',
-                              'zavolejte', 'volejte', 'napis', 'napiste', 'pis', 'piste', 'sms', 'dm', 'kontakt',
-                              'kontaktujte', 'web', 'www', 'http', 'https', 'odkaz', 'link', 'phone', 'call', 'text',
-                              'write', 'contact'));
+                     or w ~ ('^(?:telegram|tg$|whats|wa$|signal|viber|messeng|insta|ig$|snap|discord|tiktok|faceb|fb$'
+                             '|kik|skyp|threem|wickr|e?-?mail|gmail|seznam|centrum|outlook|icloud|tel|mobil|cisl'
+                             '|vol[ae]j|zavol|napis|pis|sms|dm$|kontakt|ozv|web|www|http|odkaz|link|phone|call'
+                             '|text|write|contact)'));
 end;
 $$;
 
@@ -1327,21 +1398,23 @@ as $$
 $$;
 
 
--- Whether an approved job counts toward trust: it was public at some time
--- (not a draft, or published since: listed_at, or a moderator approved it).
--- A draft from before the review has review_state 'approved' by the column's
--- default and was never public.
+-- Whether an approved job counts toward trust: it is on Gigvanta now (open,
+-- not hidden). A draft from before the review has review_state 'approved' by
+-- the column's default and was never public; a closed listing no longer
+-- counts, so an employer whose approved listings are all closed (or
+-- drafts again) waits for a moderator again, as the employers page says.
 create or replace function private.listing_counts_for_trust(j public.jobs)
 returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
-  select j.review_state = 'approved' and not j.hidden
-     and (j.status <> 'draft' or j.listed_at is not null
-          or exists (select 1 from private.job_reviews r where r.job_id = j.id and r.decision = 'approve'));
+  select j.review_state = 'approved' and not j.hidden and j.status = 'open';
 $$;
 
--- As in 20261229000100_listing_review.sql; only listings that were public count.
+-- As in 20261229000100_listing_review.sql; only listings that were public
+-- count, and an employer whose account is restricted (after reports) or
+-- suspended isn't trusted however many there are: their new and changed
+-- listings wait for a moderator again.
 create or replace function private.employer_trusted(p uuid)
 returns boolean
 language sql stable security definer
@@ -1349,13 +1422,15 @@ set search_path = ''
 as $$
   select coalesce((select r.trusted_after from private.listing_rules r where r.id), 1) = 0
       or private.is_admin(p)
-      or (select count(*) from public.jobs j
-           where j.employer_id = p and private.listing_counts_for_trust(j))
-         >= coalesce((select r.trusted_after from private.listing_rules r where r.id), 1);
+      or ((select count(*) from public.jobs j
+            where j.employer_id = p and private.listing_counts_for_trust(j))
+          >= coalesce((select r.trusted_after from private.listing_rules r where r.id), 1)
+          and not private.is_restricted(p) and not private.is_suspended(p));
 $$;
 
 -- As in 20261229000400_listing_support_checks.sql; only listings that were
--- public count.
+-- public count, and a restricted or suspended employer's change waits again
+-- (as private.employer_trusted).
 create or replace function private.listing_reheld(p_job uuid, p_employer uuid)
 returns boolean
 language sql stable security definer
@@ -1364,16 +1439,35 @@ as $$
   select exists (select 1 from private.job_reviews r where r.job_id = p_job and r.decision = 'approve')
      and coalesce((select r.trusted_after from private.listing_rules r where r.id), 1) > 0
      and not private.is_admin(p_employer)
-     and (select count(*) from public.jobs j
-           where j.employer_id = p_employer and j.id <> p_job and private.listing_counts_for_trust(j))
-         < coalesce((select r.trusted_after from private.listing_rules r where r.id), 1);
+     and ((select count(*) from public.jobs j
+            where j.employer_id = p_employer and j.id <> p_job and private.listing_counts_for_trust(j))
+          < coalesce((select r.trusted_after from private.listing_rules r where r.id), 1)
+          or private.is_restricted(p_employer) or private.is_suspended(p_employer));
+$$;
+
+-- For Edit job: whether a bigger change to this approved job of the caller
+-- would send it back to a moderator (private.listing_reheld), so the page
+-- can say so before the save. False for anyone else's job.
+create or replace function public.my_listing_change_rechecked(p_job uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.jobs j
+                  where j.id = p_job and j.employer_id = (select auth.uid()) and j.review_state = 'approved')
+     and private.listing_reheld(p_job, (select auth.uid()));
 $$;
 
 -- As in 20261229000400_listing_support_checks.sql; an approval that makes the
 -- employer trusted puts their other open listings waiting for review live
 -- too (not one declined before, nor one for people under 18 with details in
--- the employer's own words), each logged and noticed like the first. An
--- approval keeps the listing as approved (private.job_approved).
+-- the employer's own words, nor any of a restricted or suspended employer:
+-- private.employer_trusted), each logged and noticed like the first. An
+-- approval keeps the listing as approved (private.job_approved). A
+-- moderator whose own account is restricted decides nothing (not_moderator),
+-- nor one too close to the employer (private.mod_conflict, 20261229000200:
+-- blocked either way, reported by them, dealing with them; own_case): the
+-- decline reason would reach someone who blocked or reported them.
 create or replace function public.mod_decide_listing(p_job uuid, p_decision text, p_reason text default null,
                                                      p_seen text default null)
 returns jsonb
@@ -1388,6 +1482,11 @@ declare
 begin
   if not private.is_moderator(v_me) then
     raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
+  end if;
+  -- A moderator whose own account is restricted (after reports) reviews
+  -- nothing, as private.support_visible: an admin does.
+  if private.is_restricted(v_me) and not private.is_admin(v_me) then
+    raise exception 'your account is restricted: an admin reviews this' using errcode = '42501', hint = 'not_moderator';
   end if;
   if p_decision is null or p_decision not in ('approve', 'decline') then
     raise exception 'the decision is approve or decline' using errcode = '22023', hint = 'bad_decision';
@@ -1406,6 +1505,11 @@ begin
   end if;
   if v_job.employer_id = v_me then
     raise exception 'a moderator doesn''t review their own listing' using errcode = '42501', hint = 'own_case';
+  end if;
+  -- Nor the listing of someone too close to them (blocked either way,
+  -- reported by them, dealing with them: private.mod_conflict).
+  if not private.is_admin(v_me) and private.mod_conflict(v_me, v_job.employer_id) then
+    raise exception 'another moderator reviews this listing' using errcode = '42501', hint = 'own_case';
   end if;
   if p_seen is null or p_seen is distinct from private.listing_version(v_job) then
     raise exception 'the listing changed since you loaded it: read it again' using errcode = '22023',
@@ -1464,14 +1568,18 @@ begin
 end;
 $$;
 
--- As in 20261229000400_listing_support_checks.sql, with `youth_details`: the
+-- As in 20261229000400_listing_support_checks.sql (not to a moderator whose
+-- own account is restricted: not_moderator), with `youth_details`: the
 -- job is for people under 18 and its schedule details are the employer's
 -- own words (private.listing_youth_free_text). Hidden listings and those of
 -- a suspended employer are left out, and the 200 are taken in turn from
 -- each employer (each one's oldest first, then the next oldest of each), so
 -- one account's pile can't push anyone else's off the list. Each row has
 -- `queue_total`, how many listings wait in all, so the page can say when
--- more wait than it shows.
+-- more wait than it shows. A moderator doesn't get the listings of an
+-- employer too close to them (private.mod_conflict: blocked either way,
+-- reported by them, dealing with them), in the count or the list; an admin
+-- does.
 create or replace function public.mod_listing_queue()
 returns jsonb
 language plpgsql stable security definer
@@ -1479,14 +1587,21 @@ set search_path = ''
 as $$
 declare
   v_me    uuid := auth.uid();
+  v_admin boolean := private.is_admin(auth.uid());
   v_total int;
 begin
   if not private.is_moderator(v_me) then
     raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
   end if;
+  -- A moderator whose own account is restricted (after reports) reviews
+  -- nothing, as private.support_visible: an admin does.
+  if private.is_restricted(v_me) and not private.is_admin(v_me) then
+    raise exception 'your account is restricted: an admin reviews this' using errcode = '42501', hint = 'not_moderator';
+  end if;
   select count(*) into v_total from public.jobs x
    where x.review_state = 'pending' and x.status = 'open' and x.employer_id <> v_me
-     and not coalesce(x.hidden, false) and not private.is_suspended(x.employer_id);
+     and not coalesce(x.hidden, false) and not private.is_suspended(x.employer_id)
+     and (v_admin or not private.mod_conflict(v_me, x.employer_id));
   return coalesce((
     select jsonb_agg(jsonb_build_object(
              'id', j.id, 'title', j.title, 'description', j.description, 'category', j.category,
@@ -1516,7 +1631,8 @@ begin
                            row_number() over (partition by x.employer_id order by x.created_at, x.id) as turn
                       from public.jobs x
                      where x.review_state = 'pending' and x.status = 'open' and x.employer_id <> v_me
-                       and not coalesce(x.hidden, false) and not private.is_suspended(x.employer_id)) y
+                       and not coalesce(x.hidden, false) and not private.is_suspended(x.employer_id)
+                       and (v_admin or not private.mod_conflict(v_me, x.employer_id))) y
              order by y.turn, y.created_at, y.id
              limit 200) o
       join public.jobs j on j.id = o.id
@@ -1525,6 +1641,84 @@ begin
       left join public.employer_verifications v on v.user_id = j.employer_id
       left join public.private_details d on d.user_id = j.employer_id),
     '[]'::jsonb);
+end;
+$$;
+
+-- As in 20261214000600_id_documents_never_reused.sql; a moderator doesn't get
+-- the request of someone too close to them (private.mod_conflict,
+-- 20261229000200: blocked either way, reported by them, dealing with them),
+-- as mod_decide_verification refuses it; an admin does.
+create or replace function public.mod_verification_queue()
+returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_me    uuid := auth.uid();
+  v_admin boolean := private.is_admin(auth.uid());
+begin
+  if not private.is_moderator(v_me) then
+    raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
+  end if;
+  return jsonb_build_object(
+    'requests', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'user_id', v.user_id, 'kind', v.kind, 'company_name', v.company_name, 'ico', v.ico,
+               'business_email', v.business_email, 'website', v.website, 'legal_name', v.legal_name,
+               'name_changed_from', v.name_changed_from, 'requested_at', v.requested_at,
+               'display_name', p.display_name, 'full_name', d.full_name, 'birth_year', d.birth_year,
+               'created_at', coalesce(u.created_at, p.created_at),
+               'documents', docs.names,
+               'waiting_for_documents', v.kind = 'person'
+                 and not (private.has_id_document(v.user_id, 'document')
+                          and private.has_id_document(v.user_id, 'selfie')))
+             order by v.requested_at, v.user_id)
+        from (select * from public.employer_verifications ev
+               where ev.state = 'pending' and ev.user_id <> v_me
+                 and (v_admin or not private.mod_conflict(v_me, ev.user_id))
+               order by ev.requested_at, ev.user_id
+               limit 200) v
+        join public.profiles p on p.id = v.user_id
+        left join public.private_details d on d.user_id = v.user_id
+        left join auth.users u on u.id = v.user_id
+        cross join lateral (
+          select coalesce(jsonb_agg(c.name order by c.name), '[]'::jsonb) as names
+            from private.current_id_documents(v.user_id) c
+           where private.id_documents_sent(v.user_id)) docs),
+      '[]'::jsonb),
+    'overdue_documents', (select count(*) from private.id_documents_due() due
+                           where due.due_at < now() - interval '24 hours'));
+end;
+$$;
+
+-- As in 20261214000500_id_documents_only_when_sent.sql; nor the ID photos of
+-- someone too close to the moderator (private.mod_conflict; own_case), unless
+-- they are an admin.
+create or replace function public.mod_open_document(p_user uuid)
+returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+begin
+  if not private.is_moderator(v_me) then
+    raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
+  end if;
+  if p_user is null or p_user = v_me then
+    raise exception 'moderators can''t look at their own verification' using errcode = '42501', hint = 'own_case';
+  end if;
+  if not private.is_admin(v_me) and private.mod_conflict(v_me, p_user) then
+    raise exception 'another moderator decides this one' using errcode = '42501', hint = 'own_case';
+  end if;
+  if not exists (select 1 from public.employer_verifications v where v.user_id = p_user and v.state = 'pending') then
+    raise exception 'this request isn''t waiting for a decision' using errcode = '42501', hint = 'not_pending';
+  end if;
+  if not private.id_documents_sent(p_user) then
+    raise exception 'this request has no ID photo and selfie to look at' using errcode = '42501', hint = 'no_documents';
+  end if;
+  insert into public.moderation_log (moderator_id, action, target_kind, target_id, decision)
+  values (v_me, 'view', 'verification', p_user, 'opened');
 end;
 $$;
 
@@ -1720,7 +1914,34 @@ $$;
 --    at 22:00 or later or before 06:00, ends after 22:00 or wraps past
 --    midnight ("22:00-06:00", "od 22:00 do 6:00").
 --  * A span of clock times with minutes over 8 hours ("8:00-20:00").
--- Ages ("15-18 let") don't count. The same check reads a job's title and
+--  * A span of whole hours, also "od 22 do 6", "22 až 6", "from 8 to 20"
+--    and "od 11 večer do 6 ráno": the night when it starts at 22 or later,
+--    ends after 22 or wraps past midnight ("9-5" is 9 to 17), over 8 hours
+--    ("8-20", "6-18", "9-18"), or starting before 6 ("5-13"; not an amount
+--    such as "2-3 hodiny"). Not when a count follows ("2-3 lidi", "22-25
+--    Kč", "1-2x", "15-30 minut") nor hours a week or a month.
+--  * A start "ve 23 hodin", "v 5 h", "začátek ve 23" at 22 or later or
+--    before 6 ("večer" and "odpoledne" are 12 hours later); "10 hodin bez
+--    přestávky" is a shift of 10 hours.
+--  * "22:00 až 6:00"; "12hodinové směny", "12-hodinová směna" and "po 12
+--    hodinách" over 8 (not "40hodinový pracovní týden"); "do 2 ráno", "4
+--    ráno", "až do rána"; "od 4" in a morning shift ("ranní směna od 4");
+--    "do 23", "ve 22", "zavírání ve 23" with nothing after.
+--  * Numbers in words, nula to dvacet čtyři in their case forms ("od čtyř
+--    ráno", "dvanáctihodinové"), and in English one to twenty-four and
+--    thirty to eighty-nine ("twelve-hour", "forty-five hours"), are read as
+--    digits first ("ten" only before hours, a time or a span: it is also
+--    a Czech word).
+--  * English hours with a hyphen ("12-hour shifts", "10-hr shift", "12-hour
+--    days"), "shifts of up to 12 hours", "work 10 hours" (not a week).
+--  * A span of am/pm times ("8am-8pm", "8am to 8pm", "9-5pm"): over 8
+--    hours, ending after 22:00, starting before 06:00 or wrapping past
+--    midnight.
+--  * Shift patterns that mean the night or long shifts: "nepřetržitý
+--    provoz", "třísměnný provoz", "dvanáctky", "krátký a dlouhý týden",
+--    "three-shift", "continuous operation".
+-- Ages ("15-18 let") don't count, nor a number that ends a word
+-- ("COVID19-23", "MP3 22 h"). The same check reads a job's title and
 -- description (private.jobs_youth_hours).
 create or replace function private.listing_flexible_youth_problem(p_duration text)
 returns boolean
@@ -1731,10 +1952,23 @@ declare
   c_unit constant text := '(?:h|hod|hodin|hodina|hodiny|hodinu|hour|hours|hr|hrs)';
   c_num  constant text := '([0-9]{1,3})(?:[.,]([0-9]{1,2}))?';
   c_week constant text := '(?:tydne|tydenne|tyden|tydnu|week|weekly|mesicne|mesic|month|monthly)';
-  c_day  constant text := '(?:denne|daily|nonstop|v[[:space:]]+kuse|in[[:space:]]+a[[:space:]]+row|straight'
+  c_day  constant text := '(?:denne|daily|days?|nonstop|v[[:space:]]+kuse|in[[:space:]]+a[[:space:]]+row|straight'
                           '|/[[:space:]]*(?:den|day|smen[[:alpha:]]*|shift[[:alpha:]]*)'
                           '|(?:za|na|per|a|each|every|kazdy|kazdou)[[:space:]]+(?:den|day|smen[[:alpha:]]*|shift)'
-                          '|smen[[:alpha:]]*|shift[[:alpha:]]*)';
+                          '|smen[[:alpha:]]*|shift[[:alpha:]]*'
+                          '|bez[[:space:]]+prestavky|without[[:space:]]+(?:a[[:space:]]+)?break)';
+  -- A part of the day after a whole hour ("11 večer", "6 ráno").
+  c_part constant text := '(?:vecer|odpoledne|rano|dopoledne)';
+  -- A full stop that ends a sentence, not a date ("do 23. 12.", "od 4. ledna").
+  c_stop constant text := '\.(?![[:space:]]*[0-9])(?![[:space:]]*(?:ledn|unor|brezn|dubn|kvetn|cerv|srpn|zari|rijn'
+                          '|listop|prosin))';
+  -- What a span of whole numbers counts when it isn't hours: ages, money,
+  -- people, things, days, distances, times ("2-3 lidi", "22-25 Kč", "1-2x").
+  c_cnt  constant text := '^(?:let|roku?|years?|yrs|kc|czk|eur|korun[[:alpha:]]*|tisic[[:alpha:]]*|%|€|\$|,-'
+                          '|min[[:alpha:]]*|lid[[:alpha:]]*|osob[[:alpha:]]*|people|persons?|det[[:alpha:]]*|kids?'
+                          '|children|kus[[:alpha:]]*|ks|pcs|dn[[:alpha:]]*|den|days?|tyd[[:alpha:]]*|weeks?'
+                          '|mesic[[:alpha:]]*|months?|km|kg|g|l|m|cm|mm|x|krat|times|stup[[:alpha:]]*'
+                          '|trid[[:alpha:]]*|rocnik[[:alpha:]]*|bod[[:alpha:]]*)$';
   v_txt  text := private.fold(private.listing_visible(coalesce(p_duration, '')));
   v_sum  text;
   v_clk  text;
@@ -1742,36 +1976,148 @@ declare
   v_m    text[];
   v_a    int;
   v_b    int;
+  v_unit boolean;
+  v_word text;
+  v_dig  text;
+  v_s1   text;
+  v_s2   text;
 begin
+  -- English tens and units ("forty-five", "twenty one"), then the words.
+  for v_word, v_dig in select t.w || '[-–—[:space:]]+' || u.w, (t.d + u.d)::text
+                         from (values ('twenty', 20), ('thirty', 30), ('forty', 40), ('fifty', 50), ('sixty', 60),
+                                      ('seventy', 70), ('eighty', 80)) t(w, d)
+                        cross join (values ('one', 1), ('two', 2), ('three', 3), ('four', 4), ('five', 5), ('six', 6),
+                                           ('seven', 7), ('eight', 8), ('nine', 9)) u(w, d) loop
+    v_txt := regexp_replace(v_txt, '\m' || v_word || '(?![[:alpha:]])', v_dig, 'g');
+  end loop;
+  for v_word, v_dig in select x.w, x.d from (values
+                          ('one', '1'), ('two', '2'), ('three', '3'), ('four', '4'), ('five', '5'), ('six', '6'),
+                          ('seven', '7'), ('eight', '8'), ('nine', '9'), ('eleven', '11'), ('twelve', '12'),
+                          ('thirteen', '13'), ('fourteen', '14'), ('fifteen', '15'), ('sixteen', '16'),
+                          ('seventeen', '17'), ('eighteen', '18'), ('nineteen', '19'), ('twenty', '20'),
+                          ('thirty', '30'), ('forty', '40'), ('fifty', '50'), ('sixty', '60'), ('seventy', '70'),
+                          ('eighty', '80')) x(w, d) loop
+    v_txt := regexp_replace(v_txt, '\m' || v_word || '(?![[:alpha:]])', v_dig, 'g');
+  end loop;
+  -- "ten" is also a Czech word ("ten den"): only before hours, a time or a span.
+  v_txt := regexp_replace(v_txt, '\mten(?=[-–—[:space:]]*(?:hours?\M|hrs?\M|h\M|[ap]\.?m\M|o.?clock|to\M|until|till'
+                                 '|[-–—]|[0-9]))', '10', 'g');
+  -- Numbers in words, nula to dvacet čtyři in their case forms ("od čtyř
+  -- ráno", "do šesti", "dvanáctihodinové"), read as digits first.
+  for v_word, v_dig in select x.w, x.d from (values
+                          ('(?:dvacet[[:space:]]+jedna|jednadvacet)', '21'),
+                          ('(?:dvacet[[:space:]]+dva|dvaadvacet)', '22'),
+                          ('(?:dvacet[[:space:]]+tri|triadvacet)', '23'),
+                          ('(?:dvacet[[:space:]]+ctyri|ctyriadvacet)', '24'),
+                          ('(?:nula|nuly|nule)', '0'),
+                          ('(?:jedna|jeden|jedno|jedne|jednu|jednoho|jednom)', '1'),
+                          ('(?:dva|dve|dvou|dvema)', '2'),
+                          ('(?:tri|trech|trem|tremi)', '3'),
+                          ('(?:ctyri|ctyr|ctyrech|ctyrem|ctyrmi)', '4'),
+                          ('(?:pet|peti)', '5'),
+                          ('(?:sest|sesti)', '6'),
+                          ('(?:sedm|sedmi)', '7'),
+                          ('(?:osm|osmi)', '8'),
+                          ('(?:devet|deviti)', '9'),
+                          ('(?:deset|deseti)', '10'),
+                          ('(?:jedenact|jedenacti)', '11'),
+                          ('(?:dvanact|dvanacti)', '12'),
+                          ('(?:trinact|trinacti)', '13'),
+                          ('(?:ctrnact|ctrnacti)', '14'),
+                          ('(?:patnact|patnacti)', '15'),
+                          ('(?:sestnact|sestnacti)', '16'),
+                          ('(?:sedmnact|sedmnacti)', '17'),
+                          ('(?:osmnact|osmnacti)', '18'),
+                          ('(?:devatenact|devatenacti)', '19'),
+                          ('(?:dvacet|dvaceti)', '20')) x(w, d) loop
+    v_txt := regexp_replace(v_txt, '\m' || v_word || '(?=hodin|[^[:alpha:]]|$)', v_dig, 'g');
+  end loop;
   -- Ages ("15-18 let", "18–24 years") are no hours: left out, as the
   -- title and description are read too (private.jobs_youth_hours).
   v_txt := regexp_replace(v_txt, '[0-9]{1,2}[[:space:]]*[-–—][[:space:]]*[0-9]{1,2}[[:space:]]*'
                                  '(?:let|roku|rok|years?|yrs)(?![[:alpha:]])', ' ', 'g');
   -- The night, named.
   if v_txt ~ '\m(noc[[:alpha:]]*|night[[:alpha:]]*|overnight|midnight|nonstop|non-stop)\M'
-     or v_txt ~ 'pulnoc' or v_txt ~ '24[[:space:]]*/[[:space:]]*7' then
+     or v_txt ~ 'pulnoc' or v_txt ~ '24[[:space:]]*/[[:space:]]*7'
+     or v_txt ~ '\m(?:do|until|till)[[:space:]]+(?:the[[:space:]]+)?(?:rana|rano|morning)\M' then
     return true;
   end if;
+  -- Shift patterns that mean the night or shifts of 12 hours.
+  if v_txt ~ '\mnepretrzit[[:alpha:]]*[[:space:]]+provoz' or v_txt ~ '\m(?:trismenn|3[-–—[:space:]]*smenn)'
+     or v_txt ~ '\mdvanactk' or v_txt ~ '\mkratk[[:alpha:]]*[[:space:]]+a[[:space:]]+dlouh[[:alpha:]]*[[:space:]]+tyd'
+     or v_txt ~ '\m[0-9]{1,2}[-–—]?hodinovk' or v_txt ~ '\m3[-–—[:space:]]*shift'
+     or v_txt ~ '\mcontinuous[[:space:]]+(?:operation|production|shifts?)\M' then
+    return true;
+  end if;
+  -- A shift's length glued to its unit ("12hodinové směny", "12-hodinová
+  -- směna"), over 8; not a week ("40hodinový pracovní týden", "úvazek").
+  for v_m in select regexp_matches(v_txt, '(?:^|[^0-9.,:[:alpha:]])([0-9]{1,3})[[:space:]]*[-–—]?[[:space:]]*hodinov[[:alpha:]]*'
+                                          '(?:[[:space:]]+([[:alpha:]]+))?(?:[[:space:]]+([[:alpha:]]+))?', 'g') loop
+    if v_m[1]::int > 8 and not coalesce(v_m[2] ~ '^(?:tyd|week|mesic|month|uvaz)', false)
+       and not coalesce(v_m[3] ~ '^(?:tyd|week|mesic|month|uvaz)', false) then
+      return true;
+    end if;
+  end loop;
+  -- "po 12 hodinách": shifts of so many hours.
+  for v_m in select regexp_matches(v_txt, '\mpo[[:space:]]+([0-9]{1,2})[[:space:]]*(?:hodinach|hodinkach)\M', 'g') loop
+    if v_m[1]::int > 8 then
+      return true;
+    end if;
+  end loop;
+  -- A whole hour in the morning ("4 ráno", "od 4 ráno", "do 2 ráno"): the
+  -- night before 6, or until 6.
+  for v_m in select regexp_matches(v_txt, '(?:^|[^0-9:.,[:alpha:]])(?:(od|do|az|v|ve|from|until|till|at)[[:space:]]+)?'
+                                          '([0-9]{1,2})[[:space:]]*(?:h|hod|hodin|hodiny)?\.?[[:space:]]+(?:rano|rana)\M', 'g') loop
+    v_a := v_m[2]::int;
+    if v_a < 6 or (v_a = 6 and v_m[1] in ('do', 'az', 'until', 'till')) then
+      return true;
+    end if;
+  end loop;
+  -- A bare start "od 4" in a morning shift ("ranní směna od 4"): the night.
+  if v_txt ~ '\m(?:rann[[:alpha:]]*|rano|rana|morning|early)\M' then
+    for v_m in select regexp_matches(v_txt, '\m(?:od|from)[[:space:]]+([0-9]{1,2})'
+                                            '(?=[[:space:]]*(?:$|[,;)!?]|' || c_stop || '))', 'g') loop
+      if v_m[1]::int < 6 then
+        return true;
+      end if;
+    end loop;
+  end if;
+  -- A bare late hour: "do 23" (until after 22), "ve 22", "zavírání ve 23"
+  -- (from 22 on); not when a word follows ("ve 23 obcích", "do 24 hodin")
+  -- other than "večer".
+  for v_m in select regexp_matches(v_txt, '\m(do|until|till|ve|v|at|zavirani|zavreni|zaviracka|closing)'
+                                          '[[:space:]]+(?:(?:ve?|at)[[:space:]]+)?([0-9]{1,2})(?![0-9])'
+                                          '(?![:.,][0-9])(?=[[:space:]]*(?:$|[,;)!?/]|vecer\M|' || c_stop || '))', 'g') loop
+    v_a := v_m[2]::int;
+    if v_a <= 24 and ((v_m[1] in ('do', 'until', 'till') and v_a >= 23)
+                      or (v_m[1] not in ('do', 'until', 'till') and v_a >= 22)) then
+      return true;
+    end if;
+  end loop;
 
   -- Hours a day or a shift, over 8: the unit then the day or shift ...
-  for v_m in select regexp_matches(v_txt, '(?:^|[^0-9.,:])' || c_num || '[[:space:]]*' || c_unit
-                                          || '\.?[[:space:]]*' || c_day || '(?![[:alpha:]])', 'g') loop
+  for v_m in select regexp_matches(v_txt, '(?:^|[^0-9.,:[:alpha:]])' || c_num || '[[:space:]]*[-–—]?[[:space:]]*'
+                                          || c_unit || '\.?[[:space:]]*' || c_day || '(?![[:alpha:]])', 'g') loop
     if (v_m[1] || '.' || coalesce(v_m[2], '0'))::numeric > 8 then
       return true;
     end if;
   end loop;
-  -- ... the day or shift first ("denně 12 hodin", "směny po 10 h") ...
+  -- ... the day or shift first ("denně 12 hodin", "směny po 10 h", "shifts
+  -- of up to 12 hours", "work 10 hours"; not a week: "work 10 hours a week") ...
   for v_m in select regexp_matches(v_txt, '\m(?:denne|daily|smen[[:alpha:]]*|shift[[:alpha:]]*|kazdy[[:space:]]+den'
-                                          '|every[[:space:]]+day|per[[:space:]]+day|a[[:space:]]+day)'
-                                          '[[:space:]:,=-]*(?:(?:po|of|max|asi|az|cca|up[[:space:]]+to)\.?[[:space:]]+)?'
-                                          || c_num || '[[:space:]]*' || c_unit || '(?![[:alpha:]])', 'g') loop
+                                          '|every[[:space:]]+day|per[[:space:]]+day|a[[:space:]]+day|work|works|working)'
+                                          '[[:space:]:,=-]*(?:(?:po|of|max|asi|az|cca|up[[:space:]]+to|are|is|last|lasting'
+                                          '|about|around)\.?[[:space:]]+){0,3}'
+                                          || c_num || '[[:space:]]*' || c_unit || '(?![[:alpha:]])'
+                                          '(?!\.?[[:space:]]*(?:(?:za|na|a|per|each|every|in[[:space:]]+a|/)[[:space:]]*)?'
+                                          || c_week || ')', 'g') loop
     if (v_m[1] || '.' || coalesce(v_m[2], '0'))::numeric > 8 then
       return true;
     end if;
   end loop;
   -- ... or so many times so many hours ("5 x 10 h"), which also count in
   -- the week below.
-  for v_m in select regexp_matches(v_txt, '(?:^|[^0-9.,])([0-9]{1,2})[[:space:]]*[x×*][[:space:]]*' || c_num
+  for v_m in select regexp_matches(v_txt, '(?:^|[^0-9.,[:alpha:]])([0-9]{1,2})[[:space:]]*[x×*][[:space:]]*' || c_num
                                           || '[[:space:]]*' || c_unit || '(?![[:alpha:]])', 'g') loop
     if (v_m[2] || '.' || coalesce(v_m[3], '0'))::numeric > 8 then
       return true;
@@ -1789,11 +2135,31 @@ begin
       return true;
     end if;
   end loop;
+  -- A start said as "ve 23 hodin", "v 5 h", "začátek ve 23", "start at 5": the
+  -- night when it is 22 or later or before 6 (after "večer" or "odpoledne",
+  -- 12 hours later). After "v", "ve" or "at" only with hours or a part of
+  -- the day ("v 5 lidech" is no time).
+  for v_m in select regexp_matches(v_txt, '\m(ve|v|at|zacatek(?:[[:space:]]+ve?)?|nastup(?:[[:space:]]+ve?)?'
+                                          '|starts?(?:[[:space:]]+at)?|starting(?:[[:space:]]+at)?)[[:space:]]+([0-9]{1,2})'
+                                          '[[:space:]]*(h|hod|hodin|hodiny|hodinu)?\.?[[:space:]]*(' || c_part || ')?'
+                                          '(?![[:alpha:]0-9:.,])', 'g') loop
+    v_a := v_m[2]::int;
+    if v_a <= 24 and (v_m[3] is not null or v_m[4] is not null or v_m[1] not in ('v', 've', 'at')) then
+      if v_m[4] in ('vecer', 'odpoledne') and v_a < 12 then
+        v_a := v_a + 12;
+      end if;
+      if v_a >= 22 or v_a < 6 then
+        return true;
+      end if;
+    end if;
+  end loop;
   v_sum := regexp_replace(v_txt, '\m(od|from|do|until|till|to|v|at)[[:space:]]+([0-9]{1,2})[[:space:]]*'
                                  '(?:h|hod)\.?(?![[:alpha:]])(?![[:space:]]*' || c_week || ')', ' ', 'g');
+  v_sum := regexp_replace(v_sum, '\m(?:v|ve|at|zacatek|nastup)[[:space:]]+[0-9]{1,2}[[:space:]]*(?:hodin|hodiny|hodinu)'
+                                 '(?![[:alpha:]])(?![[:space:]]*' || c_week || ')', ' ', 'g');
   -- All the hours named, added up.
   select v_tot + coalesce(sum((m[1] || '.' || coalesce(m[2], '0'))::numeric), 0) into v_tot
-    from regexp_matches(v_sum, '(?:^|[^0-9.,:])' || c_num || '[[:space:]]*' || c_unit || '(?![[:alpha:]])', 'g') m;
+    from regexp_matches(v_sum, '(?:^|[^0-9.,:[:alpha:]])' || c_num || '[[:space:]]*' || c_unit || '(?![[:alpha:]])', 'g') m;
   if v_tot > 40 then
     return true;
   end if;
@@ -1803,7 +2169,7 @@ begin
   v_clk := regexp_replace(v_txt, '[0-9]+[.,][0-9]+[[:space:]]*(?:' || c_unit
                                  || '(?![[:alpha:]])|kc|czk|eur|€|\$|,-)', ' ', 'g');
   v_clk := regexp_replace(v_clk, '(^|[^0-9])[0-9]{1,2}\.(?:0?[1-9]|1[0-2])\.', '\1 ', 'g');
-  for v_m in select regexp_matches(v_clk, '(?:^|[^0-9.,])([0-9]{1,2})[:.]([0-5][0-9])(?![0-9])', 'g') loop
+  for v_m in select regexp_matches(v_clk, '(?:^|[^0-9.,[:alpha:]])([0-9]{1,2})[:.]([0-5][0-9])(?![0-9])', 'g') loop
     v_a := v_m[1]::int * 60 + v_m[2]::int;
     if v_m[1]::int <= 24 and (v_a < 360 or v_a > 1320) then
       return true;
@@ -1824,8 +2190,8 @@ begin
   -- "22:00–6", "od 22:00 do 6:00", "from 8:00 to 20"): the night when the
   -- span starts at 22:00 or later or before 06:00, ends after 22:00 or
   -- wraps past midnight; a shift over 8 hours when it is longer.
-  for v_m in select regexp_matches(v_clk, '(?:^|[^0-9:.,])([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*(?:h|hod)?\.?'
-                                          '[[:space:]]*(?:[-–—]|do|to|until|till)[[:space:]]*'
+  for v_m in select regexp_matches(v_clk, '(?:^|[^0-9:.,[:alpha:]])([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*(?:h|hod)?\.?'
+                                          '[[:space:]]*(?:[-–—]|do|to|until|till|az)[[:space:]]*'
                                           '([0-9]{1,2})(?:[:.]([0-5][0-9]))?(?![0-9])', 'g') loop
     if (v_m[2] is not null or v_m[4] is not null) and v_m[1]::int <= 24 and v_m[3]::int <= 24 then
       v_a := v_m[1]::int * 60 + coalesce(v_m[2], '0')::int;
@@ -1835,8 +2201,32 @@ begin
       end if;
     end if;
   end loop;
+  -- Spans of am/pm times, one side at least with am or pm ("8am-8pm", "8am
+  -- to 8pm", "9-5pm", "10am-2"): over 8 hours, ending after 22:00, starting
+  -- before 06:00 or wrapping past midnight.
+  for v_m in select regexp_matches(v_txt, '(?:^|[^0-9[:alpha:]])([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*'
+                                          '(?:(a|p)\.?m\.?)?[[:space:]]*(?:[-–—]|\mto\M|\muntil\M|\mtill\M)[[:space:]]*'
+                                          '([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*(?:(a|p)\.?m\.?)?(?![[:alpha:]0-9])',
+                                   'g') loop
+    v_s1 := coalesce(v_m[3], v_m[6]);
+    v_s2 := coalesce(v_m[6], v_m[3]);
+    if v_s1 is null or v_m[1]::int not between 1 and 12 or v_m[4]::int not between 1 and 12 then
+      continue;
+    end if;
+    v_a := (v_m[1]::int % 12 + case when v_s1 = 'p' then 12 else 0 end) * 60 + coalesce(v_m[2], '0')::int;
+    v_b := (v_m[4]::int % 12 + case when v_s2 = 'p' then 12 else 0 end) * 60 + coalesce(v_m[5], '0')::int;
+    -- "9-5pm" is 9am to 5pm; "10am-2" is 10am to 2pm.
+    if v_m[3] is null and v_a > v_b and v_a >= 720 then
+      v_a := v_a - 720;
+    elsif v_m[6] is null and v_b <= v_a and v_b < 720 then
+      v_b := v_b + 720;
+    end if;
+    if v_a < 360 or v_a >= 1320 or v_b > 1320 or v_b <= v_a or v_b - v_a > 480 then
+      return true;
+    end if;
+  end loop;
   -- 10pm or later, before 6am.
-  for v_m in select regexp_matches(v_txt, '(?:^|[^0-9])([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*'
+  for v_m in select regexp_matches(v_txt, '(?:^|[^0-9[:alpha:]])([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*'
                                           '(a|p)\.?m\.?(?![[:alpha:]])', 'g') loop
     v_a := v_m[1]::int;
     if v_a between 1 and 12 then
@@ -1846,16 +2236,52 @@ begin
       end if;
     end if;
   end loop;
-  -- Spans of hours over 22:00 ("22-06", "20-23", "23–4 h"); not an amount of
-  -- hours a week or a month ("15-20 hodin týdně").
+  -- Spans of whole hours ("22-06", "20-23", "23–4 h", "8-20", "od 22 do 6",
+  -- "22 až 6", "od 11 večer do 6 ráno"); not an amount of hours a week or a
+  -- month ("15-20 hodin týdně") nor a count ("2-3 lidi", "22-25 Kč", "1-2x").
   v_clk := regexp_replace(v_txt, '[0-9]{1,2}[[:space:]]*[-–—][[:space:]]*[0-9]{1,3}[[:space:]]*' || c_unit
                                  || '\.?[[:space:]]*(?:za[[:space:]]+|/[[:space:]]*|a[[:space:]]+|per[[:space:]]+)?'
                                  || c_week, ' ', 'g');
-  for v_m in select regexp_matches(v_clk, '(?:^|[^0-9:.,])([0-9]{1,2})[[:space:]]*(?:h|hod)?\.?[[:space:]]*[-–—]'
-                                          '[[:space:]]*([0-9]{1,2})(?![0-9:.])', 'g') loop
+  -- "od 22 do 6", "from 8 to 20", "22 až 6", "9 to 5": read as "22 - 6".
+  v_clk := regexp_replace(v_clk, '\m(?:od|from)[[:space:]]+([0-9]{1,2})((?:[[:space:]]*(?:h|hod|hodin|hodiny)\.?)?'
+                                 '(?:[[:space:]]+' || c_part || ')?)[[:space:]]+(?:do|to|until|till)[[:space:]]+(?=[0-9])',
+                          ' \1\2 - ', 'g');
+  v_clk := regexp_replace(v_clk, '(^|[^0-9:.,[:alpha:]])([0-9]{1,2})((?:[[:space:]]*(?:h|hod|hodin|hodiny)\.?)?'
+                                 '(?:[[:space:]]+' || c_part || ')?)[[:space:]]+(?:az|to)[[:space:]]+(?=[0-9])',
+                          '\1\2\3 - ', 'g');
+  for v_m in select regexp_matches(v_clk, '(?:^|[^0-9:.,[:alpha:]])([0-9]{1,2})[[:space:]]*(?:(?:h|hod|hodin|hodiny)\.?)?'
+                                          '[[:space:]]*(' || c_part || ')?[[:space:]]*[-–—]'
+                                          '[[:space:]]*([0-9]{1,2})(?![0-9:]|\.[0-9])[[:space:]]*'
+                                          '([[:alpha:]]+|%|€|\$|,-)?(?:[[:space:]]+([[:alpha:]]+))?', 'g') loop
     v_a := v_m[1]::int;
-    v_b := v_m[2]::int;
-    if v_a <= 24 and v_b <= 24 and v_a >= 12 and (v_b < v_a or v_b > 22) then
+    v_b := v_m[3]::int;
+    if v_a > 24 or v_b > 24 or coalesce(v_m[4] ~ c_cnt, false) then
+      continue;
+    end if;
+    v_unit := coalesce(v_m[4] ~ ('^' || c_unit || '$'), false);
+    if v_m[2] in ('vecer', 'odpoledne') and v_a < 12 then
+      v_a := v_a + 12;
+    end if;
+    -- "od 2 do 4 odpoledne": both in the afternoon.
+    if (v_m[4] in ('vecer', 'odpoledne') or (v_unit and v_m[5] in ('vecer', 'odpoledne'))) and v_b < 12 then
+      v_b := v_b + 12;
+      if v_a < 12 and v_a + 12 < v_b then
+        v_a := v_a + 12;
+      end if;
+    end if;
+    -- "9-5", "10-2": the afternoon.
+    if v_b < v_a and v_a < 12 then
+      v_b := v_b + 12;
+    end if;
+    -- The night (starts at 22 or later, ends after 22, wraps past midnight),
+    -- or over 8 hours ("8-20", "6-18", "9-18").
+    if v_a >= 22 or v_b > 22 or v_b < v_a or v_b - v_a > 8 then
+      return true;
+    end if;
+    -- Starts before 6 ("5-13", "směna 1-5."); not an amount of hours ("2-3
+    -- hodiny") nor a small count of something else ("3-4 brigádníky").
+    if v_a < 6 and v_b > v_a and not v_unit
+       and (v_b >= 6 or v_m[4] is null or v_m[4] ~ ('^' || c_part || '$')) then
       return true;
     end if;
   end loop;
@@ -1870,10 +2296,11 @@ $$;
 -- and whoever saves it; the details are compared too. Every kind of
 -- schedule, not only a flexible one: the website and the desktop app show
 -- the details next to the times. The title and the description are read the
--- same way (the website shows them first): a job for people under 18 whose
--- title or description asks for night work, shifts over 8 hours or over 40
--- hours a week is refused too, on insert and whenever the title, the
--- description or the age changes.
+-- same way (the website shows them first), and so are the skills (free
+-- text the job page shows under "Skills"; the category and the place are
+-- chosen from lists): a job for people under 18 whose title, description or
+-- skills ask for night work, shifts over 8 hours or over 40 hours a week is
+-- refused too, on insert and whenever one of them or the age changes.
 create or replace function private.jobs_youth_hours()
 returns trigger
 language plpgsql security definer
@@ -1892,21 +2319,23 @@ begin
                 is distinct from
                 (old.min_age, old.schedule_kind, old.start_date, old.end_date, old.weekdays, old.start_time,
                  old.end_time);
-  -- The title and the description: each when it changed, or the age or the
-  -- schedule did (or a new job).
+  -- The title, the description and the skills: each when it changed, or the
+  -- age or the schedule did (or a new job).
   v_text := tg_op = 'INSERT' or v_times;
   if not v_times and new.duration is not distinct from old.duration
-     and (new.title, new.description) is not distinct from (old.title, old.description) then
+     and (new.title, new.description, new.skills) is not distinct from (old.title, old.description, old.skills) then
     return new;
   end if;
-  -- A job for people under 18 whose title or description asks for more
+  -- A job for people under 18 whose title, description or skills ask for more
   -- (only the youth_hours refusal: someone under 18 at work on an adults'
   -- job holds its times and details, not its words).
   if new.min_age is not null and new.min_age < 18
      and (((v_text or new.title is distinct from old.title)
            and private.listing_flexible_youth_problem(new.title))
           or ((v_text or new.description is distinct from old.description)
-              and private.listing_flexible_youth_problem(new.description))) then
+              and private.listing_flexible_youth_problem(new.description))
+          or ((v_text or new.skills is distinct from old.skills)
+              and private.listing_flexible_youth_problem(new.skills))) then
     raise exception using errcode = '42501', hint = 'youth_hours',
       message = 'Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for '
                 'people 18 or over on Gigvanta. Set the minimum age to 18, or change the times.';
@@ -1980,8 +2409,32 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
--- 8. Grants
+-- 8. A restricted moderator is no moderator
 -- -----------------------------------------------------------------------------
+
+-- As in 20261228000700_existence_and_ratings.sql; not while the account is
+-- restricted.
+create or replace function private.is_moderator(p uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select p is not null
+     and (exists (select 1 from public.admins a where a.user_id = p)
+          or (exists (select 1 from public.moderators m where m.user_id = p)
+              and exists (select 1 from public.private_details d where d.user_id = p and d.birth_year is not null)
+              and not private.is_suspended(p)
+              and not private.possibly_minor(p)
+              and not private.is_restricted(p)));
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 9. Grants
+-- -----------------------------------------------------------------------------
+
+revoke all on function private.is_moderator(uuid) from public, anon, authenticated;
+-- Storage policies (a signed-in moderator reading ID documents) call it.
+grant execute on function private.is_moderator(uuid) to authenticated, service_role;
 
 revoke all on function private.applications_after() from public, anon, authenticated;
 revoke all on function private.applications_shortlist_notice() from public, anon, authenticated;
@@ -2029,6 +2482,8 @@ revoke all on function private.employer_trusted(uuid) from public, anon, authent
 grant execute on function private.employer_trusted(uuid) to authenticated;
 revoke all on function private.listing_reheld(uuid, uuid) from public, anon, authenticated;
 grant execute on function private.listing_reheld(uuid, uuid) to authenticated;
+revoke all on function public.my_listing_change_rechecked(uuid) from public, anon, authenticated;
+grant execute on function public.my_listing_change_rechecked(uuid) to authenticated;
 revoke all on function private.listing_words(text) from public, anon, authenticated;
 revoke all on function private.listing_material_change(public.jobs) from public, anon, authenticated;
 grant execute on function private.listing_material_change(public.jobs) to authenticated;

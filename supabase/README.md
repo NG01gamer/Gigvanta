@@ -1415,15 +1415,24 @@ stricter rules:
       nobody their own (403 `not_moderator` for anyone else). A moderator
       never sees a request whose sender has blocked them or was blocked by
       them, or has reported them (their account or an item of theirs), nor
+      one from anyone they deal with (an application, a review or a chat
+      between them), nor one whose message names them (their full name,
+      else their display name without its place, as first and last name
+      together, either way round, Czech endings on the last name only; or
+      their company's whole name without its legal form; one word alone
+      never: `private.support_names_staff`), nor
       any while their own account is restricted (`private.support_visible`):
-      a safety request is often about the person who would read it. Reply
+      a safety request is often about the person who would read it. A
+      signed-out request's sender is the account with its email address,
+      checked the same way; a signed-in request whose account is gone goes
+      to admins only. Reply
       and done check the same (400 `not_found`). A signed-out
       sender's email address is in the row, for a reply from staff's own
       mail (the website gives a `mailto:` link).
     * `rpc/mod_support_reply(p_request, p_body)`: a reply of 1 to 4000
       characters (400 `support_reply_empty` / `support_message_long`) to a
-      signed-in sender (400 `support_no_account` for a signed-out sender or
-      a deleted account; 400 `not_found` for a request the caller can't
+      signed-in sender (400 `support_no_account` for a signed-out sender;
+      400 `not_found` for a request the caller can't
       see; 403 `own_case`; 403 `support_conflict` for a moderator, not an
       admin, whom the contact rules for someone under 18 would stop in a
       chat; 429 `support_reply_limit` after 3 replies to the request within
@@ -1447,9 +1456,11 @@ stricter rules:
       why `moderation_log`'s action check stays as it is).
     * `rpc/export_my_data()` gains `support_requests`: the person's own, with
       the replies (no staff, network or bot-check fields).
-    A request whose account is deleted stays, without the user id (`on
-    delete set null`), so staff can finish it; it can't be answered then.
-    Nothing is deleted but requests that failed the bot check.
+    A request and its replies are deleted with the account that sent it
+    (`on delete cascade`; the log keeps only the topic). The minute job
+    deletes a request that failed the bot check a day later and one marked
+    done a year after that, and forgets a signed-out sender's email address
+    a year after the request (the privacy page says so).
     Redefined from their newest bodies: `public.mod_log`,
     `private.email_group`, `email_link`, `email_texts` and `email_compose`
     (20261229000100_listing_review.sql) and `public.export_my_data`

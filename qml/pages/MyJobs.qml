@@ -555,7 +555,7 @@ Item {
                                                   : jobRow.reviewState === "pending" && jobRow.status !== "draft"
                                                     ? (jobRow.youthReview
                                                        ? "A Gigvanta moderator checks every job for people under 18 whose schedule is described in your own words before it is shown to anyone. You'll get a notice when it's done."
-                                                       : "A Gigvanta moderator checks a new employer's first job before it is shown to anyone. You'll get a notice when it's done.")
+                                                       : "A Gigvanta moderator checks a new employer's listings, and bigger changes to their first approved one, before anyone sees them. You'll get a notice when it's done.")
                                                     : ""
                                             color: Theme.textMuted
                                             font.pixelSize: Theme.fontSM

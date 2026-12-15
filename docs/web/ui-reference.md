@@ -1123,9 +1123,13 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   or "Account deleted"), Account ("Member since …"), Language, the message as written, the
   replies ("<staff name>, <when>"). A signed-in sender: "Reply" (hint "The person gets it as a
   notice on Gigvanta. Their email only says a reply arrived.", 4000 characters, counter) and
-  "Send reply" ("Reply sent."). A signed-out sender: "This person wasn't signed in. Reply from
-  your own email; the reply isn't kept here." and "Reply by email" (`mailto:<email>?subject=
-  Gigvanta support`). "Mark resolved" / "Open again". The log names "Support: replied",
+  "Send reply" ("Reply sent."). A signed-out sender (admins only: the sender's age is unknown,
+  so moderators don't get these requests nor the address): "This person wasn't signed in, so
+  only admins see this request. Reply by email; the reply isn't kept here.", when the address
+  is an account's that may be under 18 also "This address belongs to an account that may be
+  under 18. Don't put anyone's name or what anyone wrote in the reply.", and "Reply by email"
+  (`mailto:<email>?subject=Gigvanta support`); without the address "An admin answers this
+  one." "Mark resolved" / "Open again". The log names "Support: replied",
   "Support: resolved", "Support: opened again" with the kind "Support", never the text.
 - Reports: the kind, "Reported by <n> people", the reasons (a known reason in the page's
   language, the reporter's own words as written), the text that was reported,
@@ -1296,7 +1300,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   to reply to this message.") and the bot check (Turnstile, as on sign-in), a privacy note
   with a link to Privacy, "Send". A hidden field bots fill in is sent as `p_website`.
 - Sent: "Message sent" with "…you'll get a notice on Gigvanta, and an email if account emails
-  are on…" (signed in) or "We'll reply from our email to <email>." (signed out); "Write
+  are on…" (signed in) or "Gigvanta's admins will reply by email to <email>." (signed out); "Write
   another message".
 - Signed in: "Your messages", newest first: topic, "Open" / "Resolved", "Sent <when>", the
   message, the replies signed "Gigvanta support" or "No reply yet."
@@ -1383,7 +1387,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 | restricted (comment) | a limited account's comment on a post by someone under 18, or an edit of its text. The server's hint is `restricted`; the web shows `refusal.restricted_comment` for it in the comment context, the app maps it to `restricted_comment` for `post_comments` | "Several people reported this account, so it can't comment on posts by anyone under 18 until a Gigvanta moderator has reviewed the reports." |
 | name_locked | a limited account changing its name | "Several people reported this account, so its name can't be changed until a Gigvanta moderator has reviewed the reports." |
 | support_topic, support_message_short, support_message_long, support_email, support_bot_check | Help and support form (web) | "Choose what your question is about." / "Write at least 20 characters, so we know how to help." / "The message can be at most 4000 characters." / "Enter an email address we can reply to." / "Finish the check that you're not a bot, then send again." |
-| support_reply_empty, support_no_account, support_conflict, support_reply_limit, support_done, support_reply_once | Moderation, Support (web) | "Write the reply first." / "This request was sent without an account, so it can't get a notice. Reply from your own email." / "The rules for contact with people under 18 don't let you write to this person, so an admin has to answer this request." / "This request has had as many replies as it may for now (3 an hour, 5 a day). Please wait before you write again." / "This request is marked done. Mark it as new again before you reply." / "You have already answered this request. The person may be under 18 and can't reply here: another moderator or an admin can write, or they can send a new request." |
+| support_reply_empty, support_no_account, support_conflict, support_reply_limit, support_done, support_reply_once | Moderation, Support (web) | "Write the reply first." / "This request was sent without an account, so it can't get a notice. Reply by email." / "The rules for contact with people under 18 don't let you write to this person, so an admin has to answer this request." / "This request has had as many replies as it may for now (3 an hour, 5 a day). Please wait before you write again." / "This request is marked done. Mark it as new again before you reply." / "You have already answered this request. The person may be under 18 and can't reply here: another moderator or an admin can write, or they can send a new request." |
 | suspended (no contact address set) | any write; sign-in | "…To ask about it, write to Gigvanta support on gigvanta.eu/#/support." (it was "use the contact details on Gigvanta's website") |
 | job_text_locked | a limited employer changing the text, pay, schedule or other details (or lowering the minimum age) of a job someone under 18 applied to or chats about | "Several people reported this account, so a job that someone under 18 applied to or chats about can't be changed (its text, pay, dates or other details) until a Gigvanta moderator has reviewed the reports. You can still close the job, raise its minimum age or delete it." |
 | id_fixed | changing a row's id | internal, never shown. Give a generic "Couldn't save. Please try again." |

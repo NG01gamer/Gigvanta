@@ -1225,6 +1225,25 @@ private slots:
         QCOMPARE(scalar(QStringLiteral("SELECT COUNT(*) FROM jobs WHERE id = %1 AND weekdays = '7'").arg(generated)), 1);
     }
 
+    // Post a job says before Publish that a job for people under 18 with the
+    // schedule in the employer's own words waits for a moderator (server:
+    // private.listing_youth_review).
+    void postFormSaysAYouthJobInOwnWordsIsChecked()
+    {
+        const QVariantMap flexible{ { "scheduleKind", "flexible" }, { "duration", "Sobota dopoledne, asi 3 hodiny" },
+                                    { "minAge", 15 } };
+        QVERIFY(app->jobs()->youthReviewed(flexible));
+        QVariantMap adult = flexible;
+        adult.insert("minAge", 18);
+        QVERIFY(!app->jobs()->youthReviewed(adult));
+        QVariantMap weekly{ { "scheduleKind", "weekly" }, { "weekdays", QVariantList{ 6 } }, { "startTime", "09:00" },
+                            { "endTime", "13:00" }, { "minAge", 16 } };
+        weekly.insert("duration", app->jobs()->scheduleText(weekly));
+        QVERIFY(!app->jobs()->youthReviewed(weekly));
+        weekly.insert("duration", "Saturday mornings, sometimes longer");
+        QVERIFY(app->jobs()->youthReviewed(weekly));
+    }
+
     // "Schedule details" still in the Czech text of the stored schedule (as
     // the website writes it) is the schedule's own text too: a new schedule
     // gives it the new English text.

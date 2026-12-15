@@ -36,7 +36,8 @@ import {
 import * as lq from '../core/listingQuality.js';
 import { errorMessage } from '../core/refusals.js';
 import * as v from '../core/validate.js';
-import { createJob, updateJob, myJob, getJob, applicantSummary, closedSince, jobPatch, AGES, minAgeChoices }
+import { createJob, updateJob, myJob, getJob, applicantSummary, changeRechecked, closedSince, jobPatch, AGES,
+  minAgeChoices }
   from '../api/jobs.js';
 import { adminUpdateJob } from '../api/moderation.js';
 import { getMe } from '../core/store.js';
@@ -128,6 +129,7 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
   const id = params && params.id;
   let job = null;
   let summary = { accepted: 0, waiting: [] };
+  let rechecked = false;
   if (id) {
     try {
       [job, summary] = admin ? [await getJob(id, { signal }), summary] : await Promise.all([
@@ -150,6 +152,10 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
       if (job && me && job.employer_id === me.id) return cantModerate(true);
       if (!job || job.status === 'draft' || job.hidden) return cantModerate(false);
     } else if (!job) return cantEdit();
+    // A bigger change to the only approved listing sends it back to a moderator: said beside the form.
+    if (!admin && job.review_state === 'approved' && job.status !== 'draft') {
+      rechecked = await changeRechecked(id, { signal });
+    }
   }
 
   const n = ++seq;
@@ -273,6 +279,9 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
   // moderator, whoever posts it (an admin's own go live).
   const reviewNote = el('p', { class: 'note review-note', attrs: { 'aria-live': 'polite' }, hidden: true },
     t('post_job.youthReviewNote'));
+  const changeNote = rechecked
+    ? el('p', { class: 'note change-note' }, t(Number(j.min_age) < 18 ? 'post_job.reviewChangeYouth' : 'post_job.reviewChange'))
+    : null;
   // A job whose last day has passed can't be opened again until its dates move.
   // A draft was never open, so it says "publish" rather than "open again".
   const endedKey = job && j.status === 'draft' ? 'refusal.job_ended_draft' : 'refusal.job_ended';
@@ -384,9 +393,20 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
   const youth = el('div', { class: 'youth-check', attrs: { tabindex: '-1', 'aria-live': 'polite' }, hidden: true });
   let clash = false;
   let youthShown = '';
+  // Night work, long shifts or long weeks written in the title, the description, the skills or the details
+  // (the server reads them too: youth_hours). On an edit, only what changed or a new age counts,
+  // as the server checks.
+  function youthText(age) {
+    if (!(age < 18)) return false;
+    const ageChanged = !job || age !== Number(j.min_age || 15);
+    return ['title', 'description', 'skills', 'duration'].some((k) => {
+      const value = f[k].input.value;
+      return (ageChanged || value.trim() !== String(j[k] ?? '').trim()) && lq.youthTextProblem(value);
+    });
+  }
   function drawYouth() {
     const s = { ...schedule(), min_age: Number(f.min_age.input.value) };
-    clash = youthClash(s);
+    clash = youthClash(s) || youthText(s.min_age);
     reviewNote.hidden = admin || !youthReviewed({ ...s, duration: f.duration.input.value });
     const caution = !clash && youthCaution(s);
     const notes = caution ? youthNotes(s) : [];
@@ -416,6 +436,9 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
   });
   f.min_age.input.addEventListener('change', drawYouth);
   f.duration.input.addEventListener('input', drawYouth);
+  f.title.input.addEventListener('input', drawYouth);
+  f.description.input.addEventListener('input', drawYouth);
+  f.skills.input.addEventListener('input', drawYouth);
 
   // "Schedule details" follows the schedule while it is still the generated text.
   let generatedFrom = stored;
@@ -608,6 +631,7 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
       el('div', { class: 'form-pair' }, f.experience_level.root, f.min_age.root), ageNote, remote),
     youth,
     reviewNote,
+    changeNote,
     admin ? group(fid('g4'), t('mod.job.group'), statusSet, reason.root) : null,
     error.node,
     actions);
@@ -625,7 +649,9 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
     page.dataset.screenTitle = t('mod.job.title');
     return page;
   }
-  const intro = !job ? 'new' : j.status === 'draft' ? 'draft' : j.status === 'closed' ? 'closed' : 'open';
+  // A job waiting for a moderator, or declined, isn't in Find work whatever its status.
+  const intro = !job ? 'new' : j.status === 'draft' ? 'draft' : j.review_state === 'pending' ? 'held'
+    : j.review_state === 'declined' ? 'declined' : j.status === 'closed' ? 'closed' : rechecked ? 'openRechecked' : 'open';
   const page = el('section', { class: 'wrap screen post-job' },
     el('h1', { attrs: { tabindex: '-1' } }, t(job ? 'post_job.editTitle' : 'post_job.title')),
     el('p', { class: 'lede' }, t(`post_job.intro.${intro}`)),

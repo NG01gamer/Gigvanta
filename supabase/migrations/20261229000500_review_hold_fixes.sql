@@ -401,7 +401,9 @@ $$;
 -- -----------------------------------------------------------------------------
 
 -- As in 20261229000200_support.sql; new requests by topic (safety, privacy,
--- the rest), oldest first within each.
+-- the rest), oldest first within each. The message and a signed-out
+-- sender's email go to private.support_visible too (a request that names
+-- the moderator, or comes from someone they deal with).
 create or replace function public.mod_support_queue(p_state text default 'new')
 returns jsonb
 language plpgsql stable security definer
@@ -439,7 +441,7 @@ begin
                                 else -extract(epoch from coalesce(q.done_at, q.created_at)) end as sort_key
                       from private.support_requests q
                      where q.state = v_state
-                       and private.support_visible(v_me, q.topic, q.user_id, q.bot_state)) s
+                       and private.support_visible(v_me, q.topic, q.user_id, q.bot_state, q.message, q.email)) s
              order by s.rank, s.sort_key, s.id
              limit 200) r
       left join public.profiles p on p.id = r.user_id), '[]'::jsonb);
