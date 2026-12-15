@@ -1306,7 +1306,12 @@ void SyncEngine::pushRows(const RowSpec& spec, Next next)
                 if (!now.ok()) { m_lastError = now.error; next(false); return; }
                 const QJsonObject current = now.json.array().first().toObject();
                 // The message is worded before the row is replaced or removed.
-                const QString safety = SafetyService::refusalText(safetyHint(r, spec.remote));
+                // A refused pay: the server's own sentence names the exact amount
+                // (20261229000400_listing_support_checks.sql, private.listing_pay_problem).
+                const QString hint = safetyHint(r, spec.remote);
+                const QString serverText = r.json.object().value(QStringLiteral("message")).toString();
+                const QString safety = hint == QLatin1String("job_pay_unrealistic") && !serverText.isEmpty()
+                                       ? serverText : SafetyService::refusalText(hint);
                 const QString message = current.isEmpty() ? goneMessage(spec, it.row)
                                         : !safety.isEmpty() ? safety
                                                             : updateRefusalMessage(spec, it.row, current, r.error);

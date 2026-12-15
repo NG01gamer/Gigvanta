@@ -103,7 +103,7 @@ def test_text_cases(case):
         == case["expect"]
 
 
-@pytest.mark.parametrize("case", CASES["schedule_cases"], ids=lambda c: c["name"])
+@pytest.mark.parametrize("case", CASES["schedule_cases"] + CASES["flexible_schedule_cases"], ids=lambda c: c["name"])
 def test_schedule_cases(case):
     j = case["job"]
     args = ", ".join([lit(j.get("schedule_kind")), f"{lit(j.get('start_date'))}::date", f"{lit(j.get('end_date'))}::date",
@@ -158,7 +158,7 @@ def test_a_good_job_is_published():
 @pytest.mark.parametrize("over,hint_,words", [
     ({"title": "Pes"}, "job_title_short", "8 characters"),
     ({"title": "Babysitting"}, "job_title_short", "2 words"),
-    ({"description": "Venceni psa ve Strasnicich."}, "job_description_short", "120 characters"),
+    ({"description": "Venceni psa ve Strasnicich."}, "job_description_short", "120 letters and digits"),
     ({"description": " ".join(["garden work help leaves"] * 10)}, "job_description_repetitive", "repeats"),
     ({"schedule_kind": None, "start_date": None, "start_time": None, "end_time": None},
      "job_schedule_incomplete", "update the app"),
@@ -187,7 +187,7 @@ def test_what_a_1_0_app_sends_is_refused_with_a_sentence_when_asked():
 
 @pytest.mark.parametrize("over,words", [
     ({"schedule_kind": None, "start_date": None, "start_time": None, "end_time": None}, "gigvanta.eu"),
-    ({"description": "Venceni psa ve Strasnicich."}, "120 characters"),
+    ({"description": "Venceni psa ve Strasnicich."}, "120 letters and digits"),
     ({"payment": 100}, "minimum wage"),
 ])
 def test_an_app_insert_that_breaks_the_rules_is_kept_as_a_draft(over, words):
@@ -415,7 +415,7 @@ PADDING_WORDS = "ab cd ef gh ij kl mn op qr st uv wx yz ba dc fe hg ji lk nm"
 def test_punctuation_emoji_and_combining_marks_dont_make_up_the_120_characters(pad):
     emp = employer()
     message = refused(post_strict(good_body(description=PADDING_WORDS + " " + pad), emp), "job_description_short")
-    assert "120 characters" in message
+    assert "120 letters and digits" in message
 
 
 def test_a_fixed_pay_for_a_run_of_dates_covers_every_shift():
@@ -438,3 +438,26 @@ def test_a_fixed_pay_for_a_run_of_dates_covers_every_shift():
             "end_time": "20:00", "min_age": 18}
     assert "one shift of 12 hours" in refused(post_strict(good_body(**once, payment=1000), emp),
                                               "job_pay_unrealistic")
+
+
+def test_a_flexible_job_for_adults_over_the_week_s_hours_is_unrealistic():
+    """20261229000600_review_followups.sql: the hours a flexible job's details start with, over
+    adult_week_hours (48), are job_schedule_unrealistic for adults, as times would be."""
+    emp = employer()
+    flex = {"schedule_kind": "flexible", "start_date": None, "start_time": None, "end_time": None, "min_age": 18}
+    assert "48 hours" in refused(post_strict(good_body(**flex, duration="60 h tydne"), emp), "job_schedule_unrealistic")
+    assert ok(post_strict(good_body(**flex, duration="48 h tydne"), emp), 201)[0]["status"] == "open"
+    # Under 18 it is the youth rule's refusal (jobs_youth_hours), not this one.
+    r = post_strict(good_body(**{**flex, "min_age": 15}, duration="60 h tydne"), emp)
+    assert r.status_code == 403 and r.json()["hint"] == "youth_hours", r.text
+
+
+def test_a_no_break_space_counts_as_a_space_on_the_server():
+    """Czech text from Word or Docs puts a no-break space after one-letter words; the website and the
+    desktop app count it as a space, and so does the server (private.listing_text_chars)."""
+    emp = employer()
+    nb = "\u00a0"
+    desc = (f"Chceme pomoc na zahradě u{nb}domu v{nb}Krči. Budete hrabat listí a{nb}stříhat keře s{nb}námi. "
+            f"Hodí se i{nb}pro studenty bez praxe, nářadí dáme.")
+    job = ok(post_strict(good_body(title="Pomoc se zahradou v Krči", description=desc), emp), 201)[0]
+    assert job["status"] == "open"

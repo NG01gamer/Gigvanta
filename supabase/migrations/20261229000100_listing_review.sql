@@ -49,12 +49,13 @@
 -- (20261203000000_content_moderation.sql) and jobs_select_auth
 -- (20261202000000_microwork.sql), private.job_open_for_viewer
 -- (20261202000000_microwork.sql), public.public_jobs (only its filter;
--- 20261224200000_review_safety.sql), private.jobs_visible_to
--- (20261217000500_search_alerts.sql), and private.email_group,
+-- 20261228000600_abuse_followups.sql), private.jobs_visible_to and
+-- private.saved_search_digest (20261217000500_search_alerts.sql; a job is
+-- new from listed_at in both), and private.email_group,
 -- private.email_link, private.email_texts and private.email_compose
 -- (20261224000000_moderation_emails.sql), and public.mod_log
--- (20261214000000_moderators.sql), which now also lists the listing
--- decisions. moderation_log's action check stays as it is: a new value in it
+-- (20261228000600_abuse_followups.sql), which now also lists the listing
+-- decisions (not those about the moderator's own jobs). moderation_log's action check stays as it is: a new value in it
 -- would stop 20261222000000_admins.sql from running again on a stack that
 -- has such rows; private.job_reviews takes its ids from moderation_log's
 -- sequence instead, so the log keeps one order.
@@ -208,7 +209,8 @@ as $$
        and not public.is_blocked(auth.uid(), j.employer_id));
 $$;
 
--- As in 20261224200000_review_safety.sql, approved only (the same columns).
+-- As in 20261228000600_abuse_followups.sql (the employer's rating from
+-- private.review_stats), approved only (the same columns).
 create or replace view public.public_jobs with (security_invoker = on) as
 select j.id,
        j.employer_id,
@@ -225,10 +227,7 @@ select j.id,
        j.schedule_kind, j.start_date, j.end_date, j.weekdays, j.start_time, j.end_time
   from public.jobs j
   join public.profiles p on p.id = j.employer_id
-  left join lateral (
-    select round(avg(rv.rating)::numeric, 2) as avg_rating, count(*)::int as review_count
-      from public.reviews rv where rv.target_id = j.employer_id and not rv.hidden and not rv.deleted
-  ) r on true
+  left join lateral private.review_stats(j.employer_id) r on true
  where j.status = 'open' and not j.hidden and j.review_state = 'approved';
 
 grant select on public.public_jobs to anon, authenticated;
@@ -258,6 +257,64 @@ as $$
                                           where d.user_id = p_user)::text[]), false)
      and not exists (select 1 from public.reports r
                       where r.reporter_id = p_user and r.target_kind = 'job' and r.target_id = j.id);
+$$;
+
+-- As in 20261217000500_search_alerts.sql; new from listed_at: each search
+-- keeps a job that went live (listed_at, as jobs_visible_to reads it)
+-- after the search's last alert, also when it was posted before it and
+-- held for review, and lists them newest first by that time.
+create or replace function private.saved_search_digest(p_now timestamptz default now(), p_users uuid[] default null)
+returns table (user_id uuid, search_id uuid, job_ids uuid[], cutoff timestamptz)
+language sql stable
+set search_path = ''
+as $$
+  with s as materialized (
+    select s.id, s.user_id, s.filters, s.created_at,
+           greatest(coalesce(s.last_alert_at, s.created_at),
+                    (select c.sending_since from private.email_config c where c.id)) as since,
+           private.filter_category(s.filters ->> 'cat') as category,
+           private.filter_area(s.filters ->> 'loc') as area,
+           private.filter_words(s.filters) as words
+      from public.saved_searches s
+     where s.alert = 'daily'
+       and s.last_seen_at > p_now - interval '90 days'
+       and (p_users is null or s.user_id = any (p_users))
+  ), u as materialized (
+    select g.user_id, g.since,
+           private.worker_max_age(g.user_id) < 18 or private.may_be_minor(g.user_id) as minor,
+           (select jsonb_build_object('availability', to_jsonb(d.availability), 'skills', coalesce(pr.skills, ''))
+              from public.profiles pr
+              left join public.private_details d on d.user_id = pr.id
+             where pr.id = g.user_id) as me,
+           array(select distinct x.j
+                   from private.emails e
+                   join private.email_alert_items i on i.email_id = e.id
+                  cross join unnest(i.job_ids) x(j)
+                  where e.user_id = g.user_id and e.grp = 'alerts' and e.state = 'sent'
+                    and i.cutoff > g.since) as mailed
+      from (select s.user_id, min(s.since) as since from s group by s.user_id) g
+  ), c as materialized (
+    select u.user_id, j.id, coalesce(j.listed_at, j.created_at) as new_at, j.category, j.location, x.doc, private.filter_text(x.doc) as hay
+      from u
+     cross join lateral private.jobs_visible_to(u.user_id, u.since, p_now - interval '3 hours') j
+      join public.profiles p on p.id = j.employer_id
+     cross join lateral (select to_jsonb(j) || jsonb_build_object('employer_name', p.display_name) as doc) x
+     where j.id <> all (u.mailed)
+       and not (u.minor and exists (select 1 from public.reports r
+                                     where r.target_kind = 'job' and r.target_id = j.id and r.resolution is null))
+  ), t as (
+    select private.prague_today(p_now) as today
+  )
+  select s.user_id, s.id, array_agg(c.id order by c.new_at desc, c.id desc), p_now - interval '3 hours'
+    from s
+    join u on u.user_id = s.user_id
+    join c on c.user_id = s.user_id and c.new_at > s.since
+   cross join t
+   where (s.category is null or c.category = s.category)
+     and (s.area is null or c.location = any (s.area))
+     and not exists (select 1 from unnest(s.words) w where strpos(c.hay, w) = 0)
+     and private.job_matches(s.filters, c.doc, u.me, t.today)
+   group by s.user_id, s.id;
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -367,33 +424,41 @@ begin
 end;
 $$;
 
--- As in 20261214000000_moderators.sql, with the listing decisions
+-- As in 20261228000600_abuse_followups.sql (a moderator's log leaves out the
+-- rows about them; an admin's keeps every row), with the listing decisions
 -- (private.job_reviews) as rows of action `listing`, target_kind `job`,
 -- decision `approve` | `decline`, the reason as the note and the job's title
--- then in details ({"title": ...}), newest first by id with the others.
+-- then in details ({"title": ...}), newest first by id with the others; a
+-- decision about the moderator's own job is left out too.
 create or replace function public.mod_log(p_limit int default 50)
 returns jsonb
 language plpgsql stable security definer
 set search_path = ''
 as $$
 declare
-  v_n int := greatest(1, least(coalesce(p_limit, 50), 200));
+  v_me    uuid := auth.uid();
+  v_n     int := greatest(1, least(coalesce(p_limit, 50), 200));
+  v_admin boolean;
 begin
-  if not private.is_moderator(auth.uid()) then
+  if not private.is_moderator(v_me) then
     raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
   end if;
+  v_admin := private.is_admin(v_me);
   return coalesce((
     select jsonb_agg(to_jsonb(l) || jsonb_build_object('moderator_name', p.display_name) order by l.id desc)
       from (select * from (
               (select ml.id, ml.moderator_id, ml.action, ml.target_kind, ml.target_id, ml.decision, ml.note,
                       ml.created_at, ml.details
                  from public.moderation_log ml
+                where v_admin or not private.log_row_about(ml.target_kind, ml.target_id, v_me)
                 order by ml.id desc
                 limit v_n)
               union all
               (select r.id, r.decided_by, 'listing', 'job', r.job_id, r.decision, r.reason, r.decided_at,
                       jsonb_build_object('title', r.title)
                  from private.job_reviews r
+                where v_admin
+                   or not exists (select 1 from public.jobs j where j.id = r.job_id and j.employer_id = v_me)
                 order by r.id desc
                 limit v_n)) u
              order by u.id desc
@@ -409,6 +474,7 @@ $$;
 revoke all on function private.employer_trusted(uuid) from public, anon, authenticated;
 revoke all on function private.jobs_review_hold() from public, anon, authenticated;
 revoke all on function private.jobs_visible_to(uuid, timestamptz, timestamptz) from public, anon, authenticated;
+revoke all on function private.saved_search_digest(timestamptz, uuid[]) from public, anon, authenticated;
 revoke all on function public.mod_listing_queue() from public, anon, authenticated;
 revoke all on function public.mod_decide_listing(uuid, text, text) from public, anon, authenticated;
 grant execute on function public.mod_listing_queue() to authenticated;

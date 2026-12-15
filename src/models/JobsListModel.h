@@ -97,6 +97,7 @@ public:
         ScheduleTextRole,
         ReviewStateRole,    // "pending" | "declined" | "approved"
         ReviewReasonRole,
+        YouthReviewRole,    // held whoever posts it: under 18, schedule details in own words
     };
 
     explicit JobsListModel(Mode mode, Session* session, JobsService* svc,

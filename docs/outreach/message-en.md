@@ -5,8 +5,8 @@ Hello [name],
 I work on Gigvanta (gigvanta.eu), a free website for student and youth jobs in
 Prague. Do you sometimes need someone for [specific work]? You post the job for
 free, read the applications on the website and agree on the pay directly with
-the person you hire. A moderator checks the first listing; the next ones go
-live at once.
+the person you hire. A moderator checks the first listing; while an approved
+one is on Gigvanta, new ones go live at once.
 
 More at https://gigvanta.eu/#/employers. Happy to help with the first listing
 if you like.

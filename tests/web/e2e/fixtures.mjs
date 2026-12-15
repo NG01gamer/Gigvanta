@@ -51,6 +51,12 @@ const rand6 = () => {
   return s;
 };
 
+const randLetters6 = () => {
+  let s = '';
+  for (const b of randomBytes(6)) s += String.fromCharCode(97 + (b % 26));
+  return s;
+};
+
 export const uniqueEmail = () => `t-${Date.now().toString(36)}-${rand6()}@example.com`;
 
 async function call(method, url, { token, key, body, prefer } = {}) {
@@ -434,7 +440,9 @@ export const test = base.extend({
   // test.use({ clock: true }) installs the fake clock before the first page.goto.
   clock: [false, { option: true }],
 
-  tag: async ({}, use) => { await use('t' + rand6()); },
+  // Letters only: digits in a tag ("t45h3x", "t3am9b") can read as hours or a
+  // clock time to the youth-hours check of a job's title (private.listing_flexible_youth_problem).
+  tag: async ({}, use) => { await use('t' + randLetters6()); },
 
   // Employer verification is closed on the server until the owner opens it
   // (20261224100000_minor_privacy.sql); the tests open it on their stack. The

@@ -42,7 +42,8 @@ import { adminUpdateJob } from '../api/moderation.js';
 import { getMe } from '../core/store.js';
 import { KINDS, hasEnded, hhmm, normalizeSchedule, pragueToday, youthClash, youthCaution, youthNotes }
   from '../core/schedule.js';
-import { derivedDurationKind, durationFor, scheduleText, weekdayNames } from '../core/scheduleText.js';
+import { derivedDurationKind, durationFor, scheduleText, weekdayNames, youthReviewed, reviewKey }
+  from '../core/scheduleText.js';
 import { openDialog } from '../ui/dialog.js';
 import { field, focusFirstError } from '../ui/field.js';
 import { formError } from '../ui/authForm.js';
@@ -197,7 +198,7 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
   let longEnough = null;
   function drawCount() {
     const text = f.description.input.value;
-    const chars = lq.chars(text);
+    const chars = lq.textChars(text);
     const words = lq.countedWords(text).length;
     const enough = chars >= lq.DESCRIPTION_MIN_CHARS && words >= lq.DESCRIPTION_MIN_WORDS;
     descCount.textContent = t('post_job.count', { chars, words, minChars: lq.DESCRIPTION_MIN_CHARS,
@@ -268,6 +269,10 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
   }
   const ownNote = el('p', { class: 'field-hint own-note', attrs: { 'aria-live': 'polite' }, hidden: true },
     t('post_job.when.ownText'));
+  // Open to under-18s with schedule details in the employer's own words: every such job waits for a
+  // moderator, whoever posts it (an admin's own go live).
+  const reviewNote = el('p', { class: 'note review-note', attrs: { 'aria-live': 'polite' }, hidden: true },
+    t('post_job.youthReviewNote'));
   // A job whose last day has passed can't be opened again until its dates move.
   // A draft was never open, so it says "publish" rather than "open again".
   const endedKey = job && j.status === 'draft' ? 'refusal.job_ended_draft' : 'refusal.job_ended';
@@ -382,6 +387,7 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
   function drawYouth() {
     const s = { ...schedule(), min_age: Number(f.min_age.input.value) };
     clash = youthClash(s);
+    reviewNote.hidden = admin || !youthReviewed({ ...s, duration: f.duration.input.value });
     const caution = !clash && youthCaution(s);
     const notes = caution ? youthNotes(s) : [];
     // Rebuilt only when it says something else: the box is a live region, and
@@ -409,6 +415,7 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
     f.min_age.input.focus();
   });
   f.min_age.input.addEventListener('change', drawYouth);
+  f.duration.input.addEventListener('input', drawYouth);
 
   // "Schedule details" follows the schedule while it is still the generated text.
   let generatedFrom = stored;
@@ -535,7 +542,8 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
         const saved = await createJob(fields, { publish });
         if (signal && signal.aborted) return;
         const held = saved && saved.review_state === 'pending';
-        toast(t(publish ? (held ? 'post_job.publishedForReview' : 'post_job.published') : 'post_job.draftSaved'), 'success');
+        toast(t(publish ? (held ? reviewKey('post_job.publishedForReview', saved) : 'post_job.published')
+          : 'post_job.draftSaved'), 'success');
         navigate(afterSave(saved && saved.id));
         return;
       }
@@ -550,7 +558,7 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
         closed = await closedSince(summary.waiting).catch((err) => { console.warn('could not count the closed applications', err); return 0; });
       }
       if (signal && signal.aborted) return;
-      toast(held ? t(publish ? 'post_job.publishedForReview' : 'post_job.savedForReview')
+      toast(held ? t(publish ? reviewKey('post_job.publishedForReview', updated) : 'post_job.savedForReview')
         : publish ? t('post_job.published') : closed ? t('post_job.closedByAge', { count: closed }) : t('post_job.saved'),
       'success');
       navigate(afterSave(j.id));
@@ -599,6 +607,7 @@ export async function renderForm({ params, signal }, { admin = false } = {}) {
     group(fid('g3'), t('post_job.group.who'),
       el('div', { class: 'form-pair' }, f.experience_level.root, f.min_age.root), ageNote, remote),
     youth,
+    reviewNote,
     admin ? group(fid('g4'), t('mod.job.group'), statusSet, reason.root) : null,
     error.node,
     actions);

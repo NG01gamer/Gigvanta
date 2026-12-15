@@ -15,8 +15,9 @@ OUTSIDE = ["Brno", "Ostrava", "Plzeň", "Liberec", "Olomouc", "České Budějovi
 ALL = PRAGUE + OUTSIDE + ["Online"]
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def emp():
+    # One employer per test: an employer posts at most 10 jobs an hour (rate limit `job`).
     return employer()
 
 

@@ -406,7 +406,7 @@ QString SafetyService::refusalText(const QString& hint)
     if (hint == QLatin1String("job_title_short"))
         return tr("The title is too short. Use at least 8 characters and 2 words that say what the work is.");
     if (hint == QLatin1String("job_description_short"))
-        return tr("The description is too short. Write at least 120 characters and 20 words: the tasks, the place, "
+        return tr("The description is too short. Write at least 120 letters and digits (spaces count, punctuation doesn't) and 20 words: the tasks, the place, "
                   "who the job suits and what to bring.");
     if (hint == QLatin1String("job_description_repetitive"))
         return tr("The description repeats itself or the title. Describe the tasks, the place, who the job suits "
@@ -418,7 +418,8 @@ QString SafetyService::refusalText(const QString& hint)
         return tr("A job can ask for at most 48 hours of work in any 7 days.");
     if (hint == QLatin1String("job_pay_unrealistic"))
         return tr("Check the pay: hourly pay must be at least the Czech minimum wage and at most 2000 Kč; "
-                  "a fixed pay at most 200000 Kč.");
+                  "a fixed pay at least the minimum wage for all the hours of work (for a flexible job, the hours "
+                  "its schedule details start with) and at most 200000 Kč.");
     // Employers are 18 or over (20261224100000_minor_privacy.sql).
     if (hint == QLatin1String("adult_unconfirmed"))
         return tr("Employers on Gigvanta must be 18 or over. Confirm your year of birth in Settings first.");
@@ -441,6 +442,10 @@ QString SafetyService::refusalText(const QString& hint)
     if (hint == QLatin1String("job_under_review"))
         return tr("This job is waiting for a moderator's review. You can accept applications and start work once "
                   "it is approved.");
+    // At most 3 listings waiting at once before an employer is trusted (20261229000600_review_followups.sql).
+    if (hint == QLatin1String("listing_pending_limit"))
+        return tr("Three of your jobs are already waiting for a Gigvanta moderator. Once they are checked you can "
+                  "publish more; until then, save this one as a draft.");
     // A limited account (20261227000000_safety_highs.sql).
     if (hint == QLatin1String("comment_refused"))
         return tr("You can't write to this person, so the review can only be left without a comment. "

@@ -6,7 +6,8 @@
 //   repeat itself or the title,
 //   a complete schedule (times for a day, a run of dates or every week; the
 //   details of a flexible one), at most 48
-//   hours in any 7 days for adults,
+//   hours in any 7 days for adults (for a flexible job, the hours its details
+//   start with: 20261229000600_review_followups.sql),
 //   hourly pay of at least the Czech minimum wage on the job's last known day
 //   (the newest known rate for a job without an end) and at most 2,000 Kč;
 //   fixed pay at most 200,000 Kč and, for a job with times, at least the
@@ -132,13 +133,17 @@ const blank = (v) => v === undefined || v === null || String(v).trim() === '';
 export function scheduleProblem(job) {
   const kind = job && job.schedule_kind;
   if (!kind) return 'job_schedule_incomplete';
-  if (kind === 'flexible') return chars(job.duration) === 0 ? 'job_schedule_incomplete' : null;
+  const age = Number(job.min_age) || 15;
+  if (kind === 'flexible') {
+    if (chars(job.duration) === 0) return 'job_schedule_incomplete';
+    // More hours than an adult's week (20261229000600_review_followups.sql).
+    return age >= 18 && (flexibleRawMinutes(job.duration) || 0) > ADULT_WEEK_HOURS * 60 ? 'job_schedule_unrealistic' : null;
+  }
   const days = Array.isArray(job.weekdays) ? job.weekdays.length : 0;
   if (blank(job.start_time) || blank(job.end_time) || (kind !== 'weekly' && blank(job.start_date))
       || (kind === 'dates' && blank(job.end_date)) || (kind === 'weekly' && !days)) {
     return 'job_schedule_incomplete';
   }
-  const age = Number(job.min_age) || 15;
   if (age >= 18 && (weekMinutes(job) || 0) > ADULT_WEEK_HOURS * 60) return 'job_schedule_unrealistic';
   return null;
 }
@@ -166,10 +171,18 @@ const FLEXIBLE_HOURS = /^([0-9]{1,3})(?:[.,]([0-9]{1,2}))?\s*(h|hod|hodin|hodina
  * at least 60 and at most ADULT_WEEK_HOURS; 60 when they don't start with hours.
  */
 export function flexibleMinutes(duration) {
-  const m = fold(visible(duration)).trim().match(FLEXIBLE_HOURS);
-  if (!m) return 60;
-  const minutes = Math.round(Number(`${m[1]}.${m[2] || '0'}`) * 60);
+  const minutes = flexibleRawMinutes(duration);
+  if (minutes === null) return 60;
   return Math.min(Math.max(minutes, 60), ADULT_WEEK_HOURS * 60);
+}
+
+/**
+ * The minutes a flexible job's schedule details start with, without a floor or cap; null when they
+ * don't start with hours (the server's private.listing_flexible_raw_minutes).
+ */
+export function flexibleRawMinutes(duration) {
+  const m = fold(visible(duration)).trim().match(FLEXIBLE_HOURS);
+  return m ? Math.round(Number(`${m[1]}.${m[2] || '0'}`) * 60) : null;
 }
 
 /**

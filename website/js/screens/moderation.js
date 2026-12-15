@@ -478,9 +478,12 @@ export async function render({ params, query, signal }) {
 
   async function loadListings() {
     const rows = await listingQueue({ signal });
+    // The server sends at most 200, taken in turn from each employer; queue_total counts them all.
+    const total = rows.length ? Number(rows[0].queue_total) || rows.length : 0;
     return [
       el('h2', {}, t('mod.listings.title')),
       el('p', { class: 'muted' }, t('mod.listings.lede')),
+      total > rows.length ? el('p', { class: 'note' }, t('mod.listings.more', { shown: rows.length, total })) : null,
       rows.length
         ? el('ul', { class: 'mod-list' }, ...rows.map((r) => el('li', {}, listingCard(r))))
         : empty({ title: t('mod.listings.empty'), level: 3 }),
@@ -549,6 +552,8 @@ export async function render({ params, query, signal }) {
 
     const flags = [
       r.resubmitted ? el('span', { class: 'badge' }, t('mod.listings.resubmitted')) : null,
+      // Under 18 with schedule details in the employer's own words (20261229000600_review_followups.sql).
+      r.youth_details ? el('span', { class: 'badge badge-warning' }, t('mod.listings.youthDetails')) : null,
       r.suspended ? el('span', { class: 'badge badge-unverified' }, t('mod.listings.suspended')) : null,
       r.restricted ? el('span', { class: 'badge badge-unverified' }, t('mod.listings.restricted')) : null,
     ].filter(Boolean);

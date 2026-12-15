@@ -393,7 +393,9 @@ Item {
                                     + (root.job.reviewReason ? "Reason: " + root.job.reviewReason + " " : "")
                                     + "Edit it and save: it goes back for review."
                                   : root.job.reviewState === "pending" && root.job.status !== "draft"
-                                    ? "Only you see this job for now. A Gigvanta moderator checks a new employer's first job before it is shown to anyone; you'll get a notice when it's done."
+                                    ? (root.job.youthReview
+                                       ? "Only you see this job for now. A Gigvanta moderator checks every job for people under 18 whose schedule is described in your own words before it is shown to anyone; you'll get a notice when it's done."
+                                       : "Only you see this job for now. A Gigvanta moderator checks a new employer's first job before it is shown to anyone; you'll get a notice when it's done.")
                                     : ""
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM

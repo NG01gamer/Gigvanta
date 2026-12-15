@@ -18,10 +18,15 @@ test('the home page leads to the employers page, whose Post a job opens the empl
     await expect(main.getByRole('heading', { level: 2, name: h })).toBeVisible();
   }
   await expect(main).toContainText('A moderator checks your first listing.');
-  // A company: no ID photos, ARES, then a code to its own domain (no data box: Gigvanta has none).
+  // A company: no ID photos, ARES, and verified once it answers the moderator from its business email
+  // (no data box and no code: neither exists).
   await expect(main).toContainText('A company is verified by its IČO, with no ID photos');
-  await expect(main).toContainText("by a code sent to an email on the company's own domain.");
-  await expect(main).not.toContainText(/data box|datov/i);
+  await expect(main).toContainText("writes to the business email the person gave, on the company's own domain; the "
+    + 'company is verified once they answer from that address.');
+  await expect(main).not.toContainText(/may write/i);
+  await expect(main).toContainText('While one of your approved listings is on Gigvanta, new ones go live straight away.');
+  await expect(main).toContainText('Fixing a typo keeps an approved listing live');
+  await expect(main).not.toContainText(/data box|datov|\bcode\b/i);
   await expect(main).toContainText('between 06:00 and 22:00, at most 8 hours a shift and at most 40 hours in any 7 days');
   // Honest copy: no figures about other employers or users, no quotes.
   await expect(main).not.toContainText(/\d+\s*(employers|companies|users|students)\b/i);

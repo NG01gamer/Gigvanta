@@ -5,7 +5,7 @@ import { el, mount } from '../core/dom.js';
 import { t, getLang } from '../core/i18n.js';
 import { href, navigate, routeAvailable } from '../core/router.js';
 import { categoryLabel, placeText, durationText, relativeTime, DURATION_KINDS } from '../core/format.js';
-import { derivedDurationKind, scheduleText } from '../core/scheduleText.js';
+import { derivedDurationKind, reviewKey, scheduleText } from '../core/scheduleText.js';
 import { hasEnded } from '../core/schedule.js';
 import { similarJobs } from '../core/jobFilter.js';
 import { errorMessage } from '../core/refusals.js';
@@ -244,7 +244,7 @@ export async function render({ params, signal }) {
   function reviewNotice(j) {
     if (j.review_state === 'pending' && j.status !== 'draft') {
       return el('div', { class: 'note note-warning', attrs: { role: 'status' } },
-        el('p', {}, el('strong', {}, t('job.review.pending'))), el('p', {}, t('job.review.pendingBody')));
+        el('p', {}, el('strong', {}, t('job.review.pending'))), el('p', {}, t(reviewKey('job.review.pendingBody', j))));
     }
     if (j.review_state !== 'declined') return null;
     return el('div', { class: 'note note-warning', attrs: { role: 'status' } },

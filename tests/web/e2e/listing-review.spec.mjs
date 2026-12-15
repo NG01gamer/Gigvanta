@@ -8,11 +8,11 @@
 // review_state 'pending'.
 import { test, expect, signUpApi, signInPage, newJobBody, makeModerator, restAs, serviceRest } from './fixtures.mjs';
 
-async function heldJob(tag) {
+async function heldJob(tag, fields = {}) {
   const employer = await signUpApi({ role: 'employer', age: 30, name: `Nová firma ${tag}` });
   const title = `Pomoc na zahradě ${tag}`;
-  const rows = await serviceRest('POST', 'jobs', { ...newJobBody({ title }), employer_id: employer.id, status: 'open',
-                                                   review_state: 'pending' });
+  const rows = await serviceRest('POST', 'jobs', { ...newJobBody({ title, ...fields }), employer_id: employer.id,
+                                                   status: 'open', review_state: 'pending' });
   return { employer, job: rows[0], title };
 }
 
@@ -21,7 +21,8 @@ async function moderator(tag) {
 }
 
 test('the employer sees a held job as waiting; nobody else finds it', async ({ page, tag }) => {
-  const { employer, job, title } = await heldJob(tag);
+  // For adults: held only as a new employer's first job.
+  const { employer, job, title } = await heldJob(tag, { min_age: 18 });
 
   await page.goto(`/#/jobs?q=${tag}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -32,6 +33,10 @@ test('the employer sees a held job as waiting; nobody else finds it', async ({ p
   const row = page.getByRole('article').filter({ hasText: title });
   await expect(row).toContainText('Waiting for review');
   await expect(row).toContainText('checks a new employer\'s first job');
+  // The group doesn't say "visible to workers" while none of its jobs is approved.
+  const open = page.getByRole('region', { name: /^Open/ });
+  await expect(open).toContainText('Waiting for a moderator; nobody else sees them yet.');
+  await expect(open).not.toContainText('Visible to workers');
 
   await page.goto(`/#/job/${job.id}`);
   await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
@@ -47,6 +52,8 @@ test('a moderator approves a held job and it goes live', async ({ page, tag }) =
   await expect(card).toContainText(`Nová firma ${tag}`);
   await expect(card).toContainText('Not verified');
   await expect(card).toContainText('Member since');
+  // Open to 15-year-olds with "2 h" as its own schedule details: marked for the moderator.
+  await expect(card).toContainText('Under 18, schedule in own words');
   await card.getByRole('button', { name: `Approve “${title}”` }).click();
   await expect(card).toHaveCount(0);
 
@@ -102,4 +109,30 @@ test('a decline needs a reason, and the employer reads it', async ({ page, tag }
   await expect(row).toContainText(reason);
   await page.goto(`/#/job/${job.id}`);
   await expect(page.getByRole('link', { name: 'Edit the job and send it for review again' })).toBeVisible();
+});
+
+// 20261229000600_review_followups.sql: a job for people under 18 whose schedule details are the
+// employer's own words waits for a moderator whoever posts it. The employer is told that reason,
+// not "a new employer's first job", and Post a job says so before Publish.
+test('a held job for under-18s in the employer\'s own words gives that reason', async ({ page, tag }) => {
+  const { employer, job, title } = await heldJob(tag, { schedule_kind: 'flexible', duration: 'Sobota dopoledne, asi 3 hodiny' });
+  await signInPage(page, employer);
+  await page.goto('/#/my-jobs');
+  const row = page.getByRole('article').filter({ hasText: title });
+  await expect(row).toContainText('checks every job for people under 18 whose schedule is described in your own words');
+  await expect(row).not.toContainText('new employer\'s first job');
+  await page.goto(`/#/job/${job.id}`);
+  const status = page.getByRole('status').filter({ hasText: 'Waiting for review' });
+  await expect(status).toContainText('every job for people under 18 whose schedule is described in your own words');
+
+  // Post a job: the default age (15+) and Flexible show the note; 18+ hides it.
+  await page.goto('/#/post-job');
+  const note = page.locator('.review-note');
+  await expect(note).toBeHidden();
+  await page.getByLabel(/Flexible/).check();
+  await page.getByLabel('Schedule details').fill('Sobota dopoledne, asi 3 hodiny');
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('a Gigvanta moderator checks it before anyone else sees it');
+  await page.getByLabel('Minimum age').selectOption('18');
+  await expect(note).toBeHidden();
 });

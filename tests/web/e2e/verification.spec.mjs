@@ -82,14 +82,14 @@ test('a company is the first choice, needs no ID photos, and its IČO is checked
   await signInPage(page, employer);
   await page.goto('/#/verification');
   await expect(page.getByLabel('A company')).toBeChecked();
-  // ARES, then the link to the company (20261229000400_listing_support_checks.sql §6).
+  // ARES, then an answer from the business email is needed (no code: none is sent).
   await expect(page.locator('main')).toContainText('No ID photos needed: a moderator looks the IČO up in the public '
-    + "business register (ARES), then confirms that you act for the company by a code sent to an email on the company's "
-    + 'own domain.');
+    + "business register (ARES) and writes to the business email you give, on the company's own domain; the company "
+    + 'is verified once you answer from that address.');
   await expect(page.locator('input[type=file]').filter({ visible: true })).toHaveCount(0);
   // The business email says what it is for, and a free mailbox is pointed out as it is typed.
   const email = page.getByLabel("Business email on the company's own domain");
-  await expect(email).toHaveAccessibleDescription(/A moderator sends a code to this address/);
+  await expect(email).toHaveAccessibleDescription(/A moderator writes to you at this address, and the company is verified once you answer from it/);
   const free = page.getByText('This is a free mailbox, not the company\'s own domain, so', { exact: false });
   await expect(free).toBeHidden();
   await email.fill('firma.test@seznam.cz');

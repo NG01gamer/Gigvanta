@@ -63,6 +63,13 @@ bool youthClash(const Schedule& s, int minAge);
 // (youth_hours_started).
 bool youthHoursExceeded(const Schedule& s);
 
+// Whether a job waits for a Gigvanta moderator whoever posts it (the
+// server's private.listing_youth_free_text, 20261229000600_review_followups.sql):
+// open to under-18s (minAge below 18) with schedule details in the
+// employer's own words: any details of a flexible job or one without a
+// schedule, else details other than text() in either language.
+bool youthReviewed(const Schedule& s, int minAge, const QString& details);
+
 // The ISO weekdays the job works on, sorted; empty without days.
 QList<int> days(const Schedule& s);
 

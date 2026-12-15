@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scheduleText, durationFor, derivedDurationKind, weekdayNames, weekdayFullNames } from '../../../website/js/core/scheduleText.js';
+import { scheduleText, durationFor, derivedDurationKind, weekdayNames, weekdayFullNames, youthReviewed, reviewKey }
+  from '../../../website/js/core/scheduleText.js';
 
 const once = { schedule_kind: 'once', start_date: '2026-12-12', start_time: '18:00:00', end_time: '22:00:00' };
 
@@ -94,4 +95,21 @@ test('duration kind from the schedule', () => {
   assert.equal(derivedDurationKind({ schedule_kind: 'weekly' }, 'hours'), 'ongoing');
   assert.equal(derivedDurationKind({ schedule_kind: 'flexible' }, 'days'), 'days');
   assert.equal(derivedDurationKind({}, 'days'), 'days');                                          // old job without a kind
+});
+
+test('youthReviewed: under 18 with schedule details in the employer\'s own words, as the server holds them', () => {
+  const weekly = { schedule_kind: 'weekly', weekdays: [2, 4], start_time: '16:00', end_time: '20:00', min_age: 15 };
+  // A flexible job, or one without a schedule, with any details.
+  assert.equal(youthReviewed({ schedule_kind: 'flexible', duration: 'Sobota dopoledne, asi 3 hodiny', min_age: 15 }), true);
+  assert.equal(youthReviewed({ duration: '2 h' }), true);   // no age: 15
+  // The generated text in either language, or none, isn't held.
+  assert.equal(youthReviewed({ ...weekly, duration: scheduleText(weekly, 'cs') }), false);
+  assert.equal(youthReviewed({ ...weekly, duration: ` ${scheduleText(weekly, 'en')} ` }), false);
+  assert.equal(youthReviewed({ ...weekly, duration: '' }), false);
+  assert.equal(youthReviewed({ ...weekly, duration: 'Út a čt odpoledne, občas déle' }), true);
+  // Adults never.
+  assert.equal(youthReviewed({ schedule_kind: 'flexible', duration: 'Kdykoli', min_age: 18 }), false);
+  assert.equal(reviewKey('job.review.pendingBody', { schedule_kind: 'flexible', duration: 'Kdykoli', min_age: 16 }),
+    'job.review.pendingBodyYouth');
+  assert.equal(reviewKey('job.review.pendingBody', { ...weekly, min_age: 18, duration: 'x' }), 'job.review.pendingBody');
 });

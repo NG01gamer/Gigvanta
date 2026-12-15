@@ -24,12 +24,15 @@ export const HINTS = ['minor_contact', 'minor_reply_needed', 'restricted', 'job_
   'job_schedule_unrealistic', 'job_pay_unrealistic',
   // Help and support (20261229000200_support.sql).
   'support_topic', 'support_message_short', 'support_message_long', 'support_email', 'support_bot_check',
-  'support_reply_empty', 'support_no_account',
+  'support_reply_empty', 'support_no_account', 'support_conflict', 'support_reply_limit',
+  // A request marked done; one reply per moderator to someone under 18 (20261229000200_support.sql).
+  'support_done', 'support_reply_once',
   // A listing changed while the moderator read it; a company's link and registered name
   // (20261229000400_listing_support_checks.sql).
   'listing_changed', 'company_link_needed', 'company_email_not_business', 'registered_name_needed',
-  // Hiring on a job waiting for review (20261229000500_review_hold_fixes.sql).
-  'job_under_review',
+  // Hiring on a job waiting for review (20261229000500_review_hold_fixes.sql); at most 3 waiting
+  // at once before an employer is trusted (20261229000600_review_followups.sql).
+  'job_under_review', 'listing_pending_limit',
   // Suspended accounts and the admins' Users tab (rpc/admin_suspend_account).
   'suspended', 'reason_required', 'bad_until', 'already_suspended', 'is_moderator', 'admin_suspension',
   'account_suspended',
@@ -81,6 +84,8 @@ export function errorMessage(err, ctx = 'generic') {
     if (c === 'contact') return { key: 'refusal.contact_rate_limit' };
     // Many signed-out requests at once (20261229000400_listing_support_checks.sql): write by email instead.
     if (e.hint === 'support_busy') return suspended('refusal.support_busy', e.contact);
+    // Staff replies to one request have a limit of their own (20261229000200_support.sql).
+    if (e.hint === 'support_reply_limit') return { key: 'refusal.support_reply_limit' };
     // The server names the limit it hit; applications have a daily one.
     if (e.details === 'support') return { key: 'refusal.support_rate_limit' };
     return { key: e.details === 'application' ? 'refusal.application_rate_limit' : 'refusal.rate_limit' };

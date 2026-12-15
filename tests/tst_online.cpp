@@ -491,16 +491,21 @@ class TestOnline : public QObject
     // Opens employer verification in the dev stack's database (docker, as the
     // server tests do), past the owner's readiness check; on a stack where
     // the switch can open it, the switch does.
-    void openVerificationOnTheTestStack()
+    // Runs SQL in the test stack's database (supabase/dev/stack.sh's container).
+    static bool stackSql(const QString& sql)
     {
         const QString container = qEnvironmentVariableIsEmpty("MICROWORK_DB_CONTAINER")
             ? QStringLiteral("microwork-db") : qEnvironmentVariable("MICROWORK_DB_CONTAINER");
         QProcess psql;
         psql.start("docker", { "exec", "-i", "-e", "PGPASSWORD=postgres", container, "psql", "-X", "-qtA",
                                "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres", "-c",
-                               "insert into private.verification_settings as s (id, open, changed_at) "
-                               "values (true, true, now()) on conflict (id) do update set open = true" });
-        if (!psql.waitForFinished(30000) || psql.exitStatus() != QProcess::NormalExit || psql.exitCode() != 0)
+                               sql });
+        return psql.waitForFinished(30000) && psql.exitStatus() == QProcess::NormalExit && psql.exitCode() == 0;
+    }
+    void openVerificationOnTheTestStack()
+    {
+        if (!stackSql("insert into private.verification_settings as s (id, open, changed_at) "
+                      "values (true, true, now()) on conflict (id) do update set open = true"))
             server("POST", "rpc/set_verification_open", {}, QJsonObject{ { "p_open", true } });
     }
     // Every synced table's row count and latest updated_at, as the person
@@ -883,7 +888,16 @@ class TestOnline : public QObject
     const QStringList scheduleKeys{ "schedule_kind", "start_date", "end_date", "weekdays", "start_time", "end_time" };
 
 private slots:
-    void init() { timeLimit.start(); }
+    void init()
+    {
+        // A new employer may post 10 jobs an hour (20261229000600_review_followups.sql,
+        // rate limit `job`); this run's employers post more, so each test starts
+        // with the count of this run's accounts cleared.
+        if (haveServiceKey() && !runTag.isEmpty())
+            stackSql("delete from private.rate_events where kind = 'job' and user_id in "
+                     "(select id from auth.users where email like '%." + runTag + "@example.com')");
+        timeLimit.start();
+    }
     void cleanup()
     {
         timeLimit.stop();

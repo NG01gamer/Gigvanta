@@ -36,7 +36,8 @@ test('the form refuses what the server refuses, with the same hints', () => {
   // The topics are the server's.
   assert.match(MIGRATION, new RegExp(`topic in \\(${SUPPORT_TOPICS.map((x) => `'${x}'`).join(', ')}\\)`));
   for (const h of ['support_topic', 'support_message_short', 'support_message_long', 'support_email', 'support_bot_check',
-    'support_reply_empty', 'support_no_account']) {
+    'support_reply_empty', 'support_no_account', 'support_conflict', 'support_reply_limit',
+    'support_done', 'support_reply_once']) {
     assert.ok(MIGRATION.includes(`hint = '${h}'`), `the server raises ${h}`);
     assert.ok(HINTS.includes(h), h);
     for (const lang of ['en', 'cs']) assert.ok(strings[lang][`refusal.${h}`], `${lang} refusal.${h}`);
@@ -55,6 +56,12 @@ test('the rate limit and the refusals read as sentences', () => {
   useStrings('en', strings.en);
   assert.deepEqual(errorMessage({ status: 429, hint: 'rate_limit', details: 'support' }, 'support'), { key: 'refusal.support_rate_limit' });
   assert.deepEqual(errorMessage({ status: 400, hint: 'support_bot_check' }, 'support'), { key: 'refusal.support_bot_check' });
+  assert.deepEqual(errorMessage({ status: 429, hint: 'support_reply_limit', details: 'support' }, 'moderation'),
+    { key: 'refusal.support_reply_limit' });
+  assert.deepEqual(errorMessage({ status: 403, hint: 'support_conflict' }, 'moderation'), { key: 'refusal.support_conflict' });
+  assert.deepEqual(errorMessage({ status: 400, hint: 'support_done' }, 'moderation'), { key: 'refusal.support_done' });
+  assert.deepEqual(errorMessage({ status: 403, hint: 'support_reply_once' }, 'moderation'),
+    { key: 'refusal.support_reply_once' });
   assert.deepEqual(errorMessage({ status: 500 }, 'support'), { key: 'error.support' });
 });
 

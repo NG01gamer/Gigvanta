@@ -19,8 +19,15 @@
 --   rpc/my_support_requests      the signed-in person's own requests and the
 --                                replies (never who wrote them).
 --   rpc/mod_support_queue        admins: every request; moderators: the
---                                `safety` ones only. Never the staff member's
---                                own request.
+--                                `safety` ones only, and none from someone
+--                                who has blocked or reported the moderator
+--                                (or whom they blocked) or deals with them
+--                                (an application, a review or a chat
+--                                between them), nor any while the
+--                                moderator's account is restricted
+--                                (private.support_visible; reply and done
+--                                check the same, hint not_found). Never the
+--                                staff member's own request.
 --   rpc/mod_support_reply        a reply to a signed-in person: kept with the
 --                                request, and an in-app notice (kind
 --                                `support`, title "Reply from Gigvanta
@@ -30,6 +37,17 @@
 --                                signed-out person (or a deleted account) is
 --                                refused with hint support_no_account: staff
 --                                answer from their own mail.
+--                                A moderator whom the contact rules for a
+--                                possible minor would stop in a chat
+--                                (private.contact_refusal) is refused with
+--                                hint support_conflict; at most 3 replies an
+--                                hour and 5 a day to one request (hint
+--                                support_reply_limit). A request marked done
+--                                takes no reply until it is reopened (hint
+--                                support_done). To a possible minor, who
+--                                can't answer in the thread, each moderator
+--                                (not an admin) replies once per request
+--                                (hint support_reply_once).
 --   rpc/mod_support_done         marks a request done, or new again.
 --
 -- Each reply and done is listed in the moderators' log (rpc/mod_log) as action
@@ -58,7 +76,7 @@
 -- (20261229000100_listing_review.sql), private.email_group,
 -- private.email_link, private.email_texts and private.email_compose
 -- (20261229000100_listing_review.sql) and public.export_my_data
--- (20261224200000_review_safety.sql), which now includes the person's own
+-- (20261228000100_profile_visibility.sql), which now includes the person's own
 -- support requests and their replies.
 --
 -- Nothing is deleted but a request that failed the bot check. Safe to run
@@ -396,9 +414,15 @@ $$;
 -- 4. Staff: the queue, replies, done
 -- -----------------------------------------------------------------------------
 
--- Whether staff member p_me may open request p_req: an admin any, a moderator
--- the safety ones; nobody their own, nor one that is waiting for or failed
--- the bot check.
+-- Whether staff member p_me may open a request from p_user: an admin any, a
+-- moderator the safety ones; nobody their own, nor one that is waiting for or
+-- failed the bot check. A moderator also never one whose sender has blocked
+-- them or been blocked by them, or has reported them (their account, or a job,
+-- post, comment, message or review of theirs), nor one from anyone they deal
+-- with (an application between them either way, a review, or a chat between
+-- them: private.in_contact and public.conversations), nor any while the moderator's
+-- own account is restricted (private.account_restrictions): a safety request
+-- is often about the very person who would read and answer it.
 create or replace function private.support_visible(p_me uuid, p_topic text, p_user uuid, p_bot text)
 returns boolean
 language sql stable security definer
@@ -407,7 +431,26 @@ as $$
   select private.is_moderator(p_me)
      and (private.is_admin(p_me) or p_topic = 'safety')
      and p_user is distinct from p_me
-     and p_bot in ('signed_in', 'passed', 'unchecked');
+     and p_bot in ('signed_in', 'passed', 'unchecked')
+     and (private.is_admin(p_me)
+          or (not private.is_restricted(p_me)
+              and (p_user is null
+                   or (not exists (select 1 from public.blocked_users b
+                                    where not b.deleted
+                                      and ((b.blocker_id = p_user and b.blocked_id = p_me)
+                                           or (b.blocker_id = p_me and b.blocked_id = p_user)))
+                       and not exists (select 1 from public.reports r
+                                        where r.reporter_id = p_user
+                                          and ((r.target_kind = 'user' and r.target_id = p_me)
+                                               or coalesce(private.report_target_owner(r.target_kind, r.target_id)
+                                                           = p_me, false)))
+                       -- Nor anyone they deal with: an application either
+                       -- way, a review, or a chat (whoever wrote in it). A
+                       -- teen's safety request is often about their employer.
+                       and not private.in_contact(p_me, p_user)
+                       and not exists (select 1 from public.conversations c
+                                        where c.user_a = least(p_me, p_user)
+                                          and c.user_b = greatest(p_me, p_user))))));
 $$;
 
 -- p_state 'new' (oldest first) or 'done' (newest first), 200 at most.
@@ -463,11 +506,11 @@ begin
     raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
   end if;
   select * into v_req from private.support_requests r where r.id = p_request for update;
-  if not found or not private.support_visible(v_me, v_req.topic, null, v_req.bot_state) then
-    raise exception 'no such request' using errcode = '22023', hint = 'not_found';
-  end if;
-  if v_req.user_id = v_me then
+  if found and v_req.user_id = v_me then
     raise exception 'you can''t answer your own request' using errcode = '42501', hint = 'own_case';
+  end if;
+  if not found or not private.support_visible(v_me, v_req.topic, v_req.user_id, v_req.bot_state) then
+    raise exception 'no such request' using errcode = '22023', hint = 'not_found';
   end if;
   if v_body = '' then
     raise exception 'write the reply first' using errcode = '22023', hint = 'support_reply_empty';
@@ -478,6 +521,37 @@ begin
   if v_req.user_id is null then
     raise exception 'this request came without an account: answer it from your own email'
       using errcode = '22023', hint = 'support_no_account';
+  end if;
+  -- A request marked done takes no more replies: reopen it first
+  -- (mod_support_done(p_request, false), which is logged).
+  if v_req.state = 'done' then
+    raise exception 'this request is marked done: reopen it before you reply'
+      using errcode = '22023', hint = 'support_done';
+  end if;
+  -- A moderator who couldn't write to this person in a chat (a possible
+  -- minor's contact rules) doesn't write to them here either: an admin answers.
+  if not private.is_admin(v_me) and private.contact_refusal(v_me, v_req.user_id, false) is not null then
+    raise exception 'you can''t write to this person: leave the request to an admin'
+      using errcode = '42501', hint = 'support_conflict';
+  end if;
+  -- Someone who may be under 18 can't answer in this thread: a moderator
+  -- (not an admin) replies once to their request; a new request from them
+  -- opens a new thread.
+  if private.possibly_minor(v_req.user_id) and not private.is_admin(v_me)
+     and exists (select 1 from private.support_replies x where x.request_id = p_request and x.staff_id = v_me) then
+    raise exception 'you already answered this request: a new request from them, or an admin, takes it further'
+      using errcode = '42501', hint = 'support_reply_once';
+  end if;
+  -- A few replies an hour, and a day, to one request, from all staff together.
+  if (select count(*) from private.support_replies x
+       where x.request_id = p_request and x.created_at > now() - interval '1 hour') >= 3 then
+    raise exception 'this request had 3 replies in the last hour: wait before you write again'
+      using errcode = 'PT429', hint = 'support_reply_limit';
+  end if;
+  if (select count(*) from private.support_replies x
+       where x.request_id = p_request and x.created_at > now() - interval '1 day') >= 5 then
+    raise exception 'this request had 5 replies in the last day: wait before you write again'
+      using errcode = 'PT429', hint = 'support_reply_limit';
   end if;
 
   insert into private.support_replies (request_id, staff_id, body) values (p_request, v_me, v_body);
@@ -502,11 +576,11 @@ begin
     raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
   end if;
   select * into v_req from private.support_requests r where r.id = p_request for update;
-  if not found or not private.support_visible(v_me, v_req.topic, null, v_req.bot_state) then
-    raise exception 'no such request' using errcode = '22023', hint = 'not_found';
-  end if;
-  if v_req.user_id = v_me then
+  if found and v_req.user_id = v_me then
     raise exception 'you can''t close your own request' using errcode = '42501', hint = 'own_case';
+  end if;
+  if not found or not private.support_visible(v_me, v_req.topic, v_req.user_id, v_req.bot_state) then
+    raise exception 'no such request' using errcode = '22023', hint = 'not_found';
   end if;
   if v_req.state = v_to then
     return jsonb_build_object('id', p_request, 'state', v_to);
@@ -522,42 +596,51 @@ begin
 end;
 $$;
 
--- As in 20261229000100_listing_review.sql, with the support actions
--- (private.support_actions) as rows of action `support`, target_kind
--- `support`, decision reply | done | reopen and the topic in details
--- ({"topic": ...}); a moderator sees only the safety ones.
+-- As in 20261229000100_listing_review.sql (main's rows without those about
+-- the moderator, 20261228000600_abuse_followups.sql, and the listing
+-- decisions), with the support actions (private.support_actions) as rows of
+-- action `support`, target_kind `support`, decision reply | done | reopen and
+-- the topic in details ({"topic": ...}); a moderator sees only the safety
+-- ones, and not those on a request they sent themselves.
 create or replace function public.mod_log(p_limit int default 50)
 returns jsonb
 language plpgsql stable security definer
 set search_path = ''
 as $$
 declare
+  v_me    uuid := auth.uid();
   v_n     int := greatest(1, least(coalesce(p_limit, 50), 200));
   v_admin boolean;
 begin
-  if not private.is_moderator(auth.uid()) then
+  if not private.is_moderator(v_me) then
     raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
   end if;
-  v_admin := private.is_admin(auth.uid());
+  v_admin := private.is_admin(v_me);
   return coalesce((
     select jsonb_agg(to_jsonb(l) || jsonb_build_object('moderator_name', p.display_name) order by l.id desc)
       from (select * from (
               (select ml.id, ml.moderator_id, ml.action, ml.target_kind, ml.target_id, ml.decision, ml.note,
                       ml.created_at, ml.details
                  from public.moderation_log ml
+                where v_admin or not private.log_row_about(ml.target_kind, ml.target_id, v_me)
                 order by ml.id desc
                 limit v_n)
               union all
               (select r.id, r.decided_by, 'listing', 'job', r.job_id, r.decision, r.reason, r.decided_at,
                       jsonb_build_object('title', r.title)
                  from private.job_reviews r
+                where v_admin
+                   or not exists (select 1 from public.jobs j where j.id = r.job_id and j.employer_id = v_me)
                 order by r.id desc
                 limit v_n)
               union all
               (select a.id, a.staff_id, 'support', 'support', a.request_id, a.action, null::text, a.created_at,
                       jsonb_build_object('topic', a.topic)
                  from private.support_actions a
-                where v_admin or a.topic = 'safety'
+                where v_admin
+                   or (a.topic = 'safety'
+                       and not exists (select 1 from private.support_requests q
+                                        where q.id = a.request_id and q.user_id = v_me))
                 order by a.id desc
                 limit v_n)) u
              order by u.id desc
@@ -570,7 +653,7 @@ $$;
 -- 5. The data download includes the person's own requests
 -- -----------------------------------------------------------------------------
 
--- As in 20261224200000_review_safety.sql; support_requests at the end: the
+-- As in 20261228000100_profile_visibility.sql; support_requests at the end: the
 -- person's own requests and the replies (never who wrote them, nor the
 -- bot-check fields).
 create or replace function public.export_my_data()
@@ -644,6 +727,9 @@ begin
                           from private.emails e where e.user_id = v_uid), '[]'),
     'saved_searches', coalesce((select jsonb_agg(to_jsonb(s) order by s.created_at, s.id)
                                   from public.saved_searches s where s.user_id = v_uid), '[]'),
+    -- The profile text a restriction holds until it is lifted.
+    'profile_text_held', (select to_jsonb(h) - 'user_id' from private.restricted_profile_text h
+                           where h.user_id = v_uid),
     -- Support requests sent while signed in, with the replies (not who wrote them).
     'support_requests', coalesce((select jsonb_agg(jsonb_build_object(
                                            'id', r.id, 'created_at', r.created_at, 'topic', r.topic,

@@ -20,8 +20,16 @@ import pytest
 
 from email_kit import (email_env, proven, forget_birth_year, anchor, run, fake_requests, fake_script, wait_response,
                        set_config, rows, lit, ts, db_scalar, due_account_note)
-from test_backend import worker, employer, get, post, patch, ok, rpc, new_job, PASSWORD, YEAR, _db_scalar
+from test_backend import worker, employer, get, post, patch, ok, rpc, PASSWORD, YEAR, _db_scalar
+from test_backend import new_job as _new_job
 from test_scheduling import apply_twice
+
+
+def new_job(emp, **fields):
+    """test_backend's job, without the employer's hourly job limit (20261229000600_review_followups.sql,
+    rate limit `job`): the digest tests post a dozen jobs of one employer at once."""
+    _db_scalar(f"delete from private.rate_events where user_id = '{emp.id}' and kind = 'job'")
+    return _new_job(emp, **fields)
 
 DB_CONTAINER = os.environ.get("MICROWORK_DB_CONTAINER", "microwork-db")
 

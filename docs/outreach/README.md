@@ -15,9 +15,13 @@ Gigvanta. Every file comes in Czech (`-cs`) and English (`-en`).
 ## Rules for these texts
 
 - **Only what is true today.** Gigvanta is free, it doesn't handle payments,
-  a moderator checks a new employer's first listing, and companies verify by
-  their IČO plus a code sent to an email on their own domain (there is no
-  data-box route). Don't promise numbers of visitors or applicants, don't quote
+  a moderator checks a new employer's first listing, and a company is
+  verified by its IČO, looked up in ARES, and an answer from the business
+  email (on the company's own domain) it gives, to which a moderator writes:
+  without that answer it isn't verified. Nothing more: no message from a data
+  box and no code sent by the website, neither of which exists. New listings
+  go live at once only while one of the employer's approved listings is on
+  Gigvanta. Don't promise numbers of visitors or applicants, don't quote
   people who haven't said it, and don't describe features that aren't live.
   If you aren't sure, check the website first.
 - **No invented figures.** Write no counts of users, jobs, schools or
@@ -52,9 +56,10 @@ Copy this into a private spreadsheet, one row per employer:
 - [ ] After posting: checked that the listing is in the moderators' "New
       listings" queue, and that a moderator decided within a day or two.
 - [ ] For a company: told them they can ask to be verified by their IČO, with no
-      ID photos, once verification is open, and that a moderator then sends a
-      code to an email on the company's own domain (without one, the owner
-      can verify as a private person).
+      ID photos, once verification is open: a moderator looks the IČO up in
+      ARES and writes to the business email on the company's own domain it
+      gives, and the company is verified once they answer from that address
+      (without one, the owner can verify as a private person).
 - [ ] Noted the outcome in the tracker.
 
 ## Where to send people
