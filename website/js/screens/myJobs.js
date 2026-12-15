@@ -24,7 +24,7 @@ import { empty } from '../ui/empty.js';
 import { toast } from '../ui/toast.js';
 import { render as renderApplicants } from './applicants.js';
 import { adultConfirm } from '../ui/adultConfirm.js';
-import { reviewKey } from '../core/scheduleText.js';
+import { reviewKey, reviewReasonText } from '../core/scheduleText.js';
 
 const GROUPS = ['open', 'draft', 'closed'];
 let seq = 0;
@@ -102,7 +102,7 @@ export async function render(ctx) {
     if (job.review_state !== 'declined') return null;
     return el('div', { class: 'note note-warning' },
       el('p', {}, t('my_jobs.review.declinedBody')),
-      job.review_reason ? el('p', { class: 'prewrap wrap-anywhere' }, t('my_jobs.review.reason', { reason: job.review_reason })) : null);
+      job.review_reason ? el('p', { class: 'prewrap wrap-anywhere' }, t('my_jobs.review.reason', { reason: reviewReasonText(job.review_reason, t) })) : null);
   }
 
   function row(job) {

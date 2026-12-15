@@ -819,12 +819,6 @@ begin
   if not private.is_moderator(v_me) then
     raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
   end if;
-  -- A moderator whose own account a moderator or an admin restricted
-  -- (private.staff_restricted) decides nothing, as private.support_visible:
-  -- an admin does.
-  if private.staff_restricted(v_me) and not private.is_admin(v_me) then
-    raise exception 'your account is restricted: an admin decides this' using errcode = '42501', hint = 'not_moderator';
-  end if;
   if p_user is null or p_user = v_me then
     raise exception 'moderators can''t decide their own verification' using errcode = '42501', hint = 'own_case';
   end if;

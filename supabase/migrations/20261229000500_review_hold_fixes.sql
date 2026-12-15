@@ -114,7 +114,8 @@ create policy jobs_select_auth on public.jobs
 
 -- BEFORE UPDATE, from clients: while the job isn't approved, an application
 -- isn't accepted and work isn't started (or completed without having been
--- started).
+-- started); nor, on any job, while its employer hasn't confirmed being 18 or
+-- over (hint adult_unconfirmed).
 create or replace function private.applications_guard_review()
 returns trigger
 language plpgsql security definer
@@ -123,6 +124,14 @@ as $$
 begin
   if not private.from_client() or new.status is not distinct from old.status then
     return new;
+  end if;
+  -- Nor by an employer who hasn't confirmed being 18 or over
+  -- (private.employer_unconfirmed: no year of birth, or one that says they
+  -- may be under 18), whatever the job's state.
+  if new.status in ('accepted', 'in_progress')
+     and exists (select 1 from public.jobs j where j.id = old.job_id and private.employer_unconfirmed(j.employer_id)) then
+    raise exception using errcode = '42501', hint = 'adult_unconfirmed',
+      message = 'Employers on Gigvanta must be 18 or over. Confirm your year of birth first.';
   end if;
   if (new.status in ('accepted', 'in_progress') or (new.status = 'completed' and old.status <> 'in_progress'))
      and exists (select 1 from public.jobs j where j.id = old.job_id and j.review_state <> 'approved') then

@@ -167,3 +167,27 @@ export function youthReviewed(job) {
 export function reviewKey(base, job) {
   return youthReviewed(job) ? `${base}Youth` : base;
 }
+
+/**
+ * The server's fixed reason for a listing taken out of review because its employer may be under
+ * 18 (private.withdraw_unconfirmed_listings, 20261229000600_review_followups.sql). Shown in the
+ * reader's language; a moderator's own reason stays as written.
+ */
+export const ADULT_ONLY_REASON = 'Employers on Gigvanta must be 18 or over, so this listing was taken out of review.';
+
+/**
+ * The server's fixed reason for an approved open listing taken off Gigvanta because its employer's
+ * year of birth says they may be under 18 (same function).
+ */
+export const ADULT_TAKEN_DOWN_REASON = 'Employers on Gigvanta must be 18 or over, so this listing was taken off Gigvanta.';
+
+/**
+ * The reason to show for a declined listing: `t(adultKey)` for ADULT_ONLY_REASON,
+ * `t(takenDownKey)` for ADULT_TAKEN_DOWN_REASON, else the reason.
+ */
+export function reviewReasonText(reason, t, adultKey = 'my_jobs.review.adultOnly',
+                                 takenDownKey = 'my_jobs.review.adultTakenDown') {
+  if (reason === ADULT_ONLY_REASON) return t(adultKey);
+  if (reason === ADULT_TAKEN_DOWN_REASON) return t(takenDownKey);
+  return reason;
+}

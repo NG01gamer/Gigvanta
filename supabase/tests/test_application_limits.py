@@ -9,14 +9,10 @@ SERVER_MESSAGE = "You're sending a lot in a short time. Wait a little and it wil
 
 
 def jobs(emp, n):
-    """`n` open jobs of one employer, made with the service key: an employer posts at most 10 jobs an
-    hour themselves (20261229000600_review_followups.sql, rate limit `job`). In requests of 25 at most,
-    so that each stays well inside the 8 s statement timeout: every job's words are read for the
-    youth-hours rule (private.jobs_youth_hours)."""
-    rows = []
-    for start in range(0, n, 25):
-        rows += ok(_svc("POST", "jobs", [{**new_job_body(), "title": f"Venceni psa {i}", "employer_id": emp.id}
-                                         for i in range(start, min(n, start + 25))]), 201)
+    """`n` open jobs of one employer, made in one request with the service key: an employer posts at
+    most 10 jobs an hour themselves (20261229000600_review_followups.sql, rate limit `job`)."""
+    rows = ok(_svc("POST", "jobs", [{**new_job_body(), "title": f"Venceni psa {i}", "employer_id": emp.id}
+                                    for i in range(n)]), 201)
     assert len(rows) == n
     return rows
 

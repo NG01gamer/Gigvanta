@@ -3,9 +3,12 @@
 Anyone sends a request (rpc/submit_support_request): signed in it is tied to
 the account, signed out it carries an email address and goes through the
 signed-out limits, the hidden field and the bot check. Requests sit in a
-private table nobody reads directly; admins read all of them, moderators the
-safety ones (rpc/mod_support_queue), reply (a notice to a signed-in sender,
-whose email says only that a reply arrived) and mark them done. Every reply
+private table nobody reads directly; admins read all of them, moderators only
+the ones that aren't about safety from signed-in adults (rpc/mod_support_queue):
+every safety request and everything from someone who may be under 18 is for
+admins only. Staff reply (a notice to a signed-in sender, whose email says only
+that a reply arrived; to a suspended adult the email carries the reply) and
+mark them done. Every reply
 and done is in the moderators' log, without the text.
 
 Start the stack first (`supabase/dev/stack.sh up`), as for test_backend.py.
@@ -306,12 +309,16 @@ def test_the_tables_are_private():
     assert r.status_code in (401, 403), r.text
 
 
-def test_moderators_see_the_safety_requests_and_admins_all():
-    w, a, m = worker(), admin(), moderator()
+def test_moderators_see_adults_other_topics_and_admins_all():
+    """20261229000200_support.sql (private.support_visible): a moderator who isn't an admin gets a
+    signed-in adult's request about anything but safety; safety requests and signed-out ones go to
+    admins only."""
+    w, a, m = worker(age=30), admin(), moderator()
     safety = send_signed_in(w, "safety")
     privacy = send_signed_in(w, "privacy")
     out_id, out_mail = send_signed_out("verification")
-    assert in_queue(m, safety) and in_queue(m, privacy) is None and in_queue(m, out_id) is None
+    assert in_queue(m, privacy) and in_queue(m, safety) is None and in_queue(m, out_id) is None
+    assert {r["topic"] for r in queue(m)} <= {"account", "privacy", "verification", "other"}
     got = in_queue(a, safety)
     assert in_queue(a, privacy) and in_queue(a, out_id)
     assert (got["user_id"], got["display_name"], got["email"], got["signed_in"], got["topic"]) == (
@@ -320,14 +327,16 @@ def test_moderators_see_the_safety_requests_and_admins_all():
     anon_row = in_queue(a, out_id)
     assert (anon_row["email"], anon_row["user_id"], anon_row["signed_in"]) == (out_mail, None, False)
     # Not someone's own request.
-    own = send_signed_in(m, "safety")
+    own = send_signed_in(m, "account")
     assert in_queue(m, own) is None
     refused(rpc("mod_support_reply", {"p_request": own, "p_body": "Ahoj"}, m), 403, "own_case")
-    # A moderator can't open what they don't see.
-    refused(rpc("mod_support_done", {"p_request": privacy}, m), 400, "not_found")
+    # A moderator can't open, answer or close what they don't see.
+    refused(rpc("mod_support_reply", {"p_request": safety, "p_body": "Ahoj"}, m), 400, "not_found")
+    refused(rpc("mod_support_done", {"p_request": safety}, m), 400, "not_found")
+    ok(rpc("mod_support_done", {"p_request": safety}, a))
 
 
-SAFETY_MSG = "Moderator Mira kept messaging me late at night and asked for my address, please help."
+COMPLAINT = "Moderator Mira kept messaging me late at night and asked for my address, please help."
 
 
 def _teen_blocks(m, teen):
@@ -352,35 +361,44 @@ def _restricted(m, teen):
                f"values ('{m.id}', 'moderator', 'test_support')")
 
 
-@pytest.mark.parametrize("setup", [_teen_blocks, _moderator_blocks, _teen_reports, _teen_reports_a_post, _restricted])
+def _restricted_by_reports(m, teen):
+    _db_scalar(f"insert into private.account_restrictions (user_id, reason, note) "
+               f"values ('{m.id}', 'reports', 'test_support')")
+
+
+@pytest.mark.parametrize("setup", [_teen_blocks, _moderator_blocks, _teen_reports, _teen_reports_a_post, _restricted,
+                                   _restricted_by_reports])
 def test_a_moderator_the_sender_blocked_or_reported_or_who_is_restricted_never_gets_the_request(setup):
-    """A safety request is often about the moderator who would read it (20261229000200_support.sql,
+    """A complaint is often about the moderator who would read it (20261229000200_support.sql,
     private.support_visible): not in their queue, and reply and done answer not_found as for one they
-    can't see. An admin still has it."""
+    can't see. A moderator whose account has any restriction, one that only reports made too, is no
+    moderator at all (20261229000600_review_followups.sql, private.is_moderator). An admin still has
+    it, and another moderator."""
     a, m = admin(), moderator()
-    teen = worker(age=15, name="Tereza Mlada", public=False)
-    setup(m, teen)
-    rid = send_signed_in(teen, "safety", SAFETY_MSG)
-    if setup is _restricted:
-        # A restricted moderator is no moderator at all (20261229000600_review_followups.sql).
+    sender = worker(age=30, name="Tereza Dospela")
+    setup(m, sender)
+    rid = send_signed_in(sender, "account", f"{COMPLAINT} ({uuid.uuid4().hex[:6]})")
+    if setup in (_restricted, _restricted_by_reports):
         refused(rpc("mod_support_queue", {"p_state": "new"}, m), 403, "not_moderator")
         refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Send me your number, we talk privately."},
                     m), 403, "not_moderator")
         refused(rpc("mod_support_done", {"p_request": rid}, m), 403, "not_moderator")
+        refused(rpc("mod_log", {"p_limit": 10}, m), 403, "not_moderator")
     else:
         assert in_queue(m, rid) is None
-        assert not any(SAFETY_MSG == r["message"] for r in queue(m))
+        assert not any(r["message"].startswith(COMPLAINT) for r in queue(m))
         refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Send me your number, we talk privately."},
                     m), 400, "not_found")
         refused(rpc("mod_support_done", {"p_request": rid}, m), 400, "not_found")
-    assert not [n for n in notifications(teen) if n["kind"] == "support"]
-    assert in_queue(a, rid)["message"] == SAFETY_MSG
+    assert not [n for n in notifications(sender) if n["kind"] == "support"]
+    assert in_queue(a, rid)["message"].startswith(COMPLAINT)
     ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Děkujeme, řešíme to."}, a))
     # Another moderator, with nothing between them (and whom the message doesn't name), still sees
     # and answers it.
     other = make_moderator(worker(age=30, name="Ota Dozorce"))
     assert in_queue(other, rid)
     ok(rpc("mod_support_done", {"p_request": rid}, other))
+    _db_scalar(f"update private.account_restrictions set lifted_at = now() where user_id = '{m.id}'")
 
 
 EMPLOYER_MSG = "Zaměstnavatel z mé práce mi posílá nevhodné zprávy a chce se sejít, prosím pomozte."
@@ -402,14 +420,14 @@ def _moderator_reports(m, teen):
 
 @pytest.mark.parametrize("setup", [_teen_applies, _chat_between, _moderator_reports])
 def test_a_moderator_who_deals_with_the_sender_neither_sees_nor_answers_nor_closes_the_request(setup):
-    """An employer who is also a moderator never handles the safety request of a teen who applied
-    to their job, nor one from someone they have a chat with or reported, though the teen didn't
-    block or report them (private.support_visible, private.mod_conflict): another moderator does."""
+    """An employer who is also a moderator never handles the request of someone who applied to their
+    job, nor one from someone they have a chat with or reported, though that person didn't block or
+    report them (private.support_visible, private.mod_conflict): another moderator does."""
     m = make_moderator(employer(name="Firma Moderator"))
-    teen = worker(age=15, name="Ema Nova", public=False)
+    teen = worker(age=30, name="Ema Nova")
     setup(m, teen)
     msg = f"{EMPLOYER_MSG} ({uuid.uuid4().hex[:6]})"
-    rid = send_signed_in(teen, "safety", msg)
+    rid = send_signed_in(teen, "account", msg)
     assert in_queue(m, rid) is None
     assert not any(msg == r["message"] for r in queue(m))
     refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Smaž tu žádost a napiš mi radši přímo."}, m),
@@ -431,13 +449,13 @@ def test_a_moderator_who_deals_with_the_sender_neither_sees_nor_answers_nor_clos
                                    "Moderatorovou Mira", "Míry Moderátorové", "Mírou Moderátorovou",
                                    "Mírovi Moderátorové", "Moderátorové Míry"])
 def test_a_moderator_the_request_names_neither_sees_nor_answers_nor_closes_it(named):
-    """A safety request that names a moderator (first and last name together, either way round, the
-    last name also with a Czech ending, accents and case aside) never reaches them, though nothing
-    else is between them (private.support_names_staff): another moderator and an admin have it."""
+    """A request that names a moderator (first and last name together, either way round, the last
+    name also with a Czech ending, accents and case aside) never reaches them, though nothing else is
+    between them (private.support_names_staff): another moderator and an admin have it."""
     m = moderator()   # Mira Moderatorova
-    teen = worker(age=15, name="Ema Nova", public=False)
+    teen = worker(age=30, name="Ema Nova")
     msg = f"Na Gigvantě mi píše {named} a chce se sejít, prosím pomozte. ({uuid.uuid4().hex[:6]})"
-    rid = send_signed_in(teen, "safety", msg)
+    rid = send_signed_in(teen, "account", msg)
     assert in_queue(m, rid) is None
     refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Napište mi radši přímo."}, m), 400, "not_found")
     refused(rpc("mod_support_done", {"p_request": rid}, m), 400, "not_found")
@@ -453,11 +471,11 @@ def test_a_first_name_or_a_place_alone_doesn_t_hide_a_request_from_a_moderator()
     """One word of a moderator's name never counts (private.support_names_staff): "Petra" alone isn't Petr
     Dvořák, a display name's place ("Tomáš z Prahy") is no name, and "Moderátor" alone is nobody.
     Their whole name still counts, and a company by its whole name without the legal form."""
-    teen = worker(age=16, name="Klara Mlada", public=False)
+    teen = worker(age=30, name="Klara Dospela")
     tag = uuid.uuid4().hex[:6]
-    petra = send_signed_in(teen, "safety", f"Moje kamarádka Petra dostává od někoho divné zprávy. ({tag})")
-    praha = send_signed_in(teen, "safety", f"Zaměstnavatel z Prahy chce, abych přišla k němu domů. ({tag})")
-    word = send_signed_in(teen, "safety", f"Moderátor mi neodpověděl a pořád mi někdo píše. ({tag})")
+    petra = send_signed_in(teen, "account", f"Moje kamarádka Petra dostává od někoho divné zprávy. ({tag})")
+    praha = send_signed_in(teen, "account", f"Zaměstnavatel z Prahy chce, abych přišla k němu domů. ({tag})")
+    word = send_signed_in(teen, "account", f"Moderátor mi neodpověděl a pořád mi někdo píše. ({tag})")
     petr = make_moderator(worker(age=30, name="Petr Dvořák"))
     tomas = make_moderator(worker(age=30, name="Tomáš z Prahy"))
     mod_word = make_moderator(worker(age=30, name=f"Moderátor {tag}"))
@@ -466,18 +484,17 @@ def test_a_first_name_or_a_place_alone_doesn_t_hide_a_request_from_a_moderator()
         for rid in (petra, praha, word):
             assert in_queue(m, rid), (m.data, rid)
     # The whole name, the last name declined, is still a name.
-    named = send_signed_in(worker(age=16, public=False), "safety", f"Píše mi pořád Petr Dvořákovi podobný pán, Petr Dvořák. ({tag})")
+    named = send_signed_in(worker(age=30), "account", f"Píše mi pořád Petr Dvořákovi podobný pán, Petr Dvořák. ({tag})")
     assert in_queue(petr, named) is None and in_queue(lucie, named)
     # A company's whole name, without "s.r.o.".
     firm = make_moderator(employer(name="Jana Firemni"))
     _db_scalar(f"insert into public.employer_verifications (user_id, kind, company_name, ico, state) "
                f"values ('{firm.id}', 'company', 'Kavárna Slunce s.r.o.', '27074358', 'pending') "
                f"on conflict (user_id) do update set company_name = excluded.company_name")
-    teen3 = worker(age=16, public=False)
-    cafe = send_signed_in(teen3, "safety", f"V kavárně Slunce na mě křičí, ale kavárna Slunce mi neplatí. ({tag})")
-    other = send_signed_in(teen3, "safety", f"V kavárně na rohu mi nezaplatili za brigádu, co mám dělat? ({tag})")
+    teen3 = worker(age=30)
+    cafe = send_signed_in(teen3, "other", f"V kavárně Slunce na mě křičí, ale kavárna Slunce mi neplatí. ({tag})")
+    other = send_signed_in(teen3, "other", f"V kavárně na rohu mi nezaplatili za brigádu, co mám dělat? ({tag})")
     assert in_queue(firm, cafe) is None and in_queue(firm, other) and in_queue(lucie, cafe)
-    # Closed by an admin: a moderator doesn't close a teen's safety request nobody answered.
     a = admin()
     for rid in (petra, praha, word, named, cafe, other):
         ok(rpc("mod_support_done", {"p_request": rid}, a))
@@ -496,11 +513,11 @@ def test_a_first_name_or_a_place_alone_doesn_t_hide_a_request_from_a_moderator()
                                  "Dvořáka Petra prosím zablokujte, pořád mi píše v noci."])
 def test_a_moderator_named_in_any_czech_case_doesn_t_get_the_request(msg):
     """Czech declines the first name too (Petra, Petrem, Petrovi): private.support_names_staff stems
-    both names, so a teen's request that names moderator Petr Dvořák in any case never reaches him,
+    both names, so a request that names moderator Petr Dvořák in any case never reaches him,
     and he can't reply to it. Another moderator has it."""
     petr = make_moderator(worker(age=30, name="Petr Dvořák"))
-    teen = worker(age=15, public=False)
-    rid = send_signed_in(teen, "safety", f"{msg} ({uuid.uuid4().hex[:6]})")
+    teen = worker(age=30)
+    rid = send_signed_in(teen, "account", f"{msg} ({uuid.uuid4().hex[:6]})")
     assert in_queue(petr, rid) is None
     refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Ozvěte se mi, vyřešíme to."}, petr),
             400, "not_found")
@@ -550,12 +567,13 @@ def test_a_signed_out_request_goes_to_admins_only_and_flags_a_possible_minor_s_a
         rid2 = row(f"email = '{addr}'")["id"]
         assert in_queue(other, rid2) is None
         assert in_queue(a, rid2)["possible_minor"] is False
-    # Signed in, the teen's request reaches a moderator they don't deal with, without an address,
-    # flagged; the reply path keeps the minors' rules (one reply).
-    mine = send_signed_in(teen, "safety", msg + " signed in")
-    got = in_queue(other, mine)
+    # Signed in, the teen's request goes to admins only too, flagged.
+    mine = send_signed_in(teen, "account", msg + " signed in")
+    assert in_queue(other, mine) is None
+    got = in_queue(a, mine)
     assert got and got["email"] is None and got["possible_minor"] is True
     ok(rpc("mod_support_done", {"p_request": rid}, a))
+    ok(rpc("mod_support_done", {"p_request": mine}, a))
 
 
 def test_a_signed_in_request_without_its_account_goes_to_admins_only():
@@ -574,17 +592,17 @@ def test_a_request_that_only_shares_a_short_word_with_a_moderator_still_reaches_
     """A first name alone doesn't count, nor a word that starts like the name."""
     m = make_moderator(worker(age=30, name="Jan Su"))
     w = worker(age=30)
-    rid = send_signed_in(w, "safety", f"Od ledna mi někdo posílá výhrůžky, sušenky nechci. ({uuid.uuid4().hex[:6]})")
+    rid = send_signed_in(w, "other", f"Od ledna mi někdo posílá výhrůžky, sušenky nechci. ({uuid.uuid4().hex[:6]})")
     assert in_queue(m, rid)
-    first = send_signed_in(w, "safety", f"Píše mi Jan z inzerátu, prosím pomozte. ({uuid.uuid4().hex[:6]})")
+    first = send_signed_in(w, "other", f"Píše mi Jan z inzerátu, prosím pomozte. ({uuid.uuid4().hex[:6]})")
     assert in_queue(m, first)
-    named = send_signed_in(w, "safety", f"Píše mi Jan Su z inzerátu, prosím pomozte. ({uuid.uuid4().hex[:6]})")
+    named = send_signed_in(w, "other", f"Píše mi Jan Su z inzerátu, prosím pomozte. ({uuid.uuid4().hex[:6]})")
     assert in_queue(m, named) is None
 
 
 def test_one_request_gets_at_most_three_replies_an_hour_and_five_a_day():
     w, m, a = worker(age=30), moderator(), admin()
-    rid = send_signed_in(w, "safety")
+    rid = send_signed_in(w, "account")
     for i in range(3):
         ok(rpc("mod_support_reply", {"p_request": rid, "p_body": f"Odpověď {i}"}, m if i % 2 else a))
     refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Ještě jedna"}, m), 429, "support_reply_limit")
@@ -605,7 +623,7 @@ def test_one_request_gets_at_most_three_replies_an_hour_and_five_a_day():
 
 def test_a_request_marked_done_takes_no_reply_until_it_is_reopened():
     w, m = worker(age=30), moderator()
-    rid = send_signed_in(w, "safety")
+    rid = send_signed_in(w, "account")
     ok(rpc("mod_support_done", {"p_request": rid}, m))
     refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Ahoj, napiš mi na Telegram @x"}, m),
             400, "support_done")
@@ -614,29 +632,34 @@ def test_a_request_marked_done_takes_no_reply_until_it_is_reopened():
     ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Řešíme to."}, m))
 
 
-def test_a_moderator_replies_once_to_a_teen_s_request_and_an_admin_keeps_the_hourly_limit():
-    """A possible minor can't answer in the thread: each moderator (not an admin) replies once to them;
-    a new request from them goes to another moderator."""
-    teen, m, other, a = worker(age=15, public=False), moderator(), moderator(), admin()
-    rid = send_signed_in(teen, "safety", "Jeden zaměstnavatel mi píše divné zprávy a chce se sejít.")
-    ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Děkujeme, podíváme se na to."}, m))
-    for _ in range(2):
-        refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Ahoj, napiš mi na Telegram @x"}, m),
-                403, "support_reply_once")
-    _db_scalar(f"update private.support_replies set created_at = created_at - interval '61 minutes' "
-               f"where request_id = '{rid}'")
+@pytest.mark.parametrize("topic", ["safety", "account", "privacy"])
+def test_everything_from_someone_who_may_be_under_18_goes_to_admins_only(topic):
+    """20261229000200_support.sql (private.support_visible): a teen can't see who answers them, so a
+    complaint about a moderator would go straight back to that moderator. No moderator who isn't an
+    admin gets anything a possible minor sends, whatever the topic: not in the queue, reply and done
+    answer not_found, and nothing about it is in their log. An admin answers, as often as the
+    hourly limit allows, and closes it."""
+    teen, m, a = worker(age=15, public=False), moderator(), admin()
+    rid = send_signed_in(teen, topic, "Jeden zaměstnavatel mi píše divné zprávy a chce se sejít.")
+    assert in_queue(m, rid) is None
     refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Ahoj, napiš mi na Telegram @x"}, m),
-            403, "support_reply_once")
-    ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Ještě doplním odpověď kolegy."}, other))
-    ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Píše správce."}, a))
-    ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Píše správce znovu."}, a))
-    assert len([n for n in notifications(teen) if n["kind"] == "support"]) == 4
-    # A new request from them no longer reaches the moderator who answered them (the teen can't
-    # see who that was, so it may be about them); another moderator has it.
-    again = send_signed_in(teen, "safety", "Ještě jedna věc k tomu zaměstnavateli, prosím.")
-    assert in_queue(m, again) is None
-    refused(rpc("mod_support_reply", {"p_request": again, "p_body": "Děkujeme, řešíme to."}, m), 400, "not_found")
-    ok(rpc("mod_support_reply", {"p_request": again, "p_body": "Děkujeme, řešíme to."}, moderator()))
+            400, "not_found")
+    refused(rpc("mod_support_done", {"p_request": rid}, m), 400, "not_found")
+    for body in ("Děkujeme, podíváme se na to.", "Píše správce znovu."):
+        ok(rpc("mod_support_reply", {"p_request": rid, "p_body": body}, a))
+    assert len([n for n in notifications(teen) if n["kind"] == "support"]) == 2
+    assert in_queue(a, rid)["possible_minor"] is True
+    ok(rpc("mod_support_done", {"p_request": rid}, a))
+    assert in_queue(m, rid, "done") is None
+    assert not [r for r in ok(rpc("mod_log", {"p_limit": 200}, m)) if r["target_id"] == rid]
+    # A year of birth typed later that says under 18 takes an adult's request away from moderators too.
+    later = worker(age=30)
+    rid2 = send_signed_in(later, "account", "Jak si změním e-mailovou adresu u účtu, prosím?")
+    assert in_queue(m, rid2)
+    _db_scalar(f"update public.private_details set birth_year = extract(year from now())::int - 16 "
+               f"where user_id = '{later.id}'")
+    assert in_queue(m, rid2) is None and in_queue(a, rid2)["possible_minor"] is True
+    ok(rpc("mod_support_done", {"p_request": rid2}, a))
 
 
 def test_a_pile_of_other_requests_doesn_t_push_safety_ones_off_the_list():
@@ -854,9 +877,9 @@ def test_a_signed_out_sender_is_answered_by_email_not_by_a_notice():
 
 
 def test_done_reopen_and_the_log():
-    w, a, m = worker(), admin(), moderator()
-    rid = send_signed_in(w, "safety")
-    secret = send_signed_in(employer(), "privacy")
+    w, a, m = worker(age=30), admin(), moderator()
+    rid = send_signed_in(w, "account")
+    secret = send_signed_in(employer(), "safety")
     ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Řešíme to."}, m))
     assert ok(rpc("mod_support_done", {"p_request": rid}, m)) == {"id": rid, "state": "done"}
     assert in_queue(m, rid) is None and in_queue(m, rid, "done")["done_at"]
@@ -870,9 +893,9 @@ def test_done_reopen_and_the_log():
     mine = [(r["decision"], r["moderator_id"]) for r in log if r["target_id"] == rid]
     assert mine == [("reopen", a.id), ("done", m.id), ("reply", m.id)]
     r = next(r for r in log if r["target_id"] == rid and r["decision"] == "reply")
-    assert (r["target_kind"], r["note"], r["details"]) == ("support", None, {"topic": "safety"})
+    assert (r["target_kind"], r["note"], r["details"]) == ("support", None, {"topic": "account"})
     assert "Řešíme" not in json.dumps(log)
-    # A moderator's log has the safety ones only.
+    # A moderator's log has only the requests they may open: no safety one.
     mod_log = [r for r in ok(rpc("mod_log", {"p_limit": 200}, m)) if r["action"] == "support"]
     assert any(r["target_id"] == rid for r in mod_log)
     assert not any(r["target_id"] == secret for r in mod_log)
@@ -920,7 +943,7 @@ def test_an_open_safety_request_outlives_the_account_for_admins_only():
     rid = send_signed_in(teen, "safety", msg)
     other = send_signed_in(teen, "account", f"Jak si změním e-mail u účtu? ({uuid.uuid4().hex[:6]})")
     m = moderator()
-    assert in_queue(m, rid)
+    assert in_queue(m, rid) is None and in_queue(a, rid)
     ok(rpc("delete_my_account", {"p_password": PASSWORD}, teen))
     kept = row(f"id = '{rid}'")
     assert kept and kept["user_id"] is None and kept["message"] == msg and kept["state"] == "new"
@@ -1008,78 +1031,16 @@ def test_a_moderator_s_log_leaves_out_decisions_about_someone_too_close(how):
 
 
 # ----------------------------------------------------------------------------
-# a teen can't see who answered them (20261229000200_support.sql, private.support_visible)
+# a restricted moderator; a suspended sender
 # ----------------------------------------------------------------------------
 
-def test_a_teen_s_next_request_never_goes_back_to_the_moderator_who_answered_them():
-    """A 15-year-old can't see which moderator answered (my_support_requests has no staff), so a
-    complaint about that moderator would go straight back to them: their later requests leave the
-    moderator's queue, reply and done answer not_found, and other moderators and admins keep them.
-    An earlier request stays with the moderator who answered it."""
-    m, other, a = moderator(), make_moderator(worker(age=30, name="Ota Dozorce")), admin()
-    teen = worker(age=15, name="Tereza Mlada", public=False)
-    r1 = send_signed_in(teen, "safety", "Jeden zaměstnavatel mi píše divné zprávy, co mám dělat?")
-    ok(rpc("mod_support_reply", {"p_request": r1, "p_body": "Napiš mi na Instagram @mira_m, vyřešíme to tam."}, m))
-    assert "staff" not in json.dumps(ok(rpc("my_support_requests", {}, teen)))
-    r2 = send_signed_in(teen, "safety", "Ten člověk z podpory, co mi odpověděl, chce můj Instagram. Je to normální?")
-    assert in_queue(m, r1) and in_queue(m, r2) is None
-    refused(rpc("mod_support_reply", {"p_request": r2, "p_body": "Je to v pořádku, napiš mi tam."}, m),
-            400, "not_found")
-    refused(rpc("mod_support_done", {"p_request": r2}, m), 400, "not_found")
-    assert not [r for r in ok(rpc("mod_log", {"p_limit": 200}, m)) if r["target_id"] == r2]
-    assert in_queue(other, r2)["message"].startswith("Ten člověk") and in_queue(a, r2)
-    assert row(f"id = '{r2}'")["state"] == "new"
-    assert len([n for n in notifications(teen) if n["kind"] == "support"]) == 1
-    # An adult's next request still reaches the moderator who answered them.
-    adult = worker(age=30)
-    q1 = send_signed_in(adult, "safety")
-    ok(rpc("mod_support_reply", {"p_request": q1, "p_body": "Řešíme to."}, m))
-    q2 = send_signed_in(adult, "safety")
-    assert in_queue(m, q2)
-    ok(rpc("mod_support_reply", {"p_request": q2, "p_body": "Řešíme to dál."}, m))
-
-
-def test_a_moderator_answers_a_teen_once_in_30_days_whichever_request():
-    """The reply-once rule counts per person, not per request: a moderator who answered an
-    earlier request of the teen (or a later one first) gets support_reply_once on the other; 30
-    days on, they may answer again."""
-    m = moderator()
-    teen = worker(age=16, public=False)
-    r1 = send_signed_in(teen, "safety", "První dotaz: zaměstnavatel mi neplatí za brigádu.")
-    r2 = send_signed_in(teen, "safety", "Druhý dotaz: zaměstnavatel mi píše pozdě večer.")
-    ok(rpc("mod_support_reply", {"p_request": r2, "p_body": "Děkujeme, podíváme se na to."}, m))
-    # r1 is older than r2, so the moderator still sees it, but writes to the teen once.
-    assert in_queue(m, r1)
-    refused(rpc("mod_support_reply", {"p_request": r1, "p_body": "Ahoj, napiš mi na Telegram @x"}, m),
-            403, "support_reply_once")
-    _db_scalar(f"update private.support_replies set created_at = created_at - interval '31 days' "
-               f"where request_id = '{r2}'")
-    ok(rpc("mod_support_reply", {"p_request": r1, "p_body": "Ještě k vašemu prvnímu dotazu: řešíme to."}, m))
-
-
-def test_a_moderator_doesn_t_close_a_teen_s_unanswered_safety_request():
-    """Marking a possible minor's safety request done takes it out of every other moderator's
-    list: a moderator (not an admin) can't do that before anyone answered it
-    (support_unanswered). Once answered, or for an adult, they can; an admin always can."""
-    m, a = moderator(), admin()
-    teen = worker(age=15, public=False)
-    rid = send_signed_in(teen, "safety", "Trenér mi posílá fotky a chce se sejít, prosím pomozte.")
-    refused(rpc("mod_support_done", {"p_request": rid}, m), 400, "support_unanswered")
-    assert row(f"id = '{rid}'")["state"] == "new" and in_queue(moderator(), rid)
-    ok(rpc("mod_support_reply", {"p_request": rid, "p_body": "Děkujeme, řešíme to."}, m))
-    assert ok(rpc("mod_support_done", {"p_request": rid}, m))["state"] == "done"
-    other = send_signed_in(worker(age=15, public=False), "safety", "Někdo mi píše divné zprávy, co mám dělat?")
-    assert ok(rpc("mod_support_done", {"p_request": other}, a))["state"] == "done"
-    adult = send_signed_in(worker(age=30), "safety")
-    assert ok(rpc("mod_support_done", {"p_request": adult}, m))["state"] == "done"
-
-
-def test_a_moderator_restricted_after_teens_reports_gets_no_teen_s_safety_request():
-    """Three 15-year-olds report moderator M: their account is restricted by reports alone
-    (is_restricted, not staff_restricted), so M keeps the other moderator rights but may no longer
-    write to anyone under 18. A fourth teen's safety request, with school and area, is then not in
-    M's queue, and reply and done answer not_found; other moderators and admins have it. An
-    adult's safety request still reaches M."""
+def test_a_moderator_reported_by_three_teens_is_no_moderator_until_it_is_looked_at():
+    """Three 15-year-olds report moderator M: the account is restricted by reports alone
+    (private.is_restricted), which the minors' rules already treat as unsafe for anyone under 18.
+    M is then no moderator at all (20261229000600_review_followups.sql, private.is_moderator): no
+    queue, no reply, no done, no log. A fourth teen's safety request, with school and area, goes to
+    admins only in any case. Another moderator's restore of M's account lifts it, and M's rights come
+    back."""
     m, a = moderator(), admin()
     for _ in range(3):
         reporter = worker(age=15, public=False)
@@ -1087,39 +1048,102 @@ def test_a_moderator_restricted_after_teens_reports_gets_no_teen_s_safety_reques
         _db_scalar(f"update public.profiles set created_at = now() - interval '30 days' where id = '{reporter.id}'")
         ok(post("reports", {"target_kind": "user", "target_id": m.id, "reason": "harassment"}, reporter), 201)
     assert _db_scalar(f"select private.is_restricted('{m.id}')") == "t"
-    assert _db_scalar(f"select private.staff_restricted('{m.id}')") == "f"
-    assert _db_scalar(f"select private.is_moderator('{m.id}')") == "t"
+    assert _db_scalar(f"select private.is_moderator('{m.id}')") == "f"
     teen = worker(age=15, public=False)
     msg = "Dobrý den, trenér mi posílá fotky a chce se sejít, bydlím v Praze 4, škola ZŠ Kunratice."
     rid = send_signed_in(teen, "safety", msg)
-    assert in_queue(m, rid) is None
-    assert not any(r["message"] == msg for r in queue(m))
-    refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Napiš mi."}, m), 400, "not_found")
-    refused(rpc("mod_support_done", {"p_request": rid}, m), 400, "not_found")
+    adult = send_signed_in(worker(age=30), "account")
+    for fn, body in (("mod_support_queue", {}), ("mod_support_reply", {"p_request": rid, "p_body": "Napiš mi."}),
+                     ("mod_support_done", {"p_request": rid}), ("mod_support_done", {"p_request": adult}),
+                     ("mod_log", {"p_limit": 10})):
+        refused(rpc(fn, body, m), 403, "not_moderator")
     assert row(f"id = '{rid}'")["state"] == "new"
     assert in_queue(a, rid)["message"] == msg
-    assert in_queue(make_moderator(worker(age=30, name="Ota Dozorce")), rid)["message"] == msg
-    adult = send_signed_in(worker(age=30), "safety")
-    assert in_queue(m, adult)
-    _db_scalar(f"update private.account_restrictions set lifted_at = now() where user_id = '{m.id}'")
+    assert in_queue(make_moderator(worker(age=30, name="Ota Dozorce")), rid) is None
+    # Another moderator looks at the reports and restores the account: the rights come back.
+    other = make_moderator(worker(age=30, name="Ota Dozorce"))
+    ok(rpc("mod_resolve_report", {"p_target_kind": "user", "p_target_id": m.id, "p_decision": "restore"}, other))
+    assert _db_scalar(f"select private.is_moderator('{m.id}')") == "t"
+    assert in_queue(m, adult) and in_queue(m, rid) is None
+    ok(rpc("mod_support_done", {"p_request": rid}, a))
 
 
-def test_a_suspended_sender_is_marked_and_answered_by_email():
-    """A suspended account can't sign in, so a reply kept on Gigvanta would never be read: the
-    queue marks the request `suspended` and gives an admin the account's address, and
-    mod_support_reply refuses (sender_suspended), for an admin too. A moderator gets no address."""
+def _suspend(a, user):
+    ok(rpc("admin_suspend_account", {"p_user": user.id, "p_reason": "Opakované porušování pravidel."}, a))
+
+
+def test_a_suspended_adult_gets_the_whole_reply_by_email():
+    """A suspended account can't sign in, so a reply kept on Gigvanta would never be read: the queue
+    marks the request `suspended` and gives an admin the account's address (a moderator none), and
+    the reply's email carries the whole reply ("Reply from Gigvanta support by email",
+    private.email_items_for gives it to an adult only), even with account emails turned off."""
+    from email_kit import proven
     a, m = admin(), moderator()
-    e = employer()
-    rid = send_signed_in(e, "safety", "Proč mi zmizela nabídka? Nikdo mi nic neřekl, prosím o vysvětlení.")
+    e = proven(role="employer", name="Karel Zamestnavatel")
+    rid = send_signed_in(e, "account", "Proč mi zmizela nabídka? Nikdo mi nic neřekl, prosím o vysvětlení.")
     assert in_queue(a, rid)["suspended"] is False and in_queue(a, rid)["email"] is None
-    ok(rpc("admin_suspend_account", {"p_user": e.id, "p_reason": "Opakované porušování pravidel."}, a))
+    ok(post("email_settings", {"account": "off"}, e, params={"on_conflict": "user_id"},
+            prefer="resolution=merge-duplicates,return=representation"), 201)
+    _suspend(a, e)
     got = in_queue(a, rid)
     assert got["suspended"] is True and got["email"] == e.email
     mod_row = in_queue(m, rid)
     assert mod_row["suspended"] is True and mod_row["email"] is None
-    refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Dobrý den, nabídku jsme skryli."}, a),
-            400, "sender_suspended")
-    refused(rpc("mod_support_reply", {"p_request": rid, "p_body": "Dobrý den, nabídku jsme skryli."}, m),
-            400, "sender_suspended")
-    assert _db_scalar(f"select count(*) from private.support_replies where request_id = '{rid}'") == "0"
+    # Longer than the 500 characters a notice keeps: the email has all of it.
+    reply = ("Dobrý den, nabídku jsme skryli, protože porušovala pravidla <b>Gigvanty</b>."
+             + " Podrobnosti najdete na gigvanta.eu/#/guide." * 15 + " Konec odpovědi.")
+    assert len(reply) > 600
+    assert ok(rpc("mod_support_reply", {"p_request": rid, "p_body": reply}, m)) == {
+        "id": rid, "replied": True, "by_email": "full"}
+    note = _db_scalar(f"select id from public.notifications where user_id = '{e.id}' and kind = 'support'")
+    assert _db_scalar(f"select title from public.notifications where id = '{note}'") \
+        == "Reply from Gigvanta support by email"
+    since = _db_scalar("select coalesce(sending_since::text, '') from private.email_config where id")
+    _db_scalar("update private.email_config set sending_since = now() - interval '1 day' where id")
+    try:
+        assert _db_scalar(f"select count(*) from private.email_candidates(now() + interval '10 minutes') "
+                          f"where notification_id = '{note}'") == "1"
+    finally:
+        _db_scalar("update private.email_config set sending_since = "
+                   + (f"'{since}'" if since else "null") + " where id")
+    items = json.loads(_db_scalar(f"select private.email_items_for('{e.id}', array['{note}'::uuid])"))
+    assert items[0]["reply"] == reply
+    mail_ = json.loads(_db_scalar("select private.email_compose('x@testy.gigvanta.eu', 'account', 'employer', "
+                                  f"$j${json.dumps(items)}$j$::jsonb, false, '{e.id}')"))
+    assert reply in mail_["text"]
+    assert "&lt;b&gt;Gigvanty&lt;/b&gt;" in mail_["html"] and "<b>Gigvanty</b>" not in mail_["html"]
+    assert mail_["subject"] == "Odpověď podpory Gigvanty / Reply from Gigvanta support"
+    ok(rpc("mod_support_done", {"p_request": rid}, a))
+    # Its address is a proven one: read now, so the email tests' runs on this stack don't send it.
+    _db_scalar(f"update public.notifications set read = true where user_id = '{e.id}'")
+
+
+def test_a_suspended_teen_s_email_has_no_text_and_says_an_admin_will_write():
+    """To a suspended account that may be under 18 (only admins get its requests), the reply's email
+    carries no text: it says an admin will write to the account's address ("Reply from Gigvanta
+    support, an admin writes"), which the admin then does from the shared support mailbox."""
+    a, m = admin(), moderator()
+    teen = worker(age=16, public=False)
+    rid = send_signed_in(teen, "account", "Proč mi zablokovali účet? Nic jsem neudělal, prosím o vysvětlení.")
+    _suspend(a, teen)
+    assert in_queue(m, rid) is None
+    got = in_queue(a, rid)
+    assert got["suspended"] is True and got["possible_minor"] is True and got["email"] == teen.email
+    reply = "Dobrý den, Tomáši, váš účet jsme pozastavili kvůli nahlášení od Petra."
+    assert ok(rpc("mod_support_reply", {"p_request": rid, "p_body": reply}, a))["by_email"] == "admin_writes"
+    note = _db_scalar(f"select id from public.notifications where user_id = '{teen.id}' and kind = 'support'")
+    items = json.loads(_db_scalar(f"select private.email_items_for('{teen.id}', array['{note}'::uuid])"))
+    assert items[0]["title"] == "Reply from Gigvanta support, an admin writes" and items[0].get("reply") is None
+    mail_ = json.loads(_db_scalar("select private.email_compose('x@testy.gigvanta.eu', 'account', 'worker', "
+                                  f"$j${json.dumps(items)}$j$::jsonb, true, '{teen.id}')"))
+    assert "Petra" not in mail_["html"] + mail_["text"] and "pozastavili" not in mail_["text"]
+    assert "a Gigvanta admin will write to you at this email address" in mail_["text"]
+    assert "správce Gigvanty napíše na tuto e-mailovou adresu" in mail_["text"]
+    # A title that asks for the whole reply still carries none to someone who may be under 18.
+    _db_scalar(f"update public.notifications set title = 'Reply from Gigvanta support by email' where id = '{note}'")
+    items = json.loads(_db_scalar(f"select private.email_items_for('{teen.id}', array['{note}'::uuid])"))
+    assert items[0].get("reply") is None
+    mail_ = json.loads(_db_scalar("select private.email_compose('x@testy.gigvanta.eu', 'account', 'worker', "
+                                  f"$j${json.dumps(items)}$j$::jsonb, true, '{teen.id}')"))
+    assert "Petra" not in mail_["html"] + mail_["text"]
     ok(rpc("mod_support_done", {"p_request": rid}, a))

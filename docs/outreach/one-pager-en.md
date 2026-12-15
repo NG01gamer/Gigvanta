@@ -11,10 +11,11 @@ Czech cities or online.
    pay and the minimum age (15, 16 or 18).
 3. **A moderator checks your first listing.** Until it is approved, only you see
    it. While one of your approved listings is on Gigvanta, new jobs for adults
-   go live at once. Fixing a typo keeps an approved listing for adults live. A
-   bigger change to your first one (the schedule, the age, the place, a lower
-   pay or new text) sends it back to the moderator, and new listings wait
-   until it is approved again. Every job open to people under 18 is always
+   go live at once. Fixing a typo keeps a listing for adults that a moderator
+   approved live.
+   While it is your only approved listing on Gigvanta, a bigger change to it
+   (the schedule, the age, the place, a lower pay or new text) sends it back
+   to the moderator, and new listings wait until it is approved again. Every job open to people under 18 is always
    checked by a moderator first, and again after any change to its words,
    schedule or age.
 4. **Choose someone.** Read the applications, message the people who applied,

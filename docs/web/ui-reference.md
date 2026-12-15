@@ -476,7 +476,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   - "This job isn't available": "It may have an age limit, be in a category you hid in
     Settings, come from someone you blocked, or have been hidden after reports."
   - "This job is no longer listed": "The employer may have closed or removed it."
-  - A job they were hired on (accepted, in progress or completed) that went back to review after the employer's edit keeps its row, title link, Message employer, Something went wrong and Leave review, as a moderator approved it (rpc/my_application_jobs), with "The employer changed this job after it was approved. You see the version a moderator approved." under it; the job page shows the same note under its title.
+  - A job they applied to (any status) that went back to review after the employer's edit keeps its row, title link, Message employer, Something went wrong and Leave review, as it was last approved (rpc/my_application_jobs), with "The employer changed this job and the change isn't approved yet. You see the job as it was last approved." under it; the job page shows the same note under its title.
   - Both offer "Browse jobs".
 - Block dialog: "Block <name>?" / "You won't see their jobs, and neither of you will be
   able to message the other. You can unblock them in Settings." Button "Block".
@@ -644,7 +644,15 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   and "A Gigvanta moderator checks a new employer's first job before it is shown to
   anyone. You'll get a notice when it's done."; a declined one "Not approved", "A moderator
   didn't approve this job, so nobody else sees it. Edit it and save: it goes back for
-  review." and "Reason: <the moderator's reason>". Publishing a held job, or posting one,
+  review." and "Reason: <the moderator's reason>" (for a listing taken out of review because the
+  employer may be under 18, the server's fixed reason in the page's language: "Employers on
+  Gigvanta must be 18 or over, so this listing was taken out of review." / "Nabízet práci na
+  Gigvantě lze až od 18 let, a tak tato nabídka už ke kontrole nejde."; for a live listing taken
+  off Gigvanta for the same reason "Employers on Gigvanta must be 18 or over, so this listing was
+  taken off Gigvanta." / "Nabízet práci na Gigvantě lze až od 18 let, a tak byla tato nabídka z
+  Gigvanty stažena."; the notice the same, titled "Listing taken off Gigvanta" / "Nabídka stažena
+  z Gigvanty").
+  Publishing a held job, or posting one,
   toasts "Job sent for review. A Gigvanta moderator checks a new employer's first job
   before anyone else sees it. You'll get a notice when it's approved or if something needs
   changing." (no promised time); saving a changed declined job
@@ -1130,8 +1138,11 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   before you decide.", or goes with "This job is no longer waiting for review." The log reads
   "Listing: approved" / "Listing: declined" and the job's title as it was.
 - Support (`#/moderation/support`, `rpc/mod_support_queue`; tab "Support"): the private
-  messages from Help and support. Admins: "Admins see every topic; moderators see the safety
-  ones."; moderators see the safety ones only. "Open" / "Resolved" switch (`?state=done`).
+  messages from Help and support. Admins: "Private messages sent through Help and support.
+  Admins see every request. Safety requests, signed-out ones and everything from people who may
+  be under 18 are for admins only."; moderators: "Private messages sent through Help and support:
+  those from signed-in adults that aren't about safety. Gigvanta's admins handle safety requests
+  and everything from people who may be under 18." "Open" / "Resolved" switch (`?state=done`).
   Each card: the topic as heading, "Bot check not done" when the request wasn't checked,
   "Sent <when>", From (the account's name linking to the profile; "Not signed in · <email>";
   or "Account deleted"), Account ("Member since …"), Language, the message as written, the
@@ -1144,11 +1155,14 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   is an account's that may be under 18 also "This address belongs to an account that may be
   under 18. Don't put anyone's name or what anyone wrote in the reply.", and "Reply by email"
   (`mailto:<email>?subject=Gigvanta support`); without the address "An admin answers this
-  one." A suspended sender's card also says "Account suspended" by the heading, and instead of
-  Reply: for an admin "This account is suspended and can't sign in, so a reply here would never
-  be read. Reply from Gigvanta's shared support mailbox, never from your own.", the account's
-  address and "Reply by email"; for a moderator "This account is suspended and can't sign in
-  to read a reply. An admin answers by email." "Mark resolved" / "Open again". The log names "Support: replied",
+  one." A suspended sender's card also says "Account suspended" by the heading. An adult: "This
+  account is suspended and can't sign in, so the reply goes to its email address in full.", and
+  the reply's hint "The account is suspended: the reply goes in full to its email address, and
+  shows on Gigvanta once the suspension ends." One that may be under 18 (admins only): the
+  under-18 note above, "This account is suspended and may be under 18. The email carries no text
+  of the reply: it says an admin will write to the account's address. After you send the reply,
+  write to them from Gigvanta's shared support mailbox, never from your own.", the account's
+  address and "Reply by email", then Reply as usual. "Mark resolved" / "Open again". The log names "Support: replied",
   "Support: resolved", "Support: opened again" with the kind "Support", never the text.
 - Reports: the kind, "Reported by <n> people", the reasons (a known reason in the page's
   language, the reporter's own words as written), the text that was reported,
@@ -1310,8 +1324,9 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
   support"), the suspension texts ("…write to Gigvanta support on gigvanta.eu/#/support" when
   no contact address is set) and the desktop app (Settings, "Help and support"; About).
 - Title "Help and support"; lede "Questions about your account, your data, safety or employer
-  verification? Write to us here. Your message isn't public: only Gigvanta's admins read it,
-  and moderators too for safety questions." A note: "If someone is in danger right now, call
+  verification? Write to us here. Your message isn't public: Gigvanta's admins read it.
+  Moderators help with other topics from adults; safety questions and anything from someone who
+  may be under 18 are handled by Gigvanta's admins only." A note: "If someone is in danger right now, call
   112 first. Help lines for young people are in the guide." ("Where to get help" → `#/guide`).
 - Form: "What is it about?" (My account; My data or a privacy request; Safety; Employer
   verification; Something else), "Your message" (20..4000 characters, counter, hint "Don't
@@ -1406,8 +1421,7 @@ Lists page by 20 ("Show more jobs" / "Show more applications" / "Show more posts
 | restricted (comment) | a limited account's comment on a post by someone under 18, or an edit of its text. The server's hint is `restricted`; the web shows `refusal.restricted_comment` for it in the comment context, the app maps it to `restricted_comment` for `post_comments` | "Several people reported this account, so it can't comment on posts by anyone under 18 until a Gigvanta moderator has reviewed the reports." |
 | name_locked | a limited account changing its name | "Several people reported this account, so its name can't be changed until a Gigvanta moderator has reviewed the reports." |
 | support_topic, support_message_short, support_message_long, support_email, support_bot_check | Help and support form (web) | "Choose what your question is about." / "Write at least 20 characters, so we know how to help." / "The message can be at most 4000 characters." / "Enter an email address we can reply to." / "Finish the check that you're not a bot, then send again." |
-| support_reply_empty, support_no_account, support_conflict, support_reply_limit, support_done, support_reply_once | Moderation, Support (web) | "Write the reply first." / "This request was sent without an account, so it can't get a notice. Reply by email." / "The rules for contact with people under 18 don't let you write to this person, so an admin has to answer this request." / "This request has had as many replies as it may for now (3 an hour, 5 a day). Please wait before you write again." / "This request is marked done. Mark it as new again before you reply." / "You have already answered this person in the last 30 days. They may be under 18, can't reply here and can't see who answered: another moderator or an admin takes it further." |
-| sender_suspended, support_unanswered | Moderation, Support (web) | "This account is suspended and can't sign in, so it would never read a reply here. An admin answers by email." / "This person may be under 18 and nobody has answered them yet. Answer before you mark it resolved, or leave it to an admin." |
+| support_reply_empty, support_no_account, support_reply_limit, support_done | Moderation, Support (web) | "Write the reply first." / "This request was sent without an account, so it can't get a notice. Reply by email." / "This request has had as many replies as it may for now (3 an hour, 5 a day). Please wait before you write again." / "This request is marked done. Mark it as new again before you reply." |
 | suspended (no contact address set) | any write; sign-in | "…To ask about it, write to Gigvanta support on gigvanta.eu/#/support." (it was "use the contact details on Gigvanta's website") |
 | job_text_locked | a limited employer changing the text, pay, schedule or other details (or lowering the minimum age) of a job someone under 18 applied to or chats about | "Several people reported this account, so a job that someone under 18 applied to or chats about can't be changed (its text, pay, dates or other details) until a Gigvanta moderator has reviewed the reports. You can still close the job, raise its minimum age or delete it." |
 | id_fixed | changing a row's id | internal, never shown. Give a generic "Couldn't save. Please try again." |

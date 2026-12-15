@@ -25,6 +25,10 @@ def verification_open_for_the_tests():
 
 @pytest.fixture(scope="session", autouse=True)
 def listing_rules_off_for_the_tests():
-    _db_scalar("do $$ begin if to_regprocedure('public.set_listing_rules(boolean,integer)') is not null then "
+    # trusted_after 0: no review of new employers' listings; youth_review off: jobs open to people
+    # under 18 go live without a moderator too (test_listing_review.py turns both on for its own).
+    _db_scalar("do $$ begin if to_regprocedure('public.set_listing_rules(boolean,integer,boolean)') is not null then "
+               "perform public.set_listing_rules(false, 0, false); "
+               "elsif to_regprocedure('public.set_listing_rules(boolean,integer)') is not null then "
                "perform public.set_listing_rules(false, 0); end if; end $$;")
     yield

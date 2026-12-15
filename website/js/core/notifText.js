@@ -175,6 +175,12 @@ const RULES = {
   // never the job's title; a decline's body is the moderator's reason.
   listing_review: [
     { title: 'Listing approved', body: /^A Gigvanta moderator approved your job\./, variant: 'approved', fields: [] },
+    // Taken out of review because the employer may be under 18 (fixed words, no moderator's).
+    { title: 'Listing not approved', body: /^Employers on Gigvanta must be 18 or over, so this listing was taken out of review\.$/,
+      variant: 'adultOnly', fields: [] },
+    // An approved open listing taken down because the employer's year of birth says they may be under 18.
+    { title: 'Listing taken off Gigvanta', body: /^Employers on Gigvanta must be 18 or over, so this listing was taken off Gigvanta\.$/,
+      variant: 'adultTakenDown', fields: [] },
     { title: 'Listing not approved', body: /^([\s\S]+)$/, variant: 'declined', fields: ['reason'] },
   ],
   // A new job from an app that doesn't know the listing rules, kept as a draft
@@ -183,9 +189,12 @@ const RULES = {
   listing_quality: [
     { title: 'Job saved as a draft', body: /^Your new job was saved as a draft/, variant: 'draft', fields: [] },
   ],
-  // A reply from Gigvanta support (20261229000200_support.sql): the reply is the body.
+  // A reply from Gigvanta support (20261229000200_support.sql): the reply is the body. To a
+  // suspended account the title says how the email carries it; on the website it reads the same.
   support: [
     { title: 'Reply from Gigvanta support', body: /^([\s\S]+)$/, variant: 'reply', fields: ['text'] },
+    { title: 'Reply from Gigvanta support by email', body: /^([\s\S]+)$/, variant: 'reply', fields: ['text'] },
+    { title: 'Reply from Gigvanta support, an admin writes', body: /^([\s\S]+)$/, variant: 'reply', fields: ['text'] },
   ],
   // A birth year made the profile private (20261224100000_minor_privacy.sql).
   profile_private: [

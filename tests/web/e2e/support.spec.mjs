@@ -116,10 +116,10 @@ test('when too many signed-out requests arrive at once, the page gives an addres
     .toContainText('write to us at pomoc@example.org');
 });
 
-test('a moderator answers a signed-in person\'s safety question, and the reply arrives as a notice', async ({ page, tag }) => {
-  const person = await signUpApi({ role: 'worker', age: 17, name: `Klára ${tag}` });
+test('a moderator answers a signed-in adult\'s question, and the reply arrives as a notice', async ({ page, tag }) => {
+  const person = await signUpApi({ role: 'worker', age: 30, name: `Klára ${tag}` });
   await signInPage(page, person);
-  await page.goto('/#/support?topic=safety');
+  await page.goto('/#/support?topic=account');
   await expect(page.getByLabel('Your email address')).toHaveCount(0);
   await page.getByLabel('Your message').fill(`${MESSAGE} ${tag}`);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -127,13 +127,14 @@ test('a moderator answers a signed-in person\'s safety question, and the reply a
   await expect(page.getByRole('heading', { level: 2, name: 'Your messages' })).toBeVisible();
   await expect(page.locator('.support-item').filter({ hasText: tag })).toContainText('No reply yet.');
 
-  // A moderator sees safety questions (a name the message doesn't contain: a request that names
-  // the moderator never reaches them).
+  // A moderator sees an adult's question that isn't about safety (a name the message doesn't
+  // contain: a request that names the moderator never reaches them). Safety questions and anything
+  // from someone who may be under 18 are for admins only.
   const mod = await makeModerator(await signUpApi({ role: 'worker', age: 30, name: 'Moderátor Testovací' }));
   await signInPage(page, mod);
   await page.goto('/#/moderation/support');
   const card = page.getByRole('article').filter({ hasText: tag });
-  await expect(card).toContainText('Klára T.'); // under 18: the private profile's name
+  await expect(card).toContainText('Klára');
   await card.getByLabel('Reply').fill('Dobrý den, e-mail změníte v Nastavení. Ozvěte se, kdyby to nešlo.');
   await card.getByRole('button', { name: 'Send reply' }).click();
   await expect(card.locator('.support-replies')).toContainText('v Nastavení');
@@ -173,31 +174,59 @@ test('past 200 open requests, staff see how many there are and page on to the re
   }
 });
 
-test('a suspended sender\'s request is marked, and an admin answers it by email, not here', async ({ page, tag }) => {
-  // A suspended account can't sign in to read a reply (mod_support_reply refuses: sender_suspended).
+test('a suspended adult\'s request is marked, and the reply goes to them in full by email', async ({ page, tag }) => {
+  // A suspended account can't sign in to read a reply: an adult's email carries all of it
+  // (mod_support_reply, by_email 'full'). A moderator may answer an adult's request that isn't
+  // about safety, without seeing the address.
   const employer = await signUpApi({ role: 'employer', age: 30, name: `Firma ${tag}` });
   await restAs(employer, 'POST', 'rpc/submit_support_request',
-    { p_topic: 'safety', p_message: `Proč mi zmizela nabídka? Prosím o vysvětlení. ${tag}` });
+    { p_topic: 'account', p_message: `Proč mi zmizela nabídka? Prosím o vysvětlení. ${tag}` });
   const admin = await makeAdmin(await signUpApi({ role: 'worker', age: 30, name: `Správce ${tag}` }));
   await suspendApi(admin, employer, 'Opakované porušování pravidel');
   await signInPage(page, admin);
   await page.goto('/#/moderation/support');
   const card = page.getByRole('article').filter({ hasText: tag });
   await expect(card).toContainText('Account suspended');
-  await expect(card).toContainText('can\'t sign in, so a reply here would never be read');
-  await expect(card).toContainText(employer.email);
-  await expect(card.getByRole('link', { name: 'Reply by email' }))
-    .toHaveAttribute('href', `mailto:${employer.email}?subject=Gigvanta%20support`);
-  await expect(card.getByLabel('Reply')).toHaveCount(0);
+  await expect(card).toContainText('the reply goes to its email address in full');
+  // The email goes by itself: no address, no mailto.
+  await expect(card.getByRole('link', { name: 'Reply by email' })).toHaveCount(0);
 
-  // A moderator gets no address: an admin answers.
   await signInPage(page, await makeModerator(await signUpApi({ role: 'worker', age: 30, name: `Moderátor ${tag}` })));
   await page.goto('/#/moderation/support');
   const modCard = page.getByRole('article').filter({ hasText: tag });
   await expect(modCard).toContainText('Account suspended');
-  await expect(modCard).toContainText('An admin answers by email.');
   await expect(modCard).not.toContainText(employer.email);
   await expect(modCard.getByRole('link', { name: 'Reply by email' })).toHaveCount(0);
+  const reply = modCard.getByLabel('Reply');
+  await expect(reply).toBeVisible();
+  await expect(modCard).toContainText('the reply goes in full to its email address');
+  await reply.fill('Dobrý den, nabídku jsme skryli, protože porušovala pravidla.');
+  await modCard.getByRole('button', { name: 'Send reply' }).click();
+  await expect(page.getByText('Reply sent.')).toBeVisible();
   await modCard.getByRole('button', { name: 'Mark resolved' }).click();
   await expect(modCard).toHaveCount(0);
+});
+
+test('a suspended teen\'s request is for admins only, and the email says an admin will write', async ({ page, tag }) => {
+  const teen = await signUpApi({ role: 'worker', age: 16, name: `Teen ${tag}` });
+  await restAs(teen, 'POST', 'rpc/submit_support_request',
+    { p_topic: 'account', p_message: `Proč mi zablokovali účet? Prosím o vysvětlení. ${tag}` });
+  const admin = await makeAdmin(await signUpApi({ role: 'worker', age: 30, name: `Správce ${tag}` }));
+  await suspendApi(admin, teen, 'Opakované porušování pravidel');
+  await signInPage(page, admin);
+  await page.goto('/#/moderation/support');
+  const card = page.getByRole('article').filter({ hasText: tag });
+  await expect(card).toContainText('Account suspended');
+  await expect(card).toContainText('may be under 18. The email carries no text of the reply');
+  await expect(card.getByRole('link', { name: 'Reply by email' }))
+    .toHaveAttribute('href', `mailto:${teen.email}?subject=Gigvanta%20support`);
+  await expect(card.getByLabel('Reply')).toBeVisible();
+  await card.getByRole('button', { name: 'Mark resolved' }).click();
+  await expect(card).toHaveCount(0);
+
+  // A moderator doesn't get it at all.
+  await signInPage(page, await makeModerator(await signUpApi({ role: 'worker', age: 30, name: `Moderátor ${tag}` })));
+  await page.goto('/#/moderation/support?state=done');
+  await expect(page.getByRole('heading', { name: 'Support requests' })).toBeVisible();
+  await expect(page.getByRole('article').filter({ hasText: tag })).toHaveCount(0);
 });

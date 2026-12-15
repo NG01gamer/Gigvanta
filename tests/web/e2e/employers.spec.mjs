@@ -27,7 +27,7 @@ test('the home page leads to the employers page, whose Post a job opens the empl
   await expect(main).toContainText('While one of your approved listings is on Gigvanta, new jobs for adults go live straight away.');
   // Every job open to under-18s waits for a moderator, whoever posts it (20261229000600_review_followups.sql).
   await expect(main).toContainText('Every job open to people under 18 is always checked by a moderator first');
-  await expect(main).toContainText('Fixing a typo keeps an approved listing for adults live');
+  await expect(main).toContainText('Fixing a typo keeps a listing for adults that a moderator approved live');
   await expect(main).not.toContainText(/data box|datov|\bcode\b/i);
   await expect(main).toContainText('between 06:00 and 22:00, at most 8 hours a shift and at most 40 hours in any 7 days');
   // Honest copy: no figures about other employers or users, no quotes.

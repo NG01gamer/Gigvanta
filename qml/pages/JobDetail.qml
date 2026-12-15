@@ -389,13 +389,13 @@ Item {
                             visible: root.loaded && root.isOwnJob && text !== ""
                             wrapMode: Text.Wrap
                             text: root.job.reviewState === "declined"
-                                  ? "A Gigvanta moderator didn't approve this job, so nobody else sees it. "
+                                  ? "A Gigvanta moderator didn't approve this job, so it isn't in Find work. "
                                     + (root.job.reviewReason ? "Reason: " + root.job.reviewReason + " " : "")
                                     + "Edit it and save: it goes back for review."
                                   : root.job.reviewState === "pending" && root.job.status !== "draft"
                                     ? (root.job.youthReview
-                                       ? "Only you see this job for now. A Gigvanta moderator checks every job open to people under 18 before it is shown to anyone; you'll get a notice when it's done."
-                                       : "Only you see this job for now. A Gigvanta moderator checks a new employer's listings, and bigger changes to their first approved one, before anyone sees them; you'll get a notice when it's done.")
+                                       ? "This job isn't in Find work for now. A Gigvanta moderator checks every job open to people under 18 before it is shown there; you'll get a notice when it's done."
+                                       : "This job isn't in Find work for now. A Gigvanta moderator checks a new employer's listings, and bigger changes to their first approved one, before they're shown there; you'll get a notice when it's done.")
                                     : ""
                             color: Theme.textMuted
                             font.pixelSize: Theme.fontSM

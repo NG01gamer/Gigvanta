@@ -1,8 +1,9 @@
 // Moderation (#/moderation[/verifications|listings|support|reports|log|admin|users], Gigvanta's moderators only):
 // verification requests with a logged look at the ID files, new employers' first
 // listings waiting for review (approve, or decline with a reason), the private
-// support requests (admins all of them, moderators the safety ones: reply to a
-// signed-in sender, a mailto link for a signed-out one, mark resolved), the open reports
+// support requests (admins all of them; moderators only those from signed-in adults that
+// aren't about safety: reply to a signed-in sender, a mailto link for a signed-out one, mark
+// resolved), the open reports
 // with Restore and Uphold, and the log of recent decisions; for admins also
 // Admin: finding an account to limit its messaging to under-18s (or lift that),
 // the moderators, to add and remove, and a link to Marketing (#/marketing); and
@@ -689,20 +690,23 @@ export async function render({ params, query, signal }) {
       from = t('mod.support.accountGone');
     }
 
-    if (r.state !== 'done' && r.user_id && r.suspended) {
-      // A suspended account can't sign in to read a reply (mod_support_reply refuses,
-      // hint sender_suspended): an admin answers by email, with its address from the queue.
+    if (r.state !== 'done' && r.user_id) {
+      // A suspended account can't sign in to read a reply: an adult's email carries the whole
+      // reply; to someone who may be under 18 (admins only) it has no text and says an admin will
+      // write to the account's address, which the admin then does (mod_support_reply, by_email).
       if (r.possible_minor) actions.append(el('p', { class: 'notice-warning', attrs: { role: 'note' } }, t('mod.support.possibleMinor')));
-      if (isAdmin && r.email) {
-        actions.append(el('p', { class: 'muted small' }, t('mod.support.suspendedMail')),
-          el('p', { class: 'wrap-anywhere' }, r.email),
-          el('div', { class: 'mod-actions' }, el('a', { class: 'btn btn-primary btn-sm',
-            attrs: { href: mailtoFor(r.email, t('mod.support.mailSubject')) } }, t('mod.support.mailto'))));
-      } else {
-        actions.append(el('p', { class: 'muted small' }, t('mod.support.suspendedAdmin')));
+      if (r.suspended && r.possible_minor) {
+        actions.append(el('p', { class: 'muted small' }, t('mod.support.suspendedMinor')));
+        if (isAdmin && r.email) {
+          actions.append(el('p', { class: 'wrap-anywhere' }, r.email),
+            el('div', { class: 'mod-actions' }, el('a', { class: 'btn btn-sm',
+              attrs: { href: mailtoFor(r.email, t('mod.support.mailSubject')) } }, t('mod.support.mailto'))));
+        }
+      } else if (r.suspended) {
+        actions.append(el('p', { class: 'muted small' }, t('mod.support.suspendedFull')));
       }
-    } else if (r.state !== 'done' && r.user_id) {
-      const text = field({ id: `${id}-reply`, label: t('mod.support.reply'), hint: t('mod.support.replyHint'),
+      const text = field({ id: `${id}-reply`, label: t('mod.support.reply'),
+                           hint: t(r.suspended && !r.possible_minor ? 'mod.support.replyHintEmail' : 'mod.support.replyHint'),
                            type: 'textarea', maxLength: SUPPORT_MAX, counter: true });
       const send = el('button', { class: 'btn btn-primary btn-sm', attrs: { type: 'button' } }, t('mod.support.send'));
       send.addEventListener('click', async () => {

@@ -211,21 +211,24 @@ test('my applications with their jobs and the employers\' names, newest change f
                                                          schedule_kind: 'once', start_date: '2027-07-10', end_date: null } },
     { id: 'a2', job_id: 'j-gone', status: 'withdrawn', jobs: null },
   ]);
+  reply(200, []);
   reply(200, [{ id: OTHER, display_name: 'Firma' }]);
   const rows = await myApplications();
   assert.equal(path(calls[0]),
     `/rest/v1/applications?select=*,jobs(id,title,employer_id,status,schedule_kind,start_date,end_date)&worker_id=eq.${ME}&order=updated_at.desc,created_at.desc`);
-  assert.equal(path(calls[1]), `/rest/v1/profiles?select=id,display_name&id=in.(${OTHER})`);
+  // A row without its job asks whether it waits for review again (rpc/my_application_jobs).
+  assert.equal(path(calls[1]), '/rest/v1/rpc/my_application_jobs');
+  assert.equal(path(calls[2]), `/rest/v1/profiles?select=id,display_name&id=in.(${OTHER})`);
   assert.deepEqual(rows[0].job, { id: JOB, title: 'Pes', employer_id: OTHER, employer_name: 'Firma', status: 'open',
                                   schedule_kind: 'once', start_date: '2027-07-10', end_date: null });
   assert.equal(rows[1].job, null);
   assert.ok(!('jobs' in rows[0]));
 });
 
-test('my applications: a hired one whose job waits for review again keeps the approved job', async () => {
+test('my applications: one whose job waits for review again keeps the approved job, whatever its status', async () => {
   signIn();
   reply(200, [
-    { id: 'a1', job_id: JOB, status: 'in_progress', jobs: null },
+    { id: 'a1', job_id: JOB, status: 'pending', jobs: null },
     { id: 'a2', job_id: 'j-gone', status: 'withdrawn', jobs: null },
   ]);
   reply(200, [{ id: JOB, title: 'Pes', employer_id: OTHER, status: 'open', schedule_kind: null, start_date: null,
@@ -238,11 +241,15 @@ test('my applications: a hired one whose job waits for review again keeps the ap
                                   approved_copy: true });
   assert.equal(rows[1].job, null);
 
-  // Nothing hired without its job: no extra request.
+  // Every job there: no extra request.
   calls = [];
-  reply(200, [{ id: 'a2', job_id: 'j-gone', status: 'withdrawn', jobs: null }]);
+  reply(200, [{ id: 'a1', job_id: JOB, status: 'pending',
+                jobs: { id: JOB, title: 'Pes', employer_id: OTHER, status: 'open', schedule_kind: null,
+                        start_date: null, end_date: null } }]);
+  reply(200, [{ id: OTHER, display_name: 'Firma' }]);
   await myApplications();
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
+  assert.equal(path(calls[1]), `/rest/v1/profiles?select=id,display_name&id=in.(${OTHER})`);
 });
 
 test('withdraw moves my application to withdrawn; nothing changed is an error', async () => {

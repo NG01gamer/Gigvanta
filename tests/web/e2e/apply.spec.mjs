@@ -138,18 +138,28 @@ test('report and block from the job page', async ({ page, tag }) => {
 });
 
 test('a minor under the job\'s minimum age sees the age notice instead of Apply', async ({ page, tag }) => {
-  const { job } = await seedJob(tag);
+  const { job } = await seedJob(tag, { min_age: 15 });
   const worker = await signUpApi({ role: 'worker', age: 16, name: `Eva ${tag}` });
-  // She applied and withdrew; then the employer raised the minimum age. She can
-  // still open the job (she applied), but can't apply again.
+  // She applied and withdrew; then the employer raised the minimum age to 17. She
+  // can still open the job (she applied), but can't apply again.
   const app = await applyApi(worker, job);
   await setStatusApi(worker, app.id, 'withdrawn');
-  await serviceRest('PATCH', `jobs?id=eq.${job.id}`, { min_age: 18 });
+  await serviceRest('PATCH', `jobs?id=eq.${job.id}`, { min_age: 17 });
 
   await signInPage(page, worker);
   await page.goto(`/#/job/${job.id}`);
   await expect(page.getByRole('heading', { level: 1, name: `Hlídání psa ${tag}` })).toBeVisible();
-  await expect(page.getByText('This job is only open to people aged 18 or over.').first()).toBeVisible();
+  await expect(page.getByText('This job is only open to people aged 17 or over.').first()).toBeVisible();
   await expect(page.getByRole('button', { name: `Apply for Hlídání psa ${tag}` })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Apply', exact: true })).toHaveCount(0);
+
+  // Raised to 18, her old application no longer opens a job for adults (policy
+  // jobs_select_auth, supabase/migrations/20261229000600_review_followups.sql):
+  // she never reads the words it has for adults now.
+  await serviceRest('PATCH', `jobs?id=eq.${job.id}`, { min_age: 18 });
+  await page.goto('/#/jobs');
+  await page.goto(`/#/job/${job.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'This job isn\'t available' })).toBeVisible();
+  await expect(page.getByText(/It may have an age limit/)).toBeVisible();
+  await expect(page.getByRole('button', { name: `Apply for Hlídání psa ${tag}` })).toHaveCount(0);
 });

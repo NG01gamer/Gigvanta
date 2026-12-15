@@ -32,8 +32,8 @@ export async function listOpenJobs({ signal } = {}) {
 /**
  * getJob(id) -> Job | null. public_jobs first; signed in, then the jobs row
  * itself, which also shows own jobs and jobs applied to that aren't open (with status),
- * then a job I was hired on that waits for review again, as a moderator last
- * approved it (with under_review: true).
+ * then a job I applied to that waits for review again, as it was last
+ * approved (with under_review: true).
  */
 export async function getJob(id, { signal } = {}) {
   const { data } = await rest('GET', 'public_jobs', { query: { select: '*', id: `eq.${id}` }, signal });

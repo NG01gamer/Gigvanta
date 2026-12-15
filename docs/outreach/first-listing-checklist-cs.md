@@ -32,8 +32,8 @@ Mezery se do 120 počítají, interpunkce a emoji ne.
 
 - [ ] Hodinová odměna je alespoň minimální mzda: **134,40 Kč** za hodinu
       v roce 2026, **148,30 Kč** od 1. ledna 2027.
-- [ ] Pevná částka pokryje aspoň minimální mzdu za všechny hodiny práce
-      (u více dnů za každou směnu).
+- [ ] Pevná částka pokryje aspoň minimální mzdu za jednu směnu (u více
+      termínů za každou směnu, u práce bez pevného času za její hodiny).
 
 ## Minimální věk
 
@@ -47,9 +47,11 @@ Mezery se do 120 počítají, interpunkce a emoji ne.
 
 - [ ] Zaměstnavatel vidí u nabídky „Čeká na kontrolu“, dokud ji moderátor
       neschválí; potom ji uvidí všichni.
-- [ ] Opravit překlep ve schválené nabídce pro dospělé lze kdykoli. Větší
-      změna první nabídky (termín, věk, místo, nižší odměna nebo nový text) ji
-      vrátí moderátorovi a další nabídky počkají, než ji znovu schválí. Každou
+- [ ] Opravit překlep v nabídce pro dospělé, kterou schválil moderátor, lze
+      kdykoli. Dokud je
+      to jediná schválená nabídka zaměstnavatele na Gigvantě, větší změna
+      (termín, věk, místo, nižší odměna nebo nový text) ji vrátí moderátorovi
+      a nové nabídky počkají, než ji znovu schválí. Každou
       nabídku otevřenou lidem do 18 let kontroluje moderátor vždy předem, a
       znovu po každé změně jejího textu, termínu nebo věku.
 - [ ] Firma může požádat o ověření podle IČO (bez fotek dokladů), jakmile je

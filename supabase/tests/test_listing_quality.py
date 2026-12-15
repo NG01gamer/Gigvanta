@@ -122,6 +122,38 @@ def test_youth_text_cases(case):
     assert got == ("t" if case["expect"] else "f")
 
 
+def test_reading_a_job_s_words_for_the_youth_hours_is_cheap():
+    """private.listing_flexible_youth_problem uses a fixed set of patterns that Postgres compiles once
+    per session, and skips the checks whose words aren't there: a job's four texts (title,
+    description, skills, schedule details) take under 3 ms together. 400 different descriptions, each
+    with numbers, clock times, a span, pay and hours a day (every check runs), average under 1.5 ms
+    (13 ms before the patterns were fixed)."""
+    ms = float(_db_scalar(
+        "do $$ declare t0 timestamptz; n int; begin "
+        "perform private.listing_flexible_youth_problem('warm up 2 h'); t0 := clock_timestamp(); "
+        "select count(*) filter (where private.listing_flexible_youth_problem(t)) into n from ("
+        "  select 'Hledáme brigádníka na výpomoc v kavárně č. ' || g || ', směny po-pá 8:00-14:00, mzda 150 Kč/h, "
+        "nástup ihned. Práce s lidmi, příjemný kolektiv, 4 hodiny denně, 2-3 lidi.' as t "
+        "  from generate_series(1, 400) g) x; "
+        "perform set_config('gigvanta.bench_ms', (extract(epoch from clock_timestamp() - t0) * 1000 / 400)::text, false); "
+        "end $$; select current_setting('gigvanta.bench_ms')").splitlines()[-1])
+    assert ms < 1.5, f"{ms:.2f} ms a text"
+
+
+def test_a_hundred_and_one_jobs_for_teens_go_in_with_one_request():
+    """101 jobs open to people under 18 in one request (each one's title, description, skills and
+    schedule details read for the youth hours, private.jobs_youth_hours) stay far inside the 8 s
+    statement timeout of every API request; test_application_limits.py posts its jobs this way."""
+    emp = employer()
+    body = [good_body(title=f"Garden help in Letná {i}", employer_id=emp.id, skills="rake, 2 h a day",
+                      duration=f"About {2 + i % 3} hours, 9:00-12:00") for i in range(101)]
+    started = datetime.datetime.now()
+    rows = ok(_svc("POST", "jobs", body), 201)
+    took = (datetime.datetime.now() - started).total_seconds()
+    assert len(rows) == 101
+    assert took < 3, f"{took:.1f} s"
+
+
 @pytest.mark.parametrize("case", CASES["pay_cases"], ids=lambda c: c["name"])
 def test_pay_cases(case):
     j = case["job"]

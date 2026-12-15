@@ -85,6 +85,7 @@ test('every group has a header label and every line a status tag, naming nobody'
   // Every line has its tag (a removed job's lines, by the employer or by a moderator, use tag.closed;
   // a moderator's notices to the employer or author tag.moderation, a decision on a first listing tag.listing).
   const TAG_OF = { removed: 'closed', removedByModerator: 'closed', listingApproved: 'listing', listingDeclined: 'listing', supportReply: 'support',
+    supportReplyText: 'support', supportReplyAdmin: 'support',
     ...Object.fromEntries(MODERATION.map((m) => [m, 'moderation'])) };
   for (const k of Object.keys(texts).filter((k) => k.startsWith('line.'))) {
     const base = k.split('.')[1];

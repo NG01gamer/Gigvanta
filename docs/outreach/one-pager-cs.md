@@ -12,10 +12,10 @@ na částečný úvazek pro studenty a mladé lidi od 15 let, v Praze, v další
    odměna a minimální věk (15, 16 nebo 18 let).
 3. **První nabídku zkontroluje moderátor.** Dokud ji neschválí, vidíte ji jen
    vy. Dokud je na Gigvantě některá vaše schválená nabídka, nové nabídky pro
-   dospělé se zveřejní hned. Oprava překlepu nechá schválenou nabídku pro
-   dospělé zveřejněnou. Větší změna té první (termín, věk, místo, nižší odměna
-   nebo nový text) ji vrátí moderátorovi a nové nabídky počkají, než ji znovu
-   schválí. Každou nabídku otevřenou lidem do 18 let moderátor zkontroluje vždy
+   dospělé se zveřejní hned. Oprava překlepu nechá zveřejněnou nabídku pro
+   dospělé, kterou schválil moderátor. Dokud je to vaše jediná schválená nabídka na Gigvantě,
+   větší změna (termín, věk, místo, nižší odměna nebo nový text) ji vrátí
+   moderátorovi a nové nabídky počkají, než ji znovu schválí. Každou nabídku otevřenou lidem do 18 let moderátor zkontroluje vždy
    předem, a znovu po každé změně jejího textu, termínu nebo věku.
 4. **Vyberete, kdo práci udělá.** Přečtete si přihlášky, napíšete si s lidmi,
    kteří se přihlásili, jednoho přijmete a po skončení práci označíte jako

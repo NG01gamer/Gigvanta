@@ -141,11 +141,16 @@ def test_an_employer_whose_year_says_under_18_is_off_the_website_with_their_jobs
     assert not anon_sees(emp)
     assert ok(get("public_jobs", params={"id": f"eq.{job['id']}"})) == []
     assert ok(get("jobs", params={"id": f"eq.{job['id']}"})) == []
-    # Signed in, the job is still in the jobs table; public_jobs leaves it out
-    # with the profile of someone who may be under 18, which a stranger can't
-    # see (20261228000100_profile_visibility.sql).
-    assert len(ok(get("jobs", worker(), params={"id": f"eq.{job['id']}"}))) == 1
+    # Signed in, nobody else finds it either: the live listing of an employer
+    # whose year says they may be under 18 is taken off Gigvanta, with its own
+    # fixed words (private.withdraw_unconfirmed_listings,
+    # 20261229000600_review_followups.sql), and public_jobs leaves it out with
+    # the profile (20261228000100_profile_visibility.sql).
+    assert ok(get("jobs", worker(), params={"id": f"eq.{job['id']}"})) == []
     assert ok(get("public_jobs", worker(), params={"id": f"eq.{job['id']}"})) == []
+    mine = ok(get("jobs", emp, params={"id": f"eq.{job['id']}", "select": "status,review_state,review_reason"}))[0]
+    assert mine == {"status": "open", "review_state": "declined",
+                    "review_reason": "Employers on Gigvanta must be 18 or over, so this listing was taken off Gigvanta."}
     # Private profile is a worker's switch: an employer's isn't touched and
     # nothing is said about one (they have no way to switch it back).
     assert profile_as(emp, emp) == {"display_name": "Mlada Firma", "private_profile": False}

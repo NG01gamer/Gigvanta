@@ -57,8 +57,11 @@ create table if not exists private.listing_rules (
   hourly_max       numeric(12, 2) not null default 2000 check (hourly_max > 0),
   fixed_max        numeric(12, 2) not null default 200000 check (fixed_max > 0),
   adult_week_hours int not null default 48 check (adult_week_hours between 1 and 168),
-  trusted_after    int not null default 1 check (trusted_after >= 0)
+  trusted_after    int not null default 1 check (trusted_after >= 0),
+  youth_review     boolean not null default true
 );
+-- A stack that ran an earlier version of this file.
+alter table private.listing_rules add column if not exists youth_review boolean not null default true;
 
 insert into private.listing_rules (id) values (true) on conflict (id) do nothing;
 
@@ -379,11 +382,17 @@ create trigger jobs_text_quality before insert or update on public.jobs
 -- 4. The switch for test stacks (service role only)
 -- -----------------------------------------------------------------------------
 
--- set_listing_rules(checks_on, trusted_after) -> the rules as they are now.
--- A null leaves that setting as it is. Production keeps the defaults; test
--- suites that post short jobs turn the checks off on their own stack.
+-- set_listing_rules(checks_on, trusted_after, youth_review) -> the rules as
+-- they are now. A null leaves that setting as it is. Production keeps the
+-- defaults; test suites that post short jobs turn the checks off on their
+-- own stack. trusted_after 0 turns off only the review of new employers'
+-- listings; youth_review (default on) is the moderator's check of every job
+-- open to people under 18 (private.listing_youth_review), which only a test
+-- stack turns off.
+drop function if exists public.set_listing_rules(boolean, int);
 create or replace function public.set_listing_rules(p_checks_on boolean default null,
-                                                    p_trusted_after int default null)
+                                                    p_trusted_after int default null,
+                                                    p_youth_review boolean default null)
 returns jsonb
 language plpgsql security definer
 set search_path = ''
@@ -393,10 +402,12 @@ declare
 begin
   update private.listing_rules
      set checks_on = coalesce(p_checks_on, checks_on),
-         trusted_after = coalesce(p_trusted_after, trusted_after)
+         trusted_after = coalesce(p_trusted_after, trusted_after),
+         youth_review = coalesce(p_youth_review, youth_review)
    where id
   returning * into r;
   return jsonb_build_object('checks_on', r.checks_on, 'trusted_after', r.trusted_after,
+                            'youth_review', r.youth_review,
                             'hourly_max', r.hourly_max, 'fixed_max', r.fixed_max,
                             'adult_week_hours', r.adult_week_hours);
 end;
@@ -418,8 +429,8 @@ revoke all on function private.listing_pay_problem(text, numeric, text, date, da
 revoke all on function private.listing_day_text(date) from public, anon, authenticated;
 revoke all on function private.listing_check(public.jobs, public.jobs) from public, anon, authenticated;
 revoke all on function private.jobs_text_quality() from public, anon, authenticated;
-revoke all on function public.set_listing_rules(boolean, int) from public, anon, authenticated;
-grant execute on function public.set_listing_rules(boolean, int) to service_role;
+revoke all on function public.set_listing_rules(boolean, int, boolean) from public, anon, authenticated;
+grant execute on function public.set_listing_rules(boolean, int, boolean) to service_role;
 
 -- The trigger runs as the client's role and calls the check, which runs as
 -- its owner. Signed-out visitors write no jobs (and keep only

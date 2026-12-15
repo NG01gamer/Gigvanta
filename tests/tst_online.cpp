@@ -933,7 +933,7 @@ private slots:
         // test stack: these tests post short jobs to test the sync, and the
         // server's, the website's and tst_listing_quality's tests cover the rules.
         if (haveServiceKey())
-            server("POST", "rpc/set_listing_rules", {}, QJsonObject{ { "p_checks_on", false }, { "p_trusted_after", 0 } });
+            server("POST", "rpc/set_listing_rules", {}, QJsonObject{ { "p_checks_on", false }, { "p_trusted_after", 0 }, { "p_youth_review", false } });
     }
 
     void cleanupTestCase()

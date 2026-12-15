@@ -31,8 +31,8 @@ Spaces count toward the 120, punctuation and emoji don't.
 
 - [ ] Hourly pay is at least the minimum wage: **134.40 Kč** an hour in 2026,
       **148.30 Kč** from 1 January 2027.
-- [ ] A fixed amount covers at least the minimum wage for all the hours of work
-      (every shift, for a run of dates).
+- [ ] A fixed amount covers at least the minimum wage for one shift (for a run
+      of dates, for every shift; for a job with no set times, for its hours).
 
 ## Minimum age
 
@@ -46,10 +46,12 @@ Spaces count toward the 120, punctuation and emoji don't.
 
 - [ ] The employer sees "Waiting for review" on the job until a moderator
       approves it; then everyone sees it.
-- [ ] A typo in an approved listing for adults can be fixed at any time. A
-      bigger change to the first listing (the schedule, the age, the place, a
-      lower pay or new text) sends it back to the moderator, and further
-      listings wait until it is approved again. Every job open to people under
+- [ ] A typo in a listing for adults that a moderator approved can be fixed
+      at any time.
+      While it is the employer's only approved listing on Gigvanta, a bigger
+      change to it (the schedule, the age, the place, a lower pay or new text)
+      sends it back to the moderator, and new listings wait until it is
+      approved again. Every job open to people under
       18 is always checked by a moderator first, and again after any change to
       its words, schedule or age.
 - [ ] A company can ask to be verified by its IČO (no ID photos) once

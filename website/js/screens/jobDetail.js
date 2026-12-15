@@ -5,7 +5,7 @@ import { el, mount } from '../core/dom.js';
 import { t, getLang } from '../core/i18n.js';
 import { href, navigate, routeAvailable } from '../core/router.js';
 import { categoryLabel, placeText, durationText, relativeTime, DURATION_KINDS } from '../core/format.js';
-import { derivedDurationKind, reviewKey, scheduleText } from '../core/scheduleText.js';
+import { derivedDurationKind, reviewKey, reviewReasonText, scheduleText } from '../core/scheduleText.js';
 import { hasEnded } from '../core/schedule.js';
 import { similarJobs } from '../core/jobFilter.js';
 import { errorMessage } from '../core/refusals.js';
@@ -249,7 +249,7 @@ export async function render({ params, signal }) {
     if (j.review_state !== 'declined') return null;
     return el('div', { class: 'note note-warning', attrs: { role: 'status' } },
       el('p', {}, el('strong', {}, t('job.review.declined'))),
-      j.review_reason ? el('p', { class: 'prewrap wrap-anywhere' }, t('my_jobs.review.reason', { reason: j.review_reason })) : null,
+      j.review_reason ? el('p', { class: 'prewrap wrap-anywhere' }, t('my_jobs.review.reason', { reason: reviewReasonText(j.review_reason, t) })) : null,
       el('p', {}, el('a', { attrs: { href: href('postJob', { id: j.id }) } }, t('job.review.edit'))));
   }
 
@@ -261,8 +261,8 @@ export async function render({ params, signal }) {
       el('h1', { attrs: { tabindex: '-1' } }, job.title || t('applications.jobUnderReview')),
       !isOpen ? statusBadge(job.status) : null,
       own ? reviewNotice(job) : null,
-      // A job I was hired on, waiting for review again after the employer's edit
-      // (rpc/my_application_jobs): shown as a moderator approved it.
+      // A job I applied to, waiting for review again after the employer's edit
+      // (rpc/my_application_jobs): shown as it was last approved.
       !own && job.under_review && job.approved_copy
         ? el('p', { class: 'note', attrs: { role: 'status' } }, t('applications.approvedCopy')) : null,
       payFigure(job, { label: true }),

@@ -47,13 +47,10 @@ export async function apply(jobId, cover) {
   return Array.isArray(data) ? data[0] : data;
 }
 
-/** Applications whose job is kept for the worker while it waits for review again. */
-const HIRED = new Set(['accepted', 'in_progress', 'completed']);
-
 /**
- * heldJobs() -> Map(jobId -> job): the jobs I was hired on that went back to a
- * moderator after the employer edited them (or were declined), as a moderator
- * last approved them, with `under_review: true` (rpc/my_application_jobs,
+ * heldJobs() -> Map(jobId -> job): the jobs I applied to that went back to a
+ * moderator after the employer edited them (or were declined), as they were
+ * last approved, with `under_review: true` (rpc/my_application_jobs,
  * 20261229000600_review_followups.sql). Empty when it can't be read.
  */
 export async function heldJobs({ signal } = {}) {
@@ -71,9 +68,9 @@ export async function heldJobs({ signal } = {}) {
  * myApplications() -> (Application & {job: {id, title, employer_id, employer_name, status, schedule_kind,
  *   start_date, end_date, under_review?} | null})[]
  * Newest change first. `job` is null when the job can't be read any more (hidden
- * after reports); the employer's name comes from their profile. A job I was hired
- * on that waits for review again comes as a moderator last approved it
- * (heldJobs), so Message, Something went wrong and Leave review stay.
+ * after reports); the employer's name comes from their profile. A job I applied
+ * to that waits for review again comes as it was last approved (heldJobs), so
+ * the job page, Message, Something went wrong and Leave review stay.
  */
 export async function myApplications({ signal } = {}) {
   const { data } = await rest('GET', 'applications', {
@@ -81,7 +78,7 @@ export async function myApplications({ signal } = {}) {
              order: 'updated_at.desc,created_at.desc' }, signal,
   });
   let rows = Array.isArray(data) ? data : [];
-  if (rows.some((a) => !a.jobs && HIRED.has(a.status))) {
+  if (rows.some((a) => !a.jobs)) {
     const held = await heldJobs({ signal });
     rows = rows.map((a) => (!a.jobs && held.has(a.job_id) ? { ...a, jobs: held.get(a.job_id) } : a));
   }

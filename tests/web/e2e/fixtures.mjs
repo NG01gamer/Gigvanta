@@ -460,7 +460,7 @@ export const test = base.extend({
   // meet them; listing-quality.spec.mjs covers the form, and the server suite
   // the rules.
   listingRulesOffOnServer: [async ({}, use) => {
-    await serviceRest('POST', 'rpc/set_listing_rules', { p_checks_on: false, p_trusted_after: 0 });
+    await serviceRest('POST', 'rpc/set_listing_rules', { p_checks_on: false, p_trusted_after: 0, p_youth_review: false });
     await use();
   }, { auto: true, scope: 'worker' }],
 

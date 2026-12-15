@@ -751,9 +751,16 @@ def test_applicant_keeps_reading_job_closed_hidden_or_over_age_unless_blocked():
     jid = {"id": f"eq.{job['id']}"}
     ok(apply(teen, job), 201)
     # employer raises the age limit, then closes the job
-    ok(patch("jobs", {"min_age": 18}, e, params=jid))
+    ok(patch("jobs", {"min_age": 17}, e, params=jid))
     assert len(ok(get("jobs", teen, params=jid))) == 1
     assert ok(get("jobs", worker(age=16), params=jid)) == []      # non-applicant teen: no
+    # Raised to 18, an old application no longer opens it to the teen: a job for
+    # adults' words never reach them (policy jobs_select_auth,
+    # 20261229000600_review_followups.sql); back under 18, it does again.
+    ok(patch("jobs", {"min_age": 18}, e, params=jid))
+    assert ok(get("jobs", teen, params=jid)) == []
+    ok(patch("jobs", {"min_age": 17}, e, params=jid))
+    assert len(ok(get("jobs", teen, params=jid))) == 1
     ok(patch("jobs", {"status": "closed"}, e, params=jid))
     assert ok(get("jobs", teen, params=jid))[0]["status"] == "closed"
     # hidden by moderation: still readable by the applicant only

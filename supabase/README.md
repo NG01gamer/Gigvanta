@@ -1282,7 +1282,7 @@ stricter rules:
     SQL are not checked. `private.listing_rules` (one row, no client
     access) holds the caps, `trusted_after` (for the review of new
     employers' first listings) and `checks_on`;
-    `rpc/set_listing_rules(p_checks_on, p_trusted_after)` changes them for
+    `rpc/set_listing_rules(p_checks_on, p_trusted_after, p_youth_review)` changes them for
     the service role only. Production keeps `checks_on`; the test suites
     turn it off on their own stack (`supabase/tests/conftest.py`,
     `tests/web/e2e/fixtures.mjs`, `tests/tst_online.cpp`) because many tests
@@ -1298,7 +1298,8 @@ stricter rules:
 50. **A new employer's first listing waits for a moderator**
     (`20261229000100_listing_review.sql`; it follows item 46). A job posted
     by an employer with fewer than `private.listing_rules.trusted_after`
-    (default 1; 0 turns the review off) approved listings that aren't hidden
+    (default 1; 0 turns off this review of new employers only, see
+    `youth_review` below) approved listings that aren't hidden
     is held: `jobs.review_state` is `pending` and only the employer sees it
     (My jobs and the job page say "Waiting for review"; the desktop app
     from schema v19 too). Admins are trusted; so is every employer who had a
@@ -1370,10 +1371,13 @@ stricter rules:
     (20261228000600_abuse_followups.sql; `20261229000200_support.sql`
     redefines it again). New: `private.job_reviews`,
     `private.employer_trusted`, `private.jobs_review_hold` (trigger), the two
-    RPCs, and `anon`'s column grant on `review_state` and `listed_at`. The
-    test suites keep `trusted_after` at 0 on their stack (`conftest.py`,
-    `fixtures.mjs`, `tst_online.cpp`); `test_listing_review.py` sets it to 1
-    for its own. `seed_demo.py` approves its demo jobs when
+    RPCs, and `anon`'s column grant on `review_state` and `listed_at`.
+    Every job open to people under 18 waits for a moderator whoever posts
+    it, whatever `trusted_after` says, while
+    `private.listing_rules.youth_review` is on (the default; only a test
+    stack turns it off). The test suites keep `trusted_after` at 0 and `youth_review` off on their
+    stack (`conftest.py`, `fixtures.mjs`, `tst_online.cpp`);
+    `test_listing_review.py` turns both on for its own. `seed_demo.py` approves its demo jobs when
     `SUPABASE_SERVICE_KEY` is set (otherwise approve them in Moderation, New
     listings); `marketing/capture/seed.mjs` approves its sample jobs with the
     local stack's service key.
@@ -1413,57 +1417,53 @@ stricter rules:
     * `rpc/my_support_requests()` (signed in): the person's own requests,
       newest first, 50 at most, with the replies (never who wrote them).
     * `rpc/mod_support_queue(p_state)` (`new` oldest first, or `done`;
-      200 at most): admins see every topic, moderators the `safety` ones;
-      nobody their own (403 `not_moderator` for anyone else). A moderator
-      never sees a request whose sender has blocked them or was blocked by
-      them, or has reported them (their account or an item of theirs), nor
-      one from anyone they deal with (an application, a review or a chat
-      between them), nor one whose message names them (their full name,
-      else their display name without its place, as first and last name
-      together, either way round, Czech case endings on both names; or
+      200 at most): admins see every request; a moderator who isn't an
+      admin only those that aren't about safety, sent signed in by an
+      account that is 18 or over; nobody their own (403 `not_moderator` for
+      anyone else). Every safety request, everything from someone who may be
+      under 18 (the teen can't see who answers them, so a complaint about a
+      moderator would go straight back to them), every signed-out request
+      and a signed-in request whose account is gone go to admins only. A
+      moderator also never sees a request whose sender has blocked them or
+      was blocked by them, or has reported them (their account or an item of
+      theirs), nor one from anyone they deal with (an application, a review
+      or a chat between them), nor one whose message names them (their full
+      name, else their display name without its place, as first and last
+      name together, either way round, Czech case endings on both names; or
       their company's whole name without its legal form, its words with
-      case endings too; one word alone
-      never: `private.support_names_staff`), nor
-      any while their own account is restricted (`private.support_visible`):
-      a safety request is often about the person who would read it. From
-      someone who may be under 18, a moderator also gets none while their
-      account has any open restriction (one only reports made too), and
-      none sent after an earlier request of theirs that the moderator
-      answered (the teen can't see who answered them). A
-      signed-out request's sender is the account with its email address,
-      checked the same way; a signed-in request whose account is gone goes
-      to admins only. Reply
-      and done check the same (400 `not_found`). A signed-out
-      sender's email address is in the row, for a reply from staff's own
-      mail (the website gives a `mailto:` link).
+      case endings too; one word alone never: `private.support_names_staff`;
+      all in `private.support_visible`). A moderator whose account has any
+      open restriction (one only reports made too), is suspended or may be
+      under 18 is no moderator at all (`private.is_moderator`). Reply and
+      done check the same (400 `not_found`). A signed-out sender's email
+      address is in the row for an admin, for a reply from staff's own mail
+      (the website gives a `mailto:` link).
     * `rpc/mod_support_reply(p_request, p_body)`: a reply of 1 to 4000
       characters (400 `support_reply_empty` / `support_message_long`) to a
       signed-in sender (400 `support_no_account` for a signed-out sender;
       400 `not_found` for a request the caller can't
-      see; 403 `own_case`; 403 `support_conflict` for a moderator, not an
-      admin, whom the contact rules for someone under 18 would stop in a
-      chat; 429 `support_reply_limit` after 3 replies to the request within
-      an hour or 5 within a day, from all staff together; 400 `support_done`
-      for a request marked done, which `mod_support_done(p_request, false)`
-      reopens first, logged; 403 `support_reply_once` for a moderator, not
-      an admin, who already answered someone who may be under 18 in the
-      last 30 days, whichever of their requests it was: they can't answer
-      in the thread nor see who answered, so another moderator or an admin
-      takes it further, and the moderator doesn't get their later requests
-      at all; 400 `sender_suspended` for a suspended account, which can't
-      sign in to read a reply: an admin answers by email, as the queue
-      marks it `suspended` and gives an admin its address). The sender gets a notice of kind `support`,
-      title "Reply from Gigvanta support", the reply as its body, linked to
-      the request. It is emailed in the account group with a fixed line that
-      says only that a reply arrived (link `#/support`), never the reply, so
-      the minors' email rules hold; quiet hours apply as to every email.
-    * `rpc/mod_support_done(p_request, p_done)`: resolved, or open again. A
-      moderator, not an admin, doesn't resolve a safety request of someone
-      who may be under 18 that nobody answered (400 `support_unanswered`).
+      see; 403 `own_case`; 429 `support_reply_limit` after 3 replies to the
+      request within an hour or 5 within a day, from all staff together;
+      400 `support_done` for a request marked done, which
+      `mod_support_done(p_request, false)` reopens first, logged). The sender
+      gets a notice of kind `support`, title "Reply from Gigvanta support",
+      the reply as its body, linked to the request. It is emailed in the
+      account group with a fixed line that says only that a reply arrived
+      (link `#/support`), never the reply, so the minors' email rules hold;
+      quiet hours apply as to every email. A suspended account can't sign in
+      to read it: to an adult the email carries the whole reply (title
+      "Reply from Gigvanta support by email"), even with account emails off;
+      to one that may be under 18 (only admins get it) the email has no text
+      and says an admin will write to the account's address (title "Reply
+      from Gigvanta support, an admin writes"), which the admin then does
+      from the shared support mailbox. The result's `by_email` says which
+      (`full` | `admin_writes`).
+    * `rpc/mod_support_done(p_request, p_done)`: resolved, or open again.
     * Replies, resolved and opened again are in the moderators' log
       (`rpc/mod_log`: action `support`, target kind `support`, decision
       `reply` | `done` | `reopen`, `{"topic": ...}` in details, never the
-      text; a moderator sees only the safety ones) through
+      text; a moderator sees only the ones on a request they may open, or
+      that they answered) through
       `private.support_actions`, which takes its ids from
       `moderation_log_id_seq` as `private.job_reviews` does (item 47 says
       why `moderation_log`'s action check stays as it is).
@@ -1712,24 +1712,39 @@ stricter rules:
       gives 200 rows from `p_offset` on, each with `queue_total`, and the
       website pages through them, so a buried request is never out of
       reach. Each row also has `suspended` (the sender's account is
-      suspended), and for an admin `email` is then the account's address:
-      `mod_support_reply` refuses such a request (400 `sender_suspended`).
-    * **Held jobs stay with hired workers** (new `public.my_application_jobs`):
-      the caller's jobs they were hired on (accepted, in progress or
-      completed) that aren't approved now, as a moderator last approved them
-      (`private.job_approved`; a job without that copy as it is, without its
-      title and description for someone who may be under 18), with the job's
-      own status, so the website keeps Message, Something went wrong and
-      Leave review when an edit sends the job back to review.
-    * **Unconfirmed employers** (`public.mod_listing_queue`,
-      `public.mod_decide_listing`, `public.mod_verification_queue`,
-      `private.jobs_review_hold`; `public.mod_decide_verification` in
-      `20261229000400_listing_support_checks.sql`): a moderator, not an admin,
-      doesn't get the listings of an employer who hasn't confirmed being 18
-      or over (`private.employer_unconfirmed`), nor the verification request
-      of such an employer or of anyone who may be under 18 (400
-      `not_pending`); a change that would send such an employer's job back to
-      the queue is refused (403 `adult_unconfirmed`).
+      suspended), and for an admin `email` is then the account's address
+      (the reply's email: see `rpc/mod_support_reply` above).
+    * **Held jobs stay with their applicants** (new
+      `public.my_application_jobs`, `private.listing_keep_shown`): sending an
+      approved job back to review only takes it off the public listings,
+      search and alerts. Everyone who applied (any status) gets it as it was
+      last approved (`private.job_approved`: a moderator's copy, or, for a
+      job that went live without one, the version that was public when the
+      change sent it back, `by_moderator` false and never a measure of a
+      small fix; a job without either as it is, without its title and
+      description for someone who may be under 18), with the job's own
+      status, so the website keeps the job page, Message, Something went
+      wrong and Leave review; the chat, reports and reviews work as before.
+    * **Employers who may be under 18** (new
+      `private.withdraw_unconfirmed_listings`, triggers on
+      `public.private_details` and `private.birth_year_floor`;
+      `public.mod_listing_queue`, `public.mod_decide_listing`,
+      `public.mod_verification_queue`, `private.jobs_review_hold`;
+      `public.mod_decide_verification` in
+      `20261229000400_listing_support_checks.sql`): when an employer's year of
+      birth says they may be under 18 (or none is given:
+      `private.employer_unconfirmed`), every listing of theirs waiting for
+      review is taken out of it at once: declined with the fixed reason
+      "Employers on Gigvanta must be 18 or over, so this listing was taken out
+      of review." and a notice in the same words, no moderator's text and no
+      review row; so is every approved open listing of theirs (its
+      applicants keep the copy they applied to, `private.listing_keep_shown`),
+      and no application on any of their jobs is accepted or started (403
+      `adult_unconfirmed`, `private.applications_guard_review`). Nobody, an admin neither, can approve or decline such a
+      listing (400 `not_pending`), and a change that would send it back is
+      refused (403 `adult_unconfirmed`). A moderator, not an admin, doesn't
+      get the verification request of such an employer or of anyone who may
+      be under 18 (400 `not_pending`).
     * **Trust** (new `private.listing_counts_for_trust`,
       `private.employer_trusted`, `private.listing_reheld`,
       `public.mod_decide_listing`): only listings that were public count (not
@@ -1737,9 +1752,25 @@ stricter rules:
       employer whose only job from before item 47 was a draft (approved by
       the column's default) is reviewed like a new one. When an approval
       makes the employer trusted, their other open listings waiting for
-      review that were never declined and aren't hidden go live too
-      (`listed_at` now), each with a log row and a "Listing approved"
-      notice. A listing the queue leaves out (hidden after reports, a
+      review that nobody reviewed and that were never public (no
+      `private.job_reviews` row, no `private.job_approved` copy) and aren't
+      hidden go live too (`listed_at` now), as a trusted employer's new job
+      does: a "Listing approved" notice, but no log row in the deciding
+      moderator's name and no moderator's copy. A listing a change sent back
+      to review waits for a moderator to read it. `private.listing_reheld`
+      no longer asks for a moderator's approval of the listing itself: one
+      that went live without a moderator and is now the employer's only
+      approved listing goes back on any change (it has no moderator's copy
+      to measure a small fix against). `rpc/admin_update_job` also writes
+      its change into the job's `private.job_approved` copy, so a later
+      change that sends the job back never shows its applicants words an
+      admin removed. `private.listing_material_change` compares the words in
+      order, the title apart from the description
+      (`private.listing_words_kept`, a longest common subsequence within 3
+      words): moving words around is no small fix. `rpc/mod_log` leaves out,
+      for a moderator who isn't an admin, verification rows about someone
+      who may be under 18 or hasn't confirmed being 18 or over, and listing
+      decisions on such an employer's jobs. A listing the queue leaves out (hidden after reports, a
       suspended employer's, not open) can't be decided (400 `not_pending`)
       until it is back in the queue. Trust lasts while
       those listings are there: deleting them, or a report hiding them,
@@ -1792,6 +1823,17 @@ stricter rules:
       listing checks' switch; for adults, details starting with more than
       48 hours are `job_schedule_unrealistic` (the website checks the same;
       the app leaves it to the server).
+      The check uses a fixed set of patterns (compiled once per session) and
+      skips those whose words aren't in the text, so a job's four texts take
+      a few milliseconds at most; it reads a text only when it is new or
+      changed, or the age is, and the words only for a job open to under-18s
+      (an adults' job's schedule details on an edit, for someone under 18 at
+      work on it): 101 jobs go in one request well inside the 8 s statement
+      timeout (`test_listing_quality.py`).
+    * **Restricted moderators** (`private.is_moderator`): a moderator whose
+      account has any open restriction, one that only reports made too, is
+      no moderator until it is lifted (another moderator's restore of the
+      account in the reports does that); an admin stays an admin.
     * **Alerts** (`private.saved_search_digest`,
       `20261229000100_listing_review.sql`): a job is new from `listed_at`
       there too, so one approved after a search's last alert is in the next

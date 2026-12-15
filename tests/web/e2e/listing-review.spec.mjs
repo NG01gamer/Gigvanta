@@ -124,11 +124,14 @@ test('a held job for under-18s gives that reason', async ({ page, tag }) => {
   await signInPage(page, employer);
   await page.goto('/#/my-jobs');
   const row = page.getByRole('article').filter({ hasText: title });
-  await expect(row).toContainText('checks every job open to people under 18 before it is shown to anyone');
+  await expect(row).toContainText('checks every job open to people under 18 before it is shown in Find work');
   await expect(row).not.toContainText('new employer\'s listings');
   await page.goto(`/#/job/${job.id}`);
   const status = page.getByRole('status').filter({ hasText: 'Waiting for review' });
-  await expect(status).toContainText('every job open to people under 18 before it is shown to anyone');
+  await expect(status).toContainText('every job open to people under 18 before it is shown there');
+  // Not "only you see this job": people who applied before still see it as it was last approved.
+  await expect(status).toContainText('This job isn\'t in Find work for now.');
+  await expect(status).not.toContainText('Only you');
 
   // Post a job: the default age (15+) shows the note whatever the schedule; 18+ hides it.
   await page.goto('/#/post-job');
@@ -150,13 +153,14 @@ test('edit job tells a held job and a first approved listing what a save does', 
   await signInPage(page, employer);
   await page.goto(`/#/post-job/${job.id}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Edit job' })).toBeVisible();
-  await expect(page.locator('.post-job > .lede')).toHaveText('This job waits for a Gigvanta moderator, so nobody else sees it yet. '
+  await expect(page.locator('.post-job > .lede')).toHaveText('This job waits for a Gigvanta moderator, so it isn\'t in Find work yet. '
     + 'Your changes are checked with it.');
   await expect(page.getByText('as soon as you save them')).toHaveCount(0);
 
   await serviceRest('PATCH', `jobs?id=eq.${job.id}`, { review_state: 'declined', review_reason: 'Doplňte popis.' });
   await page.reload();
-  await expect(page.locator('.post-job > .lede')).toContainText('Saving your changes sends it back for review.');
+  await expect(page.locator('.post-job > .lede')).toHaveText('A Gigvanta moderator didn\'t approve this job, so it isn\'t in Find work. '
+    + 'Saving your changes sends it back for review.');
 
   // Approved: live at once, unless the server says a bigger change sends it back.
   await serviceRest('PATCH', `jobs?id=eq.${job.id}`, { review_state: 'approved', review_reason: null });
@@ -168,7 +172,7 @@ test('edit job tells a held job and a first approved listing what a save does', 
   await page.reload();
   await expect(page.locator('.post-job > .lede')).toHaveText('Small fixes show up in Find work as soon as you save them.');
   await expect(page.locator('.change-note')).toHaveText(/^Until another of your approved listings is on Gigvanta, a bigger change/);
-  await expect(page.locator('.change-note')).toContainText('Fixing a typo keeps it live.');
+  await expect(page.locator('.change-note')).toContainText('Fixing a typo keeps it live if a moderator approved it.');
 });
 
 // An approved job open to under-18s: any change to its words, schedule or age sends it back
@@ -198,6 +202,10 @@ test('a teen hired on a job keeps Message, Something went wrong and Leave review
     const app = await applyApi(teen, job);
     await setStatusApi(employer, app.id, 'accepted');
     await setStatusApi(employer, app.id, 'in_progress');
+    // Another teen accepted, not started yet.
+    const other = await signUpApi({ role: 'worker', age: 17, name: `Druha ${tag}` });
+    const otherApp = await applyApi(other, job);
+    await setStatusApi(employer, otherApp.id, 'accepted');
     // The employer adds a word; with the review on (production) the job goes back to a moderator.
     // The test stack runs with it off, so the service key holds it as the trigger would.
     await serviceRest('PATCH', `jobs?id=eq.${job.id}`, { description: `${job.description} Dekujeme ${tag}.`,
@@ -207,16 +215,25 @@ test('a teen hired on a job keeps Message, Something went wrong and Leave review
     await page.goto('/#/applications');
     const row = page.locator(`[data-app="${app.id}"]`);
     await expect(row.getByRole('link', { name: title })).toBeVisible();
-    await expect(row).toContainText('You see the version a moderator approved.');
+    await expect(row).toContainText('You see the job as it was last approved.');
     await expect(row).not.toContainText('This job is no longer listed');
     await expect(row.getByRole('button', { name: 'Message employer' })).toBeVisible();
 
     await page.goto(`/#/job/${job.id}`);
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
-    await expect(page.getByText('You see the version a moderator approved.')).toBeVisible();
+    await expect(page.getByText('You see the job as it was last approved.')).toBeVisible();
     await expect(page.getByText(`Dekujeme ${tag}`)).toHaveCount(0);
 
+    // The accepted teen keeps it too.
+    await signInPage(page, other);
+    await page.goto('/#/applications');
+    const accepted = page.locator(`[data-app="${otherApp.id}"]`);
+    await expect(accepted.getByRole('link', { name: title })).toBeVisible();
+    await expect(accepted).toContainText('You see the job as it was last approved.');
+    await expect(accepted.getByRole('button', { name: 'Message employer' })).toBeVisible();
+
     await setStatusApi(employer, app.id, 'completed', 2);
+    await signInPage(page, teen);
     await page.goto('/#/applications');
     const done = page.locator(`[data-app="${app.id}"]`);
     await expect(done.getByRole('button', { name: 'Something went wrong' })).toBeVisible();

@@ -56,14 +56,16 @@
 --    moderator approved (private.job_approved): the schedule and its
 --    details, the age, the place or a lower pay, more than 3 words added or
 --    removed, or an added word that isn't plain letters or names a way to
---    get in touch in any of its forms ("snapchatu", "mailem"). Fixing a
---    typo keeps it live. A job open to people under 18 gets no small fix:
+--    get in touch in any of its known forms ("snapchatu", "mailem"; whole
+--    words, so "telocvicna" or "pisek" is a word like any other). Fixing a
+--    typo in the title, the description or Skills keeps it live. A job open to people under 18 gets no small fix:
 --    any word added or removed sends it back. (private.listing_words,
 --    private.listing_material_change, private.jobs_review_hold)
 --    Every job open to people under 18 waits for a moderator whoever
---    posts it while the review is on (an admin's own too), and
+--    posts it (an admin's own too; trusted_after 0 doesn't turn this off,
+--    only listing_rules.youth_review on a test stack does), and
 --    again when its words (title, description, skills, schedule details),
---    schedule or age change; Edit job says so (my_listing_change_rechecked).
+--    schedule or age change, raising the age to 18 included; Edit job says so (my_listing_change_rechecked).
 --    The queue marks it (`youth`, for the checklist of the youth rules),
 --    and marks schedule details in the employer's own words (any for a
 --    flexible job or one without a schedule, else other than the generated
@@ -98,19 +100,21 @@
 --    dlouhý týden", "three-shift", "continuous operation").
 --    "12 h" alone stays hours in all. A job for people under 18 whose
 --    title, description or skills ask for such hours is refused the same
---    way (youth_hours).
+--    way (youth_hours). The check uses a fixed set of patterns, compiled
+--    once per session, and skips those whose words aren't in the text; a
+--    text is read only when it is new or changed, or the age is, and the
+--    words only for a job open to people under 18 (under 1.5 ms a text,
+--    so 101 jobs go in one request well inside the 8 s statement timeout).
 --    (private.listing_flexible_raw_minutes,
 --    private.listing_flexible_youth_problem, private.jobs_youth_hours,
 --    private.listing_schedule_problem)
--- 8. A moderator whose account a moderator or an admin restricted
---    (private.account_restrictions, any reason but 'reports':
---    private.staff_restricted) is no moderator: not in any rpc/mod_*
---    function (the verification queue, ID documents, reports, the log,
---    listings, support) nor in the id-documents storage policy, all of
---    which ask private.is_moderator. A restriction that reports alone made
---    keeps the rights (any three new accounts could make one); the reports
---    reach other moderators, and an uphold makes it a moderator's. An admin
---    stays an admin. (private.is_moderator)
+-- 8. A moderator whose account has any open restriction
+--    (private.account_restrictions: private.is_restricted, one that only
+--    reports made too) is no moderator: not in any rpc/mod_* function (the
+--    verification queue, ID documents, reports, the log, listings, support)
+--    nor in the id-documents storage policy, all of which ask
+--    private.is_moderator. The reports reach other moderators, whose
+--    restore lifts it. An admin stays an admin. (private.is_moderator)
 -- 9. A moderator too close to someone (private.mod_conflict,
 --    20261229000200_support.sql: either has blocked the other, the person
 --    reported the moderator or their content, or they deal with each other)
@@ -139,28 +143,42 @@
 --    whose open reporters is too close to them (private.mod_conflict), as
 --    the listing, verification and support paths do: own_case.
 --    (public.mod_report_queue, public.mod_resolve_report)
--- 14. A worker hired on a job (accepted, in_progress or completed) keeps it
---    when the employer's edit sends it back to review: rpc/my_application_jobs
---    gives them the version a moderator last approved, so Message, Something
---    went wrong and Leave review stay on the website.
+-- 14. Sending an approved job back to review only takes it off the public
+--    listings, search and alerts: everyone who applied (any status of the
+--    application) keeps it. rpc/my_application_jobs gives them the version a
+--    moderator last approved (never the unchecked words), so the job page,
+--    Message, Something went wrong and Leave review stay on the website.
 --    (public.my_application_jobs)
--- 15. Support: a moderator who answered someone who may be under 18 doesn't
---    get their later requests (the teen can't see who answered them), and
---    answers them once in 30 days; nor does any moderator whose account has
---    an open restriction, even one only reports made. A moderator doesn't
---    close such a safety request nobody answered. A suspended account,
---    which can't sign in to read a reply, is shown as such, with its
---    address to an admin, and replies to it are refused (sender_suspended).
---    (private.support_visible, public.mod_support_reply and
---    public.mod_support_done in 20261229000200_support.sql;
---    public.mod_support_queue)
+-- 15. Support: every safety request and every request of someone who may
+--    be under 18 goes to Gigvanta's admins only; a moderator who isn't an
+--    admin gets only other topics from adults (private.support_visible,
+--    20261229000200_support.sql), and a moderator whose account has any
+--    open restriction is no moderator (8). A suspended account, which can't
+--    sign in to read a reply, is shown as such, with its address to an
+--    admin; an adult's reply email carries the whole reply, while to someone
+--    who may be under 18 it carries no text and says an admin will write to
+--    their address (public.mod_support_reply, private.email_group and the
+--    email texts in 20261229000200_support.sql; private.email_items_for,
+--    private.email_candidates; public.mod_support_queue).
 -- 16. An employer who hasn't confirmed being 18 or over
---    (private.employer_unconfirmed) has no listings in a moderator's queue,
---    nor a verification request (nor anyone who may be under 18), and a
---    change that would send their job back to the queue is refused
---    (adult_unconfirmed). An admin still sees them. (public.mod_listing_queue,
---    public.mod_decide_listing, public.mod_verification_queue,
---    private.jobs_review_hold; public.mod_decide_verification in
+--    (private.employer_unconfirmed: no year of birth, or one that says they
+--    may be under 18, typed after posting too) has no listing waiting for
+--    review: each is declined at once with a fixed reason and fixed words
+--    to them, no moderator's text, and no moderator or admin can approve
+--    one (not_pending); a change that would send their job back to the
+--    queue is refused (adult_unconfirmed). One whose year says they may be
+--    under 18 has their open approved listings taken off Gigvanta too (their
+--    own fixed words); one with no year keeps theirs open, as before. Only a
+--    real change of the year (or of the oldest year given) does this. Nor is their verification
+--    request (nor that of anyone who may be under 18) in a moderator's
+--    queue; an admin still sees it, and only an admin opens, signs or
+--    deletes their ID photos (public.mod_open_document refuses with
+--    not_pending; private.moderator_may_open, which the id-documents storage
+--    policies ask, says no). (private.withdraw_unconfirmed_listings,
+--    public.mod_listing_queue, public.mod_decide_listing,
+--    public.mod_verification_queue, public.mod_open_document,
+--    private.moderator_may_open, private.jobs_review_hold;
+--    public.mod_decide_verification in
 --    20261229000400_listing_support_checks.sql)
 --
 -- Redefined from their newest bodies: private.applications_after,
@@ -179,10 +197,12 @@
 -- private.employer_trusted (20261229000100_listing_review.sql);
 -- private.jobs_review_hold (20261229000500_review_hold_fixes.sql);
 -- private.jobs_youth_hours (20261220000000_age_rechecks.sql);
+-- policy jobs_select_auth (20261229000500_review_hold_fixes.sql);
 -- private.listing_schedule_problem (20261229000000_listing_quality.sql);
 -- private.is_moderator (20261228000700_existence_and_ratings.sql);
 -- public.mod_verification_queue (20261214000600_id_documents_never_reused.sql);
 -- public.mod_open_document (20261214000500_id_documents_only_when_sent.sql);
+-- private.moderator_may_open (20261214000700_moderator_decision_window.sql);
 -- public.mod_report_queue (20261228000000_staff_checks.sql);
 -- public.mod_resolve_report (20261224200000_review_safety.sql).
 --
@@ -502,6 +522,10 @@ $$;
 -- suspended sender's name to 20261227100100_suspension.sql's body); the
 -- job's title is also left out while the job isn't approved, unless the
 -- email goes to its employer.
+-- A support reply to a suspended adult ("Reply from Gigvanta support by
+-- email") carries the reply (`reply`: the whole of it, from
+-- private.support_replies, as the notice keeps only 500 characters; on one
+-- line); to anyone who may be under 18 (private.email_adult false) never.
 create or replace function private.email_items_for(p_user uuid, p_ids uuid[])
 returns jsonb
 language sql stable
@@ -540,6 +564,18 @@ as $$
                         then private.email_clean((select p.display_name from public.profiles p
                                                    where p.id = private.email_sender(n.kind, n.actor_id, n.link_id,
                                                                                      p_user)), 60) end)
+           -- A support reply to a suspended adult, who can't sign in to read
+           -- it (20261229000200_support.sql): the whole reply, to an adult
+           -- only (no other item has the key). Staff wrote it, so links and
+           -- the name Gigvanta stay (private.email_clean is for what members
+           -- write); control characters become spaces.
+           || case when a.yes and n.kind = 'support' and n.title = 'Reply from Gigvanta support by email'
+                   then jsonb_build_object('reply', nullif(btrim(regexp_replace(regexp_replace(normalize(
+                          (select x.body from private.support_replies x
+                            where x.request_id = n.link_id and x.created_at <= n.created_at
+                            order by x.created_at desc, x.id limit 1), NFKC), '[[:cntrl:]]', ' ', 'g'),
+                          ' {2,}', ' ', 'g')), ''))
+                   else '{}'::jsonb end
          order by n.created_at, n.id), '[]'::jsonb)
     from n cross join adult a
    where n.rn = 1;
@@ -1018,9 +1054,9 @@ create index if not exists support_requests_safety_ip_idx on private.support_req
 -- is replaced.
 -- As in 20261229000500_review_hold_fixes.sql; `suspended`: the sender's
 -- account is suspended (private.is_suspended), so it can't sign in to read
--- a reply (mod_support_reply refuses, hint sender_suspended), and for an
--- admin `email` is then the account's address, to answer by email from the
--- shared support mailbox.
+-- a reply (mod_support_reply emails it: whole to an adult, no text to
+-- someone who may be under 18), and for an admin `email` is then the
+-- account's address, to write to from the shared support mailbox.
 drop function if exists public.mod_support_queue(text);
 create or replace function public.mod_support_queue(p_state text default 'new', p_offset int default 0)
 returns jsonb
@@ -1078,8 +1114,7 @@ begin
                                     then case when private.possibly_minor(q.user_id) then 1 else 2 end
                                     else 0 end as tier) t
                      where q.state = v_state
-                       and private.support_visible(v_me, q.topic, q.user_id, q.bot_state, q.message, q.email,
-                                                   q.created_at)) s
+                       and private.support_visible(v_me, q.topic, q.user_id, q.bot_state, q.message, q.email)) s
              order by s.rank, s.tier, s.sort_key, s.id
              offset v_offset
              limit 200) r
@@ -1250,6 +1285,11 @@ create table if not exists private.job_approved (
 );
 alter table private.job_approved enable row level security;
 revoke all on table private.job_approved from public, anon, authenticated;
+-- false: no moderator approved this copy; it is the listing as it was last
+-- public before a change sent it back to review (a trusted employer's job,
+-- private.listing_keep_shown), kept for its applicants
+-- (public.my_application_jobs) and never a measure of a small fix.
+alter table private.job_approved add column if not exists by_moderator boolean not null default true;
 
 -- The words of a text, folded (no case, no diacritics) and without the
 -- punctuation around them.
@@ -1265,6 +1305,43 @@ as $$
    where x.w <> '';
 $$;
 
+-- How many words of p_old stay in p_new in the same order (the longest
+-- common subsequence of the two lists), counted only along alignments that
+-- skip at most p_band words of either list: a lower figure (never a higher
+-- one) when more differ, which is all a check for "at most p_band words
+-- added or removed" needs, in time linear in the text's length.
+create or replace function private.listing_words_kept(p_old text[], p_new text[], p_band int)
+returns int
+language plpgsql immutable
+set search_path = ''
+as $$
+declare
+  m    int := coalesce(cardinality(p_old), 0);
+  n    int := coalesce(cardinality(p_new), 0);
+  prev int[];
+  cur  int[];
+  i    int;
+  j    int;
+begin
+  if m = 0 or n = 0 then
+    return 0;
+  end if;
+  prev := array_fill(0, array[n + 1], array[0]);
+  for i in 1 .. m loop
+    cur := array_fill(0, array[n + 1], array[0]);
+    for j in greatest(1, i - p_band) .. least(n, i + p_band) loop
+      if p_old[i] = p_new[j] then
+        cur[j] := prev[j - 1] + 1;
+      else
+        cur[j] := greatest(prev[j], cur[j - 1]);
+      end if;
+    end loop;
+    prev := cur;
+  end loop;
+  return prev[n];
+end;
+$$;
+
 -- Whether an approved job changed in more than a small fix since a moderator
 -- approved it: anything but the title, the description and a raised pay
 -- (the schedule and its details, the age, the place, ...), a lower pay, or
@@ -1274,7 +1351,20 @@ $$;
 -- (telegram, whatsappu, mailem, kontaktujte, ...). A job open to people
 -- under 18 gets no small fix: any word added or removed counts. Fixing
 -- diacritics or case changes no word. Without a moderator's approval on
--- record: true.
+-- record (private.job_approved.by_moderator): true.
+-- As in 20261229000600_review_followups.sql; the words are compared in
+-- order, the title apart from the description: a word moved (within the
+-- description, or between it and the title) counts as removed and added
+-- (private.listing_words_kept), so reordering the words, a "not" included,
+-- is no small fix.
+-- As in 20261229000600_review_followups.sql; Skills is words like the title
+-- and the description (on its own, in order), not an exact match, so a typo
+-- fixed there is a small fix too; and a way to get in touch is matched on
+-- whole known forms (the name with its Czech case endings: "telefonem",
+-- "whatsappu", "mailem", "napiste", "kontaktujte"), not on any word that
+-- starts like one, so ordinary words such as "telocvicna", "pisek",
+-- "textilni", "webinar", "cislo" or "instalater" are words like any other (a
+-- number, an address or a link is never plain letters, and counts anyway).
 create or replace function private.listing_material_change(j public.jobs)
 returns boolean
 language plpgsql stable security definer
@@ -1285,16 +1375,23 @@ declare
   v_added   text[];
   v_plus    int;
   v_removed int;
+  v_ot      text[];
+  v_nt      text[];
+  v_od      text[];
+  v_nd      text[];
+  v_os      text[];
+  v_ns      text[];
+  v_kept    int;
 begin
   select (jsonb_populate_record(null::public.jobs, a.listing)).* into v_a
-    from private.job_approved a where a.job_id = j.id;
+    from private.job_approved a where a.job_id = j.id and a.by_moderator;
   if v_a.id is null then
     return true;
   end if;
-  if (j.category, j.location, j.payment_type, j.duration, j.duration_kind, j.remote, j.skills, j.min_age,
+  if (j.category, j.location, j.payment_type, j.duration, j.duration_kind, j.remote, j.min_age,
       j.experience_level, j.schedule_kind, j.start_date, j.end_date, j.weekdays, j.start_time, j.end_time)
      is distinct from
-     (v_a.category, v_a.location, v_a.payment_type, v_a.duration, v_a.duration_kind, v_a.remote, v_a.skills,
+     (v_a.category, v_a.location, v_a.payment_type, v_a.duration, v_a.duration_kind, v_a.remote,
       v_a.min_age, v_a.experience_level, v_a.schedule_kind, v_a.start_date, v_a.end_date, v_a.weekdays,
       v_a.start_time, v_a.end_time) then
     return true;
@@ -1302,9 +1399,12 @@ begin
   if v_a.payment is not null and (j.payment is null or j.payment < v_a.payment) then
     return true;
   end if;
-  with n as (select w, count(*) as c from unnest(private.listing_words(j.title || ' ' || j.description)) w
+  with n as (select w, count(*) as c
+               from unnest(private.listing_words(j.title || ' ' || j.description || ' ' || coalesce(j.skills, ''))) w
               group by w),
-       o as (select w, count(*) as c from unnest(private.listing_words(v_a.title || ' ' || v_a.description)) w
+       o as (select w, count(*) as c
+               from unnest(private.listing_words(v_a.title || ' ' || v_a.description || ' '
+                                                 || coalesce(v_a.skills, ''))) w
               group by w),
        d as (select w, coalesce(n.c, 0) - coalesce(o.c, 0) as diff from n full join o using (w))
   select coalesce(array_agg(d.w) filter (where d.diff > 0), '{}'),
@@ -1315,20 +1415,46 @@ begin
   if v_plus > 3 or v_removed > 3 then
     return true;
   end if;
+  -- In order, the title, the description and Skills each on its own: what
+  -- isn't kept in place was removed, and what is new there was added.
+  v_ot := private.listing_words(v_a.title);
+  v_nt := private.listing_words(j.title);
+  v_od := private.listing_words(v_a.description);
+  v_nd := private.listing_words(j.description);
+  v_os := private.listing_words(v_a.skills);
+  v_ns := private.listing_words(j.skills);
+  v_kept := private.listing_words_kept(v_ot, v_nt, 3) + private.listing_words_kept(v_od, v_nd, 3)
+            + private.listing_words_kept(v_os, v_ns, 3);
+  v_plus := greatest(v_plus, cardinality(v_nt) + cardinality(v_nd) + cardinality(v_ns) - v_kept);
+  v_removed := greatest(v_removed, cardinality(v_ot) + cardinality(v_od) + cardinality(v_os) - v_kept);
+  if v_plus > 3 or v_removed > 3 then
+    return true;
+  end if;
   -- A job open to people under 18 gets no small fix: any word added or
   -- removed (a bare handle such as "petrnovak" is a plain word) goes back to
   -- a moderator.
   if coalesce(j.min_age, 15) < 18 and (v_plus > 0 or v_removed > 0) then
     return true;
   end if;
-  -- A way to get in touch, in any of its forms ("snapchatu", "mailem",
-  -- "telefonem", "kontaktujte"): matched on the word's start.
+  -- Anything but plain letters (a number, an address, a link), or a way to
+  -- get in touch in one of its known forms (the whole word: "snapchatu",
+  -- "mailem", "telefonem", "napiste", "kontaktujte", "tel").
   return exists (select 1 from unnest(v_added) w
                   where w !~ '^[[:alpha:]]{1,30}$'
-                     or w ~ ('^(?:telegram|tg$|whats|wa$|signal|viber|messeng|insta|ig$|snap|discord|tiktok|faceb|fb$'
-                             '|kik|skyp|threem|wickr|e?-?mail|gmail|seznam|centrum|outlook|icloud|tel|mobil|cisl'
-                             '|vol[ae]j|zavol|napis|pis|sms|dm$|kontakt|ozv|web|www|http|odkaz|link|phone|call'
-                             '|text|write|contact)'));
+                     or w ~ ('^(?:'
+                             'telegram[[:alpha:]]*|tg|whats[[:alpha:]]*|wa|signal(?:u|em)?|viber[[:alpha:]]*'
+                             '|messeng[[:alpha:]]*|insta|instagram[[:alpha:]]*|ig|snap(?:chat[[:alpha:]]*)?'
+                             '|discord[[:alpha:]]*|tiktok[[:alpha:]]*|faceb[[:alpha:]]*|fb|kik|skyp[[:alpha:]]*'
+                             '|threema[[:alpha:]]*|wickr[[:alpha:]]*'
+                             '|e?-?mail[[:alpha:]]*|gmail[[:alpha:]]*|outlook[[:alpha:]]*|icloud[[:alpha:]]*'
+                             '|tel|telefon[[:alpha:]]*|mobil(?:u|em|y|e|ech|um)?|mobile|phone[[:alpha:]]*'
+                             '|(?:na)?pis(?:te)?|napsat|sms[[:alpha:]]*|dm'
+                             '|vol(?:ej|ejte|at)|zavol[[:alpha:]]*'
+                             '|kontakt[[:alpha:]]*|contact[[:alpha:]]*|ozv(?:i|ete|at|u|ou|eme)'
+                             '|web(?:u|em|y|ech|ovky|ovka|ovce|ovku|ove|ova|ovy|ovych|ovou|ovem|site|sites)?'
+                             '|www[[:alpha:]]*|http[[:alpha:]]*|odkaz(?:u|em|y|ech)?|link(?:u|em|y|s|ech)?'
+                             '|call|text(?:uj|ujte|me)?|write'
+                             ')$'));
 end;
 $$;
 
@@ -1479,12 +1605,15 @@ $$;
 -- (youth_hours) are only an early refusal; the moderator, who sees the
 -- youth rules as a checklist (mod_listing_queue's `youth`), is the
 -- guarantee.
+-- As in 20261229000600_review_followups.sql; independent of trusted_after
+-- (0 turns off only the review of new employers' listings): its own switch,
+-- private.listing_rules.youth_review, is on unless a test stack turns it off.
 create or replace function private.listing_youth_review(j public.jobs)
 returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
-  select coalesce((select r.trusted_after from private.listing_rules r where r.id), 1) > 0
+  select coalesce((select r.youth_review from private.listing_rules r where r.id), true)
      and coalesce(j.min_age, 15) < 18;
 $$;
 
@@ -1522,13 +1651,18 @@ $$;
 -- As in 20261229000400_listing_support_checks.sql; only listings that were
 -- public count, and a restricted or suspended employer's change waits again
 -- (as private.employer_trusted).
+-- As in 20261229000600_review_followups.sql; whether or not a moderator
+-- approved this listing: one that went live without a moderator (posted
+-- while the employer was trusted) and is now their only approved one goes
+-- back too, as the employers page says (and with no moderator's copy to
+-- measure a small fix against, any change is a bigger one:
+-- private.listing_material_change).
 create or replace function private.listing_reheld(p_job uuid, p_employer uuid)
 returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
-  select exists (select 1 from private.job_reviews r where r.job_id = p_job and r.decision = 'approve')
-     and coalesce((select r.trusted_after from private.listing_rules r where r.id), 1) > 0
+  select coalesce((select r.trusted_after from private.listing_rules r where r.id), 1) > 0
      and not private.is_admin(p_employer)
      and ((select count(*) from public.jobs j
             where j.employer_id = p_employer and j.id <> p_job and private.listing_counts_for_trust(j))
@@ -1565,10 +1699,17 @@ $$;
 -- the decline reason would reach someone who blocked or reported them. Each
 -- review row holds the employer (private.job_reviews.employer_id), so it
 -- goes with their account.
--- As in 20261229000400_listing_support_checks.sql; nor, for a moderator
--- (not an admin), the listing of an employer who hasn't confirmed being 18
+-- As in 20261229000400_listing_support_checks.sql; nor, for anyone (an
+-- admin too), the listing of an employer who hasn't confirmed being 18
 -- or over (private.employer_unconfirmed; not_pending, as
 -- public.mod_listing_queue leaves it out).
+-- As in 20261229000600_review_followups.sql; the approval that makes the
+-- employer trusted puts live only their other listings that nobody reviewed
+-- and that were never public (no private.job_reviews row, no
+-- private.job_approved copy), as if posted now: a listing a change sent
+-- back to review (private.listing_reheld) waits for a moderator to read it.
+-- Those it puts live are neither logged as this moderator's approval nor
+-- kept as a moderator's copy, as a trusted employer's new job isn't.
 create or replace function public.mod_decide_listing(p_job uuid, p_decision text, p_reason text default null,
                                                      p_seen text default null)
 returns jsonb
@@ -1583,12 +1724,6 @@ declare
 begin
   if not private.is_moderator(v_me) then
     raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
-  end if;
-  -- A moderator whose own account a moderator or an admin restricted
-  -- (private.staff_restricted) reviews nothing, as private.support_visible:
-  -- an admin does.
-  if private.staff_restricted(v_me) and not private.is_admin(v_me) then
-    raise exception 'your account is restricted: an admin reviews this' using errcode = '42501', hint = 'not_moderator';
   end if;
   if p_decision is null or p_decision not in ('approve', 'decline') then
     raise exception 'the decision is approve or decline' using errcode = '22023', hint = 'bad_decision';
@@ -1607,7 +1742,7 @@ begin
   -- waits until the report is decided or the suspension lifted.
   if not found or v_job.review_state <> 'pending' or v_job.status <> 'open' or coalesce(v_job.hidden, false)
      or private.is_suspended(v_job.employer_id)
-     or (not private.is_admin(v_me) and private.employer_unconfirmed(v_job.employer_id)) then
+     or private.employer_unconfirmed(v_job.employer_id) then
     raise exception 'this listing isn''t waiting for review' using errcode = '22023', hint = 'not_pending';
   end if;
   if v_job.employer_id = v_me then
@@ -1627,8 +1762,8 @@ begin
     update public.jobs j
        set review_state = 'approved', review_reason = null, listed_at = now()
      where j.id = p_job;
-    insert into private.job_approved (job_id, listing) values (p_job, to_jsonb(v_job))
-    on conflict (job_id) do update set listing = excluded.listing, at = now();
+    insert into private.job_approved (job_id, listing, by_moderator) values (p_job, to_jsonb(v_job), true)
+    on conflict (job_id) do update set listing = excluded.listing, at = now(), by_moderator = true;
   else
     update public.jobs j
        set review_state = 'declined', review_reason = v_reason
@@ -1646,15 +1781,17 @@ begin
     perform private.notify(v_job.employer_id, 'listing_review', 'Listing not approved', v_reason, p_job);
   end if;
 
-  -- The employer is trusted now: their other open listings that wait (and
-  -- were never declined) go live as well.
+  -- The employer is trusted now: their other open listings that wait and
+  -- were never reviewed nor public go live as well, as a trusted employer's
+  -- new job does (no review row, no moderator's copy).
   if p_decision = 'approve' and private.employer_trusted(v_job.employer_id) then
     for v_other in
       select * from public.jobs j
        where j.employer_id = v_job.employer_id and j.id <> p_job
          and j.review_state = 'pending' and j.status = 'open'
          and not coalesce(j.hidden, false) and not private.is_suspended(j.employer_id)
-         and not exists (select 1 from private.job_reviews x where x.job_id = j.id and x.decision = 'decline')
+         and not exists (select 1 from private.job_reviews x where x.job_id = j.id)
+         and not exists (select 1 from private.job_approved x where x.job_id = j.id)
          and not private.listing_youth_review(j)
        order by j.created_at, j.id
        for update
@@ -1662,10 +1799,6 @@ begin
       update public.jobs j
          set review_state = 'approved', review_reason = null, listed_at = now()
        where j.id = v_other.id;
-      insert into private.job_approved (job_id, listing) values (v_other.id, to_jsonb(v_other))
-      on conflict (job_id) do update set listing = excluded.listing, at = now();
-      insert into private.job_reviews (job_id, decided_by, decision, reason, title, employer_id)
-      values (v_other.id, v_me, 'approve', null, v_other.title, v_other.employer_id);
       perform private.notify(v_other.employer_id, 'listing_review', 'Listing approved',
                              'A Gigvanta moderator approved your job. It is now visible on Gigvanta.', v_other.id);
     end loop;
@@ -1692,8 +1825,9 @@ $$;
 -- over (private.employer_unconfirmed: no year of birth, or one that says
 -- they may be under 18, which they can type after posting): approving one
 -- would publish a job the account itself can't publish, and a decline
--- reason would be a free-text message to someone who may be a minor. An
--- admin still sees them.
+-- reason would be a free-text message to someone who may be a minor. Nobody
+-- does, an admin neither: such listings are taken out of review at once
+-- (private.withdraw_unconfirmed_listings).
 create or replace function public.mod_listing_queue()
 returns jsonb
 language plpgsql stable security definer
@@ -1707,17 +1841,11 @@ begin
   if not private.is_moderator(v_me) then
     raise exception 'only Gigvanta moderators can do this' using errcode = '42501', hint = 'not_moderator';
   end if;
-  -- A moderator whose own account a moderator or an admin restricted
-  -- (private.staff_restricted) reviews nothing, as private.support_visible:
-  -- an admin does.
-  if private.staff_restricted(v_me) and not private.is_admin(v_me) then
-    raise exception 'your account is restricted: an admin reviews this' using errcode = '42501', hint = 'not_moderator';
-  end if;
   select count(*) into v_total from public.jobs x
    where x.review_state = 'pending' and x.status = 'open' and x.employer_id <> v_me
      and not coalesce(x.hidden, false) and not private.is_suspended(x.employer_id)
      and (v_admin or not private.mod_conflict(v_me, x.employer_id))
-     and (v_admin or not private.employer_unconfirmed(x.employer_id));
+     and not private.employer_unconfirmed(x.employer_id);
   return coalesce((
     select jsonb_agg(jsonb_build_object(
              'id', j.id, 'title', j.title, 'description', j.description, 'category', j.category,
@@ -1753,7 +1881,7 @@ begin
                      where x.review_state = 'pending' and x.status = 'open' and x.employer_id <> v_me
                        and not coalesce(x.hidden, false) and not private.is_suspended(x.employer_id)
                        and (v_admin or not private.mod_conflict(v_me, x.employer_id))
-                       and (v_admin or not private.employer_unconfirmed(x.employer_id))) y
+                       and not private.employer_unconfirmed(x.employer_id)) y
              order by y.turn, y.created_at, y.id
              limit 200) o
       join public.jobs j on j.id = o.id
@@ -1820,8 +1948,10 @@ end;
 $$;
 
 -- As in 20261214000500_id_documents_only_when_sent.sql; nor the ID photos of
--- someone too close to the moderator (private.mod_conflict; own_case), unless
--- they are an admin.
+-- someone too close to the moderator (private.mod_conflict; own_case), nor
+-- of someone who may be under 18 or hasn't confirmed being 18 or over
+-- (private.possibly_minor, private.employer_unconfirmed; not_pending, as
+-- their request is in no moderator's queue), unless they are an admin.
 create or replace function public.mod_open_document(p_user uuid)
 returns void
 language plpgsql volatile security definer
@@ -1839,6 +1969,10 @@ begin
   if not private.is_admin(v_me) and private.mod_conflict(v_me, p_user) then
     raise exception 'another moderator decides this one' using errcode = '42501', hint = 'own_case';
   end if;
+  if not private.is_admin(v_me)
+     and (private.possibly_minor(p_user) or private.employer_unconfirmed(p_user)) then
+    raise exception 'this request isn''t waiting for a decision' using errcode = '42501', hint = 'not_pending';
+  end if;
   if not exists (select 1 from public.employer_verifications v where v.user_id = p_user and v.state = 'pending') then
     raise exception 'this request isn''t waiting for a decision' using errcode = '42501', hint = 'not_pending';
   end if;
@@ -1847,6 +1981,62 @@ begin
   end if;
   insert into public.moderation_log (moderator_id, action, target_kind, target_id, decision)
   values (v_me, 'view', 'verification', p_user, 'opened');
+end;
+$$;
+
+-- As in 20261214000700_moderator_decision_window.sql; a moderator who isn't
+-- an admin reads and deletes no ID file of someone who may be under 18, who
+-- hasn't confirmed being 18 or over (private.possibly_minor,
+-- private.employer_unconfirmed) or who is too close to them
+-- (private.mod_conflict), not even inside the 5- and 15-minute windows of a
+-- look or a decision from before: the storage policies (id_docs_select_moderator,
+-- id_docs_delete) follow the verification queue. create or replace keeps
+-- the function's rights from 20261214000400_moderator_document_window.sql.
+create or replace function private.moderator_may_open(p_folder text, p_uploaded_at timestamptz)
+returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_me     uuid := auth.uid();
+  v_folder uuid;
+  v_req    public.employer_verifications;
+  v_sent   boolean;
+begin
+  if v_me is null or p_folder is null
+     or p_folder !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    return false;
+  end if;
+  v_folder := p_folder::uuid;
+  if v_folder = v_me or not private.is_moderator(v_me) then
+    return false;
+  end if;
+  if not private.is_admin(v_me)
+     and (coalesce(private.possibly_minor(v_folder), true)
+          or private.employer_unconfirmed(v_folder)
+          or private.mod_conflict(v_me, v_folder)) then
+    return false;
+  end if;
+  select * into v_req from public.employer_verifications v where v.user_id = v_folder;
+  if not found or v_req.kind <> 'person' then
+    return false;
+  end if;
+  v_sent := private.id_documents_sent(v_folder);
+  return exists (
+    select 1
+      from public.moderation_log ml
+     where ml.moderator_id = v_me
+       and ml.target_kind = 'verification'
+       and ml.target_id = v_folder
+       and ((ml.action = 'view'
+             and v_sent
+             and private.id_document_current(v_folder, p_uploaded_at)
+             and ml.created_at > now() - interval '5 minutes'
+             and ml.created_at >= v_req.requested_at)
+            or (ml.action = 'verification'
+                and ml.created_at > now() - interval '15 minutes'
+                and p_uploaded_at <= ml.created_at
+                and v_req.requested_at <= ml.created_at)));
 end;
 $$;
 
@@ -1901,6 +2091,27 @@ begin
 end;
 $$;
 
+-- Keeps p_old, a public listing that a change sends back to review, as its
+-- applicants' copy (private.job_approved, by_moderator false) when no
+-- moderator's approved copy is on record (a trusted employer's job): they
+-- go on seeing what they applied to, never the words nobody checked yet
+-- (public.my_application_jobs); a copy of an earlier time is replaced by
+-- this one. A moderator's copy stays as it is.
+create or replace function private.listing_keep_shown(p_old public.jobs)
+returns void
+language sql volatile security definer
+set search_path = ''
+as $$
+  insert into private.job_approved (job_id, listing, by_moderator)
+  values (p_old.id, to_jsonb(p_old), false)
+  on conflict (job_id) do update set listing = excluded.listing, at = now()
+   where not private.job_approved.by_moderator;
+$$;
+
+revoke all on function private.listing_keep_shown(public.jobs) from public, anon, authenticated;
+-- jobs_review_hold runs as the client's role; only its own trigger calls it.
+grant execute on function private.listing_keep_shown(public.jobs) to authenticated;
+
 -- As in 20261229000500_review_hold_fixes.sql; a draft that was never public
 -- and that no moderator approved (one saved before the review existed has
 -- review_state 'approved' by the column's default) is decided as a new job
@@ -1917,7 +2128,17 @@ $$;
 -- job held again) is refused with hint adult_unconfirmed while the employer
 -- hasn't confirmed being 18 or over (private.employer_unconfirmed), as
 -- publishing is (private.jobs_adult_employer): a moderator's queue leaves
--- such an employer's listings out.
+-- such an employer's listings out. An approved, public listing sent back to
+-- review keeps a copy of itself as it was for its applicants, when no
+-- moderator's copy is on record (private.listing_keep_shown): one that was
+-- open or closed counts as public even with listed_at null, as a trusted
+-- employer's jobs and jobs approved before the review existed have it.
+-- As in 20261229000600_review_followups.sql; the youth check also covers a
+-- job that was open to people under 18 before the change: raising its age to
+-- 18 together with new words sends it back to a moderator too, so its
+-- applicants under 18 (closed out by the new age) never read or are told the
+-- unchecked words (private.jobs_after_update leaves the title out of a held
+-- job's notice; private.listing_keep_shown keeps the checked copy).
 create or replace function private.jobs_review_hold()
 returns trigger
 language plpgsql
@@ -1968,9 +2189,10 @@ begin
     new.review_state := 'pending';
     new.review_reason := null;
   end if;
-  -- Open to people under 18, and its words (title, description, skills,
-  -- schedule details), the schedule or the age changed: back to the queue.
-  if old.review_state = 'approved' and private.listing_youth_review(new)
+  -- Open to people under 18 (before or after the change), and its words
+  -- (title, description, skills, schedule details), the schedule or the age
+  -- changed: back to the queue.
+  if old.review_state = 'approved' and (private.listing_youth_review(new) or private.listing_youth_review(old))
      and (new.title, new.description, new.skills, new.duration, new.min_age, new.schedule_kind, new.start_date,
           new.end_date, new.weekdays, new.start_time, new.end_time)
          is distinct from
@@ -2000,6 +2222,14 @@ begin
   if new.review_state = 'pending' and new.status = 'open'
      and (old.review_state <> 'pending' or old.status <> 'open') then
     perform private.listing_hold_limits(new.id, new.employer_id, false, true);
+  end if;
+  -- A public listing sent back to review: its applicants keep the version
+  -- they saw (private.listing_keep_shown).
+  -- A listing that was open or closed was public even with listed_at null
+  -- (a trusted employer's job goes live at once and keeps it null).
+  if new.review_state = 'pending' and old.review_state = 'approved'
+     and (old.listed_at is not null or old.status <> 'draft') then
+    perform private.listing_keep_shown(old);
   end if;
   return new;
 end;
@@ -2141,86 +2371,107 @@ declare
   v_a    int;
   v_b    int;
   v_unit boolean;
-  v_word text;
-  v_dig  text;
   v_s1   text;
   v_s2   text;
   -- The longest day or shift named, and the days in a week.
   v_daily numeric;
   v_days  int;
   v_seven text;
+  -- Numbers in words: the words and their values, in the same order.
+  c_tens   constant text[] := array['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty'];
+  c_units  constant text[] := array['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+  c_en     constant text[] := array['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'eleven',
+                                    'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen',
+                                    'nineteen', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty'];
+  c_en_n   constant int[] := array[1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 30, 40, 50, 60,
+                                   70, 80];
+  c_cs     constant text[] := array['jednadvacet', 'dvaadvacet', 'triadvacet', 'ctyriadvacet', 'nula', 'nuly', 'nule', 'jedna',
+                                    'jeden', 'jedno', 'jedne', 'jednu', 'jednoho', 'jednom', 'dva', 'dve', 'dvou',
+                                    'dvema', 'tri', 'trech', 'trem', 'tremi', 'ctyri', 'ctyr', 'ctyrech', 'ctyrem',
+                                    'ctyrmi', 'pet', 'peti', 'sest', 'sesti', 'sedm', 'sedmi', 'osm', 'osmi', 'devet',
+                                    'deviti', 'deset', 'deseti', 'jedenact', 'jedenacti', 'dvanact', 'dvanacti',
+                                    'trinact', 'trinacti', 'ctrnact', 'ctrnacti', 'patnact', 'patnacti', 'sestnact',
+                                    'sestnacti', 'sedmnact', 'sedmnacti', 'osmnact', 'osmnacti', 'devatenact',
+                                    'devatenacti', 'dvacet', 'dvaceti'];
+  c_cs_n   constant int[] := array[21, 22, 23, 24, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3,
+                                   3, 4, 4, 4, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14,
+                                   14, 15, 15, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20];
 begin
-  -- English tens and units ("forty-five", "twenty one"), then the words.
-  for v_word, v_dig in select t.w || '[-–—[:space:]]+' || u.w, (t.d + u.d)::text
-                         from (values ('twenty', 20), ('thirty', 30), ('forty', 40), ('fifty', 50), ('sixty', 60),
-                                      ('seventy', 70), ('eighty', 80)) t(w, d)
-                        cross join (values ('one', 1), ('two', 2), ('three', 3), ('four', 4), ('five', 5), ('six', 6),
-                                           ('seven', 7), ('eight', 8), ('nine', 9)) u(w, d) loop
-    v_txt := regexp_replace(v_txt, '\m' || v_word || '(?![[:alpha:]])', v_dig, 'g');
+  -- Every pattern below is a constant (the same text on every call), so
+  -- Postgres compiles each once per session and keeps it; most checks run
+  -- only when the words they look for are there at all (strpos), which
+  -- keeps a job's insert well under a few milliseconds.
+  -- English tens and units ("forty-five", "twenty one"), then the words,
+  -- one occurrence at a time.
+  loop
+    v_m := regexp_match(v_txt, '\m(twenty|thirty|forty|fifty|sixty|seventy|eighty)[-–—[:space:]]+'
+                               '(one|two|three|four|five|six|seven|eight|nine)(?![[:alpha:]])');
+    exit when v_m is null;
+    v_txt := regexp_replace(v_txt, '\m(twenty|thirty|forty|fifty|sixty|seventy|eighty)[-–—[:space:]]+'
+                                   '(one|two|three|four|five|six|seven|eight|nine)(?![[:alpha:]])',
+                            ((array_position(c_tens, v_m[1]) + 1) * 10 + array_position(c_units, v_m[2]))::text);
   end loop;
-  for v_word, v_dig in select x.w, x.d from (values
-                          ('one', '1'), ('two', '2'), ('three', '3'), ('four', '4'), ('five', '5'), ('six', '6'),
-                          ('seven', '7'), ('eight', '8'), ('nine', '9'), ('eleven', '11'), ('twelve', '12'),
-                          ('thirteen', '13'), ('fourteen', '14'), ('fifteen', '15'), ('sixteen', '16'),
-                          ('seventeen', '17'), ('eighteen', '18'), ('nineteen', '19'), ('twenty', '20'),
-                          ('thirty', '30'), ('forty', '40'), ('fifty', '50'), ('sixty', '60'), ('seventy', '70'),
-                          ('eighty', '80')) x(w, d) loop
-    v_txt := regexp_replace(v_txt, '\m' || v_word || '(?![[:alpha:]])', v_dig, 'g');
+  loop
+    v_m := regexp_match(v_txt, '\m(one|two|three|four|five|six|seven|eight|nine|eleven|twelve|thirteen|fourteen'
+                               '|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty'
+                               '|seventy|eighty)(?![[:alpha:]])');
+    exit when v_m is null;
+    v_txt := regexp_replace(v_txt, '\m(one|two|three|four|five|six|seven|eight|nine|eleven|twelve|thirteen|fourteen'
+                                   '|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty'
+                                   '|seventy|eighty)(?![[:alpha:]])',
+                            c_en_n[array_position(c_en, v_m[1])]::text);
   end loop;
   -- "ten" is also a Czech word ("ten den"): only before hours, a time or a span.
   v_txt := regexp_replace(v_txt, '\mten(?=[-–—[:space:]]*(?:hours?\M|hrs?\M|h\M|[ap]\.?m\M|o.?clock|to\M|until|till'
                                  '|[-–—]|[0-9]))', '10', 'g');
   -- Numbers in words, nula to dvacet čtyři in their case forms ("od čtyř
-  -- ráno", "do šesti", "dvanáctihodinové"), read as digits first.
-  for v_word, v_dig in select x.w, x.d from (values
-                          ('(?:dvacet[[:space:]]+jedna|jednadvacet)', '21'),
-                          ('(?:dvacet[[:space:]]+dva|dvaadvacet)', '22'),
-                          ('(?:dvacet[[:space:]]+tri|triadvacet)', '23'),
-                          ('(?:dvacet[[:space:]]+ctyri|ctyriadvacet)', '24'),
-                          ('(?:nula|nuly|nule)', '0'),
-                          ('(?:jedna|jeden|jedno|jedne|jednu|jednoho|jednom)', '1'),
-                          ('(?:dva|dve|dvou|dvema)', '2'),
-                          ('(?:tri|trech|trem|tremi)', '3'),
-                          ('(?:ctyri|ctyr|ctyrech|ctyrem|ctyrmi)', '4'),
-                          ('(?:pet|peti)', '5'),
-                          ('(?:sest|sesti)', '6'),
-                          ('(?:sedm|sedmi)', '7'),
-                          ('(?:osm|osmi)', '8'),
-                          ('(?:devet|deviti)', '9'),
-                          ('(?:deset|deseti)', '10'),
-                          ('(?:jedenact|jedenacti)', '11'),
-                          ('(?:dvanact|dvanacti)', '12'),
-                          ('(?:trinact|trinacti)', '13'),
-                          ('(?:ctrnact|ctrnacti)', '14'),
-                          ('(?:patnact|patnacti)', '15'),
-                          ('(?:sestnact|sestnacti)', '16'),
-                          ('(?:sedmnact|sedmnacti)', '17'),
-                          ('(?:osmnact|osmnacti)', '18'),
-                          ('(?:devatenact|devatenacti)', '19'),
-                          ('(?:dvacet|dvaceti)', '20')) x(w, d) loop
-    v_txt := regexp_replace(v_txt, '\m' || v_word || '(?=hodin|krat|[^[:alpha:]]|$)', v_dig, 'g');
+  -- ráno", "do šesti", "dvanáctihodinové"), read as digits first (the
+  -- longest form that fits: "dvacet jedna" is 21, not 20 and 1: its
+  -- second word comes as v_m[1], any other form as v_m[2]).
+  loop
+    v_m := regexp_match(v_txt, '\m(?:dvacet[[:space:]]+(jedna|dva|tri|ctyri)|(jednadvacet|dvaadvacet|triadvacet'
+                               '|ctyriadvacet|nula|nuly|nule|jedna|jeden|jedno|jedne|jednu|jednoho|jednom|dva|dve'
+                               '|dvou|dvema|tri|trech|trem|tremi|ctyri|ctyr|ctyrech|ctyrem|ctyrmi|pet|peti|sest'
+                               '|sesti|sedm|sedmi|osm|osmi|devet|deviti|deset|deseti|jedenact|jedenacti|dvanact'
+                               '|dvanacti|trinact|trinacti|ctrnact|ctrnacti|patnact|patnacti|sestnact|sestnacti'
+                               '|sedmnact|sedmnacti|osmnact|osmnacti|devatenact|devatenacti|dvacet|dvaceti))'
+                               '(?=hodin|krat|[^[:alpha:]]|$)');
+    exit when v_m is null;
+    v_txt := regexp_replace(v_txt, '\m(?:dvacet[[:space:]]+(jedna|dva|tri|ctyri)|(jednadvacet|dvaadvacet|triadvacet'
+                                   '|ctyriadvacet|nula|nuly|nule|jedna|jeden|jedno|jedne|jednu|jednoho|jednom|dva|dve'
+                                   '|dvou|dvema|tri|trech|trem|tremi|ctyri|ctyr|ctyrech|ctyrem|ctyrmi|pet|peti|sest'
+                                   '|sesti|sedm|sedmi|osm|osmi|devet|deviti|deset|deseti|jedenact|jedenacti|dvanact'
+                                   '|dvanacti|trinact|trinacti|ctrnact|ctrnacti|patnact|patnacti|sestnact|sestnacti'
+                                   '|sedmnact|sedmnacti|osmnact|osmnacti|devatenact|devatenacti|dvacet|dvaceti))'
+                                   '(?=hodin|krat|[^[:alpha:]]|$)',
+                            case when v_m[1] is not null then 20 + c_cs_n[array_position(c_cs, v_m[1])]
+                                 else c_cs_n[array_position(c_cs, v_m[2])] end::text);
   end loop;
   -- Ages ("15-18 let", "18–24 years") are no hours: left out, as the
   -- title and description are read too (private.jobs_youth_hours).
   v_txt := regexp_replace(v_txt, '[0-9]{1,2}[[:space:]]*[-–—][[:space:]]*[0-9]{1,2}[[:space:]]*'
                                  '(?:let|roku|rok|years?|yrs)(?![[:alpha:]])', ' ', 'g');
-  -- The night, named.
-  if v_txt ~ '\m(noc[[:alpha:]]*|night[[:alpha:]]*|overnight|midnight|nonstop|non-stop)\M'
-     or v_txt ~ 'pulnoc' or v_txt ~ '24[[:space:]]*/[[:space:]]*7'
-     or v_txt ~ '\m(?:do|until|till)[[:space:]]+(?:the[[:space:]]+)?(?:rana|rano|morning)\M' then
+  -- The night, named, and shift patterns that mean the night or shifts of
+  -- 12 hours.
+  if v_txt ~ ('\m(noc[[:alpha:]]*|night[[:alpha:]]*|overnight|midnight|nonstop|non-stop)\M'
+              '|pulnoc|24[[:space:]]*/[[:space:]]*7'
+              '|\m(?:do|until|till)[[:space:]]+(?:the[[:space:]]+)?(?:rana|rano|morning)\M'
+              '|\mnepretrzit[[:alpha:]]*[[:space:]]+provoz|\m(?:trismenn|3[-–—[:space:]]*smenn)'
+              '|\mdvanactk|\mkratk[[:alpha:]]*[[:space:]]+a[[:space:]]+dlouh[[:alpha:]]*[[:space:]]+tyd'
+              '|\m[0-9]{1,2}[-–—]?hodinovk|\m3[-–—[:space:]]*shift'
+              '|\mcontinuous[[:space:]]+(?:operation|production|shifts?)\M') then
     return true;
   end if;
-  -- Shift patterns that mean the night or shifts of 12 hours.
-  if v_txt ~ '\mnepretrzit[[:alpha:]]*[[:space:]]+provoz' or v_txt ~ '\m(?:trismenn|3[-–—[:space:]]*smenn)'
-     or v_txt ~ '\mdvanactk' or v_txt ~ '\mkratk[[:alpha:]]*[[:space:]]+a[[:space:]]+dlouh[[:alpha:]]*[[:space:]]+tyd'
-     or v_txt ~ '\m[0-9]{1,2}[-–—]?hodinovk' or v_txt ~ '\m3[-–—[:space:]]*shift'
-     or v_txt ~ '\mcontinuous[[:space:]]+(?:operation|production|shifts?)\M' then
-    return true;
+  -- Everything below reads numbers: without a digit, nothing to find.
+  if strpos(v_txt, '0') + strpos(v_txt, '1') + strpos(v_txt, '2') + strpos(v_txt, '3') + strpos(v_txt, '4')
+     + strpos(v_txt, '5') + strpos(v_txt, '6') + strpos(v_txt, '7') + strpos(v_txt, '8') + strpos(v_txt, '9') = 0 then
+    return false;
   end if;
   -- A shift's length glued to its unit ("12hodinové směny", "12-hodinová
   -- směna"), over 8; not a week ("40hodinový pracovní týden", "úvazek").
   for v_m in select regexp_matches(v_txt, '(?:^|[^0-9.,:[:alpha:]])([0-9]{1,3})[[:space:]]*[-–—]?[[:space:]]*hodinov[[:alpha:]]*'
-                                          '(?:[[:space:]]+([[:alpha:]]+))?(?:[[:space:]]+([[:alpha:]]+))?', 'g') loop
+                                          '(?:[[:space:]]+([[:alpha:]]+))?(?:[[:space:]]+([[:alpha:]]+))?', 'g')
+               where strpos(v_txt, 'hodinov') > 0 loop
     if not coalesce(v_m[2] ~ '^(?:tyd|week|mesic|month|uvaz)', false)
        and not coalesce(v_m[3] ~ '^(?:tyd|week|mesic|month|uvaz)', false) then
       if v_m[1]::int > 8 then
@@ -2230,7 +2481,8 @@ begin
     end if;
   end loop;
   -- "po 12 hodinách": shifts of so many hours.
-  for v_m in select regexp_matches(v_txt, '\mpo[[:space:]]+([0-9]{1,2})[[:space:]]*(?:hodinach|hodinkach)\M', 'g') loop
+  for v_m in select regexp_matches(v_txt, '\mpo[[:space:]]+([0-9]{1,2})[[:space:]]*(?:hodinach|hodinkach)\M', 'g')
+               where strpos(v_txt, 'hodin') > 0 loop
     if v_m[1]::int > 8 then
       return true;
     end if;
@@ -2239,14 +2491,16 @@ begin
   -- A whole hour in the morning ("4 ráno", "od 4 ráno", "do 2 ráno"): the
   -- night before 6, or until 6.
   for v_m in select regexp_matches(v_txt, '(?:^|[^0-9:.,[:alpha:]])(?:(od|do|az|v|ve|from|until|till|at)[[:space:]]+)?'
-                                          '([0-9]{1,2})[[:space:]]*(?:h|hod|hodin|hodiny)?\.?[[:space:]]+(?:rano|rana)\M', 'g') loop
+                                          '([0-9]{1,2})[[:space:]]*(?:h|hod|hodin|hodiny)?\.?[[:space:]]+(?:rano|rana)\M', 'g')
+               where strpos(v_txt, 'ran') > 0 loop
     v_a := v_m[2]::int;
     if v_a < 6 or (v_a = 6 and v_m[1] in ('do', 'az', 'until', 'till')) then
       return true;
     end if;
   end loop;
   -- A bare start "od 4" in a morning shift ("ranní směna od 4"): the night.
-  if v_txt ~ '\m(?:rann[[:alpha:]]*|rano|rana|morning|early)\M' then
+  if (strpos(v_txt, 'ran') > 0 or strpos(v_txt, 'morning') > 0 or strpos(v_txt, 'early') > 0)
+     and v_txt ~ '\m(?:rann[[:alpha:]]*|rano|rana|morning|early)\M' then
     for v_m in select regexp_matches(v_txt, '\m(?:od|from)[[:space:]]+([0-9]{1,2})'
                                             '(?=[[:space:]]*(?:$|[,;)!?]|' || c_stop || '))', 'g') loop
       if v_m[1]::int < 6 then
@@ -2283,7 +2537,10 @@ begin
                                           '|about|around)\.?[[:space:]]+){0,3}'
                                           || c_num || '[[:space:]]*' || c_unit || '(?![[:alpha:]])'
                                           '(?!\.?[[:space:]]*(?:(?:za|na|a|per|each|every|in[[:space:]]+a|/)[[:space:]]*)?'
-                                          || c_week || ')', 'g') loop
+                                          || c_week || ')', 'g')
+               where strpos(v_txt, 'denne') > 0 or strpos(v_txt, 'daily') > 0 or strpos(v_txt, 'smen') > 0
+                  or strpos(v_txt, 'shift') > 0 or strpos(v_txt, 'kazdy') > 0 or strpos(v_txt, 'day') > 0
+                  or strpos(v_txt, 'work') > 0 loop
     if (v_m[1] || '.' || coalesce(v_m[2], '0'))::numeric > 8 then
       return true;
     end if;
@@ -2292,7 +2549,8 @@ begin
   -- ... or so many times so many hours ("5 x 10 h"), which also count in
   -- the week below.
   for v_m in select regexp_matches(v_txt, '(?:^|[^0-9.,[:alpha:]])([0-9]{1,2})[[:space:]]*[x×*][[:space:]]*' || c_num
-                                          || '[[:space:]]*' || c_unit || '(?![[:alpha:]])', 'g') loop
+                                          || '[[:space:]]*' || c_unit || '(?![[:alpha:]])', 'g')
+               where strpos(v_txt, 'x') > 0 or strpos(v_txt, '×') > 0 or strpos(v_txt, '*') > 0 loop
     if (v_m[2] || '.' || coalesce(v_m[3], '0'))::numeric > 8 then
       return true;
     end if;
@@ -2343,7 +2601,8 @@ begin
   select max(m[1]::int) into v_days
     from regexp_matches(v_txt, '\m([0-9]{1,2})[[:space:]]*[-–—]?[[:space:]]*(?:x|×|krat|dn[[:alpha:]]*|den|days?|times)\.?'
                                '[[:space:]]*(?:(?:v|ve|za|na|a|per|each|in[[:space:]]+a|/)[[:space:]]*)?'
-                               '(?:tydnu|tydne|tydenne|tyden|week|weekly)\M', 'g') m;
+                               '(?:tydnu|tydne|tydenne|tyden|week|weekly)\M', 'g') m
+   where strpos(v_txt, 'tyd') > 0 or strpos(v_txt, 'week') > 0;
   -- ... a span of weekdays ("po-so", "pondělí až neděle", "Mon-Sun") ...
   select greatest(v_days, max(((private.listing_weekday(m[2]) - private.listing_weekday(m[1]) + 7) % 7) + 1))
     into v_days
@@ -2355,7 +2614,10 @@ begin
                                '\M', 'g') m;
   -- ... else every day ("každý den", "i o víkendech", "denně" not next to
   -- hours: "8 hodin denně" is a day's length).
-  if v_days is null then
+  if v_days is null
+     and (strpos(v_txt, 'kazd') > 0 or strpos(v_txt, 'every') > 0 or strpos(v_txt, 'denne') > 0
+          or strpos(v_txt, 'daily') > 0 or strpos(v_txt, 'tyden') > 0 or strpos(v_txt, 'week') > 0
+          or strpos(v_txt, 'vikend') > 0) then
     v_seven := regexp_replace(v_txt, c_num || '[[:space:]]*[-–—]?[[:space:]]*' || c_unit || '\.?[[:space:]]*(?:denne|daily)', ' ', 'g');
     v_seven := regexp_replace(v_seven, '\m(?:denne|daily)[[:space:]:,=-]*(?:(?:po|max|asi|az|cca|up[[:space:]]+to|about|around)\.?'
                                        '[[:space:]]+){0,3}[0-9]', ' ', 'g');
@@ -2383,127 +2645,138 @@ begin
     return true;
   end if;
 
-  -- Clock times, with a colon or a dot; not an amount ("2.50 h", "5.50 Kč")
-  -- nor a date ("23.12.", "1.12.2027").
-  v_clk := regexp_replace(v_txt, '[0-9]+[.,][0-9]+[[:space:]]*(?:' || c_unit
-                                 || '(?![[:alpha:]])|kc|czk|eur|€|\$|,-)', ' ', 'g');
-  v_clk := regexp_replace(v_clk, '(^|[^0-9])[0-9]{1,2}\.(?:0?[1-9]|1[0-2])\.', '\1 ', 'g');
-  for v_m in select regexp_matches(v_clk, '(?:^|[^0-9.,[:alpha:]])([0-9]{1,2})[:.]([0-5][0-9])(?![0-9])', 'g') loop
-    v_a := v_m[1]::int * 60 + v_m[2]::int;
-    if v_m[1]::int <= 24 and (v_a < 360 or v_a > 1320) then
-      return true;
-    end if;
-  end loop;
-  -- A clock time with minutes that starts the work at 22:00 or later or
-  -- before 06:00 ("od 22:00", "from 5.30"), or ends it after 22:00 or at
-  -- 06:00 or earlier ("do 6:00").
-  for v_m in select regexp_matches(v_clk, '\m(od|from|v|at|do|until|till|to)[[:space:]]+([0-9]{1,2})[:.]([0-5][0-9])'
-                                          '(?![0-9])', 'g') loop
-    v_a := v_m[2]::int * 60 + v_m[3]::int;
-    if v_m[2]::int <= 24 and ((v_m[1] in ('od', 'from', 'v', 'at') and (v_a >= 1320 or v_a < 360))
-                              or (v_m[1] not in ('od', 'from', 'v', 'at') and (v_a > 1320 or v_a <= 360))) then
-      return true;
-    end if;
-  end loop;
-  -- Spans of clock times, at least one with minutes ("22:00-06:00",
-  -- "22:00–6", "od 22:00 do 6:00", "from 8:00 to 20"): the night when the
-  -- span starts at 22:00 or later or before 06:00, ends after 22:00 or
-  -- wraps past midnight; a shift over 8 hours when it is longer.
-  for v_m in select regexp_matches(v_clk, '(?:^|[^0-9:.,[:alpha:]])([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*(?:h|hod)?\.?'
-                                          '[[:space:]]*(?:[-–—]|do|to|until|till|az)[[:space:]]*'
-                                          '([0-9]{1,2})(?:[:.]([0-5][0-9]))?(?![0-9])', 'g') loop
-    if (v_m[2] is not null or v_m[4] is not null) and v_m[1]::int <= 24 and v_m[3]::int <= 24 then
-      v_a := v_m[1]::int * 60 + coalesce(v_m[2], '0')::int;
-      v_b := v_m[3]::int * 60 + coalesce(v_m[4], '0')::int;
-      if v_a >= 1320 or v_a < 360 or v_b > 1320 or v_b <= v_a or v_b - v_a > 480 then
+  -- Clock times and spans with minutes need a colon or a dot.
+  if v_txt ~ '[0-9][:.][0-5][0-9]' then
+    -- Clock times, with a colon or a dot; not an amount ("2.50 h", "5.50 Kč")
+    -- nor a date ("23.12.", "1.12.2027").
+    v_clk := regexp_replace(v_txt, '[0-9]+[.,][0-9]+[[:space:]]*(?:' || c_unit
+                                   || '(?![[:alpha:]])|kc|czk|eur|€|\$|,-)', ' ', 'g');
+    v_clk := regexp_replace(v_clk, '(^|[^0-9])[0-9]{1,2}\.(?:0?[1-9]|1[0-2])\.', '\1 ', 'g');
+    for v_m in select regexp_matches(v_clk, '(?:^|[^0-9.,[:alpha:]])([0-9]{1,2})[:.]([0-5][0-9])(?![0-9])', 'g') loop
+      v_a := v_m[1]::int * 60 + v_m[2]::int;
+      if v_m[1]::int <= 24 and (v_a < 360 or v_a > 1320) then
         return true;
       end if;
-    end if;
-  end loop;
-  -- Spans of am/pm times, one side at least with am or pm ("8am-8pm", "8am
-  -- to 8pm", "9-5pm", "10am-2"): over 8 hours, ending after 22:00, starting
-  -- before 06:00 or wrapping past midnight.
-  for v_m in select regexp_matches(v_txt, '(?:^|[^0-9[:alpha:]])([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*'
-                                          '(?:(a|p)\.?m\.?)?[[:space:]]*(?:[-–—]|\mto\M|\muntil\M|\mtill\M)[[:space:]]*'
-                                          '([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*(?:(a|p)\.?m\.?)?(?![[:alpha:]0-9])',
-                                   'g') loop
-    v_s1 := coalesce(v_m[3], v_m[6]);
-    v_s2 := coalesce(v_m[6], v_m[3]);
-    if v_s1 is null or v_m[1]::int not between 1 and 12 or v_m[4]::int not between 1 and 12 then
-      continue;
-    end if;
-    v_a := (v_m[1]::int % 12 + case when v_s1 = 'p' then 12 else 0 end) * 60 + coalesce(v_m[2], '0')::int;
-    v_b := (v_m[4]::int % 12 + case when v_s2 = 'p' then 12 else 0 end) * 60 + coalesce(v_m[5], '0')::int;
-    -- "9-5pm" is 9am to 5pm; "10am-2" is 10am to 2pm.
-    if v_m[3] is null and v_a > v_b and v_a >= 720 then
-      v_a := v_a - 720;
-    elsif v_m[6] is null and v_b <= v_a and v_b < 720 then
-      v_b := v_b + 720;
-    end if;
-    if v_a < 360 or v_a >= 1320 or v_b > 1320 or v_b <= v_a or v_b - v_a > 480 then
-      return true;
-    end if;
-  end loop;
-  -- 10pm or later, before 6am.
-  for v_m in select regexp_matches(v_txt, '(?:^|[^0-9[:alpha:]])([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*'
-                                          '(a|p)\.?m\.?(?![[:alpha:]])', 'g') loop
-    v_a := v_m[1]::int;
-    if v_a between 1 and 12 then
-      v_a := (v_a % 12 + case when v_m[3] = 'p' then 12 else 0 end) * 60 + coalesce(v_m[2], '0')::int;
-      if v_a < 360 or v_a >= 1320 then
+    end loop;
+    -- A clock time with minutes that starts the work at 22:00 or later or
+    -- before 06:00 ("od 22:00", "from 5.30"), or ends it after 22:00 or at
+    -- 06:00 or earlier ("do 6:00").
+    for v_m in select regexp_matches(v_clk, '\m(od|from|v|at|do|until|till|to)[[:space:]]+([0-9]{1,2})[:.]([0-5][0-9])'
+                                            '(?![0-9])', 'g') loop
+      v_a := v_m[2]::int * 60 + v_m[3]::int;
+      if v_m[2]::int <= 24 and ((v_m[1] in ('od', 'from', 'v', 'at') and (v_a >= 1320 or v_a < 360))
+                                or (v_m[1] not in ('od', 'from', 'v', 'at') and (v_a > 1320 or v_a <= 360))) then
         return true;
       end if;
-    end if;
-  end loop;
-  -- Spans of whole hours ("22-06", "20-23", "23–4 h", "8-20", "od 22 do 6",
-  -- "22 až 6", "od 11 večer do 6 ráno"); not an amount of hours a week or a
-  -- month ("15-20 hodin týdně") nor a count ("2-3 lidi", "22-25 Kč", "1-2x").
-  v_clk := regexp_replace(v_txt, '[0-9]{1,2}[[:space:]]*[-–—][[:space:]]*[0-9]{1,3}[[:space:]]*' || c_unit
-                                 || '\.?[[:space:]]*(?:za[[:space:]]+|/[[:space:]]*|a[[:space:]]+|per[[:space:]]+)?'
-                                 || c_week, ' ', 'g');
-  -- "od 22 do 6", "from 8 to 20", "22 až 6", "9 to 5": read as "22 - 6".
-  v_clk := regexp_replace(v_clk, '\m(?:od|from)[[:space:]]+([0-9]{1,2})((?:[[:space:]]*(?:h|hod|hodin|hodiny)\.?)?'
-                                 '(?:[[:space:]]+' || c_part || ')?)[[:space:]]+(?:do|to|until|till)[[:space:]]+(?=[0-9])',
-                          ' \1\2 - ', 'g');
-  v_clk := regexp_replace(v_clk, '(^|[^0-9:.,[:alpha:]])([0-9]{1,2})((?:[[:space:]]*(?:h|hod|hodin|hodiny)\.?)?'
-                                 '(?:[[:space:]]+' || c_part || ')?)[[:space:]]+(?:az|to)[[:space:]]+(?=[0-9])',
-                          '\1\2\3 - ', 'g');
-  for v_m in select regexp_matches(v_clk, '(?:^|[^0-9:.,[:alpha:]])([0-9]{1,2})[[:space:]]*(?:(?:h|hod|hodin|hodiny)\.?)?'
-                                          '[[:space:]]*(' || c_part || ')?[[:space:]]*[-–—]'
-                                          '[[:space:]]*([0-9]{1,2})(?![0-9:]|\.[0-9])[[:space:]]*'
-                                          '([[:alpha:]]+|%|€|\$|,-)?(?:[[:space:]]+([[:alpha:]]+))?', 'g') loop
-    v_a := v_m[1]::int;
-    v_b := v_m[3]::int;
-    if v_a > 24 or v_b > 24 or coalesce(v_m[4] ~ c_cnt, false) then
-      continue;
-    end if;
-    v_unit := coalesce(v_m[4] ~ ('^' || c_unit || '$'), false);
-    if v_m[2] in ('vecer', 'odpoledne') and v_a < 12 then
-      v_a := v_a + 12;
-    end if;
-    -- "od 2 do 4 odpoledne": both in the afternoon.
-    if (v_m[4] in ('vecer', 'odpoledne') or (v_unit and v_m[5] in ('vecer', 'odpoledne'))) and v_b < 12 then
-      v_b := v_b + 12;
-      if v_a < 12 and v_a + 12 < v_b then
+    end loop;
+    -- Spans of clock times, at least one with minutes ("22:00-06:00",
+    -- "22:00–6", "od 22:00 do 6:00", "from 8:00 to 20"): the night when the
+    -- span starts at 22:00 or later or before 06:00, ends after 22:00 or
+    -- wraps past midnight; a shift over 8 hours when it is longer.
+    for v_m in select regexp_matches(v_clk, '(?:^|[^0-9:.,[:alpha:]])([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*(?:h|hod)?\.?'
+                                            '[[:space:]]*(?:[-–—]|do|to|until|till|az)[[:space:]]*'
+                                            '([0-9]{1,2})(?:[:.]([0-5][0-9]))?(?![0-9])', 'g') loop
+      if (v_m[2] is not null or v_m[4] is not null) and v_m[1]::int <= 24 and v_m[3]::int <= 24 then
+        v_a := v_m[1]::int * 60 + coalesce(v_m[2], '0')::int;
+        v_b := v_m[3]::int * 60 + coalesce(v_m[4], '0')::int;
+        if v_a >= 1320 or v_a < 360 or v_b > 1320 or v_b <= v_a or v_b - v_a > 480 then
+          return true;
+        end if;
+      end if;
+    end loop;
+  end if;
+  -- Times with am or pm.
+  if v_txt ~ '[0-9][[:space:]]*[ap]\.?m' then
+    -- Spans of am/pm times, one side at least with am or pm ("8am-8pm", "8am
+    -- to 8pm", "9-5pm", "10am-2"): over 8 hours, ending after 22:00, starting
+    -- before 06:00 or wrapping past midnight.
+    for v_m in select regexp_matches(v_txt, '(?:^|[^0-9[:alpha:]])([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*'
+                                            '(?:(a|p)\.?m\.?)?[[:space:]]*(?:[-–—]|\mto\M|\muntil\M|\mtill\M)[[:space:]]*'
+                                            '([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*(?:(a|p)\.?m\.?)?(?![[:alpha:]0-9])',
+                                     'g') loop
+      v_s1 := coalesce(v_m[3], v_m[6]);
+      v_s2 := coalesce(v_m[6], v_m[3]);
+      if v_s1 is null or v_m[1]::int not between 1 and 12 or v_m[4]::int not between 1 and 12 then
+        continue;
+      end if;
+      v_a := (v_m[1]::int % 12 + case when v_s1 = 'p' then 12 else 0 end) * 60 + coalesce(v_m[2], '0')::int;
+      v_b := (v_m[4]::int % 12 + case when v_s2 = 'p' then 12 else 0 end) * 60 + coalesce(v_m[5], '0')::int;
+      -- "9-5pm" is 9am to 5pm; "10am-2" is 10am to 2pm.
+      if v_m[3] is null and v_a > v_b and v_a >= 720 then
+        v_a := v_a - 720;
+      elsif v_m[6] is null and v_b <= v_a and v_b < 720 then
+        v_b := v_b + 720;
+      end if;
+      if v_a < 360 or v_a >= 1320 or v_b > 1320 or v_b <= v_a or v_b - v_a > 480 then
+        return true;
+      end if;
+    end loop;
+    -- 10pm or later, before 6am.
+    for v_m in select regexp_matches(v_txt, '(?:^|[^0-9[:alpha:]])([0-9]{1,2})(?:[:.]([0-5][0-9]))?[[:space:]]*'
+                                            '(a|p)\.?m\.?(?![[:alpha:]])', 'g') loop
+      v_a := v_m[1]::int;
+      if v_a between 1 and 12 then
+        v_a := (v_a % 12 + case when v_m[3] = 'p' then 12 else 0 end) * 60 + coalesce(v_m[2], '0')::int;
+        if v_a < 360 or v_a >= 1320 then
+          return true;
+        end if;
+      end if;
+    end loop;
+  end if;
+  -- Spans of whole hours: a number, then a dash or words that become one
+  -- below, then a number.
+  if v_txt ~ '[0-9][^0-9]*(?:[-–—]|\m(?:az|to|do|until|till)\M)[[:space:]]*[0-9]' then
+    -- Spans of whole hours ("22-06", "20-23", "23–4 h", "8-20", "od 22 do 6",
+    -- "22 až 6", "od 11 večer do 6 ráno"); not an amount of hours a week or a
+    -- month ("15-20 hodin týdně") nor a count ("2-3 lidi", "22-25 Kč", "1-2x").
+    v_clk := regexp_replace(v_txt, '[0-9]{1,2}[[:space:]]*[-–—][[:space:]]*[0-9]{1,3}[[:space:]]*' || c_unit
+                                   || '\.?[[:space:]]*(?:za[[:space:]]+|/[[:space:]]*|a[[:space:]]+|per[[:space:]]+)?'
+                                   || c_week, ' ', 'g');
+    -- "od 22 do 6", "from 8 to 20", "22 až 6", "9 to 5": read as "22 - 6".
+    v_clk := regexp_replace(v_clk, '\m(?:od|from)[[:space:]]+([0-9]{1,2})((?:[[:space:]]*(?:h|hod|hodin|hodiny)\.?)?'
+                                   '(?:[[:space:]]+' || c_part || ')?)[[:space:]]+(?:do|to|until|till)[[:space:]]+(?=[0-9])',
+                            ' \1\2 - ', 'g');
+    v_clk := regexp_replace(v_clk, '(^|[^0-9:.,[:alpha:]])([0-9]{1,2})((?:[[:space:]]*(?:h|hod|hodin|hodiny)\.?)?'
+                                   '(?:[[:space:]]+' || c_part || ')?)[[:space:]]+(?:az|to)[[:space:]]+(?=[0-9])',
+                            '\1\2\3 - ', 'g');
+    for v_m in select regexp_matches(v_clk, '(?:^|[^0-9:.,[:alpha:]])([0-9]{1,2})[[:space:]]*(?:(?:h|hod|hodin|hodiny)\.?)?'
+                                            '[[:space:]]*(' || c_part || ')?[[:space:]]*[-–—]'
+                                            '[[:space:]]*([0-9]{1,2})(?![0-9:]|\.[0-9])[[:space:]]*'
+                                            '([[:alpha:]]+|%|€|\$|,-)?(?:[[:space:]]+([[:alpha:]]+))?', 'g') loop
+      v_a := v_m[1]::int;
+      v_b := v_m[3]::int;
+      if v_a > 24 or v_b > 24 or coalesce(v_m[4] ~ c_cnt, false) then
+        continue;
+      end if;
+      v_unit := coalesce(v_m[4] = any (array['h', 'hod', 'hodin', 'hodina', 'hodiny', 'hodinu', 'hour', 'hours', 'hr', 'hrs']),
+                          false);
+      if v_m[2] in ('vecer', 'odpoledne') and v_a < 12 then
         v_a := v_a + 12;
       end if;
-    end if;
-    -- "9-5", "10-2": the afternoon.
-    if v_b < v_a and v_a < 12 then
-      v_b := v_b + 12;
-    end if;
-    -- The night (starts at 22 or later, ends after 22, wraps past midnight),
-    -- or over 8 hours ("8-20", "6-18", "9-18").
-    if v_a >= 22 or v_b > 22 or v_b < v_a or v_b - v_a > 8 then
-      return true;
-    end if;
-    -- Starts before 6 ("5-13", "směna 1-5."); not an amount of hours ("2-3
-    -- hodiny") nor a small count of something else ("3-4 brigádníky").
-    if v_a < 6 and v_b > v_a and not v_unit
-       and (v_b >= 6 or v_m[4] is null or v_m[4] ~ ('^' || c_part || '$')) then
-      return true;
-    end if;
-  end loop;
+      -- "od 2 do 4 odpoledne": both in the afternoon.
+      if (v_m[4] in ('vecer', 'odpoledne') or (v_unit and v_m[5] in ('vecer', 'odpoledne'))) and v_b < 12 then
+        v_b := v_b + 12;
+        if v_a < 12 and v_a + 12 < v_b then
+          v_a := v_a + 12;
+        end if;
+      end if;
+      -- "9-5", "10-2": the afternoon.
+      if v_b < v_a and v_a < 12 then
+        v_b := v_b + 12;
+      end if;
+      -- The night (starts at 22 or later, ends after 22, wraps past midnight),
+      -- or over 8 hours ("8-20", "6-18", "9-18").
+      if v_a >= 22 or v_b > 22 or v_b < v_a or v_b - v_a > 8 then
+        return true;
+      end if;
+      -- Starts before 6 ("5-13", "směna 1-5."); not an amount of hours ("2-3
+      -- hodiny") nor a small count of something else ("3-4 brigádníky").
+      if v_a < 6 and v_b > v_a and not v_unit
+         and (v_b >= 6 or v_m[4] is null or v_m[4] in ('vecer', 'odpoledne', 'rano', 'dopoledne')) then
+        return true;
+      end if;
+    end loop;
+  end if;
   return false;
 end;
 $$;
@@ -2519,7 +2792,10 @@ $$;
 -- text the job page shows under "Skills"; the category and the place are
 -- chosen from lists): a job for people under 18 whose title, description or
 -- skills ask for night work, shifts over 8 hours or over 40 hours a week is
--- refused too, on insert and whenever one of them or the age changes.
+-- refused too. Each text is read only when it is new or changed, or the age
+-- is (a new job, a changed minimum age), and the words only for a job open
+-- to people under 18; the schedule details of an adults' job only on an
+-- edit (someone under 18 may be at work on it), never on its insert.
 create or replace function private.jobs_youth_hours()
 returns trigger
 language plpgsql security definer
@@ -2527,20 +2803,17 @@ set search_path = ''
 as $$
 declare
   v_started boolean;
+  v_age     boolean;
   v_times   boolean;
-  v_text    boolean;
+  v_youth   boolean := new.min_age is not null and new.min_age < 18;
 begin
-  -- The age or the schedule changed (or a new job): the times are checked;
-  -- the schedule details also when only they changed.
-  v_times := tg_op = 'INSERT'
-             or (new.min_age, new.schedule_kind, new.start_date, new.end_date, new.weekdays, new.start_time,
-                 new.end_time)
+  -- A new job or a changed age: everything is read again.
+  v_age := tg_op = 'INSERT' or new.min_age is distinct from old.min_age;
+  -- The times: when the age or the schedule changed.
+  v_times := v_age
+             or (new.schedule_kind, new.start_date, new.end_date, new.weekdays, new.start_time, new.end_time)
                 is distinct from
-                (old.min_age, old.schedule_kind, old.start_date, old.end_date, old.weekdays, old.start_time,
-                 old.end_time);
-  -- The title, the description and the skills: each when it changed, or the
-  -- age or the schedule did (or a new job).
-  v_text := tg_op = 'INSERT' or v_times;
+                (old.schedule_kind, old.start_date, old.end_date, old.weekdays, old.start_time, old.end_time);
   if not v_times and new.duration is not distinct from old.duration
      and (new.title, new.description, new.skills) is not distinct from (old.title, old.description, old.skills) then
     return new;
@@ -2548,24 +2821,28 @@ begin
   -- A job for people under 18 whose title, description or skills ask for more
   -- (only the youth_hours refusal: someone under 18 at work on an adults'
   -- job holds its times and details, not its words).
-  if new.min_age is not null and new.min_age < 18
-     and (((v_text or new.title is distinct from old.title)
+  if v_youth
+     and (((v_age or new.title is distinct from old.title)
            and private.listing_flexible_youth_problem(new.title))
-          or ((v_text or new.description is distinct from old.description)
+          or ((v_age or new.description is distinct from old.description)
               and private.listing_flexible_youth_problem(new.description))
-          or ((v_text or new.skills is distinct from old.skills)
+          or ((v_age or new.skills is distinct from old.skills)
               and private.listing_flexible_youth_problem(new.skills))) then
     raise exception using errcode = '42501', hint = 'youth_hours',
       message = 'Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for '
                 'people 18 or over on Gigvanta. Set the minimum age to 18, or change the times.';
   end if;
-  -- Times within the limits (or none) are fine for anyone: nothing more to check.
+  -- Times within the limits (or none) and schedule details that didn't
+  -- change, or an adults' new job, or details within the limits: nothing
+  -- more to check.
   if not (v_times and private.outside_youth_hours(new.schedule_kind, new.start_date, new.end_date, new.weekdays,
                                                   new.start_time, new.end_time))
-     and not private.listing_flexible_youth_problem(new.duration) then
+     and (not (v_age or new.duration is distinct from old.duration)
+          or (tg_op = 'INSERT' and not v_youth)
+          or not private.listing_flexible_youth_problem(new.duration)) then
     return new;
   end if;
-  if new.min_age is not null and new.min_age < 18 then
+  if v_youth then
     raise exception using errcode = '42501', hint = 'youth_hours',
       message = 'Work between 22:00 and 06:00, shifts over 8 hours and over 40 hours a week are only for '
                 'people 18 or over on Gigvanta. Set the minimum age to 18, or change the times.';
@@ -2628,13 +2905,16 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
--- 8. A moderator restricted by staff is no moderator
+-- 8. A restricted moderator is no moderator
 -- -----------------------------------------------------------------------------
 
--- As in 20261228000700_existence_and_ratings.sql; not while a moderator or
--- admin has restricted the account (private.staff_restricted): a restriction
--- that only reports made keeps the rights, as any three new accounts could
--- make one; the reports go to other moderators (mod_report_queue).
+-- As in 20261228000700_existence_and_ratings.sql; not while the account has
+-- any open restriction (private.is_restricted), one that only reports made
+-- too: the minors' rules already treat that account as unsafe for anyone
+-- under 18, and nothing a moderator does is safe to leave to it. Three
+-- throwaway reports can take a moderator's rights away until a moderator or
+-- an admin looks at them (mod_report_queue: another moderator's restore
+-- lifts the restriction, mod_resolve_report); an admin stays an admin.
 create or replace function private.is_moderator(p uuid)
 returns boolean
 language sql stable security definer
@@ -2646,7 +2926,7 @@ as $$
               and exists (select 1 from public.private_details d where d.user_id = p and d.birth_year is not null)
               and not private.is_suspended(p)
               and not private.possibly_minor(p)
-              and not private.staff_restricted(p)));
+              and not private.is_restricted(p)));
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -2706,6 +2986,7 @@ revoke all on function private.listing_reheld(uuid, uuid) from public, anon, aut
 grant execute on function private.listing_reheld(uuid, uuid) to authenticated;
 revoke all on function public.my_listing_change_rechecked(uuid) from public, anon, authenticated;
 grant execute on function public.my_listing_change_rechecked(uuid) to authenticated;
+revoke all on function private.listing_words_kept(text[], text[], int) from public, anon, authenticated;
 revoke all on function private.listing_words(text) from public, anon, authenticated;
 revoke all on function private.listing_material_change(public.jobs) from public, anon, authenticated;
 grant execute on function private.listing_material_change(public.jobs) to authenticated;
@@ -2876,20 +3157,23 @@ grant execute on function public.mod_report_queue(), public.mod_resolve_report(t
   to authenticated;
 
 -- -----------------------------------------------------------------------------
--- 14. A worker hired on a job keeps it while it is held again
+-- 14. Applicants keep a job while it is held again
 -- -----------------------------------------------------------------------------
 
--- The caller's jobs they were hired on (application accepted, in_progress
--- or completed) that aren't approved now (held for review again after an
--- edit, or declined), which policy jobs_select_auth
--- (20261229000500_review_hold_fixes.sql) no longer lets them read: as a
--- moderator last approved them (private.job_approved), so words nobody has
--- checked yet don't reach them, with the job's own status now. A job no
--- moderator approved (a trusted employer's) comes as it is, except to
--- someone who may be under 18, who gets no title or description of it
--- (approved_copy says which). Not when either has blocked the other (as the policy). The website keeps
--- Message, Something went wrong and Leave review on these, so an employer's
--- edit can't take them away from someone at work for them.
+-- The caller's jobs they applied to (any status of the application: waiting,
+-- hired, at work, done, turned down or withdrawn) that aren't approved now
+-- (held for review again after an edit, or declined), which policy
+-- jobs_select_auth
+-- (20261229000500_review_hold_fixes.sql) no longer lets them read: as they
+-- were last approved (private.job_approved: a moderator's copy, or the
+-- version that was public when a change sent a trusted employer's job back,
+-- private.listing_keep_shown), so words nobody has checked yet don't reach
+-- them, with the job's own status now. A job with neither comes as it is,
+-- except to someone who may be under 18, who gets no title or description
+-- of it (approved_copy says which). Not when either has blocked the other
+-- (as the policy). The website keeps the job page, Message, Something went
+-- wrong and Leave review on these, so an employer's edit can't take them
+-- away from anyone who applied.
 create or replace function public.my_application_jobs()
 returns jsonb
 language sql stable security definer
@@ -2923,12 +3207,212 @@ as $$
     left join lateral (select (jsonb_populate_record(null::public.jobs, ja.listing)).*
                          from private.job_approved ja where ja.job_id = j.id) v on true
    where a.worker_id = (select auth.uid())
-     and a.status in ('accepted', 'in_progress', 'completed')
      and j.review_state <> 'approved'
      and not public.is_blocked((select auth.uid()), j.employer_id);
 $$;
 
 revoke all on function public.my_application_jobs() from public, anon, authenticated;
 grant execute on function public.my_application_jobs() to authenticated;
+
+-- As in 20261229000500_review_hold_fixes.sql; an application keeps a job for
+-- adults (min_age 18) readable only to someone whose age lets them see it
+-- (public.viewer_max_age, as Find work counts it): a teen who applied while
+-- it was open to people under 18 never reads the words it has for adults
+-- now. A job open to people under 18 stays readable to its applicants, as
+-- before (every change to its words waits for a moderator first).
+drop policy if exists jobs_select_auth on public.jobs;
+create policy jobs_select_auth on public.jobs
+  for select to authenticated using (
+    employer_id = (select auth.uid())
+    or (not public.is_blocked((select auth.uid()), employer_id)
+        and review_state = 'approved'
+        and ((status = 'open' and not hidden and min_age <= (select public.viewer_max_age()))
+             or (private.has_applied(id) and (min_age < 18 or min_age <= (select public.viewer_max_age()))))));
+
+
+-- As in 20261223000000_admin_followups.sql; the admin's change also goes
+-- into the job's last approved copy (private.job_approved), so a later
+-- change by the employer that sends the job back to review never shows its
+-- applicants the words the admin removed.
+create or replace function public.admin_update_job(p_job uuid, p_patch jsonb, p_reason text default null)
+returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  -- The fields an employer's own save writes, and only those. Never add
+  -- employer_id, hidden or id: jobs_guard (employer_id can't change, hidden
+  -- is the moderators') and row_key_fixed (ids never change) only check a
+  -- client's write, by current_user, and inside this security-definer
+  -- function current_user is the owner, so they let anything through here.
+  c_fields constant text[] := array['title', 'description', 'category', 'location', 'payment_type', 'payment',
+    'duration', 'duration_kind', 'experience_level', 'remote', 'skills', 'min_age', 'schedule_kind', 'start_date',
+    'end_date', 'weekdays', 'start_time', 'end_time', 'status'];
+  v_me      uuid := private.admin_caller();
+  v_reason  text := private.admin_reason(p_reason);
+  v_keys    text[];
+  v_changed text[];
+  v_old     public.jobs;
+  v_new     public.jobs;
+begin
+  if p_patch is null or jsonb_typeof(p_patch) <> 'object' or p_patch = '{}'::jsonb then
+    raise exception 'the changes must be an object of job fields' using errcode = '22023', hint = 'bad_patch';
+  end if;
+  select array_agg(k order by k) into v_keys from jsonb_object_keys(p_patch) k;
+  if not v_keys <@ c_fields then
+    raise exception 'only these fields can be changed: %', array_to_string(c_fields, ', ')
+      using errcode = '22023', hint = 'bad_patch';
+  end if;
+  if p_patch ? 'status' and coalesce(p_patch ->> 'status', '') not in ('open', 'closed') then
+    raise exception 'the status can only be open or closed' using errcode = '22023', hint = 'bad_patch';
+  end if;
+
+  select * into v_old from public.jobs j where j.id = p_job for update;
+  if not found then
+    raise exception 'there is no such job' using errcode = 'PT404', hint = 'not_found';
+  end if;
+  if v_old.employer_id = v_me then
+    raise exception 'admins edit their own jobs in My jobs' using errcode = '42501', hint = 'own_case';
+  end if;
+  if v_old.status = 'draft' then
+    raise exception 'a draft is its employer''s until it is published' using errcode = '42501', hint = 'draft_job';
+  end if;
+
+  v_new := jsonb_populate_record(v_old, p_patch);
+  select coalesce(array_agg(k order by k), '{}') into v_changed
+    from unnest(v_keys) k
+   where to_jsonb(v_new) -> k is distinct from to_jsonb(v_old) -> k;
+  if cardinality(v_changed) = 0 then
+    return to_jsonb(v_old);
+  end if;
+
+  execute format('update public.jobs j set %s from jsonb_populate_record(null::public.jobs, $1) r '
+                 'where j.id = $2 returning j.*',
+                 (select string_agg(format('%I = r.%I', k, k), ', ') from unnest(v_changed) k))
+     using p_patch, p_job
+      into v_new;
+  -- The job's last approved copy (private.job_approved) takes the same
+  -- changes: its applicants are shown that copy while a later change waits
+  -- for a moderator (public.my_application_jobs), and a small fix is
+  -- measured against it (private.listing_material_change), so words an
+  -- admin took out never come back through it.
+  update private.job_approved ja
+     set listing = ja.listing || (select jsonb_object_agg(k, to_jsonb(v_new) -> k) from unnest(v_changed) k),
+         at = now()
+   where ja.job_id = p_job;
+
+  perform private.notify(v_new.employer_id, 'moderation', 'Job edited by a moderator',
+                         format('A Gigvanta moderator edited your job "%s".', v_new.title)
+                           || private.admin_reason_text(v_reason),
+                         v_new.id);
+  perform private.admin_log(v_me, 'job', v_new.id, 'edit', v_reason,
+                            jsonb_build_object('fields', to_jsonb(v_changed), 'title', v_new.title));
+  return to_jsonb(v_new);
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 15. An employer who may be under 18 has nothing waiting for review
+-- -----------------------------------------------------------------------------
+
+-- Takes every listing of p_employer that waits for review (review_state
+-- 'pending', open or a draft) out of the queue when the account hasn't
+-- confirmed being 18 or over (private.employer_unconfirmed: no year of
+-- birth, or one that says they may be under 18): declined at once with a
+-- fixed reason, and the employer told in fixed words. No moderator writes
+-- anything to them, nor decides (no private.job_reviews row: nobody did);
+-- a moderator or an admin can't approve such a listing (mod_decide_listing,
+-- not_pending), and a change that would send it back is refused
+-- (adult_unconfirmed, private.jobs_review_hold). Returns how many.
+-- As in 20261229000600_review_followups.sql; also takes the employer's
+-- approved open listings off Gigvanta the same way (declined with the same
+-- fixed reason), so nobody new applies to a job of someone who may be under
+-- 18; its applicants keep the copy they applied to
+-- (private.listing_keep_shown), and no application is accepted or started
+-- on it (private.applications_guard_review).
+-- As in 20261229000600_review_followups.sql; the approved open listings are
+-- taken down only when the year of birth says the employer may be under 18
+-- (private.possibly_minor), with their own fixed words ("taken off
+-- Gigvanta": they were never in review). An employer with no year of birth
+-- keeps their open jobs, as main's rule for them says
+-- (20261224100000_minor_privacy.sql): they reopen none, hire nobody and
+-- contact nobody under 18 until they confirm one; only what waits for
+-- review is taken out of it.
+create or replace function private.withdraw_unconfirmed_listings(p_employer uuid)
+returns int
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  c_reason constant text := 'Employers on Gigvanta must be 18 or over, so this listing was taken out of review.';
+  c_down   constant text := 'Employers on Gigvanta must be 18 or over, so this listing was taken off Gigvanta.';
+  v_minor  boolean;
+  v_job    public.jobs;
+  v_n      int := 0;
+begin
+  if p_employer is null or not private.employer_unconfirmed(p_employer) then
+    return 0;
+  end if;
+  v_minor := private.possibly_minor(p_employer);
+  for v_job in
+    select * from public.jobs j
+     where j.employer_id = p_employer
+       and (j.review_state = 'pending' or (v_minor and j.review_state = 'approved' and j.status = 'open'))
+     order by j.created_at, j.id
+     for update
+  loop
+    if v_job.review_state = 'approved' then
+      perform private.listing_keep_shown(v_job);
+      update public.jobs j set review_state = 'declined', review_reason = c_down where j.id = v_job.id;
+      perform private.notify(p_employer, 'listing_review', 'Listing taken off Gigvanta', c_down, v_job.id);
+    else
+      update public.jobs j set review_state = 'declined', review_reason = c_reason where j.id = v_job.id;
+      perform private.notify(p_employer, 'listing_review', 'Listing not approved', c_reason, v_job.id);
+    end if;
+    v_n := v_n + 1;
+  end loop;
+  return v_n;
+end;
+$$;
+
+-- After a year of birth is saved (private_details) or the oldest year given
+-- changes (private.birth_year_floor, which private.may_be_minor reads): on a
+-- new row, or when the year really changes (a save of the same year, as the
+-- desktop app's first push of a profile sends, changes nothing).
+create or replace function private.withdraw_unconfirmed_listings_after()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  perform private.withdraw_unconfirmed_listings(new.user_id);
+  return null;
+end;
+$$;
+
+revoke all on function private.withdraw_unconfirmed_listings(uuid) from public, anon, authenticated;
+revoke all on function private.withdraw_unconfirmed_listings_after() from public, anon, authenticated;
+
+drop trigger if exists private_details_withdraw_listings on public.private_details;
+drop trigger if exists private_details_withdraw_listings_new on public.private_details;
+create trigger private_details_withdraw_listings_new after insert on public.private_details
+  for each row execute function private.withdraw_unconfirmed_listings_after();
+create trigger private_details_withdraw_listings after update of birth_year on public.private_details
+  for each row when (old.birth_year is distinct from new.birth_year)
+  execute function private.withdraw_unconfirmed_listings_after();
+drop trigger if exists birth_year_floor_withdraw_listings on private.birth_year_floor;
+drop trigger if exists birth_year_floor_withdraw_listings_new on private.birth_year_floor;
+create trigger birth_year_floor_withdraw_listings_new after insert on private.birth_year_floor
+  for each row execute function private.withdraw_unconfirmed_listings_after();
+create trigger birth_year_floor_withdraw_listings after update of birth_year on private.birth_year_floor
+  for each row when (old.birth_year is distinct from new.birth_year)
+  execute function private.withdraw_unconfirmed_listings_after();
+
+-- Listings that already wait from such an employer (a stack that ran an
+-- earlier version of this file).
+select private.withdraw_unconfirmed_listings(p.id)
+  from public.profiles p
+ where p.role = 'employer'
+   and exists (select 1 from public.jobs j where j.employer_id = p.id and j.review_state = 'pending');
 
 notify pgrst, 'reload schema';

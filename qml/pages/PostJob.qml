@@ -432,9 +432,9 @@ Item {
                 text: root.editing && root.job.status === "draft"
                       ? "This draft stays private until you publish it. Workers see the title, pay and place first, so make those specific."
                       : root.editing && root.job.reviewState === "pending"
-                      ? "This job waits for a Gigvanta moderator, so nobody else sees it yet. Your changes are checked with it."
+                      ? "This job waits for a Gigvanta moderator, so it isn't in Find work yet. Your changes are checked with it."
                       : root.editing && root.job.reviewState === "declined"
-                      ? "A Gigvanta moderator didn't approve this job, so nobody else sees it. Saving your changes sends it back for review."
+                      ? "A Gigvanta moderator didn't approve this job, so it isn't in Find work. Saving your changes sends it back for review."
                       : root.editing && root.job.status === "closed"
                       ? "This job is closed, so it's hidden from Find work. Your changes show there once you reopen it."
                       : root.editing

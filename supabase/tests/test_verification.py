@@ -1095,17 +1095,18 @@ def test_moderator_needs_a_recent_look_to_reach_a_waiting_request():
 
 
 def test_a_restricted_moderator_reads_no_id_documents_nor_the_queue():
-    """A moderator whose account a moderator or an admin restricted is no moderator
+    """A moderator whose account has any open restriction is no moderator
     (20261229000600_review_followups.sql, private.is_moderator): not the verification queue, the
     documents, the reports or the log, and the storage policy refuses the files even after a look.
-    A restriction that reports alone made doesn't take the rights (private.staff_restricted)."""
+    A restriction that reports alone made takes the rights too (private.is_restricted)."""
     p = pending_person()
     m = moderator()
     assert queued(m, p)["full_name"] == "Jana Testová"
     assert ok(open_documents(m, p)) is None
     assert sign(m, f"{p.id}/document.jpg").status_code == 200
     _db_scalar(f"select private.restrict_account('{m.id}', 'reports')")
-    assert queued(m, p) is not None
+    refused_mod = rpc("mod_verification_queue", {}, m)
+    assert refused_mod.status_code == 403 and refused_mod.json().get("hint") == "not_moderator", refused_mod.text
     _db_scalar(f"select private.restrict_account('{m.id}', 'moderator')")
     for fn, body in (("mod_verification_queue", {}), ("mod_open_document", {"p_user": p.id}),
                      ("mod_documents_deleted", {"p_user": p.id}), ("mod_report_queue", {}),
@@ -1119,6 +1120,70 @@ def test_a_restricted_moderator_reads_no_id_documents_nor_the_queue():
     # Lifted, the moderator is one again.
     _db_scalar(f"update private.account_restrictions set lifted_at = now() where user_id = '{m.id}'")
     assert queued(m, p) is not None
+
+
+@pytest.mark.parametrize("how", ["says_16", "no_year"])
+def test_only_an_admin_reaches_the_id_photos_of_someone_who_may_be_under_18(how):
+    """A request whose sender then says they may be under 18 (or takes their year of birth away:
+    private.employer_unconfirmed) is in no moderator's queue, and a moderator who isn't an admin
+    can't look at, sign or delete its ID photo and selfie, not even within the five minutes of a
+    look made before (20261229000600_review_followups.sql, public.mod_open_document and
+    private.moderator_may_open); an admin still can."""
+    p = pending_person()
+    m = moderator()
+    assert ok(open_documents(m, p)) is None
+    assert sign(m, f"{p.id}/document.jpg").status_code == 200
+    if how == "says_16":
+        r = patch("private_details", {"birth_year": YEAR - 16}, p, params={"user_id": f"eq.{p.id}"})
+        assert r.status_code in (200, 204), r.text
+        assert _db_scalar(f"select private.possibly_minor('{p.id}')") in (True, "t", "true")
+    else:
+        ok(_svc("PATCH", "private_details", {"birth_year": None}, params={"user_id": f"eq.{p.id}"}))
+        assert _db_scalar(f"select private.employer_unconfirmed('{p.id}')") in (True, "t", "true")
+    assert my_row(p)["state"] == "pending"
+    assert queued(m, p) is None
+    assert hint(open_documents(m, p)) == "not_pending"
+    for name in ("document.jpg", "selfie.png"):
+        r = sign(m, f"{p.id}/{name}")
+        assert r.status_code in (400, 403, 404), (name, r.status_code, r.text)
+    assert moderator_can(m, p, "selfie.png") == (False, False, False)
+    assert list_folder(m, "").json() == []
+    assert objects(f"{p.id}/") == [f"{p.id}/document.jpg", f"{p.id}/selfie.png"]
+    a = make_admin(worker(age=30))
+    assert queued(a, p) is not None
+    assert ok(open_documents(a, p)) is None
+    assert moderator_can(a, p, "selfie.png") == (True, True, True)
+    assert objects(f"{p.id}/") == [f"{p.id}/document.jpg"]
+
+
+def test_the_log_keeps_an_admin_s_verification_rows_about_someone_who_may_be_under_18_from_moderators():
+    """rpc/mod_log (20261229000200_support.sql): a moderator who isn't an admin doesn't get the
+    verification rows (the decision with its note, the look at the ID) about someone who may be
+    under 18 or hasn't confirmed being 18 or over, nor the listing decisions on such an employer's
+    jobs: the same people mod_verification_queue and mod_open_document keep from them. An admin's
+    log keeps them; an adult's rows stay in every moderator's log."""
+    p = pending_person("Adam Mlady")
+    r = patch("private_details", {"birth_year": YEAR - 17}, p, params={"user_id": f"eq.{p.id}"})
+    assert r.status_code in (200, 204), r.text
+    a = make_admin(worker(age=40, name="Alena Adminova"))
+    assert ok(open_documents(a, p)) is None
+    note = "Na prukazu je rok narozeni 2010, je vam 16 let. Cislo OP 123456789."
+    ok(rpc("mod_decide_verification", {"p_user": p.id, "p_decision": "reject", "p_reason": note}, a))
+    # A listing decision on the employer's job from before they said so.
+    job_id = _db_scalar("insert into private.job_reviews (job_id, decided_by, decision, reason, title, employer_id) "
+                        f"values (gen_random_uuid(), '{a.id}', 'decline', 'Doplnte popis', 'Brigada', '{p.id}') "
+                        "returning job_id")
+    m = moderator()
+    about = lambda who: [l for l in ok(rpc("mod_log", {"p_limit": 200}, who))
+                         if l.get("target_id") in (p.id, job_id)]
+    assert about(m) == []
+    assert {(l["action"], l["decision"]) for l in about(a)} >= {("verification", "reject"), ("view", "opened"),
+                                                               ("listing", "decline")}
+    # An adult's rejected request stays in a moderator's log.
+    q = pending_person("Eva Dospela")
+    ok(rpc("mod_decide_verification", {"p_user": q.id, "p_decision": "reject", "p_reason": "Rozmazana fotka"}, a))
+    assert [l["decision"] for l in ok(rpc("mod_log", {"p_limit": 200}, m))
+            if l.get("target_id") == q.id and l["action"] == "verification"] == ["reject"]
 
 
 @pytest.mark.usefixtures("runs_the_clean_up")

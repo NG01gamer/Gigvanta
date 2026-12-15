@@ -138,20 +138,22 @@ def test_moderator_cannot_decide_reports_about_themselves():
         assert r.status_code == 403, r.text
         assert r.json()["hint"] == "own_case"
     assert log_rows(m, p["id"]) == []
-    # Nor about their own account: reports about it restrict the account ('reports'), which
-    # leaves the moderator's rights (any three new accounts could make one: only a restriction
-    # a moderator or an admin decided takes them, 20261229000600_review_followups.sql), but the
-    # case is left out of their queue and the decision refused; another moderator can decide both.
+    # Nor about their own account: reports about it restrict the account ('reports'), and a
+    # restricted moderator is no moderator at all (20261229000600_review_followups.sql,
+    # private.is_moderator): neither the queue nor a decision. Another moderator decides both, and
+    # restoring the account lifts the restriction and gives the rights back.
     for _ in range(3):
         report(worker(), "user", m.id, "rude")
     assert _db_scalar(f"select private.is_restricted('{m.id}')") == "t"
-    assert queue_row(m, m.id) is None
+    assert rpc("mod_report_queue", {}, m).json()["hint"] == "not_moderator"
     r = resolve(m, "user", m.id, "restore")
-    assert r.status_code == 403 and r.json()["hint"] == "own_case", r.text
+    assert r.status_code == 403 and r.json()["hint"] == "not_moderator", r.text
     other = make_moderator(worker(age=30))
     assert queue_row(other, p["id"])["own_case"] is False
     assert resolve(other, "post", p["id"], "restore").status_code in (200, 204)
     assert resolve(other, "user", m.id, "restore").status_code in (200, 204)
+    assert _db_scalar(f"select private.is_moderator('{m.id}')") == "t"
+    assert queue_row(m, m.id) is None
 
 
 def test_reset_rate_limits_stays_operator_only():

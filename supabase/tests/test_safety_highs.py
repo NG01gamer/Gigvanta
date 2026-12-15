@@ -998,12 +998,16 @@ def test_an_unconfirmed_employer_who_isnt_limited_keeps_titles_and_review_commen
     kid = worker(15)
     title = f"Hlidani psa {uuid.uuid4().hex[:6]}"
     job = new_job(e, title=title)
-    _db_scalar(f"update public.private_details set birth_year = null where user_id = '{e.id}'")
     app = ok(apply(kid, job), 201)[0]
+    # Hired while the year was there: nobody is accepted or started on a job
+    # of an employer without one (adult_unconfirmed,
+    # 20261229000500_review_hold_fixes.sql), but the work goes on to its end.
+    for st in ("accepted", "in_progress"):
+        ok(set_status(e, app["id"], st))
+    _db_scalar(f"update public.private_details set birth_year = null where user_id = '{e.id}'")
     assert _db_scalar(f"select private.contact_refusal('{e.id}', '{kid.id}', false)") == "adult_unconfirmed"
     edit(e, job, payment=210)
-    for st in ("accepted", "in_progress", "completed"):
-        ok(set_status(e, app["id"], st))
+    ok(set_status(e, app["id"], "completed"))
     ok(rpc("confirm_completed", {"p_application": app["id"]}, kid))
     assert [title in n["body"] for n in notes(kid, "job")] == [True]
     assert all(title in n["body"] for n in notes(kid, "application_status"))

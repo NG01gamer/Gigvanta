@@ -150,3 +150,55 @@ test('the staff support list pages past 200 by offset, and says how many there a
   // The Czech approval notice doesn't promise that everyone sees the job.
   assert.doesNotMatch(strings.cs['notif.listing_review.approved.body'], /všichni/);
 });
+
+test('a live listing taken off Gigvanta because the employer may be under 18 reads in the page\'s language', async () => {
+  // private.withdraw_unconfirmed_listings (20261229000600_review_followups.sql): an approved open
+  // listing has its own fixed words (it was never in review).
+  const { ADULT_TAKEN_DOWN_REASON, reviewReasonText } = await import('../../../website/js/core/scheduleText.js');
+  const n = { kind: 'listing_review', title: 'Listing taken off Gigvanta', body: ADULT_TAKEN_DOWN_REASON, link_id: JOB };
+  for (const lang of ['en', 'cs']) {
+    useStrings(lang, strings[lang]);
+    const out = notificationText(n);
+    assert.equal(out.title, strings[lang]['notif.listing_review.adultTakenDown.title']);
+    assert.equal(out.body, strings[lang]['notif.listing_review.adultTakenDown.body']);
+    const t = (k) => strings[lang][k];
+    assert.equal(reviewReasonText(ADULT_TAKEN_DOWN_REASON, t), strings[lang]['my_jobs.review.adultTakenDown']);
+  }
+  assert.doesNotMatch(strings.en['my_jobs.review.adultTakenDown'], /review/);
+  assertFormalCzech(strings.cs['my_jobs.review.adultTakenDown']);
+  assertFormalCzech(strings.cs['notif.listing_review.adultTakenDown.body']);
+});
+
+test('a listing taken out of review because the employer may be under 18 reads in the page\'s language', async () => {
+  // private.withdraw_unconfirmed_listings (20261229000600_review_followups.sql): fixed words, no moderator's.
+  const { ADULT_ONLY_REASON, reviewReasonText } = await import('../../../website/js/core/scheduleText.js');
+  const n = { kind: 'listing_review', title: 'Listing not approved', body: ADULT_ONLY_REASON, link_id: JOB };
+  for (const lang of ['en', 'cs']) {
+    useStrings(lang, strings[lang]);
+    const out = notificationText(n);
+    assert.equal(out.title, strings[lang]['notif.listing_review.adultOnly.title']);
+    assert.equal(out.body, strings[lang]['notif.listing_review.adultOnly.body']);
+    const t = (k) => strings[lang][k];
+    assert.equal(reviewReasonText(ADULT_ONLY_REASON, t), strings[lang]['my_jobs.review.adultOnly']);
+    assert.equal(reviewReasonText('Doplňte popis.', t), 'Doplňte popis.');
+  }
+  assertFormalCzech(strings.cs['my_jobs.review.adultOnly']);
+  // A moderator's own reason still reads as the declined notice.
+  useStrings('en', strings.en);
+  assert.match(notificationText({ ...n, body: 'Doplňte popis.' }).body, /Reason: Doplňte popis\./);
+});
+
+// A job a change sent back to review, or a moderator declined, is still shown to the people who
+// applied as it was last approved (rpc/my_application_jobs, 20261229000600_review_followups.sql),
+// so the employer's notes never say that only they see it.
+test('the held and declined notes don\'t say that nobody else sees the job', () => {
+  const keys = ['job.review.pendingBody', 'job.review.pendingBodyYouth', 'my_jobs.review.pendingBody',
+    'my_jobs.review.pendingBodyYouth', 'my_jobs.review.declinedBody', 'post_job.intro.held', 'post_job.intro.declined'];
+  for (const k of keys) {
+    assert.doesNotMatch(strings.en[k], /only you|nobody else|anyone sees|shown to anyone/i, k);
+    assert.doesNotMatch(strings.cs[k], /jen vy|nikdo jiný|kdokoli uvidí/i, k);
+    assert.match(strings.en[k], /Find work/, k);
+    assert.match(strings.cs[k], /Najít práci/, k);
+    assertFormalCzech(strings.cs[k]);
+  }
+});
